@@ -9,7 +9,8 @@ Amber 2.0.0-beta.17 finishes the move to Beryl: the one-release
 run on Beryl TLS 1.3 in every build. Accepted connections get `TCP_NODELAY`
 by default, compressed responses are guarded against BREACH, and the mailer
 writes its headers where mail servers expect them. It ships with Grant
-0.30.0, crystal-mysql 0.19.0, Beryl 0.2.5 and Amber CLI 2.0.19. Notes:
+0.30.0, crystal-mysql 0.19.0, asset_pipeline 0.41.0, Beryl 0.2.5,
+crystal-alpha 1.22.3-incremental-7 and Amber CLI 2.0.19. Notes:
 `RELEASE_NOTES_V2_BETA17.md`.
 
 - **Beryl is the only TLS backend; `-Duse_openssl` is removed.** The

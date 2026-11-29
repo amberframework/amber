@@ -290,9 +290,11 @@ for apps built with crystal-alpha:
   implicit TLS) runs on Beryl in every build: TLS 1.3 only, with no OpenSSL
   flag (`-Duse_openssl`, the one-release opt-out from beta.16, is removed).
   Grant 0.30.0's PostgreSQL TLS and crystal-mysql 0.19.0's MySQL TLS, client
-  certificates included, are Beryl TLS 1.3 only too. `HTTP::Client` over
-  HTTPS still uses the standard library's OpenSSL; the remaining step is a
-  Beryl TLS 1.3 client for it. TLS 1.2 is not planned.
+  certificates included, are Beryl TLS 1.3 only too. From
+  crystal-alpha 1.22.3-incremental-7, the standard library's `HTTP::Client`,
+  `HTTP::WebSocket` and `HTTP::Server#bind_tls` run on Beryl TLS 1.3 too; an
+  app reaches OpenSSL only by requiring `openssl` and passing its own OpenSSL
+  context. TLS 1.2 is not planned.
   (Updated 2026-11-28; the plan written on 2026-11-24 kept OpenSSL behind a
   flag and planned a TLS 1.2 client.)
 - **The Boehm collector (libgc) stays, statically linked.** A collector
