@@ -2,19 +2,42 @@
 
 ## Unreleased
 
+- **Beryl is the only TLS backend; `-Duse_openssl` is removed.** The
+  one-release opt-out from 2.0.0-beta.16 is gone: `Amber::TLS::OpenSSLBackend`
+  is removed and `Amber::TLS::Backend` is always `Amber::TLS::BerylBackend`.
+  `require "amber/tls"` serves HTTPS and the mailer's STARTTLS and implicit TLS
+  on Beryl TLS 1.3 only, and a build that still passes `-Duse_openssl` gets
+  Beryl and links no OpenSSL. `Amber::SSL#generate_tls`,
+  `Amber::TLS.compiled_in?` and the `server.ssl` and mailer settings are
+  unchanged. The WebSocket heartbeat now treats a Beryl TLS error on a dead
+  socket as a disconnect, as it did OpenSSL's.
 - **TCP_NODELAY on accepted connections, on by default.** The plain-HTTP
   listener accepts on `Amber::Server::TCPListener`, which sets `TCP_NODELAY` on
   each accepted socket, and the HTTPS listener sets it through Beryl
-  (`Beryl::TLS::Server#tcp_nodelay`; under `-Duse_openssl`, through the same
-  `TCPListener`). `server.tcp_nodelay: false` (or
+  (`Beryl::TLS::Server#tcp_nodelay`). `server.tcp_nodelay: false` (or
   `AMBER_SERVER_TCP_NODELAY=false`) keeps Nagle on. On Linux a relay writing
   many small WebSocket messages per socket measured about 35 ms more p95
   latency per message without it: the kernel held each small write until the
   peer acknowledged the one before, and Linux delays that acknowledgment 40 ms
   or more.
-- The vendored Beryl (`src/amber/vendor`, `Amber::Beryl`) moves from 6afec73 to
-  Beryl main with the TCP_NODELAY change, re-vendored with Beryl's
-  `scripts/vendor_into.rb`.
+- The vendored Beryl (`src/amber/vendor`, `Amber::Beryl`) moves from 0.2.1
+  (6afec73) to 0.2.5 (cc0948f), re-vendored with Beryl's
+  `scripts/vendor_into.rb` and pinned by commit and per-file sha256 in
+  `BERYL_VENDORED.json`. It brings 0.2.2's smaller TLS sockets (about 8 KiB
+  per connection instead of about 103 KiB), 0.2.4's TCP_NODELAY on
+  `Beryl::TLS::Server`'s accepted sockets and x86-64 speed work (AES-GCM,
+  ChaCha20-Poly1305, SHA-512, RSA and P-256 on the vector and wide-multiply
+  instructions, chosen at run time; X25519 and Ed25519 on a four-word field),
+  and 0.2.5's MD5 at OpenSSL's speed on AMD Zen. Beryl 0.2.4 also zeroes the
+  `into:` buffer of a failed `decrypt(..., into:)`; Amber decrypts without
+  `into:`, so nothing in Amber changes.
+- **Mailer: Content-Type in the header block, and dot-stuffed DATA.**
+  `Amber::Mailer` wrote the blank line that ends the header block before the
+  body's `Content-Type` and `Content-Transfer-Encoding`, so every message
+  carried those two headers as body text; each body writer now ends the header
+  block itself. The SMTP adapter now doubles a leading dot on each body line
+  (RFC 5321 section 4.5.2), so a line of a single dot no longer ends the
+  message early and a line that starts with a dot keeps it.
 - **BREACH guard for compressed responses (CVE-2013-3587).**
   `Amber::Pipe::Compression` now sends the identity coding to a cross-site
   request that is not a top-level page load (`Sec-Fetch-Site: cross-site`
