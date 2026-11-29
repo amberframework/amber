@@ -20,13 +20,24 @@
   latency per message without it: the kernel held each small write until the
   peer acknowledged the one before, and Linux delays that acknowledgment 40 ms
   or more.
-- The vendored Beryl (`src/amber/vendor`, `Amber::Beryl`) moves from 6afec73 to
-  Beryl 0.2.5 (cc0948f), re-vendored with Beryl's `scripts/vendor_into.rb`
-  and pinned by commit and per-file sha256 in `BERYL_VENDORED.json`. It brings
-  0.2.4's TCP_NODELAY on `Beryl::TLS::Server`'s accepted sockets and x86-64
-  speed work (AES-GCM, ChaCha20-Poly1305, SHA-512, RSA, P-256, X25519 and
-  Ed25519 on the vector and wide-multiply instructions, chosen at run time),
-  and 0.2.5's MD5 at OpenSSL's speed on AMD Zen.
+- The vendored Beryl (`src/amber/vendor`, `Amber::Beryl`) moves from 0.2.1
+  (6afec73) to 0.2.5 (cc0948f), re-vendored with Beryl's
+  `scripts/vendor_into.rb` and pinned by commit and per-file sha256 in
+  `BERYL_VENDORED.json`. It brings 0.2.2's smaller TLS sockets (about 8 KiB
+  per connection instead of about 103 KiB), 0.2.4's TCP_NODELAY on
+  `Beryl::TLS::Server`'s accepted sockets and x86-64 speed work (AES-GCM,
+  ChaCha20-Poly1305, SHA-512, RSA and P-256 on the vector and wide-multiply
+  instructions, chosen at run time; X25519 and Ed25519 on a four-word field),
+  and 0.2.5's MD5 at OpenSSL's speed on AMD Zen. Beryl 0.2.4 also zeroes the
+  `into:` buffer of a failed `decrypt(..., into:)`; Amber decrypts without
+  `into:`, so nothing in Amber changes.
+- **Mailer: Content-Type in the header block, and dot-stuffed DATA.**
+  `Amber::Mailer` wrote the blank line that ends the header block before the
+  body's `Content-Type` and `Content-Transfer-Encoding`, so every message
+  carried those two headers as body text; each body writer now ends the header
+  block itself. The SMTP adapter now doubles a leading dot on each body line
+  (RFC 5321 section 4.5.2), so a line of a single dot no longer ends the
+  message early and a line that starts with a dot keeps it.
 - **BREACH guard for compressed responses (CVE-2013-3587).**
   `Amber::Pipe::Compression` now sends the identity coding to a cross-site
   request that is not a top-level page load (`Sec-Fetch-Site: cross-site`
