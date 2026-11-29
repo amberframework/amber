@@ -52,6 +52,7 @@ end
 # while a join is still in progress.
 struct SlowJoinSocket < Amber::WebSockets::ClientSocket
   property list_of_disconnects = Array(String).new
+  property list_of_started_joins = Array(String).new
   property list_of_finished_joins = Array(String).new
 
   channel "gate_room:*", GateRoomChannel
@@ -63,6 +64,9 @@ end
 
 class GateRoomChannel < Amber::WebSockets::Channel
   def handle_joined(client_socket, msg)
+    if client_socket.responds_to?(:list_of_started_joins)
+      client_socket.list_of_started_joins.push(client_socket.id)
+    end
     sleep 100.milliseconds
   end
 

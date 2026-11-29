@@ -206,9 +206,11 @@ module Amber
         http_server, ws = start_socket_server(SlowJoinSocket)
         slow_socket = registered_server_socket(SlowJoinSocket)
 
-        # `handle_joined` sleeps 100 ms; the heartbeat disconnects 20 ms in.
+        # `handle_joined` sleeps 100 ms; the heartbeat disconnects once it
+        # has started.
         ws.send({event: "join", topic: "gate_room:1"}.to_json)
-        sleep 20.milliseconds
+        wait_until { slow_socket.list_of_started_joins.size == 1 }
+        slow_socket.list_of_started_joins.size.should eq 1
         slow_socket.disconnect!
         wait_until { slow_socket.list_of_finished_joins.size == 1 }
         Fiber.yield
