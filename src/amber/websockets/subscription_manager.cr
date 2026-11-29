@@ -39,12 +39,29 @@ module Amber
       private def join(client_socket, message)
         return if subscriptions[message["topic"]]?
         if channel = client_socket.class.get_topic_channel(WebSockets.topic_path(message["topic"]))
-          channel.subscribe_to_channel(client_socket, message)
-          subscriptions[message["topic"].as_s] = channel
+          add_subscription(client_socket, message["topic"].as_s, channel, message)
         end
       rescue ex : Exception
         Log.error(exception: ex) { "Error joining channel #{message["topic"]?}: #{ex.message}" }
         client_socket.handle_error(ex, "channel_join")
+      end
+
+      # Joins *channel* (its `handle_joined`, presence and `after_join`) and
+      # stores the subscription. Every path that adds a subscription or
+      # presence goes through here. A join can yield (a `handle_joined` that
+      # queries a database), and the socket's disconnect cleanup can start
+      # meanwhile and leave every channel before this one is stored; so once
+      # the cleanup has started, the join is undone, and nothing a
+      # disconnecting socket adds outlives it.
+      private def add_subscription(client_socket, topic : String, channel : Channel, message) : Nil
+        channel.subscribe_to_channel(client_socket, message)
+        subscriptions[topic] = channel
+        return unless client_socket.disconnecting?
+
+        # The cleanup may already have taken this subscription and left it.
+        if added_channel = subscriptions.delete(topic)
+          added_channel.unsubscribe_from_channel(client_socket)
+        end
       end
 
       private def message(client_socket, message)

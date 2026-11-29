@@ -4,17 +4,8 @@ struct UserSocket < Amber::WebSockets::ClientSocket
 
   channel "user_room:*", UserChannel
 
-  # One entry per call, including the calls the run-once latch turns away,
-  # so a spec can wait until both disconnect paths have fired.
-  property list_of_cleanup_attempts = Array(String).new
-
   def on_disconnect(**args)
     test_field.push("on close #{self.id}")
-  end
-
-  def clean_up_after_disconnect : Nil
-    list_of_cleanup_attempts.push(id)
-    super
   end
 
   def on_reconnect
@@ -54,6 +45,54 @@ end
 
 class SlowRoomChannel < Amber::WebSockets::Channel
   def handle_message(client_socket, msg); end
+end
+
+# A socket whose channel's `handle_joined` yields for a while, as one that
+# checks room membership in a database does, so a spec can disconnect it
+# while a join is still in progress.
+struct SlowJoinSocket < Amber::WebSockets::ClientSocket
+  property list_of_disconnects = Array(String).new
+  property list_of_finished_joins = Array(String).new
+
+  channel "gate_room:*", GateRoomChannel
+
+  def on_disconnect
+    list_of_disconnects.push(id)
+  end
+end
+
+class GateRoomChannel < Amber::WebSockets::Channel
+  def handle_joined(client_socket, msg)
+    sleep 100.milliseconds
+  end
+
+  def after_join(client_socket)
+    if client_socket.responds_to?(:list_of_finished_joins)
+      client_socket.list_of_finished_joins.push(client_socket.id)
+    end
+  end
+
+  def handle_message(client_socket, msg); end
+end
+
+# Counts every disconnect cleanup attempt, including the ones the run-once
+# latch turns away, so a spec can wait until both disconnect paths have
+# fired. It is declared inside `Amber::WebSockets` so its override can stay
+# protected, as the library's method is, and still be called by `Server`.
+module Amber::WebSockets
+  struct CleanupCountingSocket < ClientSocket
+    property list_of_disconnects = Array(String).new
+    property list_of_cleanup_attempts = Array(String).new
+
+    def on_disconnect
+      list_of_disconnects.push(id)
+    end
+
+    protected def clean_up_after_disconnect : Nil
+      list_of_cleanup_attempts.push(id)
+      super
+    end
+  end
 end
 
 class UserChannel < Amber::WebSockets::Channel

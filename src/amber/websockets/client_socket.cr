@@ -268,12 +268,18 @@ module Amber
         end
       end
 
+      # Returns whether the disconnect cleanup has started. Anything added to
+      # the socket after that point (see `SubscriptionManager`) is undone.
+      protected def disconnecting? : Bool
+        @disconnect_latch.claimed?
+      end
+
       protected def authorized?
         on_connect
       end
 
       protected def on_message(message)
-        if @socket.closed? || @disconnect_latch.claimed?
+        if @socket.closed? || disconnecting?
           Log.error { "Ignoring message sent to closed socket" }
         else
           decoded = decode_message(message)

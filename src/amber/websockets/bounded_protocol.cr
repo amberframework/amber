@@ -47,14 +47,22 @@ module Amber
       # so the write error stays the cause). Without this,
       # `HTTP::WebSocket#close` marks the socket closed while the wire stays
       # open.
+      #
+      # The wire errors are `IO::Error`, plus `Amber::Beryl::TLS::Error` in an
+      # app that requires `amber/tls`, as in `ClientSocket#beat`; the macro is
+      # expanded when this method is instantiated, after every file is
+      # required.
       def close(code : HTTP::WebSocket::CloseCode? = nil, message = nil) : Nil
         super
       rescue write_error
-        begin
-          @io.close
-        rescue close_error
-          Log.debug(exception: close_error) { "Closing the wire after a failed close frame also failed" }
-        end
+        {% begin %}
+          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | Amber::Beryl::TLS::Error".id : "IO::Error".id %}
+          begin
+            @io.close
+          rescue close_error : {{wire_errors}}
+            Log.debug(exception: close_error) { "Closing the wire after a failed close frame also failed" }
+          end
+        {% end %}
         raise write_error
       end
 
