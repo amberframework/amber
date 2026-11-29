@@ -54,17 +54,29 @@ private def whatwg_labels_by_name : Hash(String, Array(String))
   end
 end
 
-# Records every converter the program opens, as a spy on iconv.
+# Records every converter the program opens, as a spy on the encoding engine
+# the compiler built in: Mica on crystal-alpha (`Crystal::MicaEncoding`, defined
+# only when Mica is the engine), iconv on upstream Crystal. Both record the name
+# Amber passed to `IO#set_encoding`.
 module FormCharsetSpy
   class_getter list_of_opened_converters = [] of String
 end
 
-struct Crystal::Iconv
-  def initialize(from : String, to : String, invalid : Symbol? = nil)
-    FormCharsetSpy.list_of_opened_converters << from
-    previous_def
+{% if Crystal.has_constant?(:MicaEncoding) %}
+  module Crystal::MicaEncoding
+    def self.codec(name : String, from : String, to : String) : Codec
+      FormCharsetSpy.list_of_opened_converters << name
+      previous_def
+    end
   end
-end
+{% else %}
+  struct Crystal::Iconv
+    def initialize(from : String, to : String, invalid : Symbol? = nil)
+      FormCharsetSpy.list_of_opened_converters << from
+      previous_def
+    end
+  end
+{% end %}
 
 class FormCharsetController < Amber::Controller::Base
   class_property action_calls = 0
