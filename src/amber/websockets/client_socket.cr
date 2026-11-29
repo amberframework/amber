@@ -185,17 +185,24 @@ module Amber
       protected def beat
         # A failing socket raises `IO::Error`, or `Amber::Beryl::TLS::Error`
         # from a TLS socket in an app that requires `amber/tls`; both disconnect, so
-        # neither escapes and kills the heartbeat fiber. The macro is expanded
-        # when this method is instantiated, after every file is required.
+        # neither escapes and kills the heartbeat fiber. Closing a dead socket
+        # writes a close frame to the same wire, which raises again; by then the
+        # socket is removed from `ClientSockets` and marked closed, so that
+        # error is dropped too. The macro is expanded when this method is
+        # instantiated, after every file is required.
         {% begin %}
+          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | Amber::Beryl::TLS::Error".id : "IO::Error".id %}
           begin
             @socket.send("ping")
             @socket.ping
             @pings.push(Time.utc)
             @pings.delete_at(0) if @pings.size > 3
             check_alive!
-          rescue ex : IO::Error{% if Amber::TLS.has_constant?(:Backend) %} | Amber::Beryl::TLS::Error{% end %}
-            disconnect!
+          rescue {{wire_errors}}
+            begin
+              disconnect!
+            rescue {{wire_errors}}
+            end
           end
         {% end %}
       end

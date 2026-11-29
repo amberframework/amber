@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 2.0.0-beta.17 (2026-11-29)
+
+Amber 2.0.0-beta.17 finishes the move to Beryl: the one-release
+`-Duse_openssl` opt-out from beta.16 is gone, and HTTPS and the mailer's TLS
+run on Beryl TLS 1.3 in every build. Accepted connections get `TCP_NODELAY`
+by default, compressed responses are guarded against BREACH, and the mailer
+writes its headers where mail servers expect them. It ships with Grant
+0.30.0, crystal-mysql 0.19.0, asset_pipeline 0.41.0, Beryl 0.2.5,
+crystal-alpha 1.22.3-incremental-7 and Amber CLI 2.0.19. Notes:
+`RELEASE_NOTES_V2_BETA17.md`.
+
 - **Beryl is the only TLS backend; `-Duse_openssl` is removed.** The
   one-release opt-out from 2.0.0-beta.16 is gone: `Amber::TLS::OpenSSLBackend`
   is removed and `Amber::TLS::Backend` is always `Amber::TLS::BerylBackend`.
@@ -9,8 +20,20 @@
   on Beryl TLS 1.3 only, and a build that still passes `-Duse_openssl` gets
   Beryl and links no OpenSSL. `Amber::SSL#generate_tls`,
   `Amber::TLS.compiled_in?` and the `server.ssl` and mailer settings are
-  unchanged. The WebSocket heartbeat now treats a Beryl TLS error on a dead
-  socket as a disconnect, as it did OpenSSL's.
+  unchanged.
+- **WebSocket heartbeat on a dead socket.** `ClientSocket#beat` now treats
+  `Amber::Beryl::TLS::Error` on a dead TLS socket as a disconnect, as it
+  treats `IO::Error`, and the second error that closing the dead socket
+  raises (the close frame goes to the same wire) is dropped too. Before, that
+  second error escaped `beat` and ended the heartbeat fiber with an unhandled
+  exception, after the socket had left `ClientSockets`. Specs cover both
+  errors; the TLS one builds a fixture that requires `amber/tls`.
+- **Upgrading from beta.16:** drop `-Duse_openssl` from build scripts; it no
+  longer does anything. An app whose database uses client certificates, which
+  beta.16 told to build with `-Duse_openssl`, moves to Grant 0.30.0 for
+  PostgreSQL (`sslcert`/`sslkey` on Beryl, released with this Amber) and to
+  crystal-mysql 0.19.0 for MySQL (`ssl-cert`/`ssl-key`), and builds with no
+  flag. Every peer still needs TLS 1.3.
 - **TCP_NODELAY on accepted connections, on by default.** The plain-HTTP
   listener accepts on `Amber::Server::TCPListener`, which sets `TCP_NODELAY` on
   each accepted socket, and the HTTPS listener sets it through Beryl
