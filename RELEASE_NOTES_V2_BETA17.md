@@ -34,7 +34,9 @@ dead TLS socket as a disconnect, as it treats `IO::Error`. Closing a dead
 socket writes a close frame to the same wire, which raises again; that second
 error is now dropped too. Before, it escaped and ended the heartbeat fiber
 with an unhandled exception, after the socket had already left
-`ClientSockets`.
+`ClientSockets`. A heartbeat disconnect now also runs the cleanup a peer's
+close runs, once per socket (`on_disconnect`, channel leaves and presence,
+the reconnection entry), and closes the dead wire.
 
 ## TCP_NODELAY on accepted connections
 
@@ -82,8 +84,9 @@ per-file sha256 in `BERYL_VENDORED.json`:
 ## Upgrading
 
 Use Amber CLI 2.0.19 for new apps. For an existing app, move the Amber pin in
-`shard.yml` to the release commit, then run `minecart update amber`. No code
-or `config/` change is needed.
+`shard.yml` to the release commit, then run `minecart update amber`. No
+`config/` change is needed, and code changes only for the WebSocket item
+below.
 
 Check before upgrading:
 
@@ -96,6 +99,11 @@ Check before upgrading:
   the mail server, and the database (PostgreSQL 12 or later with
   `ssl_min_protocol_version = 'TLSv1.3'`; MySQL 8.0.16 or later with
   `tls_version = TLSv1.3`).
+- Every WebSocket disconnect, a peer's close included, now runs each joined
+  channel's `handle_leave` and `after_leave`, and `on_disconnect` runs after
+  the socket has left `ClientSockets` with its subscriptions cleared. An app
+  that announces a departure in both `on_disconnect` and `handle_leave`
+  announces it twice; keep per-channel work in `handle_leave`/`after_leave`.
 
 ## Checks at the tagged commit
 

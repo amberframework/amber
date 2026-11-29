@@ -151,7 +151,8 @@ struct UserSocket < Amber::WebSockets::ClientSocket
   end
 
   def on_disconnect
-    # Called when the socket disconnects
+    # Called once when the socket disconnects: the peer closed it, or the
+    # heartbeat found it dead. Its channels are already left by then.
   end
 
   def on_reconnect

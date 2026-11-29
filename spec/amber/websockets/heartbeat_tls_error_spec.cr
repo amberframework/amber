@@ -35,13 +35,18 @@ module HeartbeatTLSErrorProbe
 end
 
 describe "the WebSocket heartbeat in an app that requires \"amber/tls\"" do
-  it "disconnects a socket whose flush raises Amber::Beryl::TLS::Error, without killing the heartbeat" do
+  it "disconnects a socket whose flush raises Amber::Beryl::TLS::Error, runs its disconnect cleanup and closes the wire" do
     outcome = HeartbeatTLSErrorProbe.outcome
 
     outcome.status.success?.should be_true, outcome.output
     outcome.value_for("registered_before").should eq "true"
+    outcome.value_for("present_before").should eq "true"
     outcome.value_for("escaped").should eq("none"), outcome.output
     outcome.value_for("registered_after").should eq "false"
     outcome.value_for("closed").should eq "true"
+    outcome.value_for("wire_closed").should eq "true"
+    outcome.value_for("disconnects").should eq "1"
+    outcome.value_for("present_after").should eq "false"
+    outcome.value_for("reconnection_entry").should eq "true"
   end
 end

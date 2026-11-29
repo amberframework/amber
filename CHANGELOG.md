@@ -28,12 +28,25 @@ crystal-alpha 1.22.3-incremental-7 and Amber CLI 2.0.19. Notes:
   second error escaped `beat` and ended the heartbeat fiber with an unhandled
   exception, after the socket had left `ClientSockets`. Specs cover both
   errors; the TLS one builds a fixture that requires `amber/tls`.
+- **A heartbeat disconnect runs the full disconnect cleanup and closes the
+  wire.** The heartbeat and the peer's close now share one cleanup, run once
+  per socket: it leaves every joined channel (so presence no longer lists the
+  socket), calls `on_disconnect`, records the reconnection entry and removes
+  the socket from `ClientSockets`. Before, the heartbeat only removed the
+  socket. When the close frame to a dead wire fails, the server's protocol
+  (`Amber::WebSockets::BoundedProtocol#close`) now closes the wire itself, and
+  `beat` logs the errors it drops at debug level.
 - **Upgrading from beta.16:** drop `-Duse_openssl` from build scripts; it no
   longer does anything. An app whose database uses client certificates, which
   beta.16 told to build with `-Duse_openssl`, moves to Grant 0.30.0 for
   PostgreSQL (`sslcert`/`sslkey` on Beryl, released with this Amber) and to
   crystal-mysql 0.19.0 for MySQL (`ssl-cert`/`ssl-key`), and builds with no
-  flag. Every peer still needs TLS 1.3.
+  flag. Every peer still needs TLS 1.3. Every WebSocket disconnect, a peer's
+  close included, now runs each joined channel's `handle_leave` and
+  `after_leave`, and `on_disconnect` runs after the socket has left
+  `ClientSockets` with its subscriptions cleared. An app that announces a
+  departure in both `on_disconnect` and `handle_leave` announces it twice;
+  keep per-channel work in `handle_leave`/`after_leave`.
 - **TCP_NODELAY on accepted connections, on by default.** The plain-HTTP
   listener accepts on `Amber::Server::TCPListener`, which sets `TCP_NODELAY` on
   each accepted socket, and the HTTPS listener sets it through Beryl

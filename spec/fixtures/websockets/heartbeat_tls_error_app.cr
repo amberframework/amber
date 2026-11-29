@@ -7,7 +7,9 @@
 #
 # The socket's wire raises `Amber::Beryl::TLS::ConnectionClosed` on every
 # flush, as a TLS socket the peer has closed can: first on the ping, then on
-# the close frame `disconnect!` writes. Each result is printed as `key=value`.
+# the close frame `disconnect!` writes. The socket is wrapped as the server
+# wraps a connection (a `BoundedProtocol` that leaves the wire to the
+# server). Each result is printed as `key=value`.
 require "../../../src/amber"
 require "../../../src/amber/tls"
 
@@ -32,21 +34,44 @@ class ClosedTLSWire < IO
   end
 end
 
+class HeartbeatProbeChannel < Amber::WebSockets::Channel
+  def handle_message(client_socket, msg); end
+end
+
 struct HeartbeatProbeSocket < Amber::WebSockets::ClientSocket
+  property list_of_disconnects = Array(String).new
+
+  channel "probe_room:*", HeartbeatProbeChannel
+
+  def on_disconnect
+    list_of_disconnects.push(id)
+  end
+
   def beat_once
     beat
   end
 
-  def is_registered? : Bool
+  def join(topic : String)
+    on_message({event: "join", topic: topic}.to_json)
+  end
+
+  def registered? : Bool
     Amber::WebSockets::ClientSockets.client_sockets.has_key?(id)
+  end
+
+  def present? : Bool
+    Amber::WebSockets::Presence.has_socket?("probe_room", id)
   end
 end
 
-web_socket = HTTP::WebSocket.new(ClosedTLSWire.new)
+wire = ClosedTLSWire.new
+web_socket = HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(wire, 1024, sync_close: false))
 context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/"), HTTP::Server::Response.new(IO::Memory.new))
 client_socket = HeartbeatProbeSocket.new(web_socket, context)
 Amber::WebSockets::ClientSockets.add_client_socket(client_socket)
-STDOUT.puts "registered_before=#{client_socket.is_registered?}"
+client_socket.join("probe_room:lobby")
+STDOUT.puts "registered_before=#{client_socket.registered?}"
+STDOUT.puts "present_before=#{client_socket.present?}"
 
 begin
   client_socket.beat_once
@@ -54,5 +79,9 @@ begin
 rescue error
   STDOUT.puts "escaped=#{error.class}"
 end
-STDOUT.puts "registered_after=#{client_socket.is_registered?}"
+STDOUT.puts "registered_after=#{client_socket.registered?}"
 STDOUT.puts "closed=#{web_socket.closed?}"
+STDOUT.puts "wire_closed=#{wire.closed?}"
+STDOUT.puts "disconnects=#{client_socket.list_of_disconnects.size}"
+STDOUT.puts "present_after=#{client_socket.present?}"
+STDOUT.puts "reconnection_entry=#{Amber::WebSockets::ClientSockets.has_disconnected_connection?(client_socket.connection_id)}"
