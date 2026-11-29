@@ -34,7 +34,9 @@ dead TLS socket as a disconnect, as it treats `IO::Error`. Closing a dead
 socket writes a close frame to the same wire, which raises again; that second
 error is now dropped too. Before, it escaped and ended the heartbeat fiber
 with an unhandled exception, after the socket had already left
-`ClientSockets`.
+`ClientSockets`. A heartbeat disconnect now also runs the cleanup a peer's
+close runs, once per socket (`on_disconnect`, channel leaves and presence,
+the reconnection entry), and closes the dead wire.
 
 ## TCP_NODELAY on accepted connections
 

@@ -21,6 +21,12 @@ private class BrokenPipeWire < IO
   end
 end
 
+# Wraps *wire* as `Amber::WebSockets::Server::Handler` wraps a connection:
+# through a `BoundedProtocol` that leaves the wire to the server.
+private def server_web_socket(wire : IO) : HTTP::WebSocket
+  HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(wire, 1024, sync_close: false))
+end
+
 module Amber
   describe WebSockets::ClientSocket do
     after_each do
@@ -101,15 +107,67 @@ module Amber
 
     describe "#beat" do
       it "disconnects a socket whose flush raises IO::Error, without raising" do
-        request = HTTP::Request.new("GET", "/")
-        web_socket = HTTP::WebSocket.new(BrokenPipeWire.new)
-        client_socket = UserSocket.new(web_socket, create_context(request))
+        wire = BrokenPipeWire.new
+        web_socket = server_web_socket(wire)
+        client_socket = UserSocket.new(web_socket, create_context(HTTP::Request.new("GET", "/")))
         Amber::WebSockets::ClientSockets.add_client_socket(client_socket)
+        client_socket.on_message({event: "join", topic: "user_room:dead_wire"}.to_json)
+        Amber::WebSockets::Presence.has_socket?("user_room", client_socket.id).should be_true
 
         client_socket.beat
 
         Amber::WebSockets::ClientSockets.client_sockets.has_key?(client_socket.id).should be_false
         web_socket.closed?.should be_true
+        wire.closed?.should be_true
+        client_socket.test_field.count("on close #{client_socket.id}").should eq 1
+        Amber::WebSockets::Presence.has_socket?("user_room", client_socket.id).should be_false
+        client_socket.subscribed_to_topic?("user_room:dead_wire").should be_false
+        Amber::WebSockets::ClientSockets.has_disconnected_connection?(client_socket.connection_id).should be_true
+      ensure
+        Amber::WebSockets::ClientSockets.clear_disconnected_connections
+        Amber::WebSockets::Presence.reset
+      end
+
+      it "runs the disconnect cleanup once when the peer closed the socket first" do
+        chan = Channel(String).new
+        http_server, ws = create_socket_server
+        client_socket = Amber::WebSockets::ClientSockets.client_sockets.values.first.as(UserSocket)
+        ws.on_close &->(_code : HTTP::WebSocket::CloseCode, _msg : String) { chan.send("closed") }
+        ws.close(HTTP::WebSocket::CloseCode::NormalClosure, "close")
+        chan.receive
+        # The client's own callback fires once it has sent its close frame;
+        # the server's `on_close` runs when that frame arrives.
+        50.times do
+          break if Amber::WebSockets::ClientSockets.has_disconnected_connection?(client_socket.connection_id)
+          sleep 10.milliseconds
+        end
+
+        client_socket.beat
+
+        client_socket.test_field.count("on close #{client_socket.id}").should eq 1
+        Amber::WebSockets::ClientSockets.client_sockets.has_key?(client_socket.id).should be_false
+        Amber::WebSockets::ClientSockets.has_disconnected_connection?(client_socket.connection_id).should be_true
+        http_server.close
+      ensure
+        Amber::WebSockets::ClientSockets.clear_disconnected_connections
+      end
+
+      it "runs the disconnect cleanup once when the peer's close follows a heartbeat disconnect" do
+        chan = Channel(String).new
+        http_server, ws = create_socket_server
+        client_socket = Amber::WebSockets::ClientSockets.client_sockets.values.first.as(UserSocket)
+        ws.on_close &->(_code : HTTP::WebSocket::CloseCode, _msg : String) { chan.send("closed") }
+
+        client_socket.disconnect!
+        chan.receive
+        # The peer answers the close frame; give the server time to read it
+        # and fire its `on_close`.
+        sleep 50.milliseconds
+
+        client_socket.test_field.count("on close #{client_socket.id}").should eq 1
+        http_server.close
+      ensure
+        Amber::WebSockets::ClientSockets.clear_disconnected_connections
       end
     end
 

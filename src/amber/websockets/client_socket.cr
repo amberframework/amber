@@ -55,6 +55,23 @@ module Amber
       # Each socket instance has its own channels (instances created from registered classes)
       property channels = Hash(String, Channel).new
 
+      # Shared by every copy of this struct, so the disconnect cleanup runs
+      # once per connection whichever copy reaches it first.
+      @disconnect_latch = DisconnectLatch.new
+
+      # Records that a socket's disconnect cleanup has started. It is a class,
+      # not part of the struct, so the copies of a `ClientSocket` held by
+      # `ClientSockets`, the heartbeat fiber and the server's `on_close`
+      # callback all share one latch.
+      private class DisconnectLatch
+        @claimed = Atomic(Bool).new(false)
+
+        # Returns `true` for the first caller only.
+        def claim : Bool
+          !@claimed.swap(true)
+        end
+      end
+
       # Add a channel class for this socket type to register
       def self.channel(channel_path, channel_class)
         @@registered_channel_classes.push({path: channel_path, channel_class: channel_class})
@@ -187,8 +204,8 @@ module Amber
         # from a TLS socket in an app that requires `amber/tls`; both disconnect, so
         # neither escapes and kills the heartbeat fiber. Closing a dead socket
         # writes a close frame to the same wire, which raises again; by then the
-        # socket is removed from `ClientSockets` and marked closed, so that
-        # error is dropped too. The macro is expanded when this method is
+        # disconnect cleanup has run and the wire is closed, so that error is
+        # logged and dropped too. The macro is expanded when this method is
         # instantiated, after every file is required.
         {% begin %}
           {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | Amber::Beryl::TLS::Error".id : "IO::Error".id %}
@@ -198,10 +215,12 @@ module Amber
             @pings.push(Time.utc)
             @pings.delete_at(0) if @pings.size > 3
             check_alive!
-          rescue {{wire_errors}}
+          rescue ping_error : {{wire_errors}}
+            Log.debug(exception: ping_error) { "Heartbeat ping failed for socket #{@id}; disconnecting it" }
             begin
               disconnect!
-            rescue {{wire_errors}}
+            rescue close_error : {{wire_errors}}
+              Log.debug(exception: close_error) { "Close frame to the dead socket #{@id} failed" }
             end
           end
         {% end %}
@@ -211,9 +230,32 @@ module Amber
         @subscription_manager.subscriptions.keys.includes?(topic.to_s)
       end
 
+      # Runs the disconnect cleanup, then sends the close frame. When the
+      # wire is dead the close frame raises; the cleanup has already run and
+      # the server's protocol has closed the wire (see `BoundedProtocol#close`).
       protected def disconnect!
-        ClientSockets.remove_client_socket(self)
+        clean_up_after_disconnect
         @socket.close unless @socket.closed?
+      end
+
+      # The one cleanup for a socket that has gone away, shared by the peer's
+      # close (`on_close` in `Server.create_endpoint`) and the heartbeat's
+      # `disconnect!`. It runs once per connection, whichever path is first:
+      # it removes the socket from `ClientSockets` (so the presence leaves are
+      # not sent back to it), leaves every subscribed channel (which untracks
+      # presence), calls `on_disconnect` and records a reconnection entry.
+      protected def clean_up_after_disconnect : Nil
+        return unless @disconnect_latch.claim
+
+        ClientSockets.remove_client_socket(self)
+        @subscription_manager.leave_every_channel(self)
+        begin
+          on_disconnect
+        rescue ex : Exception
+          on_error(ex)
+          handle_error(ex, "on_disconnect")
+        end
+        ClientSockets.track_disconnection(self)
       end
 
       protected def authorized?

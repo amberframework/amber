@@ -37,6 +37,19 @@ module Amber
         info
       end
 
+      # Sends a close frame, as `HTTP::WebSocket::Protocol#close` does. When
+      # the frame cannot be written, the wire is dead: this closes the wire
+      # itself, even though the server owns it (`sync_close: false`), so the
+      # fiber reading it and its file descriptor are released at once, and
+      # re-raises the write error. Without this, `HTTP::WebSocket#close` marks
+      # the socket closed while the wire stays open.
+      def close(code : HTTP::WebSocket::CloseCode? = nil, message = nil) : Nil
+        super
+      rescue ex
+        @io.close
+        raise ex
+      end
+
       private def reject_oversized_message : NoReturn
         close(HTTP::WebSocket::CloseCode::MessageTooBig, "Message exceeds #{@max_message_bytes} bytes")
         raise IO::Error.new("WebSocket message exceeds #{@max_message_bytes} bytes")

@@ -28,6 +28,14 @@ crystal-alpha 1.22.3-incremental-7 and Amber CLI 2.0.19. Notes:
   second error escaped `beat` and ended the heartbeat fiber with an unhandled
   exception, after the socket had left `ClientSockets`. Specs cover both
   errors; the TLS one builds a fixture that requires `amber/tls`.
+- **A heartbeat disconnect runs the full disconnect cleanup and closes the
+  wire.** The heartbeat and the peer's close now share one cleanup, run once
+  per socket: it leaves every joined channel (so presence no longer lists the
+  socket), calls `on_disconnect`, records the reconnection entry and removes
+  the socket from `ClientSockets`. Before, the heartbeat only removed the
+  socket. When the close frame to a dead wire fails, the server's protocol
+  (`Amber::WebSockets::BoundedProtocol#close`) now closes the wire itself, and
+  `beat` logs the errors it drops at debug level.
 - **Upgrading from beta.16:** drop `-Duse_openssl` from build scripts; it no
   longer does anything. An app whose database uses client certificates, which
   beta.16 told to build with `-Duse_openssl`, moves to Grant 0.30.0 for

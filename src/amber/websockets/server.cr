@@ -41,10 +41,10 @@ module Amber
             instance.on_message(message)
           end
 
+          # Also fires when a read fails, for instance after the heartbeat has
+          # closed a dead wire; the cleanup runs once either way.
           socket.on_close do
-            instance.on_disconnect
-            ClientSockets.track_disconnection(instance)
-            ClientSockets.remove_client_socket(instance)
+            instance.clean_up_after_disconnect
           end
         end
       end

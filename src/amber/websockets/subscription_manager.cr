@@ -26,6 +26,15 @@ module Amber
         client_socket.handle_error(ex, "subscription_dispatch")
       end
 
+      # Leaves every channel the socket has joined, as a "leave" event for
+      # each would, so each channel's `handle_leave` and `after_leave` run
+      # and the socket's presence is untracked. Called once when the socket
+      # disconnects.
+      def leave_every_channel(client_socket) : Nil
+        subscriptions.each_value(&.unsubscribe_from_channel(client_socket))
+        subscriptions.clear
+      end
+
       private def join(client_socket, message)
         return if subscriptions[message["topic"]]?
         if channel = client_socket.class.get_topic_channel(WebSockets.topic_path(message["topic"]))
