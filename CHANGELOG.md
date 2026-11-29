@@ -21,8 +21,12 @@
   peer acknowledged the one before, and Linux delays that acknowledgment 40 ms
   or more.
 - The vendored Beryl (`src/amber/vendor`, `Amber::Beryl`) moves from 6afec73 to
-  Beryl main with the TCP_NODELAY change, re-vendored with Beryl's
-  `scripts/vendor_into.rb`.
+  Beryl 0.2.5 (cc0948f), re-vendored with Beryl's `scripts/vendor_into.rb`
+  and pinned by commit and per-file sha256 in `BERYL_VENDORED.json`. It brings
+  0.2.4's TCP_NODELAY on `Beryl::TLS::Server`'s accepted sockets and x86-64
+  speed work (AES-GCM, ChaCha20-Poly1305, SHA-512, RSA, P-256, X25519 and
+  Ed25519 on the vector and wide-multiply instructions, chosen at run time),
+  and 0.2.5's MD5 at OpenSSL's speed on AMD Zen.
 - **BREACH guard for compressed responses (CVE-2013-3587).**
   `Amber::Pipe::Compression` now sends the identity coding to a cross-site
   request that is not a top-level page load (`Sec-Fetch-Site: cross-site`

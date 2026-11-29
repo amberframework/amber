@@ -68,7 +68,10 @@ module Amber::Beryl::Crypto::Compatibility
     # round combines the two older variables first. The empty assembly
     # statements mark values the optimizer must keep as written. They emit no
     # instruction; without them it rewrites the first round's function into
-    # four operations and regroups two sums so that they wait for `b`.
+    # four operations and regroups two sums so that they wait for `b`. Every
+    # step's early sum is held the same way: otherwise the constant is folded
+    # into the step's last addition, which on x86-64 becomes a three-operand
+    # `lea`, two cycles on AMD Zen 3 and Zen 4 and on the chain of every step.
     private def compress(list_of_blocks : Bytes) : Nil
       x = uninitialized UInt32[16]
       # The loop runs once per whole block, so every read below stays
@@ -123,24 +126,27 @@ module Amber::Beryl::Crypto::Compatibility
             asm("" : "=r"(%masked) : "0"(%masked))
             %mixed = {{ rd }} ^ %masked
             %early = {{ ra }} &+ x[{{ word_index }}] &+ {{ sine_table[i] }}
-            {% if i == 0 %}
-              asm("" : "=r"(%early) : "0"(%early))
-            {% end %}
+            asm("" : "=r"(%early) : "0"(%early))
             %sum = %early &+ %mixed
           {% elsif i < 32 %}
             {% word_index = (5 * i + 1) % 16 %}
             %early = ({{ ra }} &+ x[{{ word_index }}] &+ {{ sine_table[i] }}) &+ ({{ rc }} & ~{{ rd }})
+            asm("" : "=r"(%early) : "0"(%early))
             %sum = %early &+ ({{ rb }} & {{ rd }})
           {% elsif i < 48 %}
             {% word_index = (3 * i + 5) % 16 %}
             %older = {{ rc }} ^ {{ rd }}
             asm("" : "=r"(%older) : "0"(%older))
             %mixed = {{ rb }} ^ %older
-            %sum = ({{ ra }} &+ x[{{ word_index }}] &+ {{ sine_table[i] }}) &+ %mixed
+            %early = {{ ra }} &+ x[{{ word_index }}] &+ {{ sine_table[i] }}
+            asm("" : "=r"(%early) : "0"(%early))
+            %sum = %early &+ %mixed
           {% else %}
             {% word_index = (7 * i) % 16 %}
             %mixed = {{ rc }} ^ ({{ rb }} | ~{{ rd }})
-            %sum = ({{ ra }} &+ x[{{ word_index }}] &+ {{ sine_table[i] }}) &+ %mixed
+            %early = {{ ra }} &+ x[{{ word_index }}] &+ {{ sine_table[i] }}
+            asm("" : "=r"(%early) : "0"(%early))
+            %sum = %early &+ %mixed
           {% end %}
           {{ ra }} = {{ rb }} &+ %sum.rotate_left({{ list_of_shifts[i // 16][i % 4] }})
         {% end %}
