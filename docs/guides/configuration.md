@@ -93,9 +93,13 @@ key (P-256, RSA of 2,048 to 4,096 bits, or Ed25519). The listener reads the
 client's server name (SNI) and offers ALPN `http/1.1`. A client that cannot
 speak TLS 1.3 is refused.
 
-`Amber::TLS.compiled_in?` tells whether the app has it. For one release, a
-build with `-Duse_openssl` serves the same settings from OpenSSL instead,
-still TLS 1.3 only; that flag and `-Dwithout_openssl` exclude each other.
+`Amber::TLS.compiled_in?` tells whether the app has it. Beryl is the only TLS
+backend; there is no OpenSSL build option. An app upgrading from beta.16
+drops `-Duse_openssl` from its build scripts, because the flag no longer does
+anything. If its database uses client certificates, which beta.16 served
+only with `-Duse_openssl`, it moves to Grant 0.30.0 for PostgreSQL
+(`sslcert` and `sslkey` on Beryl) or crystal-mysql 0.19.0 for MySQL
+(`ssl-cert` and `ssl-key` on Beryl), and builds with no flag.
 
 #### Running behind a TLS-terminating proxy
 

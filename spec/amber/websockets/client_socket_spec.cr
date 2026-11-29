@@ -1,5 +1,32 @@
 require "../../spec_helper"
 
+# A wire whose peer is gone: reads see end of stream and every flush raises
+# `IO::Error`, on the ping and again on the close frame.
+private class BrokenPipeWire < IO
+  getter? closed = false
+
+  def read(slice : Bytes) : Int32
+    0
+  end
+
+  def write(slice : Bytes) : Nil
+  end
+
+  def flush
+    raise IO::Error.new("Broken pipe")
+  end
+
+  def close
+    @closed = true
+  end
+end
+
+# Wraps *wire* as `Amber::WebSockets::Server::Handler` wraps a connection:
+# through a `BoundedProtocol` that leaves the wire to the server.
+private def server_web_socket(wire : IO) : HTTP::WebSocket
+  HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(wire, 1024, sync_close: false))
+end
+
 module Amber
   describe WebSockets::ClientSocket do
     after_each do
@@ -75,6 +102,127 @@ module Amber
       it "should default to true" do
         _, client_socket = create_user_socket
         client_socket.on_connect.should be_true
+      end
+    end
+
+    describe "#beat" do
+      it "disconnects a socket whose flush raises IO::Error, without raising" do
+        wire = BrokenPipeWire.new
+        web_socket = server_web_socket(wire)
+        client_socket = UserSocket.new(web_socket, create_context(HTTP::Request.new("GET", "/")))
+        Amber::WebSockets::ClientSockets.add_client_socket(client_socket)
+        client_socket.on_message({event: "join", topic: "user_room:dead_wire"}.to_json)
+        Amber::WebSockets::Presence.has_socket?("user_room", client_socket.id).should be_true
+
+        client_socket.beat
+
+        Amber::WebSockets::ClientSockets.client_sockets.has_key?(client_socket.id).should be_false
+        web_socket.closed?.should be_true
+        wire.closed?.should be_true
+        client_socket.test_field.count("on close #{client_socket.id}").should eq 1
+        Amber::WebSockets::Presence.has_socket?("user_room", client_socket.id).should be_false
+        client_socket.subscribed_to_topic?("user_room:dead_wire").should be_false
+        Amber::WebSockets::ClientSockets.has_disconnected_connection?(client_socket.connection_id).should be_true
+      ensure
+        Amber::WebSockets::ClientSockets.clear_disconnected_connections
+        Amber::WebSockets::Presence.reset
+      end
+
+      it "runs the disconnect cleanup once when the peer closed the socket first" do
+        chan = Channel(String).new
+        http_server, ws = create_socket_server
+        client_socket = Amber::WebSockets::ClientSockets.client_sockets.values.first.as(UserSocket)
+        ws.on_close &->(_code : HTTP::WebSocket::CloseCode, _msg : String) { chan.send("closed") }
+        ws.close(HTTP::WebSocket::CloseCode::NormalClosure, "close")
+        chan.receive
+        # The client's own callback fires once it has sent its close frame;
+        # the server's `on_close` runs when that frame arrives.
+        50.times do
+          break if Amber::WebSockets::ClientSockets.has_disconnected_connection?(client_socket.connection_id)
+          sleep 10.milliseconds
+        end
+
+        client_socket.beat
+
+        client_socket.test_field.count("on close #{client_socket.id}").should eq 1
+        Amber::WebSockets::ClientSockets.client_sockets.has_key?(client_socket.id).should be_false
+        Amber::WebSockets::ClientSockets.has_disconnected_connection?(client_socket.connection_id).should be_true
+        http_server.close
+      ensure
+        Amber::WebSockets::ClientSockets.clear_disconnected_connections
+      end
+
+      it "runs the disconnect cleanup once when the peer's close follows a heartbeat disconnect" do
+        chan = Channel(String).new
+        http_server, ws = start_socket_server(Amber::WebSockets::CleanupCountingSocket)
+        client_socket = registered_server_socket(Amber::WebSockets::CleanupCountingSocket)
+        ws.on_close &->(_code : HTTP::WebSocket::CloseCode, _msg : String) { chan.send("closed") }
+
+        client_socket.disconnect!
+        chan.receive
+        # The peer answers the close frame; the server's `on_close` then makes
+        # the second cleanup attempt, which the latch turns away.
+        wait_until { client_socket.list_of_cleanup_attempts.size >= 2 }
+
+        client_socket.list_of_cleanup_attempts.size.should eq 2
+        client_socket.list_of_disconnects.size.should eq 1
+        http_server.close
+      ensure
+        Amber::WebSockets::ClientSockets.clear_disconnected_connections
+      end
+    end
+
+    describe "#disconnect! during a slow on_disconnect" do
+      it "ignores a join that arrives while the cleanup runs" do
+        # The client never reads, so it keeps sending after the server's
+        # close frame, as a client that ignores pings can.
+        http_server, ws = start_socket_server(SlowDisconnectSocket, run_client: false)
+        slow_socket = registered_server_socket(SlowDisconnectSocket)
+
+        ws.send({event: "join", topic: "slow_room:1"}.to_json)
+        wait_until { Amber::WebSockets::Presence.has_socket?("slow_room", slow_socket.id) }
+        Amber::WebSockets::Presence.has_socket?("slow_room", slow_socket.id).should be_true
+
+        # The heartbeat's no-pong path: the wire still works, and the peer
+        # sends a join while `on_disconnect` sleeps.
+        spawn { slow_socket.disconnect! }
+        sleep 10.milliseconds
+        ws.send({event: "join", topic: "slow_room:2"}.to_json)
+        wait_until { Amber::WebSockets::ClientSockets.has_disconnected_connection?(slow_socket.connection_id) }
+
+        slow_socket.list_of_disconnects.size.should eq 1
+        Amber::WebSockets::Presence.has_socket?("slow_room", slow_socket.id).should be_false
+        slow_socket.subscribed_to_topic?("slow_room:1").should be_false
+        slow_socket.subscribed_to_topic?("slow_room:2").should be_false
+        http_server.close
+      ensure
+        Amber::WebSockets::ClientSockets.clear_disconnected_connections
+        Amber::WebSockets::Presence.reset
+      end
+    end
+
+    describe "#disconnect! during a slow handle_joined" do
+      it "undoes the join once it finishes, so it leaves no presence or subscription" do
+        http_server, ws = start_socket_server(SlowJoinSocket)
+        slow_socket = registered_server_socket(SlowJoinSocket)
+
+        # `handle_joined` sleeps 100 ms; the heartbeat disconnects once it
+        # has started.
+        ws.send({event: "join", topic: "gate_room:1"}.to_json)
+        wait_until { slow_socket.list_of_started_joins.size == 1 }
+        slow_socket.list_of_started_joins.size.should eq 1
+        slow_socket.disconnect!
+        wait_until { slow_socket.list_of_finished_joins.size == 1 }
+        Fiber.yield
+
+        slow_socket.list_of_finished_joins.size.should eq 1
+        slow_socket.list_of_disconnects.size.should eq 1
+        Amber::WebSockets::Presence.has_socket?("gate_room", slow_socket.id).should be_false
+        slow_socket.subscribed_to_topic?("gate_room:1").should be_false
+        http_server.close
+      ensure
+        Amber::WebSockets::ClientSockets.clear_disconnected_connections
+        Amber::WebSockets::Presence.reset
       end
     end
 

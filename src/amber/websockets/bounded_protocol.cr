@@ -11,6 +11,8 @@ module Amber
     # code 1009 (message too big) and stops reading, so an oversized message
     # is never assembled.
     class BoundedProtocol < HTTP::WebSocket::Protocol
+      Log = ::Log.for(self)
+
       getter max_message_bytes : Int64
 
       @data_message_bytes = 0_i64
@@ -35,6 +37,33 @@ module Amber
           @data_message_bytes = 0_i64 if info.final
         end
         info
+      end
+
+      # Sends a close frame, as `HTTP::WebSocket::Protocol#close` does. When
+      # the frame cannot be written, the wire is dead: this closes the wire
+      # itself, even though the server owns it (`sync_close: false`), so the
+      # fiber reading it and its file descriptor are released at once, and
+      # re-raises the write error (an error from closing the wire is logged,
+      # so the write error stays the cause). Without this,
+      # `HTTP::WebSocket#close` marks the socket closed while the wire stays
+      # open.
+      #
+      # The wire errors are `IO::Error`, plus `Amber::Beryl::TLS::Error` in an
+      # app that requires `amber/tls`, as in `ClientSocket#beat`; the macro is
+      # expanded when this method is instantiated, after every file is
+      # required.
+      def close(code : HTTP::WebSocket::CloseCode? = nil, message = nil) : Nil
+        super
+      rescue write_error
+        {% begin %}
+          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | Amber::Beryl::TLS::Error".id : "IO::Error".id %}
+          begin
+            @io.close
+          rescue close_error : {{wire_errors}}
+            Log.debug(exception: close_error) { "Closing the wire after a failed close frame also failed" }
+          end
+        {% end %}
+        raise write_error
       end
 
       private def reject_oversized_message : NoReturn

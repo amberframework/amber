@@ -30,6 +30,75 @@ struct TextDecoderSocket < Amber::WebSockets::ClientSocket
   end
 end
 
+# A socket whose `on_disconnect` yields for a while, as one that writes to a
+# database does, so a spec can send it a message during the cleanup.
+struct SlowDisconnectSocket < Amber::WebSockets::ClientSocket
+  property list_of_disconnects = Array(String).new
+
+  channel "slow_room:*", SlowRoomChannel
+
+  def on_disconnect
+    sleep 100.milliseconds
+    list_of_disconnects.push(id)
+  end
+end
+
+class SlowRoomChannel < Amber::WebSockets::Channel
+  def handle_message(client_socket, msg); end
+end
+
+# A socket whose channel's `handle_joined` yields for a while, as one that
+# checks room membership in a database does, so a spec can disconnect it
+# while a join is still in progress.
+struct SlowJoinSocket < Amber::WebSockets::ClientSocket
+  property list_of_disconnects = Array(String).new
+  property list_of_started_joins = Array(String).new
+  property list_of_finished_joins = Array(String).new
+
+  channel "gate_room:*", GateRoomChannel
+
+  def on_disconnect
+    list_of_disconnects.push(id)
+  end
+end
+
+class GateRoomChannel < Amber::WebSockets::Channel
+  def handle_joined(client_socket, msg)
+    if client_socket.responds_to?(:list_of_started_joins)
+      client_socket.list_of_started_joins.push(client_socket.id)
+    end
+    sleep 100.milliseconds
+  end
+
+  def after_join(client_socket)
+    if client_socket.responds_to?(:list_of_finished_joins)
+      client_socket.list_of_finished_joins.push(client_socket.id)
+    end
+  end
+
+  def handle_message(client_socket, msg); end
+end
+
+# Counts every disconnect cleanup attempt, including the ones the run-once
+# latch turns away, so a spec can wait until both disconnect paths have
+# fired. It is declared inside `Amber::WebSockets` so its override can stay
+# protected, as the library's method is, and still be called by `Server`.
+module Amber::WebSockets
+  struct CleanupCountingSocket < ClientSocket
+    property list_of_disconnects = Array(String).new
+    property list_of_cleanup_attempts = Array(String).new
+
+    def on_disconnect
+      list_of_disconnects.push(id)
+    end
+
+    protected def clean_up_after_disconnect : Nil
+      list_of_cleanup_attempts.push(id)
+      super
+    end
+  end
+end
+
 class UserChannel < Amber::WebSockets::Channel
   property test_field = Array(String).new
   property list_of_errors = Array(Exception).new
