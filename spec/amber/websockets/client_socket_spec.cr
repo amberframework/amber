@@ -1,5 +1,26 @@
 require "../../spec_helper"
 
+# A wire whose peer is gone: reads see end of stream and every flush raises
+# `IO::Error`, on the ping and again on the close frame.
+private class BrokenPipeWire < IO
+  getter? closed = false
+
+  def read(slice : Bytes) : Int32
+    0
+  end
+
+  def write(slice : Bytes) : Nil
+  end
+
+  def flush
+    raise IO::Error.new("Broken pipe")
+  end
+
+  def close
+    @closed = true
+  end
+end
+
 module Amber
   describe WebSockets::ClientSocket do
     after_each do
@@ -75,6 +96,20 @@ module Amber
       it "should default to true" do
         _, client_socket = create_user_socket
         client_socket.on_connect.should be_true
+      end
+    end
+
+    describe "#beat" do
+      it "disconnects a socket whose flush raises IO::Error, without raising" do
+        request = HTTP::Request.new("GET", "/")
+        web_socket = HTTP::WebSocket.new(BrokenPipeWire.new)
+        client_socket = UserSocket.new(web_socket, create_context(request))
+        Amber::WebSockets::ClientSockets.add_client_socket(client_socket)
+
+        client_socket.beat
+
+        Amber::WebSockets::ClientSockets.client_sockets.has_key?(client_socket.id).should be_false
+        web_socket.closed?.should be_true
       end
     end
 

@@ -283,15 +283,18 @@ for apps built with crystal-alpha:
   `Compress::Gzip`, `Compress::Zlib` and `Compress::Zip` on Mica's DEFLATE by
   default (`-Duse_libz` opts back in), and Amber serves `gzip` and `br` from
   Mica. A default app links no libz.
-- **OpenSSL is being replaced by Beryl TLS.** Since beta.15, signed and
-  encrypted cookies, sessions, COSE and digests run on Beryl, and
-  `require "http/server"` brings in no OpenSSL, so a default app links no
-  libssl or libcrypto. TLS is what remains: `require "amber/tls"` (the HTTPS
-  listener and SMTP STARTTLS), `HTTP::Client` and database TLS use OpenSSL
-  until Beryl's TLS ships. The order is Beryl TLS 1.3 as server and client,
-  then `amber/tls` on Beryl, then a TLS 1.2 client with `HTTP::Client` and
-  Grant's PostgreSQL and MySQL TLS on Beryl, then Beryl as the default with
-  OpenSSL behind a flag.
+- **OpenSSL is replaced by Beryl TLS.** Since beta.15, signed and encrypted
+  cookies, sessions, COSE and digests run on Beryl, and
+  `require "http/server"` brings in no OpenSSL. Since beta.17,
+  `require "amber/tls"` (the HTTPS listener and the mailer's STARTTLS and
+  implicit TLS) runs on Beryl in every build: TLS 1.3 only, with no OpenSSL
+  flag (`-Duse_openssl`, the one-release opt-out from beta.16, is removed).
+  Grant 0.30.0's PostgreSQL TLS and crystal-mysql 0.19.0's MySQL TLS, client
+  certificates included, are Beryl TLS 1.3 only too. `HTTP::Client` over
+  HTTPS still uses the standard library's OpenSSL; the remaining step is a
+  Beryl TLS 1.3 client for it. TLS 1.2 is not planned.
+  (Updated 2026-11-28; the plan written on 2026-11-24 kept OpenSSL behind a
+  flag and planned a TLS 1.2 client.)
 - **The Boehm collector (libgc) stays, statically linked.** A collector
   written in Crystal would be a mission of its own.
 - The operating system layer stays: libSystem on macOS; libc, libm and
