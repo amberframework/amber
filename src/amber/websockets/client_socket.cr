@@ -70,6 +70,11 @@ module Amber
         def claim : Bool
           !@claimed.swap(true)
         end
+
+        # Returns whether the cleanup has started.
+        def claimed? : Bool
+          @claimed.get
+        end
       end
 
       # Add a channel class for this socket type to register
@@ -230,12 +235,16 @@ module Amber
         @subscription_manager.subscriptions.keys.includes?(topic.to_s)
       end
 
-      # Runs the disconnect cleanup, then sends the close frame. When the
-      # wire is dead the close frame raises; the cleanup has already run and
-      # the server's protocol has closed the wire (see `BoundedProtocol#close`).
+      # Closes the socket, then runs the disconnect cleanup. `close` marks the
+      # socket closed before it writes the close frame, so a message read
+      # while the cleanup runs (an `on_disconnect` that yields, for instance)
+      # is ignored instead of rejoining a channel. When the wire is dead the
+      # close frame raises; the server's protocol has then closed the wire
+      # (see `BoundedProtocol#close`) and the cleanup still runs.
       protected def disconnect!
-        clean_up_after_disconnect
         @socket.close unless @socket.closed?
+      ensure
+        clean_up_after_disconnect
       end
 
       # The one cleanup for a socket that has gone away, shared by the peer's
@@ -248,14 +257,15 @@ module Amber
         return unless @disconnect_latch.claim
 
         ClientSockets.remove_client_socket(self)
-        @subscription_manager.leave_every_channel(self)
         begin
+          @subscription_manager.leave_every_channel(self)
           on_disconnect
         rescue ex : Exception
           on_error(ex)
           handle_error(ex, "on_disconnect")
+        ensure
+          ClientSockets.track_disconnection(self)
         end
-        ClientSockets.track_disconnection(self)
       end
 
       protected def authorized?
@@ -263,7 +273,7 @@ module Amber
       end
 
       protected def on_message(message)
-        if @socket.closed?
+        if @socket.closed? || @disconnect_latch.claimed?
           Log.error { "Ignoring message sent to closed socket" }
         else
           decoded = decode_message(message)

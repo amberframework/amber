@@ -11,6 +11,8 @@ module Amber
     # code 1009 (message too big) and stops reading, so an oversized message
     # is never assembled.
     class BoundedProtocol < HTTP::WebSocket::Protocol
+      Log = ::Log.for(self)
+
       getter max_message_bytes : Int64
 
       @data_message_bytes = 0_i64
@@ -41,13 +43,19 @@ module Amber
       # the frame cannot be written, the wire is dead: this closes the wire
       # itself, even though the server owns it (`sync_close: false`), so the
       # fiber reading it and its file descriptor are released at once, and
-      # re-raises the write error. Without this, `HTTP::WebSocket#close` marks
-      # the socket closed while the wire stays open.
+      # re-raises the write error (an error from closing the wire is logged,
+      # so the write error stays the cause). Without this,
+      # `HTTP::WebSocket#close` marks the socket closed while the wire stays
+      # open.
       def close(code : HTTP::WebSocket::CloseCode? = nil, message = nil) : Nil
         super
-      rescue ex
-        @io.close
-        raise ex
+      rescue write_error
+        begin
+          @io.close
+        rescue close_error
+          Log.debug(exception: close_error) { "Closing the wire after a failed close frame also failed" }
+        end
+        raise write_error
       end
 
       private def reject_oversized_message : NoReturn

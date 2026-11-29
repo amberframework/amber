@@ -31,8 +31,9 @@ module Amber
       # and the socket's presence is untracked. Called once when the socket
       # disconnects.
       def leave_every_channel(client_socket) : Nil
-        subscriptions.each_value(&.unsubscribe_from_channel(client_socket))
+        list_of_joined_channels = subscriptions.values
         subscriptions.clear
+        list_of_joined_channels.each(&.unsubscribe_from_channel(client_socket))
       end
 
       private def join(client_socket, message)

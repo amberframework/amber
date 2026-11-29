@@ -160,14 +160,70 @@ module Amber
 
         client_socket.disconnect!
         chan.receive
-        # The peer answers the close frame; give the server time to read it
-        # and fire its `on_close`.
-        sleep 50.milliseconds
+        # The peer answers the close frame; the server's `on_close` then makes
+        # the second cleanup attempt, which the latch turns away.
+        100.times do
+          break if client_socket.list_of_cleanup_attempts.size >= 2
+          sleep 10.milliseconds
+        end
 
+        client_socket.list_of_cleanup_attempts.size.should eq 2
         client_socket.test_field.count("on close #{client_socket.id}").should eq 1
         http_server.close
       ensure
         Amber::WebSockets::ClientSockets.clear_disconnected_connections
+      end
+    end
+
+    describe "#disconnect! during a slow on_disconnect" do
+      it "ignores a join that arrives while the cleanup runs" do
+        port_channel = Channel(Int32).new
+        http_server = nil
+        spawn do
+          handler = Amber::WebSockets::Server.create_endpoint("/", SlowDisconnectSocket)
+          http_server = server = HTTP::Server.new(handler)
+          port_channel.send(server.bind_unused_port.port)
+          server.listen
+        end
+        ws = HTTP::WebSocket.new("ws://127.0.0.1:#{port_channel.receive}")
+        spawn { ws.run }
+
+        server_socket = nil
+        100.times do
+          break if server_socket = Amber::WebSockets::ClientSockets.client_sockets.values.first?.try(&.as?(SlowDisconnectSocket))
+          sleep 10.milliseconds
+        end
+        slow_socket = server_socket.should be_a(SlowDisconnectSocket)
+
+        ws.send({event: "join", topic: "slow_room:1"}.to_json)
+        100.times do
+          break if Amber::WebSockets::Presence.has_socket?("slow_room", slow_socket.id)
+          sleep 10.milliseconds
+        end
+        Amber::WebSockets::Presence.has_socket?("slow_room", slow_socket.id).should be_true
+
+        # The heartbeat's no-pong path: the wire still works, and the peer
+        # sends a join while `on_disconnect` sleeps.
+        spawn { slow_socket.disconnect! }
+        sleep 10.milliseconds
+        begin
+          ws.send({event: "join", topic: "slow_room:2"}.to_json)
+        rescue IO::Error
+          # The peer may already have answered the close frame.
+        end
+        100.times do
+          break if Amber::WebSockets::ClientSockets.has_disconnected_connection?(slow_socket.connection_id)
+          sleep 10.milliseconds
+        end
+
+        slow_socket.list_of_disconnects.size.should eq 1
+        Amber::WebSockets::Presence.has_socket?("slow_room", slow_socket.id).should be_false
+        slow_socket.subscribed_to_topic?("slow_room:1").should be_false
+        slow_socket.subscribed_to_topic?("slow_room:2").should be_false
+        http_server.try(&.close)
+      ensure
+        Amber::WebSockets::ClientSockets.clear_disconnected_connections
+        Amber::WebSockets::Presence.reset
       end
     end
 

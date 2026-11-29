@@ -4,8 +4,17 @@ struct UserSocket < Amber::WebSockets::ClientSocket
 
   channel "user_room:*", UserChannel
 
+  # One entry per call, including the calls the run-once latch turns away,
+  # so a spec can wait until both disconnect paths have fired.
+  property list_of_cleanup_attempts = Array(String).new
+
   def on_disconnect(**args)
     test_field.push("on close #{self.id}")
+  end
+
+  def clean_up_after_disconnect : Nil
+    list_of_cleanup_attempts.push(id)
+    super
   end
 
   def on_reconnect
@@ -28,6 +37,23 @@ struct TextDecoderSocket < Amber::WebSockets::ClientSocket
   def self.decoder : Amber::WebSockets::Decoders::Decoder
     Amber::WebSockets::Decoders::TextDecoder.new
   end
+end
+
+# A socket whose `on_disconnect` yields for a while, as one that writes to a
+# database does, so a spec can send it a message during the cleanup.
+struct SlowDisconnectSocket < Amber::WebSockets::ClientSocket
+  property list_of_disconnects = Array(String).new
+
+  channel "slow_room:*", SlowRoomChannel
+
+  def on_disconnect
+    sleep 100.milliseconds
+    list_of_disconnects.push(id)
+  end
+end
+
+class SlowRoomChannel < Amber::WebSockets::Channel
+  def handle_message(client_socket, msg); end
 end
 
 class UserChannel < Amber::WebSockets::Channel
