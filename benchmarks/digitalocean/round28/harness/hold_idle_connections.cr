@@ -87,13 +87,20 @@ module Round28
       done = Channel(Nil).new
       @concurrency.times do
         spawn do
-          until list_of_clients.size + @in_flight >= batch_target || @stop_requested
-            @in_flight += 1
-            client = open_one
-            @in_flight -= 1
-            list_of_clients << client if client
+          begin
+            until list_of_clients.size + @in_flight >= batch_target || @stop_requested
+              @in_flight += 1
+              begin
+                client = open_one
+              ensure
+                @in_flight -= 1
+              end
+              list_of_clients << client if client
+            end
+          ensure
+            # Whatever ends this fiber, open_batch still gets its reply and the holder never waits for good.
+            done.send(nil)
           end
-          done.send(nil)
         end
       end
       @concurrency.times { done.receive }

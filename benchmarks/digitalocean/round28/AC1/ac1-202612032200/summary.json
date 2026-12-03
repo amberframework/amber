@@ -1,6 +1,6 @@
 {
   "card_dir": "/Users/crimsonknight/.claude/jobs/b9de3fa5/tmp/amber/.claude/worktrees/round28-ac1/benchmarks/digitalocean/round28/AC1/ac1-202612032200",
-  "generated_at": "2026-12-03T23:12:52Z",
+  "generated_at": "2026-12-03T23:31:13Z",
   "cells": {
     "T0-Dnew-P3-C16-R1002-dnew": {
       "runs": [
@@ -2530,8 +2530,10 @@
           },
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 32,
-            "server segments per connection (median)": 6,
-            "server payload bytes per connection (median)": 734
+            "server segments per connection (median)": 6.0,
+            "server payload bytes per connection (median)": 734.0,
+            "server segments holding only a record header, per connection (median)": 1.0,
+            "complete connections": 28
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -2701,8 +2703,10 @@
           },
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 30,
-            "server segments per connection (median)": 8,
-            "server payload bytes per connection (median)": 734
+            "server segments per connection (median)": 8.0,
+            "server payload bytes per connection (median)": 734.0,
+            "server segments holding only a record header, per connection (median)": 1.0,
+            "complete connections": 28
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -2873,7 +2877,9 @@
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 30,
             "server segments per connection (median)": 8,
-            "server payload bytes per connection (median)": 734
+            "server payload bytes per connection (median)": 734,
+            "server segments holding only a record header, per connection (median)": 1,
+            "complete connections": 23
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -3026,7 +3032,10 @@
       },
       "tls_server_hellos": {
         "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 92,
-        "oha new connections: server segments per connection (median of runs)": 8
+        "oha new connections: complete connections": 79,
+        "oha new connections: server segments per connection (median of runs)": 8.0,
+        "oha new connections: server payload bytes per connection (median of runs)": 734.0,
+        "oha new connections: server segments holding only a record header, per connection (median of runs)": 1.0
       },
       "tls_probes_refusing_tls_1_2": [
         true,
@@ -3820,8 +3829,10 @@
           },
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 37,
-            "server segments per connection (median)": 4.0,
-            "server payload bytes per connection (median)": 836.0
+            "server segments per connection (median)": 4,
+            "server payload bytes per connection (median)": 836,
+            "server segments holding only a record header, per connection (median)": 0,
+            "complete connections": 33
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -3992,7 +4003,9 @@
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 43,
             "server segments per connection (median)": 4.0,
-            "server payload bytes per connection (median)": 836.0
+            "server payload bytes per connection (median)": 836.0,
+            "server segments holding only a record header, per connection (median)": 0.0,
+            "complete connections": 34
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -4163,7 +4176,9 @@
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 37,
             "server segments per connection (median)": 4.0,
-            "server payload bytes per connection (median)": 836.0
+            "server payload bytes per connection (median)": 836.0,
+            "server segments holding only a record header, per connection (median)": 0.0,
+            "complete connections": 34
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -4316,7 +4331,10 @@
       },
       "tls_server_hellos": {
         "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 117,
-        "oha new connections: server segments per connection (median of runs)": 4.0
+        "oha new connections: complete connections": 101,
+        "oha new connections: server segments per connection (median of runs)": 4.0,
+        "oha new connections: server payload bytes per connection (median of runs)": 836.0,
+        "oha new connections: server segments holding only a record header, per connection (median of runs)": 0.0
       },
       "tls_probes_refusing_tls_1_2": [
         true,

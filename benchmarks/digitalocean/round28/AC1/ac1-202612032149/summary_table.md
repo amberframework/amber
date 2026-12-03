@@ -1,6 +1,6 @@
-| Cell | Runs kept | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | vs T0: CPU | vs T0: req/s | GC heap alloc B/req | Wire in/out B/req | New-conn CPU µs (T1: resumed TLS) | Full TLS handshake CPU µs | Peak RSS MiB |
+| Cell | Runs kept | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | vs T0: CPU | vs T0: req/s | GC heap alloc B/req | Wire in/out B/req | New-conn CPU µs (T1: mostly resumed TLS) | Full TLS handshake CPU µs | Peak RSS MiB, median (range) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| T1-Dnew-P1-C256-R1002-dnew-soak1800s | 3/3 | 12,360 | 11,698-13,889 | 20.155 | 45.163 | 77.2 |  |  | 16,580 | 552/322 | n/a | n/a | 54.7 |
+| T1-Dnew-P1-C256-R1002-dnew-soak1800s | 3/3 | 12,360 | 11,698-13,889 | 20.155 | 45.163 | 77.2 |  |  | 16,580 | 552/322 | n/a | n/a | 39.8 (38.9-54.7) |
 
 | Idle cell | Level | Held (per pair) | On target | Process B/conn | Kernel TCP buffers B/conn | Kernel slab B/conn | Whole machine B/conn |
 |---|---|---|---|---:|---:|---:|---:|

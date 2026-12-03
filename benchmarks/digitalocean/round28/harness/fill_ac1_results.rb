@@ -1,10 +1,10 @@
 #!/usr/bin/ruby
-# Fills AC1/RESULTS.md's table placeholders from each session's summary_table.md and summary.json,
-# so every number in the report comes from analyze.rb's output. Run from the harness folder after
+# Writes AC1/RESULTS.md from AC1/RESULTS.template.md, filling each placeholder (P0_TABLE, KEPT_P1, ...)
+# from the sessions' summary_table.md and summary.json, so every table in the report comes from
+# analyze.rb's output. Run from the harness folder after
 # analyze.rb has run on every AC1 session:
 #   /usr/bin/ruby fill_ac1_results.rb
-# It replaces each placeholder once (P0_TABLE, KEPT_P1, ...); the committed RESULTS.md is already
-# filled, so a rerun stops at the first missing placeholder and changes nothing.
+# Edit the prose in RESULTS.template.md, then rerun this; RESULTS.md is generated.
 require "json"
 
 AC1 = File.expand_path("../AC1", __dir__)
@@ -74,7 +74,7 @@ diff_rows = ["| Payload | Connections | D-old (OpenSSL) | D-new (Beryl) | D-new 
 end
 
 path = File.join(AC1, "RESULTS.md")
-text = File.read(path)
+text = File.read(File.join(AC1, "RESULTS.template.md"))
 fills = {
   "P0_TABLE" => throughput_table(SESSIONS["P0"]),
   "P1_TABLE" => throughput_table(SESSIONS["P1"]),

@@ -1,6 +1,6 @@
 {
   "card_dir": "/Users/crimsonknight/.claude/jobs/b9de3fa5/tmp/amber/.claude/worktrees/round28-ac1/benchmarks/digitalocean/round28/AC1/ac1-202612032143",
-  "generated_at": "2026-12-03T23:05:41Z",
+  "generated_at": "2026-12-03T23:31:13Z",
   "cells": {
     "T0-Dnew-P0-C16-R1002-dnew": {
       "runs": [
@@ -2547,16 +2547,20 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 713.604,
-          "full_handshakes_per_second": 1467.2,
+          "full_handshakes_per_second": 1333.8,
           "full_handshake_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 39,
-            "server segments per connection (median)": 6.0,
-            "server payload bytes per connection (median)": 996.0
+            "server segments per connection (median)": 7,
+            "server payload bytes per connection (median)": 996,
+            "server segments holding only a record header, per connection (median)": 1,
+            "complete connections": 33
           },
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 32,
             "server segments per connection (median)": 6,
-            "server payload bytes per connection (median)": 478
+            "server payload bytes per connection (median)": 478,
+            "server segments holding only a record header, per connection (median)": 1,
+            "complete connections": 23
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -2593,7 +2597,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 634.29,
-          "full_handshakes_per_second": 1661.7
+          "full_handshakes_per_second": 1510.6
         },
         {
           "run": "pair1-run3",
@@ -2628,7 +2632,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 710.589,
-          "full_handshakes_per_second": 1429.8
+          "full_handshakes_per_second": 1299.8
         },
         {
           "run": "pair1-run4",
@@ -2663,7 +2667,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 706.06,
-          "full_handshakes_per_second": 1458.8
+          "full_handshakes_per_second": 1326.2
         },
         {
           "run": "pair1-run5",
@@ -2698,7 +2702,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 673.519,
-          "full_handshakes_per_second": 1566.4
+          "full_handshakes_per_second": 1424.0
         },
         {
           "run": "pair2-run1",
@@ -2733,16 +2737,20 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 623.503,
-          "full_handshakes_per_second": 1627.9,
+          "full_handshakes_per_second": 1479.9,
           "full_handshake_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 31,
             "server segments per connection (median)": 10.0,
-            "server payload bytes per connection (median)": 995.0
+            "server payload bytes per connection (median)": 996.0,
+            "server segments holding only a record header, per connection (median)": 1.0,
+            "complete connections": 22
           },
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 34,
             "server segments per connection (median)": 6,
-            "server payload bytes per connection (median)": 478
+            "server payload bytes per connection (median)": 478,
+            "server segments holding only a record header, per connection (median)": 1,
+            "complete connections": 33
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -2779,7 +2787,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 623.88,
-          "full_handshakes_per_second": 1673.4
+          "full_handshakes_per_second": 1521.3
         },
         {
           "run": "pair2-run3",
@@ -2814,7 +2822,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 646.312,
-          "full_handshakes_per_second": 1598.3
+          "full_handshakes_per_second": 1453.0
         },
         {
           "run": "pair2-run4",
@@ -2849,7 +2857,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 744.229,
-          "full_handshakes_per_second": 1412.2
+          "full_handshakes_per_second": 1283.8
         },
         {
           "run": "pair2-run5",
@@ -2884,7 +2892,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 582.81,
-          "full_handshakes_per_second": 1767.3
+          "full_handshakes_per_second": 1606.6
         },
         {
           "run": "pair3-run1",
@@ -2919,17 +2927,21 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 734.316,
-          "full_handshakes_per_second": 1458.5,
+          "full_handshakes_per_second": 1325.9,
           "full_handshake_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 34,
             "server segments per connection (median)": 8,
-            "server payload bytes per connection (median)": 996
+            "server payload bytes per connection (median)": 996,
+            "server segments holding only a record header, per connection (median)": 1,
+            "complete connections": 27
           },
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 30,
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 3,
-            "server segments per connection (median)": 5.0,
-            "server payload bytes per connection (median)": 478.0
+            "server segments per connection (median)": 5,
+            "server payload bytes per connection (median)": 478,
+            "server segments holding only a record header, per connection (median)": 1,
+            "complete connections": 29
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -2966,7 +2978,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 745.029,
-          "full_handshakes_per_second": 1373.1
+          "full_handshakes_per_second": 1248.3
         },
         {
           "run": "pair3-run3",
@@ -3001,7 +3013,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 638.325,
-          "full_handshakes_per_second": 1561.9
+          "full_handshakes_per_second": 1419.9
         },
         {
           "run": "pair3-run4",
@@ -3036,7 +3048,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 674.786,
-          "full_handshakes_per_second": 1519.0
+          "full_handshakes_per_second": 1380.9
         },
         {
           "run": "pair3-run5",
@@ -3071,7 +3083,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 648.603,
-          "full_handshakes_per_second": 1546.4
+          "full_handshakes_per_second": 1405.8
         }
       ],
       "runs_total": 15,
@@ -3090,10 +3102,16 @@
       },
       "tls_server_hellos": {
         "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 96,
+        "oha new connections: complete connections": 85,
         "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 3,
         "openssl s_time -new: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 104,
+        "openssl s_time -new: complete connections": 82,
         "oha new connections: server segments per connection (median of runs)": 6,
-        "openssl s_time -new: server segments per connection (median of runs)": 8
+        "oha new connections: server payload bytes per connection (median of runs)": 478,
+        "oha new connections: server segments holding only a record header, per connection (median of runs)": 1,
+        "openssl s_time -new: server segments per connection (median of runs)": 8,
+        "openssl s_time -new: server payload bytes per connection (median of runs)": 996.0,
+        "openssl s_time -new: server segments holding only a record header, per connection (median of runs)": 1.0
       },
       "tls_probes_refusing_tls_1_2": [
         true,
@@ -3191,9 +3209,9 @@
         "n": 14
       },
       "full_handshakes_per_second": {
-        "median": 1532.7,
-        "min": 1373.1,
-        "max": 1767.3,
+        "median": 1393.35,
+        "min": 1248.3,
+        "max": 1606.6,
         "n": 14
       },
       "loadgen_cpu_max_percent": {
@@ -3262,7 +3280,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 580.677,
-          "full_handshakes_per_second": 1828.9
+          "full_handshakes_per_second": 1662.6
         },
         {
           "run": "pair1-run2",
@@ -3297,7 +3315,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 560.521,
-          "full_handshakes_per_second": 1857.2
+          "full_handshakes_per_second": 1688.4
         },
         {
           "run": "pair1-run3",
@@ -3332,7 +3350,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 651.143,
-          "full_handshakes_per_second": 1644.8
+          "full_handshakes_per_second": 1495.3
         },
         {
           "run": "pair1-run4",
@@ -3367,7 +3385,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 681.603,
-          "full_handshakes_per_second": 1481.8
+          "full_handshakes_per_second": 1347.1
         },
         {
           "run": "pair1-run5",
@@ -3402,7 +3420,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 672.701,
-          "full_handshakes_per_second": 1458.3
+          "full_handshakes_per_second": 1325.7
         },
         {
           "run": "pair2-run1",
@@ -3437,7 +3455,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 549.12,
-          "full_handshakes_per_second": 1795.6
+          "full_handshakes_per_second": 1632.4
         },
         {
           "run": "pair2-run2",
@@ -3472,7 +3490,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 548.424,
-          "full_handshakes_per_second": 1947.4
+          "full_handshakes_per_second": 1770.4
         },
         {
           "run": "pair2-run3",
@@ -3507,7 +3525,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 612.169,
-          "full_handshakes_per_second": 1607.4
+          "full_handshakes_per_second": 1461.3
         },
         {
           "run": "pair2-run4",
@@ -3542,7 +3560,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 735.263,
-          "full_handshakes_per_second": 1426.7
+          "full_handshakes_per_second": 1297.0
         },
         {
           "run": "pair2-run5",
@@ -3577,7 +3595,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 618.893,
-          "full_handshakes_per_second": 1596.4
+          "full_handshakes_per_second": 1451.3
         },
         {
           "run": "pair3-run1",
@@ -3612,7 +3630,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 699.217,
-          "full_handshakes_per_second": 1417.3
+          "full_handshakes_per_second": 1288.5
         },
         {
           "run": "pair3-run2",
@@ -3647,7 +3665,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 652.531,
-          "full_handshakes_per_second": 1584.6
+          "full_handshakes_per_second": 1440.5
         },
         {
           "run": "pair3-run3",
@@ -3682,7 +3700,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 675.092,
-          "full_handshakes_per_second": 1550.9
+          "full_handshakes_per_second": 1409.9
         },
         {
           "run": "pair3-run4",
@@ -3717,7 +3735,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 703.731,
-          "full_handshakes_per_second": 1509.1
+          "full_handshakes_per_second": 1371.9
         },
         {
           "run": "pair3-run5",
@@ -3752,7 +3770,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 690.902,
-          "full_handshakes_per_second": 1466.2
+          "full_handshakes_per_second": 1332.9
         }
       ],
       "runs_total": 15,
@@ -3874,9 +3892,9 @@
         "n": 13
       },
       "full_handshakes_per_second": {
-        "median": 1550.9,
-        "min": 1417.3,
-        "max": 1947.4,
+        "median": 1409.9,
+        "min": 1288.5,
+        "max": 1770.4,
         "n": 13
       },
       "loadgen_cpu_max_percent": {
@@ -3945,16 +3963,20 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1191.961,
-          "full_handshakes_per_second": 865.8,
+          "full_handshakes_per_second": 787.1,
           "full_handshake_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 56,
             "server segments per connection (median)": 4,
-            "server payload bytes per connection (median)": 1098
+            "server payload bytes per connection (median)": 1098,
+            "server segments holding only a record header, per connection (median)": 0,
+            "complete connections": 53
           },
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 39,
-            "server segments per connection (median)": 4.0,
-            "server payload bytes per connection (median)": 580.0
+            "server segments per connection (median)": 4,
+            "server payload bytes per connection (median)": 580,
+            "server segments holding only a record header, per connection (median)": 0,
+            "complete connections": 37
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -3991,7 +4013,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1139.577,
-          "full_handshakes_per_second": 940.7
+          "full_handshakes_per_second": 855.2
         },
         {
           "run": "pair1-run3",
@@ -4026,7 +4048,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1218.629,
-          "full_handshakes_per_second": 828.8
+          "full_handshakes_per_second": 753.5
         },
         {
           "run": "pair1-run4",
@@ -4061,7 +4083,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1328.594,
-          "full_handshakes_per_second": 815.9
+          "full_handshakes_per_second": 741.7
         },
         {
           "run": "pair1-run5",
@@ -4096,7 +4118,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1359.052,
-          "full_handshakes_per_second": 793.2
+          "full_handshakes_per_second": 721.1
         },
         {
           "run": "pair2-run1",
@@ -4131,16 +4153,20 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1014.407,
-          "full_handshakes_per_second": 1013.4,
+          "full_handshakes_per_second": 921.3,
           "full_handshake_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 52,
-            "server segments per connection (median)": 4,
-            "server payload bytes per connection (median)": 1098
+            "server segments per connection (median)": 4.0,
+            "server payload bytes per connection (median)": 1098.0,
+            "server segments holding only a record header, per connection (median)": 0.0,
+            "complete connections": 46
           },
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 35,
-            "server segments per connection (median)": 4.0,
-            "server payload bytes per connection (median)": 580.0
+            "server segments per connection (median)": 4,
+            "server payload bytes per connection (median)": 580,
+            "server segments holding only a record header, per connection (median)": 0,
+            "complete connections": 33
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -4177,7 +4203,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 916.094,
-          "full_handshakes_per_second": 1090.5
+          "full_handshakes_per_second": 991.4
         },
         {
           "run": "pair2-run3",
@@ -4212,7 +4238,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 957.824,
-          "full_handshakes_per_second": 1128.6
+          "full_handshakes_per_second": 1026.0
         },
         {
           "run": "pair2-run4",
@@ -4247,7 +4273,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 965.126,
-          "full_handshakes_per_second": 1109.7
+          "full_handshakes_per_second": 1008.8
         },
         {
           "run": "pair2-run5",
@@ -4282,7 +4308,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 955.577,
-          "full_handshakes_per_second": 1132.3
+          "full_handshakes_per_second": 1029.4
         },
         {
           "run": "pair3-run1",
@@ -4317,16 +4343,20 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1339.05,
-          "full_handshakes_per_second": 758.0,
+          "full_handshakes_per_second": 689.1,
           "full_handshake_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 55,
             "server segments per connection (median)": 4.0,
-            "server payload bytes per connection (median)": 1098.0
+            "server payload bytes per connection (median)": 1098.0,
+            "server segments holding only a record header, per connection (median)": 0.0,
+            "complete connections": 46
           },
           "tls_server_hellos": {
             "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 40,
-            "server segments per connection (median)": 4,
-            "server payload bytes per connection (median)": 580
+            "server segments per connection (median)": 4.0,
+            "server payload bytes per connection (median)": 580.0,
+            "server segments holding only a record header, per connection (median)": 0.0,
+            "complete connections": 36
           },
           "tls_probe_refuses_tls_1_2": true
         },
@@ -4363,7 +4393,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1275.338,
-          "full_handshakes_per_second": 828.8
+          "full_handshakes_per_second": 753.5
         },
         {
           "run": "pair3-run3",
@@ -4398,7 +4428,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1453.163,
-          "full_handshakes_per_second": 697.1
+          "full_handshakes_per_second": 633.7
         },
         {
           "run": "pair3-run4",
@@ -4433,7 +4463,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1155.223,
-          "full_handshakes_per_second": 894.2
+          "full_handshakes_per_second": 812.9
         },
         {
           "run": "pair3-run5",
@@ -4468,7 +4498,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1160.055,
-          "full_handshakes_per_second": 867.2
+          "full_handshakes_per_second": 788.4
         }
       ],
       "runs_total": 15,
@@ -4487,9 +4517,15 @@
       },
       "tls_server_hellos": {
         "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 114,
+        "oha new connections: complete connections": 106,
         "openssl s_time -new: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 163,
-        "oha new connections: server segments per connection (median of runs)": 4.0,
-        "openssl s_time -new: server segments per connection (median of runs)": 4
+        "openssl s_time -new: complete connections": 145,
+        "oha new connections: server segments per connection (median of runs)": 4,
+        "oha new connections: server payload bytes per connection (median of runs)": 580,
+        "oha new connections: server segments holding only a record header, per connection (median of runs)": 0,
+        "openssl s_time -new: server segments per connection (median of runs)": 4.0,
+        "openssl s_time -new: server payload bytes per connection (median of runs)": 1098.0,
+        "openssl s_time -new: server segments holding only a record header, per connection (median of runs)": 0.0
       },
       "tls_probes_refusing_tls_1_2": [
         true,
@@ -4587,9 +4623,9 @@
         "n": 14
       },
       "full_handshakes_per_second": {
-        "median": 880.7,
-        "min": 758.0,
-        "max": 1132.3,
+        "median": 800.65,
+        "min": 689.1,
+        "max": 1029.4,
         "n": 14
       },
       "loadgen_cpu_max_percent": {
@@ -4658,7 +4694,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1039.235,
-          "full_handshakes_per_second": 994.0
+          "full_handshakes_per_second": 903.6
         },
         {
           "run": "pair1-run2",
@@ -4693,7 +4729,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1111.352,
-          "full_handshakes_per_second": 922.3
+          "full_handshakes_per_second": 838.5
         },
         {
           "run": "pair1-run3",
@@ -4728,7 +4764,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1185.692,
-          "full_handshakes_per_second": 905.8
+          "full_handshakes_per_second": 823.5
         },
         {
           "run": "pair1-run4",
@@ -4763,7 +4799,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1230.769,
-          "full_handshakes_per_second": 851.5
+          "full_handshakes_per_second": 774.1
         },
         {
           "run": "pair1-run5",
@@ -4798,7 +4834,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1264.114,
-          "full_handshakes_per_second": 814.8
+          "full_handshakes_per_second": 740.7
         },
         {
           "run": "pair2-run1",
@@ -4833,7 +4869,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1042.649,
-          "full_handshakes_per_second": 996.5
+          "full_handshakes_per_second": 905.9
         },
         {
           "run": "pair2-run2",
@@ -4868,7 +4904,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1070.998,
-          "full_handshakes_per_second": 994.4
+          "full_handshakes_per_second": 904.0
         },
         {
           "run": "pair2-run3",
@@ -4903,7 +4939,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 917.299,
-          "full_handshakes_per_second": 1107.6
+          "full_handshakes_per_second": 1006.9
         },
         {
           "run": "pair2-run4",
@@ -4938,7 +4974,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 922.414,
-          "full_handshakes_per_second": 1160.0
+          "full_handshakes_per_second": 1054.5
         },
         {
           "run": "pair2-run5",
@@ -4973,7 +5009,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 930.637,
-          "full_handshakes_per_second": 1092.8
+          "full_handshakes_per_second": 993.5
         },
         {
           "run": "pair3-run1",
@@ -5008,7 +5044,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1258.567,
-          "full_handshakes_per_second": 802.5
+          "full_handshakes_per_second": 729.5
         },
         {
           "run": "pair3-run2",
@@ -5043,7 +5079,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1324.429,
-          "full_handshakes_per_second": 801.1
+          "full_handshakes_per_second": 728.3
         },
         {
           "run": "pair3-run3",
@@ -5078,7 +5114,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1301.868,
-          "full_handshakes_per_second": 824.2
+          "full_handshakes_per_second": 749.3
         },
         {
           "run": "pair3-run4",
@@ -5113,7 +5149,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1147.302,
-          "full_handshakes_per_second": 893.4
+          "full_handshakes_per_second": 812.2
         },
         {
           "run": "pair3-run5",
@@ -5148,7 +5184,7 @@
           "new_connection_errors": {
           },
           "full_handshake_cpu_us_per_connection": 1233.238,
-          "full_handshakes_per_second": 835.2
+          "full_handshakes_per_second": 759.3
         }
       ],
       "runs_total": 15,
@@ -5270,9 +5306,9 @@
         "n": 14
       },
       "full_handshakes_per_second": {
-        "median": 914.05,
-        "min": 801.1,
-        "max": 1160.0,
+        "median": 831.0,
+        "min": 728.3,
+        "max": 1054.5,
         "n": 14
       },
       "loadgen_cpu_max_percent": {

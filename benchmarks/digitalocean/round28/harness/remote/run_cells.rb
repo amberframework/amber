@@ -291,8 +291,8 @@ def measured_run(cell, run_dir, first_of_variant)
     hs_post = target_snapshot
     hs_load = JSON.parse(File.read(File.join(hs_dir, "load.json")))
     File.write(File.join(hs_dir, "cpu.json"), JSON.pretty_generate(cpu_json(hs_pre, hs_post, completed_requests(hs_load)).merge("keepalive" => false, "transport" => cell["transport"])) + "\n")
-    # oha's TLS client resumes sessions (every ServerHello in tls_handshakes.pcap carries
-    # pre_shared_key), so the run above measures resumed handshakes. A full handshake, with the
+    # oha's TLS client resumes sessions (most ServerHellos in tls_handshakes.pcap carry
+    # pre_shared_key; analyze.rb counts the share), so the run above measures mostly resumed handshakes. A full handshake, with the
     # certificate and its signature, is measured here on the P0 cells: 16 openssl s_time clients
     # at once, each opening a new connection with no session to resume (-new) and sending one GET.
     if tls?(cell) && cell["payload"] == "P0"
@@ -309,15 +309,17 @@ def measured_run(cell, run_dir, first_of_variant)
         end
       end
       command = "openssl s_time -connect #{TARGET}:#{PORT} -new -time #{seconds} -www #{PAYLOAD_REQUESTS["P0"]["path"]}"
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       clients = (1..16).map { |i| Thread.new { Open3.capture2e("bash", "-c", "#{command} > #{full_dir}/s_time-#{i}.txt 2>&1") } }
       clients.each(&:join)
+      wall_seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
       full_capture&.join
       full_post = target_snapshot
       outputs = (1..16).map { |i| File.read(File.join(full_dir, "s_time-#{i}.txt")) }
       connections = outputs.sum { |text| text[/(\d+) connections in [\d.]+s/, 1].to_i }
       File.write(File.join(full_dir, "cpu.json"), JSON.pretty_generate(cpu_json(full_pre, full_post, connections).merge(
         "method" => "server utime+stime delta divided by full TLS 1.3 handshakes (each with one GET), from 16 concurrent `#{command}`",
-        "connections_per_second" => (connections / seconds.to_f).round(1), "clients" => 16, "command" => command)) + "\n")
+        "connections_per_second" => (connections / wall_seconds).round(1), "wall_seconds" => wall_seconds.round(2), "clients" => 16, "command" => command)) + "\n")
     end
   end
   tls_proof(cell, run_dir) if tls?(cell) && first_of_variant

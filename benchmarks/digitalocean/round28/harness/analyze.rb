@@ -18,7 +18,11 @@ IDLE_FILES = %w[idle.json snapshots.json smaps.tsv proc_stat.tsv sockstat.tsv sl
 # holder.log holds only the holder's error output, so an empty one is the normal case.
 IDLE_OPTIONAL_FILES = %w[holder.log].freeze
 PROFILE_FILES = %w[perf.svg perf.folded perf.txt.gz load.json].freeze
-PCAP_MANIFEST = File.join(CARD_DIR, "pcap_manifest.sha256")
+# archive_pcaps.rb writes the manifest in the card folder (AC0/, AC1/), with paths relative to it;
+# a session folder sits one level below.
+PCAP_MANIFEST = [CARD_DIR, File.dirname(CARD_DIR)].map { |dir| File.join(dir, "pcap_manifest.sha256") }.find { |file| File.exist?(file) } || File.join(CARD_DIR, "pcap_manifest.sha256")
+PCAP_MANIFEST_ROOT = File.dirname(PCAP_MANIFEST)
+ARCHIVED_PCAPS = File.exist?(PCAP_MANIFEST) ? File.readlines(PCAP_MANIFEST, chomp: true).map { |line| line.split("  ", 2)[1] }.compact.to_h { |relative| [relative, true] } : {}
 STEAL_LIMIT_PERCENT = 10.0
 STEAL_LIMIT_SECONDS = 5
 LOADGEN_CPU_LIMIT_PERCENT = 70.0
@@ -51,9 +55,8 @@ end
 
 def present?(run_dir, file)
   path = File.join(run_dir, file)
-  archived = File.exist?(PCAP_MANIFEST) ? File.read(PCAP_MANIFEST) : ""
   (File.exist?(path) && File.size(path).positive?) ||
-    (file.end_with?(".pcap") && archived.include?(" #{path.sub(CARD_DIR + "/", "")}"))
+    (file.end_with?(".pcap") && ARCHIVED_PCAPS.key?(path.sub(PCAP_MANIFEST_ROOT + "/", "")))
 end
 
 # Reads the ServerHello of every TLS connection in a libpcap capture (Ethernet frames, IPv4,
@@ -63,7 +66,10 @@ end
 # Counts the negotiated version, cipher suite, key-exchange group, and whether the server
 # resumed a session (a pre_shared_key extension) or ran a full handshake. A connection whose
 # first captured byte is not the start of a handshake record began before the capture: skipped.
-# Also counts the server's TCP segments up to and including its first application-data record.
+# Also counts, per connection the capture holds from ServerHello to the server's FIN, the server's
+# data-carrying TCP segments and payload bytes over the whole connection (handshake, session
+# ticket, HTTP response and close), and the segments that carry nothing but a 5-byte TLS record
+# header (a record header written separately from its body).
 def server_hellos(path)
   data = File.binread(path)
   return {} if data.bytesize < 24
@@ -71,6 +77,7 @@ def server_hellos(path)
   fmt32 = little ? "V" : "N"
   link_type = data[20, 4].unpack1(fmt32)
   flows = Hash.new { |hash, key| hash[key] = {} }
+  finished = {} # flows in which the server sent FIN
   offset = 24
   while offset + 16 <= data.bytesize
     captured = data[offset + 8, 4].unpack1(fmt32)
@@ -84,14 +91,15 @@ def server_hellos(path)
     tcp = ip[(ip.getbyte(0) & 0x0f) * 4..] || ""
     next if tcp.bytesize < 20
     payload = tcp[(tcp.getbyte(12) >> 4) * 4..] || ""
-    next if payload.empty?
     flow = [ip[16, 4], tcp[2, 2]] # client address and port
+    finished[flow] = true if (tcp.getbyte(13) & 0x01) == 1
+    next if payload.empty?
     sequence = tcp[4, 4].unpack1("N")
     flows[flow][sequence] ||= payload # a retransmission repeats a sequence number
   end
   counts = Hash.new(0)
   connections = []
-  flows.each_value do |segments|
+  flows.each do |flow, segments|
     ordered = segments.sort_by { |sequence, _| sequence }
     stream = ordered.map { |_, payload| payload }.join
     next unless stream.bytesize > 9 && stream.getbyte(0) == 0x16 && stream.getbyte(5) == 0x02
@@ -118,13 +126,16 @@ def server_hellos(path)
     key = [TLS_VERSIONS.fetch(version, format("0x%04x", version.to_i)), TLS_CIPHERS.fetch(cipher, format("0x%04x", cipher.to_i)),
            TLS_GROUPS.fetch(group, format("0x%04x", group.to_i)), resumed ? "resumed (pre_shared_key)" : "full handshake"].join(" / ")
     counts[key] += 1
-    connections << {"segments" => ordered.size, "bytes" => stream.bytesize}
+    connections << {"segments" => ordered.size, "bytes" => stream.bytesize, "complete" => finished.key?(flow),
+                    "header_only_segments" => ordered.count { |_, payload| payload.bytesize == 5 }}
   end
   # Server TCP segments and payload bytes per connection, over connections whose whole life
-  # (ServerHello to the last byte) the capture holds: one keep-alive-off request each.
-  whole = connections.first([connections.size - 1, 0].max) # the last one may be cut off by the capture's end
+  # (ServerHello to the server's FIN) the capture holds: one request each.
+  whole = connections.select { |connection| connection["complete"] }
   counts["server segments per connection (median)"] = median(whole.map { |c| c["segments"] }) unless whole.empty?
   counts["server payload bytes per connection (median)"] = median(whole.map { |c| c["bytes"] }) unless whole.empty?
+  counts["server segments holding only a record header, per connection (median)"] = median(whole.map { |c| c["header_only_segments"] }) unless whole.empty?
+  counts["complete connections"] = whole.size
   counts
 end
 
@@ -178,14 +189,18 @@ def run_record(run_dir, soak)
     record["new_connection_requests_per_second"] = handshake.dig("summary", "requestsPerSec")
     record["new_connection_cpu_us_per_request"] = handshake_cpu["cpu_microseconds_per_request"]
     record["new_connection_errors"] = handshake.fetch("errorDistribution", {})
-full = File.join(run_dir, "full_handshake", "cpu.json")
-if File.exist?(full)
-  full_cpu = read_json(full)
-  record["full_handshake_cpu_us_per_connection"] = full_cpu["cpu_microseconds_per_request"]
-  record["full_handshakes_per_second"] = full_cpu["connections_per_second"]
-  full_hellos = File.join(run_dir, "full_handshake", "tls_handshakes.pcap")
-  record["full_handshake_server_hellos"] = server_hellos(full_hellos) if File.exist?(full_hellos)
-end
+    full = File.join(run_dir, "full_handshake", "cpu.json")
+    if File.exist?(full)
+      full_cpu = read_json(full)
+      record["full_handshake_cpu_us_per_connection"] = full_cpu["cpu_microseconds_per_request"]
+      # Handshakes per second from the clients' own clocks: every s_time client reports
+      # "N connections in T real seconds"; the rate is all clients' connections over the longest T.
+      # (cpu.json's connections_per_second divides by the nominal -time, shorter than T.)
+      clients = Dir[File.join(run_dir, "full_handshake", "s_time-*.txt")].map { |file| File.read(file)[/(\d+) connections in (\d+) real seconds/] && [$1.to_i, $2.to_i] }.compact
+      record["full_handshakes_per_second"] = clients.empty? ? nil : (clients.sum(&:first) / clients.map(&:last).max.to_f).round(1)
+      full_hellos = File.join(run_dir, "full_handshake", "tls_handshakes.pcap")
+      record["full_handshake_server_hellos"] = server_hellos(full_hellos) if File.exist?(full_hellos)
+    end
   end
   if soak
     # Anonymous memory (RssAnon) over the 30 minutes: the first and last five minutes, and a
@@ -271,10 +286,14 @@ Dir[File.join(CARD_DIR, "T*-*")].select { |d| File.directory?(d) }.sort.each do 
   hellos = Hash.new(0)
   runs.each { |r| (r["tls_server_hellos"] || {}).each { |k, v| hellos["oha new connections: #{k}"] += v unless k.include?("median") } }
   runs.each { |r| (r["full_handshake_server_hellos"] || {}).each { |k, v| hellos["openssl s_time -new: #{k}"] += v unless k.include?("median") } }
-  segments = runs.map { |r| (r["tls_server_hellos"] || {})["server segments per connection (median)"] }.compact
-  hellos["oha new connections: server segments per connection (median of runs)"] = median(segments) unless segments.empty?
-  full_segments = runs.map { |r| (r["full_handshake_server_hellos"] || {})["server segments per connection (median)"] }.compact
-  hellos["openssl s_time -new: server segments per connection (median of runs)"] = median(full_segments) unless full_segments.empty?
+  # Per-connection medians (segments, payload bytes, header-only segments) become the median of runs.
+  {"tls_server_hellos" => "oha new connections", "full_handshake_server_hellos" => "openssl s_time -new"}.each do |field, source|
+    keys = runs.flat_map { |r| (r[field] || {}).keys }.uniq.select { |k| k.include?("(median)") }
+    keys.each do |key|
+      values = runs.map { |r| (r[field] || {})[key] }.compact
+      hellos["#{source}: #{key.sub("(median)", "(median of runs)")}"] = median(values) unless values.empty?
+    end
+  end
   summary["cells"][cell] = {
     "runs" => runs, "runs_total" => runs.size, "runs_kept" => kept.size,
     "profiles_missing_files" => profiles,
@@ -335,8 +354,9 @@ end
 File.write(File.join(CARD_DIR, "summary.json"), JSON.pretty_generate(summary) + "\n")
 
 fmt = ->(value, digits = 0) { value.nil? ? "n/a" : (digits.zero? ? value.round.to_s.reverse.scan(/\d{1,3}/).join(",").reverse.then { |s| value.negative? ? "-#{s}" : s } : format("%.#{digits}f", value)) }
+mib = ->(kb) { kb.nil? ? "n/a" : format("%.1f", kb / 1024.0) }
 lines = []
-lines << "| Cell | Runs kept | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | vs T0: CPU | vs T0: req/s | GC heap alloc B/req | Wire in/out B/req | New-conn CPU µs (T1: resumed TLS) | Full TLS handshake CPU µs | Peak RSS MiB |"
+lines << "| Cell | Runs kept | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | vs T0: CPU | vs T0: req/s | GC heap alloc B/req | Wire in/out B/req | New-conn CPU µs (T1: mostly resumed TLS) | Full TLS handshake CPU µs | Peak RSS MiB, median (range) |"
 lines << "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
 summary["cells"].each do |cell, c|
   rps = c["requests_per_second"] || {}
@@ -346,7 +366,7 @@ summary["cells"].each do |cell, c|
            "#{fmt.(c.dig("p50_ms", "median"), 3)} | #{fmt.(c.dig("p99_ms", "median"), 3)} | #{fmt.(c.dig("cpu_us_per_request", "median"), 1)} | " \
            "#{signed.(cost["cpu_us_per_request_change_percent"])} | #{signed.(cost["requests_per_second_change_percent"])} | " \
            "#{fmt.(c.dig("alloc_bytes_per_request", "median"))} | #{fmt.(c.dig("wire_rx_bytes_per_request", "median"))}/#{fmt.(c.dig("wire_tx_bytes_per_request", "median"))} | " \
-           "#{fmt.(c.dig("new_connection_cpu_us_per_request", "median"), 1)} | #{fmt.(c.dig("full_handshake_cpu_us_per_connection", "median"), 1)} | #{fmt.((c.dig("peak_rss_kb", "max") || 0) / 1024.0, 1)} |"
+           "#{fmt.(c.dig("new_connection_cpu_us_per_request", "median"), 1)} | #{fmt.(c.dig("full_handshake_cpu_us_per_connection", "median"), 1)} | #{mib.(c.dig("peak_rss_kb", "median"))} (#{mib.(c.dig("peak_rss_kb", "min"))}-#{mib.(c.dig("peak_rss_kb", "max"))}) |"
 end
 unless summary["idle_cells"].empty?
   lines << ""
