@@ -67,7 +67,13 @@ end
 
 ### Glob Parameters
 
-Use `*` for catch-all segments:
+Use `*` for catch-all segments. A glob takes one or more whole segments, so
+`/files/*path` matches `/files/a` and `/files/a/b`, never `/files` itself.
+A route has at most one glob: a route with two (`/a/*first/b/*second`)
+never matches, which keeps every lookup linear in the request's length. One
+position in the tree holds one glob: give globs at the same position the
+same name, or a later glob replaces the earlier one and every route below
+it. `amber routes --check` reports both.
 
 ```crystal
 routes :web do
@@ -411,6 +417,93 @@ put every constraint a socket needs around its `websocket` line.
 
 See the [WebSockets Guide](websockets.md) for full WebSocket documentation.
 
+## Which Route Wins
+
+When more than one route with the same verb matches a request, the route
+drawn first wins, whatever mix of fixed, `:parameter` and `*glob` segments
+the routes have. Draw a narrower route before a broader one:
+
+```crystal
+routes :web do
+  get "/pets/new", PetsController, :new  # first: /pets/new reaches :new
+  get "/pets/:id", PetsController, :show # every other /pets/... reaches :show
+end
+```
+
+Drawn the other way around, `/pets/:id` answers `/pets/new` and the `:new`
+route is never reached. The same happens to `resources "pets", PetsController,
+only: [:show, :new]`, which draws the actions in the order listed.
+
+Three more rules complete the picture:
+
+- A request constraint (a `constraint` block) is checked after its route has
+  won. A request it rejects gets 404; the router does not fall back to any
+  later route.
+- Routes that draw the same `:name` at the same position share one parameter
+  rule, the one the first of them declared.
+- A path that ends in a known response extension (`/users/1.json`) is also
+  looked up without it, and that lookup usually comes first; see
+  `Router#match` for the order.
+
+## Checking the Route Table
+
+`amber routes --check` builds the app, reads the route table it really
+draws, and reports, with the file and line of each route:
+
+| Finding | Severity | Meaning |
+|---|---|---|
+| `duplicate` | error | Same verb and path as an earlier route (parameter names aside) and the same parameter rules |
+| `shadowed` | error | Earlier routes, alone or together, match every request this route matches |
+| `never_matches` | error | The route has two globs, a later glob at the same position removed it from the tree, or one of its parameter rules accepts no segment (an empty `OneOf` value, a value with `/`, a run of length 0) |
+| `may_be_shadowed` | warning | The audit cannot compare this route's parameter rule with an earlier route's (a custom rule, say), or found no segment its custom rule accepts, so it cannot tell whether any request reaches it |
+| `ambiguous_overlap` | warning | Some requests match both this and an earlier route that is not simply a narrower case of it; the earlier one answers them |
+| `redundant_verb` | warning | A `head` or `options` route that a `get` (or other verb) line already draws |
+| `ignored_constraint` | warning | A parameter rule the router does not apply, because an earlier route set the rule for that segment |
+| `inherited_constraint` | warning | A parameter rule the route did not declare but gets from an earlier route through a shared segment |
+
+When only part of a route (one expansion of its optional `( )` parts) can
+never be reached, the finding is a warning, since the rest of the route still
+answers.
+
+It exits 1 when there is an error, so it can gate CI; generated apps run the
+same audit in `spec/route_table_spec.cr`. In code, the audit is:
+
+```crystal
+report = Amber::Router::RouteAudit::AuditRouteTable.new(Amber::Server.router).perform
+report.print_text(STDOUT)
+report.has_errors? # => false
+```
+
+Errors are proven: no request reaches a route the audit calls unreachable.
+A route with neither an error nor `may_be_shadowed` is proven reachable: the
+audit found a request that reaches it. One exception is reported as a
+warning: a `head` or `options` line another line already draws
+(`redundant_verb`) is never reached, but the route it repeats answers its
+requests. Parameter rules are compared by value, never by label.
+Character-run rules (`:numeric`, `:alpha`, `:alnum`, `:hex`, any
+`CharacterRun`, and their length variants) and `OneOf` rules are judged
+exactly: for every answer the runs can give, the audit tries segments of
+every length band that give it, past the table's own words. `:uuid` and
+`:slug` have members beyond any word list, so they always have a witness.
+Custom rules are tried on the table's words and on everyday probes
+(numbers, words, dates, UUIDs); where none of those settle a question, the
+audit says `may_be_shadowed` rather than guess.
+
+The lookup without a response extension (see "Which Route Wins") is
+outside the audit, and it is a second exception to "proven reachable". A
+route whose only requests end in a known extension can be silent yet never
+reached: after `get "/a/x"` and `get "/a/y"`, a route `/a/:p` whose rule
+accepts only `x.json` and `y.json` loses `/a/x.json` to `/a/x` and
+`/a/y.json` to `/a/y`.
+
+The build bytes it prints are read from the process-wide `GC.stats`,
+averaged over rebuilds of the table until a mebibyte has been counted, so
+they are approximate. The audit takes milliseconds on tables of thousands of
+routes whose paths differ in their fixed words (10,002 routes: about 100 ms);
+it slows down when many routes share one position with overlapping
+parameters or globs, where each route is compared with every earlier one
+that may match the same requests.
+
 ## Route Introspection
 
 The router supports inspecting registered routes at runtime via the `RoutePrinter`:
@@ -430,6 +523,7 @@ This is useful for debugging and building admin panels that display all applicat
 - `src/amber/router/route.cr` -- Route struct
 - `src/amber/router/route_info.cr` -- Route information for introspection
 - `src/amber/router/route_printer.cr` -- Route list printer
+- `src/amber/router/route_audit.cr` -- Route table audit (`amber routes --check`)
 - `src/amber/router/named_routes.cr` -- Named route path/URL generation
 - `src/amber/router/scope.cr` -- Namespace/scope management
 - `src/amber/router/constraint.cr` -- Constraint base class

@@ -20,6 +20,4 @@ module Amber::Router
       hasher.bytes(bytes)
     end
   end
-
-  record SpanGlobMatch(T), routed_result : RoutedResult(T), match_end : Int32
 end

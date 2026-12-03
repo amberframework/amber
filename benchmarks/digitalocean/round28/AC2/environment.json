@@ -1,0 +1,17 @@
+{
+  "card": "AC2",
+  "measured_at_utc": "2026-12-03T16:39:54Z",
+  "machine": "Apple M1 Max, 32 GiB (laptop; the audit is a static check, no droplet)",
+  "os": "26.5.2",
+  "compiler": "Crystal 1.22.3 (2026-11-13)",
+  "compiler_path": "/opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/bin/crystal-alpha",
+  "build_command": "crystal-alpha build --release benchmarks/digitalocean/round28/AC2/audit_round27_table.cr -o audit_round27_table",
+  "run_commands": [
+    "./audit_round27_table --json=r1002_report.json",
+    "./audit_round27_table --filler-routes=10000 --json=r10k_report.json"
+  ],
+  "amber_base_commit": "ddb5febe1ec892d601dba956aa231f2e2b47d589",
+  "round27_table_source": "benchmarks/schema_contract_http_server.cr install_routes (1,000 GET /bench/filler/N/:id plus 2 POST routes)",
+  "note": "table_bytes is GC.stats total_bytes allocated while rebuilding the tree; it varies by a few KB between runs.",
+  "amber_code_commit": "d3605a4c8e33d250b8f61e36e1946ef9276ddd48"
+}

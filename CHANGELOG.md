@@ -2,6 +2,70 @@
 
 ## Unreleased
 
+- **Route audit.** `Amber::Router::RouteAudit::AuditRouteTable` reads the
+  router's real tree and reports, each with the file and line that drew the
+  route: duplicate, shadowed and never-matching routes, including a route
+  whose parameter rule accepts no segment (errors, proven: no request
+  reaches them); routes it cannot prove reachable, ambiguous overlaps,
+  redundant HEAD and OPTIONS routes, and parameter rules the router ignores
+  or applies unasked (warnings); plus the table's node count and approximate
+  build bytes. Parameter rules are compared by value; character runs
+  (presets and length variants) and `OneOf` rules exactly, through sample
+  segments for every answer the runs can give; custom rules through the
+  table's words and everyday probes. Amber CLI's `amber routes --check`
+  runs it and exits 1 on an error. A property spec checks it against the
+  router on 300 random tables of 10,000 requests each. To support it,
+  `Router#add` takes where the routing DSL drew a route and whether a verb
+  line drew it on its own, and `Router` keeps
+  `#list_of_drawn_routes` (`DrawnRoute`: the route, `#declared_in_file`,
+  `#declared_on_line`, `#drawn_as_companion?`) in draw order, outside the
+  tree, so `Route` and each lookup stay the size they were. `CharacterRun`
+  gains `#includes_every_match_of?`, `#shares_a_match_with?` and
+  `#accepts_character?`.
+- **Glob routes: a later route is no longer hidden by an earlier one whose
+  tail does not fit.** With `get "/*h/b"` drawn before `get "/*h/b/a"`, the
+  span router returned no route for `/x/b/a`: it chose the first-drawn route
+  below the glob before checking it against the request. A route drawn *n*
+  segments below a glob can only match the request's last *n* segments, so
+  the router now tries those lengths in the order their routes were drawn
+  and stops once no untried one can win. It finds the segments walking back
+  from the request's end once, keeps them (the first 64 on the stack), and
+  matches each length against the kept segments. Each length is dropped at
+  the first segment, counted from the end, that none of its routes takes
+  (by fixed word or by parameter rule), so the walk goes no further back
+  than a length that still fits needs. Each rule's answer on each segment
+  is kept as a bit for the lookup, so a rule judges a segment once, for up
+  to 16 distinct rules below the glob and 512 answers; past either, rules
+  are asked again per length. When every route below a glob ends at it, as
+  in the generated app's `/*`, the glob takes the rest of the request
+  directly; when they all have one length, the router walks back that tail
+  once, dropping it at a last segment none of them ends with, and matches
+  the segments it kept (a tail deeper than 64 is matched forward from its
+  start). Measured on an M4 Mac mini against v2-dev, `--release`, five
+  rounds, 333 cases (the median of each): the generated app's `/*`
+  catch-all takes 32 ns per lookup (v2-dev: 31 ns), and a glob with a fixed
+  tail 51 to 53 ns (v2-dev: 44 to 45 ns), the price of checking the tail.
+  Every other case but one shape is within 1.2 times v2-dev or faster, up
+  to 26 times faster where v2-dev allocated thousands of bytes, with one
+  benchmark artifact: a one-route glob table read 0.6 to 0.7 µs against
+  v2-dev's 0.2 µs in all five rounds, on an 8 KB request timed over 300
+  calls after one warm-up call; with 5,000 warm-up calls, on a laptop, both
+  sides read 0.29 to 0.31 µs. The one shape is short
+  routes drawn before long ones below a glob, with a request that only a
+  long route could match: v2-dev answers there in 0.04 to 1.2 µs and this
+  branch in 0.08 to 32 µs, because v2-dev skips the longer routes and this
+  branch reads the segments a long route needs. The skip is the bug above:
+  in that shape v2-dev misses the long route when it does match. Outside
+  that shape each lookup allocates the same or less: 192 bytes for the
+  catch-all, and 514 bytes instead of 908 for three routes of different
+  depths below one glob. In that shape this branch allocates more: a custom
+  rule copies each segment it is asked about (about 8.7 KB against 383
+  bytes for 40 segments of 200 bytes), a match v2-dev misses allocates its
+  parameters, and a request deeper than 64 segments allocates for the
+  segments past them. A route with two globs still never matches, which
+  keeps every lookup linear in the request's length; the audit reports
+  such routes.
+
 - **JSON and other document bodies are read without a 64 KiB heap buffer per request.**
   `ParamBudget#read_bounded` and `#skip_bounded` (from the parameter-limit work in
   #1419) allocated a fresh 64 KiB buffer for every body they read, so a 257-byte
