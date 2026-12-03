@@ -144,6 +144,38 @@ module Amber::Router::Parsers
         # four times the limit in total; reading by blocks stays near two.
         allocated.should be < (limit * 5 // 2).to_u64
       end
+
+      it "reads a body longer than its read buffer intact" do
+        budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
+        body = String.build { |io| 3_000.times { |index| io << (index % 10) } }
+
+        budget.read_bounded(IO::Memory.new(body), 1_048_576, "max_document_body_bytes").should eq body
+      end
+
+      it "allocates little beyond the result for a small JSON body" do
+        budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
+        body = %({"request_id":"01J8Z3M5N70000000000421987","quantity":7,"tags":["mobile","priority"]})
+        budget.read_document(IO::Memory.new(body)) # load the code paths once before measuring
+
+        allocated = bytes_allocated_by do
+          budget.read_document(IO::Memory.new(body)).should eq body
+        end
+        # The read buffer lives on the fiber stack; a heap buffer cost every
+        # request 64 KiB here (Round 28 benchmark, card AC0).
+        allocated.should be < 4_096_u64
+      end
+    end
+
+    describe "#skip_bounded" do
+      it "discards a small body without a heap buffer" do
+        budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
+        body = IO::Memory.new("x" * 300)
+
+        allocated = bytes_allocated_by do
+          budget.skip_bounded(body, 1_024, "max_document_body_bytes")
+        end
+        allocated.should be < 1_024_u64
+      end
     end
   end
 

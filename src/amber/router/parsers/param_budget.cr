@@ -16,7 +16,10 @@ module Amber::Router::Parsers
   # list_of_items[index] = JSON::Any.new("x")
   # ```
   class ParamBudget
-    private SCRATCH_BYTES = 65_536
+    # Bodies are read through a buffer on the fiber stack, the size Crystal's
+    # own IO.copy uses, so reading a small body allocates nothing beyond the
+    # result. (A heap buffer here cost every JSON request a 64 KiB allocation.)
+    private SCRATCH_BYTES = 8_192
     private OPEN_BRACKET  = '['.ord.to_u8
     private CLOSE_BRACKET = ']'.ord.to_u8
     private MAX_DIGITS    = 10
@@ -103,7 +106,8 @@ module Amber::Router::Parsers
     def read_bounded(io : IO, max_bytes : Int, limit_name : String) : String
       # A String holds at most Int32::MAX bytes.
       cap = Math.min(max_bytes.to_i64, Int32::MAX.to_i64 - 1)
-      scratch = Bytes.new(SCRATCH_BYTES)
+      buffer = uninitialized UInt8[SCRATCH_BYTES]
+      scratch = buffer.to_slice
       kept = IO::Memory.new
       total = 0_i64
 
@@ -125,7 +129,8 @@ module Amber::Router::Parsers
     # Reads and discards at most *max_bytes* from *io* through a fixed
     # scratch buffer, raising when more remain.
     def skip_bounded(io : IO, max_bytes : Int, limit_name : String) : Nil
-      scratch = Bytes.new(SCRATCH_BYTES)
+      buffer = uninitialized UInt8[SCRATCH_BYTES]
+      scratch = buffer.to_slice
       total = 0_i64
       while (count = io.read(scratch)) > 0
         total += count
