@@ -39,9 +39,10 @@ module Amber::Router::RouteAudit
       has_errors? ? 1 : 0
     end
 
-    # Writes the findings, then the summary, for a terminal.
-    def print_text(io : IO) : Nil
-      @list_of_findings.each { |finding| io << finding }
+    # Writes the findings, then the summary, for a terminal. File paths
+    # under *relative_to* (the app's root, say) are written relative to it.
+    def print_text(io : IO, relative_to : String? = nil) : Nil
+      @list_of_findings.each { |finding| finding.write_text(io, relative_to) }
       io << "\n" unless @list_of_findings.empty?
       io << "Route table: " << declared_route_count << " routes declared (" << drawn_route_count
       io << " with HEAD and OPTIONS companions, " << expanded_path_count << " paths), "

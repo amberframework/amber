@@ -47,6 +47,18 @@ module Amber::Router::RouteAudit
       Warning
     end
 
+    # How the other route a finding names relates to this one.
+    enum Relation
+      # Drawn first, it wins.
+      Earlier
+      # Drawn later, it removed this route from the tree.
+      ReplacedBy
+
+      def label : String
+        earlier? ? "earlier" : "replaced by"
+      end
+    end
+
     getter category : Category
     getter severity : Severity
     getter verb : String
@@ -58,16 +70,14 @@ module Amber::Router::RouteAudit
     getter other_declared_in_file : String?
     getter other_declared_on_line : Int32?
     getter other_controller_action : String?
-    # How the other route relates to this one: `earlier` (drawn first, it
-    # wins) or `replaced by` (drawn later, it removed this one).
-    getter relation_to_other : String
+    getter relation_to_other : Relation
     # A request that shows the problem, such as one both routes match.
     getter sample_request : String?
     getter explanation : String
 
     def initialize(@category : Category, @severity : Severity, route : Route, @path : String, @explanation : String,
                    other : Route? = nil, @other_path : String? = nil, @sample_request : String? = nil,
-                   @relation_to_other : String = "earlier")
+                   @relation_to_other : Relation = Relation::Earlier)
       @verb = route.verb.upcase
       @declared_in_file = route.declared_in_file
       @declared_on_line = route.declared_on_line
@@ -85,11 +95,17 @@ module Amber::Router::RouteAudit
 
     # Writes the finding as two or three lines for a terminal.
     def to_s(io : IO) : Nil
+      write_text(io, nil)
+    end
+
+    # Writes the finding as `#to_s` does, with file paths under
+    # *relative_to* (the app's root, say) written relative to it.
+    def write_text(io : IO, relative_to : String?) : Nil
       io << severity.to_s.upcase.ljust(8) << category.label.ljust(21) << verb.ljust(8) << path
-      io << "  " << controller_action << "  " << location(declared_in_file, declared_on_line) << '\n'
+      io << "  " << controller_action << "  " << location(declared_in_file, declared_on_line, relative_to) << '\n'
       if other_route_path = other_path
-        io << " " * 29 << relation_to_other << ": " << verb.ljust(8) << other_route_path
-        io << "  " << other_controller_action << "  " << location(other_declared_in_file || "", other_declared_on_line || 0) << '\n'
+        io << " " * 29 << relation_to_other.label << ": " << verb.ljust(8) << other_route_path
+        io << "  " << other_controller_action << "  " << location(other_declared_in_file || "", other_declared_on_line || 0, relative_to) << '\n'
       end
       io << " " * 29 << explanation
       if sample = sample_request
@@ -98,9 +114,9 @@ module Amber::Router::RouteAudit
       io << '\n'
     end
 
-    private def location(file : String, line : Int32) : String
+    private def location(file : String, line : Int32, relative_to : String?) : String
       return "(drawn outside the routing DSL)" if file.empty?
-      relative = file.starts_with?(Dir.current) ? file.lchop(Dir.current).lchop('/') : file
+      relative = relative_to && file.starts_with?(relative_to) ? file.lchop(relative_to).lchop('/') : file
       "#{relative}:#{line}"
     end
   end

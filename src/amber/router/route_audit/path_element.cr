@@ -28,17 +28,16 @@ module Amber::Router::RouteAudit
       end
     end
 
-    # Whether this element accepts the segments *symbol* stands for. With
-    # *certain*, true only when it provably accepts every one of them (as far
-    # as a realizable segment goes); without it, true when it may accept some.
-    def accepts?(symbol : SegmentSymbol, certain : Bool) : Bool
+    # Whether this element accepts the segments *symbol* stands for, read
+    # as *reading* says.
+    def accepts?(symbol : SegmentSymbol, reading : Reading) : Bool
       case kind
       in .fixed?
-        symbol.literal == @text
+        symbol.literal == @text && !symbol.sample?
       in .glob?
         true
       in .variable?
-        accepted_by_rule?(symbol, certain)
+        accepted_by_rule?(symbol, reading)
       end
     end
 
@@ -51,18 +50,28 @@ module Amber::Router::RouteAudit
       @constraint == other.constraint
     end
 
-    private def accepted_by_rule?(symbol : SegmentSymbol, certain : Bool) : Bool
+    private def accepted_by_rule?(symbol : SegmentSymbol, reading : Reading) : Bool
       rule = @constraint
       return true unless rule
 
       if literal = symbol.literal
-        rule.matches?(literal)
+        return rule.matches?(literal) unless symbol.sample?
+        return rule.matches?(literal) if RuleRelation.judges_samples_exactly?(rule) || reading.witness? || reading.witness_rival?
+        reading.optimistic?
       elsif sampled_rule = symbol.rule
-        certain ? RuleRelation.contained_in?(sampled_rule, rule) : RuleRelation.may_share_a_match?(sampled_rule, rule)
+        case reading
+        in .witness?
+          RuleRelation.has_members_beyond_any_word_list?(sampled_rule) && RuleRelation.contained_in?(sampled_rule, rule)
+        in .pessimistic?
+          RuleRelation.contained_in?(sampled_rule, rule)
+        in .witness_rival?, .optimistic?
+          RuleRelation.may_share_a_match?(sampled_rule, rule)
+        end
       else
-        # Segments this rule accepts are `{rule}` symbols, so `{any}` stands
-        # for segments it refuses, unless the rule takes the probe itself.
-        !certain && rule.matches?(SegmentSymbol::PROBE)
+        # `{any}` stands for segments outside every rule the search holds; a
+        # rule that takes the probe anyway is given the benefit of the doubt
+        # only where that is the cautious answer.
+        (reading.witness_rival? || reading.optimistic?) && rule.matches?(SegmentSymbol::PROBE)
       end
     end
   end

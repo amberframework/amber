@@ -430,15 +430,15 @@ routes :web do
 end
 ```
 
-Drawn the other way round, `/pets/:id` answers `/pets/new` and the `:new`
+Drawn the other way around, `/pets/:id` answers `/pets/new` and the `:new`
 route is never reached. The same happens to `resources "pets", PetsController,
 only: [:show, :new]`, which draws the actions in the order listed.
 
-Two more rules follow from the first:
+Three more rules complete the picture:
 
 - A request constraint (a `constraint` block) is checked after its route has
-  won. A request it rejects gets 404; the router does not fall back to a later
-  route with the same path.
+  won. A request it rejects gets 404; the router does not fall back to any
+  later route.
 - Routes that draw the same `:name` at the same position share one parameter
   rule, the one the first of them declared.
 - A path that ends in a response extension (`/users/1.json`) may be looked
@@ -475,13 +475,20 @@ report.has_errors? # => false
 
 Errors are proven: no request reaches a route the audit calls unreachable.
 A route it reports nothing about is proven reachable. Parameter rules are
-compared by value, never by label. The character-run rules (`:numeric`,
-`:alpha`, `:alnum`, `:hex`, and any `CharacterRun`) are compared exactly;
-where other rules (`:uuid`, `:slug`, custom ones) leave the answer open, the
-audit says `may_be_shadowed` instead of guessing. The second lookup without
-a response extension (see "Which Route Wins") is outside the audit. The
-build bytes it prints are read from the process-wide `GC.stats`, so they are
-approximate.
+compared by value, never by label. Character-run rules (`:numeric`,
+`:alpha`, `:alnum`, `:hex`, any `CharacterRun`, and their length variants)
+and `OneOf` rules are judged exactly: the audit tries a sample segment for
+every combination of character classes and lengths the runs tell apart. For
+other rules (`:uuid`, `:slug`, custom ones) it proves what it can and
+otherwise says `may_be_shadowed` rather than guess. The second lookup
+without a response extension (see "Which Route Wins") is outside the audit.
+
+The build bytes it prints are read from the process-wide `GC.stats`, so they
+are approximate. The audit takes milliseconds on tables of thousands of
+routes whose paths differ in their fixed words (10,002 routes: about 80 ms);
+it slows down when many routes share one position with overlapping
+parameters or globs, where each route is compared with every earlier one
+that may match the same requests.
 
 ## Route Introspection
 

@@ -125,11 +125,16 @@ module Amber::Router::RouteAudit
     private def report_unreachable(route : Route, path : ExpandedPath, list_of_earlier : Array(ExpandedPath), alphabet : Array(SegmentSymbol), severity : Finding::Severity, whole_route : Bool) : Nil
       list_of_declared_earlier = list_of_earlier.reject(&.route.drawn_as_companion?)
       if COMPANION_VERBS.includes?(path.verb) && !PathLanguage.proven_covered?(path, list_of_declared_earlier, alphabet)
-        companion = list_of_earlier.find { |earlier| earlier.route.drawn_as_companion? && PathLanguage.contained_in?(path, earlier, alphabet) }
-        add_finding(Finding::Category::RedundantVerb, Finding::Severity::Warning, route, path.readable_path,
-          "The line that draws the #{companion ? companion.route.verb.upcase : "earlier"} route already draws a #{path.verb.upcase} route for this path; this line is never reached.",
-          companion.try(&.route), companion.try(&.readable_path))
-        return
+        # A companion answers it. When the companion repeats this line
+        # exactly, the line is merely redundant; otherwise a broader route's
+        # companion swallows it, and it is shadowed like any other route.
+        if companion = list_of_earlier.find { |earlier| earlier.route.drawn_as_companion? && earlier.same_shape?(path) }
+          add_finding(Finding::Category::RedundantVerb, Finding::Severity::Warning, route, path.readable_path,
+            "The line that draws this path for another verb already draws its #{path.verb.upcase} route, as every `get` (and, for OPTIONS, every verb) line does; this line is never reached.",
+            companion.route, companion.readable_path)
+          return
+        end
+        list_of_declared_earlier = list_of_earlier
       end
 
       prefix = part_prefix(whole_route)
@@ -192,7 +197,7 @@ module Amber::Router::RouteAudit
           replacing = route_replacing_glob_of(stored_path, list_of_drawn_routes[(drawn_order + 1)..])
           add_finding(Finding::Category::NeverMatches, severity, route, readable(stored_path),
             "#{part_prefix(list_of_present.empty?)}was dropped from the router's tree: a later route drew a glob with a different name at the same position, and the tree keeps one glob per position, the last one drawn. Give the globs the same name.",
-            replacing, replacing.try { |later| readable(later.trail) }, nil, "replaced by")
+            replacing, replacing.try { |later| readable(later.trail) }, nil, Finding::Relation::ReplacedBy)
         end
       end
     end
@@ -270,7 +275,7 @@ module Amber::Router::RouteAudit
     end
 
     private def add_finding(category : Finding::Category, severity : Finding::Severity, route : Route, path : String, explanation : String,
-                            other : Route? = nil, other_path : String? = nil, sample : String? = nil, relation : String = "earlier") : Nil
+                            other : Route? = nil, other_path : String? = nil, sample : String? = nil, relation : Finding::Relation = Finding::Relation::Earlier) : Nil
       @list_of_findings << Finding.new(category, severity, route, path, explanation, other, other_path, sample, relation)
     end
 
@@ -301,7 +306,9 @@ module Amber::Router::RouteAudit
         @list_of_words = words.to_a
       end
 
-      # Words, then `{any}`, then one `{rule}` symbol per distinct rule.
+      # Words (the table's, those passing a rule, and `OneOf` values), then
+      # samples for the character runs, then `{any}`, then a `{rule}` symbol
+      # for each other rule.
       def symbols_for(list_of_paths : Array(ExpandedPath)) : Array(SegmentSymbol)
         words = Set(String).new
         list_of_rules = [] of ParamConstraint
@@ -313,16 +320,18 @@ module Amber::Router::RouteAudit
             end
           end
         end
-        list_of_rules.each { |rule| words.concat(words_passing(rule)) }
+        list_of_rules.each do |rule|
+          words.concat(words_passing(rule))
+          words.concat(rule.list_of_values) if rule.is_a?(ParamConstraints::OneOf)
+        end
         list_of_runs = list_of_rules.compact_map(&.as?(ParamConstraints::CharacterRun))
-        words.concat(CharacterRunSamples.new(list_of_runs, words).list_of_samples)
+        list_of_samples = CharacterRunSamples.new(list_of_runs, words).list_of_samples
 
         symbols = words.map { |word| SegmentSymbol.new(word) }
+        list_of_samples.each { |sample| symbols << SegmentSymbol.sample(sample) }
         symbols << SegmentSymbol.new
-        # Character runs are judged on the samples above; other rules keep a
-        # symbol of their own.
         list_of_rules.each do |rule|
-          symbols << SegmentSymbol.new(rule: rule) unless rule.is_a?(ParamConstraints::CharacterRun)
+          symbols << SegmentSymbol.new(rule: rule) unless RuleRelation.judges_samples_exactly?(rule)
         end
         symbols
       end
@@ -338,16 +347,16 @@ module Amber::Router::RouteAudit
     end
 
     # Concrete segments that, together, pass and fail a set of character-run
-    # rules in every combination a real segment can: one per set of
-    # character classes the rules tell apart (characters every rule treats
-    # alike form one class), at each length where a rule's length bound
-    # changes its answer. Judged by the rules themselves, they make the
-    # audit exact for character runs.
+    # rules in every combination a real segment can. A character run judges
+    # a segment by the set of character classes it uses (characters every run
+    # treats alike form one class) and by its length, so one sample is made
+    # for each set of classes that gives a distinct answer, at each length
+    # where some run's length bound changes its answer. Judged by the runs
+    # themselves, the samples make the audit exact for character runs.
     private struct CharacterRunSamples
-      # Characters a sample may use: segment-safe and readable.
-      LIST_OF_CANDIDATE_BYTES = ((('0'.ord)..('9'.ord)).to_a + (('a'.ord)..('z'.ord)).to_a + (('A'.ord)..('Z'.ord)).to_a + ['-'.ord, '_'.ord, '.'.ord, '~'.ord, '!'.ord]).map(&.to_u8)
-      # Past this many classes, samples combine at most two classes.
-      MOST_CLASSES_FOR_EVERY_COMBINATION = 8
+      # Every byte a segment can hold below 128 (a segment never holds `/`),
+      # readable ones first so samples print well.
+      LIST_OF_CANDIDATE_BYTES = ((33_u8..126_u8).to_a + (0_u8..32_u8).to_a + [127_u8]).reject { |byte| byte == '/'.ord }
 
       # *taken_words* are the table's words; a sample must differ from them,
       # since a word is already its own symbol.
@@ -360,7 +369,7 @@ module Amber::Router::RouteAudit
         list_of_classes = characters_per_class
         list_of_lengths = interesting_lengths
         samples = Set(String).new
-        combinations_of(list_of_classes.size).each do |list_of_class_indexes|
+        class_sets_with_distinct_answers(list_of_classes).each do |list_of_class_indexes|
           ([list_of_class_indexes.size] + list_of_lengths).uniq.each do |length|
             next if length < list_of_class_indexes.size
             if sample = untaken_sample(list_of_classes, list_of_class_indexes, length)
@@ -371,38 +380,77 @@ module Amber::Router::RouteAudit
         samples.to_a
       end
 
-      # A segment of *length* characters using every class in
-      # *list_of_class_indexes*, built from the classes' characters in turn,
-      # shifted until it is not one of the table's words.
-      private def untaken_sample(list_of_classes : Array(Array(UInt8)), list_of_class_indexes : Array(Int32), length : Int32) : String?
-        most_members = list_of_class_indexes.max_of { |index| list_of_classes[index].size }
-        most_members.times do |shift|
-          bytes = Bytes.new(length) do |position|
-            members = list_of_classes[list_of_class_indexes[position % list_of_class_indexes.size]]
-            members[(position // list_of_class_indexes.size + shift) % members.size]
-          end
-          sample = String.new(bytes)
-          return sample unless @taken_words.includes?(sample)
-        end
-        nil
-      end
-
-      # The candidate characters grouped by how the rules treat them.
-      private def characters_per_class : Array(Array(UInt8))
+      # The candidate characters grouped by how the runs treat them, each
+      # group with the runs that accept it.
+      private def characters_per_class : Array({Array(Bool), Array(UInt8)})
         classes = {} of Array(Bool) => Array(UInt8)
         LIST_OF_CANDIDATE_BYTES.each do |byte|
           signature = @list_of_runs.map(&.accepts_character?(byte))
           (classes[signature] ||= [] of UInt8) << byte
         end
-        classes.values
+        classes.to_a
       end
 
-      private def combinations_of(class_count : Int32) : Array(Array(Int32))
-        largest = class_count <= MOST_CLASSES_FOR_EVERY_COMBINATION ? class_count : 2
-        indexes = (0...class_count).to_a
-        (1..largest).flat_map { |size| indexes.each_combination(size).to_a }
+      # One set of classes for each distinct answer the runs can give on the
+      # characters alone: a segment's answer is the classes' answers combined
+      # (a run accepts it when it accepts every class used), so the answers
+      # are closed under combining, found here breadth first.
+      private def class_sets_with_distinct_answers(list_of_classes : Array({Array(Bool), Array(UInt8)})) : Array(Array(Int32))
+        found = {} of Array(Bool) => Array(Int32)
+        queue = Deque(Array(Bool)).new
+        list_of_classes.each_with_index do |(signature, _), index|
+          next if found.has_key?(signature)
+          found[signature] = [index]
+          queue << signature
+        end
+        while answer = queue.shift?
+          list_of_class_indexes = found[answer]
+          list_of_classes.each_with_index do |(signature, _), index|
+            combined = answer.zip(signature).map { |(mine, theirs)| mine && theirs }
+            next if found.has_key?(combined)
+            found[combined] = (list_of_class_indexes + [index]).uniq
+            queue << combined
+          end
+        end
+        found.values
       end
 
+      # A segment of *length* characters that uses every class in
+      # *list_of_class_indexes* (one per position in turn, then any of
+      # them), the first such segment, in counting order, that is not one of
+      # the table's words. `nil` when every such segment is a table word.
+      private def untaken_sample(list_of_classes : Array({Array(Bool), Array(UInt8)}), list_of_class_indexes : Array(Int32), length : Int32) : String?
+        list_of_members = Array.new(length) do |position|
+          if position < list_of_class_indexes.size
+            list_of_classes[list_of_class_indexes[position]][1]
+          else
+            list_of_class_indexes.flat_map { |index| list_of_classes[index][1] }
+          end
+        end
+        counter = Array.new(length, 0)
+        (@taken_words.size + 1).times do
+          sample = String.new(Bytes.new(length) { |position| list_of_members[position][counter[position]] })
+          return sample unless @taken_words.includes?(sample)
+          return nil unless advance(counter, list_of_members)
+        end
+        nil
+      end
+
+      # Moves *counter* to the next combination, last position fastest.
+      # False when it has gone through every one.
+      private def advance(counter : Array(Int32), list_of_members : Array(Array(UInt8))) : Bool
+        position = counter.size - 1
+        while position >= 0
+          counter[position] += 1
+          return true if counter[position] < list_of_members[position].size
+          counter[position] = 0
+          position -= 1
+        end
+        false
+      end
+
+      # Lengths where some run's answer can change: 1, each run's least
+      # length, its greatest, and one past its greatest.
       private def interesting_lengths : Array(Int32)
         lengths = Set{1}
         @list_of_runs.each do |run|

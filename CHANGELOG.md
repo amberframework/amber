@@ -8,8 +8,9 @@
   request reaches them); routes it cannot prove reachable, ambiguous
   overlaps, redundant HEAD and OPTIONS routes, and parameter rules the
   router ignores or applies unasked (warnings); plus the table's node count
-  and approximate build bytes. Parameter rules are compared by value; the
-  character-run rules (`numeric`, `alpha`, `alnum`, `hex`) exactly. Amber
+  and approximate build bytes. Parameter rules are compared by value;
+  character runs (presets and length variants) and `OneOf` rules exactly,
+  through sample segments for every class combination the runs tell apart. Amber
   CLI's `amber routes --check` runs it and exits 1 on an error. A property
   spec checks it against the router on 300 random tables of 10,000 requests
   each. To support it, routes record where they were drawn

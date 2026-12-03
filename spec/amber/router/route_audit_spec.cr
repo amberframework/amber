@@ -16,6 +16,27 @@ module Amber::Router
     Route.new("GET", path, ->(context : HTTP::Server::Context) { }, :show, :web, Scope.new, "R#{index}", constraints)
   end
 
+  # Every request shaped like *resource* (its optional parts expanded):
+  # fixed words kept, each parameter filled with each of *list_of_words*,
+  # each glob with each of *list_of_glob_fillers*.
+  private def self.route_shaped_requests(resource : String, list_of_words : Array(String), list_of_glob_fillers : Array(String)) : Array(String)
+    list_of_paths = Parsers::OptionalSegmentResolver.necessary?(resource) ? Parsers::OptionalSegmentResolver.resolve(resource) : [resource]
+    list_of_paths.flat_map do |path|
+      list_of_requests = [""]
+      path.split('/', remove_empty: true).each do |segment|
+        list_of_choices = if segment.starts_with?(':')
+                            list_of_words
+                          elsif segment.starts_with?('*')
+                            list_of_glob_fillers
+                          else
+                            [segment]
+                          end
+        list_of_requests = list_of_requests.flat_map { |prefix| list_of_choices.map { |choice| "#{prefix}/#{choice}" } }
+      end
+      list_of_requests.map { |request| request.empty? ? "/" : request }
+    end
+  end
+
   private def self.audit(router : Router) : RouteAudit::Report
     RouteAudit::AuditRouteTable.new(router).perform
   end
@@ -285,7 +306,7 @@ module Amber::Router
       dropped.category.should eq RouteAudit::Finding::Category::NeverMatches
       dropped.error?.should be_false
       dropped.other_path.should eq "/docs/*path"
-      dropped.relation_to_other.should eq "replaced by"
+      dropped.relation_to_other.should eq RouteAudit::Finding::Relation::ReplacedBy
     end
 
     it "warns when a route gets a parameter rule it did not declare" do
@@ -297,6 +318,58 @@ module Amber::Router
 
       router.match("GET", "/items/abc/raw").found?.should be_false
       finding_for(report, "/items/:id/raw").try(&.category).should eq RouteAudit::Finding::Category::InheritedConstraint
+    end
+
+    it "makes a HEAD route an error when a broader route's companion swallows it" do
+      router = Router.new
+      router.draw :web do
+        get "/a/:id", HelloController, :show
+        head "/a/new", HelloController, :new
+      end
+
+      finding = finding_for(audit(router), "/a/new", "HEAD").should_not be_nil
+      finding.category.should eq RouteAudit::Finding::Category::Shadowed
+      finding.error?.should be_true
+    end
+
+    it "samples every character a run accepts, not only letters and digits" do
+      router = Router.new
+      router.add(route_audit_route(0, "/u/:name", {"name" => :alpha}))
+      router.add(route_audit_route(1, "/u/:handle", {"handle" => ParamConstraints::CharacterRun.new("handle", 'a'..'z', '@')}))
+
+      router.match("GET", "/u/@seth").payload.try(&.controller).should eq "R1"
+      audit(router).has_errors?.should be_false
+    end
+
+    it "takes one-of values as words, so a one-of route behind those words is shadowed" do
+      router = Router.new
+      router.add(route_audit_route(0, "/pets/new"))
+      router.add(route_audit_route(1, "/pets/edit"))
+      router.add(route_audit_route(2, "/pets/:act", {"act" => ParamConstraints::OneOf.new("new", "edit")}))
+
+      finding_for(audit(router), "/pets/:act").try(&.category).should eq RouteAudit::Finding::Category::Shadowed
+    end
+
+    it "keeps looking for a sample past the table's words" do
+      router = Router.new
+      router.add(route_audit_route(0, "/k/ab"))
+      router.add(route_audit_route(1, "/k/ba"))
+      router.add(route_audit_route(2, "/k/:v", {"v" => ParamConstraints::CharacterRun.new("ab", 'a', 'b').with_length(2)}))
+
+      router.match("GET", "/k/aa").payload.try(&.controller).should eq "R2"
+      audit(router).has_errors?.should be_false
+    end
+
+    it "writes file paths relative to a given root" do
+      router = Router.new
+      router.draw :web do
+        get "/pets/:id", HelloController, :show
+        get "/pets/new", HelloController, :new
+      end
+      text = String.build { |io| audit(router).print_text(io, relative_to: Dir.current) }
+
+      text.should contain "spec/amber/router/route_audit_spec.cr:"
+      text.should_not contain Dir.current
     end
 
     it "prints a summary and serializes to JSON" do
@@ -320,24 +393,31 @@ module Amber::Router
     # Property: over random route tables, every route the audit calls
     # unreachable (an error) answers none of 10,000 requests, and every route
     # it leaves without an error or a may-be-shadowed warning answers at
-    # least one. The requests are every path of up to four segments over
-    # eight words, plus random longer ones. The words cover each class of
-    # segment the four character-run presets tell apart: the table's words
-    # (a, b, c), 7 (numeric, hex, alnum), zz (alpha, alnum), ef (alpha, hex,
-    # alnum), z9 (alnum only) and q- (none). Some routes end in an optional
-    # part, which the tree stores as two paths.
+    # least one. The rules drawn are the four character-run presets, length
+    # variants, a run with `@`, the slug preset, a one-of and a custom rule.
+    # The requests are every path of up to three segments over twenty-one
+    # words chosen to tell those rules apart, random longer ones, and every
+    # request shaped like one of the table's routes: each parameter filled
+    # with each word, each glob with one word or two. Some routes end in an
+    # optional part, which the tree stores as two paths.
     it "agrees with the router on 300 random route tables" do
-      list_of_request_words = %w(a b c 7 zz ef z9 q-)
-      list_of_rules = [ParamConstraints::NUMERIC, ParamConstraints::ALPHA, ParamConstraints::ALNUM, ParamConstraints::HEX] of ParamConstraint
+      list_of_request_words = %w(a b c 7 77 777 zz zzz ZZZ ef z9 q- Z ab @x @ab-c ab-c 7777 efef e9 A9)
+      list_of_rules = [
+        ParamConstraints::NUMERIC, ParamConstraints::ALPHA, ParamConstraints::ALNUM, ParamConstraints::HEX,
+        ParamConstraints::NUMERIC.with_length(2), ParamConstraints::ALNUM.with_length(2, 3),
+        ParamConstraints::ALPHA.with_length(3, nil), ParamConstraints::CharacterRun.new("handle", 'a'..'z', '@'),
+        ParamConstraints::SLUG, ParamConstraints::OneOf.new("a", "zz", "7"),
+        ParamConstraints::Custom.new("short") { |segment| segment.size < 3 },
+      ] of ParamConstraint
       list_of_requests = [""]
       frontier = [""]
-      4.times do
+      3.times do
         frontier = frontier.flat_map { |prefix| list_of_request_words.map { |word| "#{prefix}/#{word}" } }
         list_of_requests.concat(frontier)
       end
       random = Random.new(20261203)
       while list_of_requests.size < 10_000
-        list_of_requests << "/" + Array.new(random.rand(5..8)) { list_of_request_words.sample(random) }.join('/')
+        list_of_requests << "/" + Array.new(random.rand(4..7)) { list_of_request_words.sample(random) }.join('/')
       end
       list_of_requests[0] = "/"
 
@@ -368,11 +448,12 @@ module Amber::Router
 
         report = audit(router)
         list_of_unreachable = report.list_of_findings.select(&.error?).map(&.controller_action).to_set
-        list_of_unproven = report.list_of_findings.select(&.category.may_be_shadowed?).map(&.controller_action)
-        fail "the audit could not decide a table of preset rules: #{list_of_unproven}\n#{router.list_of_drawn_routes.map { |route| "#{route.controller} #{route.resource} #{route.constraints.transform_values(&.to_s)}" }.join("\n")}" unless list_of_unproven.empty?
+        list_of_unproven = report.list_of_findings.select(&.category.may_be_shadowed?).map(&.controller_action).to_set
 
+        list_of_glob_fillers = list_of_request_words + %w(a 7 zz ZZZ).flat_map { |first| %w(b 77 @x).map { |second| "#{first}/#{second}" } }
+        list_of_route_shaped = router.list_of_drawn_routes.flat_map { |route| route_shaped_requests(route.resource, list_of_request_words, list_of_glob_fillers) }
         reached = Set(String).new
-        list_of_requests.each do |request_path|
+        (list_of_requests + list_of_route_shaped).each do |request_path|
           result = router.match("GET", request_path)
           if route = result.payload
             reached << "#{route.controller}#show"
@@ -382,6 +463,7 @@ module Amber::Router
         route_count.times do |index|
           name = "R#{index}#show"
           table = router.list_of_drawn_routes.map { |route| "#{route.controller} #{route.resource} #{route.constraints.transform_values(&.to_s)}" }.join("\n")
+          next if list_of_unproven.includes?(name)
           if list_of_unreachable.includes?(name)
             fail "#{name} called unreachable but a request reached it:\n#{table}" if reached.includes?(name)
           else

@@ -19,6 +19,21 @@ module Amber::Router::RouteAudit
       false
     end
 
+    # True when *rule* treats every sample the same way it treats the
+    # segments the sample stands for: character runs (samples are built from
+    # their character classes) and `OneOf` (whose values are table words,
+    # which a sample never is).
+    def judges_samples_exactly?(rule : ParamConstraint) : Bool
+      rule.is_a?(ParamConstraints::CharacterRun) || rule.is_a?(ParamConstraints::OneOf)
+    end
+
+    # True when *rule* is known to accept segments beyond any finite list of
+    # words, so one of them is never a route's fixed word.
+    def has_members_beyond_any_word_list?(rule : ParamConstraint) : Bool
+      rule.is_a?(ParamConstraints::Slug) || rule.is_a?(ParamConstraints::Uuid) ||
+        (rule.is_a?(ParamConstraints::CharacterRun) && rule.max_length.nil?)
+    end
+
     # False when no segment can pass both rules, as far as the audit can
     # prove; true otherwise.
     def may_share_a_match?(first : ParamConstraint, second : ParamConstraint) : Bool
