@@ -78,5 +78,25 @@ module Amber::Router
       route_set.find_span("get", eighteen_deep).payload.should eq :eighteen
       route_set.find_span("get", "/x/y/a").payload.should eq :one
     end
+
+    it "matches a glob tail when more than thirty-two words end routes of one length" do
+      route_set = RouteSet(String).new
+      40.times { |index| route_set.add "get/*rest/w#{index}", "word #{index}" }
+      route_set.add "get/*rest/:last", "any last"
+
+      route_set.find_span("get", "/a/b/w39").payload.should eq "word 39"
+      route_set.find_span("get", "/a/b/w0").payload.should eq "word 0"
+      route_set.find_span("get", "/a/b/other").payload.should eq "any last"
+    end
+
+    it "skips a glob tail length whose parameter rule refuses a segment, even a long one" do
+      route_set = RouteSet(Symbol).new
+      long_word = "z" * 100
+      route_set.add "get/*rest/:a/:b/end", :alpha_pair, {"a" => :alpha, "b" => :alpha}
+      route_set.add "get/*rest/end", :end_only
+
+      route_set.find_span("get", "/x/#{long_word}/#{long_word}/end").payload.should eq :alpha_pair
+      route_set.find_span("get", "/x/#{long_word}/1/end").payload.should eq :end_only
+    end
   end
 end

@@ -32,13 +32,15 @@ module Amber::Router
     @min_priority : Int32
     # How many tail segments a glob lookup keeps on its stack; deeper ones go
     # to an array allocated only when a request reaches that depth.
-    private TAIL_STARTS_KEPT = 16
+    private TAIL_SEGMENTS_KEPT = 16
     # The most words a tail filter compares one by one.
     private MAX_TAIL_FILTER_WORDS = 32
+    # The most parameter rules a tail filter asks one by one.
+    private MAX_TAIL_FILTER_RULES = 8
 
     # Set only on a glob's own set: each depth a route has below the glob,
     # ordered by the priority of the first route drawn at that depth.
-    @list_of_glob_tail_depths : Array(GlobTailDepth)? = nil
+    @list_of_glob_tail_depths : Array(GlobTailDepth(T))? = nil
 
     # Split segment storage by type for faster lookups.
     # Fixed segments use a Hash for O(1) lookup (the common case).
@@ -405,9 +407,11 @@ module Amber::Router
       return unless list_of_glob_tail_depths
 
       # The segments found walking back, the last segment first; those past
-      # the first TAIL_STARTS_KEPT go to an array allocated only then.
-      list_of_tail_segments = uninitialized StaticArray(SegmentView, TAIL_STARTS_KEPT)
+      # the first TAIL_SEGMENTS_KEPT go to an array allocated only then.
+      list_of_tail_segments = uninitialized StaticArray(SegmentView, TAIL_SEGMENTS_KEPT)
       list_of_deeper_tail_segments : Array(SegmentView)? = nil
+      # Rule answers for long tail segments, made only when one is asked.
+      constraint_verdicts = StaticArray(ConstraintVerdicts?, 1).new(nil)
       segments_found = 0
       # Set once the walk reaches the glob's own first segment: no depth
       # past it can leave the glob a segment.
@@ -425,22 +429,21 @@ module Amber::Router
         distance = 1
         while distance <= depth
           if distance > segments_found
-            offset = segments_found > 0 ? TailSegments.new(list_of_tail_segments.to_unsafe, list_of_deeper_tail_segments).at_distance(segments_found).byte_offset : path.bytesize
+            offset = segments_found > 0 ? TailSegments.new(list_of_tail_segments.to_unsafe, list_of_deeper_tail_segments, constraint_verdicts.to_unsafe).at_distance(segments_found).byte_offset : path.bytesize
             previous = previous_segment(path, offset)
             unless previous && previous.byte_offset > glob_start
               deepest_possible = segments_found
               fits = false
               break
             end
-            if segments_found < TAIL_STARTS_KEPT
+            if segments_found < TAIL_SEGMENTS_KEPT
               list_of_tail_segments[segments_found] = previous
             else
               (list_of_deeper_tail_segments ||= [] of SegmentView) << previous
             end
             segments_found += 1
           end
-          segment = TailSegments.new(list_of_tail_segments.to_unsafe, list_of_deeper_tail_segments).at_distance(distance)
-          unless tail_depth.takes?(distance, segment)
+          unless tail_depth.takes?(distance, TailSegments.new(list_of_tail_segments.to_unsafe, list_of_deeper_tail_segments, constraint_verdicts.to_unsafe), path)
             fits = false
             break
           end
@@ -448,7 +451,7 @@ module Amber::Router
         end
         next unless fits
 
-        tail = TailSegments.new(list_of_tail_segments.to_unsafe, list_of_deeper_tail_segments)
+        tail = TailSegments.new(list_of_tail_segments.to_unsafe, list_of_deeper_tail_segments, constraint_verdicts.to_unsafe)
         tail_start = depth == 0 ? path.bytesize : tail.at_distance(depth).byte_offset
         # Every tail start lies past the glob's first segment, which starts
         # at *glob_start*, so the glob always keeps at least that segment.
@@ -626,15 +629,16 @@ module Amber::Router
       end
 
       segment = find_subtree! url_segments[index], constraints
+      segment.route_set.add(url_segments, route, full_path, constraints, priority, index + 1)
       if segment.is_a?(GlobSegment(T))
+        # After the insert, so the route's nodes below the glob exist.
         segment.route_set.note_route_below_glob(url_segments, index + 1, priority)
       end
-      segment.route_set.add(url_segments, route, full_path, constraints, priority, index + 1)
     end
 
     # The depths routes have below this glob set, ordered by the priority of
     # the first route drawn at each.
-    protected getter list_of_glob_tail_depths : Array(GlobTailDepth)?
+    protected getter list_of_glob_tail_depths : Array(GlobTailDepth(T))?
 
     # Matches the last *distance* segments of the request, held in *tail*,
     # below this set (a glob's set): the same choice as `#select_best_span`,
@@ -663,7 +667,9 @@ module Amber::Router
       end
 
       @variable_segments.each do |segment|
-        next unless segment.match_span?(path, current_segment.byte_offset, current_segment.bytesize)
+        if rule = segment.constraint
+          next unless tail.rule_accepts?(rule, distance, path)
+        end
         next unless branch_can_beat?(best, segment.route_set.min_priority)
 
         if candidate = segment.route_set.select_best_tail(path, tail, distance - 1)
@@ -677,17 +683,50 @@ module Amber::Router
 
     # The segments a glob lookup found walking back from the request's end,
     # by distance from the end (1 is the last segment). The first
-    # TAIL_STARTS_KEPT live on the lookup's stack, which outlives every use.
+    # TAIL_SEGMENTS_KEPT live on the lookup's stack, which outlives every use.
     # :nodoc:
     struct TailSegments
-      def initialize(@list_on_stack : Pointer(SegmentView), @list_of_deeper : Array(SegmentView)?)
+      # A segment at least this long has each rule's answer kept, since
+      # several route lengths below a glob may ask the same rule about it.
+      LONG_SEGMENT_BYTES = 64
+
+      def initialize(@list_on_stack : Pointer(SegmentView), @list_of_deeper : Array(SegmentView)?, @constraint_verdicts : Pointer(ConstraintVerdicts?))
       end
 
       def at_distance(distance : Int32) : SegmentView
-        return @list_on_stack[distance - 1] if distance <= TAIL_STARTS_KEPT
+        return @list_on_stack[distance - 1] if distance <= TAIL_SEGMENTS_KEPT
         list_of_deeper = @list_of_deeper
         raise MissingTailSegmentError.new("no segment kept #{distance} from the end") unless list_of_deeper
-        list_of_deeper[distance - TAIL_STARTS_KEPT - 1]
+        list_of_deeper[distance - TAIL_SEGMENTS_KEPT - 1]
+      end
+
+      # Whether *rule* accepts the segment *distance* from the request's
+      # end. A long segment is judged once per rule however many route
+      # lengths ask, so rule checks stay linear in the request's bytes.
+      def rule_accepts?(rule : ParamConstraint, distance : Int32, path : String) : Bool
+        view = at_distance(distance)
+        if view.bytesize < LONG_SEGMENT_BYTES
+          return rule.matches_span?(path, view.byte_offset, view.bytesize)
+        end
+        verdicts = @constraint_verdicts.value ||= ConstraintVerdicts.new
+        verdicts.verdict(distance, rule) { rule.matches_span?(path, view.byte_offset, view.bytesize) }
+      end
+    end
+
+    # Rule answers for one glob lookup's long tail segments, by distance from
+    # the request's end. Rules are compared by value.
+    # :nodoc:
+    class ConstraintVerdicts
+      @collection_by_distance = {} of Int32 => Array({ParamConstraint, Bool})
+
+      def verdict(distance : Int32, constraint : ParamConstraint, & : -> Bool) : Bool
+        list = @collection_by_distance[distance] ||= [] of {ParamConstraint, Bool}
+        if known = list.find { |(known_constraint, _)| known_constraint == constraint }
+          return known[1]
+        end
+        answer = yield
+        list << {constraint, answer}
+        answer
       end
     end
 
@@ -696,15 +735,27 @@ module Amber::Router
     class MissingTailSegmentError < Exception
     end
 
+    protected def child_for(url_segment : String) : Segment(T)?
+      find_subtree(url_segment)
+    end
+
     protected def note_route_below_glob(url_segments : Array(String), first_index : Int32, priority : Int32) : Nil
       depth = url_segments.size - first_index
-      list = @list_of_glob_tail_depths ||= [] of GlobTailDepth
+      list = @list_of_glob_tail_depths ||= [] of GlobTailDepth(T)
       tail_depth = list.find { |listed| listed.depth == depth }
       unless tail_depth
-        tail_depth = GlobTailDepth.new(depth, priority)
+        tail_depth = GlobTailDepth(T).new(depth, priority)
         list << tail_depth
       end
-      tail_depth.note_route(url_segments, priority)
+      list_of_nodes = [] of Segment(T)
+      route_set = self
+      (first_index...url_segments.size).each do |segment_index|
+        node = route_set.child_for(url_segments[segment_index])
+        raise MissingTailSegmentError.new("no node for #{url_segments[segment_index]} below a glob") unless node
+        list_of_nodes << node
+        route_set = node.route_set
+      end
+      tail_depth.note_route(list_of_nodes, priority)
       list.sort_by!(&.priority)
     end
 
@@ -714,35 +765,53 @@ module Amber::Router
     # too many to compare one by one. The words only let a lookup skip the
     # depth early, so nil (any word) is always safe.
     # :nodoc:
-    class GlobTailDepth
+    class GlobTailDepth(T)
       getter depth : Int32
       getter priority : Int32
+      # By distance from the end (index 0 is the last segment): the fixed
+      # words routes of this depth have there, or nil once one takes any
+      # segment there (a parameter with no rule, or too many words or rules
+      # to compare one by one).
       @list_of_words_by_distance : Array(Array(SegmentView)?)
+      # By distance from the end: the parameter rules routes of this depth
+      # apply there (each node's own rule, which a shared node takes from
+      # the first route drawn through it).
+      @list_of_rules_by_distance : Array(Array(ParamConstraint))
 
       def initialize(@depth : Int32, @priority : Int32)
         @list_of_words_by_distance = Array(Array(SegmentView)?).new(@depth) { [] of SegmentView }
+        @list_of_rules_by_distance = Array(Array(ParamConstraint)).new(@depth) { [] of ParamConstraint }
       end
 
-      def note_route(url_segments : Array(String), priority : Int32) : Nil
+      def note_route(list_of_nodes : Array(Segment(T)), priority : Int32) : Nil
         @priority = priority if priority < @priority
         @depth.times do |distance_index|
-          word = url_segments[url_segments.size - 1 - distance_index]
+          node = list_of_nodes[list_of_nodes.size - 1 - distance_index]
           words = @list_of_words_by_distance[distance_index]
           next unless words
-          if word.starts_with?(':') || word.starts_with?('*') || words.size >= MAX_TAIL_FILTER_WORDS
-            @list_of_words_by_distance[distance_index] = nil
-          else
-            view = SegmentView.new(word)
+          rules = @list_of_rules_by_distance[distance_index]
+          if node.is_a?(FixedSegment(T))
+            view = SegmentView.new(node.segment)
             words << view unless words.includes?(view)
+          elsif node.is_a?(VariableSegment(T)) && (rule = node.constraint)
+            rules << rule unless rules.includes?(rule)
+          else
+            @list_of_words_by_distance[distance_index] = nil
+            next
+          end
+          if words.size > MAX_TAIL_FILTER_WORDS || rules.size > MAX_TAIL_FILTER_RULES
+            @list_of_words_by_distance[distance_index] = nil
           end
         end
       end
 
-      # Whether some route at this depth takes *segment* when it lies
-      # *distance* segments from the request's end (1 is the last segment).
-      def takes?(distance : Int32, segment : SegmentView) : Bool
+      # Whether some route at this depth takes the segment *distance*
+      # segments from the request's end (1 is the last segment).
+      def takes?(distance : Int32, tail : TailSegments, path : String) : Bool
         words = @list_of_words_by_distance[distance - 1]
-        words.nil? || words.includes?(segment)
+        return true unless words
+        return true if words.includes?(tail.at_distance(distance))
+        @list_of_rules_by_distance[distance - 1].any? { |rule| tail.rule_accepts?(rule, distance, path) }
       end
     end
 
