@@ -53,7 +53,7 @@ An empty search (no request at all) first checks each path's own rules: a path n
 
 - Specs: `spec/amber/router/route_audit_spec.cr` and `route_audit_support_spec.cr`.
   - Router: 611 examples pass, including the R0 facts, one fixture with each finding, and the direct specs of the new public methods.
-  - Whole suite on m4-mini-02 (crystal-alpha 1.22.3-incremental-8_2), head 7b031688: 3,310 examples, 0 failures, 8 errors. All 8 are UNIX-socket specs that hit the 103-byte socket-path limit in the pool's long folder path; they pass in a normal checkout (47 examples, 0 failures). Log: vault `spec_runs/amber_full_suite_m4-mini-02_7b031688.log`.
+  - Whole suite on m4-mini-02 (crystal-alpha 1.22.3-incremental-8_2), head a0072295: 3,315 examples, 0 failures, 8 errors. All 8 are UNIX-socket specs that hit the 103-byte socket-path limit in the pool's long folder path; they pass in a normal checkout (47 examples, 0 failures). Log: vault `spec_runs/amber_full_suite_m4-mini-02_a0072295.log`.
 - Property spec: random tables of 2 to 7 routes, checked against the router on 10,000 or more requests each.
   - Rules: four presets, length variants, a run with `@`, slug, one-of, custom; optional `( )` parts.
   - Requests: every path of up to three segments over 21 words, random longer paths, and route-shaped requests.
