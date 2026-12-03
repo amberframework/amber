@@ -377,6 +377,7 @@ def resolve(cells_path)
       wait_for_ssh(droplet)
       push_harness(droplet, generated)
       out = ssh!(droplet["public"], "bash /opt/amber-bench/harness/remote/apt_pinned.sh resolve /opt/amber-bench/harness/generated #{role}")
+      File.write(File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "resolve-#{role}.log"), out)
       rows = out.lines.map(&:split).select { |a| a.size == 2 && a[0].include?("=") }.map { |spec, sha| {"spec" => spec, "sha256" => sha} }
       kernel = ssh!(droplet["public"], "uname -r").strip
       $mutex.synchronize { found[role] = rows; LOCK["image"]["kernel"] = kernel }

@@ -18,7 +18,12 @@ index_sha256() { apt-cache show "$1" 2>/dev/null | awk '/^SHA256:/ {print $2; ex
 
 if [ "$MODE" = "resolve" ]; then
   wanted=$(sed "s/KERNEL/$KERNEL/" "$GEN/apt-wanted-$ROLE.txt")
-  apt-get install -y -qq --no-install-recommends $wanted >/dev/null
+  apt-get install -y -qq --no-install-recommends $wanted >&2
+  for name in $wanted; do
+    status=$(dpkg-query -W -f='${Status}' "$name" 2>/dev/null || true)
+    echo "# wanted $name: ${status:-not installed} $(apt-cache policy "$name" | awk '/Candidate/ {print "candidate=" $2}')"
+    [ "$status" = "install ok installed" ] || { echo "wanted package $name did not install" >&2; exit 1; }
+  done
   dpkg-query -W -f='${Package}=${Version}\n' | sort > /tmp/apt-after.txt
   comm -13 /tmp/apt-before.txt /tmp/apt-after.txt | while read -r spec; do
     echo "$spec $(index_sha256 "$spec")"
