@@ -200,8 +200,7 @@ def session(cells_path)
   started = Time.now.utc
   session_id = "#{card.downcase}-#{started.strftime("%Y%m%d%H%M")}"
   expiry = (started + MAX_DROPLET_HOURS * 3600).strftime("%Y%m%d%H%M")
-  out_dir = File.join(ROUND28, card)
-  abort "#{out_dir} already holds a session; move it aside first" if Dir.exist?(File.join(out_dir, "session"))
+  out_dir = File.join(ROUND28, card, session_id)
   FileUtils.mkdir_p(File.join(out_dir, "session"))
   generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated")
   render_generated(generated)
@@ -248,7 +247,7 @@ def session(cells_path)
       droplet = droplets[role]
       rsync!("#{local_bin}/", "root@#{droplet["public_ip"]}:/opt/amber-bench/bin/")
       rsync!("#{generated}/payloads/", "root@#{droplet["public_ip"]}:/opt/amber-bench/payloads/")
-      sums = ssh!(droplet["public_ip"], "cd /opt/amber-bench/bin && sha256sum schema_contract_http_server calibration_responder")
+      sums = ssh!(droplet["public_ip"], "cd /opt/amber-bench/bin && sha256sum schema_contract_http_server schema_contract_http_server_profile calibration_responder")
       sums.lines.each { |l| sha, name = l.split; raise "binary hash mismatch on #{role}" unless binary_sha[name] == sha }
     end
 
@@ -326,6 +325,7 @@ def session(cells_path)
         "runs_per_cell" => plan["runs_per_cell"], "warmup_seconds" => plan["warmup_seconds"], "measured_seconds" => plan["measured_seconds"],
         "handshake_seconds" => plan["handshake_seconds"], "profile_seconds" => plan["profile_seconds"],
         "out_dir" => "/opt/amber-bench/results/cells", "environment" => environment,
+        "server_arguments" => ["--host=#{target["vpc_ip"]}", "--port=#{PORT}", "--filler-routes=#{plan["cells"].first["routes"].delete("R").to_i - 2}", "--gc-stats=/var/lib/amber-bench/gc.tsv"],
       }
       ssh!(loadgen["public_ip"], "cat > /opt/amber-bench/run_config.json <<'EOF'\n#{JSON.pretty_generate(config)}\nEOF")
       log "pair#{k} cells starting"
@@ -337,6 +337,9 @@ def session(cells_path)
         rsync!("root@#{loadgen["public_ip"]}:/opt/amber-bench/results/cells/", "#{out_dir}/")
         rsync!("root@#{target["public_ip"]}:/tmp/accounting.txt", "#{out_dir}/pairs/pair#{k}/target-service-accounting.txt")
         rsync!("root@#{target["public_ip"]}:/tmp/journal.txt", "#{out_dir}/pairs/pair#{k}/target-service-journal.txt")
+        ssh!(target["public_ip"], "journalctl -u amber-bench-profile --no-pager > /tmp/journal-profile.txt; touch /tmp/accounting-measured.txt")
+        rsync!("root@#{target["public_ip"]}:/tmp/accounting-measured.txt", "#{out_dir}/pairs/pair#{k}/target-service-accounting-measured.txt")
+        rsync!("root@#{target["public_ip"]}:/tmp/journal-profile.txt", "#{out_dir}/pairs/pair#{k}/target-profile-journal.txt")
         log "pair#{k} results fetched"
       end
     end

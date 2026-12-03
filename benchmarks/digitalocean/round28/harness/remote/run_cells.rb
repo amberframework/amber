@@ -238,17 +238,25 @@ def measured_run(cell, run_dir)
   log "#{cell["name"]} #{File.basename(run_dir)} rps=#{load.dig("summary", "requestsPerSec").round} requests=#{requests} statuses=#{load["statusCodeDistribution"]} errors=#{load["errorDistribution"]}"
 end
 
+# After the measured runs, the target switches to the frame-pointer build for profiling.
+def start_profile_server
+  arguments = CONFIG.fetch("server_arguments").join(" ")
+  on_target("systemctl show amber-bench --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent > /tmp/accounting-measured.txt")
+  on_target("systemctl stop amber-bench; systemd-run --unit=amber-bench-profile --property=LimitNOFILE=200000 " \
+            "/opt/amber-bench/bin/schema_contract_http_server_profile #{arguments} >/dev/null; sleep 2")
+  on_target("systemctl show -p MainPID --value amber-bench-profile").strip.to_i
+end
+
 # A separate profiling run per cell: perf perturbs the 1-vCPU target, so measured runs stay clean.
-def profile_run(cell, dir)
+def profile_run(cell, dir, pid)
   FileUtils.mkdir_p(dir)
   seconds = CONFIG.fetch("profile_seconds")
-  pid = target_snapshot["pid"]
   load_thread = Thread.new { run!(*oha_command(cell["payload"], cell["connections"], seconds + 10, File.join(dir, "load.json"))) }
   sleep 5
-  on_target("perf record -F 99 --call-graph dwarf,16384 -p #{pid} -o /tmp/perf.data -- sleep #{seconds} >/tmp/perf-record.log 2>&1")
+  on_target("perf record -F 99 -g -p #{pid} -o /tmp/perf.data -- sleep #{seconds} >/tmp/perf-record.log 2>&1")
   load_thread.join
   on_target("perf script -i /tmp/perf.data > /tmp/perf.txt 2>/tmp/perf-script.log; gzip -f /tmp/perf.txt; perf --version > /tmp/perf-version.txt")
-  %w[perf.txt.gz perf-record.log perf-version.txt].each { |f| run!(*SCP, "root@#{TARGET}:/tmp/#{f}", File.join(dir, f)) }
+  %w[perf.txt.gz perf-record.log perf-script.log perf-version.txt].each { |f| run!(*SCP, "root@#{TARGET}:/tmp/#{f}", File.join(dir, f)) }
   run!("sh", "-c", "zcat #{dir}/perf.txt.gz | perl /opt/amber-bench/tools/stackcollapse-perf.pl > #{dir}/perf.folded && " \
        "perl /opt/amber-bench/tools/flamegraph.pl --title '#{cell["name"]} pair #{CONFIG["pair"]}' #{dir}/perf.folded > #{dir}/perf.svg")
   on_target("rm -f /tmp/perf.data /tmp/perf.txt.gz")
@@ -274,10 +282,19 @@ end
     end
   end
 end
+begin
+  profile_pid = start_profile_server
+  log "profiling with the frame-pointer build, pid #{profile_pid}"
+rescue => e
+  log "profile server did not start: #{e.message[0, 300]}"
+  profile_pid = nil
+end
 cells.each do |cell|
+  next unless profile_pid
   profile_dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-profile")
   begin
-    profile_run(cell, profile_dir)
+    run!(*oha_command(cell["payload"], cell["connections"], CONFIG.fetch("warmup_seconds"), File.join(OUT, "profile-warmup-#{cell["name"]}.json")))
+    profile_run(cell, profile_dir, profile_pid)
   rescue => e
     FileUtils.mkdir_p(profile_dir)
     File.write(File.join(profile_dir, "ERROR.txt"), "#{e.class}: #{e.message}\n")

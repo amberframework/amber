@@ -14,9 +14,12 @@ echo "$CRYSTAL build benchmarks/schema_contract_http_server.cr $FLAGS -o $ROOT/b
 start=$(date +%s)
 env CRYSTAL_CACHE_DIR=/tmp/cc-server "$CRYSTAL" build benchmarks/schema_contract_http_server.cr $FLAGS -o $ROOT/bin/schema_contract_http_server > $OUT/build.log 2>&1
 echo "$(( $(date +%s) - start ))" > $OUT/build-seconds.txt
+# A second build with frame pointers, used only by the profiling runs, so perf can walk
+# stacks cheaply; measured runs use the binary above, unchanged.
+env CRYSTAL_CACHE_DIR=/tmp/cc-profile "$CRYSTAL" build benchmarks/schema_contract_http_server.cr $FLAGS --frame-pointers always -o $ROOT/bin/schema_contract_http_server_profile > $OUT/profile-build.log 2>&1
 env CRYSTAL_CACHE_DIR=/tmp/cc-cal "$CRYSTAL" build $ROOT/harness/calibration_responder.cr --release -o $ROOT/bin/calibration_responder > $OUT/calibration-build.log 2>&1
 cd $ROOT/bin
-sha256sum schema_contract_http_server calibration_responder > $OUT/binaries.sha256
+sha256sum schema_contract_http_server schema_contract_http_server_profile calibration_responder > $OUT/binaries.sha256
 ldd schema_contract_http_server > $OUT/link-ldd.txt
 nm -D --undefined-only schema_contract_http_server > $OUT/link-nm-undefined.txt
 readelf -d schema_contract_http_server | grep NEEDED > $OUT/link-needed.txt

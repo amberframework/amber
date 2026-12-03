@@ -11,6 +11,7 @@ ROUND27_RAW = compare_index ? File.expand_path(ARGV.fetch(compare_index + 1)) : 
 RUN_FILES = %w[load.json cpu.json proc_stat.tsv smaps.tsv gc.tsv sockstat.tsv slab.txt per_connection.json alloc.json
                wire.json sample.pcap environment.json loadgen_proc_stat.tsv handshake/load.json handshake/cpu.json].freeze
 PROFILE_FILES = %w[perf.svg perf.folded perf.txt.gz load.json].freeze
+PCAP_MANIFEST = File.join(CARD_DIR, "pcap_manifest.sha256")
 STEAL_LIMIT_PERCENT = 10.0
 STEAL_LIMIT_SECONDS = 5
 LOADGEN_CPU_LIMIT_PERCENT = 70.0
@@ -39,7 +40,13 @@ def read_json(path)
 end
 
 def run_record(run_dir)
-  missing = RUN_FILES.reject { |f| File.exist?(File.join(run_dir, f)) && File.size(File.join(run_dir, f)).positive? }
+  # Packet samples move to the vault after a session; the committed manifest names each one.
+  archived = File.exist?(PCAP_MANIFEST) ? File.read(PCAP_MANIFEST) : ""
+  missing = RUN_FILES.reject do |f|
+    path = File.join(run_dir, f)
+    (File.exist?(path) && File.size(path).positive?) ||
+      (f == "sample.pcap" && archived.include?(" #{path.sub(CARD_DIR + "/", "")}"))
+  end
   load = read_json(File.join(run_dir, "load.json"))
   statuses = load.fetch("statusCodeDistribution", {})
   errors = load.fetch("errorDistribution", {})
