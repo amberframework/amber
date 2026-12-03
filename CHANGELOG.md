@@ -47,10 +47,10 @@
   tail 51 to 53 ns (v2-dev: 44 to 45 ns), the price of checking the tail.
   Every other case but one shape is within 1.2 times v2-dev or faster, up
   to 26 times faster where v2-dev allocated thousands of bytes, with one
-  benchmark artifact: a one-route glob table read 0.6 to 0.7 µs in four of
-  five rounds against v2-dev's 0.2 µs in four of five, on an 8 KB request
-  timed over 300 calls with no warm-up; both sides read 0.26 to 0.29 µs
-  once warmed. The one shape is short
+  benchmark artifact: a one-route glob table read 0.6 to 0.7 µs against
+  v2-dev's 0.2 µs in all five rounds, on an 8 KB request timed over 300
+  calls after one warm-up call; with 5,000 warm-up calls, on a laptop, both
+  sides read 0.29 to 0.31 µs. The one shape is short
   routes drawn before long ones below a glob, with a request that only a
   long route could match: v2-dev answers there in 0.04 to 1.2 µs and this
   branch in 0.08 to 32 µs, because v2-dev skips the longer routes and this

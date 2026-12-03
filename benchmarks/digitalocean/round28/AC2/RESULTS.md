@@ -103,9 +103,9 @@ The audit times in the table were measured on the laptop with a `--release` buil
    - Outside that shape, allocation is the same or less: 192 bytes for the catch-all, and 514 bytes instead of 908 for three routes of different depths below one glob.
    - In that shape this branch allocates more:
      - a custom rule copies each segment it is asked about (`regex asc miss`, 40 segments of 200 bytes: about 8,700 bytes against 383);
-     - a match v2-dev misses allocates its parameters (`hit` rows: 1,520 to about 21,000 bytes against 384);
+     - a match v2-dev misses allocates its parameters (`hit` rows: 1,520 to about 21,000 bytes against 383 to 384);
      - a request deeper than 64 segments allocates for the segments past them.
-   - One row reads over 1.2 times outside that shape: `long_request` "glob tail var | 8k slashes mid", a one-route table, at 0.6 to 0.7 µs in four of five rounds against v2-dev's 0.2 µs in four of five. That harness times 300 calls with no warm-up; with 5,000 warm-up and 50,000 timed lookups both sides read 0.26 to 0.29 µs and allocate 192 bytes (review 11; vault `router_glob_lookup/long_request_warmed_review11/`).
+   - One row reads over 1.2 times outside that shape: `long_request` "glob tail var | 8k slashes mid", a one-route table, at 0.6 to 0.7 µs against v2-dev's 0.2 µs in all five rounds. That harness times 300 calls after one warm-up call; with 5,000 warm-up and 50,000 timed lookups, on the laptop, both sides read 0.29 to 0.31 µs and allocate 192 bytes (review 11; vault `router_glob_lookup/long_request_warmed_review11/`).
    - `sizeof(Route)` is 104.
    - Raw outputs: vault `router_glob_lookup/final_9363a184_m4-mini-02/`, with `compare.rb`, which lists every case over 1.2 times v2-dev.
 2. **Generated game relay (GK6 branch):**
