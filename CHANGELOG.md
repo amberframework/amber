@@ -29,12 +29,17 @@
   segments below a glob can only match the request's last *n* segments, so
   the router now tries those lengths in the order their routes were drawn
   and stops once no untried one can win. It finds the segments walking back
-  from the request's end once, keeps them, and matches each length against
-  the kept segments. Each length is dropped at the first segment, counted
-  from the end, that none of its routes takes (by fixed word or by parameter
-  rule), so the walk goes no further back than a length that still fits
-  needs; and a rule's answer on a long segment is kept for the lookup, so
-  each long segment is judged once per rule. Measured on an M4 Mac mini
+  from the request's end once, keeps them (the first 64 on the stack), and
+  matches each length against the kept segments. Each length is dropped at
+  the first segment, counted from the end, that none of its routes takes
+  (by fixed word or by parameter rule), so the walk goes no further back
+  than a length that still fits needs. Each rule's answer on each segment
+  is kept as a bit for the lookup, so a rule judges a segment once, for up
+  to 16 distinct rules below the glob and 512 answers; past either, rules
+  are asked again per length. When every route below a glob ends at it, as
+  in the generated app's `/*`, the glob takes the rest of the request
+  directly; when they all have one length, the router finds where their
+  tail starts and matches forward from there. Measured on an M4 Mac mini
   against v2-dev, `--release`, five rounds, 135 cases (the median of each):
   the generated app's `/*` catch-all takes 31 to 33 ns per lookup (v2-dev:
   31 to 32 ns), and a glob with a fixed tail 50 to 53 ns (v2-dev: 44 to 46

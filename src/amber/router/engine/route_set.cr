@@ -32,7 +32,7 @@ module Amber::Router
     @min_priority : Int32
     # How many tail segments a glob lookup keeps on its stack; deeper ones go
     # to an array allocated only when a request reaches that depth.
-    private TAIL_SEGMENTS_KEPT = 16
+    private TAIL_SEGMENTS_KEPT = 64
     # The most words a tail filter compares one by one.
     private MAX_TAIL_FILTER_WORDS = 32
     # The most parameter rules a tail filter asks one by one.
@@ -48,6 +48,8 @@ module Amber::Router
     @list_of_glob_tail_depths : Array(GlobTailDepth(T))? = nil
     # Set only on a glob's own set: the distinct rules on the nodes below it.
     @list_of_tail_rules : Array(ParamConstraint)? = nil
+    # Set only on a glob's own set: whether a route below it has a second glob.
+    protected getter? has_a_glob_below : Bool = false
 
     # Split segment storage by type for faster lookups.
     # Fixed segments use a Hash for O(1) lookup (the common case).
@@ -423,6 +425,25 @@ module Amber::Router
         return
       end
 
+      # Routes of one length below the glob: find where their tail starts and
+      # match forward from there. The match itself is the only filter needed,
+      # so no segment is kept. The forward match would follow a second glob,
+      # which never matches, so a set with one below keeps the tail search.
+      if list_of_glob_tail_depths.size == 1 && !glob_set.has_a_glob_below?
+        tail_depth = list_of_glob_tail_depths[0]
+        return unless branch_can_beat?(best, tail_depth.priority)
+        tail_start = path.bytesize
+        tail_depth.depth.times do
+          previous = previous_segment(path, tail_start)
+          return unless previous && previous.byte_offset > glob_start
+          tail_start = previous.byte_offset
+        end
+        if winner = glob_set.select_best_span(path, tail_start)
+          return {winner, trim_separators(path, tail_start, glob_start)}
+        end
+        return
+      end
+
       # The segments found walking back, the last segment first; those past
       # the first TAIL_SEGMENTS_KEPT go to an array allocated only then.
       list_of_tail_segments = uninitialized StaticArray(SegmentView, TAIL_SEGMENTS_KEPT)
@@ -657,7 +678,6 @@ module Amber::Router
     # application route at the leaf. Uses an index to avoid O(n) Array#shift.
     protected def add(url_segments : Array(String), route : T, full_path : String, constraints : Hash(String, ParamConstraint), priority : Int32 = 0, index : Int32 = 0) : Nil
       @min_priority = priority if priority < @min_priority
-      remaining_segments = url_segments.size - index
 
       if index >= url_segments.size
         segment = TerminalSegment(T).new(route, full_path, priority)
@@ -709,7 +729,7 @@ module Amber::Router
 
       @variable_segments.each do |segment|
         if rule = segment.constraint
-          next unless tail.rule_accepts?(rule, distance, path)
+          next unless tail.rule_accepts?(rule, segment.tail_rule_number, distance, path)
         end
         next unless branch_can_beat?(best, segment.route_set.min_priority)
 
@@ -725,8 +745,7 @@ module Amber::Router
     # The segments a glob lookup found walking back from the request's end,
     # by distance from the end (1 is the last segment). The first
     # TAIL_SEGMENTS_KEPT live on the lookup's stack, which outlives every use.
-    # :nodoc:
-    struct TailSegments
+    private struct TailSegments
       def initialize(@list_on_stack : Pointer(SegmentView), @deeper : Pointer(Array(SegmentView)?),
                      @list_of_remembered_rules : Array(ParamConstraint)?,
                      @known_verdict_bits : Pointer(UInt64), @verdict_bits : Pointer(UInt64))
@@ -759,17 +778,12 @@ module Amber::Router
         @verdict_bits[word] |= mask if answer
         answer
       end
-
-      # As `#rule_accepts?`, finding the rule's number in the list.
-      def rule_accepts?(rule : ParamConstraint, distance : Int32, path : String) : Bool
-        rule_number = @list_of_remembered_rules.try(&.index(rule)) || -1
-        rule_accepts?(rule, rule_number, distance, path)
-      end
     end
 
-    # Raised if a glob lookup asks for a segment its backward pass did not
-    # keep, which the lookup's own bookkeeping rules out.
-    class MissingTailSegmentError < Exception
+    # Raised if the glob bookkeeping breaks its own invariant: a lookup asks
+    # for a tail segment its backward pass did not keep, or a route just added
+    # below a glob has no node. Neither can happen with a consistent tree.
+    class MissingTailSegmentError < Amber::Exceptions::Base
     end
 
     # The rules below this glob set whose answers a lookup keeps (the filter
@@ -803,8 +817,14 @@ module Amber::Router
       end
       list_of_rules = @list_of_tail_rules ||= [] of ParamConstraint
       list_of_nodes.each do |node|
+        @has_a_glob_below = true if node.is_a?(GlobSegment(T))
         if node.is_a?(VariableSegment(T)) && (rule = node.constraint)
-          list_of_rules << rule unless list_of_rules.includes?(rule)
+          rule_number = list_of_rules.index(rule)
+          unless rule_number
+            rule_number = list_of_rules.size
+            list_of_rules << rule
+          end
+          node.tail_rule_number = rule_number
         end
       end
       tail_depth.note_route(list_of_nodes, priority, list_of_rules)

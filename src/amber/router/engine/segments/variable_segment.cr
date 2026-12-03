@@ -5,6 +5,10 @@ module Amber::Router
     # Every route drawn through this segment shares it: the first route to
     # draw a `:name` at this position sets it.
     getter constraint : ParamConstraint?
+    # Below a glob: the constraint's number in the glob set's rule list, which
+    # a lookup uses to keep the rule's answers; -1 elsewhere.
+    # :nodoc:
+    property tail_rule_number : Int32 = -1
 
     def initialize(segment, @constraint : ParamConstraint? = nil)
       super segment

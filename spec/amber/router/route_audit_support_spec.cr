@@ -98,5 +98,41 @@ module Amber::Router
       route_set.find_span("get", "/x/#{long_word}/#{long_word}/end").payload.should eq :alpha_pair
       route_set.find_span("get", "/x/#{long_word}/1/end").payload.should eq :end_only
     end
+
+    it "matches a single route length far below a glob, and never a route with a second glob" do
+      route_set = RouteSet(Symbol).new
+      route_set.add "get/*rest/" + (1..80).map { |index| "w#{index}" }.join("/"), :eighty
+      route_set.find_span("get", "/x/y/" + (1..80).map { |index| "w#{index}" }.join("/")).payload.should eq :eighty
+      route_set.find_span("get", "/x/y/" + (1..79).map { |index| "w#{index}" }.join("/") + "/other").found?.should be_false
+
+      two_globs = RouteSet(Symbol).new
+      two_globs.add "get/*h/c/*h", :two_globs
+      two_globs.find_span("get", "/a/c/d").found?.should be_false
+    end
+
+    it "keeps answering right past sixteen rules and past the kept answers" do
+      route_set = RouteSet(String).new
+      list_of_rules = [] of ParamConstraint
+      17.times { |index| list_of_rules << ParamConstraints::OneOf.new("v#{index}") }
+      17.times do |index|
+        route_set.add "get/*rest/" + (1..40).map { |position| ":p#{position}" }.join("/") + "/end#{index}", "route #{index}", {"p1" => list_of_rules[index]}
+      end
+      route_set.add "get/*rest/:q/tail", "short", {"q" => list_of_rules[16]}
+
+      deep_request = "/x/v0/" + (2..40).map { |position| "s#{position}" }.join("/") + "/end0"
+      route_set.find_span("get", deep_request).payload.should eq "route 0"
+      route_set.find_span("get", "/x/v16/tail").payload.should eq "short"
+      route_set.find_span("get", "/x/v15/tail").found?.should be_false
+    end
+
+    it "lets a glob that ends its routes take the rest, after a later glob replaces it" do
+      route_set = RouteSet(Symbol).new
+      route_set.add "get/*first", :first
+      route_set.add "get/*second", :second
+
+      result = route_set.find_span("get", "/a/b/c")
+      result.payload.should eq :second
+      result.params["second"].should eq "a/b/c"
+    end
   end
 end

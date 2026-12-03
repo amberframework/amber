@@ -91,7 +91,8 @@ The audit times in the table were measured on the laptop with a `--release` buil
 1. **Router bug, fixed.**
    - The span router chose the first-drawn route below a glob before checking it against the request, so `get "/*h/b"` hid `get "/*h/b/a"` from `/x/b/a`.
    - A route drawn n segments below a glob can only match the request's last n segments. The router tries those lengths in the order their routes were drawn.
-   - It walks back from the request's end once and keeps the segments it finds. Each length is matched against the kept segments, and is dropped at the first segment, counted from the end, that none of its routes takes, by fixed word or by parameter rule. A rule's answer on a long segment is kept for the lookup.
+   - It walks back from the request's end once and keeps the segments it finds. Each length is matched against the kept segments, and is dropped at the first segment, counted from the end, that none of its routes takes, by fixed word or by parameter rule. The first 64 segments are kept on the stack. Each rule's answer on each segment is kept as a bit, so a rule judges a segment once, for up to 16 distinct rules below the glob and 512 answers.
+   - Two shortcuts: when every route below a glob ends at it (the generated app's `/*`), the glob takes the rest of the request directly; when they all have one length, the router finds where their tail starts and matches forward from there.
    - On m4-mini-02 (`--release`, five rounds against v2-dev, 135 cases, the median of each):
      - the `/*` catch-all: 31 to 33 ns (v2-dev: 31 to 32 ns);
      - a glob with a fixed tail: 50 to 53 ns (v2-dev: 44 to 46 ns), the price of checking the tail;
