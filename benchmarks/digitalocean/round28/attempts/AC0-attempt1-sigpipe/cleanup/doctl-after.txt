@@ -1,0 +1,17 @@
+checked_at 2026-12-03T15:29:05Z
+
+$ doctl compute droplet list --tag-name amber-capacity
+ID    Name    Status
+
+$ doctl compute droplet list
+ID           Name                     Status    Tags
+581922959    agentc-demo-server-02    active    
+598263977    agentc-agency-01         active    agentc-agency
+622627881    agentc-mdm-dev           active    agentc-mdm-dev
+
+$ doctl vpcs list
+ID                                      Name                       IP Range
+273fd8c1-1943-4bb0-807c-ab592bca1cc0    default-nyc2               10.100.0.0/20
+c1acf875-7987-4cdf-8f25-4233d7f88855    amber-rb-2026-11-du-vpc    10.153.0.0/20
+c9fdf321-5568-4f4a-b36f-46f149778540    default-nyc3               10.108.0.0/20
+60ba42bc-4e8c-4cca-a2c0-3779cfde0fd5    default-nyc1               10.116.0.0/20

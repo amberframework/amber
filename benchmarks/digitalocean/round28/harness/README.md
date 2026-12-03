@@ -1,0 +1,78 @@
+# Round 28 benchmark harness
+
+Reproducible DigitalOcean runs for the Amber capacity program. One command creates the
+droplets, installs pinned tools, builds the workload server, proves the network and the load
+generator's headroom, runs every cell, fetches the raw files, and destroys everything.
+
+```sh
+doctl auth init                       # an account that may create droplets and VPCs
+/usr/bin/ruby round28.rb preflight    # refuses while earlier amber-capacity droplets exist or the tree is uncommitted
+/usr/bin/ruby round28.rb session cells/AC0.json
+/usr/bin/ruby analyze.rb ../AC0 --compare-round27 ../../../results/schema_contract_r27_cloud_raw
+```
+
+`round28.rb resolve cells/AC0.json` refreshes the apt pins in `tools.lock.json` (Ubuntu's
+archive drops superseded versions, so pins age); commit the diff before the next session.
+`round28.rb cleanup` destroys every droplet tagged `amber-capacity` and the harness's VPCs.
+
+## What a session does
+
+1. **Preflight.** No droplet tagged `amber-capacity`, no leftover `amber-capacity-*` VPC, and the
+   workload source plus this harness committed, so every run names a commit.
+2. **Machines.** A private VPC; per pair a target (`target_size`) and a load generator
+   (`loadgen_size`); one calibration droplet. Every name carries an expiry time
+   (`...-expYYYYMMDDHHMM`, three hours out) and the tag `amber-capacity`.
+3. **Pinned tools.** `tools.lock.json` pins the image by ID, every apt package by exact version
+   and archive SHA256 (the install fails if apt would add anything unlisted), and every download
+   (oha, the Crystal compiler tarball, FlameGraph) by sha256.
+4. **Build.** The first load generator builds `benchmarks/schema_contract_http_server.cr` from
+   `git archive <commit>` with the cell file's compiler and flags (`-Dbenchmark_diagnostics` adds
+   the SIGUSR1 collector-statistics hook; no route is added). It records the compiler version,
+   the build command, the binary sha256, and the link proof (`ldd`, `readelf -d` NEEDED,
+   `nm -D --undefined-only`). The same binary, checked by hash, goes to every target.
+5. **Calibration** (PLAN 11a.3). Per pair: `iperf3` and `ping` over the VPC, then the load
+   generator drives a 4-process responder on the calibration droplet at 16 and 64 connections.
+   The calibration droplet is destroyed before measured runs begin.
+6. **Cells.** Pairs run at the same time. Per cell: a warmup, then `runs_per_cell` measured runs
+   in rotating cell order, each followed by a keep-alive-off run (`handshake/`), then one
+   separate profiling run per cell (perf perturbs a 1-vCPU target, so measured runs stay clean).
+7. **Cleanup.** In an `ensure` step: delete every tagged droplet and the VPC, then save
+   `doctl` listings to `<card>/cleanup/doctl-after.txt`. `session/session.json` records the
+   droplets, prices, droplet hours and estimated cost.
+
+## Files per measured run (`<card>/<cell>/pair<k>-run<n>/`)
+
+| File | Contents |
+|---|---|
+| `load.json` | oha output (requests per second, latency percentiles, status codes, errors) |
+| `cpu.json` | server utime+stime delta from `/proc/<pid>/stat` divided by completed requests |
+| `proc_stat.tsv` | target `/proc/stat` each second (steal included) |
+| `loadgen_proc_stat.tsv` | load generator `/proc/stat` each second |
+| `smaps.tsv` | server Rss, Pss, Anonymous each second from `smaps_rollup` |
+| `gc.tsv` | collector statistics each second (heap, free, unmapped, since-GC, total bytes, collections) |
+| `sockstat.tsv` | `/proc/net/sockstat` TCP line each second |
+| `slab.txt` | `slabtop -o -s c` before and after |
+| `alloc.json` | GC `total_bytes` delta per completed request |
+| `per_connection.json` | process and kernel memory per active connection (idle-connection counts are AC1 cells) |
+| `wire.json` | private-interface byte and packet deltas, both machines, per request |
+| `sample.pcap` | 2-second `tcpdump -s 128` sample, captured on the load generator |
+| `handshake/` | a keep-alive-off run (new TCP connection per request): `load.json`, `cpu.json` |
+| `environment.json` | droplets, image, kernel, lscpu, compiler, build command and flags, commit, binary hashes, link proof, tool pins, prices, the exact oha commands |
+| `snapshots.json` | the raw before/after readings the JSON files were computed from |
+
+Per cell and pair, `pair<k>-profile/` holds `perf.svg`, `perf.folded`, `perf.txt.gz` and the
+profiling run's `load.json`. Per pair, `pairs/pair<k>/` holds `iperf3.json`, `ping.txt`,
+`calibration/`, host facts and the target service's accounting and journal.
+
+## Variables (PLAN section 3)
+
+A cells file lists cells by transport (`T0` today; `T1`/`T2` land with AC1 and AC3),
+dependency chain (`compiler` names an entry in `tools.lock.json`), payload (`P0` empty-body GET
+on a filler route, `P1` schema JSON, `P2` schema CBOR, `P3` COSE), connections, and route table
+(`R1002` = 1,000 filler routes plus the two measured endpoints).
+
+## Exclusion rules (`analyze.rb`)
+
+A run is excluded only for a recorded reason, and stays in `summary.json` with it: any non-2xx
+or client error; target steal above 10% for more than 5 seconds; load-generator CPU mean above
+70%; any missing section 4 file.

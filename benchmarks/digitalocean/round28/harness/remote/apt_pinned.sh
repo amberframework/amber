@@ -14,7 +14,8 @@ KERNEL="$(uname -r)"
 apt-get update -qq
 dpkg-query -W -f='${Package}=${Version}\n' | sort > /tmp/apt-before.txt
 
-index_sha256() { apt-cache show "$1" 2>/dev/null | awk '/^SHA256:/ {print $2; exit}'; }
+# awk reads to the end (no early exit), so apt-cache never takes SIGPIPE under pipefail.
+index_sha256() { apt-cache show "$1" 2>/dev/null | awk '/^SHA256:/ && !found {print $2; found = 1}'; }
 
 if [ "$MODE" = "resolve" ]; then
   wanted=$(sed "s/KERNEL/$KERNEL/" "$GEN/apt-wanted-$ROLE.txt")
