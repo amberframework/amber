@@ -291,6 +291,34 @@ def measured_run(cell, run_dir, first_of_variant)
     hs_post = target_snapshot
     hs_load = JSON.parse(File.read(File.join(hs_dir, "load.json")))
     File.write(File.join(hs_dir, "cpu.json"), JSON.pretty_generate(cpu_json(hs_pre, hs_post, completed_requests(hs_load)).merge("keepalive" => false, "transport" => cell["transport"])) + "\n")
+    # oha's TLS client resumes sessions (every ServerHello in tls_handshakes.pcap carries
+    # pre_shared_key), so the run above measures resumed handshakes. A full handshake, with the
+    # certificate and its signature, is measured here on the P0 cells: 16 openssl s_time clients
+    # at once, each opening a new connection with no session to resume (-new) and sending one GET.
+    if tls?(cell) && cell["payload"] == "P0"
+      full_dir = File.join(run_dir, "full_handshake")
+      FileUtils.mkdir_p(full_dir)
+      seconds = CONFIG.fetch("handshake_seconds")
+      full_pre = target_snapshot
+      full_capture = nil
+      if first_of_variant
+        full_capture = Thread.new do
+          sleep 2
+          system("timeout", "2", "tcpdump", "-q", "-i", LOADGEN_INTERFACE, "-s", "0", "-c", "400", "-w", File.join(full_dir, "tls_handshakes.pcap"),
+                 "src", TARGET, "and", "src", "port", PORT.to_s, out: File::NULL, err: File::NULL)
+        end
+      end
+      command = "openssl s_time -connect #{TARGET}:#{PORT} -new -time #{seconds} -www #{PAYLOAD_REQUESTS["P0"]["path"]}"
+      clients = (1..16).map { |i| Thread.new { Open3.capture2e("bash", "-c", "#{command} > #{full_dir}/s_time-#{i}.txt 2>&1") } }
+      clients.each(&:join)
+      full_capture&.join
+      full_post = target_snapshot
+      outputs = (1..16).map { |i| File.read(File.join(full_dir, "s_time-#{i}.txt")) }
+      connections = outputs.sum { |text| text[/(\d+) connections in [\d.]+s/, 1].to_i }
+      File.write(File.join(full_dir, "cpu.json"), JSON.pretty_generate(cpu_json(full_pre, full_post, connections).merge(
+        "method" => "server utime+stime delta divided by full TLS 1.3 handshakes (each with one GET), from 16 concurrent `#{command}`",
+        "connections_per_second" => (connections / seconds.to_f).round(1), "clients" => 16, "command" => command)) + "\n")
+    end
   end
   tls_proof(cell, run_dir) if tls?(cell) && first_of_variant
 
@@ -353,15 +381,19 @@ def serve(cell, fresh: false)
 end
 
 # Memory per held idle connection (PLAN section 4): a fresh server, warmed, settles; then the
-# holder opens keep-alive connections (each finishes its handshake and one GET) and pauses at
-# each level while the target's memory is read. Process memory, kernel socket memory, kernel
-# slab and the drop in MemAvailable are each divided by the connections held.
+# holder opens keep-alive connections (each finishes its handshake and one GET) in batches.
+# Before approving each next batch the harness checks that the server is still the same process
+# and that the target's MemAvailable is above IDLE_MEMORY_FLOOR_KB, so the target passes the
+# floor by one batch at most. At each level the target's memory is read; process memory, kernel
+# TCP buffers, kernel slab and the drop in MemAvailable are each divided by the connections held.
+# Every reading is written to idle.json as it is taken, so a failure keeps what was measured.
 def idle_cell(cell, dir)
   FileUtils.mkdir_p(dir)
   serve(cell, fresh: true)
   sleep 10
   levels = CONFIG.fetch("idle_levels")
   pause = CONFIG.fetch("idle_pause_seconds")
+  batch = CONFIG.fetch("idle_batch", 250)
   File.write(File.join(dir, "slab.txt"), "== level 0\n" + slab_text)
   base = target_snapshot
   sampler_dir = "/tmp/sampler-#{cell["name"]}"
@@ -371,46 +403,94 @@ def idle_cell(cell, dir)
   status_path = "/tmp/idle-#{cell["name"]}.status"
   File.delete(status_path) if File.exist?(status_path)
   holder = "ulimit -n 200000; exec /opt/amber-bench/bin/hold_idle_connections --host=#{TARGET} --port=#{PORT} " \
-           "--path=#{PAYLOAD_REQUESTS["P0"]["path"]} --levels=#{levels.join(",")} --pause=#{pause} --status=#{status_path}#{tls?(cell) ? " --tls" : ""}"
-  holder_pid = Process.spawn("bash", "-c", holder, out: File.join(dir, "holder.log"), err: [:child, :out])
+           "--path=#{PAYLOAD_REQUESTS["P0"]["path"]} --levels=#{levels.join(",")} --pause=#{pause} --batch=#{batch} " \
+           "--status=#{status_path}#{tls?(cell) ? " --tls" : ""}"
+  File.write(File.join(dir, "environment.json"), JSON.pretty_generate(CONFIG.fetch("environment").merge(
+    "cell" => cell, "run_dir" => dir, "server_pid" => base["pid"], "server_arguments" => server_arguments(cell), "holder_command" => holder)) + "\n")
   rows = [{"label" => "level 0", "held" => 0, "snapshot" => base}]
-  memory_stop = nil
+  result = {"memory_stop" => nil, "server_lost" => nil, "outcome" => "running"}
+  write_idle_files(dir, rows, base, levels, pause, batch, result)
+  holder_pid = Process.spawn("bash", "-c", holder, out: File.join(dir, "holder.log"), err: [:child, :out])
   handled = 0
-  deadline = Time.now + levels.max / 100 + levels.size * pause + 600
-  loop do
-    raise "idle cell #{cell["name"]} passed its deadline" if Time.now > deadline
-    events = File.exist?(status_path) ? File.readlines(status_path).map(&:split).reject { |e| e[0] == "OPENED" } : []
-    events.drop(handled).each do |event|
-      handled += 1
-      next if event[0] == "HELD"
-      held = event[0] == "AT" ? event[2].to_i : event[1].to_i
-      sleep [pause / 2, 15].min
-      snap = target_snapshot
-      File.open(File.join(dir, "slab.txt"), "a") { |f| f.puts "== #{event[0]} #{event[1]}", slab_text }
-      rows << {"label" => "#{event[0]} #{event[1]}", "held" => held, "snapshot" => snap}
-      log "#{cell["name"]} #{event.join(" ")}: target established=#{snap["established"]} rss=#{snap["smaps_kb"]["rss"]} kB available=#{snap["meminfo_kb"]["MemAvailable"]} kB"
-    end
-    break if events.any? { |e| e[0] == "HELD" } && handled == events.size
-    if memory_stop.nil?
-      available = on_target("awk '/^MemAvailable:/ {print $2}' /proc/meminfo").to_i
-      if available < IDLE_MEMORY_FLOOR_KB
-        memory_stop = {"mem_available_kb" => available, "at" => Time.now.utc.iso8601}
-        Process.kill("USR1", holder_pid)
-        log "#{cell["name"]} target MemAvailable #{available} kB below #{IDLE_MEMORY_FLOOR_KB} kB: holder told to stop opening"
+  deadline = Time.now + levels.max / 50 + levels.size * pause + 600
+  begin
+    loop do
+      raise "idle cell #{cell["name"]} passed its deadline" if Time.now > deadline
+      raise "holder exited before it finished opening" if Process.wait(holder_pid, Process::WNOHANG)
+      events = File.exist?(status_path) ? File.readlines(status_path).map(&:split) : []
+      events.drop(handled).each do |event|
+        handled += 1
+        case event[0]
+        when "BATCH"
+          check = on_target("systemctl show -p MainPID --value amber-bench; awk '/^MemAvailable:/ {print $2}' /proc/meminfo").split.map(&:to_i)
+          if check[0] != base["pid"]
+            result["server_lost"] = {"held" => event[1].to_i, "main_pid_now" => check[0], "at" => Time.now.utc.iso8601}
+            Process.kill("USR1", holder_pid)
+            log "#{cell["name"]} server process #{base["pid"]} is gone at #{event[1]} connections (MainPID now #{check[0]})"
+          elsif check[1] < IDLE_MEMORY_FLOOR_KB
+            result["memory_stop"] = {"held" => event[1].to_i, "mem_available_kb" => check[1], "at" => Time.now.utc.iso8601}
+            Process.kill("USR1", holder_pid)
+            log "#{cell["name"]} target MemAvailable #{check[1]} kB below #{IDLE_MEMORY_FLOOR_KB} kB at #{event[1]} connections: stop opening"
+          else
+            Process.kill("USR2", holder_pid)
+          end
+        when "AT", "STOPPED"
+          held = event[0] == "AT" ? event[2].to_i : event[1].to_i
+          sleep [pause / 2, 15].min
+          snap = target_snapshot
+          File.open(File.join(dir, "slab.txt"), "a") { |f| f.puts "== #{event[0]} #{event[1]}", slab_text }
+          rows << {"label" => "#{event[0]} #{event[1]}", "held" => held, "snapshot" => snap}
+          write_idle_files(dir, rows, base, levels, pause, batch, result)
+          log "#{cell["name"]} #{event.first(3).join(" ")}: target established=#{snap["established"]} rss=#{snap["smaps_kb"]["rss"]} kB available=#{snap["meminfo_kb"]["MemAvailable"]} kB"
+        end
       end
+      break if events.any? { |e| e[0] == "HELD" } && handled == events.size
+      sleep 0.2
     end
+    result["outcome"] = "complete"
+  rescue => e
+    result["outcome"] = "failed: #{e.message[0, 300]}"
+    raise
+  ensure
+    stop_holder(holder_pid)
+    sleep 10
+    begin
+      rows << {"label" => "after close", "held" => 0, "snapshot" => target_snapshot}
+    rescue => e
+      log "#{cell["name"]} no after-close reading: #{e.message[0, 200]}"
+    end
+    write_idle_files(dir, rows, base, levels, pause, batch, result)
+    stop[:now] = true
+    cpu_thread.join
+    begin
+      stop_sampler(sampler_dir)
+      fetch_sampler_files(sampler_dir, dir)
+    rescue => e
+      log "#{cell["name"]} sampler files not fetched: #{e.message[0, 200]}"
+    end
+    FileUtils.cp(status_path, File.join(dir, "holder.status")) if File.exist?(status_path)
+    # The held connections are gone, but their memory may stay with the process: the next cell
+    # starts a fresh server.
+    $serving = nil
+  end
+  log "#{cell["name"]} idle cell done: #{rows.map { |r| "#{r["label"]}=#{r["held"]}" }.join(", ")}"
+end
+
+# Asks the holder to close its connections and exit; kills it if it has not exited in 60 s.
+def stop_holder(holder_pid)
+  Process.kill("TERM", holder_pid)
+  60.times do
+    return if Process.wait(holder_pid, Process::WNOHANG)
     sleep 1
   end
-  Process.kill("TERM", holder_pid)
+  Process.kill("KILL", holder_pid)
   Process.wait(holder_pid)
-  sleep 10
-  after = target_snapshot
-  rows << {"label" => "after close", "held" => 0, "snapshot" => after}
-  stop[:now] = true
-  cpu_thread.join
-  stop_sampler(sampler_dir)
-  fetch_sampler_files(sampler_dir, dir)
-  FileUtils.cp(status_path, File.join(dir, "holder.status"))
+  log "holder #{holder_pid} did not exit within 60 s of TERM and was killed"
+rescue Errno::ESRCH, Errno::ECHILD
+  nil
+end
+
+def write_idle_files(dir, rows, base, levels, pause, batch, result)
   per_level = rows.map do |row|
     snap = row["snapshot"]
     held = row["held"]
@@ -428,16 +508,11 @@ def idle_cell(cell, dir)
      }}
   end
   File.write(File.join(dir, "idle.json"), JSON.pretty_generate({
-    "method" => "fresh server, warmed with 15 s of P0 at 16 connections, settled 10 s; the holder opens keep-alive connections, each completes its handshake and one GET, then idles; at each level the target is read after half the pause (at most 15 s); per-connection bytes are (value at the level - value at level 0) / connections held",
-    "levels" => levels, "pause_seconds" => pause, "memory_floor_kb" => IDLE_MEMORY_FLOOR_KB, "memory_stop" => memory_stop,
+    "method" => "fresh server, warmed with 15 s of P0 at 16 connections, settled 10 s; the holder opens keep-alive connections in batches of #{batch}, each completes its handshake and one GET, then idles; the harness approves each next batch only while the server is the same process and the target's MemAvailable is above the floor; at each level the target is read after half the pause (at most 15 s); per-connection bytes are (value at the level - value at level 0) / connections held",
+    "levels" => levels, "pause_seconds" => pause, "batch" => batch, "memory_floor_kb" => IDLE_MEMORY_FLOOR_KB,
+    "outcome" => result["outcome"], "memory_stop" => result["memory_stop"], "server_lost" => result["server_lost"],
     "rows" => per_level}) + "\n")
   File.write(File.join(dir, "snapshots.json"), JSON.pretty_generate(rows) + "\n")
-  File.write(File.join(dir, "environment.json"), JSON.pretty_generate(CONFIG.fetch("environment").merge(
-    "cell" => cell, "run_dir" => dir, "server_pid" => base["pid"], "server_arguments" => server_arguments(cell), "holder_command" => holder)) + "\n")
-  # The held connections are gone, but their memory may stay with the process: the next cell
-  # starts a fresh server.
-  $serving = nil
-  log "#{cell["name"]} idle cell done: #{per_level.map { |r| "#{r["label"]}=#{r["held_by_client"]}" }.join(", ")}"
 end
 
 # After the measured runs, the target switches to each variant's frame-pointer build for profiling.
@@ -501,7 +576,7 @@ cells.select { |cell| cell["kind"] == "idle" }.each do |cell|
   rescue => e
     record_failure(cell, dir, e)
     begin
-      system("pkill", "-TERM", "-f", "/opt/amber-bench/bin/hold_idle_connections")
+      system("pkill", "-KILL", "-f", "/opt/amber-bench/bin/hold_idle_connections")
     rescue
       nil
     end

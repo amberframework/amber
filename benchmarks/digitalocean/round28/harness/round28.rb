@@ -256,7 +256,7 @@ def session(cells_path, alongside)
   expiry = (started + MAX_DROPLET_HOURS * 3600).strftime("%Y%m%d%H%M")
   out_dir = File.join(ROUND28, card, session_id)
   FileUtils.mkdir_p(File.join(out_dir, "session"))
-  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated")
+  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{session_id}") # one folder per session: concurrent sessions each render, build and copy their own
   render_generated(generated)
   amber_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
   record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_commit" => amber_commit,
@@ -462,8 +462,9 @@ def resolve(cells_path)
   preflight!
   plan = JSON.parse(File.read(cells_path))
   session_id = "resolve-#{Time.now.utc.strftime("%Y%m%d%H%M")}"
+  $scope = session_id # its cleanup removes only its own droplets and VPC
   expiry = (Time.now.utc + 3600).strftime("%Y%m%d%H%M")
-  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated")
+  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{session_id}")
   render_generated(generated)
   begin
     vpc = create_vpc(session_id, plan.fetch("region"))

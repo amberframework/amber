@@ -6,6 +6,11 @@ require "../src/amber"
 #   -Dbenchmark_tls_beryl    Amber's own listener, `amber/tls` on Beryl (the new chain)
 {% if flag?(:benchmark_tls_openssl) %}
   require "openssl"
+
+  # The one OpenSSL call stdlib does not bind that the benchmark listener needs.
+  lib LibBenchmarkSSL
+    fun ssl_ctx_set_num_tickets = SSL_CTX_set_num_tickets(ctx : LibSSL::SSLContext, count : LibC::SizeT) : LibC::Int
+  end
 {% elsif flag?(:benchmark_tls_beryl) %}
   require "../src/amber/tls"
 {% end %}
@@ -240,6 +245,10 @@ module Amber::Benchmarks::SchemaContractHTTP
       list_of_groups = "X25519:P-256"
       if LibSSL.ssl_ctx_ctrl(context, SSL_CTRL_SET_GROUPS_LIST, 0, list_of_groups.to_unsafe.as(Void*)) != 1
         raise OpenSSL::Error.new("SSL_CTX_set1_groups_list(#{list_of_groups})")
+      end
+      # One session ticket per handshake, as Beryl sends (OpenSSL's TLS 1.3 default is two).
+      if LibBenchmarkSSL.ssl_ctx_set_num_tickets(context, 1) != 1
+        raise OpenSSL::Error.new("SSL_CTX_set_num_tickets(1)")
       end
       tcp_server = NoDelayTCPServer.new(host, port)
       tls_server = OpenSSL::SSL::Server.new(tcp_server, context)
