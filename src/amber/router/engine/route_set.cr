@@ -426,16 +426,20 @@ module Amber::Router
       end
 
       # Routes of one length below the glob: find where their tail starts and
-      # match forward from there. The match itself is the only filter needed,
-      # so no segment is kept. The forward match would follow a second glob,
+      # match forward from there, keeping no segment. A last segment that is
+      # none of the fixed words every route ends with ends the lookup before
+      # any walk; the forward match checks everything else. The forward match would follow a second glob,
       # which never matches, so a set with one below keeps the tail search.
       if list_of_glob_tail_depths.size == 1 && !glob_set.has_a_glob_below?
         tail_depth = list_of_glob_tail_depths[0]
         return unless branch_can_beat?(best, tail_depth.priority)
         tail_start = path.bytesize
+        distance = 0
         tail_depth.depth.times do
           previous = previous_segment(path, tail_start)
           return unless previous && previous.byte_offset > glob_start
+          distance += 1
+          return if distance == 1 && !tail_depth.may_take_word?(1, previous)
           tail_start = previous.byte_offset
         end
         if winner = glob_set.select_best_span(path, tail_start)
@@ -889,10 +893,15 @@ module Amber::Router
       # *distance* from the request's end, judged by fixed words alone: a
       # distance where some route has a rule is left to `#takes?`.
       def may_take_by_word?(distance : Int32, tail : TailSegments) : Bool
+        may_take_word?(distance, tail.at_distance(distance))
+      end
+
+      # As `#may_take_by_word?`, for the segment *view* at *distance*.
+      def may_take_word?(distance : Int32, view : SegmentView) : Bool
         words = @list_of_words_by_distance[distance - 1]
         return true unless words
         return true unless @list_of_rules_by_distance[distance - 1].empty?
-        words.includes?(tail.at_distance(distance))
+        words.includes?(view)
       end
 
       # Whether some route at this depth takes the segment *distance*
