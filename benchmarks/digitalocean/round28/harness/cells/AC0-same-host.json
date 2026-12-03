@@ -1,0 +1,67 @@
+{
+  "card": "AC0",
+  "purpose": "Same-host A/B: Round 27 commit 36bbceac and the session commit on the same droplets, alternating run by run, so host variance cancels. T0, D-old, P1 and P2, 16 connections, 1,002 routes.",
+  "pairs": 3,
+  "runs_per_cell": 5,
+  "warmup_seconds": 15,
+  "measured_seconds": 60,
+  "handshake_seconds": 15,
+  "profile_seconds": 20,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "Round 27 used c-4 (4 dedicated vCPUs); on 2026-12-03 DigitalOcean no longer offers c-4 or any dedicated-CPU size in nyc1. The target stays in nyc1 and the load generator is the 8-vCPU Premium Intel shared size; the calibration cell and per-run load-generator CPU and steal samples prove its headroom.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "compiler": "D-old",
+  "build_flags": [
+    "--release",
+    "--mcpu=x86-64-v2",
+    "-Dbenchmark_diagnostics"
+  ],
+  "cells": [
+    {
+      "transport": "T0",
+      "dependency_chain": "D-old",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "head"
+    },
+    {
+      "transport": "T0",
+      "dependency_chain": "D-old",
+      "payload": "P2",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "head"
+    },
+    {
+      "transport": "T0",
+      "dependency_chain": "D-old",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "r27"
+    },
+    {
+      "transport": "T0",
+      "dependency_chain": "D-old",
+      "payload": "P2",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "r27"
+    }
+  ],
+  "binaries": {
+    "head": {
+      "commit": "HEAD"
+    },
+    "r27": {
+      "commit": "36bbceac51ee641082c1955c547caa941b93ff28",
+      "overlay": [
+        "benchmarks/schema_contract_http_server.cr"
+      ],
+      "note": "Round 27 source with today's benchmark server file (identical apart from the SIGUSR1 diagnostics hook)"
+    }
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "before": {
+    "raw": "@pid 7899\n@time 1796323113.445682550\n@clk 100\n@stat 7899 (schema_contract) S 1 7899 7899 0 -1 4194560 8746 0 0 0 2060 939 0 0 20 0 2 0 190511 274997248 9109 18446744073709551615 96542319910912 96542321787101 140737467183392 0 0 0 0 4096 545343042 0 0 0 17 0 0 0 0 0 0 96542322531024 96542322582520 96543163080704 140737467186677 140737467186821 140737467186821 140737467187139 0\n@smaps Rss: 36396\n@smaps Pss: 32864\n@smaps Anonymous: 27116\n@net rx_bytes 3437183815\n@net tx_bytes 625644939\n@net rx_packets 2820165\n@net tx_packets 2777788\n@sockstat 5 0 2048 6 251\n@gc 1796323113465\t34152448\t5472256\t0\t3906128\t6587976642\t1528\n",
+    "smaps_kb": {
+      "rss": 36396,
+      "pss": 32864,
+      "anonymous": 27116
+    },
+    "net": {
+      "rx_bytes": 3437183815,
+      "tx_bytes": 625644939,
+      "rx_packets": 2820165,
+      "tx_packets": 2777788
+    },
+    "pid": 7899,
+    "time": 1796323113.4456825,
+    "clk_tck": 100,
+    "utime_ticks": 2060,
+    "stime_ticks": 939,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 2048,
+      "alloc": 6,
+      "mem_pages": 251
+    },
+    "gc": {
+      "unix_ms": 1796323113465,
+      "heap_size": 34152448,
+      "free_bytes": 5472256,
+      "unmapped_bytes": 0,
+      "bytes_since_gc": 3906128,
+      "total_bytes": 6587976642,
+      "gc_no": 1528
+    }
+  },
+  "after": {
+    "raw": "@pid 7899\n@time 1796323175.566550447\n@clk 100\n@stat 7899 (schema_contract) S 1 7899 7899 0 -1 4194560 9260 0 0 0 3458 1580 0 0 20 0 2 0 190511 342368256 4743 18446744073709551615 96542319910912 96542321787101 140737467183392 0 0 0 0 4096 545343042 0 0 0 17 0 0 0 0 0 0 96542322531024 96542322582520 96543163080704 140737467186677 140737467186821 140737467186821 140737467187139 0\n@smaps Rss: 19012\n@smaps Pss: 15474\n@smaps Anonymous: 9732\n@net rx_bytes 3581721647\n@net tx_bytes 707245491\n@net rx_packets 3111672\n@net tx_packets 3069261\n@sockstat 5 0 0 6 251\n@gc 1796323175582\t7286784\t1220608\t26865664\t862096\t9109386274\t2649\n",
+    "smaps_kb": {
+      "rss": 19012,
+      "pss": 15474,
+      "anonymous": 9732
+    },
+    "net": {
+      "rx_bytes": 3581721647,
+      "tx_bytes": 707245491,
+      "rx_packets": 3111672,
+      "tx_packets": 3069261
+    },
+    "pid": 7899,
+    "time": 1796323175.5665505,
+    "clk_tck": 100,
+    "utime_ticks": 3458,
+    "stime_ticks": 1580,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 6,
+      "mem_pages": 251
+    },
+    "gc": {
+      "unix_ms": 1796323175582,
+      "heap_size": 7286784,
+      "free_bytes": 1220608,
+      "unmapped_bytes": 26865664,
+      "bytes_since_gc": 862096,
+      "total_bytes": 9109386274,
+      "gc_no": 2649
+    }
+  }
+}
