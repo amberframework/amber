@@ -193,11 +193,18 @@ def run_record(run_dir, soak)
     if File.exist?(full)
       full_cpu = read_json(full)
       record["full_handshake_cpu_us_per_connection"] = full_cpu["cpu_microseconds_per_request"]
-      # Handshakes per second from the clients' own clocks: every s_time client reports
-      # "N connections in T real seconds"; the rate is all clients' connections over the longest T.
-      # (cpu.json's connections_per_second divides by the nominal -time, shorter than T.)
+      # Handshakes per second. Runs from 2026-12-04 on record the clients' wall time (monotonic
+      # clock) in cpu.json as clients_wall_seconds, and the rate is taken from it. Earlier runs recorded only the nominal
+      # -time (shorter than the clients ran), so for them the rate is all clients' connections over
+      # the longest "N connections in T real seconds" that s_time reports; T is whole seconds, so it
+      # reads up to about 7% low.
       clients = Dir[File.join(run_dir, "full_handshake", "s_time-*.txt")].map { |file| File.read(file)[/(\d+) connections in (\d+) real seconds/] && [$1.to_i, $2.to_i] }.compact
-      record["full_handshakes_per_second"] = clients.empty? ? nil : (clients.sum(&:first) / clients.map(&:last).max.to_f).round(1)
+      record["full_handshakes_per_second"] =
+        if full_cpu["clients_wall_seconds"]
+          full_cpu["connections_per_second"]
+        elsif !clients.empty?
+          (clients.sum(&:first) / clients.map(&:last).max.to_f).round(1)
+        end
       full_hellos = File.join(run_dir, "full_handshake", "tls_handshakes.pcap")
       record["full_handshake_server_hellos"] = server_hellos(full_hellos) if File.exist?(full_hellos)
     end

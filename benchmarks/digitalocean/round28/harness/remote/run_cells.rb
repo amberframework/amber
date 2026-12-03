@@ -312,14 +312,14 @@ def measured_run(cell, run_dir, first_of_variant)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       clients = (1..16).map { |i| Thread.new { Open3.capture2e("bash", "-c", "#{command} > #{full_dir}/s_time-#{i}.txt 2>&1") } }
       clients.each(&:join)
-      wall_seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      wall_seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started # the 16 clients, start to last exit
       full_capture&.join
       full_post = target_snapshot
       outputs = (1..16).map { |i| File.read(File.join(full_dir, "s_time-#{i}.txt")) }
       connections = outputs.sum { |text| text[/(\d+) connections in [\d.]+s/, 1].to_i }
       File.write(File.join(full_dir, "cpu.json"), JSON.pretty_generate(cpu_json(full_pre, full_post, connections).merge(
         "method" => "server utime+stime delta divided by full TLS 1.3 handshakes (each with one GET), from 16 concurrent `#{command}`",
-        "connections_per_second" => (connections / wall_seconds).round(1), "wall_seconds" => wall_seconds.round(2), "clients" => 16, "command" => command)) + "\n")
+        "connections_per_second" => (connections / wall_seconds).round(1), "clients_wall_seconds" => wall_seconds.round(2), "clients" => 16, "command" => command)) + "\n")
     end
   end
   tls_proof(cell, run_dir) if tls?(cell) && first_of_variant
