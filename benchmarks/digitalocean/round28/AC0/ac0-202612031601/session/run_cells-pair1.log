@@ -1,0 +1,15 @@
+2026-12-03T16:13:37Z pair1 warmup T0-Dold-P1-C16-R1002
+2026-12-03T16:13:52Z pair1 warmup T0-Dold-P2-C16-R1002
+2026-12-03T16:15:31Z pair1 T0-Dold-P1-C16-R1002 pair1-run1 rps=4528 requests=271755 statuses={"200"=>271755} errors={}
+2026-12-03T16:16:53Z pair1 T0-Dold-P2-C16-R1002 pair1-run1 rps=6529 requests=391770 statuses={"200"=>391770} errors={}
+2026-12-03T16:18:17Z pair1 T0-Dold-P2-C16-R1002 pair1-run2 rps=7049 requests=422998 statuses={"200"=>422998} errors={}
+2026-12-03T16:19:40Z pair1 T0-Dold-P1-C16-R1002 pair1-run2 rps=4311 requests=258738 statuses={"200"=>258738} errors={}
+2026-12-03T16:21:03Z pair1 T0-Dold-P1-C16-R1002 pair1-run3 rps=4215 requests=252958 statuses={"200"=>252958} errors={}
+2026-12-03T16:22:26Z pair1 T0-Dold-P2-C16-R1002 pair1-run3 rps=10159 requests=609797 statuses={"200"=>609797} errors={}
+2026-12-03T16:23:49Z pair1 T0-Dold-P2-C16-R1002 pair1-run4 rps=8311 requests=498818 statuses={"200"=>498818} errors={}
+2026-12-03T16:25:12Z pair1 T0-Dold-P1-C16-R1002 pair1-run4 rps=5279 requests=316767 statuses={"200"=>316767} errors={}
+2026-12-03T16:26:35Z pair1 T0-Dold-P1-C16-R1002 pair1-run5 rps=4489 requests=269464 statuses={"200"=>269464} errors={}
+2026-12-03T16:27:58Z pair1 T0-Dold-P2-C16-R1002 pair1-run5 rps=8240 requests=494500 statuses={"200"=>494500} errors={}
+2026-12-03T16:28:31Z pair1 T0-Dold-P1-C16-R1002 profile FAILED failed (2): sh -c zcat /opt/amber-bench/results/cells/T0-Dold-P1-C16-R1002/pair1-profile/perf.txt.gz | perl /opt/amber-bench/tools/stackcollapse-perf.pl > /opt/amber-bench/results/cells/T0-Dold-P1-C16-R1002/pair1-profile/perf.folded && perl /opt/amber-bench/tools/flamegraph.pl --title 'T0-Dold-P1-C1
+2026-12-03T16:29:05Z pair1 T0-Dold-P2-C16-R1002 profile FAILED failed (2): sh -c zcat /opt/amber-bench/results/cells/T0-Dold-P2-C16-R1002/pair1-profile/perf.txt.gz | perl /opt/amber-bench/tools/stackcollapse-perf.pl > /opt/amber-bench/results/cells/T0-Dold-P2-C16-R1002/pair1-profile/perf.folded && perl /opt/amber-bench/tools/flamegraph.pl --title 'T0-Dold-P2-C1
+2026-12-03T16:29:05Z pair1 all cells done

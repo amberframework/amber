@@ -1,0 +1,6 @@
+2026-12-03T17:57:16.410026Z   INFO - cluster_pool: ac0: v2-dev fbb625e6 vs 36bbceac paired json+cbor goes to m4-mini-02
+json round1 PAIR base=14.8,15.8,12.9,12.9 cand=21.3,21.2,16.3,16.5 ratio=1.432
+cbor round1 PAIR base=12.6,13.4,13.5,12.9 cand=16.5,18.1,16.9,14.1 ratio=1.261
+json round2 PAIR base=13.9,15.8,15.8,15.8 cand=19.4,21.3,21.3,16.6 ratio=1.348
+cbor round2 PAIR base=12.7,13.5,13.4,13.5 cand=17.9,13.8,14.0,14.3 ratio=1.059
+cluster-pool: ac0: v2-dev fbb625e6 vs 36bbceac paired json+cbor succeeded on m4-mini-02 in 337.2s; used 2.16 of 4 cores, 1.48 of 4.0 GB RAM, 0.0 of 2.0 GB storage
