@@ -16,9 +16,9 @@ module Amber::Router::Parsers
   # list_of_items[index] = JSON::Any.new("x")
   # ```
   class ParamBudget
-    # Bodies are read through a buffer on the fiber stack, the size Crystal's
-    # own IO.copy uses, so reading a small body allocates nothing beyond the
-    # result. (A heap buffer here cost every JSON request a 64 KiB allocation.)
+    # Bodies are read through an 8 KiB buffer on the fiber stack, so reading a
+    # small body allocates nothing beyond the result. (A heap buffer here cost
+    # every JSON request a 64 KiB allocation.)
     private SCRATCH_BYTES = 8_192
     private OPEN_BRACKET  = '['.ord.to_u8
     private CLOSE_BRACKET = ']'.ord.to_u8
