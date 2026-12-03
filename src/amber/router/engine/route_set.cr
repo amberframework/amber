@@ -49,10 +49,9 @@ module Amber::Router
 
     # How many paths have been added, optional expansions counted: the
     # priority the next path added will get.
-    def insert_count : Int32
-      @insert_count
-    end
+    getter insert_count : Int32
 
+    # The lowest priority (the earliest drawn path) anywhere below this set.
     def min_priority : Int32
       @min_priority
     end
@@ -330,7 +329,9 @@ module Amber::Router
       best
     end
 
-    protected def select_best_span(path : String, path_offset = 0) : RoutedResult(T)?
+    # *inside_glob* is true below a glob: there the router matches no
+    # second glob, which keeps a lookup linear in the path's segment count.
+    protected def select_best_span(path : String, path_offset = 0, inside_glob = false) : RoutedResult(T)?
       current = next_segment(path, path_offset)
       best : RoutedResult(T)? = nil
 
@@ -345,7 +346,7 @@ module Amber::Router
 
       if fixed = @fixed_span_segments[current_segment]?
         if branch_can_beat?(best, fixed.route_set.min_priority)
-          if candidate = fixed.route_set.select_best_span(path, next_offset)
+          if candidate = fixed.route_set.select_best_span(path, next_offset, inside_glob)
             best = pick_better_route(best, candidate)
           end
         end
@@ -355,13 +356,14 @@ module Amber::Router
         next unless segment.match_span?(path, current_segment.byte_offset, current_segment.bytesize)
         next unless branch_can_beat?(best, segment.route_set.min_priority)
 
-        if candidate = segment.route_set.select_best_span(path, next_offset)
+        if candidate = segment.route_set.select_best_span(path, next_offset, inside_glob)
           candidate.capture(segment.parameter, path, current_segment.byte_offset, current_segment.bytesize)
           best = pick_better_route(best, candidate)
         end
       end
 
-      if glob = @glob_segment
+      glob = @glob_segment
+      if glob && !inside_glob
         glob_set = glob.route_set
         if branch_can_beat?(best, glob_set.min_priority)
           # The glob takes one or more segments and the routes below it match
@@ -376,7 +378,7 @@ module Amber::Router
             glob_end = trim_separators(path, tail_start, glob_start)
             break unless glob_end > glob_start
 
-            if candidate = glob_set.select_best_span(path, tail_start)
+            if candidate = glob_set.select_best_span(path, tail_start, inside_glob: true)
               if glob_winner.nil? || candidate.priority < glob_winner.priority
                 glob_winner = candidate
                 glob_winner_end = glob_end

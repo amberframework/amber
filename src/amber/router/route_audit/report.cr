@@ -13,7 +13,9 @@ module Amber::Router::RouteAudit
     getter expanded_path_count : Int32
     # Segments in the router's tree (see `RouteSet#node_count`).
     getter node_count : Int32
-    # Bytes allocated to build the route tree from the drawn routes.
+    # Bytes allocated to build the route tree from the drawn routes. Read from
+    # the process-wide `GC.stats`, so it is approximate: allocations other
+    # fibers make at the same time are counted too.
     getter table_bytes : Int64
 
     def initialize(@list_of_findings, @declared_route_count, @drawn_route_count, @expanded_path_count, @node_count, @table_bytes)

@@ -3,25 +3,30 @@
 ## Unreleased
 
 - **Route audit.** `Amber::Router::RouteAudit::AuditRouteTable` reads the
-  router's real tree and reports duplicate, shadowed and dropped routes
-  (errors) and ambiguous overlaps, redundant HEAD and OPTIONS routes and
-  ignored parameter rules (warnings), each with the file and line that drew
-  the route, plus the table's node count and build bytes. Amber CLI's
-  `amber routes --check` runs it and exits 1 on an error. The audit is exact
-  for the router's rules: a property spec checks it against the router on
-  300 random tables of 10,000 requests each. To support it, routes record
-  where they were drawn (`Route#declared_in_file`, `#declared_on_line`) and
-  whether a verb line drew them on its own (`#drawn_as_companion?`), and the
-  router keeps `#list_of_drawn_routes` in draw order.
+  router's real tree and reports, each with the file and line that drew the
+  route: duplicate, shadowed and never-matching routes (errors, proven: no
+  request reaches them); routes it cannot prove reachable, ambiguous
+  overlaps, redundant HEAD and OPTIONS routes, and parameter rules the
+  router ignores or applies unasked (warnings); plus the table's node count
+  and approximate build bytes. Parameter rules are compared by value; the
+  character-run rules (`numeric`, `alpha`, `alnum`, `hex`) exactly. Amber
+  CLI's `amber routes --check` runs it and exits 1 on an error. A property
+  spec checks it against the router on 300 random tables of 10,000 requests
+  each. To support it, routes record where they were drawn
+  (`Route#declared_in_file`, `#declared_on_line`) and whether a verb line
+  drew them on its own (`#drawn_as_companion?`), the router keeps
+  `#list_of_drawn_routes` in draw order, and `CharacterRun` gains
+  `#includes_every_match_of?`, `#shares_a_match_with?` and
+  `#accepts_character?`.
 - **Glob routes: a later route is no longer hidden by an earlier one whose
   tail does not fit.** With `get "/*h/b"` drawn before `get "/*h/b/a"`, the
   span router returned no route for `/x/b/a`: it chose the first-drawn route
   below the glob before checking it against the request. It now tries each
   tail, shortest first, and keeps the first-drawn route that fits, with no
   allocation and no change in lookup time for the generated app's `/*`
-  catch-all (55 ns, 96 bytes, before and after). Routes with two globs now
-  match as written; before, they never matched.
-
+  catch-all (about 54 ns and 96 bytes, before and after). A route with two
+  globs still never matches, which keeps every lookup linear in the
+  request's length; the audit reports such routes.
 
 ## 2.0.0-beta.17 (2026-11-29)
 

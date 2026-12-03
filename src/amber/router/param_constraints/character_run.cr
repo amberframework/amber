@@ -74,6 +74,38 @@ module Amber::Router::ParamConstraints
       matches_bytes?(segment.to_slice)
     end
 
+    # Returns `true` when every segment *other* accepts, this rule accepts
+    # too: its characters are among this rule's and its lengths within this
+    # rule's. `ALNUM.includes_every_match_of?(NUMERIC) # => true`
+    def includes_every_match_of?(other : CharacterRun) : Bool
+      return false unless (other.@low_bits & ~@low_bits) == 0 && (other.@high_bits & ~@high_bits) == 0
+      return false if other.min_length < @min_length
+      if maximum = @max_length
+        other_maximum = other.max_length
+        return false if other_maximum.nil? || other_maximum > maximum
+      end
+      true
+    end
+
+    # Returns `true` when some segment passes both this rule and *other*: they
+    # share a character (or both accept the empty segment) and a length.
+    # `NUMERIC.shares_a_match_with?(ALPHA) # => false`
+    def shares_a_match_with?(other : CharacterRun) : Bool
+      shortest = Math.max(@min_length, other.min_length)
+      mine = @max_length
+      theirs = other.max_length
+      longest = mine && theirs ? Math.min(mine, theirs) : (mine || theirs)
+      return false if longest && longest < shortest
+      return true if shortest == 0
+      (@low_bits & other.@low_bits) != 0 || (@high_bits & other.@high_bits) != 0
+    end
+
+    # Returns `true` when this rule accepts *byte* as one of a segment's
+    # characters.
+    def accepts_character?(byte : UInt8) : Bool
+      includes_byte?(byte)
+    end
+
     def matches_span?(path : String, byte_offset : Int32, bytesize : Int32) : Bool
       matches_bytes?(path.to_slice[byte_offset, bytesize])
     end

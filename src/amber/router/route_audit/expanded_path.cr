@@ -25,10 +25,19 @@ module Amber::Router::RouteAudit
       end
     end
 
-    # Fixed words, parameter rules and glob positions, with parameter names
-    # dropped: two paths with the same key match exactly the same requests.
-    def shape_key : String
-      @list_of_elements.join('/', &.shape_key)
+    # True when the router can match this path at all. It never matches a
+    # path with two globs: the part after a glob is matched without
+    # descending into another glob, which keeps a lookup linear in the
+    # request's segment count.
+    def matchable? : Bool
+      @list_of_elements.count(&.kind.glob?) <= 1
+    end
+
+    # True when both paths match exactly the same requests: same words,
+    # rules (by value) and glob positions, whatever the parameter names.
+    def same_shape?(other : ExpandedPath) : Bool
+      return false unless @list_of_elements.size == other.list_of_elements.size
+      @list_of_elements.zip(other.list_of_elements).all? { |(mine, theirs)| mine.same_shape?(theirs) }
     end
   end
 end

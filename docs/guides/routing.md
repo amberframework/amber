@@ -68,11 +68,12 @@ end
 ### Glob Parameters
 
 Use `*` for catch-all segments. A glob takes one or more whole segments, so
-`/files/*path` matches `/files/a` and `/files/a/b`, never `/files` itself. A
-route may have more than one glob (`/a/*first/b/*second`), each taking at
-least one segment. One position in the tree holds one glob: give globs at
-the same position the same name, or a later glob replaces the earlier one
-and every route below it (`amber routes --check` reports this).
+`/files/*path` matches `/files/a` and `/files/a/b`, never `/files` itself.
+A route has at most one glob: a route with two (`/a/*first/b/*second`)
+never matches, which keeps every lookup linear in the request's length. One
+position in the tree holds one glob: give globs at the same position the
+same name, or a later glob replaces the earlier one and every route below
+it. `amber routes --check` reports both.
 
 ```crystal
 routes :web do
@@ -440,6 +441,8 @@ Two more rules follow from the first:
   route with the same path.
 - Routes that draw the same `:name` at the same position share one parameter
   rule, the one the first of them declared.
+- A path that ends in a response extension (`/users/1.json`) may be looked
+  up a second time without it; see `Router#match`.
 
 ## Checking the Route Table
 
@@ -448,12 +451,18 @@ draws, and reports, with the file and line of each route:
 
 | Finding | Severity | Meaning |
 |---|---|---|
-| `duplicate` | error | Same verb and path as an earlier route (parameter names aside) |
+| `duplicate` | error | Same verb and path as an earlier route (parameter names aside) and the same parameter rules |
 | `shadowed` | error | Earlier routes, alone or together, match every request this route matches |
-| `never_matches` | error | A later glob at the same position removed this route from the tree |
+| `never_matches` | error | The route has two globs, or a later glob at the same position removed it from the tree |
+| `may_be_shadowed` | warning | The audit cannot compare this route's parameter rule with an earlier route's (a custom rule, say), so it cannot tell whether any request reaches it |
 | `ambiguous_overlap` | warning | Some requests match both this and an earlier route that is not simply a narrower case of it; the earlier one answers them |
 | `redundant_verb` | warning | A `head` or `options` route that a `get` (or other verb) line already draws |
 | `ignored_constraint` | warning | A parameter rule the router does not apply, because an earlier route set the rule for that segment |
+| `inherited_constraint` | warning | A parameter rule the route did not declare but gets from an earlier route through a shared segment |
+
+When only part of a route (one expansion of its optional `( )` parts) can
+never be reached, the finding is a warning, since the rest of the route still
+answers.
 
 It exits 1 when there is an error, so it can gate CI; generated apps run the
 same audit in `spec/route_table_spec.cr`. In code, the audit is:
@@ -464,10 +473,15 @@ report.print_text(STDOUT)
 report.has_errors? # => false
 ```
 
-The audit is exact for the rules above. A parameter rule (`:numeric`,
-`:uuid`, a custom one) is compared with another by its label, so when one
-rule's matches happen to include another's, the audit reports an ambiguous
-overlap where the router would never reach the later route.
+Errors are proven: no request reaches a route the audit calls unreachable.
+A route it reports nothing about is proven reachable. Parameter rules are
+compared by value, never by label. The character-run rules (`:numeric`,
+`:alpha`, `:alnum`, `:hex`, and any `CharacterRun`) are compared exactly;
+where other rules (`:uuid`, `:slug`, custom ones) leave the answer open, the
+audit says `may_be_shadowed` instead of guessing. The second lookup without
+a response extension (see "Which Route Wins") is outside the audit. The
+build bytes it prints are read from the process-wide `GC.stats`, so they are
+approximate.
 
 ## Route Introspection
 

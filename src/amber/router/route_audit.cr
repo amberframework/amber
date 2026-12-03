@@ -1,5 +1,6 @@
 require "./route_audit/path_element"
 require "./route_audit/expanded_path"
+require "./route_audit/rule_relation"
 require "./route_audit/segment_symbol"
 require "./route_audit/path_language"
 require "./route_audit/finding"

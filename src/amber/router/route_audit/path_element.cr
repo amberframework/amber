@@ -28,51 +28,41 @@ module Amber::Router::RouteAudit
       end
     end
 
-    # The label of this element's parameter rule, or `nil` when it has none.
-    def constraint_label : String?
-      if rule = @constraint
-        rule.to_s
-      end
-    end
-
-    # The parameter name this element binds (`id` for `:id`), or `nil` for a
-    # fixed element.
-    def parameter_name : String?
-      @text.lchop if kind.variable? || kind.glob?
-    end
-
-    # True when *symbol* stands for segments this element accepts.
-    def accepts?(symbol : SegmentSymbol) : Bool
+    # Whether this element accepts the segments *symbol* stands for. With
+    # *certain*, true only when it provably accepts every one of them (as far
+    # as a realizable segment goes); without it, true when it may accept some.
+    def accepts?(symbol : SegmentSymbol, certain : Bool) : Bool
       case kind
       in .fixed?
         symbol.literal == @text
       in .glob?
         true
       in .variable?
-        accepted_by_rule?(symbol)
+        accepted_by_rule?(symbol, certain)
       end
     end
 
-    # The same element with the parameter name dropped, for comparing two
-    # paths that differ only in what they call their parameters.
-    def shape_key : String
-      case kind
-      in .fixed?    then "f:#{@text}"
-      in .glob?     then "*"
-      in .variable? then ":#{constraint_label}"
-      end
+    # True when both elements have the same kind, word and rule (compared
+    # by value), whatever they call their parameters.
+    def same_shape?(other : PathElement) : Bool
+      return false unless kind == other.kind
+      return @text == other.text if kind.fixed?
+      return true if kind.glob?
+      @constraint == other.constraint
     end
 
-    private def accepted_by_rule?(symbol : SegmentSymbol) : Bool
+    private def accepted_by_rule?(symbol : SegmentSymbol, certain : Bool) : Bool
       rule = @constraint
       return true unless rule
 
       if literal = symbol.literal
         rule.matches?(literal)
+      elsif sampled_rule = symbol.rule
+        certain ? RuleRelation.contained_in?(sampled_rule, rule) : RuleRelation.may_share_a_match?(sampled_rule, rule)
       else
-        # A segment outside the table's words is known to pass this rule only
-        # when it was chosen to (a symbol made for the same rule's label).
-        symbol.constraint_label == rule.to_s
+        # Segments this rule accepts are `{rule}` symbols, so `{any}` stands
+        # for segments it refuses, unless the rule takes the probe itself.
+        !certain && rule.matches?(SegmentSymbol::PROBE)
       end
     end
   end

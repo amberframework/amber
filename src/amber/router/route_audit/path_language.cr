@@ -12,22 +12,34 @@ module Amber::Router::RouteAudit
     # A request path the search found, as symbols.
     alias ListOfSymbols = Array(SegmentSymbol)
 
-    # Returns a request that *candidate* matches and no path in
-    # *list_of_rivals* matches, or `nil` when every request *candidate*
-    # matches is matched by one of them.
-    def request_only_candidate_matches(candidate : ExpandedPath, list_of_rivals : Array(ExpandedPath), alphabet : Array(SegmentSymbol)) : ListOfSymbols?
-      search(candidate, list_of_rivals, alphabet, rivals_must_match: false)
+    # Returns a request *candidate* provably matches and no path in
+    # *list_of_rivals* can match: proof that *candidate* is reachable. `nil`
+    # when there is none, or when the audit cannot compare the rules involved.
+    def request_proving_reachable(candidate : ExpandedPath, list_of_rivals : Array(ExpandedPath), alphabet : Array(SegmentSymbol)) : ListOfSymbols?
+      search(candidate, list_of_rivals, alphabet, candidate_certain: true, rivals_certain: false, rivals_must_match: false)
     end
 
-    # Returns a request that *first* and *second* both match, or `nil` when
-    # no request matches both.
-    def request_both_match(first : ExpandedPath, second : ExpandedPath, alphabet : Array(SegmentSymbol)) : ListOfSymbols?
-      search(first, [second], alphabet, rivals_must_match: true)
+    # True when every request *candidate* can match is provably matched by
+    # some path in *list_of_rivals*: proof that *candidate* is unreachable
+    # when they were drawn before it.
+    def proven_covered?(candidate : ExpandedPath, list_of_rivals : Array(ExpandedPath), alphabet : Array(SegmentSymbol)) : Bool
+      search(candidate, list_of_rivals, alphabet, candidate_certain: false, rivals_certain: true, rivals_must_match: false).nil?
     end
 
-    # True when every request *inner* matches is also matched by *outer*.
+    # True when every request *inner* can match is provably matched by *outer*.
     def contained_in?(inner : ExpandedPath, outer : ExpandedPath, alphabet : Array(SegmentSymbol)) : Bool
-      request_only_candidate_matches(inner, [outer], alphabet).nil?
+      proven_covered?(inner, [outer], alphabet)
+    end
+
+    # Returns a request that provably matches both paths, or `nil`.
+    def request_both_match(first : ExpandedPath, second : ExpandedPath, alphabet : Array(SegmentSymbol)) : ListOfSymbols?
+      search(first, [second], alphabet, candidate_certain: true, rivals_certain: true, rivals_must_match: true)
+    end
+
+    # True when some request may match both paths, as far as the audit can
+    # tell.
+    def may_both_match?(first : ExpandedPath, second : ExpandedPath, alphabet : Array(SegmentSymbol)) : Bool
+      !search(first, [second], alphabet, candidate_certain: false, rivals_certain: false, rivals_must_match: true).nil?
     end
 
     # A quick test that runs before the exact search: false when no request
@@ -79,7 +91,10 @@ module Amber::Router::RouteAudit
     # Breadth-first search over the candidate's states paired with every
     # rival's states, one symbol at a time, so the request found is a
     # shortest one.
-    private def search(candidate : ExpandedPath, list_of_rivals : Array(ExpandedPath), alphabet : Array(SegmentSymbol), rivals_must_match : Bool) : ListOfSymbols?
+    #
+    # *candidate_certain* and *rivals_certain* say how each side accepts a
+    # symbol (see `PathElement#accepts?`).
+    private def search(candidate : ExpandedPath, list_of_rivals : Array(ExpandedPath), alphabet : Array(SegmentSymbol), candidate_certain : Bool, rivals_certain : Bool, rivals_must_match : Bool) : ListOfSymbols?
       candidate_states = closure(candidate, Set{0})
       rival_states = Set({Int32, Int32}).new
       list_of_rivals.each_with_index do |rival, rival_index|
@@ -100,13 +115,13 @@ module Amber::Router::RouteAudit
         next if rivals_must_match && rivals.empty?
 
         symbols_to_try(candidate, states, alphabet).each do |symbol|
-          next_states = step(candidate, states, symbol)
+          next_states = step(candidate, states, symbol, candidate_certain)
           next if next_states.empty?
 
           next_rivals = Set({Int32, Int32}).new
           rivals.each do |(rival_index, state)|
             rival = list_of_rivals[rival_index]
-            step(rival, Set{state}, symbol).each { |next_state| next_rivals << {rival_index, next_state} }
+            step(rival, Set{state}, symbol, rivals_certain).each { |next_state| next_rivals << {rival_index, next_state} }
           end
 
           key = {next_states, next_rivals}
@@ -138,14 +153,14 @@ module Amber::Router::RouteAudit
       states.includes?(path.list_of_elements.size * 2)
     end
 
-    private def step(path : ExpandedPath, states : Set(Int32), symbol : SegmentSymbol) : Set(Int32)
+    private def step(path : ExpandedPath, states : Set(Int32), symbol : SegmentSymbol, certain : Bool) : Set(Int32)
       next_states = Set(Int32).new
       list_of_elements = path.list_of_elements
       states.each do |state|
         element_index = state // 2
         next if element_index >= list_of_elements.size
         element = list_of_elements[element_index]
-        next unless element.accepts?(symbol)
+        next unless element.accepts?(symbol, certain)
 
         if element.kind.glob?
           # Entering the glob or taking one more segment inside it.
