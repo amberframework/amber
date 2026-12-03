@@ -66,3 +66,9 @@ end
 memory << cell("T1", "dnew", "P1", 256, kind: "soak", measured_seconds: 1800)
 write("AC1-memory", "AC1 memory session: memory per held idle connection at 1,000, 10,000 and 50,000 (T0 and T1 x D-old and D-new); route tables R1002, R1002D1000 (R1002 plus 1,000 shadowed routes, so R1002 is its pruned form) and R10k at T1/D-new, P0 and P1, 256 connections; one 30-minute T1/D-new/P1/C256 run with memory sampled every second.",
       %w[dold dnew], memory, {"idle_levels" => [1_000, 10_000, 50_000], "idle_pause_seconds" => 30})
+
+# Rerun of the idle-connection cells and the soak with the review-1 fixes (the holder opens in
+# batches the harness approves; readings are saved as taken). AC1-memory ran them with the first holder.
+rerun = memory.select { |c| c["kind"] == "idle" } + memory.select { |c| c["kind"] == "soak" }
+write("AC1-idle-soak", "AC1 rerun of memory per held idle connection (T0 and T1 x D-old and D-new at 1,000, 10,000 and 50,000) and the 30-minute T1/D-new/P1/C256 soak, with the holder opening in harness-approved batches.",
+      %w[dold dnew], rerun, {"idle_levels" => [1_000, 10_000, 50_000], "idle_pause_seconds" => 30, "idle_batch" => 250})
