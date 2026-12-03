@@ -14,7 +14,9 @@ ROUND27_RAW = compare_index ? File.expand_path(ARGV.fetch(compare_index + 1)) : 
 RUN_FILES = %w[load.json cpu.json proc_stat.tsv smaps.tsv gc.tsv sockstat.tsv slab.txt per_connection.json alloc.json
                wire.json sample.pcap environment.json loadgen_proc_stat.tsv].freeze
 HANDSHAKE_FILES = %w[handshake/load.json handshake/cpu.json].freeze
-IDLE_FILES = %w[idle.json snapshots.json smaps.tsv proc_stat.tsv sockstat.tsv slab.txt environment.json holder.status holder.log].freeze
+IDLE_FILES = %w[idle.json snapshots.json smaps.tsv proc_stat.tsv sockstat.tsv slab.txt environment.json holder.status].freeze
+# holder.log holds only the holder's error output, so an empty one is the normal case.
+IDLE_OPTIONAL_FILES = %w[holder.log].freeze
 PROFILE_FILES = %w[perf.svg perf.folded perf.txt.gz load.json].freeze
 PCAP_MANIFEST = File.join(CARD_DIR, "pcap_manifest.sha256")
 STEAL_LIMIT_PERCENT = 10.0
@@ -227,11 +229,15 @@ end
 def idle_summary(cell_dir)
   dirs = Dir[File.join(cell_dir, "pair*-idle")].sort
   pairs = dirs.to_h do |dir|
-    missing = IDLE_FILES.reject { |f| present?(dir, f) }
-    if File.exist?(File.join(dir, "ERROR.txt")) || !File.exist?(File.join(dir, "idle.json"))
-      [File.basename(dir), {"error" => File.exist?(File.join(dir, "ERROR.txt")) ? File.read(File.join(dir, "ERROR.txt")).lines.first.strip : "no idle.json", "missing_files" => missing}]
+    missing = IDLE_FILES.reject { |f| present?(dir, f) } + IDLE_OPTIONAL_FILES.reject { |f| File.exist?(File.join(dir, f)) }
+    error_path = File.join(dir, "ERROR.txt")
+    error = File.exist?(error_path) ? File.read(error_path).lines.first.strip : nil
+    if File.exist?(File.join(dir, "idle.json"))
+      # idle.json is written after every reading, so a cell that failed part way still keeps the
+      # readings it took; they are reported with the error beside them.
+      [File.basename(dir), read_json(File.join(dir, "idle.json")).merge("missing_files" => missing, "error" => error).compact]
     else
-      [File.basename(dir), read_json(File.join(dir, "idle.json")).merge("missing_files" => missing)]
+      [File.basename(dir), {"error" => error || "no idle.json", "missing_files" => missing}]
     end
   end
   levels = pairs.values.flat_map { |p| (p["rows"] || []).map { |r| r["label"] } }.uniq

@@ -11,7 +11,7 @@ doctl auth init                       # an account that may create droplets and 
 /usr/bin/ruby analyze.rb ../AC0/<session id> --compare-round27 ../../../results/schema_contract_r27_cloud_raw
 ```
 
-AC1 (encryption on, both dependency chains) runs five sessions, up to three at once; each later
+AC1 (encryption on, both dependency chains) runs six sessions (P0-P3, memory, idle-soak), up to three at once; each later
 one names the sessions still running so preflight and cleanup leave them alone:
 
 ```sh
@@ -19,6 +19,7 @@ one names the sessions still running so preflight and cleanup leave them alone:
 /usr/bin/ruby round28.rb session cells/AC1-p1.json         # prints its session id, e.g. ac1-202612032030
 /usr/bin/ruby round28.rb session cells/AC1-p2.json --alongside ac1-202612032030
 /usr/bin/ruby analyze.rb ../AC1/<session id>
+/usr/bin/ruby fill_ac1_results.rb                         # fills AC1/RESULTS.md tables from every session summary
 ```
 
 What AC1 adds:

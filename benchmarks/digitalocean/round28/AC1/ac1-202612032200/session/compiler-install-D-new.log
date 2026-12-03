@@ -1,0 +1,178 @@
+Installing Homebrew at f0d978b35cf8803c7f3ac877e051949767470cd1 into /home/linuxbrew/.linuxbrew
+Homebrew >=4.3.0 (shallow or no git repository)
+Homebrew/homebrew-core (git revision 47c8ff0; last commit 2026-11-30)
+Trusted formula: crimson-knight/agent-crystal/agent-crystal
+Fetching: lz4, xz, zlib-ng-compat, zstd, ncurses, libedit, libffi, llvm@21, pkgconf, agent-crystal
+==> Fetching agent-crystal from crimson-knight/agent-crystal
+✔︎ Bottle Manifest lz4 (1.11.1)
+✔︎ Bottle lz4 (1.11.1)
+✔︎ Bottle Manifest xz (5.8.4)
+✔︎ Bottle xz (5.8.4)
+✔︎ Bottle Manifest zlib-ng-compat (2.3.3_1)
+✔︎ Bottle zlib-ng-compat (2.3.3_1)
+✔︎ Bottle Manifest zstd (1.6.0)
+✔︎ Bottle zstd (1.6.0)
+✔︎ Bottle Manifest ncurses (6.6)
+✔︎ Bottle Manifest libedit (20260512-3.1)
+✔︎ Bottle libedit (20260512-3.1)
+✔︎ Bottle Manifest libffi (3.8.2)
+✔︎ Bottle libffi (3.8.2)
+✔︎ Bottle Manifest llvm@21 (21.1.8_1)
+✔︎ Bottle Manifest pkgconf (3.0.11)
+✔︎ Bottle pkgconf (3.0.11)
+✔︎ Bottle ncurses (6.6)
+✔︎ Bottle agent-crystal (1.22.3-incremental-8_2)
+✔︎ Bottle llvm@21 (21.1.8_1)
+==> Would install 1 formula:
+crimson-knight/agent-crystal/agent-crystal 1.22.3-incremental-8_2
+==> Would install 9 dependencies for agent-crystal:
+lz4             1.11.1
+xz              5.8.4
+zlib-ng-compat  2.3.3_1
+zstd            1.6.0
+ncurses         6.6
+libedit         20260512-3.1
+libffi          3.8.2
+llvm@21         21.1.8_1
+pkgconf         3.0.11
+Warning: Landlock ABI 10 or later is required to deny all network access; found ABI 4. Applying the network restrictions supported by this kernel.
+==> Fetching downloads for: agent-crystal
+✔︎ Bottle xz (5.8.4)
+✔︎ Bottle lz4 (1.11.1)
+✔︎ Bottle libedit (20260512-3.1)
+✔︎ Bottle zlib-ng-compat (2.3.3_1)
+✔︎ Bottle zstd (1.6.0)
+✔︎ Bottle libffi (3.8.2)
+✔︎ Bottle ncurses (6.6)
+✔︎ Bottle pkgconf (3.0.11)
+✔︎ Bottle agent-crystal (1.22.3-incremental-8_2)
+✔︎ Bottle llvm@21 (21.1.8_1)
+==> Installing agent-crystal from crimson-knight/agent-crystal
+==> Installing dependencies for crimson-knight/agent-crystal/agent-crystal: lz4, xz, zlib-ng-compat, zstd, ncurses, libedit, libffi, llvm@21 and pkgconf
+==> Installing crimson-knight/agent-crystal/agent-crystal dependency: lz4 (1.11.1)
+==> Pouring lz4--1.11.1.x86_64_linux.bottle.tar.gz
+🍺  /home/linuxbrew/.linuxbrew/Cellar/lz4/1.11.1: 28 files, 962.3KB
+==> Installing crimson-knight/agent-crystal/agent-crystal dependency: xz (5.8.4)
+==> Pouring xz--5.8.4.x86_64_linux.bottle.tar.gz
+🍺  /home/linuxbrew/.linuxbrew/Cellar/xz/5.8.4: 97 files, 2.9MB
+==> Installing crimson-knight/agent-crystal/agent-crystal dependency: zlib-ng-compat (2.3.3_1)
+==> Pouring zlib-ng-compat--2.3.3_1.x86_64_linux.bottle.1.tar.gz
+🍺  /home/linuxbrew/.linuxbrew/Cellar/zlib-ng-compat/2.3.3_1: 17 files, 628.8KB
+==> Installing crimson-knight/agent-crystal/agent-crystal dependency: zstd (1.6.0)
+==> Pouring zstd--1.6.0.x86_64_linux.bottle.tar.gz
+🍺  /home/linuxbrew/.linuxbrew/Cellar/zstd/1.6.0: 35 files, 3.6MB
+==> Installing crimson-knight/agent-crystal/agent-crystal dependency: ncurses (6.6)
+==> Pouring ncurses--6.6.x86_64_linux.bottle.tar.gz
+🍺  /home/linuxbrew/.linuxbrew/Cellar/ncurses/6.6: 4,071 files, 11.7MB
+==> Installing crimson-knight/agent-crystal/agent-crystal dependency: libedit (20260512-3.1)
+==> Pouring libedit--20260512-3.1.x86_64_linux.bottle.tar.gz
+🍺  /home/linuxbrew/.linuxbrew/Cellar/libedit/20260512-3.1: 61 files, 1.8MB
+==> Installing crimson-knight/agent-crystal/agent-crystal dependency: libffi (3.8.2)
+==> Pouring libffi--3.8.2.x86_64_linux.bottle.tar.gz
+🍺  /home/linuxbrew/.linuxbrew/Cellar/libffi/3.8.2: 19 files, 1.1MB
+==> Installing crimson-knight/agent-crystal/agent-crystal dependency: llvm@21 (21.1.8_1)
+==> Pouring llvm@21--21.1.8_1.x86_64_linux.bottle.tar.gz
+🍺  /home/linuxbrew/.linuxbrew/Cellar/llvm@21/21.1.8_1: 8,688 files, 2.5GB
+==> Installing crimson-knight/agent-crystal/agent-crystal dependency: pkgconf (3.0.11)
+==> Pouring pkgconf--3.0.11.x86_64_linux.bottle.tar.gz
+🍺  /home/linuxbrew/.linuxbrew/Cellar/pkgconf/3.0.11: 36 files, 848.1KB
+==> Installing crimson-knight/agent-crystal/agent-crystal
+==> Pouring agent-crystal-1.22.3-incremental-8_2.x86_64_linux.bottle.1.tar.gz
+🍺  /home/linuxbrew/.linuxbrew/Cellar/agent-crystal/1.22.3-incremental-8_2: 2,181 files, 49.9MB
+==> Caveats
+Bash completion has been installed to:
+  /home/linuxbrew/.linuxbrew/etc/bash_completion.d
+==> agent-crystal
+Install the hash-verified stable release:
+  brew install crimson-knight/agent-crystal/agent-crystal
+
+A keg built with --HEAD reports a version such as HEAD-<commit>. Replace it with
+the verified release:
+  brew uninstall agent-crystal && brew install crimson-knight/agent-crystal/agent-crystal
+
+Programs start lean: Regex, YAML, text encodings and compression run on Mica,
+and BigInt, BigFloat, BigRational and BigDecimal on Crystal::BigNum (64-bit
+targets; 32-bit targets such as wasm32 use GMP), all written in Crystal, and
+link no C library. Each C library is one flag away; install it before
+building with that flag:
+  -Duse_pcre2          brew install pcre2
+  -Duse_libyaml        brew install libyaml
+  -Devloop=libevent    brew install libevent
+  -Duse_gmp            brew install gmp   (kept for this release only)
+When one is missing, the compiler's link error names the flag and the command.
+On Linux, programs carry no run path. A program that links a Homebrew C library
+(one of these flags, require "openssl", or a shard that links one) finds it at
+run time through the run path you give it, for build, run and spec alike:
+  LD_RUN_PATH="/home/linuxbrew/.linuxbrew/lib" crystal-alpha build -Duse_pcre2 app.cr
+
+TLS (HTTP::Client, HTTP::Server#bind_tls, WebSockets), Digest, OAuth and
+OAuth2 run on Beryl, written in Crystal, and link no OpenSSL. A program that
+requires "openssl" itself links the OpenSSL that pkg-config finds as libssl:
+on macOS that is the one Homebrew links into /home/linuxbrew/.linuxbrew/lib (openssl@4
+when libpq or another formula installed it; openssl@3 is keg-only). On Linux
+the program records libssl's soname, and the loader looks for it in the
+program's run path, then in the system's folders. To build against openssl@3,
+put it first for pkg-config, the linker and (on Linux) the run path:
+  brew install openssl@3
+  PKG_CONFIG_PATH="$(brew --prefix openssl@3)/lib/pkgconfig" \
+  CRYSTAL_LIBRARY_PATH="$(brew --prefix openssl@3)/lib:$(crystal-alpha env CRYSTAL_LIBRARY_PATH)" \
+  LD_RUN_PATH="$(brew --prefix openssl@3)/lib" \
+    crystal-alpha build app.cr
+Warning: ruby is a developer command, so Homebrew's
+developer mode has been automatically turned on.
+To turn developer mode off, run:
+  brew developer off
+
+lz4 1.11.1 1.11.1 true f89740f8da822dda3870cefc3993db46d721944f4c8eb10755aee79ec5b0706e
+xz 5.8.4 5.8.4 true aa3b18af4d682e52746cd73dca60cec5422bfe1dc8bf4fff3c38a63fe4d516f5
+zlib-ng-compat 2.3.3_1 2.3.3_1 true b8d7e8802092be9ecc516a0a43f35da61f3a83c73ba2e65b55419195a7ce7718
+zstd 1.6.0 1.6.0 true f9fb6295ab9b8cbaef315f84ed29b42b86e4d54848d67153b2373b9d9a5dab47
+ncurses 6.6 6.6 true 12c037b176c3300398cc53f0f278ba14195ae525cb6188dc085fd07236e5db48
+libedit 20260512-3.1 20260512-3.1 true 4d9a605075987c2f832b9caa24b1a5b56dee88ae662cb6a4efee375fce1d8dcf
+libffi 3.8.2 3.8.2 true e1cb062cc041eed46c0030ea483ba517f69d258e4cfeb5bbed02fd496d8faab5
+llvm@21 21.1.8_1 21.1.8_1 true b133e6bc26a1c352f3280ed27510617986881da02ed5593354b48e9bb9050956
+pkgconf 3.0.11 3.0.11 true 4657c8c704d846d6b2a0b7e3a7d44513c7f9fe22721debe1a6292b02226f7c62
+crimson-knight/agent-crystal/agent-crystal 1.22.3-incremental-8_2 1.22.3-incremental-8_2 true 5130ffa29d413538ea0017a54c062040027fa8e343ae0fa1a550f74dd9f5ac00
+tap_commit=258b7e679d4beecb534816941f8f2b2ead291db0
+agent_crystal=agent-crystal 1.22.3-incremental-8_2
+bottle_sha256_in_formula:
+  sha256 "00ec184aa828f702071226ccf033725a88184dc57e0861adc524dc62ef5d35d3"
+  # Install `stable`: it is the tagged release tarball verified by the sha256 above.
+    sha256 cellar: :any, arm64_tahoe:  "d628c7fa7411288bfda74ebcf0334a5ca176a9a881e02dde3285a94ad8122222"
+    sha256 cellar: :any, arm64_linux:  "b1259853ce0e83e36a060dd72a78f151e6079f4884a1dc624a7886aa5bab8c37"
+    sha256 cellar: :any, x86_64_linux: "5130ffa29d413538ea0017a54c062040027fa8e343ae0fa1a550f74dd9f5ac00"
+      sha256 "d852706dc1c58bd9abc68756f6eceb88f5ac10b01f2bd0d9a3b93e1f26b5036c"
+        sha256 "e7138481c02a38966e642d9c17550da62a2a18685d94e7841f763055990d91ee"
+        sha256 "4d4bb93c15ad0b2b766c2d244c1f0d2de2758e6382939e7a8d9fdf250fbf9afe"
+    sha256 "42e5194ad06ab6ffb806c83eb99c03462b495d979cda782f3c72c08af833cd4e"
+crystal_alpha=/home/linuxbrew/.linuxbrew/bin/crystal-alpha
+crystal_alpha_binary=/home/linuxbrew/.linuxbrew/Cellar/agent-crystal/1.22.3-incremental-8_2/libexec/agent-crystal-bin
+crystal_alpha_binary_sha256=140f6c8dad90c07a6a5b32c7c1dc3a68382a5ae48ec809751a63e0402ddd692b
+crystal_alpha_version=Crystal 1.22.3 (2026-11-13)  LLVM: 21.1.8 Default target: x86_64-unknown-linux-gnu 
+homebrew_commit=f0d978b35cf8803c7f3ac877e051949767470cd1
+homebrew_version=Homebrew >=4.3.0 (shallow or no git repository)
+homebrew_core_commit=47c8ff00cad50e517123a6e5b5f17187e39a8a62
+homebrew_no_install_from_api=1
+bottle_tag=x86_64_linux
+closure (formula pinned_version installed_version poured_from_bottle bottle_sha256):
+lz4 1.11.1 1.11.1 true f89740f8da822dda3870cefc3993db46d721944f4c8eb10755aee79ec5b0706e
+xz 5.8.4 5.8.4 true aa3b18af4d682e52746cd73dca60cec5422bfe1dc8bf4fff3c38a63fe4d516f5
+zlib-ng-compat 2.3.3_1 2.3.3_1 true b8d7e8802092be9ecc516a0a43f35da61f3a83c73ba2e65b55419195a7ce7718
+zstd 1.6.0 1.6.0 true f9fb6295ab9b8cbaef315f84ed29b42b86e4d54848d67153b2373b9d9a5dab47
+ncurses 6.6 6.6 true 12c037b176c3300398cc53f0f278ba14195ae525cb6188dc085fd07236e5db48
+libedit 20260512-3.1 20260512-3.1 true 4d9a605075987c2f832b9caa24b1a5b56dee88ae662cb6a4efee375fce1d8dcf
+libffi 3.8.2 3.8.2 true e1cb062cc041eed46c0030ea483ba517f69d258e4cfeb5bbed02fd496d8faab5
+llvm@21 21.1.8_1 21.1.8_1 true b133e6bc26a1c352f3280ed27510617986881da02ed5593354b48e9bb9050956
+pkgconf 3.0.11 3.0.11 true 4657c8c704d846d6b2a0b7e3a7d44513c7f9fe22721debe1a6292b02226f7c62
+crimson-knight/agent-crystal/agent-crystal 1.22.3-incremental-8_2 1.22.3-incremental-8_2 true 5130ffa29d413538ea0017a54c062040027fa8e343ae0fa1a550f74dd9f5ac00
+brew list --formula --versions:
+agent-crystal 1.22.3-incremental-8_2
+libedit 20260512-3.1
+libffi 3.8.2
+llvm@21 21.1.8_1
+lz4 1.11.1
+ncurses 6.6
+pkgconf 3.0.11
+xz 5.8.4
+zlib-ng-compat 2.3.3_1
+zstd 1.6.0

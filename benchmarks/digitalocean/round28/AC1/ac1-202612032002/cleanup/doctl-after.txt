@@ -1,0 +1,23 @@
+checked_at 2026-12-03T21:43:14Z
+
+$ doctl compute droplet list --tag-name amber-capacity-ac1-202612032002
+ID    Name    Status
+
+this session's VPC remaining: none
+
+for reference, every droplet tagged amber-capacity (other running sessions' included):
+$ doctl compute droplet list --tag-name amber-capacity
+ID           Name                                                          Status    Tags
+626107728    amber-capacity-ac1-202612032035-p3-loadgen-exp202612032335    active    amber-capacity,amber-capacity-ac1-202612032035
+626107724    amber-capacity-ac1-202612032035-p1-loadgen-exp202612032335    active    amber-capacity,amber-capacity-ac1-202612032035
+626107723    amber-capacity-ac1-202612032035-p2-loadgen-exp202612032335    active    amber-capacity,amber-capacity-ac1-202612032035
+626107721    amber-capacity-ac1-202612032035-p2-target-exp202612032335     active    amber-capacity,amber-capacity-ac1-202612032035
+626107718    amber-capacity-ac1-202612032035-p3-target-exp202612032335     active    amber-capacity,amber-capacity-ac1-202612032035
+626107720    amber-capacity-ac1-202612032035-p1-target-exp202612032335     active    amber-capacity,amber-capacity-ac1-202612032035
+626107159    amber-capacity-ac1-202612032033-p1-target-exp202612032333     active    amber-capacity,amber-capacity-ac1-202612032033
+626107158    amber-capacity-ac1-202612032033-p3-target-exp202612032333     active    amber-capacity,amber-capacity-ac1-202612032033
+626107157    amber-capacity-ac1-202612032033-p1-loadgen-exp202612032333    active    amber-capacity,amber-capacity-ac1-202612032033
+626107154    amber-capacity-ac1-202612032033-p2-target-exp202612032333     active    amber-capacity,amber-capacity-ac1-202612032033
+626107156    amber-capacity-ac1-202612032033-p2-loadgen-exp202612032333    active    amber-capacity,amber-capacity-ac1-202612032033
+626107155    amber-capacity-ac1-202612032033-p3-loadgen-exp202612032333    active    amber-capacity,amber-capacity-ac1-202612032033
+

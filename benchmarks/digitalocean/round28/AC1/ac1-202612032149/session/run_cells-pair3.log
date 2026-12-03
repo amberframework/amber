@@ -1,0 +1,30 @@
+2026-12-03T22:04:42Z pair3 serving dold/T0/R1002 (pid 3993); warmup T0-Dold-idle-R1002-dold
+2026-12-03T22:05:27Z pair3 T0-Dold-idle-R1002-dold AT 1000 1000: target established=1000 rss=54772 kB available=260744 kB
+2026-12-03T22:05:53Z pair3 T0-Dold-idle-R1002-dold target MemAvailable 30656 kB below 32768 kB at 5750 connections: stop opening
+2026-12-03T22:06:10Z pair3 T0-Dold-idle-R1002-dold STOPPED 5750 1796335553: target established=5750 rss=243376 kB available=29640 kB
+2026-12-03T22:06:24Z pair3 T0-Dold-idle-R1002-dold idle cell done: level 0=0, AT 1000=1000, STOPPED 5750=5750, after close=0
+2026-12-03T22:06:27Z pair3 serving dold/T1/R1002 (pid 5852); warmup T1-Dold-idle-R1002-dold
+2026-12-03T22:07:14Z pair3 T1-Dold-idle-R1002-dold AT 1000 1000: target established=1000 rss=107856 kB available=211232 kB
+2026-12-03T22:07:35Z pair3 T1-Dold-idle-R1002-dold target MemAvailable 18916 kB below 32768 kB at 3000 connections: stop opening
+2026-12-03T22:07:52Z pair3 T1-Dold-idle-R1002-dold STOPPED 3000 1796335655: target established=3000 rss=278316 kB available=18516 kB
+2026-12-03T22:08:06Z pair3 T1-Dold-idle-R1002-dold idle cell done: level 0=0, AT 1000=1000, STOPPED 3000=3000, after close=0
+2026-12-03T22:08:09Z pair3 serving dnew/T0/R1002 (pid 7173); warmup T0-Dnew-idle-R1002-dnew
+2026-12-03T22:08:54Z pair3 T0-Dnew-idle-R1002-dnew AT 1000 1000: target established=1000 rss=50876 kB available=264288 kB
+2026-12-03T22:09:22Z pair3 T0-Dnew-idle-R1002-dnew target MemAvailable 24384 kB below 32768 kB at 6250 connections: stop opening
+2026-12-03T22:09:39Z pair3 T0-Dnew-idle-R1002-dnew STOPPED 6250 1796335762: target established=6250 rss=246268 kB available=23772 kB
+2026-12-03T22:09:53Z pair3 T0-Dnew-idle-R1002-dnew idle cell done: level 0=0, AT 1000=1000, STOPPED 6250=6250, after close=0
+2026-12-03T22:09:56Z pair3 serving dnew/T1/R1002 (pid 9058); warmup T1-Dnew-idle-R1002-dnew
+2026-12-03T22:10:43Z pair3 T1-Dnew-idle-R1002-dnew AT 1000 1000: target established=1000 rss=76584 kB available=239364 kB
+2026-12-03T22:11:08Z pair3 T1-Dnew-idle-R1002-dnew target MemAvailable 21640 kB below 32768 kB at 4500 connections: stop opening
+2026-12-03T22:14:46Z pair3 T1-Dnew-idle-R1002-dnew no after-close reading: failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.4 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date
+2026-12-03T22:14:49Z pair3 T1-Dnew-idle-R1002-dnew pair3-idle FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.4 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-03T22:14:51Z pair3 serving dnew/T1/R1002 (pid 10696); warmup T1-Dnew-P1-C256-R1002-dnew-soak1800s
+2026-12-03T22:45:31Z pair3 T1-Dnew-P1-C256-R1002-dnew-soak1800s pair3-run1 rps=12360 requests=22248939 statuses={"200"=>22248939} errors={}
+2026-12-03T22:45:31Z pair3 all cells done
