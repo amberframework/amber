@@ -31,7 +31,26 @@
   "compilers": {
     "D-old": {
       "download": "crystal-stock-1.22.3",
-      "description": "stock Crystal 1.22.3; PCRE2 for regex"
+      "description": "stock Crystal 1.22.3 (official linux-x86_64 tarball); the benchmark build adds OpenSSL (libssl3) for TLS; PCRE2 wherever a Regex is reachable"
+    },
+    "D-new": {
+      "homebrew": {
+        "brew_commit": "f0d978b35cf8803c7f3ac877e051949767470cd1",
+        "core_commit": "47c8ff00cad50e517123a6e5b5f17187e39a8a62",
+        "tap": "crimson-knight/homebrew-agent-crystal",
+        "tap_commit": "258b7e679d4beecb534816941f8f2b2ead291db0",
+        "compiler_version": "1.22.3-incremental-8_2",
+        "x86_64_linux_bottle_sha256_in_formula": "see build/<label>/compiler-install.txt; Homebrew refuses a bottle whose sha256 differs from the formula at tap_commit"
+      },
+      "description": "crystal-alpha (crimson-knight/crystal fork) 1.22.3-incremental-8 revision 2: Mica for regex, YAML, encodings and compression; Beryl for digests and TLS; links no OpenSSL or PCRE2. Installed by the vendored amber_cli installer (remote/homebrew/), the pins its vision gate uses.",
+      "installer_source": {
+        "repository": "amberframework/amber_cli",
+        "commit": "b70496c5e0e2e7932239fcdca91ff47c975070cf",
+        "files": {
+          "scripts/homebrew_pinned.sh": "30dcecf821392109df75cc2125e970d6a5817d2c621878cafdaf4336c94e63bb",
+          "scripts/install_released_crystal_alpha.sh": "4f49a30ddd16f6f1c670a90b212f4a50f5533991d9adac9b25b70b2c19808da7"
+        }
+      }
     }
   },
   "apt": {
@@ -391,7 +410,10 @@
       "tcpdump",
       "ruby",
       "jq",
-      "perl"
+      "perl",
+      "file",
+      "procps",
+      "sudo"
     ],
     "target": [
       "libgc1",

@@ -1,7 +1,10 @@
 #!/usr/bin/ruby
-# Reads one card's run directories, checks that every PLAN section 4 file exists for every run,
+# Reads one session's run directories, checks that every PLAN section 4 file exists for every run,
 # applies the recorded exclusion rules, and writes summary.json plus a markdown table.
-#   /usr/bin/ruby analyze.rb ../AC0 [--compare-round27 ../../../results/schema_contract_r27_cloud_raw]
+#   /usr/bin/ruby analyze.rb ../AC1/<session id> [--compare-round27 ../../../results/schema_contract_r27_cloud_raw]
+# Besides the throughput cells it summarizes AC1's cell kinds: the cost of TLS against the
+# matching T0 cell, the TLS parameters read from captured ServerHello messages, memory per held
+# idle connection, the 30-minute soak's memory over time, and server start time and memory.
 require "json"
 
 CARD_DIR = File.expand_path(ARGV.fetch(0))
@@ -9,12 +12,17 @@ compare_index = ARGV.index("--compare-round27")
 ROUND27_RAW = compare_index ? File.expand_path(ARGV.fetch(compare_index + 1)) : nil
 
 RUN_FILES = %w[load.json cpu.json proc_stat.tsv smaps.tsv gc.tsv sockstat.tsv slab.txt per_connection.json alloc.json
-               wire.json sample.pcap environment.json loadgen_proc_stat.tsv handshake/load.json handshake/cpu.json].freeze
+               wire.json sample.pcap environment.json loadgen_proc_stat.tsv].freeze
+HANDSHAKE_FILES = %w[handshake/load.json handshake/cpu.json].freeze
+IDLE_FILES = %w[idle.json snapshots.json smaps.tsv proc_stat.tsv sockstat.tsv slab.txt environment.json holder.status holder.log].freeze
 PROFILE_FILES = %w[perf.svg perf.folded perf.txt.gz load.json].freeze
 PCAP_MANIFEST = File.join(CARD_DIR, "pcap_manifest.sha256")
 STEAL_LIMIT_PERCENT = 10.0
 STEAL_LIMIT_SECONDS = 5
 LOADGEN_CPU_LIMIT_PERCENT = 70.0
+TLS_VERSIONS = {0x0304 => "TLS 1.3", 0x0303 => "TLS 1.2"}.freeze
+TLS_CIPHERS = {0x1301 => "TLS_AES_128_GCM_SHA256", 0x1302 => "TLS_AES_256_GCM_SHA384", 0x1303 => "TLS_CHACHA20_POLY1305_SHA256"}.freeze
+TLS_GROUPS = {0x001d => "X25519", 0x0017 => "secp256r1", 0x0018 => "secp384r1", 0x11ec => "X25519MLKEM768"}.freeze
 
 def median(values)
   sorted = values.compact.sort
@@ -39,14 +47,65 @@ def read_json(path)
   JSON.parse(File.read(path))
 end
 
-def run_record(run_dir)
-  # Packet samples move to the vault after a session; the committed manifest names each one.
+def present?(run_dir, file)
+  path = File.join(run_dir, file)
   archived = File.exist?(PCAP_MANIFEST) ? File.read(PCAP_MANIFEST) : ""
-  missing = RUN_FILES.reject do |f|
-    path = File.join(run_dir, f)
-    (File.exist?(path) && File.size(path).positive?) ||
-      (f == "sample.pcap" && archived.include?(" #{path.sub(CARD_DIR + "/", "")}"))
+  (File.exist?(path) && File.size(path).positive?) ||
+    (file.end_with?(".pcap") && archived.include?(" #{path.sub(CARD_DIR + "/", "")}"))
+end
+
+# Reads the ServerHello of every TLS connection in a libpcap capture (Ethernet frames, IPv4,
+# TCP from the server) and counts the negotiated version, cipher suite and key-exchange group.
+def server_hellos(path)
+  data = File.binread(path)
+  return {} if data.bytesize < 24
+  little = data[0, 4].unpack1("V") == 0xa1b2c3d4 || data[0, 4].unpack1("V") == 0xa1b23c4d
+  fmt32 = little ? "V" : "N"
+  link_type = data[20, 4].unpack1(fmt32)
+  counts = Hash.new(0)
+  offset = 24
+  while offset + 16 <= data.bytesize
+    captured = data[offset + 8, 4].unpack1(fmt32)
+    frame = data[offset + 16, captured] || ""
+    offset += 16 + captured
+    ip = case link_type
+         when 1 then frame[12, 2] == "\x08\x00".b ? frame[14..] : nil
+         when 113 then frame[14, 2] == "\x08\x00".b ? frame[16..] : nil
+         end
+    next if ip.nil? || ip.bytesize < 20
+    tcp = ip[(ip.getbyte(0) & 0x0f) * 4..] || ""
+    next if tcp.bytesize < 20
+    payload = tcp[(tcp.getbyte(12) >> 4) * 4..] || ""
+    next unless payload.bytesize > 9 && payload.getbyte(0) == 0x16 && payload.getbyte(5) == 0x02
+    body = payload[9..]
+    cursor = 2 + 32 # legacy version, random
+    session_length = body.getbyte(cursor) || 0
+    cursor += 1 + session_length
+    cipher = body[cursor, 2]&.unpack1("n")
+    cursor += 3 # cipher suite and compression method
+    extensions_length = body[cursor, 2]&.unpack1("n").to_i
+    cursor += 2
+    finish = cursor + extensions_length
+    version = nil
+    group = nil
+    while cursor + 4 <= [finish, body.bytesize].min
+      type, length = body[cursor, 4].unpack("nn")
+      value = body[cursor + 4, length] || ""
+      version = value.unpack1("n") if type == 0x002b && value.bytesize >= 2
+      group = value.unpack1("n") if type == 0x0033 && value.bytesize >= 2
+      cursor += 4 + length
+    end
+    key = [TLS_VERSIONS.fetch(version, format("0x%04x", version.to_i)), TLS_CIPHERS.fetch(cipher, format("0x%04x", cipher.to_i)),
+           TLS_GROUPS.fetch(group, format("0x%04x", group.to_i))].join(" / ")
+    counts[key] += 1
   end
+  counts
+end
+
+def run_record(run_dir, soak)
+  wanted = RUN_FILES + (soak ? [] : HANDSHAKE_FILES)
+  missing = wanted.reject { |f| present?(run_dir, f) }
+  return {"run" => File.basename(run_dir), "excluded" => true, "exclusion_reasons" => ["run failed: #{File.read(File.join(run_dir, "ERROR.txt")).lines.first.strip}"]} if File.exist?(File.join(run_dir, "ERROR.txt"))
   load = read_json(File.join(run_dir, "load.json"))
   statuses = load.fetch("statusCodeDistribution", {})
   errors = load.fetch("errorDistribution", {})
@@ -64,10 +123,8 @@ def run_record(run_dir)
   alloc = read_json(File.join(run_dir, "alloc.json"))
   wire = read_json(File.join(run_dir, "wire.json"))
   per_connection = read_json(File.join(run_dir, "per_connection.json"))
-  handshake = read_json(File.join(run_dir, "handshake", "load.json"))
-  handshake_cpu = read_json(File.join(run_dir, "handshake", "cpu.json"))
-  smaps = File.readlines(File.join(run_dir, "smaps.tsv")).drop(1).map { |l| l.split("\t")[1].to_i }
-  {
+  smaps = File.readlines(File.join(run_dir, "smaps.tsv")).drop(1).map { |l| l.split("\t").map(&:to_f) }
+  record = {
     "run" => File.basename(run_dir),
     "requests_per_second" => load.dig("summary", "requestsPerSec"),
     "p50_ms" => load.dig("latencyPercentiles", "p50").to_f * 1000,
@@ -78,17 +135,47 @@ def run_record(run_dir)
     "alloc_bytes_per_request" => alloc["bytes_per_request"],
     "wire_rx_bytes_per_request" => wire.dig("per_request", "target_rx_bytes"),
     "wire_tx_bytes_per_request" => wire.dig("per_request", "target_tx_bytes"),
-    "peak_rss_kb" => smaps.max,
+    "wire_rx_packets_per_request" => wire.dig("per_request", "target_rx_packets"),
+    "wire_tx_packets_per_request" => wire.dig("per_request", "target_tx_packets"),
+    "peak_rss_kb" => smaps.map { |r| r[1] }.max,
     "process_bytes_per_active_connection" => per_connection["process_bytes_per_connection"],
     "kernel_bytes_per_active_connection" => per_connection["kernel_bytes_per_connection"],
     "target_steal_mean_percent" => target_cpu.empty? ? nil : (target_cpu.sum { |s| s["steal"] } / target_cpu.size).round(2),
     "target_busy_mean_percent" => target_cpu.empty? ? nil : (target_cpu.sum { |s| s["busy"] } / target_cpu.size).round(1),
     "loadgen_cpu_mean_percent" => loadgen_mean&.round(1),
     "loadgen_cpu_max_percent" => loadgen_cpu.map { |s| s["busy"] }.max&.round(1),
-    "new_connection_requests_per_second" => handshake.dig("summary", "requestsPerSec"),
-    "new_connection_cpu_us_per_request" => handshake_cpu["cpu_microseconds_per_request"],
     "excluded" => !reasons.empty?, "exclusion_reasons" => reasons,
   }
+  unless soak
+    handshake = read_json(File.join(run_dir, "handshake", "load.json"))
+    handshake_cpu = read_json(File.join(run_dir, "handshake", "cpu.json"))
+    record["new_connection_requests_per_second"] = handshake.dig("summary", "requestsPerSec")
+    record["new_connection_cpu_us_per_request"] = handshake_cpu["cpu_microseconds_per_request"]
+    record["new_connection_errors"] = handshake.fetch("errorDistribution", {})
+  end
+  if soak
+    # Anonymous memory (RssAnon) over the 30 minutes: the first and last five minutes, and a
+    # least-squares slope, to separate retained heap from the working set.
+    times = smaps.map { |r| r[0] }
+    anon = smaps.map { |r| r[3] }
+    start = times.first.to_f
+    first = smaps.select { |r| r[0] - start <= 300 }.map { |r| r[3] }
+    last = smaps.select { |r| times.last - r[0] <= 300 }.map { |r| r[3] }
+    n = anon.size.to_f
+    minutes = times.map { |t| (t - start) / 60.0 }
+    mean_t = minutes.sum / n
+    mean_a = anon.sum / n
+    slope = minutes.zip(anon).sum { |t, a| (t - mean_t) * (a - mean_a) } / minutes.sum { |t| (t - mean_t)**2 }
+    every_ten = smaps.each_with_index.select { |_, i| (i % 10).zero? }.map { |r, _| [(r[0] - start).round, r[1].round, r[3].round] }
+    record["soak"] = {"samples" => anon.size, "anonymous_kb_first_5_min_median" => median(first), "anonymous_kb_last_5_min_median" => median(last),
+                      "anonymous_kb_peak" => anon.max, "rss_kb_peak" => smaps.map { |r| r[1] }.max,
+                      "anonymous_kb_slope_per_minute" => slope.round(2), "every_10_s_seconds_rss_kb_anonymous_kb" => every_ten}
+  end
+  hellos = File.join(run_dir, "handshake", "tls_handshakes.pcap")
+  record["tls_server_hellos"] = server_hellos(hellos) if File.exist?(hellos)
+  probe = File.join(run_dir, "tls_probe.txt")
+  record["tls_probe_refuses_tls_1_2"] = File.read(probe).include?("refused, as required") if File.exist?(probe)
+  record
 end
 
 def stats(runs, key)
@@ -105,59 +192,136 @@ def round27_range(payload)
   {"median" => median(values), "min" => values.min, "max" => values.max, "n" => values.size}
 end
 
-summary = {"card_dir" => CARD_DIR, "generated_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "cells" => {}}
-cell_dirs = Dir[File.join(CARD_DIR, "T*-*")].select { |d| File.directory?(d) }.sort
-cell_dirs.each do |cell_dir|
+def idle_summary(cell_dir)
+  dirs = Dir[File.join(cell_dir, "pair*-idle")].sort
+  pairs = dirs.to_h do |dir|
+    missing = IDLE_FILES.reject { |f| present?(dir, f) }
+    if File.exist?(File.join(dir, "ERROR.txt")) || !File.exist?(File.join(dir, "idle.json"))
+      [File.basename(dir), {"error" => File.exist?(File.join(dir, "ERROR.txt")) ? File.read(File.join(dir, "ERROR.txt")).lines.first.strip : "no idle.json", "missing_files" => missing}]
+    else
+      [File.basename(dir), read_json(File.join(dir, "idle.json")).merge("missing_files" => missing)]
+    end
+  end
+  levels = pairs.values.flat_map { |p| (p["rows"] || []).map { |r| r["label"] } }.uniq
+  by_level = levels.to_h do |label|
+    rows = pairs.values.flat_map { |p| (p["rows"] || []).select { |r| r["label"] == label } }
+    metrics = %w[process_rss process_anonymous kernel_tcp_buffers kernel_slab whole_machine_mem_available_drop]
+    [label, {"pairs" => rows.size, "held_by_client" => rows.map { |r| r["held_by_client"] }, "established_on_target" => rows.map { |r| r["established_on_target"] },
+             "process_rss_kb" => rows.map { |r| r["process_rss_kb"] },
+             "mem_available_kb" => rows.map { |r| r.dig("meminfo_kb", "MemAvailable") },
+             "per_connection_bytes_median" => metrics.to_h { |m| [m, median(rows.map { |r| r.dig("per_connection_bytes", m) })] },
+             "per_connection_bytes_range" => metrics.to_h { |m| v = rows.map { |r| r.dig("per_connection_bytes", m) }.compact; [m, v.empty? ? nil : [v.min, v.max]] }}]
+  end
+  {"kind" => "idle", "pairs" => pairs, "by_level" => by_level, "memory_stops" => pairs.to_h { |k, p| [k, p["memory_stop"]] }.compact}
+end
+
+summary = {"card_dir" => CARD_DIR, "generated_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "cells" => {}, "idle_cells" => {}}
+Dir[File.join(CARD_DIR, "T*-*")].select { |d| File.directory?(d) }.sort.each do |cell_dir|
   cell = File.basename(cell_dir)
-  run_dirs = Dir[File.join(cell_dir, "pair*-run*")].sort
-  runs = run_dirs.map { |d| run_record(d) }
+  if cell.include?("-idle-")
+    summary["idle_cells"][cell] = idle_summary(cell_dir)
+    next
+  end
+  soak = cell.include?("-soak")
+  runs = Dir[File.join(cell_dir, "pair*-run*")].sort.map { |d| run_record(d, soak) }
   kept = runs.reject { |r| r["excluded"] }
   profiles = Dir[File.join(cell_dir, "pair*-profile")].sort.to_h do |d|
     [File.basename(d), PROFILE_FILES.reject { |f| File.exist?(File.join(d, f)) }]
   end
   pairs = kept.group_by { |r| r["run"][/pair\d+/] }.to_h { |pair, rs| [pair, median(rs.map { |r| r["requests_per_second"] })] }
   payload = cell.split("-")[2]
+  hellos = Hash.new(0)
+  runs.each { |r| (r["tls_server_hellos"] || {}).each { |k, v| hellos[k] += v } }
   summary["cells"][cell] = {
     "runs" => runs, "runs_total" => runs.size, "runs_kept" => kept.size,
     "profiles_missing_files" => profiles,
     "per_pair_median_requests_per_second" => pairs,
-    "requests_per_second" => stats(kept, "requests_per_second"),
-    "p50_ms" => stats(kept, "p50_ms"), "p99_ms" => stats(kept, "p99_ms"),
-    "cpu_us_per_request" => stats(kept, "cpu_us_per_request"),
-    "alloc_bytes_per_request" => stats(kept, "alloc_bytes_per_request"),
-    "wire_rx_bytes_per_request" => stats(kept, "wire_rx_bytes_per_request"),
-    "wire_tx_bytes_per_request" => stats(kept, "wire_tx_bytes_per_request"),
-    "peak_rss_kb" => stats(kept, "peak_rss_kb"),
-    "process_bytes_per_active_connection" => stats(kept, "process_bytes_per_active_connection"),
-    "kernel_bytes_per_active_connection" => stats(kept, "kernel_bytes_per_active_connection"),
-    "new_connection_requests_per_second" => stats(kept, "new_connection_requests_per_second"),
-    "new_connection_cpu_us_per_request" => stats(kept, "new_connection_cpu_us_per_request"),
-    "loadgen_cpu_max_percent" => stats(kept, "loadgen_cpu_max_percent"),
-    "target_steal_mean_percent" => stats(kept, "target_steal_mean_percent"),
-    "round27_requests_per_second" => round27_range(payload),
+    "per_pair_median_cpu_us_per_request" => kept.group_by { |r| r["run"][/pair\d+/] }.to_h { |pair, rs| [pair, median(rs.map { |r| r["cpu_us_per_request"] })] },
+    "tls_server_hellos" => hellos,
+    "tls_probes_refusing_tls_1_2" => runs.map { |r| r["tls_probe_refuses_tls_1_2"] }.compact,
   }
+  %w[requests_per_second p50_ms p99_ms cpu_us_per_request alloc_bytes_per_request wire_rx_bytes_per_request wire_tx_bytes_per_request
+     wire_rx_packets_per_request wire_tx_packets_per_request peak_rss_kb process_bytes_per_active_connection kernel_bytes_per_active_connection
+     new_connection_requests_per_second new_connection_cpu_us_per_request loadgen_cpu_max_percent target_steal_mean_percent target_busy_mean_percent].each do |key|
+    summary["cells"][cell][key] = stats(kept, key)
+  end
+  summary["cells"][cell]["soak"] = kept.map { |r| r["soak"].merge("run" => r["run"]) } if soak
+  summary["cells"][cell]["round27_requests_per_second"] = round27_range(payload)
+end
+
+# The cost of encryption: each T1 cell against the T0 cell with the same chain, payload,
+# connections, routes and binary (PLAN section 7, AC1: "the encryption cost as a percentage of T0").
+summary["cells"].each do |cell, c|
+  next unless cell.start_with?("T1-")
+  plain = summary["cells"][cell.sub(/\AT1-/, "T0-")]
+  next unless plain
+  pct = ->(key) do
+    a = c.dig(key, "median")
+    b = plain.dig(key, "median")
+    a && b && b != 0 ? (100.0 * (a - b) / b).round(1) : nil
+  end
+  c["encryption_cost_vs_T0"] = {
+    "t0_cell" => cell.sub(/\AT1-/, "T0-"),
+    "requests_per_second_change_percent" => pct.("requests_per_second"),
+    "cpu_us_per_request_change_percent" => pct.("cpu_us_per_request"),
+    "cpu_us_per_request_added" => c.dig("cpu_us_per_request", "median") && plain.dig("cpu_us_per_request", "median") ? (c.dig("cpu_us_per_request", "median") - plain.dig("cpu_us_per_request", "median")).round(2) : nil,
+    "alloc_bytes_per_request_change_percent" => pct.("alloc_bytes_per_request"),
+    "wire_rx_bytes_per_request_added" => c.dig("wire_rx_bytes_per_request", "median") && plain.dig("wire_rx_bytes_per_request", "median") ? (c.dig("wire_rx_bytes_per_request", "median") - plain.dig("wire_rx_bytes_per_request", "median")).round(1) : nil,
+    "wire_tx_bytes_per_request_added" => c.dig("wire_tx_bytes_per_request", "median") && plain.dig("wire_tx_bytes_per_request", "median") ? (c.dig("wire_tx_bytes_per_request", "median") - plain.dig("wire_tx_bytes_per_request", "median")).round(1) : nil,
+    "new_connection_cpu_us_per_request_t1" => c.dig("new_connection_cpu_us_per_request", "median"),
+    "new_connection_cpu_us_per_request_t0" => plain.dig("new_connection_cpu_us_per_request", "median"),
+  }
+end
+
+# Server starts: seconds until listening and memory at rest, per variant (route tables included).
+starts = Dir[File.join(CARD_DIR, "server_starts-pair*.jsonl")].flat_map { |f| File.readlines(f).map { |l| JSON.parse(l) } }
+summary["server_starts"] = starts.group_by { |s| [s["unit"], s["variant"]].join(" ") }.to_h do |key, rows|
+  rss = rows.map { |r| r["at_rest"][/Rss:(\d+)/, 1]&.to_i }
+  anon = rows.map { |r| r["at_rest"][/Anonymous:(\d+)/, 1]&.to_i }
+  [key, {"starts" => rows.size, "seconds_until_listening_including_ssh_median" => median(rows.map { |r| r["seconds_until_listening_including_ssh"] }),
+         "rss_kb_at_rest_median" => median(rss), "anonymous_kb_at_rest_median" => median(anon)}]
+end
+
+# Link proof per binary: undefined-symbol counts per C library family (build/<label>/).
+summary["link_proof"] = Dir[File.join(CARD_DIR, "build", "*", "link-symbol-families.tsv")].sort.to_h do |f|
+  [File.basename(File.dirname(f)), File.readlines(f).to_h { |l| k, v = l.split("\t"); [k, v.to_i] }.merge(
+    "needed" => File.read(File.join(File.dirname(f), "link-needed.txt")).scan(/\[(.+?)\]/).flatten,
+    "runpath" => File.read(File.join(File.dirname(f), "link-readelf.txt"))[/(RUNPATH|RPATH).*\[(.*)\]/, 2])]
 end
 
 File.write(File.join(CARD_DIR, "summary.json"), JSON.pretty_generate(summary) + "\n")
 
-fmt = ->(value, digits = 0) { value.nil? ? "n/a" : (digits.zero? ? value.round.to_s.reverse.scan(/\d{1,3}/).join(",").reverse : format("%.#{digits}f", value)) }
+fmt = ->(value, digits = 0) { value.nil? ? "n/a" : (digits.zero? ? value.round.to_s.reverse.scan(/\d{1,3}/).join(",").reverse.then { |s| value.negative? ? "-#{s}" : s } : format("%.#{digits}f", value)) }
 lines = []
-lines << "| Cell | Runs kept | Median req/s | Range | Round 27 median (range) | p50 ms | p99 ms | CPU µs/req | Alloc B/req | Wire in/out B/req | Peak RSS MiB |"
-lines << "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+lines << "| Cell | Runs kept | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | vs T0: CPU | vs T0: req/s | Alloc B/req | Wire in/out B/req | New-conn CPU µs/req | Peak RSS MiB |"
+lines << "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
 summary["cells"].each do |cell, c|
   rps = c["requests_per_second"] || {}
-  r27 = c["round27_requests_per_second"]
+  cost = c["encryption_cost_vs_T0"] || {}
+  signed = ->(v) { v.nil? ? "" : format("%+.1f%%", v) }
   lines << "| #{cell} | #{c["runs_kept"]}/#{c["runs_total"]} | #{fmt.(rps["median"])} | #{fmt.(rps["min"])}-#{fmt.(rps["max"])} | " \
-           "#{r27 ? "#{fmt.(r27["median"])} (#{fmt.(r27["min"])}-#{fmt.(r27["max"])})" : "n/a"} | " \
            "#{fmt.(c.dig("p50_ms", "median"), 3)} | #{fmt.(c.dig("p99_ms", "median"), 3)} | #{fmt.(c.dig("cpu_us_per_request", "median"), 1)} | " \
+           "#{signed.(cost["cpu_us_per_request_change_percent"])} | #{signed.(cost["requests_per_second_change_percent"])} | " \
            "#{fmt.(c.dig("alloc_bytes_per_request", "median"))} | #{fmt.(c.dig("wire_rx_bytes_per_request", "median"))}/#{fmt.(c.dig("wire_tx_bytes_per_request", "median"))} | " \
-           "#{fmt.((c.dig("peak_rss_kb", "max") || 0) / 1024.0, 1)} |"
+           "#{fmt.(c.dig("new_connection_cpu_us_per_request", "median"), 1)} | #{fmt.((c.dig("peak_rss_kb", "max") || 0) / 1024.0, 1)} |"
+end
+unless summary["idle_cells"].empty?
+  lines << ""
+  lines << "| Idle cell | Level | Held (per pair) | On target | Process B/conn | Kernel TCP buffers B/conn | Kernel slab B/conn | Whole machine B/conn |"
+  lines << "|---|---|---|---|---:|---:|---:|---:|"
+  summary["idle_cells"].each do |cell, c|
+    c["by_level"].each do |label, l|
+      m = l["per_connection_bytes_median"]
+      lines << "| #{cell} | #{label} | #{l["held_by_client"].join(" / ")} | #{l["established_on_target"].join(" / ")} | #{fmt.(m["process_rss"])} | " \
+               "#{fmt.(m["kernel_tcp_buffers"])} | #{fmt.(m["kernel_slab"])} | #{fmt.(m["whole_machine_mem_available_drop"])} |"
+    end
+  end
 end
 File.write(File.join(CARD_DIR, "summary_table.md"), lines.join("\n") + "\n")
 puts lines
 summary["cells"].each do |cell, c|
-  bad = c["runs"].select { |r| r["excluded"] }
-  bad.each { |r| puts "EXCLUDED #{cell} #{r["run"]}: #{r["exclusion_reasons"].join("; ")}" }
+  c["runs"].select { |r| r["excluded"] }.each { |r| puts "EXCLUDED #{cell} #{r["run"]}: #{r["exclusion_reasons"].join("; ")}" }
   c["profiles_missing_files"].each { |p, m| puts "PROFILE #{cell} #{p} missing #{m.join(", ")}" unless m.empty? }
-  puts "#{cell} per-pair medians: #{c["per_pair_median_requests_per_second"].transform_values { |v| v&.round }}"
+  puts "#{cell} TLS ServerHellos: #{c["tls_server_hellos"]}" unless c["tls_server_hellos"].empty?
 end
+summary["idle_cells"].each { |cell, c| c["pairs"].each { |p, d| puts "IDLE #{cell} #{p}: #{d["error"] || "missing #{d["missing_files"]}"}" if d["error"] || !d["missing_files"].empty? } }

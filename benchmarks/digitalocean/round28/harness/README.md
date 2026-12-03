@@ -11,6 +11,44 @@ doctl auth init                       # an account that may create droplets and 
 /usr/bin/ruby analyze.rb ../AC0/<session id> --compare-round27 ../../../results/schema_contract_r27_cloud_raw
 ```
 
+AC1 (encryption on, both dependency chains) runs five sessions, up to three at once; each later
+one names the sessions still running so preflight and cleanup leave them alone:
+
+```sh
+/usr/bin/ruby cells/make_ac1_cells.rb                      # writes cells/AC1-*.json
+/usr/bin/ruby round28.rb session cells/AC1-p1.json         # prints its session id, e.g. ac1-202612032030
+/usr/bin/ruby round28.rb session cells/AC1-p2.json --alongside ac1-202612032030
+/usr/bin/ruby analyze.rb ../AC1/<session id>
+```
+
+What AC1 adds:
+- **Two chains per session.** A binary in the cells file names its own `compiler` and
+  `build_flags`. `D-old` is the stock Crystal 1.22.3 tarball; `D-new` is crystal-alpha
+  installed from pinned Homebrew commits by `remote/homebrew/` (copied from amber_cli at the
+  commit in `tools.lock.json`, with each file's sha256), every bottle checked against its formula.
+  Binaries build in parallel on the first load generator.
+- **TLS 1.3 (T1).** `-Dbenchmark_tls_openssl` builds stock Crystal's OpenSSL listener and
+  `-Dbenchmark_tls_beryl` builds Amber's own Beryl listener (`amber/tls`). Both prefer
+  TLS_AES_128_GCM_SHA256 with X25519, set TCP_NODELAY, run the handshake in the connection's
+  fiber, and refuse TLS 1.2. The session makes one self-signed ECDSA P-256 certificate. oha
+  connects with `--insecure`. The first run of each TLS server variant keeps `tls_probe.txt`
+  (openssl s_client at TLS 1.3, and a refused TLS 1.2) and `handshake/tls_handshakes.pcap`, a
+  full-length capture whose ServerHello messages `analyze.rb` decodes.
+- **Route tables per cell.** `R1002`, `R1002D1000` (plus 1,000 routes shadowed by earlier ones,
+  so R1002 is its pruned form) and `R10k`; `server_starts-pair<k>.jsonl` records each server's
+  time to listen and its memory at rest.
+- **Idle cells** (`"kind": "idle"`). `hold_idle_connections` (built on the load generator) opens
+  keep-alive connections, each finishing its handshake and one GET, and pauses at each level of
+  `idle_levels`. At each level the target's process memory, kernel TCP buffers, slab and
+  MemAvailable are read and divided by the connections held (`idle.json`). The holder stops
+  opening when the target's MemAvailable falls below 32 MiB and the count reached is recorded.
+- **Soak cells** (`"kind": "soak"`): one long run with its own `measured_seconds`; memory is
+  sampled every second and `analyze.rb` reports anonymous memory's first and last five minutes
+  and its slope.
+- **Profiles** run only for cells marked `"profile": true`.
+- `analyze.rb` adds, for each T1 cell, the change against the T0 cell with the same chain,
+  payload, connections, routes and binary.
+
 `round28.rb resolve cells/AC0.json` refreshes the apt pins in `tools.lock.json` (Ubuntu's
 archive drops superseded versions, so pins age); commit the diff before the next session.
 `round28.rb cleanup` destroys every droplet tagged `amber-capacity` and the harness's VPCs.
