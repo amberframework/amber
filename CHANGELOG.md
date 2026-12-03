@@ -41,23 +41,30 @@
   directly; when they all have one length, the router walks back that tail
   once, dropping it at a last segment none of them ends with, and matches
   the segments it kept (a tail deeper than 64 is matched forward from its
-  start). Measured on an M4 Mac mini
-  against v2-dev, `--release`, five rounds, 333 cases (the median of each):
-  the generated app's `/*` catch-all takes 32 ns per lookup (v2-dev: 31
-  ns), and a glob with a fixed tail 51 to 53 ns (v2-dev: 44 to 45 ns), the
-  price of checking the tail. Every other case but one shape is within 1.2
-  times v2-dev or faster, up to 30 times faster where v2-dev allocated
-  thousands of bytes. The one shape is short routes drawn before
-  long ones below a glob, with a request that only a long route could match:
-  v2-dev answers there in 0.04 to 1.2 µs and this branch in 0.08 to 32 µs, because v2-dev skips the longer routes and this branch reads
-  the segments a long route needs. The skip is the bug above: in that shape
-  v2-dev misses the long route when it does match. Each lookup allocates the
-  same or less, outside that shape: 192 bytes for the catch-all, and 514
-  bytes instead of 902 for three routes of different depths below one glob.
-  In that shape a request deeper than 64 segments allocates for the segments
-  past them. A route with two
-  globs still never matches, which keeps every lookup linear in the
-  request's length; the audit reports such routes.
+  start). Measured on an M4 Mac mini against v2-dev, `--release`, five
+  rounds, 333 cases (the median of each): the generated app's `/*`
+  catch-all takes 32 ns per lookup (v2-dev: 31 ns), and a glob with a fixed
+  tail 51 to 53 ns (v2-dev: 44 to 45 ns), the price of checking the tail.
+  Every other case but one shape is within 1.2 times v2-dev or faster, up
+  to 26 times faster where v2-dev allocated thousands of bytes, with one
+  benchmark artifact: a one-route glob table read 0.6 to 0.7 µs in four of
+  five rounds against v2-dev's 0.2 µs in four of five, on an 8 KB request
+  timed over 300 calls with no warm-up; both sides read 0.26 to 0.29 µs
+  once warmed. The one shape is short
+  routes drawn before long ones below a glob, with a request that only a
+  long route could match: v2-dev answers there in 0.04 to 1.2 µs and this
+  branch in 0.08 to 32 µs, because v2-dev skips the longer routes and this
+  branch reads the segments a long route needs. The skip is the bug above:
+  in that shape v2-dev misses the long route when it does match. Outside
+  that shape each lookup allocates the same or less: 192 bytes for the
+  catch-all, and 514 bytes instead of 908 for three routes of different
+  depths below one glob. In that shape this branch allocates more: a custom
+  rule copies each segment it is asked about (about 8.7 KB against 383
+  bytes for 40 segments of 200 bytes), a match v2-dev misses allocates its
+  parameters, and a request deeper than 64 segments allocates for the
+  segments past them. A route with two globs still never matches, which
+  keeps every lookup linear in the request's length; the audit reports
+  such routes.
 
 ## 2.0.0-beta.17 (2026-11-29)
 

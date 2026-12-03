@@ -96,12 +96,16 @@ The audit times in the table were measured on the laptop with a `--release` buil
    - On m4-mini-02 (`--release`, five rounds against v2-dev, 333 cases, the median of each):
      - the `/*` catch-all: 32 ns (v2-dev: 31 ns);
      - a glob with a fixed tail: 51 to 53 ns (v2-dev: 44 to 45 ns), the price of checking the tail;
-     - every other case but one shape: within 1.2 times v2-dev or faster, up to 30 times faster where v2-dev allocated thousands of bytes.
+     - every other case but one shape: within 1.2 times v2-dev or faster, up to 26 times faster where v2-dev allocated thousands of bytes.
    - The one slower shape: short routes drawn before long ones below a glob, with a request only a long route could match.
      - v2-dev: 0.04 to 1.2 µs. This branch: 0.08 to 32 µs.
      - v2-dev skips the longer routes there, and that skip is the bug: in that shape it misses the long route when it does match.
-   - Outside that shape, allocation is the same or less: 192 bytes for the catch-all, and 514 bytes instead of 902 for three routes of different depths below one glob. In that shape a request deeper than 64 segments allocates for the segments past them.
-   - One row reads over 1.2 times: `long_request` "glob tail var | 8k slashes mid", whose rounds swing between 0.2 and 0.7 µs on both sides (its 80 KB twin shows no gap).
+   - Outside that shape, allocation is the same or less: 192 bytes for the catch-all, and 514 bytes instead of 908 for three routes of different depths below one glob.
+   - In that shape this branch allocates more:
+     - a custom rule copies each segment it is asked about (`regex asc miss`, 40 segments of 200 bytes: about 8,700 bytes against 383);
+     - a match v2-dev misses allocates its parameters (`hit` rows: 1,520 to about 21,000 bytes against 384);
+     - a request deeper than 64 segments allocates for the segments past them.
+   - One row reads over 1.2 times outside that shape: `long_request` "glob tail var | 8k slashes mid", a one-route table, at 0.6 to 0.7 µs in four of five rounds against v2-dev's 0.2 µs in four of five. That harness times 300 calls with no warm-up; with 5,000 warm-up and 50,000 timed lookups both sides read 0.26 to 0.29 µs and allocate 192 bytes (review 11; vault `router_glob_lookup/long_request_warmed_review11/`).
    - `sizeof(Route)` is 104.
    - Raw outputs: vault `router_glob_lookup/final_9363a184_m4-mini-02/`, with `compare.rb`, which lists every case over 1.2 times v2-dev.
 2. **Generated game relay (GK6 branch):**

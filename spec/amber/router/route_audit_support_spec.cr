@@ -125,6 +125,17 @@ module Amber::Router
       route_set.find_span("get", "/x/v15/tail").found?.should be_false
     end
 
+    it "never matches a route with a second glob beside one-glob routes on the same glob" do
+      route_set = RouteSet(Symbol).new
+      route_set.add "get/*outer/:id/*inner/:code", :two_globs, {"id" => ParamConstraints::NUMERIC, "code" => ParamConstraints::ALPHA}
+      route_set.add "get/*outer/:name", :one_glob, {"name" => ParamConstraints::ALPHA}
+      route_set.add "get/*outer/:id/show", :show, {"id" => ParamConstraints::NUMERIC}
+
+      route_set.find_span("get", "/a/7/b/xyz").payload.should eq :one_glob
+      route_set.find_span("get", "/a/7/b/12").found?.should be_false
+      route_set.find_span("get", "/a/b/7/show").payload.should eq :show
+    end
+
     it "lets a glob that ends its routes take the rest, after a later glob replaces it" do
       route_set = RouteSet(Symbol).new
       route_set.add "get/*first", :first
