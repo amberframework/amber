@@ -783,7 +783,9 @@ module Amber::Router
     # Raised if the glob bookkeeping breaks its own invariant: a lookup asks
     # for a tail segment its backward pass did not keep, or a route just added
     # below a glob has no node. Neither can happen with a consistent tree.
-    class MissingTailSegmentError < Amber::Exceptions::Base
+    # The engine loads without the rest of Amber, so this derives from
+    # Exception, not Amber::Exceptions::Base.
+    class MissingTailSegmentError < Exception
     end
 
     # The rules below this glob set whose answers a lookup keeps (the filter
