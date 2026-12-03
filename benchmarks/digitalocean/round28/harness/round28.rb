@@ -2,7 +2,7 @@
 # Round 28 benchmark harness, laptop side (PLAN: vault plans/amber-capacity-2026-12-03/PLAN.md).
 #
 #   /usr/bin/ruby round28.rb session cells/AC0.json   # whole card: create, set up, build, calibrate, run, fetch, destroy
-#   /usr/bin/ruby round28.rb resolve                  # refresh the apt pins in tools.lock.json on fresh droplets
+#   /usr/bin/ruby round28.rb resolve cells/AC0.json   # refresh the apt pins in tools.lock.json on fresh droplets
 #   /usr/bin/ruby round28.rb cleanup                  # destroy every droplet tagged amber-capacity and its VPC
 #   /usr/bin/ruby round28.rb preflight                # refuse to start while an earlier session's droplets exist
 #
@@ -361,18 +361,19 @@ end
 
 # Boots one droplet per role, installs the wanted packages at today's versions, and writes
 # their exact versions and index hashes into tools.lock.json.
-def resolve
+def resolve(cells_path)
   preflight!
+  plan = JSON.parse(File.read(cells_path))
   session_id = "resolve-#{Time.now.utc.strftime("%Y%m%d%H%M")}"
   expiry = (Time.now.utc + 3600).strftime("%Y%m%d%H%M")
   generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated")
   render_generated(generated)
   begin
-    vpc = create_vpc(session_id, "nyc1")
-    roles = {"loadgen" => "c-4", "target" => "s-1vcpu-512mb-10gb"}
+    vpc = create_vpc(session_id, plan.fetch("region"))
+    roles = {"loadgen" => plan.fetch("loadgen_size"), "target" => plan.fetch("target_size")}
     found = {}
     in_threads(roles.to_a) do |role, size|
-      droplet = create_droplet("#{TAG}-#{session_id}-#{role}-exp#{expiry}", size, "nyc1", vpc["id"])
+      droplet = create_droplet("#{TAG}-#{session_id}-#{role}-exp#{expiry}", size, plan.fetch("region"), vpc["id"])
       wait_for_ssh(droplet)
       push_harness(droplet, generated)
       out = ssh!(droplet["public"], "bash /opt/amber-bench/harness/remote/apt_pinned.sh resolve /opt/amber-bench/harness/generated #{role}")
@@ -392,7 +393,7 @@ end
 
 case ARGV.shift
 when "session" then session(ARGV.fetch(0))
-when "resolve" then resolve
+when "resolve" then resolve(ARGV.fetch(0))
 when "cleanup" then destroy_everything(nil)
 when "preflight" then preflight!; puts "preflight ok"
 else abort File.read(__FILE__).lines[1, 7].join
