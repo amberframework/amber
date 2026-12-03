@@ -30,22 +30,15 @@ module Amber::Router
     @trunk : RouteSet(T)?
     @route : T?
     @min_priority : Int32
-    # How many tail starts a glob lookup keeps on the stack; deeper ones go
+    # How many tail segments a glob lookup keeps on its stack; deeper ones go
     # to an array allocated only when a request reaches that depth.
     private TAIL_STARTS_KEPT = 16
     # The most words a tail filter compares one by one.
     private MAX_TAIL_FILTER_WORDS = 32
 
     # Set only on a glob's own set: each depth a route has below the glob,
-    # with the priority of the first route drawn at that depth, ordered by
-    # that priority.
-    @list_of_depth_priorities : Array({Int32, Int32})? = nil
-    # Set only on a glob's own set: for each distance from the path's end
-    # (index 0 is the last segment), the fixed words a route below the glob
-    # has there, or nil once some route has a parameter there or the words
-    # are too many to be worth comparing one by one. The filter only lets a
-    # lookup stop early, so nil (any word) is always safe.
-    @list_of_tail_filters : Array(Array(SegmentView)?)? = nil
+    # ordered by the priority of the first route drawn at that depth.
+    @list_of_glob_tail_depths : Array(GlobTailDepth)? = nil
 
     # Split segment storage by type for faster lookups.
     # Fixed segments use a Hash for O(1) lookup (the common case).
@@ -56,6 +49,8 @@ module Amber::Router
     @fixed_span_segments = Hash(SegmentView, FixedSegment(T)).new
     @variable_segments = Array(VariableSegment(T)).new(initial_capacity: 2)
     @glob_segment : GlobSegment(T)? = nil
+    # The longest fixed word among this set's children.
+    @longest_fixed_word = 0
     @terminal_segments = Array(TerminalSegment(T)).new
 
     def initialize(@root = true)
@@ -88,6 +83,7 @@ module Amber::Router
           new_segment = FixedSegment(T).new(segment)
           @fixed_segments[segment] = new_segment
           @fixed_span_segments[SegmentView.new(segment)] = new_segment
+          @longest_fixed_word = segment.bytesize if segment.bytesize > @longest_fixed_word
         end
 
         new_segment
@@ -345,9 +341,7 @@ module Amber::Router
       best
     end
 
-    # *inside_glob* is true below a glob: there the router matches no
-    # second glob, which keeps a lookup linear in the path's segment count.
-    protected def select_best_span(path : String, path_offset = 0, inside_glob = false) : RoutedResult(T)?
+    protected def select_best_span(path : String, path_offset = 0) : RoutedResult(T)?
       current = next_segment(path, path_offset)
       best : RoutedResult(T)? = nil
 
@@ -362,7 +356,7 @@ module Amber::Router
 
       if fixed = @fixed_span_segments[current_segment]?
         if branch_can_beat?(best, fixed.route_set.min_priority)
-          if candidate = fixed.route_set.select_best_span(path, next_offset, inside_glob)
+          if candidate = fixed.route_set.select_best_span(path, next_offset)
             best = pick_better_route(best, candidate)
           end
         end
@@ -372,14 +366,13 @@ module Amber::Router
         next unless segment.match_span?(path, current_segment.byte_offset, current_segment.bytesize)
         next unless branch_can_beat?(best, segment.route_set.min_priority)
 
-        if candidate = segment.route_set.select_best_span(path, next_offset, inside_glob)
+        if candidate = segment.route_set.select_best_span(path, next_offset)
           candidate.capture(segment.parameter, path, current_segment.byte_offset, current_segment.bytesize)
           best = pick_better_route(best, candidate)
         end
       end
 
-      glob = @glob_segment
-      if glob && !inside_glob
+      if glob = @glob_segment
         if glob_winner = select_best_glob_tail(glob.route_set, path, current_segment.byte_offset, best)
           winner, glob_end = glob_winner
           if glob.parametric?
@@ -402,57 +395,64 @@ module Amber::Router
     # rest, so a route *depth* segments below the glob can only match the last
     # *depth* segments of the path. Depths are tried in order of their
     # first-drawn route, and the search stops once no untried depth can beat
-    # the winner. Tail starts come from one backward pass over the path, which
-    # stops at the first segment no route below the glob takes at that
-    # distance from the end. Returns the winner and where the glob's capture
-    # ends.
+    # the winner. The segments are found walking back from the request's end,
+    # once, and kept; a depth is checked against the fixed words its routes
+    # have at each distance from the end, last segment first, and the walk
+    # goes no further back than a depth that still fits needs. Returns the
+    # winner and where the glob's capture ends.
     private def select_best_glob_tail(glob_set : RouteSet(T), path : String, glob_start : Int32, best : RoutedResult(T)?) : {RoutedResult(T), Int32}?
-      list_of_depth_priorities = glob_set.list_of_depth_priorities
-      return unless list_of_depth_priorities
+      list_of_glob_tail_depths = glob_set.list_of_glob_tail_depths
+      return unless list_of_glob_tail_depths
 
-      list_of_tail_starts = uninitialized StaticArray(Int32, TAIL_STARTS_KEPT)
-      # Tail starts past the first TAIL_STARTS_KEPT, kept so no depth walks
-      # the request again.
-      list_of_deeper_tail_starts : Array(Int32)? = nil
-      tail_starts_found = 0
+      # The segments found walking back, the last segment first; those past
+      # the first TAIL_STARTS_KEPT go to an array allocated only then.
+      list_of_tail_segments = uninitialized StaticArray(SegmentView, TAIL_STARTS_KEPT)
+      list_of_deeper_tail_segments : Array(SegmentView)? = nil
+      segments_found = 0
+      # Set once the walk reaches the glob's own first segment: no depth
+      # past it can leave the glob a segment.
       deepest_possible = Int32::MAX
       glob_winner : RoutedResult(T)? = nil
       glob_winner_tail_start = 0
 
-      list_of_depth_priorities.each do |depth_priority, depth|
-        break unless branch_can_beat?(glob_winner, depth_priority)
-        break unless branch_can_beat?(best, depth_priority)
+      list_of_glob_tail_depths.each do |tail_depth|
+        break unless branch_can_beat?(glob_winner, tail_depth.priority)
+        break unless branch_can_beat?(best, tail_depth.priority)
+        depth = tail_depth.depth
         next if depth > deepest_possible
 
-        if depth == 0
-          tail_start = path.bytesize
-        elsif depth <= tail_starts_found
-          tail_start = tail_start_at(list_of_tail_starts, list_of_deeper_tail_starts, depth)
-        else
-          walked = tail_starts_found
-          offset = walked > 0 ? tail_start_at(list_of_tail_starts, list_of_deeper_tail_starts, walked) : path.bytesize
-          while walked < depth
+        fits = true
+        distance = 1
+        while distance <= depth
+          if distance > segments_found
+            offset = segments_found > 0 ? TailSegments.new(list_of_tail_segments.to_unsafe, list_of_deeper_tail_segments).at_distance(segments_found).byte_offset : path.bytesize
             previous = previous_segment(path, offset)
-            unless previous && previous.byte_offset > glob_start && glob_set.takes_at_distance_from_end?(walked + 1, previous)
-              deepest_possible = walked
+            unless previous && previous.byte_offset > glob_start
+              deepest_possible = segments_found
+              fits = false
               break
             end
-            offset = previous.byte_offset
-            walked += 1
-            if walked <= TAIL_STARTS_KEPT
-              list_of_tail_starts[walked - 1] = offset
+            if segments_found < TAIL_STARTS_KEPT
+              list_of_tail_segments[segments_found] = previous
             else
-              (list_of_deeper_tail_starts ||= [] of Int32) << offset
+              (list_of_deeper_tail_segments ||= [] of SegmentView) << previous
             end
-            tail_starts_found = walked
+            segments_found += 1
           end
-          next unless walked == depth
-          tail_start = offset
+          segment = TailSegments.new(list_of_tail_segments.to_unsafe, list_of_deeper_tail_segments).at_distance(distance)
+          unless tail_depth.takes?(distance, segment)
+            fits = false
+            break
+          end
+          distance += 1
         end
+        next unless fits
 
+        tail = TailSegments.new(list_of_tail_segments.to_unsafe, list_of_deeper_tail_segments)
+        tail_start = depth == 0 ? path.bytesize : tail.at_distance(depth).byte_offset
         # Every tail start lies past the glob's first segment, which starts
         # at *glob_start*, so the glob always keeps at least that segment.
-        if candidate = glob_set.select_best_span(path, tail_start, inside_glob: true)
+        if candidate = glob_set.select_best_tail(path, tail, depth)
           if branch_can_beat?(glob_winner, candidate.priority)
             glob_winner = candidate
             glob_winner_tail_start = tail_start
@@ -632,53 +632,118 @@ module Amber::Router
       segment.route_set.add(url_segments, route, full_path, constraints, priority, index + 1)
     end
 
-    # The depths routes have below this glob set, with the first-drawn
-    # priority at each, ordered by that priority.
-    protected getter list_of_depth_priorities : Array({Int32, Int32})?
+    # The depths routes have below this glob set, ordered by the priority of
+    # the first route drawn at each.
+    protected getter list_of_glob_tail_depths : Array(GlobTailDepth)?
 
-    private def tail_start_at(list_of_tail_starts : StaticArray(Int32, TAIL_STARTS_KEPT), list_of_deeper_tail_starts : Array(Int32)?, depth : Int32) : Int32
-      return list_of_tail_starts[depth - 1] if depth <= TAIL_STARTS_KEPT
-      deeper = list_of_deeper_tail_starts
-      raise "BUG: no tail start kept for depth #{depth}" unless deeper
-      deeper[depth - TAIL_STARTS_KEPT - 1]
+    # Matches the last *distance* segments of the request, held in *tail*,
+    # below this set (a glob's set): the same choice as `#select_best_span`,
+    # but over segments already found, so the request is not read again.
+    # A route below a glob has no second glob.
+    protected def select_best_tail(path : String, tail : TailSegments, distance : Int32) : RoutedResult(T)?
+      best : RoutedResult(T)? = nil
+      if distance == 0
+        @terminal_segments.each do |terminal|
+          best = pick_better_route(best, RoutedResult(T).new(terminal))
+        end
+        return best
+      end
+
+      current_segment = tail.at_distance(distance)
+      # A segment longer than every fixed word here matches none of them,
+      # and is not hashed.
+      if current_segment.bytesize <= @longest_fixed_word
+        if fixed = @fixed_span_segments[current_segment]?
+          if branch_can_beat?(best, fixed.route_set.min_priority)
+            if candidate = fixed.route_set.select_best_tail(path, tail, distance - 1)
+              best = pick_better_route(best, candidate)
+            end
+          end
+        end
+      end
+
+      @variable_segments.each do |segment|
+        next unless segment.match_span?(path, current_segment.byte_offset, current_segment.bytesize)
+        next unless branch_can_beat?(best, segment.route_set.min_priority)
+
+        if candidate = segment.route_set.select_best_tail(path, tail, distance - 1)
+          candidate.capture(segment.parameter, path, current_segment.byte_offset, current_segment.bytesize)
+          best = pick_better_route(best, candidate)
+        end
+      end
+
+      best
+    end
+
+    # The segments a glob lookup found walking back from the request's end,
+    # by distance from the end (1 is the last segment). The first
+    # TAIL_STARTS_KEPT live on the lookup's stack, which outlives every use.
+    # :nodoc:
+    struct TailSegments
+      def initialize(@list_on_stack : Pointer(SegmentView), @list_of_deeper : Array(SegmentView)?)
+      end
+
+      def at_distance(distance : Int32) : SegmentView
+        return @list_on_stack[distance - 1] if distance <= TAIL_STARTS_KEPT
+        list_of_deeper = @list_of_deeper
+        raise MissingTailSegmentError.new("no segment kept #{distance} from the end") unless list_of_deeper
+        list_of_deeper[distance - TAIL_STARTS_KEPT - 1]
+      end
+    end
+
+    # Raised if a glob lookup asks for a segment its backward pass did not
+    # keep, which the lookup's own bookkeeping rules out.
+    class MissingTailSegmentError < Exception
     end
 
     protected def note_route_below_glob(url_segments : Array(String), first_index : Int32, priority : Int32) : Nil
       depth = url_segments.size - first_index
-      list = @list_of_depth_priorities ||= [] of {Int32, Int32}
-      if index = list.index { |_, listed_depth| listed_depth == depth }
-        if list[index][0] > priority
-          list[index] = {priority, depth}
-          list.sort!
-        end
-      else
-        list << {priority, depth}
-        list.sort!
+      list = @list_of_glob_tail_depths ||= [] of GlobTailDepth
+      tail_depth = list.find { |listed| listed.depth == depth }
+      unless tail_depth
+        tail_depth = GlobTailDepth.new(depth, priority)
+        list << tail_depth
       end
-
-      filters = @list_of_tail_filters ||= [] of Array(SegmentView)?
-      depth.times do |distance|
-        word = url_segments[url_segments.size - 1 - distance]
-        takes_any_word = word.starts_with?(':') || word.starts_with?('*')
-        if distance == filters.size
-          filters << (takes_any_word ? nil : [SegmentView.new(word)])
-        elsif takes_any_word
-          filters[distance] = nil
-        elsif filter = filters[distance]
-          view = SegmentView.new(word)
-          filter << view unless filter.includes?(view)
-          filters[distance] = nil if filter.size > MAX_TAIL_FILTER_WORDS
-        end
-      end
+      tail_depth.note_route(url_segments, priority)
+      list.sort_by!(&.priority)
     end
 
-    # Whether some route below this glob set takes *segment* when it lies
-    # *distance* segments from the path's end (1 is the last segment).
-    protected def takes_at_distance_from_end?(distance : Int32, segment : SegmentView) : Bool
-      filters = @list_of_tail_filters
-      return false unless filters && distance <= filters.size
-      filter = filters[distance - 1]
-      filter.nil? || filter.includes?(segment)
+    # The routes one depth below a glob: the priority of the first drawn,
+    # and for each distance from the request's end the fixed words they have
+    # there, or nil once one of them has a parameter there or the words are
+    # too many to compare one by one. The words only let a lookup skip the
+    # depth early, so nil (any word) is always safe.
+    # :nodoc:
+    class GlobTailDepth
+      getter depth : Int32
+      getter priority : Int32
+      @list_of_words_by_distance : Array(Array(SegmentView)?)
+
+      def initialize(@depth : Int32, @priority : Int32)
+        @list_of_words_by_distance = Array(Array(SegmentView)?).new(@depth) { [] of SegmentView }
+      end
+
+      def note_route(url_segments : Array(String), priority : Int32) : Nil
+        @priority = priority if priority < @priority
+        @depth.times do |distance_index|
+          word = url_segments[url_segments.size - 1 - distance_index]
+          words = @list_of_words_by_distance[distance_index]
+          next unless words
+          if word.starts_with?(':') || word.starts_with?('*') || words.size >= MAX_TAIL_FILTER_WORDS
+            @list_of_words_by_distance[distance_index] = nil
+          else
+            view = SegmentView.new(word)
+            words << view unless words.includes?(view)
+          end
+        end
+      end
+
+      # Whether some route at this depth takes *segment* when it lies
+      # *distance* segments from the request's end (1 is the last segment).
+      def takes?(distance : Int32, segment : SegmentView) : Bool
+        words = @list_of_words_by_distance[distance - 1]
+        words.nil? || words.includes?(segment)
+      end
     end
 
     # Split a path by slashes, remove blanks, and compact the path array.
