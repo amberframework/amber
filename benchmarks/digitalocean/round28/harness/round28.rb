@@ -329,12 +329,16 @@ def session(cells_path)
       }
       ssh!(loadgen["public_ip"], "cat > /opt/amber-bench/run_config.json <<'EOF'\n#{JSON.pretty_generate(config)}\nEOF")
       log "pair#{k} cells starting"
-      File.write(File.join(out_dir, "session", "run_cells-pair#{k}.log"), ssh!(loadgen["public_ip"], "ruby /opt/amber-bench/harness/remote/run_cells.rb /opt/amber-bench/run_config.json"))
-      ssh!(target["public_ip"], "systemctl show amber-bench --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent > /tmp/accounting.txt; journalctl -u amber-bench --no-pager > /tmp/journal.txt")
-      rsync!("root@#{loadgen["public_ip"]}:/opt/amber-bench/results/cells/", "#{out_dir}/")
-      rsync!("root@#{target["public_ip"]}:/tmp/accounting.txt", "#{out_dir}/pairs/pair#{k}/target-service-accounting.txt")
-      rsync!("root@#{target["public_ip"]}:/tmp/journal.txt", "#{out_dir}/pairs/pair#{k}/target-service-journal.txt")
-      log "pair#{k} results fetched"
+      begin
+        File.write(File.join(out_dir, "session", "run_cells-pair#{k}.log"), ssh!(loadgen["public_ip"], "ruby /opt/amber-bench/harness/remote/run_cells.rb /opt/amber-bench/run_config.json"))
+      ensure
+        # Whatever happened, bring back what the pair wrote before the droplets are destroyed.
+        ssh!(target["public_ip"], "systemctl show amber-bench --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent > /tmp/accounting.txt; journalctl -u amber-bench --no-pager > /tmp/journal.txt")
+        rsync!("root@#{loadgen["public_ip"]}:/opt/amber-bench/results/cells/", "#{out_dir}/")
+        rsync!("root@#{target["public_ip"]}:/tmp/accounting.txt", "#{out_dir}/pairs/pair#{k}/target-service-accounting.txt")
+        rsync!("root@#{target["public_ip"]}:/tmp/journal.txt", "#{out_dir}/pairs/pair#{k}/target-service-journal.txt")
+        log "pair#{k} results fetched"
+      end
     end
     record["finished_at"] = Time.now.utc.iso8601
   rescue => e

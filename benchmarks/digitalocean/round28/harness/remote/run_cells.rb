@@ -264,8 +264,24 @@ end
 1.upto(CONFIG.fetch("runs_per_cell")) do |run|
   # Rotate the cell order each repetition, as Round 27 did.
   cells.rotate(run - 1).each do |cell|
-    measured_run(cell, File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-run#{run}"))
+    run_dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-run#{run}")
+    begin
+      measured_run(cell, run_dir)
+    rescue => e
+      # Keep going: the run stays on disk with its reason, and analyze.rb excludes it for missing files.
+      File.write(File.join(run_dir, "ERROR.txt"), "#{e.class}: #{e.message}\n")
+      log "#{cell["name"]} #{File.basename(run_dir)} FAILED #{e.message[0, 300]}"
+    end
   end
 end
-cells.each { |cell| profile_run(cell, File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-profile")) }
+cells.each do |cell|
+  profile_dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-profile")
+  begin
+    profile_run(cell, profile_dir)
+  rescue => e
+    FileUtils.mkdir_p(profile_dir)
+    File.write(File.join(profile_dir, "ERROR.txt"), "#{e.class}: #{e.message}\n")
+    log "#{cell["name"]} profile FAILED #{e.message[0, 300]}"
+  end
+end
 log "all cells done"
