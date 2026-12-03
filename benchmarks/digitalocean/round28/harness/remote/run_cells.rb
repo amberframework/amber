@@ -191,7 +191,7 @@ def measured_run(cell, run_dir)
   File.write(File.join(run_dir, "slab.txt"), "== before\n" + slab_text)
   pre = target_snapshot
   sampler_dir = "/tmp/sampler-#{File.basename(run_dir)}"
-  on_target("rm -rf #{sampler_dir}; nohup /opt/amber-bench/harness/remote/target_sampler.sh #{pre["pid"]} #{sampler_dir} >/dev/null 2>&1 &")
+  on_target("rm -rf #{sampler_dir}; nohup /opt/amber-bench/harness/remote/target_sampler.sh #{pre["pid"]} #{sampler_dir} >/dev/null 2>&1 & echo $! > #{sampler_dir}.pid")
   stop = {now: false}
   cpu_thread = sample_loadgen_cpu(File.join(run_dir, "loadgen_proc_stat.tsv"), stop)
   pcap_thread = Thread.new do
@@ -205,7 +205,8 @@ def measured_run(cell, run_dir)
   post = target_snapshot
   stop[:now] = true
   [cpu_thread, pcap_thread].each(&:join)
-  on_target("pkill -f 'target_sampler.sh #{pre["pid"]} #{sampler_dir}' || true")
+  # Stop by pid file: pkill -f would also match the remote shell running it, whose command line holds the pattern.
+  on_target("kill $(cat #{sampler_dir}.pid) 2>/dev/null; rm -f #{sampler_dir}.pid; true")
   File.open(File.join(run_dir, "slab.txt"), "a") { |f| f.puts "== after", slab_text }
   %w[smaps.tsv proc_stat.tsv sockstat.tsv].each { |f| run!(*SCP, "root@#{TARGET}:#{sampler_dir}/#{f}", File.join(run_dir, f)) }
   gc_window(pre["gc"]["unix_ms"], post["gc"]["unix_ms"], File.join(run_dir, "gc.tsv"))
