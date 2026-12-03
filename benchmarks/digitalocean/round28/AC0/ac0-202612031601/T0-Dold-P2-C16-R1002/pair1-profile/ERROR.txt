@@ -1,0 +1,4 @@
+RuntimeError: failed (2): sh -c zcat /opt/amber-bench/results/cells/T0-Dold-P2-C16-R1002/pair1-profile/perf.txt.gz | perl /opt/amber-bench/tools/stackcollapse-perf.pl > /opt/amber-bench/results/cells/T0-Dold-P2-C16-R1002/pair1-profile/perf.folded && perl /opt/amber-bench/tools/flamegraph.pl --title 'T0-Dold-P2-C16-R1002 pair 1' /opt/amber-bench/results/cells/T0-Dold-P2-C16-R1002/pair1-profile/perf.folded > /opt/amber-bench/results/cells/T0-Dold-P2-C16-R1002/pair1-profile/perf.svg
+Stack count is low (0). Did something go wrong?
+ERROR: No stack counts found
+

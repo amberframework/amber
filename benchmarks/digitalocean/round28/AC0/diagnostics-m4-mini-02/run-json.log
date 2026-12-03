@@ -1,0 +1,89 @@
+running '../bisect/step3.sh'
+Bisecting: 16 revisions left to test after this (roughly 4 steps)
+[d8351ab95a5a84ad43e45b5e32e5a798c451b3fe] Merge pull request #1436 from amberframework/fix/1434-crystal-1-20-io-memory
+running '../bisect/step3.sh'
+Bisecting: 7 revisions left to test after this (roughly 3 steps)
+[5944805a24e1e587a166c192634d075dbaad5539] Merge pull request #1430 from crimson-knight/fix/custom-config-yaml-without-serializable-union
+running '../bisect/step3.sh'
+Bisecting: 3 revisions left to test after this (roughly 2 steps)
+[1193bad8a5d89c2919a3d4b36b2f5d36a3501538] Merge pull request #1431 from amberframework/fix/v2-literal-extension-routes
+running '../bisect/step3.sh'
+Bisecting: 1 revision left to test after this (roughly 1 step)
+[8530b59f8dc36d9d440fff4a6c7819ef507764c5] Merge pull request #1424 from amberframework/fix/v2-settings-read-at-require-time
+running '../bisect/step3.sh'
+Bisecting: 0 revisions left to test after this (roughly 0 steps)
+[08770de56f3a096b86c28748dbcd2c831fc8c84f] Merge pull request #1419 from crimson-knight/fix/param-index-allocation-v2
+running '../bisect/step3.sh'
+08770de56f3a096b86c28748dbcd2c831fc8c84f is the first bad commit
+commit 08770de56f3a096b86c28748dbcd2c831fc8c84f
+Merge: 5944805a 9ef2b247
+Author: AgentC Consulting <agent_c@agentc.consulting>
+Date:   Sun Nov 1 15:05:42 2026 -0500
+
+    Merge pull request #1419 from crimson-knight/fix/param-index-allocation-v2
+    
+    Security: bound request parameter parsing
+
+ CHANGELOG.md                                       | 140 +++-
+ spec/amber/configuration/params_config_spec.cr     | 122 ++++
+ spec/amber/pipes/parameter_limits_request_spec.cr  | 429 +++++++++++
+ spec/amber/router/file_spec.cr                     | 193 ++++-
+ spec/amber/router/parsers/multipart_spec.cr        | 116 ++-
+ spec/amber/router/parsers/param_budget_spec.cr     | 422 +++++++++++
+ spec/amber/router/parsers/request_budget_spec.cr   | 790 +++++++++++++++++++++
+ spec/amber/schema/parsers/parameter_limits_spec.cr | 291 ++++++++
+ spec/amber/websockets/bounded_protocol_spec.cr     | 159 +++++
+ .../websockets/decoders/binary_decoder_spec.cr     |  67 ++
+ spec/support/helpers.cr                            |   4 +
+ spec/support/helpers/allocation_helper.cr          |  10 +
+ spec/support/helpers/permission_helper.cr          |  21 +
+ src/amber/configuration.cr                         |   1 +
+ src/amber/configuration/app_config.cr              |   9 +
+ src/amber/configuration/env_override.cr            |  54 ++
+ src/amber/configuration/params_config.cr           | 145 ++++
+ src/amber/controller/error.cr                      |  17 +-
+ src/amber/environment/loader.cr                    |   7 +
+ src/amber/environment/settings.cr                  |  26 +-
+ .../exceptions/exception_page/exception_page.cr    |  20 +-
+ .../exceptions/exception_page/exception_page.ecr   |   6 +-
+ src/amber/exceptions/exceptions.cr                 |  26 +
+ src/amber/pipes/error.cr                           |  12 +
+ src/amber/pipes/pipeline.cr                        |  50 +-
+ src/amber/router/context.cr                        |  12 +-
+ src/amber/router/file.cr                           | 392 +++++++++-
+ src/amber/router/params.cr                         | 122 ++--
+ src/amber/router/parsers/bounded_io.cr             |  74 ++
+ src/amber/router/parsers/chained_reader.cr         |  26 +
+ src/amber/router/parsers/form_data.cr              | 160 ++++-
+ src/amber/router/parsers/form_scanner.cr           |  75 ++
+ src/amber/router/parsers/json.cr                   |   4 +-
+ src/amber/router/parsers/multipart.cr              | 193 +++--
+ src/amber/router/parsers/param_budget.cr           | 211 ++++++
+ src/amber/router/request.cr                        | 142 +++-
+ src/amber/schema/cbor.cr                           |  81 ++-
+ src/amber/schema/cose.cr                           |  10 +-
+ src/amber/schema/parser.cr                         |  82 ++-
+ src/amber/schema/parsers/json_parser.cr            |  82 ++-
+ src/amber/schema/parsers/multipart_parser.cr       |  90 ++-
+ src/amber/schema/parsers/query_parser.cr           |  98 ++-
+ src/amber/websockets/bounded_protocol.cr           |  46 ++
+ src/amber/websockets/client_socket.cr              |   4 +
+ src/amber/websockets/decoders/binary_decoder.cr    |  35 +-
+ src/amber/websockets/decoders/decoder.cr           |   8 +
+ src/amber/websockets/server.cr                     |  41 +-
+ 47 files changed, 4763 insertions(+), 362 deletions(-)
+ create mode 100644 spec/amber/configuration/params_config_spec.cr
+ create mode 100644 spec/amber/pipes/parameter_limits_request_spec.cr
+ create mode 100644 spec/amber/router/parsers/param_budget_spec.cr
+ create mode 100644 spec/amber/router/parsers/request_budget_spec.cr
+ create mode 100644 spec/amber/schema/parsers/parameter_limits_spec.cr
+ create mode 100644 spec/amber/websockets/bounded_protocol_spec.cr
+ create mode 100644 spec/support/helpers/allocation_helper.cr
+ create mode 100644 spec/support/helpers/permission_helper.cr
+ create mode 100644 src/amber/configuration/params_config.cr
+ create mode 100644 src/amber/router/parsers/bounded_io.cr
+ create mode 100644 src/amber/router/parsers/chained_reader.cr
+ create mode 100644 src/amber/router/parsers/form_scanner.cr
+ create mode 100644 src/amber/router/parsers/param_budget.cr
+ create mode 100644 src/amber/websockets/bounded_protocol.cr
+bisect found first bad commit

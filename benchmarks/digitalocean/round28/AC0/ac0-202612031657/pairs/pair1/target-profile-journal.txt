@@ -1,0 +1,2 @@
+Dec 03 17:25:48 amber-capacity-ac0-202612031657-p1-target-exp202612031957 systemd[1]: Started amber-bench-profile.service - /opt/amber-bench/bin/schema_contract_http_server_profile --host=10.160.0.6 --port=41019 --filler-routes=1000 --gc-stats=/var/lib/amber-bench/gc.tsv.
+Dec 03 17:25:48 amber-capacity-ac0-202612031657-p1-target-exp202612031957 schema_contract_http_server_profile[11181]: READY 10.160.0.6:41019 filler_routes=1000 scope=full_http_schema_contract

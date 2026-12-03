@@ -1,0 +1,56 @@
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 16 revisions left to test after this (roughly 4 steps)
+[d8351ab95a5a84ad43e45b5e32e5a798c451b3fe] Merge pull request #1436 from amberframework/fix/1434-crystal-1-20-io-memory
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 16 revisions left to test after this (roughly 4 steps)
+[37746a584830d0c69020044fa33fa0bb9bf1f6c2] Link the onboarding guide from the README (#1446)
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 16 revisions left to test after this (roughly 4 steps)
+[ed595386fada0929f3b7010968c2f25554a3adc9] Merge pull request #1418 from crimson-knight/fix/v2-dev-ci-empty-resource
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 16 revisions left to test after this (roughly 4 steps)
+[1193bad8a5d89c2919a3d4b36b2f5d36a3501538] Merge pull request #1431 from amberframework/fix/v2-literal-extension-routes
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 16 revisions left to test after this (roughly 4 steps)
+[c906a6c9084fb78f85e52e6ca42ea7206c304670] Merge pull request #1420 from crimson-knight/ci/pin-crystal-and-actions
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 16 revisions left to test after this (roughly 4 steps)
+[e8487a3187af743e2bd87ea2c12e8f3dd05531ce] Merge pull request #1422 from amberframework/feature/v2-security-headers-pipe
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 16 revisions left to test after this (roughly 4 steps)
+[defb12f2e13ed8d93588c652aca987add9277525] Merge pull request #1451 from amberframework/fix/1425-respond-with-named-tuple
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 16 revisions left to test after this (roughly 4 steps)
+[29237557af2338da8a0e53642304c93a17f50ecb] Merge pull request #1423 from amberframework/feature/v2-credentials-directory-reader
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 5 revisions left to test after this (roughly 3 steps)
+[e804cdefaac69cd66ebb0c0d8abd9c3c5334d386] Merge pull request #1429 from crimson-knight/fix/restore-request-body-after-parsing
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 2 revisions left to test after this (roughly 2 steps)
+[8530b59f8dc36d9d440fff4a6c7819ef507764c5] Merge pull request #1424 from amberframework/fix/v2-settings-read-at-require-time
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 0 revisions left to test after this (roughly 1 step)
+[08770de56f3a096b86c28748dbcd2c831fc8c84f] Merge pull request #1419 from crimson-knight/fix/param-index-allocation-v2
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+Bisecting: 0 revisions left to test after this (roughly 1 step)
+[5944805a24e1e587a166c192634d075dbaad5539] Merge pull request #1430 from crimson-knight/fix/custom-config-yaml-without-serializable-union
+running '../bisect/step.sh'
+fatal: not a git repository (or any of the parent directories): .git
+There are only 'skip'ped commits left to test.
+The first bad commit could be any of:
+08770de56f3a096b86c28748dbcd2c831fc8c84f
+8530b59f8dc36d9d440fff4a6c7819ef507764c5
+We cannot bisect more!
+error: bisect run cannot continue any more
