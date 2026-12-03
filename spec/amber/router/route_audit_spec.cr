@@ -1,0 +1,316 @@
+require "../../spec_helper"
+
+module Amber::Router
+  # Rejects every request, like a `constraint` block for another host.
+  class RouteAuditRejectsAllConstraint
+    include Constraint
+
+    def matches?(request : HTTP::Request) : Bool
+      false
+    end
+  end
+
+  # Builds a route outside the DSL, named "R<index>" so a test can find it in
+  # the report and in match results.
+  private def self.route_audit_route(index : Int32, path : String, constraints : Hash | NamedTuple = {} of String => ParamConstraint) : Route
+    Route.new("GET", path, ->(context : HTTP::Server::Context) { }, :show, :web, Scope.new, "R#{index}", constraints)
+  end
+
+  private def self.audit(router : Router) : RouteAudit::Report
+    RouteAudit::AuditRouteTable.new(router).perform
+  end
+
+  private def self.finding_for(report : RouteAudit::Report, path : String, verb = "GET") : RouteAudit::Finding?
+    report.list_of_findings.find { |finding| finding.path == path && finding.verb == verb }
+  end
+
+  # R0: how the default span router resolves a request two routes could
+  # match. The audit's rules rest on each of these.
+  describe "Router resolution when two routes could match (R0)" do
+    it "lets the first drawn route win over a later fixed segment" do
+      router = Router.new
+      router.draw :web do
+        get "/pets/:id", HelloController, :show
+        get "/pets/new", HelloController, :new
+      end
+
+      router.match("GET", "/pets/new").payload.try(&.action).should eq :show
+    end
+
+    it "lets an earlier fixed segment win over a later parameter" do
+      router = Router.new
+      router.draw :web do
+        get "/pets/new", HelloController, :new
+        get "/pets/:id", HelloController, :show
+      end
+
+      router.match("GET", "/pets/new").payload.try(&.action).should eq :new
+      router.match("GET", "/pets/7").payload.try(&.action).should eq :show
+    end
+
+    it "lets an earlier glob win over a later, longer fixed path" do
+      router = Router.new
+      router.draw :web do
+        get "/files/*path", HelloController, :index
+        get "/files/a/raw", HelloController, :show
+      end
+
+      router.match("GET", "/files/a/raw").payload.try(&.action).should eq :index
+    end
+
+    it "matches a glob against one or more segments, never none" do
+      router = Router.new
+      router.draw :web do
+        get "/files/*path", HelloController, :index
+      end
+
+      router.match("GET", "/files").found?.should be_false
+      router.match("GET", "/files/a").found?.should be_true
+      router.match("GET", "/files/a/b/c").found?.should be_true
+    end
+
+    it "matches a route with two globs, each taking one or more segments" do
+      router = Router.new
+      router.draw :web do
+        get "/a/*first/b/*second", HelloController, :index
+      end
+
+      router.match("GET", "/a/x/b/y").found?.should be_true
+      router.match("GET", "/a/x/y/b/z/w").found?.should be_true
+      router.match("GET", "/a/b/y").found?.should be_false
+    end
+
+    it "keeps only the last glob drawn at one position, dropping the earlier glob's routes" do
+      router = Router.new
+      router.draw :web do
+        get "/docs/*page/edit", HelloController, :edit
+        get "/docs/*path", HelloController, :show
+      end
+
+      router.match("GET", "/docs/a/edit").payload.try(&.action).should eq :show
+    end
+
+    it "reaches a later glob route when an earlier one's tail does not fit the request" do
+      router = Router.new
+      router.draw :web do
+        get "/*h/b", HelloController, :index
+        get "/*h/b/a", HelloController, :show
+      end
+
+      router.match("GET", "/x/b/a").payload.try(&.action).should eq :show
+      router.match("GET", "/x/b").payload.try(&.action).should eq :index
+    end
+
+    it "keeps the first route's rule for a shared :parameter segment" do
+      router = Router.new
+      router.add(route_audit_route(0, "/items/:id", {"id" => :numeric}))
+      router.add(route_audit_route(1, "/items/:id/raw"))
+
+      router.match("GET", "/items/abc/raw").found?.should be_false
+      router.match("GET", "/items/7/raw").payload.try(&.controller).should eq "R1"
+    end
+
+    it "chooses a constrained route before its constraint is checked, with no fallback" do
+      router = Router.new
+      rejects_all = RouteAuditRejectsAllConstraint.new
+      router.draw :web do
+        constraint rejects_all do
+          get "/dashboard", HelloController, :index
+        end
+        get "/dashboard", HelloController, :show
+      end
+
+      router.match("GET", "/dashboard").payload.try(&.action).should eq :index
+    end
+  end
+
+  describe RouteAudit::AuditRouteTable do
+    it "reports one finding of each kind on the fixture table" do
+      router = Router.new
+      router.draw :web do
+        get "/pets/:id", HelloController, :show
+        get "/pets/new", HelloController, :new
+        get "/owners", HelloController, :index
+        get "/owners", HelloController, :world
+        get "/files/*path", HelloController, :index
+        get "/files/:name/raw", HelloController, :show
+        get "/a/*first/b/*second", HelloController, :index
+        get "/a/*first/b/c", HelloController, :show
+        get "/reports/:year/summary", HelloController, :index
+        get "/reports/annual/:format", HelloController, :show
+        get "/health", HelloController, :index
+        head "/health", HelloController, :index
+        get "/items/:id", HelloController, :show, {"id" => :numeric}
+        get "/items/:id/raw", HelloController, :show, {"id" => :uuid}
+        get "/docs/*page/edit", HelloController, :edit
+        get "/docs/*path", HelloController, :show
+      end
+
+      report = audit(router)
+
+      shadowed = finding_for(report, "/pets/new").should_not be_nil
+      shadowed.category.should eq RouteAudit::Finding::Category::Shadowed
+      shadowed.earlier_path.should eq "/pets/:id"
+      shadowed.sample_request.should eq "/pets/new"
+      shadowed.declared_in_file.should end_with "route_audit_spec.cr"
+      shadowed.declared_on_line.should be > 0
+
+      finding_for(report, "/owners").try(&.category).should eq RouteAudit::Finding::Category::Duplicate
+      finding_for(report, "/files/:name/raw").try(&.category).should eq RouteAudit::Finding::Category::Shadowed
+      finding_for(report, "/a/*first/b/c").try(&.category).should eq RouteAudit::Finding::Category::Shadowed
+
+      ambiguous = finding_for(report, "/reports/annual/:format").should_not be_nil
+      ambiguous.category.should eq RouteAudit::Finding::Category::AmbiguousOverlap
+      ambiguous.sample_request.should eq "/reports/annual/summary"
+
+      finding_for(report, "/health", "HEAD").try(&.category).should eq RouteAudit::Finding::Category::RedundantVerb
+      finding_for(report, "/items/:id/raw").try(&.category).should eq RouteAudit::Finding::Category::IgnoredConstraint
+
+      dropped = finding_for(report, "/docs/*page/edit").should_not be_nil
+      dropped.category.should eq RouteAudit::Finding::Category::NeverMatches
+      dropped.earlier_path.should eq "/docs/*path"
+
+      report.list_of_findings.size.should eq 8
+      report.error_count.should eq 5
+      report.warning_count.should eq 3
+      report.exit_status.should eq 1
+    end
+
+    it "passes a generated app's table and a resources table" do
+      router = Router.new
+      router.draw :web do
+        get "/", HelloController, :index
+        resources "pets", HelloController
+        resources "owners", HelloController, only: [:index, :show]
+      end
+      router.draw :static do
+        get "/*", HelloController, :index
+      end
+
+      report = audit(router)
+
+      report.list_of_findings.should be_empty
+      report.exit_status.should eq 0
+      report.declared_route_count.should eq 12
+    end
+
+    it "finds the route that `resources ... only:` draws in the wrong order" do
+      router = Router.new
+      router.draw :web do
+        resources "pets", HelloController, only: [:show, :new]
+      end
+
+      report = audit(router)
+
+      finding_for(report, "/pets/new").try(&.category).should eq RouteAudit::Finding::Category::Shadowed
+    end
+
+    it "finds a route that two earlier routes cover only together" do
+      router = Router.new
+      router.add(route_audit_route(0, "/a/:x"))
+      router.add(route_audit_route(1, "/a/:x/*rest"))
+      router.add(route_audit_route(2, "/a/*rest"))
+
+      report = audit(router)
+
+      finding_for(report, "/a/*rest").try(&.category).should eq RouteAudit::Finding::Category::Shadowed
+    end
+
+    it "says a route behind a constraint block still shadows a later one" do
+      router = Router.new
+      rejects_all = RouteAuditRejectsAllConstraint.new
+      router.draw :web do
+        constraint rejects_all do
+          get "/dashboard", HelloController, :index
+        end
+        get "/dashboard", HelloController, :show
+      end
+
+      finding = finding_for(audit(router), "/dashboard").should_not be_nil
+      finding.category.should eq RouteAudit::Finding::Category::Duplicate
+      finding.explanation.should contain "404"
+    end
+
+    it "prints a summary and serializes to JSON" do
+      router = Router.new
+      router.draw :web do
+        get "/pets/:id", HelloController, :show
+        get "/pets/new", HelloController, :new
+      end
+      report = audit(router)
+
+      text = String.build { |io| report.print_text(io) }
+      text.should contain "shadowed"
+      text.should contain "1 error, 0 warnings."
+      report.node_count.should be > 0
+      report.table_bytes.should be > 0
+
+      parsed = RouteAudit::Report.from_json(report.to_json)
+      parsed.list_of_findings.first.category.should eq RouteAudit::Finding::Category::Shadowed
+    end
+
+    # Property: over random route tables, every route the audit calls
+    # unreachable answers none of 10,000 requests, and every route it calls
+    # reachable answers at least one. The requests are every path of up to
+    # five segments over six words, plus random longer ones. The words cover
+    # each symbol class the audit uses: the table's words (a, b, c), numbers
+    # that pass the numeric rule (7, 42) and a word that passes none (zz).
+    it "agrees with the router on 300 random route tables" do
+      list_of_request_words = %w(a b c 7 42 zz)
+      list_of_requests = [""]
+      frontier = [""]
+      5.times do
+        frontier = frontier.flat_map { |prefix| list_of_request_words.map { |word| "#{prefix}/#{word}" } }
+        list_of_requests.concat(frontier)
+      end
+      random = Random.new(20261203)
+      while list_of_requests.size < 10_000
+        list_of_requests << "/" + Array.new(random.rand(6..8)) { list_of_request_words.sample(random) }.join('/')
+      end
+      list_of_requests[0] = "/"
+
+      300.times do
+        router = Router.new
+        route_count = random.rand(2..7)
+        route_count.times do |index|
+          list_of_parts = Array.new(random.rand(0..3)) do
+            roll = random.rand(100)
+            if roll < 50
+              %w(a b c).sample(random)
+            elsif roll < 85
+              ":#{%w(x y).sample(random)}"
+            else
+              "*#{%w(g h).sample(random)}"
+            end
+          end
+          constraints = {} of String => ParamConstraint
+          list_of_parts.each do |part|
+            constraints[part.lchop] = ParamConstraints::NUMERIC if part.starts_with?(':') && random.rand(100) < 40
+          end
+          router.add(route_audit_route(index, "/" + list_of_parts.join('/'), constraints))
+        end
+
+        report = audit(router)
+        list_of_unreachable = report.list_of_findings.select(&.error?).map(&.controller_action).to_set
+
+        reached = Set(String).new
+        list_of_requests.each do |request_path|
+          result = router.match("GET", request_path)
+          if route = result.payload
+            reached << "#{route.controller}#show"
+          end
+        end
+
+        route_count.times do |index|
+          name = "R#{index}#show"
+          table = router.list_of_drawn_routes.map { |route| "#{route.controller} #{route.resource} #{route.constraints.transform_values(&.to_s)}" }.join("\n")
+          if list_of_unreachable.includes?(name)
+            fail "#{name} called unreachable but a request reached it:\n#{table}" if reached.includes?(name)
+          else
+            fail "#{name} called reachable but no request reached it:\n#{table}" unless reached.includes?(name)
+          end
+        end
+      end
+    end
+  end
+end

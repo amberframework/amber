@@ -4,6 +4,13 @@ module Amber
   struct Route
     property :handler, :action, :verb, :resource, :valve, :params, :scope, :controller, :constraints, :name
     property request_constraint : Router::Constraint?
+    # The routes file and line that drew this route, for tools that point back
+    # to it. Empty and 0 for a route built outside the routing DSL.
+    getter declared_in_file : String
+    getter declared_on_line : Int32
+    # True for the HEAD and OPTIONS routes that a `get`, `post` (and so on)
+    # line draws on its own, beside the route the line names.
+    getter? drawn_as_companion : Bool
     # Each route parameter's rule, keyed by parameter name.
     @constraints : Hash(String, Router::ParamConstraint)
 
@@ -16,7 +23,10 @@ module Amber
                    @controller : String = "",
                    constraints : Hash | NamedTuple = {} of String => Router::ParamConstraint,
                    @name : Symbol? = nil,
-                   @request_constraint : Router::Constraint? = nil)
+                   @request_constraint : Router::Constraint? = nil,
+                   @declared_in_file : String = "",
+                   @declared_on_line : Int32 = 0,
+                   @drawn_as_companion : Bool = false)
       @params = {} of String => String
       @constraints = Router::ParamConstraints.normalize(constraints)
     end

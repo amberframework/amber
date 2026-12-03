@@ -1,7 +1,10 @@
 module Amber::Router
   class VariableSegment(T) < Segment(T)
     @parameter : String
-    @constraint : ParamConstraint?
+    # The rule this segment's parameter must pass, or `nil` for any segment.
+    # Every route drawn through this segment shares it: the first route to
+    # draw a `:name` at this position sets it.
+    getter constraint : ParamConstraint?
 
     def initialize(segment, @constraint : ParamConstraint? = nil)
       super segment

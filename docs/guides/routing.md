@@ -67,7 +67,12 @@ end
 
 ### Glob Parameters
 
-Use `*` for catch-all segments:
+Use `*` for catch-all segments. A glob takes one or more whole segments, so
+`/files/*path` matches `/files/a` and `/files/a/b`, never `/files` itself. A
+route may have more than one glob (`/a/*first/b/*second`), each taking at
+least one segment. One position in the tree holds one glob: give globs at
+the same position the same name, or a later glob replaces the earlier one
+and every route below it (`amber routes --check` reports this).
 
 ```crystal
 routes :web do
@@ -411,6 +416,59 @@ put every constraint a socket needs around its `websocket` line.
 
 See the [WebSockets Guide](websockets.md) for full WebSocket documentation.
 
+## Which Route Wins
+
+When more than one route with the same verb matches a request, the route
+drawn first wins, whatever mix of fixed, `:parameter` and `*glob` segments
+the routes have. Draw a narrower route before a broader one:
+
+```crystal
+routes :web do
+  get "/pets/new", PetsController, :new  # first: /pets/new reaches :new
+  get "/pets/:id", PetsController, :show # every other /pets/... reaches :show
+end
+```
+
+Drawn the other way round, `/pets/:id` answers `/pets/new` and the `:new`
+route is never reached. The same happens to `resources "pets", PetsController,
+only: [:show, :new]`, which draws the actions in the order listed.
+
+Two more rules follow from the first:
+
+- A request constraint (a `constraint` block) is checked after its route has
+  won. A request it rejects gets 404; the router does not fall back to a later
+  route with the same path.
+- Routes that draw the same `:name` at the same position share one parameter
+  rule, the one the first of them declared.
+
+## Checking the Route Table
+
+`amber routes --check` builds the app, reads the route table it really
+draws, and reports, with the file and line of each route:
+
+| Finding | Severity | Meaning |
+|---|---|---|
+| `duplicate` | error | Same verb and path as an earlier route (parameter names aside) |
+| `shadowed` | error | Earlier routes, alone or together, match every request this route matches |
+| `never_matches` | error | A later glob at the same position removed this route from the tree |
+| `ambiguous_overlap` | warning | Some requests match both this and an earlier route that is not simply a narrower case of it; the earlier one answers them |
+| `redundant_verb` | warning | A `head` or `options` route that a `get` (or other verb) line already draws |
+| `ignored_constraint` | warning | A parameter rule the router does not apply, because an earlier route set the rule for that segment |
+
+It exits 1 when there is an error, so it can gate CI; generated apps run the
+same audit in `spec/route_table_spec.cr`. In code, the audit is:
+
+```crystal
+report = Amber::Router::RouteAudit::AuditRouteTable.new(Amber::Server.router).perform
+report.print_text(STDOUT)
+report.has_errors? # => false
+```
+
+The audit is exact for the rules above. A parameter rule (`:numeric`,
+`:uuid`, a custom one) is compared with another by its label, so when one
+rule's matches happen to include another's, the audit reports an ambiguous
+overlap where the router would never reach the later route.
+
 ## Route Introspection
 
 The router supports inspecting registered routes at runtime via the `RoutePrinter`:
@@ -430,6 +488,7 @@ This is useful for debugging and building admin panels that display all applicat
 - `src/amber/router/route.cr` -- Route struct
 - `src/amber/router/route_info.cr` -- Route information for introspection
 - `src/amber/router/route_printer.cr` -- Route list printer
+- `src/amber/router/route_audit.cr` -- Route table audit (`amber routes --check`)
 - `src/amber/router/named_routes.cr` -- Named route path/URL generation
 - `src/amber/router/scope.cr` -- Namespace/scope management
 - `src/amber/router/constraint.cr` -- Constraint base class

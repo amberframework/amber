@@ -15,6 +15,8 @@ module Amber
       def initialize
         @routes = RouteSet(Route).new
         @routes_hash = {} of String => Route
+        @list_of_drawn_routes = [] of Route
+        @list_of_first_priorities = [] of Int32
         @named_routes = {} of Symbol => Route
         @extension_routes_drawn = false
         @socket_routes = Array(NamedTuple(path: String, handler: WebSockets::Server::Handler)).new
@@ -51,6 +53,8 @@ module Amber
 
       def add(route : Route)
         build_node(route.verb, route.resource)
+        @list_of_first_priorities << @routes.insert_count
+        @list_of_drawn_routes << route
         @extension_routes_drawn ||= spells_extension?(route.trail)
         @routes.add(route.trail, route, route.constraints)
         @routes_hash["#{route.controller.downcase}##{route.action.to_s.downcase}"] = route
@@ -141,6 +145,24 @@ module Amber
         return stripped if stripped.found?
 
         literal || find_route(http_verb, resource)
+      end
+
+      # Every route added to this router, in the order it was drawn, companions
+      # included. Unlike `#all_routes`, two routes with the same controller and
+      # action both appear, which is what `RouteAudit` needs to find duplicates.
+      def list_of_drawn_routes : Array(Route)
+        @list_of_drawn_routes
+      end
+
+      # Returns the index in `#list_of_drawn_routes` of the route that added
+      # the tree path with *priority* (a `TerminalSegment#priority`). One
+      # drawn route adds several paths when it has optional `( )` parts.
+      def drawn_order_of(priority : Int32) : Int32
+        if index = @list_of_first_priorities.bsearch_index { |first_priority| first_priority > priority }
+          index - 1
+        else
+          @list_of_first_priorities.size - 1
+        end
       end
 
       # Returns all registered routes as RouteInfo structs for introspection.

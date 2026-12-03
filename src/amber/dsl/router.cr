@@ -24,7 +24,7 @@ module Amber::DSL
 
     RESOURCES = [:get, :post, :put, :patch, :delete, :options, :head, :trace, :connect]
 
-    macro route(verb, resource, controller, action, constraints = {} of String => Amber::Router::ParamConstraint, route_name = nil)
+    macro route(verb, resource, controller, action, constraints = {} of String => Amber::Router::ParamConstraint, route_name = nil, file = __FILE__, line = __LINE__, companion = false)
       %handler = ->(context : HTTP::Server::Context){
         controller = {{controller.id}}.new(context)
         controller.run_before_filter({{action}}) unless context.content
@@ -37,7 +37,10 @@ module Amber::DSL
       %route = Amber::Route.new(
         %verb, {{resource}}, %handler, {{action}}, valve, scope, "{{controller.id}}", {{constraints}},
         {% if route_name %}{{route_name}}{% else %}nil{% end %},
-        active_constraint
+        active_constraint,
+        {{file}},
+        {{line}},
+        {{companion}}
       )
 
       router.add(%route)
@@ -91,18 +94,18 @@ module Amber::DSL
     end
 
     {% for verb in RESOURCES %}
-      macro {{verb.id}}(resource, controller, action, constraints = {} of String => Amber::Router::ParamConstraint, route_name = nil)
-        route {{verb}}, \{{resource}}, \{{controller}}, \{{action}}, \{{constraints}}, \{{route_name}}
+      macro {{verb.id}}(resource, controller, action, constraints = {} of String => Amber::Router::ParamConstraint, route_name = nil, file = __FILE__, line = __LINE__)
+        route {{verb}}, \{{resource}}, \{{controller}}, \{{action}}, \{{constraints}}, \{{route_name}}, \{{file}}, \{{line}}
         {% if verb == :get %}
-        route :head, \{{resource}}, \{{controller}}, \{{action}}, \{{constraints}}
+        route :head, \{{resource}}, \{{controller}}, \{{action}}, \{{constraints}}, nil, \{{file}}, \{{line}}, true
         {% end %}
         {% if ![:trace, :connect, :options, :head].includes? verb %}
-        route :options, \{{resource}}, \{{controller}}, \{{action}}, \{{constraints}}
+        route :options, \{{resource}}, \{{controller}}, \{{action}}, \{{constraints}}, nil, \{{file}}, \{{line}}, true
         {% end %}
       end
     {% end %}
 
-    macro resources(resource, controller, only = nil, except = nil, constraints = {} of String => Amber::Router::ParamConstraint)
+    macro resources(resource, controller, only = nil, except = nil, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__)
       {% actions = [:index, :new, :create, :show, :edit, :update, :destroy] %}
 
       {% if only %}
@@ -112,26 +115,26 @@ module Amber::DSL
       {% end %}
 
       {% for action in actions %}
-        define_action({{resource}}, {{controller}}, {{action}}, {{constraints}})
+        define_action({{resource}}, {{controller}}, {{action}}, {{constraints}}, {{file}}, {{line}})
       {% end %}
     end
 
-    private macro define_action(path, controller, action, constraints = {} of String => Amber::Router::ParamConstraint)
+    private macro define_action(path, controller, action, constraints = {} of String => Amber::Router::ParamConstraint, file = __FILE__, line = __LINE__)
       {% if action == :index %}
-        get "/{{path.id}}", {{controller}}, :index, {{constraints}}
+        get "/{{path.id}}", {{controller}}, :index, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :show %}
-        get "/{{path.id}}/:id", {{controller}}, :show, {{constraints}}
+        get "/{{path.id}}/:id", {{controller}}, :show, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :new %}
-        get "/{{path.id}}/new", {{controller}}, :new, {{constraints}}
+        get "/{{path.id}}/new", {{controller}}, :new, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :edit %}
-        get "/{{path.id}}/:id/edit", {{controller}}, :edit, {{constraints}}
+        get "/{{path.id}}/:id/edit", {{controller}}, :edit, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :create %}
-        post "/{{path.id}}", {{controller}}, :create, {{constraints}}
+        post "/{{path.id}}", {{controller}}, :create, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :update %}
-        put "/{{path.id}}/:id", {{controller}}, :update, {{constraints}}
-        patch "/{{path.id}}/:id", {{controller}}, :update, {{constraints}}
+        put "/{{path.id}}/:id", {{controller}}, :update, {{constraints}}, nil, {{file}}, {{line}}
+        patch "/{{path.id}}/:id", {{controller}}, :update, {{constraints}}, nil, {{file}}, {{line}}
       {% elsif action == :destroy %}
-        delete "/{{path.id}}/:id", {{controller}}, :destroy, {{constraints}}
+        delete "/{{path.id}}/:id", {{controller}}, :destroy, {{constraints}}, nil, {{file}}, {{line}}
       {% else %}
         {% raise "Invalid route action '#{action}'" %}
       {% end %}

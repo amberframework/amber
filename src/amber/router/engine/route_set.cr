@@ -47,6 +47,12 @@ module Amber::Router
       @min_priority = Int32::MAX
     end
 
+    # How many paths have been added, optional expansions counted: the
+    # priority the next path added will get.
+    def insert_count : Int32
+      @insert_count
+    end
+
     def min_priority : Int32
       @min_priority
     end
@@ -356,22 +362,44 @@ module Amber::Router
       end
 
       if glob = @glob_segment
-        if branch_can_beat?(best, glob.route_set.min_priority)
-          if glob_match = glob.route_set.reverse_select_best_span(path, path.bytesize)
-            glob_end = trim_separators(path, glob_match.match_end, current_segment.byte_offset)
+        glob_set = glob.route_set
+        if branch_can_beat?(best, glob_set.min_priority)
+          # The glob takes one or more segments and the routes below it match
+          # the rest. Try each tail, shortest first (the glob longest), and keep
+          # the first-drawn route over all of them; stop once the glob's
+          # first-drawn route has matched, since no tail can beat it.
+          glob_start = current_segment.byte_offset
+          tail_start = path.bytesize
+          glob_winner : RoutedResult(T)? = nil
+          glob_winner_end = 0
+          loop do
+            glob_end = trim_separators(path, tail_start, glob_start)
+            break unless glob_end > glob_start
 
-            if glob_end > current_segment.byte_offset
-              if glob.parametric?
-                glob_match.routed_result.capture(
-                  glob.parameter,
-                  path,
-                  current_segment.byte_offset,
-                  glob_end - current_segment.byte_offset,
-                  collapse_slashes: true
-                )
+            if candidate = glob_set.select_best_span(path, tail_start)
+              if glob_winner.nil? || candidate.priority < glob_winner.priority
+                glob_winner = candidate
+                glob_winner_end = glob_end
+                break if candidate.priority == glob_set.min_priority
               end
-              best = pick_better_route(best, glob_match.routed_result)
             end
+
+            previous = previous_segment(path, tail_start)
+            break unless previous
+            tail_start = previous.byte_offset
+          end
+
+          if glob_winner
+            if glob.parametric?
+              glob_winner.capture(
+                glob.parameter,
+                path,
+                glob_start,
+                glob_winner_end - glob_start,
+                collapse_slashes: true
+              )
+            end
+            best = pick_better_route(best, glob_winner)
           end
         end
       end
@@ -379,47 +407,41 @@ module Amber::Router
       best
     end
 
-    protected def reverse_select_best_span(path : String, path_end : Int32) : SpanGlobMatch(T)?
-      best : SpanGlobMatch(T)? = nil
+    # Returns how many segments the tree holds: every fixed, variable, glob and
+    # terminal segment below this set.
+    def node_count : Int32
+      count = @terminal_segments.size
+      each_child_segment do |segment|
+        count += 1 + segment.route_set.node_count
+      end
+      count
+    end
 
+    # Returns every terminal segment below this set with the segments that
+    # lead to it from this set, outermost first.
+    def list_of_terminal_paths : Array({Array(Segment(T)), TerminalSegment(T)})
+      collected = [] of {Array(Segment(T)), TerminalSegment(T)}
+      collect_terminal_paths([] of Segment(T), collected)
+      collected
+    end
+
+    protected def collect_terminal_paths(list_of_leading_segments : Array(Segment(T)), collected : Array({Array(Segment(T)), TerminalSegment(T)})) : Nil
       @terminal_segments.each do |terminal|
-        candidate = SpanGlobMatch(T).new(RoutedResult(T).new(terminal), path_end)
-        best = pick_better_span_glob(best, candidate)
+        collected << {list_of_leading_segments.dup, terminal}
       end
-
-      @fixed_segments.each_value do |segment|
-        next unless branch_can_beat_span_glob?(best, segment.route_set.min_priority)
-
-        if candidate = segment.route_set.reverse_select_best_span(path, path_end)
-          if current_segment = previous_segment(path, candidate.match_end)
-            if current_segment == SegmentView.new(segment.segment)
-              matched = SpanGlobMatch(T).new(candidate.routed_result, current_segment.byte_offset)
-              best = pick_better_span_glob(best, matched)
-            end
-          end
-        end
+      each_child_segment do |segment|
+        list_of_leading_segments.push(segment)
+        segment.route_set.collect_terminal_paths(list_of_leading_segments, collected)
+        list_of_leading_segments.pop
       end
+    end
 
-      @variable_segments.each do |segment|
-        next unless branch_can_beat_span_glob?(best, segment.route_set.min_priority)
-
-        if candidate = segment.route_set.reverse_select_best_span(path, path_end)
-          if current_segment = previous_segment(path, candidate.match_end)
-            if segment.match_span?(path, current_segment.byte_offset, current_segment.bytesize)
-              candidate.routed_result.capture(
-                segment.parameter,
-                path,
-                current_segment.byte_offset,
-                current_segment.bytesize
-              )
-              matched = SpanGlobMatch(T).new(candidate.routed_result, current_segment.byte_offset)
-              best = pick_better_span_glob(best, matched)
-            end
-          end
-        end
+    private def each_child_segment(& : Segment(T) ->) : Nil
+      @fixed_segments.each_value { |segment| yield segment }
+      @variable_segments.each { |segment| yield segment }
+      if glob = @glob_segment
+        yield glob
       end
-
-      best
     end
 
     # Produces a readable, indented rendering of the tree.
@@ -459,20 +481,11 @@ module Amber::Router
       candidate.routed_result.priority < current.routed_result.priority ? candidate : current
     end
 
-    private def pick_better_span_glob(current : SpanGlobMatch(T)?, candidate : SpanGlobMatch(T)) : SpanGlobMatch(T)
-      return candidate unless current
-      candidate.routed_result.priority < current.routed_result.priority ? candidate : current
-    end
-
     private def branch_can_beat?(current : RoutedResult(T)?, branch_min_priority : Int32) : Bool
       current.nil? || branch_min_priority < current.priority
     end
 
     private def branch_can_beat_glob?(current : GlobMatch(T)?, branch_min_priority : Int32) : Bool
-      current.nil? || branch_min_priority < current.routed_result.priority
-    end
-
-    private def branch_can_beat_span_glob?(current : SpanGlobMatch(T)?, branch_min_priority : Int32) : Bool
       current.nil? || branch_min_priority < current.routed_result.priority
     end
 
