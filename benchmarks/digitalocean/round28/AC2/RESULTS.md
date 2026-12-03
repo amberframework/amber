@@ -1,0 +1,111 @@
+# AC2 results: route audit (`amber routes --check`)
+
+Card AC2 of the Amber capacity program (vault `plans/amber-capacity-2026-12-03/PLAN.md`, section 5 and section 7 "AC2"). Session de70d49e, 2026-12-03.
+
+## What was built
+
+| Piece | Where |
+|---|---|
+| Route audit API | `src/amber/router/route_audit/` (`Amber::Router::RouteAudit::AuditRouteTable#perform` returns a `Report`) |
+| Router facts (R0), each with a spec | `spec/amber/router/route_audit_spec.cr`, "Router resolution when two routes could match (R0)"; guide `docs/guides/routing.md`, "Which Route Wins" |
+| Router fix found by the audit's property spec | `src/amber/router/engine/route_set.cr` `select_best_span` (glob tails) |
+| CLI command | amberframework/amber_cli branch `feature/routes-check`: `amber routes --check [--json]` |
+| Generated-app CI gate | `amber new` writes `spec/route_table_spec.cr` (pending until the app's Amber has the audit) |
+| Round 27 table run | `benchmarks/digitalocean/round28/AC2/audit_round27_table.cr` |
+
+## R0: how the default span router resolves two matching routes
+
+1. Among all routes with the same verb that match a request, the one drawn first wins, whatever mix of fixed, `:param` and `*glob` segments. (Not "most specific wins"; not "static before parameter".)
+2. A request constraint (a `constraint` block) is checked after the winner is chosen. A rejected request gets 404; there is no fallback to any later route.
+3. A glob takes one or more whole segments. A route with two globs never matches; this keeps lookups linear in the request's segment count.
+4. A tree position holds one glob. A later route that draws a glob with another name at the same position replaces the earlier glob's branch, dropping every route below it.
+5. Routes that draw `:name` at the same position share one tree segment and its parameter rule: the first route's rule applies to all of them.
+6. A path ending in a known response extension is also looked up without it (`Router#match`); this second lookup is outside the audit.
+
+Rules 4 and 5 are surprising, so the audit reports both. Rule 1 means "ambiguous, order-independent" never happens in this router: every overlap has a defined winner. The audit therefore reports an overlap as `ambiguous_overlap` only when neither route is a narrower case of the other. The idiom of an earlier narrower route (`/pets/new` before `/pets/:id`) is silent.
+
+## What the audit reports
+
+Each finding names the file and line that drew the route, plus the other route involved.
+
+- Errors (exit 1): `duplicate`, `shadowed` (by one earlier route or several together), `never_matches` (two globs, or dropped by a later glob).
+- Warnings:
+  - `may_be_shadowed`: a rule the audit cannot compare.
+  - `ambiguous_overlap`.
+  - `redundant_verb`: an explicit HEAD or OPTIONS route that repeats a companion.
+  - `ignored_constraint` and `inherited_constraint`: rule 5.
+  - Any unreachable part of a route whose other optional expansions still answer.
+- Also: the node count and approximate build bytes.
+
+**Method.** Each path is read back from the router's real tree. It is treated as a small automaton over segment symbols:
+- the table's words, and `OneOf` values;
+- concrete sample segments, one per combination of character classes and length bands the involved character runs tell apart;
+- one symbol per other rule;
+- `{any}`.
+
+Two searches settle each path:
+- No path of this route is reachable, provably (every request it can match is matched by earlier paths): an **error**.
+- Reachable, provably (a concrete request that it matches and no earlier path can match): **silent**.
+- Neither proof holds: `may_be_shadowed`.
+
+## Validation
+
+- Specs: `spec/amber/router/route_audit_spec.cr` and `route_audit_support_spec.cr`.
+  - Router: 600 examples pass, including the R0 facts, one fixture with each finding, and the direct specs of the new public methods.
+  - Whole suite: 3,306 examples, 0 failures (laptop, crystal-alpha 1.22.3-incremental-8_2).
+  - The m4-mini-02 run of an earlier head (3,287 examples) gave 0 failures and 8 errors. All 8 are UNIX-socket specs that hit the 103-byte socket-path limit in the pool's long folder path, and they pass in a normal checkout.
+- Property spec: random tables of 2 to 7 routes, checked against the router on 10,000 or more requests each.
+  - Rules: four presets, length variants, a run with `@`, slug, one-of, custom; optional `( )` parts.
+  - Requests: every path of up to three segments over 21 words, random longer paths, and route-shaped requests.
+  - 300 tables in CI. 3,000 tables pass locally.
+- Independent fuzzers from the review agents compare against a brute-force first-drawn reference that includes glob replacement.
+  - Router: 0 match or capture mismatches over 3,000+ tables.
+  - Audit: 0 errors on reachable routes over 4,800 tables (12 seeds × 400). The remaining "silent but not reached" lines come from the fuzzers' limited request words, checked by hand: `/aaa` and `/c/aaa/1` reach the routes in question.
+- Four independent reviews.
+  - Reviews 1 to 3 found 3, then 5, then 1 (Amber) plus 2 (CLI) MAJOR defects, all fixed. The commit messages list them.
+  - Review 4 verdict: see the PR.
+
+## Runs
+
+| Table | Routes | Tree nodes | Build bytes (approx.) | Audit time | Findings |
+|---|---|---|---|---|---|
+| Round 27 (R1002): 1,000 `GET /bench/filler/N/:id` + 2 POST | 1,002 | 3,009 | about 2.2 MB | 3.8 ms | 0 errors, 0 warnings |
+| R10k (same shape) | 10,002 | 30,009 | about 22 MB | 36.8 ms | 0 errors, 0 warnings |
+| `amber new` (pg default) | 2 (6 with companions) | 12 | about 5 KB | — | 0 errors, 0 warnings |
+| `amber new -d sqlite` | 2 (6) | 12 | about 5 KB | — | 0 errors, 0 warnings |
+| `amber new --type game` (GK6 branch generator, relay app) | 5 (15) | 30 | about 18 KB | — | **1 error** |
+| default app + a duplicate `/` + an API route below the `/*` catch-all | 4 (12) | 24 | about 24 KB | — | 2 errors (duplicate, shadowed), `--check` exits 1, generated spec fails |
+| default app that raises while loading | — | — | — | — | `--check` exits 2 (could not run) |
+
+The audit times in the table were measured on the laptop with a `--release` build. Every generated-app check ran on m4-mini-02: the CLI built the app's audit program in 5 to 10 seconds, using the incremental compiler. Raw outputs are in vault `reports/amber-capacity-2026-12-03/AC2/` (`r1002_report.*`, `r10k_report.*`, `e2e_generated_apps/`, `environment.json`).
+
+## Findings
+
+1. **Router bug, fixed.**
+   - The span router chose the first-drawn route below a glob before checking it against the request, so `get "/*h/b"` hid `get "/*h/b/a"` from `/x/b/a`.
+   - It now tries each tail, shortest first, up to the deepest path below the glob.
+   - `Router#match` allocates what it did before: about 192 bytes, or 224 for the catch-all, and `sizeof(Route)` is 104.
+   - The `/*` catch-all lookup takes the same time (about 54 ns). See `router_glob_lookup/` and `router_lookup/` in the vault.
+2. **Generated game relay (GK6 branch):**
+   - `get "/quest_game/"` and `get "/quest_game"` are the same route to the router, which ignores trailing slashes. `GameController#bare_path` is never reached.
+   - This is for card GK6, which owns that generator.
+3. **The Round 27 table has nothing to prune.** Its 1,000 filler routes are distinct and all reachable, so AC1's R-pruned cell equals R1002 for that table, and prediction H5 (pruning saves memory in proportion to the routes removed) cannot be tested on it.
+   - Recommendation for AC1: build R-pruned as R1002 plus a known set of dead routes (for example 1,000 duplicates or shadowed routes), and measure the drop from removing them.
+   - The audit numbers give a first data point: the tree costs about 2.2 KB and 3 nodes per filler route, and both scale linearly to 10k (about 22 MB, 30,009 nodes).
+4. **`benchmarks/router_micro.cr`** draws its 5% glob routes as `/assets/vN/*pathI` with a different glob name on each route. By rule 4, each one replaces the previous at the same position, so most of them are dropped. Its glob numbers measure a smaller table than intended; a follow-up should give them one glob name.
+
+## Predictions against results
+
+- **H5 (route pruning):** not testable on the Round 27 table (finding 3). Measured instead: the build cost per route (above).
+- **Hypothesis in section 5** (lookup cost grows with the request's segment count, not with the route count): consistent with the router's structure (hash lookup per fixed segment). AC1's R1002/R10k cells measure it.
+
+## Paper trail
+
+| Item | Where |
+|---|---|
+| environment.json | `benchmarks/digitalocean/round28/AC2/environment.json` (laptop; static analysis, no droplets) |
+| Raw outputs | `r1002_report.*`, `r10k_report.*` here; generated-app logs in the vault |
+| Reproduce | `crystal-alpha build --release benchmarks/digitalocean/round28/AC2/audit_round27_table.cr -o audit && ./audit --json=r1002.json` |
+| Review files | PR descriptions name each review's head SHA and verdict |
+| Droplets | none created: this card is static analysis |
+| Decision log | vault `decision_log.md` |
