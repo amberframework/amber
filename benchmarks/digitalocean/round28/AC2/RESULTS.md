@@ -65,7 +65,11 @@ An empty search (no request at all) first checks each path's own rules: a path n
 - Four independent reviews.
   - Reviews 1 to 3 found 3, then 5, then 1 (Amber) plus 2 (CLI) MAJOR defects, all fixed. The commit messages list them.
   - Review 4 found 3 (Amber) plus 1 (CLI) MAJOR defects, all fixed: a sampler that tried one class set per answer (a false shadowed error); silence for routes whose own rule accepts no segment; glob lookups up to 40 times slower than v2-dev on long requests; and CLI file errors that exited 1 instead of 2.
-  - Review 5 verdict: see the PR.
+  - Review 5 found 1 (Amber) plus 2 (CLI) MAJOR defects, all fixed:
+    - glob lookups that walked back from the 16th tail start for each deeper route length;
+    - a compiler stopped by a signal exiting 1;
+    - app output while loading mixing into `--json` output.
+  - Review 6 verdict: see the PR.
 
 ## Runs
 
@@ -86,13 +90,17 @@ The audit times in the table were measured on the laptop with a `--release` buil
 1. **Router bug, fixed.**
    - The span router chose the first-drawn route below a glob before checking it against the request, so `get "/*h/b"` hid `get "/*h/b/a"` from `/x/b/a`.
    - A route drawn n segments below a glob can only match the request's last n segments. The router tries those tails in the order their routes were drawn, and finds the tail starts in one backward pass that stops at the first segment no route below the glob takes.
-   - On m4-mini-02 (`--release`, three rounds against v2-dev), each in nanoseconds per lookup:
-     - the `/*` catch-all: 33 to 34 (v2-dev: 33 to 38);
-     - a glob with a fixed tail: 48 to 56 (v2-dev: 47 to 57).
-   - Review 4's long requests (8 KB and 80 KB) cost about the same.
-   - Allocation is the same or less: 192 bytes for the catch-all, and 539 bytes instead of 936 for three routes of different depths below one glob.
+   - Every tail start found is kept, so the lookup reads the request about once and stays linear in its length.
+   - On m4-mini-02 (`--release`, five rounds against v2-dev, the benchmark alone on the Mac), in nanoseconds per lookup:
+     - the `/*` catch-all: 32 to 34 (v2-dev: 30 to 32);
+     - a glob with a fixed tail: 52 to 54 (v2-dev: 44 to 46), the price of checking the tail.
+   - Tables with many route lengths below one glob are faster than v2-dev (32 lengths, 80 KB request: 25 µs against 28 µs).
+   - One shape is far slower: short routes drawn before long ones below a glob, with a request that matches nothing.
+     - v2-dev takes 1.3 µs and this branch 31 µs (80 KB, 41 segments).
+     - v2-dev is fast there only because it skips the longer routes, which also makes it miss the route that does match when one exists.
+   - Allocation is the same or less: 192 bytes for the catch-all, and 540 bytes instead of 929 for three routes of different depths below one glob.
    - `sizeof(Route)` is 104.
-   - Raw outputs are in the vault, in `router_glob_lookup/fourth_review_fix_m4-mini-02/`.
+   - Raw outputs are in the vault, in `router_glob_lookup/fifth_review_fix_m4-mini-02/` (all benchmarks) and `router_glob_lookup/fifth_review_fix_m4-mini-02/glob_alone/` (the per-lookup numbers above).
 2. **Generated game relay (GK6 branch):**
    - `get "/quest_game/"` and `get "/quest_game"` are the same route to the router, which ignores trailing slashes. `GameController#bare_path` is never reached.
    - This is for card GK6, which owns that generator.

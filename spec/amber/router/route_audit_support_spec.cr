@@ -61,5 +61,22 @@ module Amber::Router
       route_set.list_of_terminal_paths.map { |(list_of_segments, terminal)| {list_of_segments.map(&.segment), terminal.route} }
         .sort_by(&.[1].to_s).should eq [{["get", "pets", "new"], :new}, {["get", "pets", ":id"], :show}]
     end
+
+    it "matches routes more than sixteen segments below a glob, the first drawn winning" do
+      route_set = RouteSet(Symbol).new
+      route_set.add "get/*rest/" + (1..20).map { |index| ":p#{index}" }.join("/") + "/end", :twenty
+      route_set.add "get/*rest/" + (1..18).map { |index| ":p#{index}" }.join("/"), :eighteen
+      route_set.add "get/*rest/a", :one
+
+      twenty_deep = "/x/" + (1..20).map { |index| "s#{index}" }.join("/") + "/end"
+      result = route_set.find_span("get", twenty_deep)
+      result.payload.should eq :twenty
+      result.params["rest"].should eq "x"
+      result.params["p20"].should eq "s20"
+
+      eighteen_deep = "/x/y/" + (1..18).map { |index| "s#{index}" }.join("/")
+      route_set.find_span("get", eighteen_deep).payload.should eq :eighteen
+      route_set.find_span("get", "/x/y/a").payload.should eq :one
+    end
   end
 end

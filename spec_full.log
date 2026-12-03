@@ -1,0 +1,215 @@
+....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................EE.EEE.....EE.......................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................Error delivering message to subscriber: Subscriber error
+.......................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................E.............................................................................................................................................................................................................................................
+
+Failures:
+
+  1) Amber::Server .remove_stale_unix_socket removes a socket file that no server accepts connections on
+
+       Path size exceeds the maximum size of 103 bytes (ArgumentError)
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:842:9 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:839:5 in 'new'
+         from ./unix_socket_listener_spec.cr:9:15 in 'leave_stale_socket'
+         from spec/amber/server/unix_socket_listener_spec.cr:40:9 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:50:13 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:38:16 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:173:7 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:219:7 in 'execute_examples'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:194:13 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/at_exit_handlers.cr:26:17 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:109:14 in 'exit'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:94:5 in 'main'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/system/unix/main.cr:9:12 in 'main'
+       
+
+  2) Amber::Server .remove_stale_unix_socket refuses to take over a socket another server still listens on
+
+       Path size exceeds the maximum size of 103 bytes (ArgumentError)
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:842:9 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:839:5 in 'new'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/unix_server.cr:44:49 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/unix_server.cr:40:3 in 'new'
+         from spec/amber/server/unix_socket_listener_spec.cr:53:24 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:50:13 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:38:16 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:173:7 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:219:7 in 'execute_examples'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:194:13 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/at_exit_handlers.cr:26:17 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:109:14 in 'exit'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:94:5 in 'main'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/system/unix/main.cr:9:12 in 'main'
+       
+
+  3) Amber::Server .bind_unix_socket binds over a stale socket while holding the path's lock file
+
+       Path size exceeds the maximum size of 103 bytes (ArgumentError)
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:842:9 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:839:5 in 'new'
+         from ./unix_socket_listener_spec.cr:9:15 in 'leave_stale_socket'
+         from spec/amber/server/unix_socket_listener_spec.cr:85:9 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:50:13 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:38:16 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:173:7 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:219:7 in 'execute_examples'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:194:13 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/at_exit_handlers.cr:26:17 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:109:14 in 'exit'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:94:5 in 'main'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/system/unix/main.cr:9:12 in 'main'
+       
+
+  4) Amber::Server .bind_unix_socket creates the socket so that only its owner and group may connect
+
+       Path size exceeds the maximum size of 103 bytes (ArgumentError)
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:842:9 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:839:5 in 'new'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/unix_server.cr:44:49 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/unix_server.cr:40:3 in 'new'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/http/server.cr:286:14 in 'bind_unix'
+         from src/amber/server/server.cr:318:9 in 'bind_unix_socket_with_mode'
+         from src/amber/server/server.cr:220:7 in 'bind_unix_socket'
+         from spec/amber/server/unix_socket_listener_spec.cr:102:9 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:50:13 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:38:16 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:173:7 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:219:7 in 'execute_examples'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:194:13 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/at_exit_handlers.cr:26:17 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:109:14 in 'exit'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:94:5 in 'main'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/system/unix/main.cr:9:12 in 'main'
+       
+
+  5) Amber::Server .bind_unix_socket creates the lock file readable and writable by its owner only
+
+       Path size exceeds the maximum size of 103 bytes (ArgumentError)
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:842:9 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:839:5 in 'new'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/unix_server.cr:44:49 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/unix_server.cr:40:3 in 'new'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/http/server.cr:286:14 in 'bind_unix'
+         from src/amber/server/server.cr:318:9 in 'bind_unix_socket_with_mode'
+         from src/amber/server/server.cr:220:7 in 'bind_unix_socket'
+         from spec/amber/server/unix_socket_listener_spec.cr:121:9 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:50:13 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:38:16 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:173:7 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:219:7 in 'execute_examples'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:194:13 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/at_exit_handlers.cr:26:17 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:109:14 in 'exit'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:94:5 in 'main'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/system/unix/main.cr:9:12 in 'main'
+       
+
+  6) Amber::Server .bind_unix_socket waits for the lock, so a server that binds first is never unlinked by a slower start
+
+       Path size exceeds the maximum size of 103 bytes (ArgumentError)
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:842:9 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:839:5 in 'new'
+         from ./unix_socket_listener_spec.cr:9:15 in 'leave_stale_socket'
+         from spec/amber/server/unix_socket_listener_spec.cr:219:9 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:50:13 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:38:16 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:173:7 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:219:7 in 'execute_examples'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:194:13 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/at_exit_handlers.cr:26:17 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:109:14 in 'exit'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:94:5 in 'main'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/system/unix/main.cr:9:12 in 'main'
+       
+
+  7) Amber::Server .bind_unix_socket refuses a path another server is bound to and leaves that server running
+
+       Path size exceeds the maximum size of 103 bytes (ArgumentError)
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:842:9 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:839:5 in 'new'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/unix_server.cr:44:49 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/unix_server.cr:40:3 in 'new'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/http/server.cr:286:14 in 'bind_unix'
+         from src/amber/server/server.cr:318:9 in 'bind_unix_socket_with_mode'
+         from src/amber/server/server.cr:220:7 in 'bind_unix_socket'
+         from spec/amber/server/unix_socket_listener_spec.cr:260:9 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:50:13 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:38:16 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:173:7 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:219:7 in 'execute_examples'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:194:13 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/at_exit_handlers.cr:26:17 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:109:14 in 'exit'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:94:5 in 'main'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/system/unix/main.cr:9:12 in 'main'
+       
+
+  8) A proxy on a UNIX socket is trusted for the scheme and client address when the server listens on that socket
+
+       Path size exceeds the maximum size of 103 bytes (ArgumentError)
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:842:9 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/address.cr:839:5 in 'new'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/unix_server.cr:44:49 in 'initialize'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/socket/unix_server.cr:40:3 in 'new'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/http/server.cr:286:14 in 'bind_unix'
+         from spec/amber/router/client_address_spec.cr:219:5 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:50:13 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/example.cr:38:16 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:364:14 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:20:23 in 'internal_run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/context.cr:173:7 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:219:7 in 'execute_examples'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/spec/dsl.cr:194:13 in '->'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/at_exit_handlers.cr:26:17 in 'run'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:109:14 in 'exit'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/main.cr:94:5 in 'main'
+         from /opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/share/agent-crystal/src/crystal/system/unix/main.cr:9:12 in 'main'
+       
+
+Finished in 28.86 seconds
+3309 examples, 0 failures, 8 errors, 0 pending
+
+Failed examples:
+
+crystal spec spec/amber/server/unix_socket_listener_spec.cr:37 # Amber::Server .remove_stale_unix_socket removes a socket file that no server accepts connections on
+crystal spec spec/amber/server/unix_socket_listener_spec.cr:51 # Amber::Server .remove_stale_unix_socket refuses to take over a socket another server still listens on
+crystal spec spec/amber/server/unix_socket_listener_spec.cr:81 # Amber::Server .bind_unix_socket binds over a stale socket while holding the path's lock file
+crystal spec spec/amber/server/unix_socket_listener_spec.cr:97 # Amber::Server .bind_unix_socket creates the socket so that only its owner and group may connect
+crystal spec spec/amber/server/unix_socket_listener_spec.cr:115 # Amber::Server .bind_unix_socket creates the lock file readable and writable by its owner only
+crystal spec spec/amber/server/unix_socket_listener_spec.cr:213 # Amber::Server .bind_unix_socket waits for the lock, so a server that binds first is never unlinked by a slower start
+crystal spec spec/amber/server/unix_socket_listener_spec.cr:255 # Amber::Server .bind_unix_socket refuses a path another server is bound to and leaves that server running
+crystal spec spec/amber/router/client_address_spec.cr:210 # A proxy on a UNIX socket is trusted for the scheme and client address when the server listens on that socket

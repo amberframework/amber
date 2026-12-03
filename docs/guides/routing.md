@@ -487,8 +487,14 @@ every length band that give it, past the table's own words. `:uuid` and
 `:slug` have members beyond any word list, so they always have a witness.
 Custom rules are tried on the table's words and on everyday probes
 (numbers, words, dates, UUIDs); where none of those settle a question, the
-audit says `may_be_shadowed` rather than guess. The lookup without a
-response extension (see "Which Route Wins") is outside the audit.
+audit says `may_be_shadowed` rather than guess.
+
+The lookup without a response extension (see "Which Route Wins") is
+outside the audit, and it is a second exception to "proven reachable". A
+route whose only requests end in a known extension can be silent yet never
+reached: after `get "/a/x"` and `get "/a/y"`, a route `/a/:p` whose rule
+accepts only `x.json` and `y.json` loses `/a/x.json` to `/a/x` and
+`/a/y.json` to `/a/y`.
 
 The build bytes it prints are read from the process-wide `GC.stats`,
 averaged over rebuilds of the table until a mebibyte has been counted, so

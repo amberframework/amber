@@ -30,15 +30,22 @@
   the router now tries those tails in the order their routes were drawn,
   stopping once no untried one can win. The tail starts come from one
   backward pass over the request, which stops at the first segment no route
-  below the glob takes at that distance from the end. Measured on an M4 Mac
-  mini against v2-dev, `--release`, three rounds: the generated app's `/*`
-  catch-all takes 33 to 34 ns per lookup (v2-dev: 33 to 38 ns); a glob with
-  a fixed tail takes 48 to 56 ns (v2-dev: 47 to 57 ns); requests of 8 KB and
-  80 KB built to stress globs cost about the same (within run-to-run noise);
-  and each lookup allocates the same or less (192 bytes for the catch-all;
-  539 bytes, down from 936, for three routes of different depths below one
-  glob). A route with two globs still never matches, which keeps every
-  lookup linear in the request's length; the audit reports such routes.
+  below the glob takes at that distance from the end, and it keeps every
+  tail start it finds, so the lookup reads the request about once and stays
+  linear in its length. Measured on an M4 Mac mini against v2-dev,
+  `--release`, five rounds: the generated app's `/*` catch-all takes 32 to
+  34 ns per lookup (v2-dev: 30 to 32 ns), and a glob with a fixed tail 52 to
+  54 ns (v2-dev: 44 to 46 ns), the price of checking the tail. Each lookup
+  allocates the same or less: 192 bytes for the catch-all, and 540 bytes
+  instead of 929 for three routes of different depths below one glob. Tables
+  with many route lengths below one glob are faster than v2-dev (32 lengths,
+  an 80 KB request: 25 µs against 28 µs). v2-dev is far faster on one shape,
+  short routes drawn before long ones below a glob, only because it skipped
+  the longer routes: there it answers a request that matches nothing in 1.3
+  µs where this takes 31 µs (80 KB, 41 segments), and it misses the route
+  that does match when one exists. A route with two globs still never
+  matches, which keeps every lookup linear in the request's length; the
+  audit reports such routes.
 
 ## 2.0.0-beta.17 (2026-11-29)
 

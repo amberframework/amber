@@ -30,8 +30,8 @@ module Amber::Router
     @trunk : RouteSet(T)?
     @route : T?
     @min_priority : Int32
-    # How many tail starts a glob lookup keeps from its backward pass; a
-    # deeper route rescans from the last one kept.
+    # How many tail starts a glob lookup keeps on the stack; deeper ones go
+    # to an array allocated only when a request reaches that depth.
     private TAIL_STARTS_KEPT = 16
     # The most words a tail filter compares one by one.
     private MAX_TAIL_FILTER_WORDS = 32
@@ -411,10 +411,13 @@ module Amber::Router
       return unless list_of_depth_priorities
 
       list_of_tail_starts = uninitialized StaticArray(Int32, TAIL_STARTS_KEPT)
+      # Tail starts past the first TAIL_STARTS_KEPT, kept so no depth walks
+      # the request again.
+      list_of_deeper_tail_starts : Array(Int32)? = nil
       tail_starts_found = 0
       deepest_possible = Int32::MAX
       glob_winner : RoutedResult(T)? = nil
-      glob_winner_end = 0
+      glob_winner_tail_start = 0
 
       list_of_depth_priorities.each do |depth_priority, depth|
         break unless branch_can_beat?(glob_winner, depth_priority)
@@ -424,10 +427,10 @@ module Amber::Router
         if depth == 0
           tail_start = path.bytesize
         elsif depth <= tail_starts_found
-          tail_start = list_of_tail_starts[depth - 1]
+          tail_start = tail_start_at(list_of_tail_starts, list_of_deeper_tail_starts, depth)
         else
           walked = tail_starts_found
-          offset = walked > 0 ? list_of_tail_starts[walked - 1] : path.bytesize
+          offset = walked > 0 ? tail_start_at(list_of_tail_starts, list_of_deeper_tail_starts, walked) : path.bytesize
           while walked < depth
             previous = previous_segment(path, offset)
             unless previous && previous.byte_offset > glob_start && glob_set.takes_at_distance_from_end?(walked + 1, previous)
@@ -438,26 +441,27 @@ module Amber::Router
             walked += 1
             if walked <= TAIL_STARTS_KEPT
               list_of_tail_starts[walked - 1] = offset
-              tail_starts_found = walked
+            else
+              (list_of_deeper_tail_starts ||= [] of Int32) << offset
             end
+            tail_starts_found = walked
           end
           next unless walked == depth
           tail_start = offset
         end
 
-        glob_end = trim_separators(path, tail_start, glob_start)
-        next unless glob_end > glob_start
-
+        # Every tail start lies past the glob's first segment, which starts
+        # at *glob_start*, so the glob always keeps at least that segment.
         if candidate = glob_set.select_best_span(path, tail_start, inside_glob: true)
           if branch_can_beat?(glob_winner, candidate.priority)
             glob_winner = candidate
-            glob_winner_end = glob_end
+            glob_winner_tail_start = tail_start
           end
         end
       end
 
       if winner = glob_winner
-        {winner, glob_winner_end}
+        {winner, trim_separators(path, glob_winner_tail_start, glob_start)}
       end
     end
 
@@ -631,6 +635,13 @@ module Amber::Router
     # The depths routes have below this glob set, with the first-drawn
     # priority at each, ordered by that priority.
     protected getter list_of_depth_priorities : Array({Int32, Int32})?
+
+    private def tail_start_at(list_of_tail_starts : StaticArray(Int32, TAIL_STARTS_KEPT), list_of_deeper_tail_starts : Array(Int32)?, depth : Int32) : Int32
+      return list_of_tail_starts[depth - 1] if depth <= TAIL_STARTS_KEPT
+      deeper = list_of_deeper_tail_starts
+      raise "BUG: no tail start kept for depth #{depth}" unless deeper
+      deeper[depth - TAIL_STARTS_KEPT - 1]
+    end
 
     protected def note_route_below_glob(url_segments : Array(String), first_index : Int32, priority : Int32) : Nil
       depth = url_segments.size - first_index
