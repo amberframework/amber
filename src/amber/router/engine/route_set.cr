@@ -824,7 +824,12 @@ module Amber::Router
       end
       list_of_rules = @list_of_tail_rules ||= [] of ParamConstraint
       list_of_nodes.each do |node|
-        @has_a_glob_below = true if node.is_a?(GlobSegment(T))
+        # Nodes past a second glob belong to that glob's set and its numbers;
+        # such a route never matches.
+        if node.is_a?(GlobSegment(T))
+          @has_a_glob_below = true
+          break
+        end
         if node.is_a?(VariableSegment(T)) && (rule = node.constraint)
           rule_number = list_of_rules.index(rule)
           unless rule_number
@@ -838,12 +843,12 @@ module Amber::Router
       list.sort_by!(&.priority)
     end
 
+    # :nodoc:
     # The routes one depth below a glob: the priority of the first drawn,
     # and for each distance from the request's end the fixed words they have
     # there, or nil once one of them has a parameter there or the words are
     # too many to compare one by one. The words only let a lookup skip the
     # depth early, so nil (any word) is always safe.
-    # :nodoc:
     class GlobTailDepth(T)
       getter depth : Int32
       getter priority : Int32
