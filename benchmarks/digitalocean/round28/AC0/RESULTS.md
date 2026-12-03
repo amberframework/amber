@@ -4,24 +4,24 @@ Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md`, section 7
 
 ## Result
 
-1. **The harness reproduces Round 27.** Session `ac0-202612031804` ran Round 27's own commit (36bbceac) on pair 3, the one pair whose network did not cap throughput. It gave medians of 20,716 req/s for schema JSON (Round 27: 18,573-22,236) and 21,810 req/s for schema CBOR (Round 27: 19,904-23,256), both inside Round 27's ranges.
+1. **The harness reproduces Round 27.** Session `ac0-202612031804` ran Round 27's own commit (36bbceac) on pair 3, the one pair whose network did not cap throughput. Counting only its runs where the target was at least 85% busy, it gave medians of 20,917 req/s for schema JSON (Round 27: 18,573-22,236) and 21,810 req/s for schema CBOR (Round 27: 19,904-23,256), both inside Round 27's ranges.
 2. **Today's v2-dev is slower than Round 27 because of named commits.**
    - First, #1419 (parameter limits, merge 08770de5) gave every JSON body read a 64 KiB heap buffer. Before the fix, JSON ran at 4,732 req/s against Round 27's 19,488.
    - #1494 fixed that and is merged into v2-dev at b0ead5c9.
-   - After the fix, on the same droplets as Round 27's binary, v2-dev still costs **17-26% more server CPU per request on both codecs** and allocates about **6.1 KB more per request**. Issue #1496 tracks this. On m4-mini-02 the JSON part bisects to the same merge, 08770de5.
+   - After the fix, on the same droplets as Round 27's binary, v2-dev still costs **17-26% more server CPU per request on both codecs** and allocates about **6.1 KB more per request**. An allocation bisect over every commit names **8952255e** ("Security: bound request parameter parsing", part of #1419). That commit adds 5.26 KB per request on both codecs; later commits add about 0.7 KB more. Issue #1496 tracks the fix; the likely cause is a 4 KiB heap block that the query-string scan allocates on every request.
 
 **Done-test** (PLAN section 7, AC0):
 
 | Requirement | Status |
 |---|---|
-| Control inside Round 27's ranges, or the difference explained by named commits | Met. Round 27's binary lands inside Round 27's ranges on pair 3. The head's shortfall is measured on the same droplets and attributed to #1419: the 64 KiB buffer is fixed by #1494, and the remaining 17-26% is tracked in #1496. |
+| Control inside Round 27's ranges, or the difference explained by named commits | Met. Round 27's binary lands inside Round 27's ranges on pair 3. The head's shortfall is measured on the same droplets and traced to named commits in #1419: the 64 KiB buffer (08770de5, first-parent) is fixed by #1494, and the extra 6.1 KB per request on both codecs bisects to 8952255e (5.26 KB of it). #1496 tracks that fix. |
 | Every section 4 file present for every run | Met for every measured run in all three sessions, with two exceptions. Session 1's `perf.svg` files are empty because the DWARF unwinding failed (see each `ERROR.txt`). Per-connection memory is not resolvable at 16 connections (see "Memory"). |
 | Droplets destroyed, with a `doctl` listing as proof | Met. `<session>/cleanup/doctl-after.txt` shows no tagged droplets after every session and attempt; session 3's file also shows no harness VPCs, and the harness now fails a session that leaves any behind. |
 
 ## Sessions
 
 Session 3 compares two binaries on the same droplets, alternating run by run:
-- `head` is session commit 7a86f37d, which equals v2-dev after #1494 plus the benchmark files.
+- `head` is session commit 7a86f37d, which equals v2-dev after #1494 plus the benchmark files. That commit lived on a branch since replaced by this PR's single commit; its harness, benchmark server file and `src/` are byte-identical to this PR's first commit, 70d65ed8. Later commits in this PR change only harness error handling and this report.
 - `r27` is 36bbceac with today's benchmark server file laid over it. That file is identical apart from the SIGUSR1 diagnostics hook.
 
 | Session | What ran | Pairs | Runs kept | Droplet cost |
@@ -59,18 +59,23 @@ Allocation per request (median over all pairs):
 | P1 JSON | 16,583 B | 10,470 B |
 | P2 CBOR | 14,775 B | 8,646 B |
 
-Throughput, pair 3 (the target was 73-95% busy):
+Throughput, pair 3: only runs where the target was at least 85% busy, per this report's rule. Three runs at 73-79% busy are left out of this table:
+- r27 P1 at 14,706 req/s;
+- head P1 at 14,481 req/s;
+- head P2 at 14,281 req/s.
 
 | Binary, cell | Median req/s | Runs (req/s) | Round 27 range |
 |---|---:|---|---|
-| r27, P1 | 20,716 | 14,706 / 19,763 / 20,716 / 21,119 / 21,636 | 18,573-22,236 |
+| r27, P1 | 20,917 | 19,763 / 20,716 / 21,119 / 21,636 | 18,573-22,236 |
 | r27, P2 | 21,810 | 21,491 / 21,502 / 21,810 / 22,809 / 23,960 | 19,904-23,256 |
-| head, P1 | 16,471 | 14,481 / 16,013 / 16,471 / 17,696 / 18,014 | 18,573-22,236 |
-| head, P2 | 18,860 | 14,281 / 18,354 / 18,860 / 18,953 / 20,058 | 19,904-23,256 |
+| head, P1 | 17,084 | 16,013 / 16,471 / 17,696 / 18,014 | 18,573-22,236 |
+| head, P2 | 18,906 | 18,354 / 18,860 / 18,953 / 20,058 | 19,904-23,256 |
+
+Pair 3 ran close to its own network cap: its calibration responder reached 23,012 req/s at 16 connections, and the fastest r27 run reached 23,960. So r27's pair 3 throughput is a lower bound.
 
 Pairs 1 and 2 were limited by their network path, so their throughput is not compared with Round 27:
 - The calibration responder (a 4-vCPU no-op server) reached only 15,882 req/s on pair 1 and 4,480 req/s on pair 2 at 16 connections, against 23,012 on pair 3.
-- Their targets were 33-74% busy.
+- Their targets were 32.8-80.6% busy.
 - Their CPU-per-request ratios agree with pair 3's.
 
 A new TCP connection per request (keep-alive off) is AC1's baseline for TLS handshake cost:
@@ -107,6 +112,9 @@ These runs use loopback, so read only the ratios. The mini is shared with other 
 - **First-parent bisect, `36bbceac..ddb5febe`, JSON CPU per request** (`bisect.log`, `run.log`): 5944805a measured 13.8 µs and 08770de5 (#1419) measured 55.1 µs. The cause was `ParamBudget#read_bounded` and `#skip_bounded` allocating `Bytes.new(65_536)` on every call, which #1494 fixes.
 - **JSON bisect with #1494's fix applied to every candidate**, each probe paired against 36bbceac in the same job (`pair.rb`, `step3.sh`, `bisect-json.log`): 5944805a gave a ratio of 0.99 and 08770de5 gave 1.24, so the first bad commit is 08770de5 again.
 - **v2-dev after #1494 (fbb625e6) paired against 36bbceac:** JSON 1.43 and 1.35, CBOR 1.26 and 1.06, over two rounds (`paired-head.log`). This is noisier than the cloud same-droplet result above, which is the figure of record.
+- **Allocation bisect, every commit, both codecs** (`alloc.rb`, `step4.sh`, `bisect-alloc.log`, `run-alloc.log`). Allocation per request is a count, so host load does not affect it. Candidates have #1494's fix applied. Each probe is 20,000 requests per codec after a 5,000-request warmup.
+  - Round 27 (36bbceac) allocates 10,530 B per JSON request and 8,705 B per CBOR request; today's head (fbb625e6) allocates 16,657 and 14,850, matching the cloud's 16,583 and 14,775.
+  - The first bad commit is 8952255e: JSON goes from 10,658 to 15,921 B and CBOR from 8,834 to 14,112.
 - **Compiler:** Round 27's commit built with Crystal 1.21.0 (Round 27's compiler) and with 1.22.3 costs the same, 12.6-15.6 µs/req (`compiler-ab-1.21.0-vs-1.22.3.txt`).
 
 ## Load generator and network (PLAN 11a)
@@ -133,7 +141,7 @@ PLAN 11a.3c's check (the generator reaches three times the target) fails at 16 c
 |---|---|
 | 1 | P1 88.9-93.9%, P2 73.2-85.4% |
 | 2 | 90.2-97.1% |
-| 3 | 89-95% on pair 3; 33-74% on pairs 1 and 2 |
+| 3 | 73.3-95.2% on pair 3 (runs below 85% left out of its throughput table); 32.8-80.6% on pairs 1 and 2 |
 
 ## Memory
 

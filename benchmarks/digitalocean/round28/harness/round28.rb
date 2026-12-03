@@ -184,7 +184,9 @@ def destroy_everything(out_dir)
                "amber-capacity-* VPCs remaining: #{vpc_names.empty? ? "none" : vpc_names.join(", ")}\n")
   end
   left = (remaining || []).size + (vpcs_left || []).size
-  raise "cleanup incomplete: #{(remaining || []).map { |r| r["name"] }.join(", ")} #{(vpcs_left || []).map { |v| v["name"] }.join(", ")}" if remaining.nil? || left > 0
+  if remaining.nil? || vpcs_left.nil? || left > 0
+    raise "cleanup incomplete or unconfirmed: droplets #{(remaining || ["unknown"]).map { |r| r.is_a?(Hash) ? r["name"] : r }.join(", ")}; VPCs #{(vpcs_left || ["unknown"]).map { |v| v.is_a?(Hash) ? v["name"] : v }.join(", ")}"
+  end
   log "cleanup verified: no tagged droplets, no amber-capacity VPCs"
 end
 

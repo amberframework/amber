@@ -1,0 +1,118 @@
+running '../bisect/step4.sh'
+Bisecting: 57 revisions left to test after this (roughly 6 steps)
+[23f9633b0928606a06ea2e77411ece4662624cc7] Merge pull request #1417 from crimson-knight/docs/mica-ecosystem
+running '../bisect/step4.sh'
+Bisecting: 30 revisions left to test after this (roughly 5 steps)
+[de1b7e65c8f505d6507a810ceb8b44faec749b7d] fix(v2): keep Amber's remaining log color behind logging.colorize
+running '../bisect/step4.sh'
+Bisecting: 14 revisions left to test after this (roughly 4 steps)
+[f33aafc3df18765aa49a25b26487de251b74080b] Merge pull request #1428 from crimson-knight/deps/mica-v0.1.0
+running '../bisect/step4.sh'
+Bisecting: 7 revisions left to test after this (roughly 3 steps)
+[5944805a24e1e587a166c192634d075dbaad5539] Merge pull request #1430 from crimson-knight/fix/custom-config-yaml-without-serializable-union
+running '../bisect/step4.sh'
+Bisecting: 3 revisions left to test after this (roughly 2 steps)
+[08770de56f3a096b86c28748dbcd2c831fc8c84f] Merge pull request #1419 from crimson-knight/fix/param-index-allocation-v2
+running '../bisect/step4.sh'
+Bisecting: 1 revision left to test after this (roughly 1 step)
+[e96fa7bf285d31a2d96321944a7553cda9a47d65] Drain registered body parsers through the document cap
+running '../bisect/step4.sh'
+Bisecting: 0 revisions left to test after this (roughly 0 steps)
+[8952255e15bc3af83cb56f0f699c6807d2e0ac2a] Security: bound request parameter parsing
+running '../bisect/step4.sh'
+8952255e15bc3af83cb56f0f699c6807d2e0ac2a is the first bad commit
+commit 8952255e15bc3af83cb56f0f699c6807d2e0ac2a
+Author: AgentC Consulting <agent_c@agentc.consulting>
+Date:   Sun Nov 1 14:24:14 2026 -0500
+
+    Security: bound request parameter parsing
+    
+    Bounds how Amber parses request parameters: indexed keys, parameter count,
+    key depth and length, value length, URL-encoded, multipart and document
+    body sizes, part headers, uploaded files and WebSocket messages, all
+    configured in a typed `params:` section with AMBER_PARAMS_* overrides. A
+    request beyond a limit gets 400 Bad Request.
+    
+    This is the 19 commits of the earlier branch head (dfd55de0, 17 Codex
+    review passes) squashed and rebased onto v2-dev 5944805a, with these
+    changes for what v2-dev gained since:
+    
+    - #1414 removed the libxml2 XML parser, so the XML extraction limits, the
+      DOCTYPE rejection and params.max_document_nodes are dropped. A parser
+      registered with ParserRegistry.register_body_parser now reads the body
+      through a BoundedIO capped at params.max_document_body_bytes, and schema
+      contracts accept a media type that has a registered parser.
+    - #1429 (body restore and upload teardown) is merged into this branch's
+      upload ownership model: one teardown call, delete_uploaded_files, which
+      also deletes the multipart body copy and empties params.files. The
+      urlencoded body is handed back from the bytes the bounded parse read, kept
+      in 64 KiB blocks. The multipart body copy lives in the private upload
+      directory and is made only when Content-Length is non-zero and within
+      both params.max_multipart_restore_bytes and max_multipart_body_bytes; a
+      body longer than it declared is parsed from the copy plus the rest and
+      stays drained.
+    - multipart_body_restore_limit moves from Settings into the typed params
+      section as params.max_multipart_restore_bytes (0 turns it off), with an
+      AMBER_PARAMS_ override and a 0-based range check. It was unreleased.
+
+ CHANGELOG.md                                       | 140 +++-
+ spec/amber/configuration/params_config_spec.cr     | 122 ++++
+ spec/amber/pipes/parameter_limits_request_spec.cr  | 429 ++++++++++++
+ spec/amber/router/file_spec.cr                     | 192 +++++-
+ spec/amber/router/parsers/multipart_spec.cr        | 116 +++-
+ spec/amber/router/parsers/param_budget_spec.cr     | 422 ++++++++++++
+ spec/amber/router/parsers/request_budget_spec.cr   | 766 +++++++++++++++++++++
+ spec/amber/schema/parsers/parameter_limits_spec.cr | 271 ++++++++
+ spec/amber/websockets/bounded_protocol_spec.cr     | 159 +++++
+ .../websockets/decoders/binary_decoder_spec.cr     |  67 ++
+ spec/support/helpers.cr                            |   2 +
+ spec/support/helpers/allocation_helper.cr          |  10 +
+ src/amber/configuration.cr                         |   1 +
+ src/amber/configuration/app_config.cr              |   9 +
+ src/amber/configuration/env_override.cr            |  54 ++
+ src/amber/configuration/params_config.cr           | 145 ++++
+ src/amber/controller/error.cr                      |  17 +-
+ src/amber/environment/loader.cr                    |   7 +
+ src/amber/environment/settings.cr                  |  26 +-
+ .../exceptions/exception_page/exception_page.cr    |  20 +-
+ .../exceptions/exception_page/exception_page.ecr   |   6 +-
+ src/amber/exceptions/exceptions.cr                 |  26 +
+ src/amber/pipes/error.cr                           |  12 +
+ src/amber/pipes/pipeline.cr                        |  50 +-
+ src/amber/router/context.cr                        |  12 +-
+ src/amber/router/file.cr                           | 392 ++++++++++-
+ src/amber/router/params.cr                         | 122 ++--
+ src/amber/router/parsers/bounded_io.cr             |  74 ++
+ src/amber/router/parsers/chained_reader.cr         |  26 +
+ src/amber/router/parsers/form_data.cr              | 151 +++-
+ src/amber/router/parsers/form_scanner.cr           |  75 ++
+ src/amber/router/parsers/json.cr                   |   4 +-
+ src/amber/router/parsers/multipart.cr              | 192 ++++--
+ src/amber/router/parsers/param_budget.cr           | 211 ++++++
+ src/amber/router/request.cr                        | 142 +++-
+ src/amber/schema/cbor.cr                           |  81 ++-
+ src/amber/schema/cose.cr                           |  10 +-
+ src/amber/schema/parser.cr                         |  73 +-
+ src/amber/schema/parsers/json_parser.cr            |  82 ++-
+ src/amber/schema/parsers/multipart_parser.cr       |  90 ++-
+ src/amber/schema/parsers/query_parser.cr           |  98 ++-
+ src/amber/websockets/bounded_protocol.cr           |  46 ++
+ src/amber/websockets/client_socket.cr              |   4 +
+ src/amber/websockets/decoders/binary_decoder.cr    |  35 +-
+ src/amber/websockets/decoders/decoder.cr           |   8 +
+ src/amber/websockets/server.cr                     |  41 +-
+ 46 files changed, 4677 insertions(+), 361 deletions(-)
+ create mode 100644 spec/amber/configuration/params_config_spec.cr
+ create mode 100644 spec/amber/pipes/parameter_limits_request_spec.cr
+ create mode 100644 spec/amber/router/parsers/param_budget_spec.cr
+ create mode 100644 spec/amber/router/parsers/request_budget_spec.cr
+ create mode 100644 spec/amber/schema/parsers/parameter_limits_spec.cr
+ create mode 100644 spec/amber/websockets/bounded_protocol_spec.cr
+ create mode 100644 spec/support/helpers/allocation_helper.cr
+ create mode 100644 src/amber/configuration/params_config.cr
+ create mode 100644 src/amber/router/parsers/bounded_io.cr
+ create mode 100644 src/amber/router/parsers/chained_reader.cr
+ create mode 100644 src/amber/router/parsers/form_scanner.cr
+ create mode 100644 src/amber/router/parsers/param_budget.cr
+ create mode 100644 src/amber/websockets/bounded_protocol.cr
+bisect found first bad commit

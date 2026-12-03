@@ -298,7 +298,9 @@ cells = CONFIG.fetch("cells")
       measured_run(cell, run_dir)
     rescue => e
       # Keep going: the run stays on disk with its reason, and analyze.rb excludes it for missing files.
+      FileUtils.mkdir_p(run_dir)
       File.write(File.join(run_dir, "ERROR.txt"), "#{e.class}: #{e.message}\n")
+      $serving = nil # a failed switch leaves the service state unknown; the next run restarts it
       begin
         sampler_pid_file = "/tmp/sampler-#{File.basename(run_dir)}.pid"
         on_target("kill $(cat #{sampler_pid_file}) 2>/dev/null; rm -f #{sampler_pid_file}; true")
