@@ -413,6 +413,16 @@ module Amber::Router
       list_of_glob_tail_depths = glob_set.list_of_glob_tail_depths
       return unless list_of_glob_tail_depths
 
+      # Only routes that end in the glob, like the generated app's `/*`: the
+      # glob takes the whole rest of the request, so no tail needs finding.
+      if list_of_glob_tail_depths.size == 1 && list_of_glob_tail_depths[0].depth == 0
+        return unless branch_can_beat?(best, list_of_glob_tail_depths[0].priority)
+        if winner = glob_set.select_best_terminal
+          return {winner, trim_separators(path, path.bytesize, glob_start)}
+        end
+        return
+      end
+
       # The segments found walking back, the last segment first; those past
       # the first TAIL_SEGMENTS_KEPT go to an array allocated only then.
       list_of_tail_segments = uninitialized StaticArray(SegmentView, TAIL_SEGMENTS_KEPT)
@@ -667,18 +677,22 @@ module Amber::Router
     # the first route drawn at each.
     protected getter list_of_glob_tail_depths : Array(GlobTailDepth(T))?
 
+    # The first-drawn of the routes that end at this set.
+    protected def select_best_terminal : RoutedResult(T)?
+      best : RoutedResult(T)? = nil
+      @terminal_segments.each do |terminal|
+        best = pick_better_route(best, RoutedResult(T).new(terminal))
+      end
+      best
+    end
+
     # Matches the last *distance* segments of the request, held in *tail*,
     # below this set (a glob's set): the same choice as `#select_best_span`,
     # but over segments already found, so the request is not read again.
     # A route below a glob has no second glob.
     protected def select_best_tail(path : String, tail : TailSegments, distance : Int32) : RoutedResult(T)?
       best : RoutedResult(T)? = nil
-      if distance == 0
-        @terminal_segments.each do |terminal|
-          best = pick_better_route(best, RoutedResult(T).new(terminal))
-        end
-        return best
-      end
+      return select_best_terminal if distance == 0
 
       current_segment = tail.at_distance(distance)
       # A segment longer than every fixed word here matches none of them,
