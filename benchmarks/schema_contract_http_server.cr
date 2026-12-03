@@ -126,6 +126,28 @@ module Amber::Benchmarks::SchemaContractHTTP
     ))
   end
 
+  # Adds *count* routes that no request can reach: `GET /bench/filler/N/dead` drawn after
+  # `GET /bench/filler/N/:id`, which the router's first-drawn rule always picks first (the
+  # `/pets/:id` before `/pets/new` mistake). AC1 measures the table with them (R1002D1000)
+  # against the same table pruned (R1002), as `amber routes --check` would have it.
+  def install_shadowed_routes(count : Int32) : Nil
+    count.times do |index|
+      Amber::Server.router.add(Amber::Route.new(
+        "GET",
+        "/bench/filler/#{index}/dead",
+        ->(context : HTTP::Server::Context) do
+          context.response.content_type = "text/plain"
+          context.response.print "shadowed"
+          context.response.close
+        end,
+        :show,
+        :web,
+        Amber::Router::Scope.new,
+        "ShadowedController"
+      ))
+    end
+  end
+
   def install_routes(filler_routes : Int32) : Nil
     filler_routes.times do |index|
       Amber::Server.router.add(Amber::Route.new(
@@ -232,10 +254,12 @@ module Amber::Benchmarks::SchemaContractHTTP
   end
 
   def run(host : String, port : Int32, filler_routes : Int32, payload_directory : String?, gc_stats_path : String? = nil,
-          tls_key_file : String? = nil, tls_cert_file : String? = nil) : Nil
+          tls_key_file : String? = nil, tls_cert_file : String? = nil, shadowed_routes : Int32 = 0) : Nil
     Amber::Schema::COSE.configure(KEY_PROVIDER)
     emit_payloads(payload_directory) if payload_directory
     install_routes(filler_routes)
+    raise ArgumentError.new("--shadowed-routes cannot exceed --filler-routes") if shadowed_routes > filler_routes
+    install_shadowed_routes(shadowed_routes)
     record_collector_statistics_on_signal(gc_stats_path) if gc_stats_path
 
     pipeline = Amber::Pipe::Pipeline.new
@@ -250,7 +274,7 @@ module Amber::Benchmarks::SchemaContractHTTP
               end
     Signal::INT.trap { server.close }
     Signal::TERM.trap { server.close }
-    puts "READY #{address} filler_routes=#{filler_routes} scope=full_http_schema_contract transport=#{transport} tls_library=#{tls_library}"
+    puts "READY #{address} filler_routes=#{filler_routes} shadowed_routes=#{shadowed_routes} scope=full_http_schema_contract transport=#{transport} tls_library=#{tls_library}"
     STDOUT.flush
     server.listen
   end
@@ -263,12 +287,14 @@ payload_directory = nil.as(String?)
 gc_stats_path = nil.as(String?)
 tls_key_file = nil.as(String?)
 tls_cert_file = nil.as(String?)
+shadowed_routes = 0
 
 OptionParser.parse do |parser|
   parser.banner = "Usage: schema_contract_http_server [options]"
   parser.on("--host=HOST", "Bind host") { |value| host = value }
   parser.on("--port=PORT", "Bind port") { |value| port = value.to_i }
   parser.on("--filler-routes=COUNT", "Additional routes in the application table") { |value| filler_routes = value.to_i }
+  parser.on("--shadowed-routes=COUNT", "Unreachable routes drawn after the filler routes (AC1 pruning cells)") { |value| shadowed_routes = value.to_i }
   parser.on("--emit-payloads=PATH", "Write matched JSON, CBOR, and COSE request bodies") { |value| payload_directory = value }
   parser.on("--gc-stats=PATH", "Benchmark builds: append collector statistics to PATH on SIGUSR1") { |value| gc_stats_path = value }
   parser.on("--tls-key=PATH", "Serve HTTPS (TLS 1.3) with this PEM private key; needs --tls-cert") { |value| tls_key_file = value }
@@ -277,4 +303,4 @@ end
 
 abort "--tls-key and --tls-cert go together" if tls_key_file.nil? != tls_cert_file.nil?
 
-Amber::Benchmarks::SchemaContractHTTP.run(host, port, filler_routes, payload_directory, gc_stats_path, tls_key_file, tls_cert_file)
+Amber::Benchmarks::SchemaContractHTTP.run(host, port, filler_routes, payload_directory, gc_stats_path, tls_key_file, tls_cert_file, shadowed_routes)
