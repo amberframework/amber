@@ -4,33 +4,41 @@
 
 - **Route audit.** `Amber::Router::RouteAudit::AuditRouteTable` reads the
   router's real tree and reports, each with the file and line that drew the
-  route: duplicate, shadowed and never-matching routes (errors, proven: no
-  request reaches them); routes it cannot prove reachable, ambiguous
-  overlaps, redundant HEAD and OPTIONS routes, and parameter rules the
-  router ignores or applies unasked (warnings); plus the table's node count
-  and approximate build bytes. Parameter rules are compared by value;
-  character runs (presets and length variants) and `OneOf` rules exactly,
-  through sample segments for every class combination the runs tell apart. Amber
-  CLI's `amber routes --check` runs it and exits 1 on an error. A property
-  spec checks it against the router on 300 random tables of 10,000 requests
-  each. To support it, `Router#add` takes where the routing DSL drew a
-  route and whether a verb line drew it on its own, and `Router` keeps
+  route: duplicate, shadowed and never-matching routes, including a route
+  whose parameter rule accepts no segment (errors, proven: no request
+  reaches them); routes it cannot prove reachable, ambiguous overlaps,
+  redundant HEAD and OPTIONS routes, and parameter rules the router ignores
+  or applies unasked (warnings); plus the table's node count and approximate
+  build bytes. Parameter rules are compared by value; character runs
+  (presets and length variants) and `OneOf` rules exactly, through sample
+  segments for every answer the runs can give; custom rules through the
+  table's words and everyday probes. Amber CLI's `amber routes --check`
+  runs it and exits 1 on an error. A property spec checks it against the
+  router on 300 random tables of 10,000 requests each. To support it,
+  `Router#add` takes where the routing DSL drew a route and whether a verb
+  line drew it on its own, and `Router` keeps
   `#list_of_drawn_routes` (`DrawnRoute`: the route, `#declared_in_file`,
   `#declared_on_line`, `#drawn_as_companion?`) in draw order, outside the
-  tree, so `Route` and each lookup stay the size they were. `CharacterRun` gains
-  `#includes_every_match_of?`, `#shares_a_match_with?` and
+  tree, so `Route` and each lookup stay the size they were. `CharacterRun`
+  gains `#includes_every_match_of?`, `#shares_a_match_with?` and
   `#accepts_character?`.
 - **Glob routes: a later route is no longer hidden by an earlier one whose
   tail does not fit.** With `get "/*h/b"` drawn before `get "/*h/b/a"`, the
   span router returned no route for `/x/b/a`: it chose the first-drawn route
-  below the glob before checking it against the request. It now tries each
-  tail, shortest first, and keeps the first-drawn route that fits, with no
-  allocation and no change in lookup time for the generated app's `/*`
-  catch-all (about 54 ns before and after; `Router#match` allocates about
-  192 bytes per lookup before and after). Tails stop at the deepest path
-  below the glob, so a long request costs no more than before. A route with two
-  globs still never matches, which keeps every lookup linear in the
-  request's length; the audit reports such routes.
+  below the glob before checking it against the request. A route drawn *n*
+  segments below a glob can only match the request's last *n* segments, so
+  the router now tries those tails in the order their routes were drawn,
+  stopping once no untried one can win. The tail starts come from one
+  backward pass over the request, which stops at the first segment no route
+  below the glob takes at that distance from the end. Measured on an M4 Mac
+  mini against v2-dev, `--release`, three rounds: the generated app's `/*`
+  catch-all takes 33 to 34 ns per lookup (v2-dev: 33 to 38 ns); a glob with
+  a fixed tail takes 48 to 56 ns (v2-dev: 47 to 57 ns); requests of 8 KB and
+  80 KB built to stress globs cost about the same (within run-to-run noise);
+  and each lookup allocates the same or less (192 bytes for the catch-all;
+  539 bytes, down from 936, for three routes of different depths below one
+  glob). A route with two globs still never matches, which keeps every
+  lookup linear in the request's length; the audit reports such routes.
 
 ## 2.0.0-beta.17 (2026-11-29)
 

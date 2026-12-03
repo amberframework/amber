@@ -454,8 +454,8 @@ draws, and reports, with the file and line of each route:
 |---|---|---|
 | `duplicate` | error | Same verb and path as an earlier route (parameter names aside) and the same parameter rules |
 | `shadowed` | error | Earlier routes, alone or together, match every request this route matches |
-| `never_matches` | error | The route has two globs, or a later glob at the same position removed it from the tree |
-| `may_be_shadowed` | warning | The audit cannot compare this route's parameter rule with an earlier route's (a custom rule, say), so it cannot tell whether any request reaches it |
+| `never_matches` | error | The route has two globs, a later glob at the same position removed it from the tree, or one of its parameter rules accepts no segment (an empty `OneOf` value, a value with `/`, a run of length 0) |
+| `may_be_shadowed` | warning | The audit cannot compare this route's parameter rule with an earlier route's (a custom rule, say), or found no segment its custom rule accepts, so it cannot tell whether any request reaches it |
 | `ambiguous_overlap` | warning | Some requests match both this and an earlier route that is not simply a narrower case of it; the earlier one answers them |
 | `redundant_verb` | warning | A `head` or `options` route that a `get` (or other verb) line already draws |
 | `ignored_constraint` | warning | A parameter rule the router does not apply, because an earlier route set the rule for that segment |
@@ -475,18 +475,25 @@ report.has_errors? # => false
 ```
 
 Errors are proven: no request reaches a route the audit calls unreachable.
-A route it reports nothing about is proven reachable. Parameter rules are
-compared by value, never by label. Character-run rules (`:numeric`,
-`:alpha`, `:alnum`, `:hex`, any `CharacterRun`, and their length variants)
-and `OneOf` rules are judged exactly: the audit tries a sample segment for
-every combination of character classes and lengths the runs tell apart. For
-other rules (`:uuid`, `:slug`, custom ones) it proves what it can and
-otherwise says `may_be_shadowed` rather than guess. The lookup without
-a response extension (see "Which Route Wins") is outside the audit.
+A route with neither an error nor `may_be_shadowed` is proven reachable: the
+audit found a request that reaches it. One exception is reported as a
+warning: a `head` or `options` line another line already draws
+(`redundant_verb`) is never reached, but the route it repeats answers its
+requests. Parameter rules are compared by value, never by label.
+Character-run rules (`:numeric`, `:alpha`, `:alnum`, `:hex`, any
+`CharacterRun`, and their length variants) and `OneOf` rules are judged
+exactly: for every answer the runs can give, the audit tries segments of
+every length band that give it, past the table's own words. `:uuid` and
+`:slug` have members beyond any word list, so they always have a witness.
+Custom rules are tried on the table's words and on everyday probes
+(numbers, words, dates, UUIDs); where none of those settle a question, the
+audit says `may_be_shadowed` rather than guess. The lookup without a
+response extension (see "Which Route Wins") is outside the audit.
 
-The build bytes it prints are read from the process-wide `GC.stats`, so they
-are approximate. The audit takes milliseconds on tables of thousands of
-routes whose paths differ in their fixed words (10,002 routes: about 80 ms);
+The build bytes it prints are read from the process-wide `GC.stats`,
+averaged over rebuilds of the table until a mebibyte has been counted, so
+they are approximate. The audit takes milliseconds on tables of thousands of
+routes whose paths differ in their fixed words (10,002 routes: about 100 ms);
 it slows down when many routes share one position with overlapping
 parameters or globs, where each route is compared with every earlier one
 that may match the same requests.

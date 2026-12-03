@@ -28,9 +28,9 @@ Rules 4 and 5 are surprising, so the audit reports both. Rule 1 means "ambiguous
 
 Each finding names the file and line that drew the route, plus the other route involved.
 
-- Errors (exit 1): `duplicate`, `shadowed` (by one earlier route or several together), `never_matches` (two globs, or dropped by a later glob).
+- Errors (exit 1): `duplicate`, `shadowed` (by one earlier route or several together), `never_matches` (two globs, dropped by a later glob, or a parameter rule that accepts no segment).
 - Warnings:
-  - `may_be_shadowed`: a rule the audit cannot compare.
+  - `may_be_shadowed`: a rule the audit cannot compare, or a custom rule none of its probes pass.
   - `ambiguous_overlap`.
   - `redundant_verb`: an explicit HEAD or OPTIONS route that repeats a companion.
   - `ignored_constraint` and `inherited_constraint`: rule 5.
@@ -39,11 +39,12 @@ Each finding names the file and line that drew the route, plus the other route i
 
 **Method.** Each path is read back from the router's real tree. It is treated as a small automaton over segment symbols:
 - the table's words, and `OneOf` values;
-- concrete sample segments, one per combination of character classes and length bands the involved character runs tell apart;
+- concrete sample segments: for each answer the involved character runs can give, one per length band, drawn from every class set that gives that answer and differing from the table's words;
+- for custom rules, everyday probe words (numbers, words, dates, UUIDs) that pass them;
 - one symbol per other rule;
 - `{any}`.
 
-Two searches settle each path:
+An empty search (no request at all) first checks each path's own rules: a path none of whose requests exist is a `never_matches` error. Then two searches settle each path:
 - No path of this route is reachable, provably (every request it can match is matched by earlier paths): an **error**.
 - Reachable, provably (a concrete request that it matches and no earlier path can match): **silent**.
 - Neither proof holds: `may_be_shadowed`.
@@ -60,32 +61,38 @@ Two searches settle each path:
   - 300 tables in CI. 3,000 tables pass locally.
 - Independent fuzzers from the review agents compare against a brute-force first-drawn reference that includes glob replacement.
   - Router: 0 match or capture mismatches over 3,000+ tables.
-  - Audit: 0 errors on reachable routes over 4,800 tables (12 seeds × 400). The remaining "silent but not reached" lines come from the fuzzers' limited request words, checked by hand: `/aaa` and `/c/aaa/1` reach the routes in question.
+  - Audit: 0 errors on reachable routes over 4,800 tables (12 seeds × 400) at review 3, and over 12,000 tables (8 seeds × 1,500) after review 4. After review 4 the fuzzer retries each route it calls silent but did not reach with a wider word list (`ABC`, four-segment requests); every one was reached.
 - Four independent reviews.
   - Reviews 1 to 3 found 3, then 5, then 1 (Amber) plus 2 (CLI) MAJOR defects, all fixed. The commit messages list them.
-  - Review 4 verdict: see the PR.
+  - Review 4 found 3 (Amber) plus 1 (CLI) MAJOR defects, all fixed: a sampler that tried one class set per answer (a false shadowed error); silence for routes whose own rule accepts no segment; glob lookups up to 40 times slower than v2-dev on long requests; and CLI file errors that exited 1 instead of 2.
+  - Review 5 verdict: see the PR.
 
 ## Runs
 
 | Table | Routes | Tree nodes | Build bytes (approx.) | Audit time | Findings |
 |---|---|---|---|---|---|
-| Round 27 (R1002): 1,000 `GET /bench/filler/N/:id` + 2 POST | 1,002 | 3,009 | about 2.2 MB | 3.8 ms | 0 errors, 0 warnings |
-| R10k (same shape) | 10,002 | 30,009 | about 22 MB | 36.8 ms | 0 errors, 0 warnings |
+| Round 27 (R1002): 1,000 `GET /bench/filler/N/:id` + 2 POST | 1,002 | 3,009 | about 2.2 MB | 13.2 ms | 0 errors, 0 warnings |
+| R10k (same shape) | 10,002 | 30,009 | about 22 MB | 96.5 ms | 0 errors, 0 warnings |
 | `amber new` (pg default) | 2 (6 with companions) | 12 | about 5 KB | — | 0 errors, 0 warnings |
 | `amber new -d sqlite` | 2 (6) | 12 | about 5 KB | — | 0 errors, 0 warnings |
 | `amber new --type game` (GK6 branch generator, relay app) | 5 (15) | 30 | about 18 KB | — | **1 error** |
 | default app + a duplicate `/` + an API route below the `/*` catch-all | 4 (12) | 24 | about 24 KB | — | 2 errors (duplicate, shadowed), `--check` exits 1, generated spec fails |
 | default app that raises while loading | — | — | — | — | `--check` exits 2 (could not run) |
 
-The audit times in the table were measured on the laptop with a `--release` build. Every generated-app check ran on m4-mini-02: the CLI built the app's audit program in 5 to 10 seconds, using the incremental compiler. Raw outputs are in vault `reports/amber-capacity-2026-12-03/AC2/` (`r1002_report.*`, `r10k_report.*`, `e2e_generated_apps/`, `environment.json`).
+The audit times in the table were measured on the laptop with a `--release` build, after review 4: every route now gets a witness search, which roughly tripled them. Every generated-app check ran on m4-mini-02: the CLI built the app's audit program in 5 to 10 seconds, using the incremental compiler. Raw outputs are in vault `reports/amber-capacity-2026-12-03/AC2/` (`r1002_report.*`, `r10k_report.*`, `e2e_generated_apps/`, `environment.json`).
 
 ## Findings
 
 1. **Router bug, fixed.**
    - The span router chose the first-drawn route below a glob before checking it against the request, so `get "/*h/b"` hid `get "/*h/b/a"` from `/x/b/a`.
-   - It now tries each tail, shortest first, up to the deepest path below the glob.
-   - `Router#match` allocates what it did before: about 192 bytes, or 224 for the catch-all, and `sizeof(Route)` is 104.
-   - The `/*` catch-all lookup takes the same time (about 54 ns). See `router_glob_lookup/` and `router_lookup/` in the vault.
+   - A route drawn n segments below a glob can only match the request's last n segments. The router tries those tails in the order their routes were drawn, and finds the tail starts in one backward pass that stops at the first segment no route below the glob takes.
+   - On m4-mini-02 (`--release`, three rounds against v2-dev), each in nanoseconds per lookup:
+     - the `/*` catch-all: 33 to 34 (v2-dev: 33 to 38);
+     - a glob with a fixed tail: 48 to 56 (v2-dev: 47 to 57).
+   - Review 4's long requests (8 KB and 80 KB) cost about the same.
+   - Allocation is the same or less: 192 bytes for the catch-all, and 539 bytes instead of 936 for three routes of different depths below one glob.
+   - `sizeof(Route)` is 104.
+   - Raw outputs are in the vault, in `router_glob_lookup/fourth_review_fix_m4-mini-02/`.
 2. **Generated game relay (GK6 branch):**
    - `get "/quest_game/"` and `get "/quest_game"` are the same route to the router, which ignores trailing slashes. `GameController#bare_path` is never reached.
    - This is for card GK6, which owns that generator.

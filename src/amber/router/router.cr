@@ -154,8 +154,9 @@ module Amber
       # Every route added to this router, in the order it was drawn, companions
       # included. Unlike `#all_routes`, two routes with the same controller and
       # action both appear, which is what `RouteAudit` needs to find duplicates.
+      # Returns a copy; drawing a route is the only way to add one.
       def list_of_drawn_routes : Array(DrawnRoute)
-        @list_of_drawn_routes
+        @list_of_drawn_routes.dup
       end
 
       # Returns the index in `#list_of_drawn_routes` of the route that added

@@ -288,10 +288,61 @@ module Amber::Router
 
       report = audit(router)
 
+      # The everyday probe `abc1` passes the second rule and not the first.
       router.match("GET", "/x/abcd").payload.try(&.controller).should eq "R1"
-      finding = finding_for(report, "/x/:b").should_not be_nil
-      finding.category.should eq RouteAudit::Finding::Category::MayBeShadowed
+      finding_for(report, "/x/:b").should be_nil
       report.has_errors?.should be_false
+    end
+
+    it "warns when it finds no segment a custom rule accepts" do
+      never = ParamConstraints::Custom.new("never") { |_| false }
+      router = Router.new
+      router.add(route_audit_route(0, "/c/:x", {"x" => never}))
+
+      report = audit(router)
+
+      router.match("GET", "/c/a").found?.should be_false
+      finding = finding_for(report, "/c/:x").should_not be_nil
+      finding.category.should eq RouteAudit::Finding::Category::MayBeShadowed
+      finding.other_path.should be_nil
+    end
+
+    it "reports a rule that accepts no segment, with or without earlier routes" do
+      empty_run = ParamConstraints::CharacterRun.new("empty", 'a', min_length: 0, max_length: 0)
+      list_of_cases = [
+        {"/e/:x", {"x" => empty_run.as(ParamConstraint)}, "/e/a"},
+        {"/o/:x", {"x" => ParamConstraints::OneOf.new("").as(ParamConstraint)}, "/o/"},
+        {"/s/:x", {"x" => ParamConstraints::OneOf.new("a/b").as(ParamConstraint)}, "/s/a/b"},
+      ]
+      list_of_cases.each do |(path, constraints, request)|
+        [false, true].each do |with_earlier_route|
+          router = Router.new
+          router.add(route_audit_route(0, path.sub(":x", "a"))) if with_earlier_route
+          router.add(route_audit_route(1, path, constraints))
+
+          report = audit(router)
+
+          router.match("GET", request).payload.try(&.controller).should_not eq "R1"
+          finding = finding_for(report, path).should_not be_nil
+          finding.category.should eq RouteAudit::Finding::Category::NeverMatches
+          finding.error?.should be_true
+        end
+      end
+    end
+
+    it "samples every set of characters that gives a run's answer, past the table's words" do
+      a_or_c = ParamConstraints::CharacterRun.new("ac", 'a', 'c', min_length: 2, max_length: 2)
+      a_or_b = ParamConstraints::CharacterRun.new("ab", 'a', 'b', min_length: 2, max_length: 2)
+      router = Router.new
+      router.add(route_audit_route(0, "/x/bb"))
+      router.add(route_audit_route(1, "/x/:q", {"q" => a_or_c}))
+      router.add(route_audit_route(2, "/x/:p", {"p" => a_or_b}))
+
+      report = audit(router)
+
+      router.match("GET", "/x/ab").payload.try(&.controller).should eq "R2"
+      report.has_errors?.should be_false
+      finding_for(report, "/x/:p").try(&.category).should eq RouteAudit::Finding::Category::AmbiguousOverlap
     end
 
     it "reports one dropped expansion as a warning and names the route that replaced it" do
