@@ -145,10 +145,30 @@ module Amber::Benchmarks::SchemaContractHTTP
     File.write(File.join(directory, "request.cose"), Amber::Schema::COSE.encrypt0(cbor, KEY_PROVIDER))
   end
 
-  def run(host : String, port : Int32, filler_routes : Int32, payload_directory : String?) : Nil
+  # Benchmark builds only (`-Dbenchmark_diagnostics`): each SIGUSR1 appends one
+  # tab-separated line of collector statistics to `path`, so the Round 28
+  # harness can read allocation per request without adding a route to the
+  # measured table. Columns: unix_ms, heap_size, free_bytes, unmapped_bytes,
+  # bytes_since_gc, total_bytes, gc_no.
+  def record_collector_statistics_on_signal(path : String) : Nil
+    {% if flag?(:benchmark_diagnostics) %}
+      Signal::USR1.trap do
+        stats = GC.stats
+        collections = GC.prof_stats.gc_no
+        File.open(path, "a") do |file|
+          file << Time.utc.to_unix_ms << '	' << stats.heap_size << '	' << stats.free_bytes << '	'
+          file << stats.unmapped_bytes << '	' << stats.bytes_since_gc << '	' << stats.total_bytes << '	' << collections << '
+'
+        end
+      end
+    {% end %}
+  end
+
+  def run(host : String, port : Int32, filler_routes : Int32, payload_directory : String?, gc_stats_path : String? = nil) : Nil
     Amber::Schema::COSE.configure(KEY_PROVIDER)
     emit_payloads(payload_directory) if payload_directory
     install_routes(filler_routes)
+    record_collector_statistics_on_signal(gc_stats_path) if gc_stats_path
 
     pipeline = Amber::Pipe::Pipeline.new
     pipeline.prepare_pipelines
@@ -166,6 +186,7 @@ host = "127.0.0.1"
 port = 41021
 filler_routes = 1_000
 payload_directory = nil.as(String?)
+gc_stats_path = nil.as(String?)
 
 OptionParser.parse do |parser|
   parser.banner = "Usage: schema_contract_http_server [options]"
@@ -173,6 +194,7 @@ OptionParser.parse do |parser|
   parser.on("--port=PORT", "Bind port") { |value| port = value.to_i }
   parser.on("--filler-routes=COUNT", "Additional routes in the application table") { |value| filler_routes = value.to_i }
   parser.on("--emit-payloads=PATH", "Write matched JSON, CBOR, and COSE request bodies") { |value| payload_directory = value }
+  parser.on("--gc-stats=PATH", "Benchmark builds: append collector statistics to PATH on SIGUSR1") { |value| gc_stats_path = value }
 end
 
-Amber::Benchmarks::SchemaContractHTTP.run(host, port, filler_routes, payload_directory)
+Amber::Benchmarks::SchemaContractHTTP.run(host, port, filler_routes, payload_directory, gc_stats_path)

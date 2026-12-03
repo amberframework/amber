@@ -1,0 +1,399 @@
+#!/usr/bin/ruby
+# Round 28 benchmark harness, laptop side (PLAN: vault plans/amber-capacity-2026-12-03/PLAN.md).
+#
+#   /usr/bin/ruby round28.rb session cells/AC0.json   # whole card: create, set up, build, calibrate, run, fetch, destroy
+#   /usr/bin/ruby round28.rb resolve                  # refresh the apt pins in tools.lock.json on fresh droplets
+#   /usr/bin/ruby round28.rb cleanup                  # destroy every droplet tagged amber-capacity and its VPC
+#   /usr/bin/ruby round28.rb preflight                # refuse to start while an earlier session's droplets exist
+#
+# Every droplet carries the tag amber-capacity and an expiry time in its name; the session
+# destroys its droplets and VPC in an ensure step and saves a doctl listing as proof.
+require "json"
+require "open3"
+require "fileutils"
+require "time"
+
+HARNESS = __dir__
+ROUND28 = File.expand_path("..", HARNESS)
+REPO = File.expand_path("../../../..", HARNESS)
+LOCK_PATH = File.join(HARNESS, "tools.lock.json")
+LOCK = JSON.parse(File.read(LOCK_PATH))
+TAG = "amber-capacity"
+KEY = File.expand_path("~/.ssh/agentc_droplets_id_ed25519")
+SSH_OPTS = ["-i", KEY, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30"]
+PORT = 41019
+MAX_DROPLET_HOURS = 3.0
+VPC_CANDIDATES = (160..175).map { |n| "10.#{n}.0.0/20" }
+$timeline = []
+$mutex = Mutex.new
+
+def log(message)
+  line = "#{Time.now.utc.iso8601} #{message}"
+  $mutex.synchronize do
+    puts line
+    $stdout.flush
+    $timeline << line
+  end
+end
+
+def run!(*cmd, input: nil)
+  out, status = Open3.capture2e(*cmd, stdin_data: input.to_s)
+  raise "failed (#{status.exitstatus}): #{cmd.join(" ")[0, 300]}\n#{out[-4000, 4000] || out}" unless status.success?
+  out
+end
+
+def doctl_json(*args)
+  JSON.parse(run!("doctl", *args, "--output", "json"))
+end
+
+def ssh!(ip, script)
+  run!("ssh", *SSH_OPTS, "root@#{ip}", "bash -s", input: script)
+end
+
+def rsync!(source, dest)
+  run!("rsync", "-az", "-e", "ssh #{SSH_OPTS.join(" ")}", source, dest)
+end
+
+# The remote scripts read plain text rendered from the lock, so the base image needs no JSON tool.
+def render_generated(dir)
+  FileUtils.rm_rf(dir)
+  FileUtils.mkdir_p(dir)
+  LOCK.fetch("apt").each do |role, rows|
+    File.write(File.join(dir, "apt-#{role}.txt"), rows.map { |row| "#{row["spec"]} #{row["sha256"]}\n" }.join)
+  end
+  LOCK.fetch("apt_wanted").each { |role, names| File.write(File.join(dir, "apt-wanted-#{role}.txt"), names.join("\n") + "\n") }
+  File.write(File.join(dir, "downloads.tsv"), LOCK.fetch("downloads").map { |name, d| "#{name}\t#{d["url"]}\t#{d["sha256"]}\n" }.join)
+  File.write(File.join(dir, "compilers.tsv"), LOCK.fetch("compilers").map { |chain, c| "#{chain}\t#{c["download"]}\n" }.join)
+end
+
+def user_data
+  public_key = File.read("#{KEY}.pub").strip
+  <<~YAML
+    #cloud-config
+    disable_root: false
+    ssh_pwauth: false
+    write_files:
+      - path: /root/.ssh/authorized_keys
+        permissions: "0600"
+        content: |
+          #{public_key}
+    runcmd:
+      - chage -d "$(date -I)" -E -1 root
+  YAML
+end
+
+def tagged_droplets
+  doctl_json("compute", "droplet", "list", "--tag-name", TAG)
+end
+
+def our_vpcs
+  doctl_json("vpcs", "list").select { |vpc| vpc["name"].start_with?("#{TAG}-") }
+end
+
+def preflight!
+  left = tagged_droplets
+  abort "refusing to start: droplets tagged #{TAG} still exist: #{left.map { |d| d["name"] }.join(", ")} (run cleanup)" unless left.empty?
+  vpcs = our_vpcs
+  abort "refusing to start: VPCs from an earlier session exist: #{vpcs.map { |v| v["name"] }.join(", ")} (run cleanup)" unless vpcs.empty?
+  status = run!("git", "-C", REPO, "status", "--porcelain", "--", "src", "benchmarks/schema_contract_http_server.cr", "benchmarks/digitalocean/round28/harness")
+  abort "refusing to start: commit the source and harness first; a run must name a commit\n#{status}" unless status.strip.empty?
+end
+
+def ip_range_overlaps?(candidate_range, existing_range)
+  base = ->(cidr) { cidr.split("/").first.split(".").map(&:to_i).pack("C4").unpack1("N") }
+  prefix = ->(cidr) { cidr.split("/").last.to_i }
+  shorter_prefix = [prefix.(candidate_range), prefix.(existing_range)].min
+  shared_mask = (0xFFFFFFFF << (32 - shorter_prefix)) & 0xFFFFFFFF
+  (base.(candidate_range) & shared_mask) == (base.(existing_range) & shared_mask)
+end
+
+def create_vpc(session, region)
+  taken = doctl_json("vpcs", "list").map { |v| v["ip_range"] }
+  range = VPC_CANDIDATES.find { |c| taken.none? { |t| ip_range_overlaps?(c, t) } } or abort "no free private range"
+  vpc = doctl_json("vpcs", "create", "--name", "#{TAG}-#{session}", "--region", region, "--ip-range", range,
+                   "--description", "Round 28 Amber capacity benchmark, temporary")
+  vpc = vpc.first if vpc.is_a?(Array)
+  log "created VPC #{vpc["name"]} #{vpc["id"]} #{range}"
+  vpc
+end
+
+def create_droplet(name, size, region, vpc_id)
+  row = doctl_json("compute", "droplet", "create", name, "--size", size, "--image", LOCK.dig("image", "id").to_s,
+                   "--region", region, "--vpc-uuid", vpc_id, "--user-data", user_data, "--tag-name", TAG, "--wait").first
+  net = row.fetch("networks").fetch("v4")
+  droplet = {"name" => name, "id" => row["id"], "size" => size, "region" => region, "image_id" => row.dig("image", "id"),
+             "public" => net.find { |n| n["type"] == "public" }["ip_address"],
+             "private" => net.find { |n| n["type"] == "private" }["ip_address"], "created_at" => Time.now.utc.iso8601}
+  log "created droplet #{name} id=#{droplet["id"]} #{size} public=#{droplet["public"]} private=#{droplet["private"]}"
+  droplet
+end
+
+def wait_for_ssh(droplet)
+  60.times do
+    _, status = Open3.capture2e("ssh", *SSH_OPTS, "root@#{droplet["public"]}", "cloud-init status --wait >/dev/null; true")
+    return if status.success?
+    sleep 5
+  end
+  raise "ssh never came up on #{droplet["name"]}"
+end
+
+def push_harness(droplet, generated)
+  ssh!(droplet["public"], "mkdir -p /opt/amber-bench/harness")
+  rsync!("#{HARNESS}/", "root@#{droplet["public"]}:/opt/amber-bench/harness/")
+  rsync!("#{generated}/", "root@#{droplet["public"]}:/opt/amber-bench/harness/generated/")
+end
+
+def interface_for(droplet)
+  ssh!(droplet["public"], "ip -o -4 addr show | awk '$4 ~ /^#{droplet["private"].gsub(".", "\\.")}\\// {print $2}'").strip
+end
+
+def host_facts(droplet)
+  ssh!(droplet["public"], "echo '== uname'; uname -a; echo '== os-release'; cat /etc/os-release; echo '== lscpu'; lscpu; echo '== meminfo'; head -5 /proc/meminfo")
+end
+
+def destroy_everything(out_dir)
+  log "destroying droplets tagged #{TAG}"
+  system("doctl", "compute", "droplet", "delete", "--tag-name", TAG, "--force")
+  30.times do
+    break if tagged_droplets.empty?
+    sleep 5
+  end
+  our_vpcs.each do |vpc|
+    6.times do
+      break if system("doctl", "vpcs", "delete", vpc["id"], "--force", out: File::NULL, err: File::NULL)
+      sleep 10
+    end
+  end
+  return unless out_dir
+  FileUtils.mkdir_p(File.join(out_dir, "cleanup"))
+  listing = run!("doctl", "compute", "droplet", "list", "--tag-name", TAG, "--format", "ID,Name,Status")
+  all = run!("doctl", "compute", "droplet", "list", "--format", "ID,Name,Status,Tags")
+  vpcs = run!("doctl", "vpcs", "list", "--format", "ID,Name,IPRange")
+  File.write(File.join(out_dir, "cleanup", "doctl-after.txt"),
+             "checked_at #{Time.now.utc.iso8601}\n\n$ doctl compute droplet list --tag-name #{TAG}\n#{listing}\n" \
+             "$ doctl compute droplet list\n#{all}\n$ doctl vpcs list\n#{vpcs}")
+  log "cleanup proof written; tagged droplets remaining: #{listing.lines.size - 1}"
+end
+
+def prices(sizes)
+  doctl_json("compute", "size", "list").select { |s| sizes.include?(s["slug"]) }.to_h { |s| [s["slug"], {"hourly_usd" => s["price_hourly"], "monthly_usd" => s["price_monthly"]}] }
+end
+
+def in_threads(work_items)
+  errors = []
+  threads = work_items.map do |work_item|
+    Thread.new do
+      yield work_item
+    rescue => e
+      $mutex.synchronize { errors << e }
+    end
+  end
+  threads.each(&:join)
+  raise errors.first unless errors.empty?
+end
+
+def session(cells_path)
+  preflight!
+  plan = JSON.parse(File.read(cells_path))
+  card = plan.fetch("card")
+  started = Time.now.utc
+  session_id = "#{card.downcase}-#{started.strftime("%Y%m%d%H%M")}"
+  expiry = (started + MAX_DROPLET_HOURS * 3600).strftime("%Y%m%d%H%M")
+  out_dir = File.join(ROUND28, card)
+  abort "#{out_dir} already holds a session; move it aside first" if Dir.exist?(File.join(out_dir, "session"))
+  FileUtils.mkdir_p(File.join(out_dir, "session"))
+  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated")
+  render_generated(generated)
+  amber_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
+  record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_commit" => amber_commit,
+            "cells_file" => File.basename(cells_path), "plan" => plan, "lock" => LOCK,
+            "prices" => prices([plan["target_size"], plan["loadgen_size"], plan["calibration_size"]].uniq), "droplets" => {}}
+  begin
+    vpc = create_vpc(session_id, plan.fetch("region"))
+    record["vpc"] = {"id" => vpc["id"], "name" => vpc["name"], "ip_range" => vpc["ip_range"]}
+    pairs = (1..plan.fetch("pairs")).to_a
+    specs = pairs.flat_map do |k|
+      [["p#{k}-target", plan["target_size"]], ["p#{k}-loadgen", plan["loadgen_size"]]]
+    end + [["calibration", plan["calibration_size"]]]
+    in_threads(specs) do |role, size|
+      droplet = create_droplet("#{TAG}-#{session_id}-#{role}-exp#{expiry}", size, plan["region"], vpc["id"])
+      $mutex.synchronize { record["droplets"][role] = droplet }
+    end
+    droplets = record["droplets"]
+    in_threads(droplets.values) { |d| wait_for_ssh(d); push_harness(d, generated) }
+    log "setting up machines"
+    in_threads(droplets.keys) do |role|
+      droplet = droplets[role]
+      script = role.end_with?("loadgen") ? "bash /opt/amber-bench/harness/remote/setup_loadgen.sh #{role == "p1-loadgen" ? "yes" : "no"}" : "bash /opt/amber-bench/harness/remote/setup_target.sh"
+      File.write(File.join(out_dir, "session", "setup-#{role}.log"), ssh!(droplet["public"], script))
+      log "#{role} set up"
+    end
+
+    builder = droplets["p1-loadgen"]
+    ssh!(builder["public"], "mkdir -p /opt/amber-bench/src")
+    run!("sh", "-c", "git -C #{REPO} archive #{amber_commit} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public"]} 'tar -x -C /opt/amber-bench/src'")
+    log "building #{plan["compiler"]} #{plan["build_flags"].join(" ")} at #{amber_commit}"
+    ssh!(builder["public"], "bash /opt/amber-bench/harness/remote/build_server.sh #{plan["compiler"]} '#{plan["build_flags"].join(" ")}'")
+    build_dir = File.join(out_dir, "build")
+    rsync!("root@#{builder["public"]}:/opt/amber-bench/results/build/", "#{build_dir}/")
+    local_bin = File.join(generated, "bin")
+    FileUtils.mkdir_p(local_bin)
+    rsync!("root@#{builder["public"]}:/opt/amber-bench/bin/", "#{local_bin}/")
+    rsync!("root@#{builder["public"]}:/opt/amber-bench/payloads/", "#{generated}/payloads/")
+    binary_sha = File.read(File.join(build_dir, "binaries.sha256")).lines.to_h { |l| l.split.reverse }
+    log "built: #{binary_sha}"
+
+    in_threads(droplets.keys) do |role|
+      droplet = droplets[role]
+      rsync!("#{local_bin}/", "root@#{droplet["public"]}:/opt/amber-bench/bin/")
+      rsync!("#{generated}/payloads/", "root@#{droplet["public"]}:/opt/amber-bench/payloads/")
+      sums = ssh!(droplet["public"], "cd /opt/amber-bench/bin && sha256sum schema_contract_http_server calibration_responder")
+      sums.lines.each { |l| sha, name = l.split; raise "binary hash mismatch on #{role}" unless binary_sha[name] == sha }
+    end
+
+    # Targets: the workload server as a systemd service bound to the private address only.
+    pairs.each do |k|
+      target = droplets["p#{k}-target"]
+      loadgen = droplets["p#{k}-loadgen"]
+      routes = plan["cells"].map { |c| c["routes"] }.uniq
+      raise "one route table per session" unless routes.size == 1
+      filler = routes.first.delete("R").to_i - 2
+      unit = <<~UNIT
+        [Unit]
+        Description=Amber Round 28 workload server
+        [Service]
+        ExecStart=/opt/amber-bench/bin/schema_contract_http_server --host=#{target["private"]} --port=#{PORT} --filler-routes=#{filler} --gc-stats=/var/lib/amber-bench/gc.tsv
+        LimitNOFILE=200000
+        Restart=no
+      UNIT
+      ssh!(target["public"], "cat > /etc/systemd/system/amber-bench.service <<'EOF'\n#{unit}EOF\nsystemctl daemon-reload; systemctl start amber-bench; sleep 2; journalctl -u amber-bench --no-pager | tail -3")
+      pub = ssh!(loadgen["public"], "cat /root/.ssh/target_key.pub").strip
+      ssh!(target["public"], "grep -qF '#{pub}' /root/.ssh/authorized_keys || echo '#{pub}' >> /root/.ssh/authorized_keys")
+      ssh!(loadgen["public"], "ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@#{target["private"]} true")
+    end
+
+    # Calibration (PLAN 11a.3): the network path and the generator's headroom, proven per session.
+    cal = droplets["calibration"]
+    ssh!(cal["public"], "for i in 1 2 3 4; do nohup /opt/amber-bench/bin/calibration_responder #{cal["private"]} #{PORT} >/dev/null 2>&1 & done; sleep 1; ss -ltn | grep #{PORT} | head -2")
+    pairs.each do |k|
+      target = droplets["p#{k}-target"]
+      loadgen = droplets["p#{k}-loadgen"]
+      dir = File.join(out_dir, "pairs", "pair#{k}")
+      FileUtils.mkdir_p(dir)
+      ssh!(target["public"], "iperf3 -s -1 -D")
+      sleep 1
+      File.write(File.join(dir, "iperf3.json"), ssh!(loadgen["public"], "iperf3 -c #{target["private"]} -t 10 -J"))
+      File.write(File.join(dir, "ping.txt"), ssh!(loadgen["public"], "ping -c 20 -i 0.2 #{target["private"]}"))
+      ssh!(loadgen["public"], "mkdir -p /opt/amber-bench/results/calibration; head -2 /proc/stat > /opt/amber-bench/results/calibration/proc_stat_before.txt; " \
+                              "/usr/local/bin/oha -z 20s -c 16 -m POST -D /opt/amber-bench/payloads/request.json -T application/json --no-tui --output-format json " \
+                              "-o /opt/amber-bench/results/calibration/load-c16.json http://#{cal["private"]}:#{PORT}/; " \
+                              "head -2 /proc/stat > /opt/amber-bench/results/calibration/proc_stat_after.txt; " \
+                              "/usr/local/bin/oha -z 20s -c 64 -m POST -D /opt/amber-bench/payloads/request.json -T application/json --no-tui --output-format json " \
+                              "-o /opt/amber-bench/results/calibration/load-c64.json http://#{cal["private"]}:#{PORT}/")
+      rsync!("root@#{loadgen["public"]}:/opt/amber-bench/results/calibration/", "#{dir}/calibration/")
+      File.write(File.join(dir, "loadgen-host.txt"), host_facts(loadgen))
+      File.write(File.join(dir, "target-host.txt"), host_facts(target))
+      c16 = JSON.parse(File.read(File.join(dir, "calibration", "load-c16.json"))).dig("summary", "requestsPerSec").round
+      log "pair#{k} calibration: #{c16}/s at 16 connections against the 4-vCPU responder"
+    end
+    system("doctl", "compute", "droplet", "delete", cal["id"].to_s, "--force")
+    cal["destroyed_at"] = Time.now.utc.iso8601
+    log "calibration droplet destroyed"
+
+    # Measured cells, all pairs at once (each pair is its own target and load generator).
+    in_threads(pairs) do |k|
+      target = droplets["p#{k}-target"]
+      loadgen = droplets["p#{k}-loadgen"]
+      environment = {
+        "card" => card, "session_id" => session_id, "pair" => k, "region" => plan["region"],
+        "target" => target, "loadgen" => loadgen, "vpc" => record["vpc"],
+        "amber_commit" => amber_commit, "compiler" => plan["compiler"], "compiler_lock" => LOCK.dig("compilers", plan["compiler"]),
+        "compiler_version" => File.read(File.join(build_dir, "compiler-version.txt")).strip,
+        "build_command" => File.read(File.join(build_dir, "build-command.txt")).strip, "build_flags" => plan["build_flags"],
+        "binary_sha256" => binary_sha, "link_ldd" => File.read(File.join(build_dir, "link-ldd.txt")),
+        "link_needed" => File.read(File.join(build_dir, "link-needed.txt")),
+        "link_nm_undefined_file" => "build/link-nm-undefined.txt",
+        "tools" => LOCK["downloads"].select { |name, _| name == "oha" || name.start_with?("flamegraph") },
+        "apt_lock" => LOCK["apt"], "image" => LOCK["image"], "prices" => record["prices"],
+        "target_host" => File.read(File.join(out_dir, "pairs", "pair#{k}", "target-host.txt")),
+        "loadgen_host" => File.read(File.join(out_dir, "pairs", "pair#{k}", "loadgen-host.txt")),
+      }
+      config = {
+        "pair" => k, "target_private" => target["private"], "port" => PORT,
+        "target_interface" => interface_for(target), "loadgen_interface" => interface_for(loadgen),
+        "cells" => plan["cells"].map { |c| c.merge("name" => [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"]].join("-")) },
+        "runs_per_cell" => plan["runs_per_cell"], "warmup_seconds" => plan["warmup_seconds"], "measured_seconds" => plan["measured_seconds"],
+        "handshake_seconds" => plan["handshake_seconds"], "profile_seconds" => plan["profile_seconds"],
+        "out_dir" => "/opt/amber-bench/results/cells", "environment" => environment,
+      }
+      ssh!(loadgen["public"], "cat > /opt/amber-bench/run_config.json <<'EOF'\n#{JSON.pretty_generate(config)}\nEOF")
+      log "pair#{k} cells starting"
+      File.write(File.join(out_dir, "session", "run_cells-pair#{k}.log"), ssh!(loadgen["public"], "ruby /opt/amber-bench/harness/remote/run_cells.rb /opt/amber-bench/run_config.json"))
+      ssh!(target["public"], "systemctl show amber-bench --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent > /tmp/accounting.txt; journalctl -u amber-bench --no-pager > /tmp/journal.txt")
+      rsync!("root@#{loadgen["public"]}:/opt/amber-bench/results/cells/", "#{out_dir}/")
+      rsync!("root@#{target["public"]}:/tmp/accounting.txt", "#{out_dir}/pairs/pair#{k}/target-service-accounting.txt")
+      rsync!("root@#{target["public"]}:/tmp/journal.txt", "#{out_dir}/pairs/pair#{k}/target-service-journal.txt")
+      log "pair#{k} results fetched"
+    end
+    record["finished_at"] = Time.now.utc.iso8601
+  rescue => e
+    record["error"] = "#{e.class}: #{e.message}"
+    log "SESSION ERROR #{record["error"][0, 2000]}"
+  ensure
+    destroy_everything(out_dir)
+    record["destroyed_at"] = Time.now.utc.iso8601
+    hours = (Time.parse(record["destroyed_at"]) - started) / 3600.0
+    record["droplet_hours"] = record["droplets"].to_h do |role, d|
+      ended = d["destroyed_at"] ? Time.parse(d["destroyed_at"]) : Time.parse(record["destroyed_at"])
+      [role, ((ended - Time.parse(d["created_at"])) / 3600.0).round(3)]
+    end
+    record["estimated_cost_usd"] = record["droplets"].sum do |role, d|
+      record["droplet_hours"][role] * record["prices"].dig(d["size"], "hourly_usd").to_f
+    end.round(4)
+    record["wall_hours"] = hours.round(3)
+    record["timeline"] = $timeline
+    File.write(File.join(out_dir, "session", "session.json"), JSON.pretty_generate(record) + "\n")
+    log "session record written; estimated cost $#{record["estimated_cost_usd"]}"
+  end
+  abort "session failed: #{record["error"]}" if record["error"]
+end
+
+# Boots one droplet per role, installs the wanted packages at today's versions, and writes
+# their exact versions and index hashes into tools.lock.json.
+def resolve
+  preflight!
+  session_id = "resolve-#{Time.now.utc.strftime("%Y%m%d%H%M")}"
+  expiry = (Time.now.utc + 3600).strftime("%Y%m%d%H%M")
+  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated")
+  render_generated(generated)
+  begin
+    vpc = create_vpc(session_id, "nyc1")
+    roles = {"loadgen" => "c-4", "target" => "s-1vcpu-512mb-10gb"}
+    found = {}
+    in_threads(roles.to_a) do |role, size|
+      droplet = create_droplet("#{TAG}-#{session_id}-#{role}-exp#{expiry}", size, "nyc1", vpc["id"])
+      wait_for_ssh(droplet)
+      push_harness(droplet, generated)
+      out = ssh!(droplet["public"], "bash /opt/amber-bench/harness/remote/apt_pinned.sh resolve /opt/amber-bench/harness/generated #{role}")
+      rows = out.lines.map(&:split).select { |a| a.size == 2 && a[0].include?("=") }.map { |spec, sha| {"spec" => spec, "sha256" => sha} }
+      kernel = ssh!(droplet["public"], "uname -r").strip
+      $mutex.synchronize { found[role] = rows; LOCK["image"]["kernel"] = kernel }
+      log "#{role}: #{rows.size} packages"
+    end
+    LOCK["apt"] = found
+    LOCK["resolved_at"] = Time.now.utc.iso8601
+    File.write(LOCK_PATH, JSON.pretty_generate(LOCK) + "\n")
+    log "wrote #{LOCK_PATH}"
+  ensure
+    destroy_everything(nil)
+  end
+end
+
+case ARGV.shift
+when "session" then session(ARGV.fetch(0))
+when "resolve" then resolve
+when "cleanup" then destroy_everything(nil)
+when "preflight" then preflight!; puts "preflight ok"
+else abort File.read(__FILE__).lines[1, 7].join
+end
