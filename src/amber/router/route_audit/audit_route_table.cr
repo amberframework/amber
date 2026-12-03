@@ -52,7 +52,7 @@ module Amber::Router::RouteAudit
         drawn_order = @router.drawn_order_of(terminal.priority)
         verb = list_of_leading_segments.first.segment
         list_of_elements = list_of_leading_segments[1..].map { |segment| PathElement.from_segment(segment) }
-        path = ExpandedPath.new(terminal.route, drawn_order, verb, list_of_elements, terminal.priority, terminal.full_path)
+        path = ExpandedPath.new(@router.list_of_drawn_routes[drawn_order], drawn_order, verb, list_of_elements, terminal.priority, terminal.full_path)
         list_of_expanded_paths << path
         (@collection_of_paths_by_drawn_order[drawn_order] ||= [] of ExpandedPath) << path
         (@collection_of_leading_segments_by_drawn_order[drawn_order] ||= [] of Array(Segment(Route))) << list_of_leading_segments
@@ -81,7 +81,7 @@ module Amber::Router::RouteAudit
     # *list_of_earlier* holds only the earlier paths that may share a
     # request with one of this route's paths; no other path can take
     # requests from it.
-    private def audit_one_route(route : Route, drawn_order : Int32, list_of_route_paths : Array(ExpandedPath), list_of_earlier : Array(ExpandedPath), alphabet : Array(SegmentSymbol)) : Nil
+    private def audit_one_route(route : DrawnRoute, drawn_order : Int32, list_of_route_paths : Array(ExpandedPath), list_of_earlier : Array(ExpandedPath), alphabet : Array(SegmentSymbol)) : Nil
       list_of_reachable = [] of ExpandedPath
       list_of_unreachable = [] of ExpandedPath
       list_of_unproven = [] of ExpandedPath
@@ -90,6 +90,9 @@ module Amber::Router::RouteAudit
       list_of_route_paths.each do |path|
         if !path.matchable?
           list_of_unmatchable << path
+        elsif list_of_earlier.empty?
+          # No earlier route can take its requests.
+          list_of_reachable << path
         elsif PathLanguage.proven_covered?(path, list_of_earlier, alphabet)
           list_of_unreachable << path
         elsif PathLanguage.request_proving_reachable(path, list_of_earlier, alphabet)
@@ -122,7 +125,7 @@ module Amber::Router::RouteAudit
       whole_route ? "This route " : "This part of the route (its optional segments expanded) "
     end
 
-    private def report_unreachable(route : Route, path : ExpandedPath, list_of_earlier : Array(ExpandedPath), alphabet : Array(SegmentSymbol), severity : Finding::Severity, whole_route : Bool) : Nil
+    private def report_unreachable(route : DrawnRoute, path : ExpandedPath, list_of_earlier : Array(ExpandedPath), alphabet : Array(SegmentSymbol), severity : Finding::Severity, whole_route : Bool) : Nil
       list_of_declared_earlier = list_of_earlier.reject(&.route.drawn_as_companion?)
       if COMPANION_VERBS.includes?(path.verb) && !PathLanguage.proven_covered?(path, list_of_declared_earlier, alphabet)
         # A companion answers it. When the companion repeats this line
@@ -155,7 +158,7 @@ module Amber::Router::RouteAudit
       end
     end
 
-    private def report_unproven(route : Route, path : ExpandedPath, list_of_earlier : Array(ExpandedPath), alphabet : Array(SegmentSymbol)) : Nil
+    private def report_unproven(route : DrawnRoute, path : ExpandedPath, list_of_earlier : Array(ExpandedPath), alphabet : Array(SegmentSymbol)) : Nil
       earlier = list_of_earlier.find { |candidate| PathLanguage.may_both_match?(path, candidate, alphabet) }
       add_finding(Finding::Category::MayBeShadowed, Finding::Severity::Warning, route, path.readable_path,
         "The audit cannot tell whether any request reaches this path: an earlier route's parameter rule may accept the same segments, and the audit cannot compare the two rules (custom rules, or rules of different kinds). Check it by hand, or draw it before the earlier route.",
@@ -166,7 +169,7 @@ module Amber::Router::RouteAudit
     # path's requests while not being a narrower case of it. An earlier
     # narrower route (`/pets/new` before `/pets/:id`) is the usual way to
     # carve out an exception and is not reported.
-    private def report_ambiguous_overlap(route : Route, drawn_order : Int32, path : ExpandedPath, list_of_earlier : Array(ExpandedPath), alphabet : Array(SegmentSymbol)) : Nil
+    private def report_ambiguous_overlap(route : DrawnRoute, drawn_order : Int32, path : ExpandedPath, list_of_earlier : Array(ExpandedPath), alphabet : Array(SegmentSymbol)) : Nil
       list_of_earlier.each do |earlier|
         next if earlier.drawn_order == drawn_order
         sample = PathLanguage.request_both_match(path, earlier, alphabet)
@@ -204,7 +207,7 @@ module Amber::Router::RouteAudit
 
     # The first of *list_of_later_routes* with a glob of another name at the
     # position of *stored_path*'s first glob, after the same segments.
-    private def route_replacing_glob_of(stored_path : String, list_of_later_routes : Array(Route)) : Route?
+    private def route_replacing_glob_of(stored_path : String, list_of_later_routes : Array(DrawnRoute)) : DrawnRoute?
       list_of_segments = stored_path.split('/', remove_empty: true)
       glob_index = list_of_segments.index(&.starts_with?('*'))
       return nil unless glob_index
@@ -251,7 +254,7 @@ module Amber::Router::RouteAudit
       end
     end
 
-    private def report_constraint_mismatch(route : Route, parameter_name : String, declared_rule : ParamConstraint?, applied_rule : ParamConstraint?) : Nil
+    private def report_constraint_mismatch(route : DrawnRoute, parameter_name : String, declared_rule : ParamConstraint?, applied_rule : ParamConstraint?) : Nil
       path = "#{route.scope}#{route.resource}"
       if declared_rule
         applied_description = applied_rule ? "with the rule #{applied_rule}" : "with no rule"
@@ -274,16 +277,16 @@ module Amber::Router::RouteAudit
       end
     end
 
-    private def add_finding(category : Finding::Category, severity : Finding::Severity, route : Route, path : String, explanation : String,
-                            other : Route? = nil, other_path : String? = nil, sample : String? = nil, relation : Finding::Relation = Finding::Relation::Earlier) : Nil
+    private def add_finding(category : Finding::Category, severity : Finding::Severity, route : DrawnRoute, path : String, explanation : String,
+                            other : DrawnRoute? = nil, other_path : String? = nil, sample : String? = nil, relation : Finding::Relation = Finding::Relation::Earlier) : Nil
       @list_of_findings << Finding.new(category, severity, route, path, explanation, other, other_path, sample, relation)
     end
 
     # Rebuilds the tree from the drawn routes and counts the bytes that took.
-    private def measure_table_bytes(list_of_drawn_routes : Array(Route)) : Int64
+    private def measure_table_bytes(list_of_drawn_routes : Array(DrawnRoute)) : Int64
       before = GC.stats.total_bytes
       rebuilt = RouteSet(Route).new
-      list_of_drawn_routes.each { |route| rebuilt.add(route.trail, route, route.constraints) }
+      list_of_drawn_routes.each { |drawn| rebuilt.add(drawn.trail, drawn.route, drawn.constraints) }
       after = GC.stats.total_bytes
       (after - before).to_i64
     end
@@ -372,7 +375,9 @@ module Amber::Router::RouteAudit
         class_sets_with_distinct_answers(list_of_classes).each do |list_of_class_indexes|
           ([list_of_class_indexes.size] + list_of_lengths).uniq.each do |length|
             next if length < list_of_class_indexes.size
-            if sample = untaken_sample(list_of_classes, list_of_class_indexes, length)
+            # Every length up to the next breakpoint gets the same answers.
+            band_end = list_of_lengths.select { |breakpoint| breakpoint > length }.min?
+            if sample = untaken_sample(list_of_classes, list_of_class_indexes, length, band_end)
               samples << sample
             end
           end
@@ -415,38 +420,65 @@ module Amber::Router::RouteAudit
         found.values
       end
 
-      # A segment of *length* characters that uses every class in
-      # *list_of_class_indexes* (one per position in turn, then any of
-      # them), the first such segment, in counting order, that is not one of
-      # the table's words. `nil` when every such segment is a table word.
-      private def untaken_sample(list_of_classes : Array({Array(Bool), Array(UInt8)}), list_of_class_indexes : Array(Int32), length : Int32) : String?
-        list_of_members = Array.new(length) do |position|
-          if position < list_of_class_indexes.size
-            list_of_classes[list_of_class_indexes[position]][1]
-          else
-            list_of_class_indexes.flat_map { |index| list_of_classes[index][1] }
+      # A segment that uses every class in *list_of_class_indexes* and is
+      # not one of the table's words, *length* characters long or longer but
+      # shorter than *band_end*, where the runs' answers are the same. `nil`
+      # only when every such segment is a table word, so the words already
+      # stand for the class combination.
+      private def untaken_sample(list_of_classes : Array({Array(Bool), Array(UInt8)}), list_of_class_indexes : Array(Int32), length : Int32, band_end : Int32?) : String?
+        longest_word = @taken_words.max_of?(&.bytesize) || 0
+        # A segment longer than every word is never a word.
+        last_length = Math.max(length, Math.min(band_end ? band_end - 1 : Int32::MAX, longest_word + 1))
+        (length..last_length).each do |candidate_length|
+          if sample = first_untaken_of_length(list_of_classes, list_of_class_indexes, candidate_length)
+            return sample
           end
-        end
-        counter = Array.new(length, 0)
-        (@taken_words.size + 1).times do
-          sample = String.new(Bytes.new(length) { |position| list_of_members[position][counter[position]] })
-          return sample unless @taken_words.includes?(sample)
-          return nil unless advance(counter, list_of_members)
         end
         nil
       end
 
-      # Moves *counter* to the next combination, last position fastest.
-      # False when it has gone through every one.
-      private def advance(counter : Array(Int32), list_of_members : Array(Array(UInt8))) : Bool
+      # The first segment, in counting order over the classes' characters,
+      # of *length* characters that uses every class in
+      # *list_of_class_indexes* and is not a table word.
+      private def first_untaken_of_length(list_of_classes : Array({Array(Bool), Array(UInt8)}), list_of_class_indexes : Array(Int32), length : Int32) : String?
+        list_of_members = list_of_class_indexes.flat_map { |index| list_of_classes[index][1] }
+        class_of_byte = {} of UInt8 => Int32
+        list_of_class_indexes.each { |index| list_of_classes[index][1].each { |byte| class_of_byte[byte] = index } }
+        needed_classes = list_of_class_indexes.to_set
+
+        # Start from one character of each class in turn, so the first
+        # candidate already uses them all in the common case.
+        counter = Array.new(length) do |position|
+          members_index = 0
+          if position < list_of_class_indexes.size
+            first_byte = list_of_classes[list_of_class_indexes[position]][1].first
+            members_index = list_of_members.index(first_byte) || 0
+          end
+          members_index
+        end
+        start = counter.dup
+        loop do
+          bytes = Bytes.new(length) { |position| list_of_members[counter[position]] }
+          used = bytes.map { |byte| class_of_byte[byte] }.to_set
+          if used == needed_classes
+            sample = String.new(bytes)
+            return sample unless @taken_words.includes?(sample)
+          end
+          advance(counter, list_of_members.size)
+          return nil if counter == start
+        end
+      end
+
+      # Moves *counter* to the next combination, last position fastest,
+      # wrapping around after the last one.
+      private def advance(counter : Array(Int32), member_count : Int32) : Nil
         position = counter.size - 1
         while position >= 0
           counter[position] += 1
-          return true if counter[position] < list_of_members[position].size
+          return if counter[position] < member_count
           counter[position] = 0
           position -= 1
         end
-        false
       end
 
       # Lengths where some run's answer can change: 1, each run's least

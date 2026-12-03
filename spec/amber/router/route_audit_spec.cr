@@ -360,6 +360,29 @@ module Amber::Router
       audit(router).has_errors?.should be_false
     end
 
+    it "finds a longer sample when every short one is a table word" do
+      router = Router.new
+      router.add(route_audit_route(0, "/x/y"))
+      router.add(route_audit_route(1, "/x/n"))
+      router.add(route_audit_route(2, "/x/:flag", {"flag" => ParamConstraints::CharacterRun.new("yn", 'y', 'n')}))
+      router.add(route_audit_route(3, "/p/:a", {"a" => ParamConstraints::CharacterRun.new("only_a", 'a')}))
+      router.add(route_audit_route(4, "/p/:b", {"b" => ParamConstraints::CharacterRun.new("only_b", 'b')}))
+      router.add(route_audit_route(5, "/p/ab"))
+      router.add(route_audit_route(6, "/p/:c", {"c" => ParamConstraints::CharacterRun.new("a_or_b", 'a', 'b')}))
+
+      router.match("GET", "/x/yy").payload.try(&.controller).should eq "R2"
+      router.match("GET", "/p/ba").payload.try(&.controller).should eq "R6"
+      audit(router).has_errors?.should be_false
+    end
+
+    it "stays silent about the first route with a custom rule" do
+      even = ParamConstraints::Custom.new("even") { |segment| segment.to_i?.try(&.even?) || false }
+      router = Router.new
+      router.add(route_audit_route(0, "/pages/:number", {"number" => even}))
+
+      audit(router).list_of_findings.should be_empty
+    end
+
     it "writes file paths relative to a given root" do
       router = Router.new
       router.draw :web do

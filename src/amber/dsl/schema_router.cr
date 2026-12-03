@@ -32,13 +32,10 @@ module Amber::DSL
       %route = Amber::Route.new(
         %verb, {{resource}}, %handler, {{action}}, valve, scope, "{{controller.id}}", {{constraints}},
         {% if route_name %}{{route_name}}{% else %}nil{% end %},
-        active_constraint,
-        {{file}},
-        {{line}},
-        {{companion}}
+        active_constraint
       )
 
-      router.add(%route)
+      router.add(%route, {{file}}, {{line}}, {{companion}})
 
       # Store route metadata for OpenAPI generation
       store_route_metadata({{controller.id.stringify}}, {{action.id.stringify}}, %verb, {{resource}})

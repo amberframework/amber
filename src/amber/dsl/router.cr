@@ -37,13 +37,10 @@ module Amber::DSL
       %route = Amber::Route.new(
         %verb, {{resource}}, %handler, {{action}}, valve, scope, "{{controller.id}}", {{constraints}},
         {% if route_name %}{{route_name}}{% else %}nil{% end %},
-        active_constraint,
-        {{file}},
-        {{line}},
-        {{companion}}
+        active_constraint
       )
 
-      router.add(%route)
+      router.add(%route, {{file}}, {{line}}, {{companion}})
       Amber::Schema::RouteRegistry.add_route({
         controller: {{controller.id.stringify}},
         action:     {{action.id.stringify}},

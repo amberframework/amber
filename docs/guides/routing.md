@@ -441,8 +441,9 @@ Three more rules complete the picture:
   later route.
 - Routes that draw the same `:name` at the same position share one parameter
   rule, the one the first of them declared.
-- A path that ends in a response extension (`/users/1.json`) may be looked
-  up a second time without it; see `Router#match`.
+- A path that ends in a known response extension (`/users/1.json`) is also
+  looked up without it, and that lookup usually comes first; see
+  `Router#match` for the order.
 
 ## Checking the Route Table
 
@@ -480,8 +481,8 @@ compared by value, never by label. Character-run rules (`:numeric`,
 and `OneOf` rules are judged exactly: the audit tries a sample segment for
 every combination of character classes and lengths the runs tell apart. For
 other rules (`:uuid`, `:slug`, custom ones) it proves what it can and
-otherwise says `may_be_shadowed` rather than guess. The second lookup
-without a response extension (see "Which Route Wins") is outside the audit.
+otherwise says `may_be_shadowed` rather than guess. The lookup without
+a response extension (see "Which Route Wins") is outside the audit.
 
 The build bytes it prints are read from the process-wide `GC.stats`, so they
 are approximate. The audit takes milliseconds on tables of thousands of

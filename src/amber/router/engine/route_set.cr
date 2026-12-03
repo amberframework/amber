@@ -30,6 +30,9 @@ module Amber::Router
     @trunk : RouteSet(T)?
     @route : T?
     @min_priority : Int32
+    # The most segments any path below this set has; a glob above it never
+    # needs a longer tail.
+    getter max_depth : Int32 = 0
 
     # Split segment storage by type for faster lookups.
     # Fixed segments use a Hash for O(1) lookup (the common case).
@@ -369,11 +372,13 @@ module Amber::Router
           # The glob takes one or more segments and the routes below it match
           # the rest. Try each tail, shortest first (the glob longest), and keep
           # the first-drawn route over all of them; stop once the glob's
-          # first-drawn route has matched, since no tail can beat it.
+          # first-drawn route has matched, since no tail can beat it, or once
+          # the tail is longer than any path below the glob.
           glob_start = current_segment.byte_offset
           tail_start = path.bytesize
           glob_winner : RoutedResult(T)? = nil
           glob_winner_end = 0
+          tail_segment_count = 0
           loop do
             glob_end = trim_separators(path, tail_start, glob_start)
             break unless glob_end > glob_start
@@ -386,6 +391,8 @@ module Amber::Router
               end
             end
 
+            tail_segment_count += 1
+            break if tail_segment_count > glob_set.max_depth
             previous = previous_segment(path, tail_start)
             break unless previous
             tail_start = previous.byte_offset
@@ -561,6 +568,8 @@ module Amber::Router
     # application route at the leaf. Uses an index to avoid O(n) Array#shift.
     protected def add(url_segments : Array(String), route : T, full_path : String, constraints : Hash(String, ParamConstraint), priority : Int32 = 0, index : Int32 = 0) : Nil
       @min_priority = priority if priority < @min_priority
+      remaining_segments = url_segments.size - index
+      @max_depth = remaining_segments if remaining_segments > @max_depth
 
       if index >= url_segments.size
         segment = TerminalSegment(T).new(route, full_path, priority)

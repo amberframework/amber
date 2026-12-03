@@ -1,6 +1,7 @@
 require "./engine"
 require "./scope"
 require "./route_info"
+require "./drawn_route"
 
 module Amber
   module Router
@@ -15,7 +16,7 @@ module Amber
       def initialize
         @routes = RouteSet(Route).new
         @routes_hash = {} of String => Route
-        @list_of_drawn_routes = [] of Route
+        @list_of_drawn_routes = [] of DrawnRoute
         @list_of_first_priorities = [] of Int32
         @named_routes = {} of Symbol => Route
         @extension_routes_drawn = false
@@ -51,10 +52,13 @@ module Amber
         scope.pop
       end
 
-      def add(route : Route)
+      # Adds *route* to the table. The routing DSL also passes where it drew
+      # the route and whether a verb line drew it on its own (a HEAD or
+      # OPTIONS companion); `RouteAudit` reports with them.
+      def add(route : Route, declared_in_file : String = "", declared_on_line : Int32 = 0, drawn_as_companion : Bool = false)
         build_node(route.verb, route.resource)
         @list_of_first_priorities << @routes.insert_count
-        @list_of_drawn_routes << route
+        @list_of_drawn_routes << DrawnRoute.new(route, declared_in_file, declared_on_line, drawn_as_companion)
         @extension_routes_drawn ||= spells_extension?(route.trail)
         @routes.add(route.trail, route, route.constraints)
         @routes_hash["#{route.controller.downcase}##{route.action.to_s.downcase}"] = route
@@ -150,7 +154,7 @@ module Amber
       # Every route added to this router, in the order it was drawn, companions
       # included. Unlike `#all_routes`, two routes with the same controller and
       # action both appear, which is what `RouteAudit` needs to find duplicates.
-      def list_of_drawn_routes : Array(Route)
+      def list_of_drawn_routes : Array(DrawnRoute)
         @list_of_drawn_routes
       end
 

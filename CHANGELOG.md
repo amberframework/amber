@@ -13,10 +13,11 @@
   through sample segments for every class combination the runs tell apart. Amber
   CLI's `amber routes --check` runs it and exits 1 on an error. A property
   spec checks it against the router on 300 random tables of 10,000 requests
-  each. To support it, routes record where they were drawn
-  (`Route#declared_in_file`, `#declared_on_line`) and whether a verb line
-  drew them on its own (`#drawn_as_companion?`), the router keeps
-  `#list_of_drawn_routes` in draw order, and `CharacterRun` gains
+  each. To support it, `Router#add` takes where the routing DSL drew a
+  route and whether a verb line drew it on its own, and `Router` keeps
+  `#list_of_drawn_routes` (`DrawnRoute`: the route, `#declared_in_file`,
+  `#declared_on_line`, `#drawn_as_companion?`) in draw order, outside the
+  tree, so `Route` and each lookup stay the size they were. `CharacterRun` gains
   `#includes_every_match_of?`, `#shares_a_match_with?` and
   `#accepts_character?`.
 - **Glob routes: a later route is no longer hidden by an earlier one whose
@@ -25,7 +26,9 @@
   below the glob before checking it against the request. It now tries each
   tail, shortest first, and keeps the first-drawn route that fits, with no
   allocation and no change in lookup time for the generated app's `/*`
-  catch-all (about 54 ns and 96 bytes, before and after). A route with two
+  catch-all (about 54 ns before and after; `Router#match` allocates about
+  192 bytes per lookup before and after). Tails stop at the deepest path
+  below the glob, so a long request costs no more than before. A route with two
   globs still never matches, which keeps every lookup linear in the
   request's length; the audit reports such routes.
 

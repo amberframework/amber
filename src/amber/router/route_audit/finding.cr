@@ -75,8 +75,8 @@ module Amber::Router::RouteAudit
     getter sample_request : String?
     getter explanation : String
 
-    def initialize(@category : Category, @severity : Severity, route : Route, @path : String, @explanation : String,
-                   other : Route? = nil, @other_path : String? = nil, @sample_request : String? = nil,
+    def initialize(@category : Category, @severity : Severity, route : DrawnRoute, @path : String, @explanation : String,
+                   other : DrawnRoute? = nil, @other_path : String? = nil, @sample_request : String? = nil,
                    @relation_to_other : Relation = Relation::Earlier)
       @verb = route.verb.upcase
       @declared_in_file = route.declared_in_file
@@ -116,7 +116,8 @@ module Amber::Router::RouteAudit
 
     private def location(file : String, line : Int32, relative_to : String?) : String
       return "(drawn outside the routing DSL)" if file.empty?
-      relative = relative_to && file.starts_with?(relative_to) ? file.lchop(relative_to).lchop('/') : file
+      root = relative_to.try { |folder| folder.ends_with?('/') ? folder : folder + '/' }
+      relative = root && file.starts_with?(root) ? file.lchop(root) : file
       "#{relative}:#{line}"
     end
   end
