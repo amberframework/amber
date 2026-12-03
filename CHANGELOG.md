@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **JSON and other document bodies are read without a 64 KiB heap buffer per request.**
+  `ParamBudget#read_bounded` and `#skip_bounded` (from the parameter-limit work in
+  #1419) allocated a fresh 64 KiB buffer for every body they read, so a 257-byte
+  JSON request allocated about 80 KiB. They now read through an 8 KiB buffer on
+  the fiber stack. On an M4 mini the schema-validated JSON benchmark went from
+  33-57 to 18-21 microseconds of server CPU per request. Limits and their errors
+  are unchanged.
+
 ## 2.0.0-beta.17 (2026-11-29)
 
 Amber 2.0.0-beta.17 finishes the move to Beryl: the one-release
