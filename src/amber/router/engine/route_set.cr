@@ -425,29 +425,6 @@ module Amber::Router
         return
       end
 
-      # Routes of one length below the glob: find where their tail starts and
-      # match forward from there, keeping no segment. A last segment that is
-      # none of the fixed words every route ends with ends the lookup before
-      # any walk; the forward match checks everything else. The forward match would follow a second glob,
-      # which never matches, so a set with one below keeps the tail search.
-      if list_of_glob_tail_depths.size == 1 && !glob_set.has_a_glob_below?
-        tail_depth = list_of_glob_tail_depths[0]
-        return unless branch_can_beat?(best, tail_depth.priority)
-        tail_start = path.bytesize
-        distance = 0
-        tail_depth.depth.times do
-          previous = previous_segment(path, tail_start)
-          return unless previous && previous.byte_offset > glob_start
-          distance += 1
-          return if distance == 1 && !tail_depth.may_take_word?(1, previous)
-          tail_start = previous.byte_offset
-        end
-        if winner = glob_set.select_best_span(path, tail_start)
-          return {winner, trim_separators(path, tail_start, glob_start)}
-        end
-        return
-      end
-
       # The segments found walking back, the last segment first; those past
       # the first TAIL_SEGMENTS_KEPT go to an array allocated only then.
       list_of_tail_segments = uninitialized StaticArray(SegmentView, TAIL_SEGMENTS_KEPT)
@@ -457,13 +434,37 @@ module Amber::Router
       # the other gives it. Kept on the stack; cleared only when used.
       known_verdict_bits = uninitialized StaticArray(UInt64, VERDICT_WORDS)
       verdict_bits = uninitialized StaticArray(UInt64, VERDICT_WORDS)
-      list_of_remembered_rules = glob_set.list_of_rules_worth_remembering
+      # Routes of one length below the glob (and no second glob) ask each
+      # rule once per segment, so they keep no answers.
+      has_one_length = list_of_glob_tail_depths.size == 1 && !glob_set.has_a_glob_below?
+      list_of_remembered_rules = has_one_length ? nil : glob_set.list_of_rules_worth_remembering
       if list_of_remembered_rules
         known_verdict_bits.fill(0_u64)
         verdict_bits.fill(0_u64)
       end
       tail = TailSegments.new(list_of_tail_segments.to_unsafe, deeper_tail_segments.to_unsafe,
         list_of_remembered_rules, known_verdict_bits.to_unsafe, verdict_bits.to_unsafe)
+      if has_one_length
+        tail_depth = list_of_glob_tail_depths[0]
+        return unless branch_can_beat?(best, tail_depth.priority)
+        depth = tail_depth.depth
+        tail_start = path.bytesize
+        # Walk back the tail once, keeping its segments on the stack; a last
+        # segment that is none of the fixed words every route ends with ends
+        # the lookup at once. A tail deeper than the stack keeps is matched
+        # forward from its start instead.
+        depth.times do |index|
+          previous = previous_segment(path, tail_start)
+          return unless previous && previous.byte_offset > glob_start
+          return if index == 0 && !tail_depth.may_take_word?(1, previous)
+          list_of_tail_segments[index] = previous if index < TAIL_SEGMENTS_KEPT
+          tail_start = previous.byte_offset
+        end
+        winner = depth <= TAIL_SEGMENTS_KEPT ? glob_set.select_best_tail(path, tail, depth) : glob_set.select_best_span(path, tail_start)
+        return {winner, trim_separators(path, tail_start, glob_start)} if winner
+        return
+      end
+
       segments_found = 0
       # Set once the walk reaches the glob's own first segment: no depth
       # past it can leave the glob a segment.
