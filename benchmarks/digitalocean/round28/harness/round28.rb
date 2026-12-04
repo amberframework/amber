@@ -26,6 +26,9 @@ KEY = File.expand_path("~/.ssh/agentc_droplets_id_ed25519")
 SSH_OPTS = ["-i", KEY, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
             "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30"]
 PORT = 41019
+UPSTREAM_PORT = 41020 # the Caddy row: the framework listens on 127.0.0.1 here, Caddy on PORT
+FRAMEWORKS = File.join(ROUND28, "frameworks")
+FRAMEWORK_BUILD_SECONDS = 3600
 MAX_DROPLET_HOURS = 3.0
 VPC_CANDIDATES = (160..175).map { |n| "10.#{n}.0.0/20" }
 $timeline = []
@@ -75,6 +78,30 @@ end
 
 def binary_flags(plan, spec)
   spec.fetch("build_flags", plan["build_flags"])
+end
+
+# AC6: the frameworks a cells file runs from tarballs (cells naming a "framework" without a
+# workload "binary"), plus caddy when any cell has the Caddy front.
+def tarball_frameworks(plan)
+  cells = plan.fetch("cells")
+  names = cells.select { |c| c["framework"] && !c["binary"] }.map { |c| c["framework"] }
+  names << "caddy" if cells.any? { |c| c["front"] == "caddy" }
+  names.uniq
+end
+
+def framework_json(name)
+  path = File.join(FRAMEWORKS, name, "framework.json")
+  File.exist?(path) ? JSON.parse(File.read(path)) : {}
+end
+
+# Optional target-side apt packages a framework's runtime needs, pinned like the lock's
+# ({spec, sha256}), installed by apt_pinned.sh as the role "fw-<name>".
+def render_framework_apt(dir, names)
+  names.each do |name|
+    rows = framework_json(name)["target_apt"] || []
+    next if rows.empty?
+    File.write(File.join(dir, "apt-fw-#{name}.txt"), rows.map { |row| "#{row["spec"]} #{row["sha256"]}\n" }.join)
+  end
 end
 
 # The remote scripts read plain text rendered from the lock, so the base image needs no JSON tool.
@@ -130,7 +157,8 @@ def preflight!(alongside = [])
   vpcs = doctl_json("vpcs", "list").select { |vpc| vpc["name"].start_with?("#{TAG}-") }
                                    .reject { |vpc| alongside.include?(vpc["name"].delete_prefix("#{TAG}-")) }
   abort "refusing to start: VPCs from an earlier session exist: #{vpcs.map { |v| v["name"] }.join(", ")} (run cleanup)" unless vpcs.empty?
-  status = run!("git", "-C", REPO, "status", "--porcelain", "--", "src", "benchmarks/schema_contract_http_server.cr", "benchmarks/digitalocean/round28/harness")
+  status = run!("git", "-C", REPO, "status", "--porcelain", "--", "src", "benchmarks/schema_contract_http_server.cr", "benchmarks/digitalocean/round28/harness",
+                "benchmarks/digitalocean/round28/frameworks")
   abort "refusing to start: commit the source and harness first; a run must name a commit\n#{status}" unless status.strip.empty?
 end
 
@@ -176,6 +204,84 @@ def push_harness(droplet, generated)
   ssh!(droplet["public_ip"], "mkdir -p /opt/amber-bench/harness")
   rsync!("#{HARNESS}/", "root@#{droplet["public_ip"]}:/opt/amber-bench/harness/")
   rsync!("#{generated}/", "root@#{droplet["public_ip"]}:/opt/amber-bench/harness/generated/")
+  # frameworks/ (smoke.rb, each framework's files) for the load generators' smoke checks; the
+  # builds themselves use `git archive` of the session's commit.
+  rsync!("#{FRAMEWORKS}/", "root@#{droplet["public_ip"]}:/opt/amber-bench/frameworks/") if File.directory?(FRAMEWORKS)
+end
+
+# Builds one framework on the builder with its own build.sh from the session's committed tree
+# (frameworks/INTERFACE: build.sh OUT_DIR writes OUT_DIR/<name>.tar.gz and build.json), at most
+# FRAMEWORK_BUILD_SECONDS. Returns its record, with the tarball's sha256 taken on the builder.
+def build_framework(builder, name, out_dir)
+  out = "/opt/amber-bench/fw-out/#{name}"
+  dir = "/opt/amber-bench/src-frameworks/benchmarks/digitalocean/round28/frameworks/#{name}"
+  local = File.join(out_dir, "build", "frameworks", name)
+  FileUtils.mkdir_p(local)
+  started = Time.now
+  log "building framework #{name}"
+  status = ssh!(builder["public_ip"], "rm -rf #{out}; mkdir -p #{out}; cd #{dir} && " \
+                "{ timeout #{FRAMEWORK_BUILD_SECONDS} bash build.sh #{out} > #{out}/build.log 2>&1; echo \"build_exit $?\"; }; " \
+                "test -f #{out}/#{name}.tar.gz && sha256sum #{out}/#{name}.tar.gz && stat -c 'bytes %s' #{out}/#{name}.tar.gz || echo 'no tarball'")
+  seconds = (Time.now - started).round
+  begin
+    rsync!("root@#{builder["public_ip"]}:#{out}/build.log", "#{local}/build.log")
+    rsync!("root@#{builder["public_ip"]}:#{out}/build.json", "#{local}/build.json")
+  rescue => e
+    log "framework #{name}: build files not fetched: #{e.message[0, 160]}"
+  end
+  exit_code = status[/build_exit (\d+)/, 1].to_i
+  sha = status[/\b([0-9a-f]{64})\s+\S+\.tar\.gz/, 1]
+  build_json = File.exist?("#{local}/build.json") ? (JSON.parse(File.read("#{local}/build.json")) rescue {"unparsed" => File.read("#{local}/build.json")}) : nil
+  record = {"name" => name, "build_exit" => exit_code, "build_seconds" => seconds, "tarball" => "#{out}/#{name}.tar.gz",
+            "tarball_sha256" => sha, "tarball_bytes" => status[/bytes (\d+)/, 1].to_i, "build_json" => build_json,
+            "build_json_names_tarball_sha256" => build_json ? JSON.generate(build_json).include?(sha.to_s) : false,
+            "framework_json" => framework_json(name), "run_dir" => "/opt/r28/#{name}"}
+  File.write("#{local}/build-record.json", JSON.pretty_generate(record) + "\n")
+  if exit_code != 0 || sha.nil?
+    tail = File.exist?("#{local}/build.log") ? File.readlines("#{local}/build.log").last(15).join : ""
+    raise "framework #{name} build failed (exit #{exit_code}, #{sha ? "tarball present" : "no tarball"}) after #{seconds} s:\n#{tail}"
+  end
+  raise "framework #{name}: build.json does not name the tarball sha256 #{sha}" unless record["build_json_names_tarball_sha256"]
+  log "framework #{name} built in #{seconds} s: #{sha} (#{record["tarball_bytes"]} bytes)"
+  record
+end
+
+# Copies a framework's tarball from the builder to TARGET over the private network, checks its
+# sha256 there, unpacks it into /opt/r28/<name> (where build.sh installed the toolchain on the
+# builder, so absolute paths agree) and finds run.sh at the top or inside one top-level folder.
+def install_framework(builder, target, record)
+  name = record["name"]
+  ssh!(builder["public_ip"], "ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@#{target["vpc_ip"]} 'mkdir -p /opt/r28' && " \
+                             "scp -q -i /root/.ssh/target_key -o BatchMode=yes #{record["tarball"]} root@#{target["vpc_ip"]}:/opt/r28/#{name}.tar.gz")
+  if File.exist?(File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{$scope}", "apt-fw-#{name}.txt"))
+    ssh!(target["public_ip"], "bash /opt/amber-bench/harness/remote/apt_pinned.sh install /opt/amber-bench/harness/generated fw-#{name}")
+  end
+  out = ssh!(target["public_ip"], <<~SH)
+    set -euo pipefail
+    got=$(sha256sum /opt/r28/#{name}.tar.gz | cut -d' ' -f1)
+    [ "$got" = "#{record["tarball_sha256"]}" ] || { echo "sha256 mismatch for #{name}: got $got want #{record["tarball_sha256"]}" >&2; exit 1; }
+    rm -rf /opt/r28/#{name}; mkdir -p /opt/r28/#{name}
+    tar -xzf /opt/r28/#{name}.tar.gz -C /opt/r28/#{name}
+    if [ -f /opt/r28/#{name}/run.sh ]; then dir=/opt/r28/#{name}
+    else dir=$(dirname "$(find /opt/r28/#{name} -mindepth 2 -maxdepth 2 -name run.sh | head -1)"); fi
+    [ -f "$dir/run.sh" ] || { echo "no run.sh in the #{name} tarball" >&2; exit 1; }
+    echo "verified $got"
+    echo "run_dir $dir"
+  SH
+  out[/run_dir (\S+)/, 1]
+end
+
+# A cell's directory name. AC6 cells: transport-framework-front-payload-Cn-routes; others as AC1.
+def cell_name(c, kind, binary)
+  if c["framework"]
+    parts = [c["transport"], c["framework"], c.fetch("front", "own")]
+    return (parts + ["idle", c["routes"]]).join("-") if kind == "idle"
+    return (parts + [c["payload"], "C#{c["connections"]}", c["routes"]]).join("-")
+  end
+  name = [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"], binary].join("-")
+  name = [c["transport"], c["dependency_chain"].delete("-"), "idle", c["routes"], binary].join("-") if kind == "idle"
+  name += "-soak#{c["measured_seconds"]}s" if kind == "soak"
+  name
 end
 
 def interface_for(droplet)
@@ -258,6 +364,10 @@ def session(cells_path, alongside)
   FileUtils.mkdir_p(File.join(out_dir, "session"))
   generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{session_id}") # one folder per session: concurrent sessions each render, build and copy their own
   render_generated(generated)
+  framework_names = tarball_frameworks(plan)
+  render_framework_apt(generated, framework_names)
+  missing = framework_names.reject { |name| File.exist?(File.join(FRAMEWORKS, name, "build.sh")) }
+  abort "cells name frameworks with no build.sh in #{FRAMEWORKS}: #{missing.join(", ")}" unless missing.empty?
   amber_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
   record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_commit" => amber_commit,
             "cells_file" => File.basename(cells_path), "plan" => plan, "lock" => LOCK,
@@ -295,6 +405,23 @@ def session(cells_path, alongside)
     end
     binaries = plan.fetch("binaries", {"head" => {"commit" => "HEAD"}})
     record["binaries"] = {}
+    record["frameworks"] = {}
+    record["frameworks_failed"] = {}
+    unless framework_names.empty?
+      ssh!(builder["public_ip"], "rm -rf /opt/amber-bench/src-frameworks; mkdir -p /opt/amber-bench/src-frameworks")
+      run!("bash", "-o", "pipefail", "-c", "git -C #{REPO} archive #{amber_commit} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'tar -x -C /opt/amber-bench/src-frameworks'")
+    end
+    # Frameworks build alongside the Crystal binaries; a framework that fails to build is
+    # recorded with its log tail and its cells are dropped, and the session goes on.
+    framework_threads = framework_names.map do |name|
+      Thread.new do
+        built = build_framework(builder, name, out_dir)
+        $mutex.synchronize { record["frameworks"][name] = built }
+      rescue => e
+        log "FRAMEWORK #{name} FAILED: #{e.message[0, 1500]}"
+        $mutex.synchronize { record["frameworks_failed"][name] = e.message }
+      end
+    end
     # Each binary builds in its own thread: a release build is one LLVM module, one core each.
     in_threads(binaries.each_with_index.to_a) do |(label, spec), index|
       commit = spec["commit"] == "HEAD" ? amber_commit : run!("git", "-C", REPO, "rev-parse", spec.fetch("commit")).strip
@@ -312,6 +439,7 @@ def session(cells_path, alongside)
                                    "compiler" => compiler, "compiler_lock" => LOCK.dig("compilers", compiler), "build_flags" => flags,
                                    "tls_library" => spec["tls_library"], "note" => spec["note"]} }
     end
+    framework_threads.each(&:join)
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/", "#{build_dir}/")
     local_bin = File.join(generated, "bin")
     FileUtils.rm_rf(local_bin)
@@ -338,6 +466,32 @@ def session(cells_path, alongside)
       pub = ssh!(loadgen["public_ip"], "cat /root/.ssh/target_key.pub").strip
       ssh!(target["public_ip"], "grep -qF '#{pub}' /root/.ssh/authorized_keys || echo '#{pub}' >> /root/.ssh/authorized_keys")
       ssh!(loadgen["public_ip"], "ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@#{target["vpc_ip"]} true")
+      # The builder copies framework tarballs to every target over the private network.
+      builder_pub = ssh!(builder["public_ip"], "cat /root/.ssh/target_key.pub").strip
+      ssh!(target["public_ip"], "grep -qF '#{builder_pub}' /root/.ssh/authorized_keys || echo '#{builder_pub}' >> /root/.ssh/authorized_keys")
+    end
+    if (caddy_failed = record["frameworks_failed"]["caddy"])
+      log "caddy did not build, so every Caddy-row cell is dropped: #{caddy_failed[0, 200]}"
+    end
+    run_dirs = Hash.new { |h, name| h[name] = {} }
+    in_threads(record["frameworks"].keys.product(pairs)) do |name, k|
+      begin
+        run_dir = install_framework(builder, droplets["p#{k}-target"], record["frameworks"][name])
+        $mutex.synchronize { run_dirs[name][k] = run_dir }
+        log "pair#{k} #{name} installed at #{run_dir}, sha256 verified"
+      rescue => e
+        $mutex.synchronize { record["frameworks_failed"][name] = "install on pair #{k}: #{e.message[0, 1500]}" }
+        log "FRAMEWORK #{name} install on pair#{k} FAILED: #{e.message[0, 500]}"
+      end
+    end
+    record["frameworks"].keys.each do |name|
+      dirs = run_dirs[name].values.uniq
+      record["frameworks_failed"][name] ||= "unpacked to different folders: #{run_dirs[name]}" if dirs.size > 1
+      if record["frameworks_failed"].key?(name)
+        record["frameworks"].delete(name)
+      else
+        record["frameworks"][name]["run_dir"] = dirs.first
+      end
     end
 
     # Calibration (PLAN 11a.3): the network path and the generator's headroom, proven per session.
@@ -418,15 +572,22 @@ def session(cells_path, alongside)
         "pair" => k, "target_private" => target["vpc_ip"], "port" => PORT,
         "target_interface" => interface_for(target), "loadgen_interface" => interface_for(loadgen),
         "cells" => plan["cells"].map do |c|
+          kind = c.fetch("kind", "throughput")
+          if c["framework"] && !c["binary"]
+            # A framework from its tarball: dropped when it (or Caddy, for the Caddy row) did not build.
+            next nil unless record["frameworks"].key?(c["framework"])
+            next nil if c["front"] == "caddy" && !record["frameworks"].key?("caddy")
+            next c.merge("kind" => kind, "front" => c.fetch("front", "own"), "name" => cell_name(c, kind, nil))
+          end
+          next nil if c["front"] == "caddy" && !record["frameworks"].key?("caddy")
           binary = c.fetch("binary", "head")
           raise "cell names unknown binary #{binary}" unless binaries.key?(binary)
           raise "cell chain #{c["dependency_chain"]} differs from binary #{binary}'s compiler" unless binary_compiler(plan, binaries[binary]) == c["dependency_chain"]
-          kind = c.fetch("kind", "throughput")
-          name = [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"], binary].join("-")
-          name = [c["transport"], c["dependency_chain"].delete("-"), "idle", c["routes"], binary].join("-") if kind == "idle"
-          name += "-soak#{c["measured_seconds"]}s" if kind == "soak"
-          c.merge("binary" => binary, "kind" => kind, "name" => name)
-        end,
+          extra = c["framework"] ? {"front" => c.fetch("front", "own")} : {}
+          c.merge("binary" => binary, "kind" => kind, "name" => cell_name(c, kind, binary)).merge(extra)
+        end.compact,
+        "frameworks" => record["frameworks"],
+        "upstream_port" => UPSTREAM_PORT,
         "runs_per_cell" => plan["runs_per_cell"], "warmup_seconds" => plan["warmup_seconds"], "measured_seconds" => plan["measured_seconds"],
         "handshake_seconds" => plan["handshake_seconds"], "profile_seconds" => plan["profile_seconds"],
         "out_dir" => "/opt/amber-bench/results/cells", "environment" => environment,
@@ -440,7 +601,7 @@ def session(cells_path, alongside)
         File.write(File.join(out_dir, "session", "run_cells-pair#{k}.log"), ssh!(loadgen["public_ip"], "ruby /opt/amber-bench/harness/remote/run_cells.rb /opt/amber-bench/run_config.json"))
       ensure
         # Whatever happened, bring back what the pair wrote before the droplets are destroyed.
-        ssh!(target["public_ip"], "systemctl show amber-bench --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent > /tmp/accounting.txt; journalctl -u amber-bench --no-pager > /tmp/journal.txt")
+        ssh!(target["public_ip"], "systemctl show amber-bench amber-bench-front --property=Id,ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent > /tmp/accounting.txt; journalctl -u amber-bench -u amber-bench-front --no-pager > /tmp/journal.txt")
         rsync!("root@#{loadgen["public_ip"]}:/opt/amber-bench/results/cells/", "#{out_dir}/")
         rsync!("root@#{target["public_ip"]}:/tmp/accounting.txt", "#{out_dir}/pairs/pair#{k}/target-service-accounting.txt")
         rsync!("root@#{target["public_ip"]}:/tmp/journal.txt", "#{out_dir}/pairs/pair#{k}/target-service-journal.txt")

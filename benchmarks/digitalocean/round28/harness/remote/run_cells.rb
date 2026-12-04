@@ -10,6 +10,14 @@
 # Cell kinds: "throughput" (the default: runs_per_cell measured runs in rotating order, each
 # followed by a new-connection run), "soak" (one long measured run, its own measured_seconds),
 # and "idle" (memory per held connection at each of idle_levels; PLAN section 4).
+#
+# AC6 cells name a "framework" and a "front" ("own": the server terminates TLS itself; "caddy":
+# Caddy terminates TLS 1.3 on PORT and proxies plain HTTP/1.1 to the server on
+# 127.0.0.1:UPSTREAM_PORT). A framework cell with a "binary" is the Crystal workload server (the
+# amber rows); any other framework runs from its tarball (CONFIG["frameworks"]) through its
+# run.sh, with PORT, MODE (tls|plain), BIND, TLS_CERT and TLS_KEY. The server is the systemd
+# unit amber-bench and Caddy the unit amber-bench-front; CPU and memory cover every process in
+# those units' cgroups (Puma workers, the BEAM's helpers, Caddy), each unit reported apart and summed.
 require "json"
 require "open3"
 require "fileutils"
@@ -25,6 +33,12 @@ SSH = ["ssh", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes", "-o", "Stric
 SCP = ["scp", "-q", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes"]
 PAYLOADS = "/opt/amber-bench/payloads"
 GC_FILE = "/var/lib/amber-bench/gc.tsv"
+UPSTREAM_PORT = CONFIG.fetch("upstream_port", PORT + 1)
+SERVER_UNIT = "amber-bench"
+FRONT_UNIT = "amber-bench-front"
+TLS_CERT = "/opt/amber-bench/tls/cert.pem"
+TLS_KEY = "/opt/amber-bench/tls/key.pem"
+SMOKE = "/opt/amber-bench/frameworks/smoke.rb"
 # The 512 MB target stops an idle cell when available memory falls below this (PLAN 11a.4).
 IDLE_MEMORY_FLOOR_KB = 32 * 1024
 
@@ -67,26 +81,57 @@ def tls?(cell)
   cell["transport"] == "T1"
 end
 
+# An AC6 cell names a framework; AC0-AC5 cells do not, and keep their original behavior.
+def framework_cell?(cell)
+  !cell["framework"].nil?
+end
+
+# The Crystal workload server (schema_contract_http_server): the only server with the
+# collector-statistics hook, so the only one whose allocation per request is measured.
+def workload_binary?(cell)
+  !cell["binary"].nil?
+end
+
+def caddy_front?(cell)
+  cell["front"] == "caddy"
+end
+
+def server_units(cell)
+  caddy_front?(cell) ? [SERVER_UNIT, FRONT_UNIT] : [SERVER_UNIT]
+end
+
 # One ssh round trip that returns the server's CPU ticks, memory, interface counters, socket
 # summary, system memory, established connections and a fresh collector line, parsed into a hash.
-SNAPSHOT_SCRIPT = <<~SH
-  pid=$(systemctl show -p MainPID --value amber-bench)
-  echo "@pid $pid"
-  echo "@time $(date +%s.%N)"
-  echo "@clk $(getconf CLK_TCK)"
-  echo "@stat $(cat /proc/$pid/stat)"
-  awk '/^(Rss|Pss|Anonymous):/ {print "@smaps " $1 " " $2}' /proc/$pid/smaps_rollup
-  for f in rx_bytes tx_bytes rx_packets tx_packets; do echo "@net $f $(cat /sys/class/net/#{TARGET_INTERFACE}/statistics/$f)"; done
-  awk '$1 == "TCP:" {print "@sockstat " $3 " " $5 " " $7 " " $9 " " $11}' /proc/net/sockstat
-  awk '/^(MemTotal|MemFree|MemAvailable|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables):/ {print "@meminfo " $1 " " $2}' /proc/meminfo
-  echo "@established $(ss -Htn state established '( sport = :#{PORT} )' | wc -l)"
-  kill -USR1 $pid; sleep 0.3
-  echo "@gc $(tail -1 #{GC_FILE})"
-SH
+# It also reads, for every unit of the cell's server (the framework and, in the Caddy row,
+# Caddy), the cgroup's CPU counters and each process's name and Rss, Pss and Anonymous memory.
+def snapshot_script(cell)
+  <<~SH
+    pid=$(systemctl show -p MainPID --value #{SERVER_UNIT})
+    echo "@pid $pid"
+    echo "@time $(date +%s.%N)"
+    echo "@clk $(getconf CLK_TCK)"
+    echo "@stat $(cat /proc/$pid/stat)"
+    awk '/^(Rss|Pss|Anonymous):/ {print "@smaps " $1 " " $2}' /proc/$pid/smaps_rollup
+    for unit in #{server_units(cell).join(" ")}; do
+      cg=$(systemctl show -p ControlGroup --value $unit)
+      [ -n "$cg" ] && [ -r /sys/fs/cgroup$cg/cpu.stat ] || continue
+      echo "@unit $unit $(systemctl show -p MainPID --value $unit) $(awk '{printf "%s=%s ", $1, $2}' /sys/fs/cgroup$cg/cpu.stat)"
+      for p in $(cat /sys/fs/cgroup$cg/cgroup.procs); do
+        [ -r /proc/$p/smaps_rollup ] || continue
+        awk -v u=$unit -v p=$p -v c="$(tr ' ' '_' < /proc/$p/comm)" '/^(Rss|Pss|Anonymous):/ {v[$1]=$2} END {print "@proc " u " " p " " c " " v["Rss:"]+0 " " v["Pss:"]+0 " " v["Anonymous:"]+0}' /proc/$p/smaps_rollup
+      done
+    done
+    for f in rx_bytes tx_bytes rx_packets tx_packets; do echo "@net $f $(cat /sys/class/net/#{TARGET_INTERFACE}/statistics/$f)"; done
+    awk '$1 == "TCP:" {print "@sockstat " $3 " " $5 " " $7 " " $9 " " $11}' /proc/net/sockstat
+    awk '/^(MemTotal|MemFree|MemAvailable|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables):/ {print "@meminfo " $1 " " $2}' /proc/meminfo
+    echo "@established $(ss -Htn state established '( sport = :#{PORT} )' | wc -l)"
+    #{workload_binary?(cell) ? "kill -USR1 $pid; sleep 0.3; echo \"@gc $(tail -1 #{GC_FILE})\"" : "true"}
+  SH
+end
 
-def target_snapshot
-  raw = on_target(SNAPSHOT_SCRIPT)
-  snap = {"raw" => raw, "smaps_kb" => {}, "net" => {}, "meminfo_kb" => {}}
+def target_snapshot(cell)
+  raw = on_target(snapshot_script(cell))
+  snap = {"raw" => raw, "smaps_kb" => {}, "net" => {}, "meminfo_kb" => {}, "units" => {}}
   raw.each_line do |line|
     key, rest = line.chomp.split(" ", 2)
     case key
@@ -110,12 +155,23 @@ def target_snapshot
       name, kb = rest.split
       snap["meminfo_kb"][name.delete(":")] = kb.to_i
     when "@established" then snap["established"] = rest.to_i
+    when "@unit"
+      unit, main_pid, *counters = rest.split
+      stat = counters.to_h { |pair| k, v = pair.split("=", 2); [k, v.to_i] }
+      snap["units"][unit] = {"main_pid" => main_pid.to_i, "cpu_usage_usec" => stat["usage_usec"], "cpu_user_usec" => stat["user_usec"],
+                             "cpu_system_usec" => stat["system_usec"], "processes" => []}
+    when "@proc"
+      unit, pid, comm, rss, pss, anon = rest.split
+      (snap["units"][unit] ||= {"processes" => []})["processes"] << {"pid" => pid.to_i, "comm" => comm, "rss_kb" => rss.to_i, "pss_kb" => pss.to_i, "anonymous_kb" => anon.to_i}
     when "@gc"
       cols = rest.split("\t").map(&:to_i)
       snap["gc"] = {"unix_ms" => cols[0], "heap_size" => cols[1], "free_bytes" => cols[2], "unmapped_bytes" => cols[3],
                     "bytes_since_gc" => cols[4], "total_bytes" => cols[5], "gc_no" => cols[6]}
     end
   end
+  processes = snap["units"].values.flat_map { |u| u["processes"] }
+  snap["tree"] = {"processes" => processes.size, "rss_kb" => processes.sum { |p| p["rss_kb"] }, "pss_kb" => processes.sum { |p| p["pss_kb"] },
+                  "anonymous_kb" => processes.sum { |p| p["anonymous_kb"] }, "cpu_usage_usec" => snap["units"].values.sum { |u| u["cpu_usage_usec"].to_i }}
   snap
 end
 
@@ -158,14 +214,35 @@ def sample_loadgen_cpu(path, stop)
   end
 end
 
-def cpu_json(pre, post, requests)
+# CPU per request. The main process's utime+stime (AC0-AC5's method) and, for every unit of the
+# server, its cgroup's usage_usec, which includes every process in the unit, exited ones too.
+# For an AC6 cell the headline figure is the whole tree's (every unit summed).
+def cpu_json(pre, post, requests, cell)
   ticks = (post["utime_ticks"] + post["stime_ticks"]) - (pre["utime_ticks"] + pre["stime_ticks"])
   seconds = ticks.to_f / pre["clk_tck"]
-  {"method" => "/proc/<pid>/stat utime+stime delta divided by completed requests",
-   "clk_tck" => pre["clk_tck"], "utime_ticks" => post["utime_ticks"] - pre["utime_ticks"],
-   "stime_ticks" => post["stime_ticks"] - pre["stime_ticks"], "cpu_seconds" => seconds,
-   "wall_seconds" => post["time"] - pre["time"], "completed_requests" => requests,
-   "cpu_microseconds_per_request" => requests.zero? ? nil : (seconds * 1_000_000 / requests).round(3)}
+  per_request = ->(usec) { requests.zero? || usec.nil? ? nil : (usec.to_f / requests).round(3) }
+  units = post.fetch("units", {}).to_h do |unit, after|
+    before = pre.fetch("units", {})[unit] || {}
+    delta = ->(key) { after[key] && before[key] ? after[key] - before[key] : nil }
+    [unit, {"cpu_usage_usec" => delta.("cpu_usage_usec"), "cpu_user_usec" => delta.("cpu_user_usec"), "cpu_system_usec" => delta.("cpu_system_usec"),
+            "cpu_microseconds_per_request" => per_request.(delta.("cpu_usage_usec")), "main_pid_before" => before["main_pid"], "main_pid_after" => after["main_pid"],
+            "processes_after" => after["processes"].map { |p| "#{p["comm"]}(#{p["pid"]})" }}]
+  end
+  tree_usec = units.values.map { |u| u["cpu_usage_usec"] }
+  tree_usec = tree_usec.empty? || tree_usec.include?(nil) ? nil : tree_usec.sum
+  main = requests.zero? ? nil : (seconds * 1_000_000 / requests).round(3)
+  record = {"method" => "/proc/<pid>/stat utime+stime delta divided by completed requests",
+            "clk_tck" => pre["clk_tck"], "utime_ticks" => post["utime_ticks"] - pre["utime_ticks"],
+            "stime_ticks" => post["stime_ticks"] - pre["stime_ticks"], "cpu_seconds" => seconds,
+            "wall_seconds" => post["time"] - pre["time"], "completed_requests" => requests,
+            "cpu_microseconds_per_request" => main,
+            "main_process_cpu_microseconds_per_request" => main,
+            "units" => units, "tree_cpu_usage_usec" => tree_usec, "tree_cpu_microseconds_per_request" => per_request.(tree_usec)}
+  if framework_cell?(cell)
+    record["method"] = "the cgroup usage_usec delta of every unit of the server (#{server_units(cell).join(" + ")}: every process in each, exited ones included), summed, divided by completed requests; main_process_cpu_microseconds_per_request is the main process's /proc/<pid>/stat utime+stime alone"
+    record["cpu_microseconds_per_request"] = record["tree_cpu_microseconds_per_request"]
+  end
+  record
 end
 
 def wire_json(pre, post, lg_pre, lg_post, requests)
@@ -181,6 +258,10 @@ def wire_json(pre, post, lg_pre, lg_post, requests)
 end
 
 def alloc_json(pre, post, requests)
+  unless pre["gc"] && post["gc"]
+    return {"method" => "n/a: allocation per request is read from the Crystal workload server's collector statistics hook; other servers have none",
+            "bytes_per_request" => nil, "completed_requests" => requests}
+  end
   bytes = post["gc"]["total_bytes"] - pre["gc"]["total_bytes"]
   {"method" => "GC.stats total_bytes delta divided by completed requests (includes the sampler's once-a-second stats lines)",
    "total_bytes_delta" => bytes, "collections" => post["gc"]["gc_no"] - pre["gc"]["gc_no"], "completed_requests" => requests,
@@ -188,7 +269,27 @@ def alloc_json(pre, post, requests)
    "heap_size_before" => pre["gc"]["heap_size"], "heap_size_after" => post["gc"]["heap_size"]}
 end
 
-def per_connection_json(pre, smaps_path, sockstat_path, connections)
+# Memory per busy connection from the whole process tree's Pss (tree.tsv "tree" lines): the
+# steady median and the peak during the run, each minus the tree's Pss at 0 connections just
+# before the run, divided by the connections.
+def tree_pss_json(pre, tree_path, connections)
+  rows = File.readlines(tree_path).drop(1).map { |l| l.chomp.split("\t") }
+  tree = rows.select { |r| r[1] == "tree" }.map { |r| [r[0].to_f, r[4].to_i] }
+  units = rows.reject { |r| r[1] == "tree" }.group_by { |r| r[1] }.to_h do |unit, list|
+    pss = list.map { |r| r[4].to_i }
+    [unit, {"pss_kb_peak" => pss.max, "pss_kb_median" => pss.sort[pss.size / 2], "processes_max" => list.map { |r| r[2].to_i }.max}]
+  end
+  steady = tree.drop(5).map(&:last).sort
+  at_zero = pre.dig("tree", "pss_kb")
+  median = steady.empty? ? nil : steady[steady.size / 2]
+  peak = tree.map(&:last).max
+  per = ->(kb) { kb && at_zero ? ((kb - at_zero) * 1024.0 / connections).round : nil }
+  {"method" => "Pss summed over every process of every unit of the server (tree.tsv), minus the sum at 0 open connections just before the run, divided by connections",
+   "connections" => connections, "tree_pss_kb_at_0" => at_zero, "tree_pss_kb_steady_median" => median, "tree_pss_kb_peak" => peak,
+   "tree_pss_bytes_per_connection_steady" => per.(median), "tree_pss_bytes_per_connection_peak" => per.(peak), "units" => units}
+end
+
+def per_connection_json(pre, smaps_path, sockstat_path, connections, tree_path = nil)
   rows = File.readlines(smaps_path).drop(1).map { |l| l.split("\t").map(&:to_f) }
   steady = rows.drop(5) # skip the first five seconds while connections open
   rss = steady.map { |r| r[1] }.sort
@@ -203,19 +304,28 @@ def per_connection_json(pre, smaps_path, sockstat_path, connections)
    "process_rss_kb_at_0" => pre["smaps_kb"]["rss"], "process_rss_kb_steady_median" => median_rss,
    "process_bytes_per_connection" => process,
    "kernel_tcp_mem_pages_at_0" => pre["sockstat"]["mem_pages"], "kernel_tcp_mem_pages_steady_median" => median_pages,
-   "kernel_bytes_per_connection" => kernel}
+   "kernel_bytes_per_connection" => kernel}.merge(tree_path && File.exist?(tree_path) ? {"process_tree" => tree_pss_json(pre, tree_path, connections)} : {})
 end
 
 def gc_window(start_ms, finish_ms, path)
+  header = "unix_ms\theap_size\tfree_bytes\tunmapped_bytes\tbytes_since_gc\ttotal_bytes\tgc_no\n"
+  if start_ms.nil? || finish_ms.nil?
+    File.write(path, header + "# n/a: only the Crystal workload server writes collector statistics\n")
+    return
+  end
   lines = on_target("cat #{GC_FILE}").lines.select do |l|
     ms = l.to_i
     ms >= start_ms && ms <= finish_ms
   end
-  File.write(path, "unix_ms\theap_size\tfree_bytes\tunmapped_bytes\tbytes_since_gc\ttotal_bytes\tgc_no\n" + lines.join)
+  File.write(path, header + lines.join)
 end
 
-def start_sampler(pid, sampler_dir)
-  on_target("rm -rf #{sampler_dir}; nohup /opt/amber-bench/harness/remote/target_sampler.sh #{pid} #{sampler_dir} >/dev/null 2>&1 & echo $! > #{sampler_dir}.pid")
+# The sampler follows the main process PID; for every unit of the cell's server it also sums
+# the unit's processes into tree.tsv. AC6 cells put the tree sums in smaps.tsv as well.
+def start_sampler(pid, sampler_dir, cell)
+  units = server_units(cell).map { |unit| "#{unit}=/sys/fs/cgroup$(systemctl show -p ControlGroup --value #{unit})" }
+  on_target("rm -rf #{sampler_dir}; nohup /opt/amber-bench/harness/remote/target_sampler.sh #{pid} #{sampler_dir} " \
+            "#{workload_binary?(cell) ? "yes" : "no"} #{framework_cell?(cell) ? "yes" : "no"} #{units.join(" ")} >/dev/null 2>&1 & echo $! > #{sampler_dir}.pid")
 end
 
 # Stop by pid file: pkill -f would also match the remote shell running it, whose command line holds the pattern.
@@ -224,7 +334,7 @@ def stop_sampler(sampler_dir)
 end
 
 def fetch_sampler_files(sampler_dir, run_dir)
-  %w[smaps.tsv proc_stat.tsv sockstat.tsv].each { |f| run!(*SCP, "root@#{TARGET}:#{sampler_dir}/#{f}", File.join(run_dir, f)) }
+  %w[smaps.tsv proc_stat.tsv sockstat.tsv tree.tsv].each { |f| run!(*SCP, "root@#{TARGET}:#{sampler_dir}/#{f}", File.join(run_dir, f)) }
 end
 
 # TLS proof for a T1 server, once per server variant and pair: what openssl's client negotiates,
@@ -243,9 +353,9 @@ def measured_run(cell, run_dir, first_of_variant)
   FileUtils.mkdir_p(run_dir)
   seconds = cell.fetch("measured_seconds", CONFIG.fetch("measured_seconds"))
   File.write(File.join(run_dir, "slab.txt"), "== before\n" + slab_text)
-  pre = target_snapshot
+  pre = target_snapshot(cell)
   sampler_dir = "/tmp/sampler-#{File.basename(run_dir)}"
-  start_sampler(pre["pid"], sampler_dir)
+  start_sampler(pre["pid"], sampler_dir, cell)
   stop = {now: false}
   cpu_thread = sample_loadgen_cpu(File.join(run_dir, "loadgen_proc_stat.tsv"), stop)
   pcap_thread = Thread.new do
@@ -256,20 +366,20 @@ def measured_run(cell, run_dir, first_of_variant)
   lg_pre = loadgen_net
   run!(*oha_command(cell, seconds, File.join(run_dir, "load.json")))
   lg_post = loadgen_net
-  post = target_snapshot
+  post = target_snapshot(cell)
   stop[:now] = true
   [cpu_thread, pcap_thread].each(&:join)
   stop_sampler(sampler_dir)
   File.open(File.join(run_dir, "slab.txt"), "a") { |f| f.puts "== after", slab_text }
   fetch_sampler_files(sampler_dir, run_dir)
-  gc_window(pre["gc"]["unix_ms"], post["gc"]["unix_ms"], File.join(run_dir, "gc.tsv"))
+  gc_window(pre.dig("gc", "unix_ms"), post.dig("gc", "unix_ms"), File.join(run_dir, "gc.tsv"))
   load = JSON.parse(File.read(File.join(run_dir, "load.json")))
   requests = completed_requests(load)
   write = ->(name, data) { File.write(File.join(run_dir, name), JSON.pretty_generate(data) + "\n") }
-  write.("cpu.json", cpu_json(pre, post, requests))
+  write.("cpu.json", cpu_json(pre, post, requests, cell))
   write.("alloc.json", alloc_json(pre, post, requests))
   write.("wire.json", wire_json(pre, post, lg_pre, lg_post, requests))
-  write.("per_connection.json", per_connection_json(pre, File.join(run_dir, "smaps.tsv"), File.join(run_dir, "sockstat.tsv"), cell["connections"]))
+  write.("per_connection.json", per_connection_json(pre, File.join(run_dir, "smaps.tsv"), File.join(run_dir, "sockstat.tsv"), cell["connections"], File.join(run_dir, "tree.tsv")))
   write.("snapshots.json", {"before" => pre, "after" => post})
 
   # A new connection per request (keep-alive off): at T0 the plain-TCP floor, at T1 a full
@@ -277,7 +387,7 @@ def measured_run(cell, run_dir, first_of_variant)
   unless cell["kind"] == "soak"
     hs_dir = File.join(run_dir, "handshake")
     FileUtils.mkdir_p(hs_dir)
-    hs_pre = target_snapshot
+    hs_pre = target_snapshot(cell)
     capture = nil
     if tls?(cell) && first_of_variant
       capture = Thread.new do
@@ -288,9 +398,9 @@ def measured_run(cell, run_dir, first_of_variant)
     end
     run!(*oha_command(cell, CONFIG.fetch("handshake_seconds"), File.join(hs_dir, "load.json"), keepalive: false))
     capture&.join
-    hs_post = target_snapshot
+    hs_post = target_snapshot(cell)
     hs_load = JSON.parse(File.read(File.join(hs_dir, "load.json")))
-    File.write(File.join(hs_dir, "cpu.json"), JSON.pretty_generate(cpu_json(hs_pre, hs_post, completed_requests(hs_load)).merge("keepalive" => false, "transport" => cell["transport"])) + "\n")
+    File.write(File.join(hs_dir, "cpu.json"), JSON.pretty_generate(cpu_json(hs_pre, hs_post, completed_requests(hs_load), cell).merge("keepalive" => false, "transport" => cell["transport"])) + "\n")
     # oha's TLS client resumes sessions (most ServerHellos in tls_handshakes.pcap carry
     # pre_shared_key; analyze.rb counts the share), so the run above measures mostly resumed handshakes. A full handshake, with the
     # certificate and its signature, is measured here on the P0 cells: 16 openssl s_time clients
@@ -299,7 +409,7 @@ def measured_run(cell, run_dir, first_of_variant)
       full_dir = File.join(run_dir, "full_handshake")
       FileUtils.mkdir_p(full_dir)
       seconds = CONFIG.fetch("handshake_seconds")
-      full_pre = target_snapshot
+      full_pre = target_snapshot(cell)
       full_capture = nil
       if first_of_variant
         full_capture = Thread.new do
@@ -314,10 +424,10 @@ def measured_run(cell, run_dir, first_of_variant)
       clients.each(&:join)
       wall_seconds = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started # the 16 clients, start to last exit
       full_capture&.join
-      full_post = target_snapshot
+      full_post = target_snapshot(cell)
       outputs = (1..16).map { |i| File.read(File.join(full_dir, "s_time-#{i}.txt")) }
       connections = outputs.sum { |text| text[/(\d+) connections in [\d.]+s/, 1].to_i }
-      File.write(File.join(full_dir, "cpu.json"), JSON.pretty_generate(cpu_json(full_pre, full_post, connections).merge(
+      File.write(File.join(full_dir, "cpu.json"), JSON.pretty_generate(cpu_json(full_pre, full_post, connections, cell).merge(
         "method" => "server utime+stime delta divided by full TLS 1.3 handshakes (each with one GET), from 16 concurrent `#{command}`",
         "connections_per_second" => (connections / wall_seconds).round(1), "clients_wall_seconds" => wall_seconds.round(2), "clients" => 16, "command" => command)) + "\n")
     end
@@ -327,43 +437,124 @@ def measured_run(cell, run_dir, first_of_variant)
   env = CONFIG.fetch("environment").merge(
     "cell" => cell, "run_dir" => run_dir, "server_pid" => pre["pid"], "server_arguments" => server_arguments(cell),
     "measured_window_utc" => [Time.at(pre["time"]).utc.iso8601(3), Time.at(post["time"]).utc.iso8601(3)],
+    "server_units" => server_units(cell), "server_start" => $server_start, "framework" => framework_record(cell),
+    "process_tree_before" => pre["units"], "process_tree_after" => post["units"],
     "oha_command" => oha_command(cell, seconds, "load.json"),
     "handshake_command" => cell["kind"] == "soak" ? nil : oha_command(cell, CONFIG.fetch("handshake_seconds"), "handshake/load.json", keepalive: false))
   write.("environment.json", env)
   log "#{cell["name"]} #{File.basename(run_dir)} rps=#{load.dig("summary", "requestsPerSec").round} requests=#{requests} statuses=#{load["statusCodeDistribution"]} errors=#{load["errorDistribution"]}"
 end
 
+# The workload server's arguments. Behind Caddy it serves plain HTTP/1.1 on loopback.
 def server_arguments(cell)
   table = ROUTE_TABLES.fetch(cell["routes"])
-  CONFIG.fetch("server_arguments") + ["--filler-routes=#{table["filler"]}", "--shadowed-routes=#{table["shadowed"]}"] +
-    (tls?(cell) ? CONFIG.fetch("tls_arguments") : [])
+  base = CONFIG.fetch("server_arguments")
+  if caddy_front?(cell)
+    base = base.map { |a| a.start_with?("--host=") ? "--host=127.0.0.1" : a.start_with?("--port=") ? "--port=#{UPSTREAM_PORT}" : a }
+  end
+  base + ["--filler-routes=#{table["filler"]}", "--shadowed-routes=#{table["shadowed"]}"] +
+    (tls?(cell) && !caddy_front?(cell) ? CONFIG.fetch("tls_arguments") : [])
+end
+
+# What the cell's framework is, for environment.json: framework.json, build.json and the
+# tarball's sha256 (frameworks run from a tarball), or the workload binary (the amber rows).
+def framework_record(cell)
+  return nil unless framework_cell?(cell)
+  record = {"name" => cell["framework"], "front" => cell["front"]}
+  record["tarball"] = CONFIG.fetch("frameworks").fetch(cell["framework"]) unless workload_binary?(cell)
+  record["caddy"] = CONFIG.fetch("frameworks").fetch("caddy") if caddy_front?(cell)
+  record
+end
+
+# The environment a framework's run.sh reads (frameworks/INTERFACE in the vault, AC6).
+def framework_environment(cell)
+  if caddy_front?(cell)
+    {"PORT" => UPSTREAM_PORT, "MODE" => "plain", "BIND" => "127.0.0.1", "TLS_CERT" => TLS_CERT, "TLS_KEY" => TLS_KEY}
+  else
+    {"PORT" => PORT, "MODE" => tls?(cell) ? "tls" : "plain", "BIND" => TARGET, "TLS_CERT" => TLS_CERT, "TLS_KEY" => TLS_KEY}
+  end
+end
+
+def systemd_run(unit, run_dir, environment, command)
+  setenv = {"HOME" => "/root", "LANG" => "C.UTF-8"}.merge(environment).map { |k, v| "--setenv=#{k}=#{v}" }.join(" ")
+  "systemctl stop #{unit} 2>/dev/null; systemctl reset-failed #{unit} 2>/dev/null; " \
+    "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 --property=WorkingDirectory=#{run_dir} #{setenv} #{command} >/dev/null"
+end
+
+def wait_listening(port, seconds)
+  "for i in $(seq 1 #{seconds * 4}); do ss -Hltn '( sport = :#{port} )' | grep -q . && break; sleep 0.25; done; ss -Hltn '( sport = :#{port} )' | grep -q ."
 end
 
 # Runs one labeled server binary as the transient unit UNIT on the target (stopping whatever
 # that unit ran before), waits until it listens, records how long that took and its memory
-# at rest, and returns its pid.
+# at rest, and returns its pid. A framework cell that is not a workload binary runs its
+# tarball's run.sh instead; in the Caddy row the server listens on loopback and Caddy, the
+# unit amber-bench-front, terminates TLS on PORT in front of it.
 def start_server(unit, binary_file, cell)
-  arguments = server_arguments(cell).join(" ")
   started = Time.now
-  on_target("systemctl stop #{unit} 2>/dev/null; systemctl reset-failed #{unit} 2>/dev/null; rm -f #{GC_FILE}; " \
-            "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 /opt/amber-bench/bin/#{binary_file} #{arguments} >/dev/null; " \
-            "for i in $(seq 1 240); do ss -Hltn '( sport = :#{PORT} )' | grep -q . && break; sleep 0.25; done")
+  stop_front = unit == SERVER_UNIT ? "systemctl stop #{FRONT_UNIT} 2>/dev/null; systemctl reset-failed #{FRONT_UNIT} 2>/dev/null; " : ""
+  listen_port = caddy_front?(cell) ? UPSTREAM_PORT : PORT
+  if workload_binary?(cell)
+    arguments = server_arguments(cell).join(" ")
+    command = "/opt/amber-bench/bin/#{binary_file} #{arguments}"
+    on_target("#{stop_front}systemctl stop #{unit} 2>/dev/null; systemctl reset-failed #{unit} 2>/dev/null; rm -f #{GC_FILE}; " \
+              "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 #{command} >/dev/null; " \
+              "#{wait_listening(listen_port, 60)} || true")
+  else
+    framework = CONFIG.fetch("frameworks").fetch(cell["framework"])
+    environment = framework_environment(cell)
+    command = "/bin/bash #{framework["run_dir"]}/run.sh"
+    arguments = environment.map { |k, v| "#{k}=#{v}" }.join(" ")
+    on_target("#{stop_front}#{systemd_run(unit, framework["run_dir"], environment, command)}; #{wait_listening(listen_port, 120)} || " \
+              "{ journalctl -u #{unit} --no-pager -o cat | tail -40 >&2; exit 1; }")
+  end
+  if caddy_front?(cell)
+    caddy = CONFIG.fetch("frameworks").fetch("caddy")
+    front_env = {"PORT" => PORT, "UPSTREAM_PORT" => UPSTREAM_PORT, "TLS_CERT" => TLS_CERT, "TLS_KEY" => TLS_KEY, "BIND" => TARGET}
+    on_target("#{systemd_run(FRONT_UNIT, caddy["run_dir"], front_env, "/bin/bash #{caddy["run_dir"]}/run.sh")}; #{wait_listening(PORT, 60)} || " \
+              "{ journalctl -u #{FRONT_UNIT} --no-pager -o cat | tail -40 >&2; exit 1; }")
+    arguments += " | front: caddy #{front_env.map { |k, v| "#{k}=#{v}" }.join(" ")}"
+  end
   listening_seconds = (Time.now - started).round(2)
   pid = on_target("systemctl show -p MainPID --value #{unit}").strip.to_i
   raise "#{binary_file} did not start" if pid.zero?
   rest = on_target("sleep 1; awk '/^(Rss|Anonymous):/ {print $1 $2}' /proc/#{pid}/smaps_rollup; journalctl -u #{unit} --no-pager -o cat | grep READY | tail -1")
-  File.open(File.join(OUT, "server_starts-pair#{CONFIG["pair"]}.jsonl"), "a") do |f|
-    f.puts JSON.generate({"unit" => unit, "binary" => binary_file, "variant" => variant(cell), "arguments" => arguments, "pid" => pid,
-                          "seconds_until_listening_including_ssh" => listening_seconds, "at_rest" => rest.strip, "at" => Time.now.utc.iso8601})
+  tree = begin
+    target_snapshot(cell)["tree"]
+  rescue => e
+    {"error" => e.message[0, 200]}
   end
+  $server_start = {"unit" => unit, "binary" => binary_file, "variant" => variant(cell), "command" => command, "arguments" => arguments, "pid" => pid,
+                   "seconds_until_listening_including_ssh" => listening_seconds, "at_rest" => rest.strip,
+                   "tree_at_rest" => tree, "at" => Time.now.utc.iso8601}
+  File.open(File.join(OUT, "server_starts-pair#{CONFIG["pair"]}.jsonl"), "a") { |f| f.puts JSON.generate($server_start) }
   pid
 end
 
 def variant(cell)
+  return [cell["framework"], cell["front"], cell["binary"], cell["transport"], cell["routes"]].compact.join("/") if framework_cell?(cell)
   [cell["binary"], cell["transport"], cell["routes"]].join("/")
 end
 
 $serving = nil
+$smoked = {}
+
+# frameworks/smoke.rb against a framework's server, once per variant and pair, before its
+# first measured run: P0 and P1 byte for byte as Amber's, a bad P1 gets 422, TLS 1.2 refused,
+# TLS 1.3 with AES-128-GCM and X25519. The output is kept; a failed smoke stops nothing.
+def smoke(cell)
+  return unless framework_cell?(cell) && cell["kind"] != "idle" && File.exist?(SMOKE)
+  return if $smoked[variant(cell)]
+  $smoked[variant(cell)] = true
+  dir = File.join(OUT, "smoke")
+  FileUtils.mkdir_p(dir)
+  name = "#{variant(cell).tr("/", "_")}-pair#{CONFIG["pair"]}"
+  command = ["ruby", SMOKE, "--host", TARGET, "--port", PORT.to_s, "--scheme", tls?(cell) ? "https" : "http", "--name", variant(cell),
+             "--json-out", File.join(dir, "#{name}.json")]
+  out, status = Open3.capture2e("timeout", "180", *command)
+  File.write(File.join(dir, "#{name}.txt"), "$ #{command.join(" ")}\n#{out}\nexit status #{status.exitstatus}\n")
+  log "smoke #{variant(cell)}: exit #{status.exitstatus}"
+end
 
 # Makes the measured service run CELL's variant (binary, transport, route table); after a
 # switch, or when FRESH asks for a new process, it warms the new process before any measured
@@ -371,11 +562,12 @@ $serving = nil
 def serve(cell, fresh: false)
   return false if $serving == variant(cell) && !fresh
   if $serving
-    on_target("systemctl show amber-bench --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent >> /tmp/accounting-measured.txt; echo >> /tmp/accounting-measured.txt")
+    on_target("systemctl show #{SERVER_UNIT} #{FRONT_UNIT} --property=Id,ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent >> /tmp/accounting-measured.txt; echo >> /tmp/accounting-measured.txt")
   end
   $serving = nil
-  pid = start_server("amber-bench", "schema_contract_http_server-#{cell["binary"]}", cell)
+  pid = start_server(SERVER_UNIT, "schema_contract_http_server-#{cell["binary"]}", cell)
   $serving = variant(cell)
+  smoke(cell)
   warm = cell["kind"] == "idle" ? cell.merge("payload" => "P0", "connections" => 16) : cell
   log "serving #{$serving} (pid #{pid}); warmup #{cell["name"]}"
   run!(*oha_command(warm, CONFIG.fetch("warmup_seconds"), File.join(OUT, "warmup-#{cell["name"]}-#{Time.now.to_i}.json")))
@@ -397,9 +589,9 @@ def idle_cell(cell, dir)
   pause = CONFIG.fetch("idle_pause_seconds")
   batch = CONFIG.fetch("idle_batch", 250)
   File.write(File.join(dir, "slab.txt"), "== level 0\n" + slab_text)
-  base = target_snapshot
+  base = target_snapshot(cell)
   sampler_dir = "/tmp/sampler-#{cell["name"]}"
-  start_sampler(base["pid"], sampler_dir)
+  start_sampler(base["pid"], sampler_dir, cell)
   stop = {now: false}
   cpu_thread = sample_loadgen_cpu(File.join(dir, "loadgen_proc_stat.tsv"), stop)
   status_path = "/tmp/idle-#{cell["name"]}.status"
@@ -439,7 +631,7 @@ def idle_cell(cell, dir)
         when "AT", "STOPPED"
           held = event[0] == "AT" ? event[2].to_i : event[1].to_i
           sleep [pause / 2, 15].min
-          snap = target_snapshot
+          snap = target_snapshot(cell)
           File.open(File.join(dir, "slab.txt"), "a") { |f| f.puts "== #{event[0]} #{event[1]}", slab_text }
           rows << {"label" => "#{event[0]} #{event[1]}", "held" => held, "snapshot" => snap}
           write_idle_files(dir, rows, base, levels, pause, batch, result)
@@ -457,7 +649,7 @@ def idle_cell(cell, dir)
     stop_holder(holder_pid)
     sleep 10
     begin
-      rows << {"label" => "after close", "held" => 0, "snapshot" => target_snapshot}
+      rows << {"label" => "after close", "held" => 0, "snapshot" => target_snapshot(cell)}
     rescue => e
       log "#{cell["name"]} no after-close reading: #{e.message[0, 200]}"
     end
@@ -497,11 +689,22 @@ def write_idle_files(dir, rows, base, levels, pause, batch, result)
     snap = row["snapshot"]
     held = row["held"]
     per = ->(now_kb, base_kb) { held.zero? || now_kb.nil? || base_kb.nil? ? nil : ((now_kb - base_kb) * 1024.0 / held).round }
+    # The same, divided by the connections the target holds (ss, established on PORT), for a
+    # server that closes idle keep-alive connections on its own timeout while the client holds them.
+    established = snap["established"].to_i
+    per_established = ->(now_kb, base_kb) { established.zero? || held.zero? || now_kb.nil? || base_kb.nil? ? nil : ((now_kb - base_kb) * 1024.0 / established).round }
     {"label" => row["label"], "held_by_client" => held, "established_on_target" => snap["established"],
      "process_rss_kb" => snap["smaps_kb"]["rss"], "process_anonymous_kb" => snap["smaps_kb"]["anonymous"],
      "kernel_tcp_mem_pages" => snap.dig("sockstat", "mem_pages"), "tcp_inuse" => snap.dig("sockstat", "inuse"),
      "meminfo_kb" => snap["meminfo_kb"], "gc" => snap["gc"],
+     "process_tree" => snap["tree"], "process_tree_units" => snap["units"],
+     "per_connection_bytes_by_established" => {
+       "process_tree_pss" => per_established.(snap.dig("tree", "pss_kb"), base.dig("tree", "pss_kb")),
+       "kernel_slab" => per_established.(snap["meminfo_kb"]["Slab"], base["meminfo_kb"]["Slab"]),
+     },
      "per_connection_bytes" => {
+       "process_tree_pss" => per.(snap.dig("tree", "pss_kb"), base.dig("tree", "pss_kb")),
+       "process_tree_rss" => per.(snap.dig("tree", "rss_kb"), base.dig("tree", "rss_kb")),
        "process_rss" => per.(snap["smaps_kb"]["rss"], base["smaps_kb"]["rss"]),
        "process_anonymous" => per.(snap["smaps_kb"]["anonymous"], base["smaps_kb"]["anonymous"]),
        "kernel_tcp_buffers" => held.zero? ? nil : ((snap.dig("sockstat", "mem_pages") - base.dig("sockstat", "mem_pages")) * 4096.0 / held).round,
@@ -553,65 +756,75 @@ def record_failure(cell, run_dir, error)
   log "#{cell["name"]} #{File.basename(run_dir)} FAILED #{error.message[0, 300]}"
 end
 
-FileUtils.mkdir_p(OUT)
-cells = CONFIG.fetch("cells")
-throughput_cells = cells.select { |cell| cell["kind"] == "throughput" }
-proven_variants = {}
-1.upto(CONFIG.fetch("runs_per_cell")) do |run|
-  # Rotate the cell order each repetition, as Round 27 did.
-  throughput_cells.rotate(run - 1).each do |cell|
-    run_dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-run#{run}")
+# Run as a command; a test may load this file for its functions.
+if $PROGRAM_NAME == __FILE__
+  FileUtils.mkdir_p(OUT)
+  cells = CONFIG.fetch("cells")
+  throughput_cells = cells.select { |cell| cell["kind"] == "throughput" }
+  proven_variants = {}
+  1.upto(CONFIG.fetch("runs_per_cell")) do |run|
+    # Rotate the cell order each repetition, as Round 27 did.
+    throughput_cells.rotate(run - 1).each do |cell|
+      run_dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-run#{run}")
+      begin
+        serve(cell)
+        first_of_variant = !proven_variants.key?(variant(cell))
+        measured_run(cell, run_dir, first_of_variant)
+        proven_variants[variant(cell)] = run_dir
+      rescue => e
+        record_failure(cell, run_dir, e)
+      end
+    end
+  end
+  cells.select { |cell| cell["kind"] == "idle" }.each do |cell|
+    dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-idle")
     begin
-      serve(cell)
-      first_of_variant = !proven_variants.key?(variant(cell))
-      measured_run(cell, run_dir, first_of_variant)
-      proven_variants[variant(cell)] = run_dir
+      idle_cell(cell, dir)
+    rescue => e
+      record_failure(cell, dir, e)
+      begin
+        system("pkill", "-KILL", "-f", "/opt/amber-bench/bin/hold_idle_connections")
+      rescue
+        nil
+      end
+    end
+  end
+  cells.select { |cell| cell["kind"] == "soak" }.each do |cell|
+    run_dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-run1")
+    begin
+      serve(cell, fresh: true)
+      measured_run(cell, run_dir, !proven_variants.key?(variant(cell)))
     rescue => e
       record_failure(cell, run_dir, e)
     end
   end
-end
-cells.select { |cell| cell["kind"] == "idle" }.each do |cell|
-  dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-idle")
-  begin
-    idle_cell(cell, dir)
-  rescue => e
-    record_failure(cell, dir, e)
+  throughput_cells.select { |cell| cell["profile"] }.group_by { |cell| variant(cell) }.each do |_variant, variant_cells|
     begin
-      system("pkill", "-KILL", "-f", "/opt/amber-bench/bin/hold_idle_connections")
-    rescue
-      nil
-    end
-  end
-end
-cells.select { |cell| cell["kind"] == "soak" }.each do |cell|
-  run_dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-run1")
-  begin
-    serve(cell, fresh: true)
-    measured_run(cell, run_dir, !proven_variants.key?(variant(cell)))
-  rescue => e
-    record_failure(cell, run_dir, e)
-  end
-end
-throughput_cells.select { |cell| cell["profile"] }.group_by { |cell| variant(cell) }.each do |_variant, variant_cells|
-  begin
-    profile_pid = start_profile_server(variant_cells.first)
-    log "profiling #{variant(variant_cells.first)} with its frame-pointer build, pid #{profile_pid}"
-  rescue => e
-    log "profile server for #{variant(variant_cells.first)} did not start: #{e.message[0, 300]}"
-    next
-  end
-  variant_cells.each do |cell|
-    profile_dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-profile")
-    begin
-      run!(*oha_command(cell, CONFIG.fetch("warmup_seconds"), File.join(OUT, "profile-warmup-#{cell["name"]}.json")))
-      profile_run(cell, profile_dir, profile_pid)
+      if workload_binary?(variant_cells.first)
+        profile_pid = start_profile_server(variant_cells.first)
+        log "profiling #{variant(variant_cells.first)} with its frame-pointer build, pid #{profile_pid}"
+      else
+        # A framework's own build, every process of its units (perf -p takes a comma list).
+        serve(variant_cells.first)
+        profile_pid = on_target(server_units(variant_cells.first).map { |unit| "cat /sys/fs/cgroup$(systemctl show -p ControlGroup --value #{unit})/cgroup.procs" }.join("; ")).split.join(",")
+        log "profiling #{variant(variant_cells.first)}, pids #{profile_pid}"
+      end
     rescue => e
-      FileUtils.mkdir_p(profile_dir)
-      File.write(File.join(profile_dir, "ERROR.txt"), "#{e.class}: #{e.message}\n")
-      log "#{cell["name"]} profile FAILED #{e.message[0, 300]}"
+      log "profile server for #{variant(variant_cells.first)} did not start: #{e.message[0, 300]}"
+      next
+    end
+    variant_cells.each do |cell|
+      profile_dir = File.join(OUT, cell["name"], "pair#{CONFIG["pair"]}-profile")
+      begin
+        run!(*oha_command(cell, CONFIG.fetch("warmup_seconds"), File.join(OUT, "profile-warmup-#{cell["name"]}.json")))
+        profile_run(cell, profile_dir, profile_pid)
+      rescue => e
+        FileUtils.mkdir_p(profile_dir)
+        File.write(File.join(profile_dir, "ERROR.txt"), "#{e.class}: #{e.message}\n")
+        log "#{cell["name"]} profile FAILED #{e.message[0, 300]}"
+      end
     end
   end
+  on_target("systemctl stop amber-bench-profile #{FRONT_UNIT} #{SERVER_UNIT} 2>/dev/null; true")
+  log "all cells done"
 end
-on_target("systemctl stop amber-bench-profile 2>/dev/null; true")
-log "all cells done"

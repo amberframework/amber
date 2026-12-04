@@ -176,6 +176,17 @@ def run_record(run_dir, soak)
     "wire_tx_packets_per_request" => wire.dig("per_request", "target_tx_packets"),
     "peak_rss_kb" => smaps.map { |r| r[1] }.max,
     "process_bytes_per_active_connection" => per_connection["process_bytes_per_connection"],
+    # AC6: the server's whole process tree (every unit's cgroup: Puma workers, the BEAM, Caddy
+    # in front of a framework), CPU from cgroup usage_usec and memory as Pss summed.
+    "tree_cpu_us_per_request" => cpu["tree_cpu_microseconds_per_request"],
+    "main_process_cpu_us_per_request" => cpu["main_process_cpu_microseconds_per_request"],
+    "unit_cpu_us_per_request" => (cpu["units"] || {}).to_h { |unit, u| [unit, u["cpu_microseconds_per_request"]] },
+    "tree_pss_kb_at_rest" => per_connection.dig("process_tree", "tree_pss_kb_at_0"),
+    "peak_tree_pss_kb" => per_connection.dig("process_tree", "tree_pss_kb_peak"),
+    "tree_pss_bytes_per_active_connection_peak" => per_connection.dig("process_tree", "tree_pss_bytes_per_connection_peak"),
+    "tree_pss_bytes_per_active_connection_steady" => per_connection.dig("process_tree", "tree_pss_bytes_per_connection_steady"),
+    "unit_peak_pss_kb" => (per_connection.dig("process_tree", "units") || {}).to_h { |unit, u| [unit, u["pss_kb_peak"]] },
+    "unit_processes_max" => (per_connection.dig("process_tree", "units") || {}).to_h { |unit, u| [unit, u["processes_max"]] },
     "kernel_bytes_per_active_connection" => per_connection["kernel_bytes_per_connection"],
     "target_steal_mean_percent" => target_cpu.empty? ? nil : (target_cpu.sum { |s| s["steal"] } / target_cpu.size).round(2),
     "target_busy_mean_percent" => target_cpu.empty? ? nil : (target_cpu.sum { |s| s["busy"] } / target_cpu.size).round(1),
@@ -265,12 +276,15 @@ def idle_summary(cell_dir)
   levels = pairs.values.flat_map { |p| (p["rows"] || []).map { |r| r["label"] } }.uniq
   by_level = levels.to_h do |label|
     rows = pairs.values.flat_map { |p| (p["rows"] || []).select { |r| r["label"] == label } }
-    metrics = %w[process_rss process_anonymous kernel_tcp_buffers kernel_slab whole_machine_mem_available_drop]
+    metrics = %w[process_tree_pss process_tree_rss process_rss process_anonymous kernel_tcp_buffers kernel_slab whole_machine_mem_available_drop]
     [label, {"pairs" => rows.size, "held_by_client" => rows.map { |r| r["held_by_client"] }, "established_on_target" => rows.map { |r| r["established_on_target"] },
              "process_rss_kb" => rows.map { |r| r["process_rss_kb"] },
              "mem_available_kb" => rows.map { |r| r.dig("meminfo_kb", "MemAvailable") },
              "per_connection_bytes_median" => metrics.to_h { |m| [m, median(rows.map { |r| r.dig("per_connection_bytes", m) })] },
-             "per_connection_bytes_range" => metrics.to_h { |m| v = rows.map { |r| r.dig("per_connection_bytes", m) }.compact; [m, v.empty? ? nil : [v.min, v.max]] }}]
+             "per_connection_bytes_range" => metrics.to_h { |m| v = rows.map { |r| r.dig("per_connection_bytes", m) }.compact; [m, v.empty? ? nil : [v.min, v.max]] },
+             "per_connection_bytes_by_established_median" => %w[process_tree_pss kernel_slab].to_h { |m| [m, median(rows.map { |r| r.dig("per_connection_bytes_by_established", m) })] },
+             "process_tree_pss_kb" => rows.map { |r| r.dig("process_tree", "pss_kb") },
+             "unit_processes" => rows.map { |r| (r["process_tree_units"] || {}).to_h { |unit, u| [unit, (u["processes"] || []).map { |p| p["comm"] }] } }}]
   end
   {"kind" => "idle", "pairs" => pairs, "by_level" => by_level, "memory_stops" => pairs.to_h { |k, p| [k, p["memory_stop"]] }.compact}
 end
@@ -311,8 +325,16 @@ Dir[File.join(CARD_DIR, "T*-*")].select { |d| File.directory?(d) }.sort.each do 
   }
   %w[requests_per_second p50_ms p99_ms cpu_us_per_request alloc_bytes_per_request wire_rx_bytes_per_request wire_tx_bytes_per_request
      wire_rx_packets_per_request wire_tx_packets_per_request peak_rss_kb process_bytes_per_active_connection kernel_bytes_per_active_connection
-     new_connection_requests_per_second new_connection_cpu_us_per_request full_handshake_cpu_us_per_connection full_handshakes_per_second loadgen_cpu_max_percent target_steal_mean_percent target_busy_mean_percent].each do |key|
+     new_connection_requests_per_second new_connection_cpu_us_per_request full_handshake_cpu_us_per_connection full_handshakes_per_second loadgen_cpu_max_percent target_steal_mean_percent target_busy_mean_percent
+     tree_cpu_us_per_request main_process_cpu_us_per_request tree_pss_kb_at_rest peak_tree_pss_kb tree_pss_bytes_per_active_connection_peak tree_pss_bytes_per_active_connection_steady].each do |key|
     summary["cells"][cell][key] = stats(kept, key)
+  end
+  # Per unit of the server (the framework, and Caddy in the Caddy row): CPU per request and peak Pss.
+  units = kept.flat_map { |r| (r["unit_cpu_us_per_request"] || {}).keys }.uniq
+  summary["cells"][cell]["units"] = units.to_h do |unit|
+    [unit, {"cpu_us_per_request" => stats(kept.map { |r| {"v" => (r["unit_cpu_us_per_request"] || {})[unit]} }, "v"),
+            "peak_pss_kb" => stats(kept.map { |r| {"v" => (r["unit_peak_pss_kb"] || {})[unit]} }, "v"),
+            "processes_max" => kept.map { |r| (r["unit_processes_max"] || {})[unit] }.compact.max}]
   end
   summary["cells"][cell]["soak"] = kept.map { |r| r["soak"].merge("run" => r["run"]) } if soak
   summary["cells"][cell]["round27_requests_per_second"] = round27_range(payload)

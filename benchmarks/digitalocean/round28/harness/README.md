@@ -59,6 +59,51 @@ AC4 (CBOR against JSON) adds one key:
   pass whose steal passed 10%. The client-side places (macOS arm64, the game kit's wasm build in
   Chrome) run from `benchmarks/codec/run_codec_on_mac.rb`. See `../AC4/RESULTS.md`.
 
+AC6 (Amber against other frameworks, TLS 1.3 on every row) adds framework cells:
+
+```sh
+/usr/bin/ruby cells/make_ac6_cells.rb                      # AC6-smoke.json, AC6-amber.json, AC6-<framework>.json for each landed framework
+/usr/bin/ruby round28.rb session cells/AC6-smoke.json      # 1 pair, 1 short run per cell
+/usr/bin/ruby round28.rb session cells/AC6-go-nethttp.json --alongside ac6-202612041200
+/usr/bin/ruby analyze.rb ../AC6/<session id>
+/usr/bin/ruby analyze_ac6.rb                               # ../AC6/combined.json and ../AC6/cross_framework_table.md
+```
+
+- **Framework cells.** A cell may name `"framework": "<name>"` and `"front": "own" | "caddy"`.
+  With a `"binary"` it is the Crystal workload server above (the amber rows: `amber` is AC1's
+  D-new build; `amber-premium` the same source with the compiler `D-premium` once that compiler
+  is pinned in `tools.lock.json`). Without one, the harness drives the framework only through
+  `../frameworks/<name>/` (the AC6 interface): the first load generator runs
+  `build.sh OUT_DIR` from `git archive` of the session's commit (at most an hour), the build must
+  write `OUT_DIR/<name>.tar.gz` and a `build.json` naming the tarball's sha256, and the builder
+  copies the tarball over the private network to each target, where its sha256 is checked
+  before it is unpacked into `/opt/r28/<name>/` (the folder `build.sh` installs its toolchain
+  under, so absolute paths agree). `run.sh` (at the top of the tarball or inside its one
+  top-level folder) starts as the systemd unit `amber-bench` with `PORT`, `MODE` (`tls`, or
+  `plain` behind Caddy), `BIND`, `TLS_CERT` and `TLS_KEY` (the session's ECDSA P-256 pair), and
+  must `exec` the server. A framework whose build or install fails is recorded in
+  `session/session.json` (`frameworks_failed`, with the log tail) and its cells are dropped.
+  `framework.json` may list `target_apt` rows (`{spec, sha256}`) for runtime packages the target
+  needs; they install through `apt_pinned.sh` like the lock's.
+- **Caddy front.** `frameworks/caddy/run.sh` runs as the unit `amber-bench-front` on `PORT`
+  (`UPSTREAM_PORT` 41020), in front of the framework on `127.0.0.1:41020` in `MODE=plain`.
+- **Process tree.** CPU per request comes from each unit's cgroup `cpu.stat` `usage_usec` (every
+  process in it, exited ones included) and memory from `smaps_rollup` Pss summed over every
+  process in each unit (`tree.tsv`, one line per unit per second plus a `tree` line). Each
+  unit is reported apart in `cpu.json` (`units`) and `per_connection.json` (`process_tree`), and
+  for AC6 cells `cpu_microseconds_per_request` and `smaps.tsv` carry the sums. Only the Crystal
+  workload server gets SIGUSR1 (its collector statistics), so allocation per request is n/a
+  for every other server.
+- **Smoke.** Before a framework variant's first measured run on each pair,
+  `frameworks/smoke.rb --host TARGET --port PORT --scheme https` runs from the load generator and its output is kept in
+  `smoke/` (a failing smoke is recorded and the cells still run).
+- **Idle cells** hold 1,000 TLS connections against the own front. A server that closes idle
+  keep-alive connections on its own timeout shows it as `established_on_target` below
+  `held_by_client`; `idle.json` gives memory per connection both ways.
+- **Sessions.** One framework per session, with the amber row's own-front cells beside it on
+  the same droplets as a reference; `make_ac6_cells.rb` refuses a cells file whose estimate
+  passes 3 hours per droplet.
+
 `round28.rb resolve cells/AC0.json` refreshes the apt pins in `tools.lock.json` (Ubuntu's
 archive drops superseded versions, so pins age); commit the diff before the next session.
 `round28.rb cleanup` destroys every droplet tagged `amber-capacity` and the harness's VPCs.
@@ -108,6 +153,7 @@ archive drops superseded versions, so pins age); commit the diff before the next
 | `handshake/` | a keep-alive-off run (new TCP connection per request): `load.json`, `cpu.json` |
 | `environment.json` | droplets, image, kernel, lscpu, compiler, build command and flags, commit, binary hashes, link proof, tool pins, prices, the exact oha commands |
 | `snapshots.json` | the raw before/after readings the JSON files were computed from |
+| `tree.tsv` | each second, per unit of the server and summed: process count, Rss, Pss, Anonymous |
 
 Per cell and pair, `pair<k>-profile/` holds `perf.svg`, `perf.folded`, `perf.txt.gz` and the
 profiling run's `load.json`. Per pair, `pairs/pair<k>/` holds `iperf3.json`, `ping.txt`,
