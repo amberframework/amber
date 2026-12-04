@@ -21,7 +21,11 @@ module Amber
     # connection.send_text(encoded_once)
     # ```
     class Connection < HTTP::WebSocket
+      Log = ::Log.for(self)
+
       @on_text_bytes : Proc(Bytes, Nil)?
+      # The opcode of a message whose later fragments are still to come.
+      @fragmented_opcode : Protocol::Opcode? = nil
 
       # Called with each text message's bytes. A handler set with
       # `#on_message` as well still gets each message as a String.
@@ -48,36 +52,38 @@ module Amber
       # `@current_message`. Returns false once the connection is closed.
       private def receive_and_dispatch : Bool
         begin
-          info = @ws.receive(@buffer)
-        rescue
+          frame_info = @ws.receive(@buffer)
+        rescue read_error
+          # As `HTTP::WebSocket#receive?`: a failed read ends the connection.
+          Log.debug(exception: read_error) { "WebSocket read failed; closing the connection" }
           @on_close.try &.call(CloseCode::AbnormalClosure, "")
           @closed = true
           return false
         end
 
-        case info.opcode
+        case frame_info.opcode
         in .ping?, .pong?
-          unless info.final
+          unless frame_info.final
             close CloseCode::ProtocolError
             return false
           end
-          control_message = String.new(@buffer[0, info.size])
-          if info.opcode.ping?
+          control_message = String.new(@buffer[0, frame_info.size])
+          if frame_info.opcode.ping?
             do_ping(control_message)
           else
             @on_pong.try &.call(control_message)
           end
         in .text?, .binary?
-          unless @current_message_opcode.in?(nil, info.opcode)
+          unless @fragmented_opcode.in?(nil, frame_info.opcode)
             close CloseCode::ProtocolError
             return false
           end
-          @current_message.write @buffer[0, info.size]
-          unless info.final
-            @current_message_opcode = info.opcode
+          @current_message.write @buffer[0, frame_info.size]
+          unless frame_info.final
+            @fragmented_opcode = frame_info.opcode
             return true
           end
-          if info.opcode.text?
+          if frame_info.opcode.text?
             @on_text_bytes.try &.call(@current_message.to_slice)
             # A handler set with `#on_message` still gets its String.
             @on_message.try &.call(String.new(@current_message.to_slice))
@@ -85,10 +91,10 @@ module Amber
             @on_binary.try &.call(@current_message.to_slice.clone)
           end
           @current_message.clear
-          @current_message_opcode = nil
+          @fragmented_opcode = nil
         in .close?
-          @current_message.write @buffer[0, info.size]
-          return true unless info.final
+          @current_message.write @buffer[0, frame_info.size]
+          return true unless frame_info.final
           @current_message.rewind
           code = if @current_message.size >= 2
                    CloseCode.new(@current_message.read_bytes(UInt16, IO::ByteFormat::NetworkEndian).to_i)
