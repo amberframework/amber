@@ -17,6 +17,8 @@ private class HTTP2SpecHandler
   getter hang_started = Atomic(Int32).new(0)
   getter fail_late_started = Atomic(Int32).new(0)
   getter counted_calls = Atomic(Int32).new(0)
+  # The output a handler wrongly kept after its request (see /keep_output).
+  property kept_output : IO? = nil
   # Lets /large_after_drain go once the spec has started the drain.
   getter drain_started = Channel(Nil).new(1)
   # Lets /wait_for_large_written go once /large_after_drain has queued its body.
@@ -96,6 +98,10 @@ private class HTTP2SpecHandler
       response.headers["X-Once"] = "yes"
       response.status_code = 201
       response.print "cookie"
+    when "/keep_output"
+      # An application bug: the output outlives its request.
+      self.kept_output = response.output
+      response.print "a"
     when "/counted"
       counted_calls.add(1)
       response.print "counted"
@@ -737,6 +743,23 @@ describe Amber::HTTP2::DualProtocolServer do
         second.header("set-cookie").should be_nil
         second.header("x-once").should be_nil
         client.close
+      end
+    end
+
+    it "lets an output kept after its request write into no later request" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        first_client = h2c_client(port)
+        first_client.response(first_client.send_request("GET", "/keep_output")).body_text.should eq "a"
+        kept_output = handler.kept_output.should_not be_nil
+
+        other_client = h2c_client(port)
+        stream_id = other_client.send_request("GET", "/slow")
+        eventually { handler.slow_started.get == 1 }.should be_true
+        expect_raises(IO::Error) { kept_output.print "SECRET-OF-A;" }
+        other_client.response(stream_id).body_text.should eq "slow done"
+        first_client.close
+        other_client.close
       end
     end
 

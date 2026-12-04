@@ -11,10 +11,12 @@ module Amber::HTTP2
   # response with no body as a single HEADERS frame with END_STREAM.
   #
   # Each request gets its own response. Only its output, which holds the
-  # output buffer, comes from a `ResponsePool`; when the request is done
-  # the output goes back to the pool and the response keeps a closed one
+  # output buffer, comes from a `ResponsePool`, and the handler never sees
+  # it: `#output` is an `OutputHandle` of this request alone, which
+  # forwards to the pooled output. When the request is done the output
+  # goes back to the pool and the handle is closed for good
   # (`#release_output`), so a handler that holds on to a finished response
-  # writes nowhere and reaches no later request.
+  # or to its output writes nowhere and reaches no later request.
   class StreamResponse < ::HTTP::Server::Response
     # Stands in for the connection the HTTP/1.1 response writes to; nothing
     # reads or writes it.
@@ -23,23 +25,34 @@ module Amber::HTTP2
     # The stream this response belongs to; nil once its output went back
     # to the pool, so a finished response keeps no connection alive.
     @stream : Stream?
+    # What `#output` returns until a pipe wraps it. Nilable only because
+    # stdlib's own constructor, which this class never calls, leaves it out.
+    @output_handle : OutputHandle?
 
     def initialize(stream : Stream, output : StreamOutput)
       super(UNUSED_IO, "HTTP/2")
       @stream = stream
       output.response = self
-      @output = @original_output = output
+      @original_output = output
+      @output = @output_handle = OutputHandle.new(output)
     end
 
-    # Takes this finished response's output, for the pool, and leaves the
-    # response with a closed output and no stream: a later write raises
+    # Takes this finished response's output, for the pool, and closes its
+    # handle for good, leaving the response with no stream: a later write,
+    # through the response or through an output kept from it, raises
     # `IO::Error`, and its headers and cookies belong to no other request.
     # Returns nil when the output was already taken.
     def release_output : StreamOutput?
       output = @original_output
       return nil unless output.is_a?(StreamOutput) && !output.is_a?(ReleasedOutput)
       released = ReleasedOutput.new
-      @output = @original_output = released
+      @original_output = released
+      if handle = @output_handle
+        handle.release
+        @output = handle
+      else
+        @output = released
+      end
       @stream = nil
       output.detach
       output
@@ -125,6 +138,51 @@ module Amber::HTTP2
       # The connection's writer fiber sends what the stream queued as soon
       # as it runs, so there is nothing to flush here.
       private def unbuffered_flush : Nil
+      end
+    end
+
+    # The `IO` a handler writes the body to (`response.output`): it
+    # forwards to the request's pooled `StreamOutput` until the request is
+    # done, then is closed for good, whatever the pooled output does next.
+    class OutputHandle < IO
+      @is_released = false
+
+      def initialize(@output : StreamOutput)
+      end
+
+      def read(slice : Bytes) : NoReturn
+        raise IO::Error.new("Can't read from HTTP::Server::Response")
+      end
+
+      def write(slice : Bytes) : Nil
+        open_output.write(slice)
+      end
+
+      def flush : Nil
+        open_output.flush
+      end
+
+      # Ends the response; does nothing once the request is done.
+      def close : Nil
+        return if @is_released
+        @output.close
+      end
+
+      def closed? : Bool
+        @is_released || @output.closed?
+      end
+
+      # :nodoc:
+      #
+      # Closes this handle for good: the pooled output now belongs to
+      # another request, or to none.
+      def release : Nil
+        @is_released = true
+      end
+
+      private def open_output : StreamOutput
+        raise IO::Error.new("Closed stream") if @is_released
+        @output
       end
     end
 

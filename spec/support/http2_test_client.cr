@@ -122,8 +122,9 @@ class HTTP2TestClient
     stream_id
   end
 
-  # Sends a GET for *path* and an RST_STREAM CANCEL for it in one write,
-  # as a Rapid Reset client does; returns the stream id.
+  # Sends a GET for *path* and an RST_STREAM CANCEL for it, encoded into
+  # one buffer and written at once, as a Rapid Reset client does; returns
+  # the stream id.
   def send_request_and_reset(path : String) : Int32
     stream_id = 0
     @write_lock.synchronize do
@@ -133,8 +134,10 @@ class HTTP2TestClient
       list_of_headers = [HPACK::Header.new(":method", "GET"), HPACK::Header.new(":scheme", "http"),
                          HPACK::Header.new(":authority", "localhost"), HPACK::Header.new(":path", path)]
       block = @encoder.encode(list_of_headers)
-      @io.write(H2::HeadersFrame.new(stream_id.to_u32, block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
-      @io.write(H2::RstStreamFrame.new(stream_id.to_u32, H2::ErrorCode::Cancel).to_slice(max_frame_size: 16_384))
+      both_frames = IO::Memory.new
+      both_frames.write(H2::HeadersFrame.new(stream_id.to_u32, block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+      both_frames.write(H2::RstStreamFrame.new(stream_id.to_u32, H2::ErrorCode::Cancel).to_slice(max_frame_size: 16_384))
+      @io.write(both_frames.to_slice)
       @io.flush
     end
     stream_id

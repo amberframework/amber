@@ -692,9 +692,11 @@ module Amber::HTTP2
       end
       if @is_closing
         # Closing in good order: the last frames go out however slowly the
-        # client reads, within the drain timeout when a drain is on.
+        # client reads, within the drain timeout when a drain is on. The
+        # watchdog stays up until the connection is over, so a later forced
+        # close (an abort) still gets its grace period.
         drain_started_at = @drain_started_at
-        return nil unless drain_started_at
+        return @policy.idle_timeout unless drain_started_at
         left = @policy.drain_timeout - (now - drain_started_at)
         return Math.max(left, SHORTEST_WATCHDOG_PAUSE) if left > Time::Span.zero
         begin_closing("drain timeout", is_forced: true)
