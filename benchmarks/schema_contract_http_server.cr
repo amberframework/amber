@@ -4,6 +4,12 @@ require "../src/amber"
 # library at compile time, so each binary links only its own chain:
 #   -Dbenchmark_tls_openssl  stock Crystal's OpenSSL listener (the old chain)
 #   -Dbenchmark_tls_beryl    Amber's own listener, `amber/tls` on Beryl (the new chain)
+# Card AC3 adds runtime settings on the same binary (see `ServerSettings`): `--http2` serves
+# through `Amber::HTTP2::DualProtocolServer` (h2 by ALPN, prior-knowledge h2c, HTTP/1.1 for
+# the rest), `--tls-groups` sets the key-exchange groups the TLS listener accepts, in order,
+# `--hpack-table-size` and `--max-concurrent-streams` set the HTTP/2 SETTINGS the server
+# advertises, and `--trim-response-headers` answers the filler routes (the P0 health check)
+# with an empty body (benchmarks/digitalocean/round28/AC3/HEADERS.md).
 {% if flag?(:benchmark_tls_openssl) %}
   require "openssl"
 
@@ -156,16 +162,28 @@ module Amber::Benchmarks::SchemaContractHTTP
     end
   end
 
-  def install_routes(filler_routes : Int32) : Nil
+  # Answers a filler route: a short `text/plain` body (AC0 and AC1), or with
+  # *trims_response_headers* the health-check shape, `200` with an empty body and so no
+  # `Content-Type` (only the `Content-Length: 0` the standard library adds remains).
+  def filler_handler(trims_response_headers : Bool) : HTTP::Server::Context ->
+    if trims_response_headers
+      ->(context : HTTP::Server::Context) { context.response.close }
+    else
+      ->(context : HTTP::Server::Context) do
+        context.response.content_type = "text/plain"
+        context.response.print "unused"
+        context.response.close
+      end
+    end
+  end
+
+  def install_routes(filler_routes : Int32, trims_response_headers : Bool = false) : Nil
+    handler = filler_handler(trims_response_headers)
     filler_routes.times do |index|
       Amber::Server.router.add(Amber::Route.new(
         "GET",
         "/bench/filler/#{index}/:id",
-        ->(context : HTTP::Server::Context) do
-          context.response.content_type = "text/plain"
-          context.response.print "unused"
-          context.response.close
-        end,
+        handler,
         :show,
         :web,
         Amber::Router::Scope.new,
@@ -222,6 +240,56 @@ module Amber::Benchmarks::SchemaContractHTTP
   # OpenSSL's control code behind the SSL_CTX_set1_groups_list macro.
   SSL_CTRL_SET_GROUPS_LIST = 92
 
+  # The OpenSSL listener's groups when `--tls-groups` is not given (AC1's setting).
+  LIST_OF_DEFAULT_OPENSSL_GROUPS = ["X25519", "P-256"]
+
+  # Raised for a `--tls-groups` name the binary's TLS library does not know.
+  class UnknownTLSGroup < Exception
+    def initialize(group_name : String)
+      super("unknown TLS group #{group_name.inspect} for #{SchemaContractHTTP.tls_library}")
+    end
+  end
+
+  # The runtime settings AC3 varies on one binary. Every value left nil keeps the library's
+  # default, so a run without the AC3 flags serves exactly as AC1's did.
+  record ServerSettings,
+    serves_http2 : Bool = false,
+    list_of_tls_groups : Array(String)? = nil,
+    hpack_table_size : Int32? = nil,
+    max_concurrent_streams : Int32? = nil,
+    trims_response_headers : Bool = false do
+    # The HTTP/2 settings for `--http2`. A measured run sends far more than the preset's
+    # 10,000 streams over one connection, so the graceful GOAWAY that closes a connection
+    # after its last stream is moved out of reach (h2load opens no new connection after
+    # one); held idle connections stay open for the whole idle cell.
+    def http2_config : Amber::Configuration::HTTP2Config
+      config = Amber::Configuration::HTTP2Config.new
+      config.header_table_size = hpack_table_size
+      config.max_concurrent_streams = max_concurrent_streams
+      config.max_streams_per_connection = 1_000_000_000
+      config.idle_timeout_seconds = 3_600.0
+      config.validate!
+      config
+    end
+
+    # Describes the settings for the READY line: what the server advertises in its
+    # SETTINGS frame and which groups its TLS listener takes, in order.
+    def describe(io : IO) : Nil
+      io << " http2=" << (serves_http2 ? "on" : "off")
+      if serves_http2
+        limits = Amber::HTTP2::ConnectionPolicy.limits_for(http2_config)
+        io << " settings_header_table_size=" << limits.hpack_limits.max_table_bytes
+        io << " settings_max_concurrent_streams=" << limits.max_concurrent_streams
+        io << " settings_initial_window_size=" << limits.initial_window_size
+        io << " settings_max_header_list_size=" << limits.max_header_list_bytes
+        io << " max_streams_per_connection=" << limits.max_streams_per_connection
+      end
+      groups = list_of_tls_groups
+      io << " tls_groups=" << (groups ? groups.join(',') : "library-default")
+      io << " trimmed_response_headers=" << trims_response_headers
+    end
+  end
+
   # Names the TLS library compiled into this binary, for the READY line the harness records.
   def tls_library : String
     {% if flag?(:benchmark_tls_openssl) %}
@@ -245,8 +313,11 @@ module Amber::Benchmarks::SchemaContractHTTP
 
   # Binds *server* over TLS 1.3 with the PEM *key_file* and *cert_file*, using the library this
   # binary was built with. Both listeners run each handshake in its connection's fiber, prefer
-  # TLS_AES_128_GCM_SHA256 with X25519 (Beryl's first choices), and refuse TLS 1.2 and older.
-  def bind_tls(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String) : Socket::IPAddress
+  # TLS_AES_128_GCM_SHA256, and refuse TLS 1.2 and older. *list_of_tls_groups* names the
+  # key-exchange groups the listener takes, in order; nil keeps X25519 then P-256 on OpenSSL
+  # (AC1) and the library's order on Beryl (X25519MLKEM768 first from Beryl 7ae0e3b on).
+  def bind_tls(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String,
+               list_of_tls_groups : Array(String)? = nil) : Socket::IPAddress
     {% if flag?(:benchmark_tls_openssl) %}
       context = OpenSSL::SSL::Context::Server.new
       context.certificate_chain = cert_file
@@ -255,9 +326,9 @@ module Amber::Benchmarks::SchemaContractHTTP
                           OpenSSL::SSL::Options::NO_TLS_V1_1 | OpenSSL::SSL::Options::NO_TLS_V1_2 |
                           OpenSSL::SSL::Options::CIPHER_SERVER_PREFERENCE)
       context.cipher_suites = "TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384"
-      list_of_groups = "X25519:P-256"
-      if LibSSL.ssl_ctx_ctrl(context, SSL_CTRL_SET_GROUPS_LIST, 0, list_of_groups.to_unsafe.as(Void*)) != 1
-        raise OpenSSL::Error.new("SSL_CTX_set1_groups_list(#{list_of_groups})")
+      groups = (list_of_tls_groups || LIST_OF_DEFAULT_OPENSSL_GROUPS).join(':')
+      if LibSSL.ssl_ctx_ctrl(context, SSL_CTRL_SET_GROUPS_LIST, 0, groups.to_unsafe.as(Void*)) != 1
+        raise OpenSSL::Error.new("SSL_CTX_set1_groups_list(#{groups})")
       end
       # One session ticket per handshake, as Beryl sends (OpenSSL's TLS 1.3 default is two).
       if LibBenchmarkSSL.ssl_ctx_set_num_tickets(context, 1) != 1
@@ -269,18 +340,47 @@ module Amber::Benchmarks::SchemaContractHTTP
       server.bind(tls_server)
       tcp_server.local_address
     {% elsif flag?(:benchmark_tls_beryl) %}
-      Amber::TLS::Backend.bind_listener(server, host, port, key_file, cert_file, false, true)
+      if list_of_tls_groups
+        # Amber's listener with the context's group list replaced, as Amber::TLS::Backend.bind_listener
+        # builds it otherwise (ALPN h2 then http/1.1, TCP_NODELAY, no SO_REUSEPORT).
+        context = Amber::TLS::Backend.server_context(key_file, cert_file)
+        context.list_of_groups = list_of_tls_groups.map { |name| beryl_group(name) }
+        tcp_server = TCPServer.new(host, port, reuse_port: false)
+        tls_server = ::Beryl::TLS::Server.new(tcp_server, context)
+        tls_server.tcp_nodelay = true
+        server.bind(tls_server)
+        tcp_server.local_address
+      else
+        Amber::TLS::Backend.bind_listener(server, host, port, key_file, cert_file, false, true)
+      end
     {% else %}
       raise TLSNotBuiltIn.new
     {% end %}
   end
 
+  {% if flag?(:benchmark_tls_beryl) %}
+    # Returns Beryl's group for a name as `--tls-groups` writes it (`X25519MLKEM768`, `X25519`).
+    def beryl_group(name : String) : ::Beryl::TLS::NamedGroup
+      ::Beryl::TLS::NamedGroup.parse?(name) || raise UnknownTLSGroup.new(name)
+    end
+  {% end %}
+
+  # Returns the server for *settings*: Amber's HTTP/2 server for `--http2`, else stdlib's
+  # HTTP/1.1 server (AC0 and AC1).
+  def http_server(pipeline : HTTP::Handler, settings : ServerSettings) : HTTP::Server
+    if settings.serves_http2
+      Amber::HTTP2::DualProtocolServer.new(pipeline, settings.http2_config)
+    else
+      HTTP::Server.new(pipeline)
+    end
+  end
+
   def run(host : String, port : Int32, filler_routes : Int32, payload_directory : String?, gc_stats_path : String? = nil,
           tls_key_file : String? = nil, tls_cert_file : String? = nil, shadowed_routes : Int32 = 0,
-          memory_census_path : String? = nil) : Nil
+          settings : ServerSettings = ServerSettings.new, memory_census_path : String? = nil) : Nil
     Amber::Schema::COSE.configure(KEY_PROVIDER)
     emit_payloads(payload_directory) if payload_directory
-    install_routes(filler_routes)
+    install_routes(filler_routes, settings.trims_response_headers)
     raise ArgumentError.new("--shadowed-routes cannot exceed --filler-routes") if shadowed_routes > filler_routes
     install_shadowed_routes(shadowed_routes)
     record_collector_statistics_on_signal(gc_stats_path) if gc_stats_path
@@ -288,17 +388,22 @@ module Amber::Benchmarks::SchemaContractHTTP
 
     pipeline = Amber::Pipe::Pipeline.new
     pipeline.prepare_pipelines
-    server = HTTP::Server.new(pipeline)
+    server = http_server(pipeline, settings)
     transport = "http"
     address = if tls_key_file && tls_cert_file
                 transport = "https"
-                bind_tls(server, host, port, tls_key_file, tls_cert_file)
+                bind_tls(server, host, port, tls_key_file, tls_cert_file, settings.list_of_tls_groups)
               else
                 server.bind_tcp(host, port, false)
               end
     Signal::INT.trap { server.close }
     Signal::TERM.trap { server.close }
-    puts "READY #{address} filler_routes=#{filler_routes} shadowed_routes=#{shadowed_routes} scope=full_http_schema_contract transport=#{transport} tls_library=#{tls_library}"
+    ready_line = String.build do |io|
+      io << "READY " << address << " filler_routes=" << filler_routes << " shadowed_routes=" << shadowed_routes
+      io << " scope=full_http_schema_contract transport=" << transport << " tls_library=" << tls_library
+      settings.describe(io)
+    end
+    STDOUT.puts ready_line
     STDOUT.flush
     server.listen
   end
@@ -312,6 +417,11 @@ gc_stats_path = nil.as(String?)
 tls_key_file = nil.as(String?)
 tls_cert_file = nil.as(String?)
 shadowed_routes = 0
+serves_http2 = false
+list_of_tls_groups = nil.as(Array(String)?)
+hpack_table_size = nil.as(Int32?)
+max_concurrent_streams = nil.as(Int32?)
+trims_response_headers = false
 memory_census_path = nil.as(String?)
 
 OptionParser.parse do |parser|
@@ -325,9 +435,16 @@ OptionParser.parse do |parser|
   parser.on("--memory-census=PATH", "Benchmark builds: append a memory census to PATH on SIGUSR2") { |value| memory_census_path = value }
   parser.on("--tls-key=PATH", "Serve HTTPS (TLS 1.3) with this PEM private key; needs --tls-cert") { |value| tls_key_file = value }
   parser.on("--tls-cert=PATH", "Serve HTTPS (TLS 1.3) with this PEM certificate chain; needs --tls-key") { |value| tls_cert_file = value }
+  parser.on("--http2", "Serve with Amber::HTTP2::DualProtocolServer: h2 by ALPN, prior-knowledge h2c, HTTP/1.1 otherwise") { serves_http2 = true }
+  parser.on("--tls-groups=LIST", "Comma-separated key-exchange groups the TLS listener takes, in order (X25519MLKEM768,X25519)") { |value| list_of_tls_groups = value.split(',') }
+  parser.on("--hpack-table-size=BYTES", "HTTP/2 SETTINGS_HEADER_TABLE_SIZE the server advertises (0 turns the dynamic table off)") { |value| hpack_table_size = value.to_i }
+  parser.on("--max-concurrent-streams=N", "HTTP/2 SETTINGS_MAX_CONCURRENT_STREAMS the server advertises") { |value| max_concurrent_streams = value.to_i }
+  parser.on("--trim-response-headers", "Answer the filler routes (P0) with an empty body and no Content-Type") { trims_response_headers = true }
 end
 
 abort "--tls-key and --tls-cert go together" if tls_key_file.nil? != tls_cert_file.nil?
 
-Amber::Benchmarks::SchemaContractHTTP.run(host, port, filler_routes, payload_directory, gc_stats_path, tls_key_file, tls_cert_file, shadowed_routes,
-  memory_census_path)
+settings = Amber::Benchmarks::SchemaContractHTTP::ServerSettings.new(serves_http2, list_of_tls_groups, hpack_table_size,
+  max_concurrent_streams, trims_response_headers)
+Amber::Benchmarks::SchemaContractHTTP.run(host, port, filler_routes, payload_directory, gc_stats_path, tls_key_file, tls_cert_file,
+  shadowed_routes, settings, memory_census_path)

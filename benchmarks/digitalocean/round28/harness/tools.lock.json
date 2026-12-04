@@ -10,7 +10,8 @@
     "oha": {
       "version": "1.14.0",
       "url": "https://github.com/hatoo/oha/releases/download/v1.14.0/oha-linux-amd64",
-      "sha256": "6fc16b5f9901fd2266b1a2b49b1689f76f91ddc7c96f2d0d08b161a870f7ef18"
+      "sha256": "6fc16b5f9901fd2266b1a2b49b1689f76f91ddc7c96f2d0d08b161a870f7ef18",
+      "tls_note": "oha 1.14.0 (Cargo.lock: rustls 0.23.37, aws-lc-rs provider) is expected to offer X25519MLKEM768 by default; kept at 1.14.0 because the T1 cells' handshake captures show it negotiating X25519MLKEM768 against the D-new mlkem setting (analyze.rb marks a cell invalid otherwise)."
     },
     "crystal-stock-1.22.3": {
       "version": "1.22.3",
@@ -26,6 +27,31 @@
       "version": "41fee1f99f9276008b7cd112fca19dc3ea84ac32",
       "url": "https://raw.githubusercontent.com/brendangregg/FlameGraph/41fee1f99f9276008b7cd112fca19dc3ea84ac32/flamegraph.pl",
       "sha256": "088f82e6848a4f12a56e1e8e8170ee6761fccf12e5615cd64630f6b087c99ea7"
+    },
+    "openssl-3.5.10": {
+      "version": "3.5.10",
+      "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+      "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "sha256_source": "the release's openssl-3.5.10.tar.gz.sha256 on github.com/openssl/openssl and www.openssl.org/source (both match the tarball), checked 2026-12-04"
+    },
+    "libev-4.33": {
+      "version": "4.33",
+      "url": "https://dist.schmorp.de/libev/Attic/libev-4.33.tar.gz",
+      "sha256": "507eb7b8d1015fbec5b935f34ebed15bf346bed04a11ab82b8eee848c4205aea",
+      "sha256_source": "dist.schmorp.de publishes no digest; this is the sha256 in Homebrew core's libev 4.33 formula, which matches the tarball, checked 2026-12-04"
+    },
+    "c-ares-1.34.9": {
+      "version": "1.34.9",
+      "url": "https://github.com/c-ares/c-ares/releases/download/v1.34.9/c-ares-1.34.9.tar.gz",
+      "sha256": "9364b70a12eb59a06830fb488d9357f90100dff0d98b23ea3593a183d43e6f2f",
+      "sha256_source": "the subject digest in the release's SLSA provenance c-ares-1.34.9.intoto.jsonl (matches the tarball), checked 2026-12-04"
+    },
+    "nghttp2-1.69.0": {
+      "version": "1.69.0",
+      "url": "https://github.com/nghttp2/nghttp2/releases/download/v1.69.0/nghttp2-1.69.0.tar.gz",
+      "sha256": "c866b7477cbb7512ab6863a685027adbb1bb8da8fc3bab7429ed43d3281d5aa9",
+      "sha256_source": "the release's checksums.txt on github.com/nghttp2/nghttp2 (matches the tarball), checked 2026-12-04",
+      "version_note": "1.69.0 is the newest release that builds with C++20; 1.70.0 and 1.71.0 require C++23 (<print>, std::expected), which Ubuntu 24.04's g++ 13 lacks. The report format, --groups, --log-file and the TLS lines are the same."
     }
   },
   "compilers": {
@@ -424,5 +450,30 @@
       "linux-tools-KERNEL"
     ]
   },
-  "resolved_at": "2026-12-03T15:25:57Z"
+  "resolved_at": "2026-12-03T15:25:57Z",
+  "h2tools": {
+    "description": "AC3 HTTP/2 load tools, built once per session on the builder by remote/build_h2tools.sh into /opt/amber-bench/h2tools (RPATH to that prefix), packed as h2tools.tar.gz and copied to every load generator by sha256: OpenSSL 3.5.10 (LTS; s_time and the client library, offering X25519MLKEM768 and X25519 key shares), h2load and nghttp from nghttp2 1.69.0 on libev 4.33 and c-ares 1.34.9, and the Crystal client tools hold_idle_connections and run_full_handshakes on D-old linked to that OpenSSL.",
+    "sources": [
+      "openssl-3.5.10",
+      "nghttp2-1.69.0",
+      "libev-4.33",
+      "c-ares-1.34.9"
+    ],
+    "h2load_groups": "*X25519MLKEM768:*X25519:P-256",
+    "h2load_groups_note": "h2load's own default is X25519:P-256:P-384:P-521; every T2 cell passes this list, Chrome's offer (key shares for both groups), so the server's setting decides the group."
+  },
+  "benchmark_shards": {
+    "dnew-beryl-7ae0e3b": {
+      "dir": "shards/dnew-beryl-7ae0e3b",
+      "description": "AC3 D-new build only: Amber's runtime shards with Beryl at main 7ae0e3b (X25519MLKEM768 first offered group, amberframework/beryl#57 and #58; no release tag). Installed with `minecart install --frozen`, which checks each sha256-v2 checksum; Amber's own shard.yml keeps Beryl 0.2.6.",
+      "beryl": {
+        "commit": "7ae0e3b93e1d15bb7630d90341044ee85892a7ca",
+        "checksum": "sha256-v2:ddb747910ccb54d0262c471b1c128c674d59ee68b55ed8d9d4f86374338dae32"
+      },
+      "mica": {
+        "commit": "36badd67f0ef3ebad632b0a5e53262af9ffe3deb",
+        "checksum": "sha256-v2:b6720b98dc698d4685b0c7d91b06f639595109fdad7c54364026e84404eea6c4"
+      }
+    }
+  }
 }
