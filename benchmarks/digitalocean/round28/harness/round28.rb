@@ -416,7 +416,7 @@ def session(cells_path, alongside)
       flags = binary_flags(plan, spec)
       log "building #{label} at #{commit[0, 12]} with #{compiler} #{flags.join(" ")}"
       begin
-        ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
+        ssh!(builder["public_ip"], "BUILD_CODEC=#{plan["codec_runs"] ? "yes" : "no"} bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
       rescue => error
         # build_server.sh writes the compiler's output to its log files only; bring their ends
         # into the error, so a failed build says why.
