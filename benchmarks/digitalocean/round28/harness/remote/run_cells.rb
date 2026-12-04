@@ -297,8 +297,9 @@ def per_connection_json(pre, smaps_path, sockstat_path, connections, tree_path =
   socks = File.readlines(sockstat_path).drop(1).map { |l| l.split("\t").map(&:to_f) }.drop(5)
   mem_pages = socks.map { |r| r[5] }.sort
   median_pages = mem_pages.empty? ? nil : mem_pages[mem_pages.size / 2]
-  process = median_rss && ((median_rss - pre["smaps_kb"]["rss"]) * 1024 / connections).round
-  kernel = median_pages && ((median_pages - pre["sockstat"]["mem_pages"]) * 4096 / connections).round
+  # nil when the server process was gone at either end (a server killed during the run).
+  process = median_rss && pre["smaps_kb"]["rss"] && ((median_rss - pre["smaps_kb"]["rss"]) * 1024 / connections).round
+  kernel = median_pages && pre.dig("sockstat", "mem_pages") && ((median_pages - pre["sockstat"]["mem_pages"]) * 4096 / connections).round
   {"kind" => "active", "connections" => connections,
    "method" => "(steady median during the run minus the value at 0 open connections just before it) / connections; the idle cells are the measurement of record",
    "process_rss_kb_at_0" => pre["smaps_kb"]["rss"], "process_rss_kb_steady_median" => median_rss,
@@ -562,8 +563,26 @@ end
 # Makes the measured service run CELL's variant (binary, transport, route table); after a
 # switch, or when FRESH asks for a new process, it warms the new process before any measured
 # run (the warmup output is kept, not analyzed). Returns true when it started a new process.
+# True when every unit of CELL's server is still running. A server can die between runs (killed
+# for running out of memory, for one); serve then records the death and starts it again.
+def server_alive?(cell)
+  on_target(server_units(cell).map { |unit| "systemctl is-active -q #{unit}" }.join(" && ") + " && echo alive || echo dead").strip == "alive"
+end
+
+def record_server_death(cell)
+  journal = on_target(server_units(cell).map { |unit| "systemctl show #{unit} --property=Id,ActiveState,Result,ExecMainStatus; journalctl -u #{unit} --no-pager -o short-precise | tail -15" }.join("; ") +
+                      "; dmesg | grep -iE 'out of memory|oom-kill' | tail -4")
+  File.open(File.join(OUT, "server_deaths-pair#{CONFIG["pair"]}.jsonl"), "a") do |f|
+    f.puts JSON.generate({"variant" => variant(cell), "noticed_before" => cell["name"], "at" => Time.now.utc.iso8601, "journal" => journal})
+  end
+  log "#{variant(cell)} was no longer running before #{cell["name"]}; restarting it (server_deaths-pair#{CONFIG["pair"]}.jsonl)"
+end
+
 def serve(cell, fresh: false)
-  return false if $serving == variant(cell) && !fresh
+  if $serving == variant(cell) && !fresh
+    return false if server_alive?(cell)
+    record_server_death(cell)
+  end
   if $serving
     on_target("systemctl show #{SERVER_UNIT} #{FRONT_UNIT} --property=Id,ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent >> /tmp/accounting-measured.txt; echo >> /tmp/accounting-measured.txt")
   end

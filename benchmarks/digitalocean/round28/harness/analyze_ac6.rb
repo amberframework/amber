@@ -64,6 +64,7 @@ sessions.each do |dir|
     "binaries" => (session["binaries"] || {}).to_h { |label, b| [label, {"compiler" => b["compiler"], "build_flags" => b["build_flags"]}] },
     "wall_hours" => session["wall_hours"], "droplet_hours" => session["droplet_hours"], "estimated_cost_usd" => session["estimated_cost_usd"],
     "prices" => session["prices"], "error" => session["error"], "cleanup_error" => session["cleanup_error"],
+    "server_deaths" => (summary["server_deaths"] || []).map { |d| {"variant" => d["variant"], "pair" => d["pair"], "noticed_before" => d["noticed_before"], "at" => d["at"], "out_of_memory" => d["journal"].to_s.match?(/oom/i)} },
     "cleanup_listing_rows_after_header" => owned.size > 1 ? owned.drop(1).map(&:strip) : [],
     "cleanup_verified" => session["cleanup_error"].nil? && owned.size <= 1 && cleanup_text.include?("this session's VPC remaining: none"),
   }

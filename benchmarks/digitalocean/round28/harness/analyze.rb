@@ -373,6 +373,11 @@ summary["server_starts"] = starts.group_by { |s| [s["unit"], s["variant"]].join(
          "rss_kb_at_rest_median" => median(rss), "anonymous_kb_at_rest_median" => median(anon)}]
 end
 
+# Servers that died between runs and were started again (AC6: killed for running out of memory, for one).
+summary["server_deaths"] = Dir[File.join(CARD_DIR, "server_deaths-pair*.jsonl")].sort.flat_map do |file|
+  File.readlines(file).map { |line| JSON.parse(line).merge("pair" => File.basename(file)[/pair\d+/]) }
+end
+
 # Link proof per binary: undefined-symbol counts per C library family (build/<label>/).
 summary["link_proof"] = Dir[File.join(CARD_DIR, "build", "*", "link-symbol-families.tsv")].sort.to_h do |f|
   [File.basename(File.dirname(f)), File.readlines(f).to_h { |l| k, v = l.split("\t"); [k, v.to_i] }.merge(
