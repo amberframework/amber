@@ -32,7 +32,9 @@ module Amber
 
       # Returns the soft limit afterward, or -1 where the platform has no
       # such limit. When the hard limit is below *needed_file_count*, the
-      # soft limit rises to the hard limit and a warning names the shortfall.
+      # soft limit rises to the hard limit, and the result is below
+      # *needed_file_count*: the caller decides what to do about the shortfall
+      # (`Amber::Server#effective_max_connections` logs it once).
       def perform : Int64
         {% if flag?(:unix) %}
           limits = LibC::Rlimit.new
@@ -49,11 +51,7 @@ module Amber
           wanted_limit = {needed_file_count, hard_limit}.min
           limits.rlim_cur = typeof(limits.rlim_cur).new(wanted_limit)
           unless LibAmberResource.setrlimit(LibC::RLIMIT_NOFILE, pointerof(limits)) == 0
-            Log.warn { "Could not raise the open file limit from #{soft_limit} to #{wanted_limit} for server.max_connections: #{Errno.value.message}" }
             return soft_limit
-          end
-          if wanted_limit < needed_file_count
-            Log.warn { "The open file limit is #{wanted_limit}, below the #{needed_file_count} server.max_connections needs; raise LimitNOFILE" }
           end
           wanted_limit
         {% else %}

@@ -14,6 +14,7 @@
 # Each result is printed as `key=value`.
 require "../../../src/amber/server/ssl"
 require "../../../src/amber/tls"
+require "../../../src/amber/server/connection_limit"
 require "../../../src/amber/mailer"
 require "http/client/response"
 require "../../support/listen_backlog_reader"
@@ -86,6 +87,35 @@ response = HTTP::Client::Response.from_io(tls_socket)
 tls_socket.close
 STDOUT.puts "status=#{response.status_code}"
 STDOUT.puts "body=#{response.body}"
+
+# A server limited to one connection: a client whose handshake fails gives its
+# slot back, so the next client is served.
+limited_server = Amber::Server::HTTPServerWithConnectionLimits.new(
+  HTTP::Handler::HandlerProc.new { |context| context.response.print "served after a failed handshake" },
+  Amber::Server::ConnectionLimit.new(1))
+limited_address = Amber::TLS::Backend.bind_listener(limited_server, "127.0.0.1", 0, key_file, chain_file, false)
+spawn(name: "tls limited server") { limited_server.listen }
+failed_client = TCPSocket.new("127.0.0.1", limited_address.port)
+failed_client << "GET / HTTP/1.1\r\n\r\n"
+failed_client.flush
+failed_client.read_timeout = 5.seconds
+begin
+  failed_client.gets_to_end
+rescue IO::Error
+end
+failed_client.close
+next_socket = BerylTLS::Socket::Client.new(TCPSocket.new("127.0.0.1", limited_address.port), client_context, sync_close: true, hostname: "localhost")
+next_socket.read_timeout = 5.seconds
+next_socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+next_socket.flush
+begin
+  next_response = HTTP::Client::Response.from_io(next_socket)
+  STDOUT.puts "after_failed_handshake=#{next_response.body}"
+rescue error : IO::Error
+  STDOUT.puts "after_failed_handshake=#{error.class}"
+end
+next_socket.close
+limited_server.close
 
 # A mail server on Beryl's TLS 1.3 server with the spec chain. With
 # *is_implicit* TLS starts at once; otherwise after STARTTLS. Returns its

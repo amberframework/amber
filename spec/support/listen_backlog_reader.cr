@@ -28,6 +28,20 @@ module ListenBacklogReader
     {% end %}
   end
 
+  # The kernel's cap on a listen backlog: `kern.ipc.somaxconn` on macOS,
+  # `net.core.somaxconn` on Linux. Returns nil where it cannot be read.
+  def self.somaxconn : Int32?
+    {% if flag?(:darwin) %}
+      run("sysctl", ["-n", "kern.ipc.somaxconn"]).strip.to_i?
+    {% elsif flag?(:linux) %}
+      File.read("/proc/sys/net/core/somaxconn").strip.to_i?
+    {% else %}
+      nil
+    {% end %}
+  rescue File::NotFoundError | IO::Error
+    nil
+  end
+
   private def self.run(command : String, list_of_arguments : Array(String)) : String
     output = IO::Memory.new
     Process.run(command, list_of_arguments, output: output, error: Process::Redirect::Close)

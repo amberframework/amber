@@ -178,9 +178,13 @@ describe "TLS as an opt-in" do
       outcome.value_for("tls_1_2_client").should eq("alert"), outcome.output
     end
 
+    it "gives a connection slot back when a handshake fails" do
+      HTTPSAppProbe.outcome.value_for("after_failed_handshake").should eq("served after a failed handshake")
+    end
+
     it "listens with the backlog it is given" do
       backlog = HTTPSAppProbe.outcome.value_for("listen_backlog")
-      backlog.should eq("77") unless backlog == "unreported"
+      backlog.should eq("77")
     end
 
     it "delivers mail over STARTTLS and implicit TLS, verifying the server's chain and name" do

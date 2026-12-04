@@ -305,6 +305,15 @@ module Amber::Configuration
         end
       end
 
+      it "overrides the idle timeouts from AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS and AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS" do
+        with_env({"AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS" => "45", "AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS" => "8"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.keep_alive_timeout_seconds.should eq 45
+          config.server.request_head_timeout_seconds.should eq 8
+        end
+      end
+
       it "overrides the TLS settings from AMBER_SERVER_SSL_CIPHER_SUITES, _KEY_EXCHANGE_GROUPS and _SESSION_TICKET_COUNT" do
         with_env({"AMBER_SERVER_SSL_CIPHER_SUITES"        => "TLS_AES_256_GCM_SHA384, TLS_AES_128_GCM_SHA256",
                   "AMBER_SERVER_SSL_KEY_EXCHANGE_GROUPS"  => "secp256r1",

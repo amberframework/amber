@@ -94,7 +94,7 @@ module Amber
       SetCollectorFreeSpaceDivisor.new(server_settings.gc_free_space_divisor).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
       handler.prepare_pipelines
-      server = build_http_server(server_settings.max_connections)
+      server = build_http_server(server_settings)
 
       if socket_path = unix_socket_path
         self.class.bind_unix_socket(server, socket_path, listen_backlog: server_settings.listen_backlog)
@@ -132,14 +132,56 @@ module Amber
       "Amber #{Amber::VERSION}"
     end
 
-    # Returns the `HTTP::Server` for this process: one that holds at most
-    # *max_connections* open (`server.max_connections`), after raising the
-    # open file limit to fit them, or a plain `HTTP::Server` when it is 0.
-    def build_http_server(max_connections : Int32) : HTTP::Server
-      return HTTP::Server.new(handler) unless max_connections > 0
+    # Returns the `HTTP::Server` for this process. With `server.max_connections`
+    # above 0 it holds at most that many connections open, after raising the
+    # open file limit to fit them; with a keep-alive or request head timeout
+    # above 0 it closes connections that wait on their client longer. With
+    # all three at 0 it is a plain `HTTP::Server`, as before these settings.
+    def build_http_server(server_settings : Configuration::ServerConfig) : HTTP::Server
+      max_connections = effective_max_connections(server_settings.max_connections)
+      timeouts = ConnectionTimeouts.from_seconds(
+        server_settings.keep_alive_timeout_seconds,
+        server_settings.request_head_timeout_seconds
+      )
+      Log.info { describe_connection_settings(max_connections, server_settings.listen_backlog, timeouts) }
+      return HTTP::Server.new(handler) unless max_connections > 0 || timeouts.any?
 
-      RaiseOpenFileLimit.new(max_connections + RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS).perform
-      HTTPServerWithConnectionLimit.new(handler, ConnectionLimit.new(max_connections))
+      connection_limit = ConnectionLimit.new(max_connections) if max_connections > 0
+      HTTPServerWithConnectionLimits.new(handler, connection_limit, timeouts)
+    end
+
+    # Raises the open file limit to fit *max_connections* and returns the
+    # limit the server keeps. When the hard limit is too low to raise it far
+    # enough, the limit shrinks to the files available, with one warning, so
+    # accepts never fail with "Too many open files".
+    def effective_max_connections(max_connections : Int32) : Int32
+      return 0 unless max_connections > 0
+
+      files_besides = RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS
+      open_file_limit = RaiseOpenFileLimit.new(max_connections.to_i64 + files_besides).perform
+      fitting_connections = self.class.connections_fitting(max_connections, open_file_limit)
+      if fitting_connections < max_connections
+        Log.warn { "server.max_connections lowered from #{max_connections} to #{fitting_connections} to fit the open file limit of #{open_file_limit}; raise LimitNOFILE to allow more" }
+      end
+      fitting_connections
+    end
+
+    # The most of *max_connections* that fit in *open_file_limit* open files,
+    # leaving `RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS` for the rest of
+    # the server, and at least 1. A negative *open_file_limit* means the
+    # platform has no such limit.
+    def self.connections_fitting(max_connections : Int32, open_file_limit : Int64) : Int32
+      return max_connections if open_file_limit < 0
+
+      room = open_file_limit - RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS
+      {max_connections.to_i64, {room, 1_i64}.max}.min.to_i32
+    end
+
+    private def describe_connection_settings(max_connections : Int32, listen_backlog : Int32, timeouts : ConnectionTimeouts) : String
+      limit = max_connections > 0 ? max_connections.to_s : "none"
+      keep_alive = timeouts.keep_alive.try { |span| "#{span.total_seconds.to_i}s" } || "none"
+      request_head = timeouts.request_head.try { |span| "#{span.total_seconds.to_i}s" } || "none"
+      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive}, request head timeout #{request_head}"
     end
 
     def host_url
@@ -167,6 +209,8 @@ module Amber
     # app does not require `amber/tls`, so the app stops at start instead of
     # at its first HTTPS connection or email.
     def check_listener_settings! : Nil
+      # Settings changed in config/settings.cr after they loaded are checked here.
+      settings.server.check_connection_settings!
       if unix_socket_path
         Amber::Configuration::ServerConfig.check_unix_socket!(settings.server_terminates_tls?, settings.process_count)
       end
