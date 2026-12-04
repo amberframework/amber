@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Beryl 0.2.7.** Amber depends on Beryl 0.2.7 (commit `3565fd8`, pinned by
+  checksum in `shard.lock`). An idle HTTPS connection holds less memory:
+  on a 512 MB droplet with 1,000 idle TLS 1.3 connections, process memory
+  per connection fell from 67.1 KB to 40.3 KB, because the handshake runs
+  in its own fiber and gives its deep stack pages back, and the buffers
+  sized for the handshake are released when it ends. Each handshake flight
+  goes out in one write.
 - **HTTP/2 HPACK table size (Round 28, AC3).** `server.http2.header_table_size`
   (or `AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE`) sets the HPACK dynamic table,
   in bytes, that the server keeps for each connection's request headers and
