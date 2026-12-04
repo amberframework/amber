@@ -188,6 +188,9 @@ module Amber::HTTP2
       # semantics of HTTP/1.1, which HTTP/2 shares (RFC 9110).
       request = ::HTTP::Request.new(method, path || authority || "/", nil, @request_body, "HTTP/1.1")
       headers = request.headers
+      # Crystal 1.20 sets `Content-Length: 0` on a bodiless POST or PUT here;
+      # the request carries only the fields the client sent.
+      headers.delete("Content-Length")
       list_of_cookies = nil
       (first_regular_index...list_of_fields.size).each do |index|
         field = list_of_fields[index]
