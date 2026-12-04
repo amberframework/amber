@@ -223,11 +223,12 @@ def build_framework(builder, name, out_dir)
                 "{ timeout #{FRAMEWORK_BUILD_SECONDS} bash build.sh #{out} > #{out}/build.log 2>&1; echo \"build_exit $?\"; }; " \
                 "test -f #{out}/#{name}.tar.gz && sha256sum #{out}/#{name}.tar.gz && stat -c 'bytes %s' #{out}/#{name}.tar.gz || echo 'no tarball'")
   seconds = (Time.now - started).round
-  begin
-    rsync!("root@#{builder["public_ip"]}:#{out}/build.log", "#{local}/build.log")
-    rsync!("root@#{builder["public_ip"]}:#{out}/build.json", "#{local}/build.json")
-  rescue => e
-    log "framework #{name}: build files not fetched: #{e.message[0, 160]}"
+  %w[build.log build.json].each do |file|
+    begin
+      rsync!("root@#{builder["public_ip"]}:#{out}/#{file}", "#{local}/#{file}")
+    rescue => e
+      log "framework #{name}: #{file} not fetched: #{e.message[0, 160]}"
+    end
   end
   exit_code = status[/build_exit (\d+)/, 1].to_i
   sha = status[/\b([0-9a-f]{64})\s+\S+\.tar\.gz/, 1]
@@ -411,17 +412,6 @@ def session(cells_path, alongside)
       ssh!(builder["public_ip"], "rm -rf /opt/amber-bench/src-frameworks; mkdir -p /opt/amber-bench/src-frameworks")
       run!("bash", "-o", "pipefail", "-c", "git -C #{REPO} archive #{amber_commit} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'tar -x -C /opt/amber-bench/src-frameworks'")
     end
-    # Frameworks build alongside the Crystal binaries; a framework that fails to build is
-    # recorded with its log tail and its cells are dropped, and the session goes on.
-    framework_threads = framework_names.map do |name|
-      Thread.new do
-        built = build_framework(builder, name, out_dir)
-        $mutex.synchronize { record["frameworks"][name] = built }
-      rescue => e
-        log "FRAMEWORK #{name} FAILED: #{e.message[0, 1500]}"
-        $mutex.synchronize { record["frameworks_failed"][name] = e.message }
-      end
-    end
     # Each binary builds in its own thread: a release build is one LLVM module, one core each.
     in_threads(binaries.each_with_index.to_a) do |(label, spec), index|
       commit = spec["commit"] == "HEAD" ? amber_commit : run!("git", "-C", REPO, "rev-parse", spec.fetch("commit")).strip
@@ -438,6 +428,18 @@ def session(cells_path, alongside)
       $mutex.synchronize { record["binaries"][label] = {"commit" => commit, "overlay" => spec.fetch("overlay", []), "from" => spec["commit"],
                                    "compiler" => compiler, "compiler_lock" => LOCK.dig("compilers", compiler), "build_flags" => flags,
                                    "tls_library" => spec["tls_library"], "note" => spec["note"]} }
+    end
+    # Frameworks build after the Crystal binaries (amber-generated installs crystal-alpha through
+    # the same Homebrew prefix the binaries compile with), all at once; a framework that fails to
+    # build is recorded with its log tail and its cells are dropped, and the session goes on.
+    framework_threads = framework_names.map do |name|
+      Thread.new do
+        built = build_framework(builder, name, out_dir)
+        $mutex.synchronize { record["frameworks"][name] = built }
+      rescue => e
+        log "FRAMEWORK #{name} FAILED: #{e.message[0, 1500]}"
+        $mutex.synchronize { record["frameworks_failed"][name] = e.message }
+      end
     end
     framework_threads.each(&:join)
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/", "#{build_dir}/")
