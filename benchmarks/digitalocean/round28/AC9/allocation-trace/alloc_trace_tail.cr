@@ -1,4 +1,3 @@
-
 # ---- AC9 allocation tracer (appended to the benchmark server without its run block) ----
 module AllocationTrace
   class_property? enabled = false
