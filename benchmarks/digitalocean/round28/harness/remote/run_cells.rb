@@ -23,6 +23,7 @@ require "open3"
 require "fileutils"
 require "time"
 require_relative "h2load_report"
+require "shellwords"
 
 CONFIG = JSON.parse(File.read(ARGV.fetch(0)))
 TARGET = CONFIG.fetch("target_private")
@@ -497,16 +498,18 @@ end
 # at rest, and returns its pid.
 def start_server(unit, binary_file, cell)
   arguments = server_arguments(cell).join(" ")
+  # A cell's "server_env" sets the server process's environment (AC9: GC_INITIAL_HEAP_SIZE).
+  setenv = cell.fetch("server_env", {}).map { |key, value| Shellwords.escape("--setenv=#{key}=#{value}") }.join(" ")
   started = Time.now
   on_target("systemctl stop #{unit} 2>/dev/null; systemctl reset-failed #{unit} 2>/dev/null; rm -f #{GC_FILE}; " \
-            "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 /opt/amber-bench/bin/#{binary_file} #{arguments} >/dev/null; " \
+            "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 #{setenv} /opt/amber-bench/bin/#{binary_file} #{arguments} >/dev/null; " \
             "for i in $(seq 1 240); do ss -Hltn '( sport = :#{PORT} )' | grep -q . && break; sleep 0.25; done")
   listening_seconds = (Time.now - started).round(2)
   pid = on_target("systemctl show -p MainPID --value #{unit}").strip.to_i
   raise "#{binary_file} did not start" if pid.zero?
   rest = on_target("sleep 1; awk '/^(Rss|Anonymous):/ {print $1 $2}' /proc/#{pid}/smaps_rollup; journalctl -u #{unit} --no-pager -o cat | grep READY | tail -1")
   File.open(File.join(OUT, "server_starts-pair#{CONFIG["pair"]}.jsonl"), "a") do |f|
-    f.puts JSON.generate({"unit" => unit, "binary" => binary_file, "variant" => variant(cell), "arguments" => arguments, "pid" => pid,
+    f.puts JSON.generate({"unit" => unit, "binary" => binary_file, "variant" => variant(cell), "arguments" => arguments, "server_env" => cell.fetch("server_env", {}), "pid" => pid,
                           "seconds_until_listening_including_ssh" => listening_seconds, "at_rest" => rest.strip, "at" => Time.now.utc.iso8601})
   end
   pid
@@ -515,7 +518,7 @@ end
 # The server process a cell needs: its binary and every server argument, so T1 and T2 cells with
 # the same settings share one process (AC3), and any setting change starts a new one.
 def variant(cell)
-  ([cell["binary"]] + server_arguments(cell)).join(" ")
+  ([cell["binary"]] + server_arguments(cell) + [cell["env_tag"]].compact).join(" ")
 end
 
 # What is proven once per pair: each transport on each server variant (TLS probe, captures).

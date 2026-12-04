@@ -3,6 +3,9 @@ module Amber::HTTP2
   # reads the connection; writes go straight to it. It gives the HTTP/1.1
   # processor back the bytes `PrefaceDetection` read while deciding.
   class ReplayedIO < IO
+    # The connection under the replayed bytes.
+    getter io : IO
+
     def initialize(@list_of_early_bytes : Bytes, @io : IO)
     end
 

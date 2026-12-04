@@ -1,0 +1,151 @@
+require "http/server"
+require "./connection_reaper"
+require "./connection_with_deadlines"
+
+module Amber
+  class Server
+    # The HTTP/1.1 processor `HTTPServerWithConnectionLimits` runs when any
+    # connection timeout is set. For each connection it finds the
+    # connection's `ConnectionDeadline` (registered at accept), reads and
+    # writes through a `ConnectionWithDeadlines`, and wraps the app's handler
+    # in an `ApplyConnectionDeadlines` that moves the deadline's state as
+    # each request is read, handled and answered. The `ConnectionReaper`
+    # closes connections past their deadline.
+    #
+    # It subclasses stdlib's `HTTP::Server::RequestProcessor` and leaves its
+    # request loop as it is: each connection gets its own stdlib processor,
+    # with the server's request line and header limits. Both entry points
+    # are overridden, because Crystal 1.20 and 1.21 call
+    # `process(input, output)` and Crystal 1.22 calls `process(io)`.
+    class RequestProcessorWithDeadlines < HTTP::Server::RequestProcessor
+      def initialize(@app_handler : HTTP::Handler, @reaper : ConnectionReaper)
+        super(@app_handler)
+      end
+
+      # Whether the server has asked its processor to stop (`HTTP::Server#close`).
+      def closing? : Bool
+        @wants_close
+      end
+
+      # Crystal 1.22 and later.
+      def process(io : IO) : Nil
+        serve_with_deadlines(io)
+      end
+
+      # Crystal 1.20 and 1.21 (`handle_client` calls `process(io, io)`).
+      def process(input : IO, output : IO) : Nil
+        if input.same?(output)
+          serve_with_deadlines(input)
+        else
+          serve_with_deadlines(IO::Stapled.new(input, output))
+        end
+      end
+
+      # A connection the server did not register at accept (an IO wrapped
+      # after accept, or a separate input and output) is registered here for
+      # its lifetime. Once the reaper has shut a connection down, the errors
+      # its reads and writes raise end it quietly: the reaper has logged it.
+      private def serve_with_deadlines(io : IO) : Nil
+        registered_deadline = nil
+        deadline = @reaper.deadline_for(accepted_io(io)) || (registered_deadline = @reaper.register(io, io))
+        begin
+          process_with(deadline, ConnectionWithDeadlines.new(io, deadline))
+        rescue error : HTTP::Server::ClientError | IO::Error
+          raise error unless deadline.expired?
+        ensure
+          @reaper.unregister(io) if registered_deadline
+        end
+      end
+
+      private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines) : Nil
+        processor = HTTP::Server::RequestProcessor.new(ApplyConnectionDeadlines.new(@app_handler, deadline, self))
+        processor.max_request_line_size = max_request_line_size
+        processor.max_headers_size = max_headers_size
+        {% if HTTP::Server::RequestProcessor.methods.any? { |method| method.name == "process" && method.args.size == 1 } %}
+          processor.process(connection)
+        {% else %}
+          processor.process(connection, connection)
+        {% end %}
+      end
+
+      # The IO as the server accepted it, under the replay of bytes read
+      # while detecting HTTP/2.
+      private def accepted_io(io : IO) : IO
+        io.is_a?(Amber::HTTP2::ReplayedIO) ? io.io : io
+      end
+
+      # Wraps the app's handler for one connection: while the app works on a
+      # request its body is read under the body deadline and its response is
+      # written under the write deadline; once it has answered, the
+      # connection waits for its next request, or, when the app upgraded it,
+      # has no deadline from this layer.
+      class ApplyConnectionDeadlines
+        include HTTP::Handler
+
+        def initialize(@app_handler : HTTP::Handler, @deadline : ConnectionDeadline,
+                       @processor : RequestProcessorWithDeadlines)
+        end
+
+        def call(context : HTTP::Server::Context) : Nil
+          @deadline.start_handling_request
+          if web_socket_upgrade_with_a_body?(context.request)
+            refuse_upgrade_with_a_body(context.response)
+            return
+          end
+          if body = context.request.body
+            context.request.body = RequestBodyWithDeadline.new(body, @deadline)
+          end
+          client_stopped_reading = false
+          begin
+            @app_handler.call(context)
+          rescue error : HTTP::Server::ClientError
+            # A write failed: the client is gone or the response deadline
+            # passed, so this connection serves no further request.
+            client_stopped_reading = true
+            raise error
+          ensure
+            hand_over_connection(context.response, client_stopped_reading)
+          end
+        end
+
+        # RFC 6455's opening handshake is a GET with no body. An upgrade
+        # request that has one would have the server skip that body before
+        # the handoff, with no deadline, so it is refused instead. The body
+        # is judged as stdlib built it, not from the header text: chunked,
+        # any declared length above 0 (a repeated `Content-Length` included),
+        # or a compressed body.
+        private def web_socket_upgrade_with_a_body?(request : HTTP::Request) : Bool
+          upgrade = request.headers["Upgrade"]?
+          return false unless upgrade && upgrade.compare("websocket", case_insensitive: true) == 0
+
+          case body = request.body
+          when Nil                      then false
+          when HTTP::FixedLengthContent then body.read_remaining > 0
+          else                               true
+          end
+        end
+
+        private def refuse_upgrade_with_a_body(response : HTTP::Server::Response) : Nil
+          @deadline.await_next_request
+          response.headers["Connection"] = "close"
+          response.respond_with_status(:bad_request)
+        end
+
+        private def hand_over_connection(response : HTTP::Server::Response, client_stopped_reading : Bool) : Nil
+          if upgrade_handler = response.upgrade_handler
+            deadline = @deadline
+            response.upgrade_handler = ->(io : IO) do
+              deadline.hand_off
+              upgrade_handler.call(io)
+            end
+          else
+            @deadline.await_next_request
+            # A closing server, or a client that stopped reading, gets no
+            # further request served on this connection.
+            response.headers["Connection"] = "close" if client_stopped_reading || @processor.closing?
+          end
+        end
+      end
+    end
+  end
+end

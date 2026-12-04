@@ -279,6 +279,27 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_UNIX_SOCKET"]?
         config.unix_socket = v.empty? ? nil : v
       end
+      if v = ENV["AMBER_SERVER_LISTEN_BACKLOG"]?
+        config.listen_backlog = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_MAX_CONNECTIONS"]?
+        config.max_connections = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_GC_FREE_SPACE_DIVISOR"]?
+        config.gc_free_space_divisor = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS"]?
+        config.keep_alive_timeout_seconds = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS"]?
+        config.request_head_timeout_seconds = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS"]?
+        config.request_body_timeout_seconds = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_WRITE_TIMEOUT_SECONDS"]?
+        config.write_timeout_seconds = v.to_i
+      end
     end
 
     private def self.apply_server_ssl(config : SSLConfig) : Nil
@@ -287,6 +308,16 @@ module Amber::Configuration
       end
       if v = ENV["AMBER_SERVER_SSL_CERT_FILE"]?
         config.cert_file = v
+      end
+      if v = ENV["AMBER_SERVER_SSL_CIPHER_SUITES"]?
+        # Comma-separated, most preferred first.
+        config.list_of_cipher_suites = v.split(',').map(&.strip).reject(&.empty?)
+      end
+      if v = ENV["AMBER_SERVER_SSL_KEY_EXCHANGE_GROUPS"]?
+        config.list_of_key_exchange_groups = v.split(',').map(&.strip).reject(&.empty?)
+      end
+      if v = ENV["AMBER_SERVER_SSL_SESSION_TICKET_COUNT"]?
+        config.session_ticket_count = v.to_i
       end
     end
 

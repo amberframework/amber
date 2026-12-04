@@ -1,0 +1,157 @@
+{
+  "card": "AC9",
+  "pairs": 3,
+  "runs_per_cell": 5,
+  "warmup_seconds": 15,
+  "measured_seconds": 30,
+  "handshake_seconds": 5,
+  "profile_seconds": 20,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0 and AC1: no dedicated-CPU size in nyc1, so the load generator is the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "binaries": {
+    "r27": {
+      "commit": "36bbceac51ee641082c1955c547caa941b93ff28",
+      "compiler": "D-old",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_openssl"
+      ],
+      "overlay": [
+        "benchmarks/schema_contract_http_server.cr"
+      ],
+      "tls_library": "OpenSSL (Ubuntu libssl3)",
+      "note": "Round 27 source with today's benchmark server file (it adds the diagnostics hook and the OpenSSL listener, which stock Crystal provides)"
+    },
+    "base": {
+      "commit": "8ff6fd60a74d53079422380081d61f0214898605",
+      "compiler": "D-old",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_openssl"
+      ],
+      "tls_library": "OpenSSL (Ubuntu libssl3)",
+      "note": "v2-dev before AC9 (merge of #1508)"
+    },
+    "ac9": {
+      "commit": "HEAD",
+      "compiler": "D-old",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_openssl"
+      ],
+      "tls_library": "OpenSSL (Ubuntu libssl3)",
+      "note": "v2-dev with AC9's request-path change"
+    }
+  },
+  "purpose": "AC9 T1: Round 27 (r27), v2-dev before AC9 (base) and with it (ac9) on the same droplets, P0 and P1 at 16 and 256 connections, 1,002 routes, stock Crystal 1.22.3, TLS (T1) on OpenSSL for all three so only Amber's request path differs.",
+  "cells": [
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "r27"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "base"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "ac9"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P0",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "r27"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P0",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "base"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P0",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "ac9"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "r27"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "base"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "ac9"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P1",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "r27",
+      "profile": true
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P1",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "base",
+      "profile": true
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P1",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "ac9",
+      "profile": true
+    }
+  ]
+}

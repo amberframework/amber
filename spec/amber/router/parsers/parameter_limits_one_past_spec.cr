@@ -1,0 +1,620 @@
+require "../../../spec_helper"
+
+# Proves each request-parameter limit in `Amber::Configuration::ParamsConfig`
+# at its edge: input exactly at the limit is accepted, and input one unit
+# past it (one byte, parameter, nesting level, or index) is rejected with
+# `Amber::Exceptions::ParameterLimitExceeded`, status 400, naming the limit.
+# Each case goes through the entry points a request takes in an application.
+
+private BOUNDARY = "AmberOnePastBoundary"
+
+# A media type registered to the schema query parser, so a schema parse
+# reads the request's query string through `HTTP::Request#query_params`.
+private QUERY_MEDIA_TYPE = "application/x-amber-one-past-query"
+
+Amber::Schema::Parser::ParserRegistry.register(QUERY_MEDIA_TYPE, "query")
+
+private def limits_with(&) : Amber::Configuration::ParamsConfig
+  config = Amber::Configuration::ParamsConfig.new
+  yield config
+  config
+end
+
+private def budget_for(config : Amber::Configuration::ParamsConfig) : Amber::Router::Parsers::ParamBudget
+  Amber::Router::Parsers::ParamBudget.new(config)
+end
+
+# Expects the block to raise the router's limit error for *limit_name*.
+private def expect_limit(limit_name : String, &) : Nil
+  error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+    yield
+  end
+  error.status_code.should eq 400
+  error.limit_name.should eq limit_name
+end
+
+# Expects the block to raise the schema's 400 for the limit *limit_name*.
+private def expect_schema_limit(limit_name : String, &) : Nil
+  error = expect_raises(Amber::Schema::RequestParseError) do
+    yield
+  end
+  error.http_status.should eq 400
+  error.code.should eq "parameter_limit_exceeded"
+  (error.message || "").should contain limit_name
+end
+
+# A GET request for *query* under *config*. With *uri_parsed*, the request's
+# URI is parsed before anything reads the query, as a pipe that reads
+# `request.uri` or `request.path` first would do.
+private def query_request(query : String, config : Amber::Configuration::ParamsConfig, uri_parsed : Bool, content_type : String? = nil) : HTTP::Request
+  headers = HTTP::Headers.new
+  headers["Content-Type"] = content_type if content_type
+  request = HTTP::Request.new("GET", "/?#{query}", headers)
+  request.param_budget = budget_for(config)
+  request.uri.query.should eq query if uri_parsed
+  request
+end
+
+private def form_request(body : String, config : Amber::Configuration::ParamsConfig) : HTTP::Request
+  headers = HTTP::Headers{
+    "Content-Type"   => "application/x-www-form-urlencoded",
+    "Content-Length" => body.bytesize.to_s,
+  }
+  request = HTTP::Request.new("POST", "/", headers, body)
+  request.param_budget = budget_for(config)
+  request
+end
+
+private def multipart_body(list_of_parts : Array(Tuple(String, String?, String))) : String
+  String.build do |io|
+    list_of_parts.each do |name, filename, content|
+      io << "--" << BOUNDARY << "\r\n"
+      io << %(Content-Disposition: form-data; name="#{name}")
+      io << %(; filename="#{filename}") if filename
+      io << "\r\n\r\n" << content << "\r\n"
+    end
+    io << "--" << BOUNDARY << "--\r\n"
+  end
+end
+
+# A multipart request without `Content-Length`, so Amber parses it as it
+# streams and makes no body copy.
+private def multipart_request(body : String, config : Amber::Configuration::ParamsConfig, content_length : Bool = false) : HTTP::Request
+  headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{BOUNDARY}"}
+  headers["Content-Length"] = body.bytesize.to_s if content_length
+  request = HTTP::Request.new("POST", "/", headers, body)
+  request.param_budget = budget_for(config)
+  request
+end
+
+# Parses *request* with `Multipart.parse`, then deletes every tempfile it
+# made, and returns the fields.
+private def parse_multipart(request : HTTP::Request) : Amber::Router::Types::Params
+  fields, files, body_copy = Amber::Router::Parsers::Multipart.parse(request, request.param_budget)
+  Amber::Router::File.discard(body_copy) if body_copy
+  files.each_value(&.delete_tempfile)
+  fields
+end
+
+# The bytes one multipart part's boundary line and headers take, up to and
+# including the blank line that ends the headers.
+private def first_part_header_bytes(name : String) : Int32
+  "--#{BOUNDARY}\r\nContent-Disposition: form-data; name=\"#{name}\"\r\n\r\n".bytesize
+end
+
+private def json_request(body : String, config : Amber::Configuration::ParamsConfig) : HTTP::Request
+  request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, body)
+  request.param_budget = budget_for(config)
+  request
+end
+
+private def cbor_request(body : Bytes, config : Amber::Configuration::ParamsConfig) : HTTP::Request
+  request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/cbor"}, body)
+  request.param_budget = budget_for(config)
+  request
+end
+
+# Hands out at most *step* bytes per read, as a socket delivers a body in
+# pieces, so `ParamBudget#read_bounded` fills its scratch buffer over
+# several reads.
+private class TrickleIO < IO
+  def initialize(@source : IO::Memory, @step : Int32)
+  end
+
+  def read(slice : Bytes) : Int32
+    @source.read(slice[0, Math.min(slice.size, @step)])
+  end
+
+  def write(slice : Bytes) : Nil
+    raise IO::Error.new("TrickleIO is read only")
+  end
+end
+
+# Frames a client would send for *message*: masked text, split into
+# continuation frames of *frame_size* bytes.
+private def client_frames(message : String, frame_size : Int32) : Bytes
+  wire = IO::Memory.new
+  client = HTTP::WebSocket::Protocol.new(wire, masked: true)
+  client.stream(binary: false, frame_size: frame_size) do |io|
+    io << message
+  end
+  wire.to_slice
+end
+
+# Runs a server-side session over *frames* and returns the messages it
+# delivered and the bytes it wrote back.
+private def serve(frames : Bytes, max_message_bytes : Int) : Tuple(Array(String), Bytes)
+  reply = IO::Memory.new
+  io = IO::Stapled.new(IO::Memory.new(frames), reply)
+  session = HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(io, max_message_bytes, sync_close: false))
+  list_of_messages = [] of String
+  session.on_message { |message| list_of_messages << message }
+  session.run
+  {list_of_messages, reply.to_slice}
+end
+
+private def close_code(reply : Bytes) : Int32?
+  # Server frames are unmasked: an opcode byte, a length (7 bits, or 126 and
+  # 2 bytes, or 127 and 8 bytes), then the payload.
+  io = IO::Memory.new(reply)
+  while first = io.read_byte
+    length = (io.read_byte || return).to_i64 & 0x7F
+    length = io.read_bytes(UInt16, IO::ByteFormat::NetworkEndian).to_i64 if length == 126
+    length = io.read_bytes(UInt64, IO::ByteFormat::NetworkEndian).to_i64 if length == 127
+    if first & 0x0F_u8 == 0x08_u8 && length >= 2
+      return io.read_bytes(UInt16, IO::ByteFormat::NetworkEndian).to_i32
+    end
+    io.skip(length)
+  end
+  nil
+end
+
+describe "request parameter limits, at the limit and one unit past it" do
+  describe "max_params" do
+    config = limits_with(&.max_params = 3)
+    at_limit = "a=1&b=2&c=3"
+    one_past = "a=1&b=2&c=3&d=4"
+
+    [false, true].each do |uri_parsed|
+      it "accepts 3 query pairs and rejects 4 through query_params (URI parsed first: #{uri_parsed})" do
+        query_request(at_limit, config, uri_parsed).query_params.size.should eq 3
+        expect_limit("max_params") { query_request(one_past, config, uri_parsed).query_params }
+      end
+
+      it "accepts 3 query pairs and rejects 4 through request.params (URI parsed first: #{uri_parsed})" do
+        query_request(at_limit, config, uri_parsed).params["c"]?.should eq "3"
+        expect_limit("max_params") { query_request(one_past, config, uri_parsed).params["a"]? }
+      end
+    end
+
+    it "accepts 3 URL-encoded fields and rejects 4 through request.params" do
+      form_request(at_limit, config).params.form_params.size.should eq 3
+      expect_limit("max_params") { form_request(one_past, config).params.form_params }
+    end
+
+    it "accepts 3 multipart parts and rejects 4, counting files and fields together" do
+      at_limit_parts = [{"a", nil, "1"}, {"b", "b.txt", "2"}, {"c", nil, "3"}]
+      fields = parse_multipart(multipart_request(multipart_body(at_limit_parts), config))
+      fields.size.should eq 2
+
+      one_past_parts = at_limit_parts + [{"d", nil, "4"}]
+      expect_limit("max_params") { parse_multipart(multipart_request(multipart_body(one_past_parts), config)) }
+    end
+  end
+
+  describe "max_key_bytes" do
+    config = limits_with(&.max_key_bytes = 16)
+    at_limit = "k" * 16
+    one_past = "k" * 17
+
+    [false, true].each do |uri_parsed|
+      it "accepts a 16-byte query key and rejects a 17-byte one through query_params (URI parsed first: #{uri_parsed})" do
+        query_request("#{at_limit}=x", config, uri_parsed).query_params[at_limit]?.should eq "x"
+        expect_limit("max_key_bytes") { query_request("#{one_past}=x", config, uri_parsed).query_params }
+      end
+
+      it "accepts a 16-byte query key and rejects a 17-byte one through request.params (URI parsed first: #{uri_parsed})" do
+        query_request("#{at_limit}=x", config, uri_parsed).params[at_limit]?.should eq "x"
+        expect_limit("max_key_bytes") { query_request("#{one_past}=x", config, uri_parsed).params[one_past]? }
+      end
+    end
+
+    it "accepts a 16-byte URL-encoded key and rejects a 17-byte one through request.params" do
+      form_request("#{at_limit}=x", config).params.form_params[at_limit]?.should eq "x"
+      expect_limit("max_key_bytes") { form_request("#{one_past}=x", config).params.form_params }
+    end
+
+    it "accepts a 16-byte multipart field name and rejects a 17-byte one" do
+      parse_multipart(multipart_request(multipart_body([{at_limit, nil, "x"}]), config))[at_limit]?.should eq "x"
+      expect_limit("max_key_bytes") do
+        parse_multipart(multipart_request(multipart_body([{one_past, nil, "x"}]), config))
+      end
+    end
+  end
+
+  describe "max_value_bytes" do
+    config = limits_with(&.max_value_bytes = 16)
+    at_limit = "v" * 16
+    one_past = "v" * 17
+
+    [false, true].each do |uri_parsed|
+      it "accepts a 16-byte query value and rejects a 17-byte one through query_params (URI parsed first: #{uri_parsed})" do
+        query_request("a=#{at_limit}", config, uri_parsed).query_params["a"]?.should eq at_limit
+        expect_limit("max_value_bytes") { query_request("a=#{one_past}", config, uri_parsed).query_params }
+      end
+
+      it "accepts a 16-byte query value and rejects a 17-byte one through request.params (URI parsed first: #{uri_parsed})" do
+        query_request("a=#{at_limit}", config, uri_parsed).params["a"]?.should eq at_limit
+        expect_limit("max_value_bytes") { query_request("a=#{one_past}", config, uri_parsed).params["a"]? }
+      end
+    end
+
+    it "accepts a 16-byte URL-encoded value and rejects a 17-byte one through request.params" do
+      form_request("a=#{at_limit}", config).params.form_params["a"]?.should eq at_limit
+      expect_limit("max_value_bytes") { form_request("a=#{one_past}", config).params.form_params }
+    end
+
+    it "accepts a 16-byte multipart field value and rejects a 17-byte one through request.params" do
+      multipart_request(multipart_body([{"a", nil, at_limit}]), config).params.multipart_params["a"]?.should eq at_limit
+      expect_limit("max_value_bytes") do
+        multipart_request(multipart_body([{"a", nil, one_past}]), config).params.multipart_params
+      end
+    end
+  end
+
+  describe "max_nesting_depth" do
+    config = limits_with(&.max_nesting_depth = 3)
+    at_limit = "a[b][c]"
+    one_past = "a[b][c][d]"
+
+    [false, true].each do |uri_parsed|
+      it "accepts a 3-level query key and rejects a 4-level one through query_params (URI parsed first: #{uri_parsed})" do
+        query_request("#{at_limit}=x", config, uri_parsed).query_params[at_limit]?.should eq "x"
+        expect_limit("max_nesting_depth") { query_request("#{one_past}=x", config, uri_parsed).query_params }
+      end
+    end
+
+    it "accepts a 3-level query key and rejects a 4-level one through request.params" do
+      query_request("#{at_limit}=x", config, false).params[at_limit]?.should eq "x"
+      expect_limit("max_nesting_depth") { query_request("#{one_past}=x", config, false).params[one_past]? }
+    end
+
+    it "accepts a 3-level URL-encoded key and rejects a 4-level one through request.params" do
+      form_request("#{at_limit}=x", config).params.form_params[at_limit]?.should eq "x"
+      expect_limit("max_nesting_depth") { form_request("#{one_past}=x", config).params.form_params }
+    end
+
+    it "accepts a 3-level multipart field name and rejects a 4-level one" do
+      parse_multipart(multipart_request(multipart_body([{at_limit, nil, "x"}]), config))[at_limit]?.should eq "x"
+      expect_limit("max_nesting_depth") do
+        parse_multipart(multipart_request(multipart_body([{one_past, nil, "x"}]), config))
+      end
+    end
+  end
+
+  # Bracket indices are checked where a schema parse builds arrays, so these
+  # go through `ParserRegistry.parse_request`, which reads the query string
+  # through `HTTP::Request#query_params` and the form through
+  # `request.params`.
+  describe "max_array_index" do
+    config = limits_with(&.max_array_index = 4)
+
+    [false, true].each do |uri_parsed|
+      it "accepts index 4 and rejects index 5 in a schema parse of the query string (URI parsed first: #{uri_parsed})" do
+        request = query_request("items[4]=x", config, uri_parsed, QUERY_MEDIA_TYPE)
+        Amber::Schema::Parser::ParserRegistry.parse_request(request)["items"].as_a.size.should eq 5
+
+        request = query_request("items[5]=x", config, uri_parsed, QUERY_MEDIA_TYPE)
+        expect_schema_limit("max_array_index") { Amber::Schema::Parser::ParserRegistry.parse_request(request) }
+      end
+    end
+
+    it "accepts index 4 and rejects index 5 in a schema parse of a URL-encoded body" do
+      Amber::Schema::Parser::ParserRegistry.parse_request(form_request("items[4]=x", config))["items"].as_a.size.should eq 5
+      expect_schema_limit("max_array_index") do
+        Amber::Schema::Parser::ParserRegistry.parse_request(form_request("items[5]=x", config))
+      end
+    end
+
+    it "accepts index 4 and rejects index 5 in ParamBudget#reserve_array_slot!, with the limit's name" do
+      budget_for(config).reserve_array_slot!([] of JSON::Any, "4").should eq 4
+      expect_limit("max_array_index") { budget_for(config).reserve_array_slot!([] of JSON::Any, "5") }
+    end
+  end
+
+  describe "max_array_index_gap" do
+    config = limits_with(&.max_array_index_gap = 2)
+
+    [false, true].each do |uri_parsed|
+      it "accepts a gap of 2 and rejects a gap of 3 in a schema parse of the query string (URI parsed first: #{uri_parsed})" do
+        request = query_request("items[2]=x", config, uri_parsed, QUERY_MEDIA_TYPE)
+        Amber::Schema::Parser::ParserRegistry.parse_request(request)["items"].as_a.size.should eq 3
+
+        request = query_request("items[3]=x", config, uri_parsed, QUERY_MEDIA_TYPE)
+        expect_schema_limit("max_array_index_gap") { Amber::Schema::Parser::ParserRegistry.parse_request(request) }
+      end
+    end
+
+    it "accepts a gap of 2 and rejects a gap of 3 in a schema parse of a URL-encoded body" do
+      Amber::Schema::Parser::ParserRegistry.parse_request(form_request("items[2]=x", config))["items"].as_a.size.should eq 3
+      expect_schema_limit("max_array_index_gap") do
+        Amber::Schema::Parser::ParserRegistry.parse_request(form_request("items[3]=x", config))
+      end
+    end
+
+    it "accepts a gap of 2 and rejects a gap of 3 in ParamBudget#reserve_array_slot!, with the limit's name" do
+      budget_for(config).reserve_array_slot!([] of JSON::Any, "2").should eq 2
+      expect_limit("max_array_index_gap") { budget_for(config).reserve_array_slot!([] of JSON::Any, "3") }
+    end
+  end
+
+  describe "max_array_padding" do
+    config = limits_with(&.max_array_padding = 4)
+    at_limit = "a[2]=x&b[2]=x"
+    one_past = "a[2]=x&b[3]=x"
+
+    [false, true].each do |uri_parsed|
+      it "accepts 4 padded entries and rejects 5 in a schema parse of the query string (URI parsed first: #{uri_parsed})" do
+        request = query_request(at_limit, config, uri_parsed, QUERY_MEDIA_TYPE)
+        Amber::Schema::Parser::ParserRegistry.parse_request(request)
+        request.param_budget.padding_used.should eq 4
+
+        request = query_request(one_past, config, uri_parsed, QUERY_MEDIA_TYPE)
+        expect_schema_limit("max_array_padding") { Amber::Schema::Parser::ParserRegistry.parse_request(request) }
+      end
+    end
+
+    it "accepts 4 padded entries and rejects 5 in a schema parse of a URL-encoded body" do
+      request = form_request(at_limit, config)
+      Amber::Schema::Parser::ParserRegistry.parse_request(request)
+      request.param_budget.padding_used.should eq 4
+
+      expect_schema_limit("max_array_padding") do
+        Amber::Schema::Parser::ParserRegistry.parse_request(form_request(one_past, config))
+      end
+    end
+
+    it "accepts 4 padded entries and rejects 5 in ParamBudget#reserve_array_slot!, with the limit's name" do
+      budget = budget_for(config)
+      budget.reserve_array_slot!([] of JSON::Any, "2")
+      budget.reserve_array_slot!([] of JSON::Any, "2")
+      budget.padding_used.should eq 4
+
+      budget = budget_for(config)
+      budget.reserve_array_slot!([] of JSON::Any, "2")
+      expect_limit("max_array_padding") { budget.reserve_array_slot!([] of JSON::Any, "3") }
+    end
+  end
+
+  describe "max_form_body_bytes" do
+    config = limits_with(&.max_form_body_bytes = 16)
+    at_limit = "a=" + "x" * 14
+    one_past = "a=" + "x" * 15
+
+    it "accepts a 16-byte URL-encoded body and rejects a 17-byte one through request.params" do
+      at_limit.bytesize.should eq 16
+      form_request(at_limit, config).params.form_params["a"]?.should eq "x" * 14
+      expect_limit("max_form_body_bytes") { form_request(one_past, config).params.form_params }
+    end
+
+    it "accepts a 16-byte URL-encoded body and rejects a 17-byte one through FormData.parse" do
+      request = form_request(at_limit, config)
+      Amber::Router::Parsers::FormData.parse(request, request.param_budget)["a"].should eq "x" * 14
+
+      request = form_request(one_past, config)
+      expect_limit("max_form_body_bytes") { Amber::Router::Parsers::FormData.parse(request, request.param_budget) }
+    end
+
+    it "accepts a 16-byte body and rejects a 17-byte one that declares no Content-Length" do
+      request = form_request(at_limit, config)
+      request.headers.delete("Content-Length")
+      request.form_params.try(&.["a"]?).should eq "x" * 14
+
+      request = form_request(one_past, config)
+      request.headers.delete("Content-Length")
+      expect_limit("max_form_body_bytes") { request.form_params }
+    end
+  end
+
+  describe "max_multipart_body_bytes" do
+    at_limit = multipart_body([{"note", nil, "x" * 10}])
+    one_past = multipart_body([{"note", nil, "x" * 11}])
+    config = limits_with(&.max_multipart_body_bytes = at_limit.bytesize.to_i64)
+
+    it "accepts a body of exactly the limit and rejects one byte more through Multipart.parse" do
+      parse_multipart(multipart_request(at_limit, config))["note"]?.should eq "x" * 10
+      expect_limit("max_multipart_body_bytes") { parse_multipart(multipart_request(one_past, config)) }
+    end
+
+    it "accepts a body of exactly the limit and rejects one byte more through request.params" do
+      request = multipart_request(at_limit, config)
+      request.params.multipart_params["note"]?.should eq "x" * 10
+      request.delete_uploaded_files
+
+      expect_limit("max_multipart_body_bytes") { multipart_request(one_past, config).params.multipart_params }
+    end
+
+    it "accepts and rejects the same way when the body declares its Content-Length" do
+      parse_multipart(multipart_request(at_limit, config, content_length: true))["note"]?.should eq "x" * 10
+      expect_limit("max_multipart_body_bytes") do
+        parse_multipart(multipart_request(one_past, config, content_length: true))
+      end
+    end
+  end
+
+  describe "max_file_bytes" do
+    config = limits_with(&.max_file_bytes = 16_i64)
+
+    it "accepts a 16-byte upload and rejects a 17-byte one through Multipart.parse" do
+      request = multipart_request(multipart_body([{"doc", "a.txt", "f" * 16}]), config)
+      _fields, files, _body_copy = Amber::Router::Parsers::Multipart.parse(request, request.param_budget)
+      upload = files["doc"]
+      upload.file.gets_to_end.should eq "f" * 16
+      upload.delete_tempfile
+
+      request = multipart_request(multipart_body([{"doc", "a.txt", "f" * 17}]), config)
+      expect_limit("max_file_bytes") { parse_multipart(request) }
+    end
+
+    it "accepts a 16-byte upload and rejects a 17-byte one through request.params" do
+      request = multipart_request(multipart_body([{"doc", "a.txt", "f" * 16}]), config)
+      request.params.files["doc"].file.gets_to_end.should eq "f" * 16
+      request.delete_uploaded_files
+
+      request = multipart_request(multipart_body([{"doc", "a.txt", "f" * 17}]), config)
+      expect_limit("max_file_bytes") { request.params.files }
+    end
+  end
+
+  describe "max_part_header_bytes" do
+    at_limit_name = "n" * 8
+    one_past_name = "n" * 9
+    config = limits_with(&.max_part_header_bytes = first_part_header_bytes(at_limit_name))
+
+    it "accepts a part whose boundary line and headers fill the limit and rejects one byte more" do
+      first_part_header_bytes(one_past_name).should eq config.max_part_header_bytes + 1
+      parse_multipart(multipart_request(multipart_body([{at_limit_name, nil, "x"}]), config))[at_limit_name]?.should eq "x"
+      expect_limit("max_part_header_bytes") do
+        parse_multipart(multipart_request(multipart_body([{one_past_name, nil, "x"}]), config))
+      end
+    end
+
+    it "accepts and rejects the same way through request.params" do
+      multipart_request(multipart_body([{at_limit_name, nil, "x"}]), config).params.multipart_params[at_limit_name]?.should eq "x"
+      expect_limit("max_part_header_bytes") do
+        multipart_request(multipart_body([{one_past_name, nil, "x"}]), config).params.multipart_params
+      end
+    end
+  end
+
+  describe "max_document_body_bytes" do
+    config = limits_with(&.max_document_body_bytes = 16)
+    json_at_limit = %({"a":"12345678"})
+    json_one_past = %({"a":"123456789"})
+
+    it "accepts a 16-byte JSON body and rejects a 17-byte one through ParserRegistry.parse_request" do
+      json_at_limit.bytesize.should eq 16
+      json_one_past.bytesize.should eq 17
+      Amber::Schema::Parser::ParserRegistry.parse_request(json_request(json_at_limit, config))["a"].as_s.should eq "12345678"
+      expect_schema_limit("max_document_body_bytes") do
+        Amber::Schema::Parser::ParserRegistry.parse_request(json_request(json_one_past, config))
+      end
+    end
+
+    it "accepts a 16-byte JSON body and rejects a 17-byte one through request.params" do
+      json_request(json_at_limit, config).params["a"]?.should eq "12345678"
+      expect_limit("max_document_body_bytes") { json_request(json_one_past, config).params["a"]? }
+    end
+
+    it "accepts a 16-byte CBOR body and rejects a 17-byte one through ParserRegistry.parse_request" do
+      # A one-entry map: 0xA1, the key "t" (2 bytes), then a text value whose
+      # 1-byte header carries its length.
+      cbor_at_limit = Amber::Schema::CBOR.encode({"t" => JSON::Any.new("c" * 12)})
+      cbor_one_past = Amber::Schema::CBOR.encode({"t" => JSON::Any.new("c" * 13)})
+      cbor_at_limit.size.should eq 16
+      cbor_one_past.size.should eq 17
+
+      Amber::Schema::Parser::ParserRegistry.parse_request(cbor_request(cbor_at_limit, config))["t"].as_s.should eq "c" * 12
+      expect_schema_limit("max_document_body_bytes") do
+        Amber::Schema::Parser::ParserRegistry.parse_request(cbor_request(cbor_one_past, config))
+      end
+    end
+
+    it "accepts a 16-byte CBOR body and rejects a 17-byte one in the decoder, with the limit's name" do
+      cbor_at_limit = Amber::Schema::CBOR.encode({"t" => JSON::Any.new("c" * 12)})
+      cbor_one_past = Amber::Schema::CBOR.encode({"t" => JSON::Any.new("c" * 13)})
+
+      Amber::Schema::CBOR.decode_object(IO::Memory.new(cbor_at_limit), 16)["t"].as_s.should eq "c" * 12
+      expect_limit("max_document_body_bytes") do
+        Amber::Schema::CBOR.decode_object(IO::Memory.new(cbor_one_past), 16)
+      end
+    end
+  end
+
+  # `ParamBudget#read_bounded` reads through an 8,192-byte scratch buffer and
+  # returns a body shorter than the buffer straight from it, so the limits
+  # around that size cover both the direct return and the gathered path.
+  describe "ParamBudget#read_bounded around its 8,192-byte scratch buffer" do
+    budget = budget_for(Amber::Configuration::ParamsConfig.new)
+
+    {8_191, 8_192, 8_193}.each do |limit|
+      {"one read" => nil, "1,000-byte reads" => 1_000}.each do |delivery, step|
+        it "accepts #{limit} bytes and rejects #{limit + 1} with the limit at #{limit} (#{delivery})" do
+          at_limit = "r" * limit
+          one_past = "r" * (limit + 1)
+          source = ->(body : String) do
+            memory = IO::Memory.new(body)
+            step ? TrickleIO.new(memory, step).as(IO) : memory.as(IO)
+          end
+
+          budget.read_bounded(source.call(at_limit), limit, "max_document_body_bytes").should eq at_limit
+          expect_limit("max_document_body_bytes") do
+            budget.read_bounded(source.call(one_past), limit, "max_document_body_bytes")
+          end
+        end
+      end
+    end
+
+    it "accepts 8,192 bytes and rejects 8,193 through a JSON request with max_document_body_bytes at 8,192" do
+      config = limits_with(&.max_document_body_bytes = 8_192)
+      at_limit = %({"a":"#{"j" * 8_184}"})
+      one_past = %({"a":"#{"j" * 8_185}"})
+      at_limit.bytesize.should eq 8_192
+
+      Amber::Schema::Parser::ParserRegistry.parse_request(json_request(at_limit, config))["a"].as_s.bytesize.should eq 8_184
+      expect_schema_limit("max_document_body_bytes") do
+        Amber::Schema::Parser::ParserRegistry.parse_request(json_request(one_past, config))
+      end
+    end
+  end
+
+  describe "max_websocket_message_bytes" do
+    config = limits_with(&.max_websocket_message_bytes = 125)
+
+    it "delivers a 125-byte message and closes with 1009 for a 126-byte one" do
+      messages, reply = serve(client_frames("w" * 125, 1_024), config.max_websocket_message_bytes)
+      messages.should eq ["w" * 125]
+      reply.size.should eq 0
+
+      messages, reply = serve(client_frames("w" * 126, 1_024), config.max_websocket_message_bytes)
+      messages.should be_empty
+      close_code(reply).should eq 1009
+    end
+
+    it "counts a fragmented message across its frames: 125 bytes delivered, 126 closed with 1009" do
+      messages, reply = serve(client_frames("w" * 125, 25), config.max_websocket_message_bytes)
+      messages.should eq ["w" * 125]
+      reply.size.should eq 0
+
+      messages, reply = serve(client_frames("w" * 126, 25), config.max_websocket_message_bytes)
+      messages.should be_empty
+      close_code(reply).should eq 1009
+    end
+  end
+
+  # Not a rejection limit: a multipart body whose declared length is within
+  # `max_multipart_restore_bytes` is copied so `request.body` can be read
+  # again; a longer one is parsed as it streams and stays drained.
+  describe "max_multipart_restore_bytes" do
+    at_limit = multipart_body([{"note", nil, "x" * 10}])
+    one_past = multipart_body([{"note", nil, "x" * 11}])
+    config = limits_with(&.max_multipart_restore_bytes = at_limit.bytesize.to_i64)
+
+    it "restores a body of exactly the limit and leaves a body one byte longer drained" do
+      request = multipart_request(at_limit, config, content_length: true)
+      fields, files, body_copy = Amber::Router::Parsers::Multipart.parse(request, request.param_budget)
+      fields["note"]?.should eq "x" * 10
+      request.body.as(IO).gets_to_end.should eq at_limit
+      body_copy.should_not be_nil
+      Amber::Router::File.discard(body_copy) if body_copy
+      files.each_value(&.delete_tempfile)
+
+      request = multipart_request(one_past, config, content_length: true)
+      fields, files, body_copy = Amber::Router::Parsers::Multipart.parse(request, request.param_budget)
+      fields["note"]?.should eq "x" * 11
+      body_copy.should be_nil
+      request.body.as(IO).gets_to_end.should be_empty
+      files.each_value(&.delete_tempfile)
+    end
+  end
+end
