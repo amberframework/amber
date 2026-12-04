@@ -230,5 +230,28 @@
 
       ]
     }
-  }
+  },
+  "production_guides": [
+    {
+      "title": "Phoenix guide: Introduction to Deployment (v1.8.17)",
+      "url": "https://hexdocs.pm/phoenix/1.8.17/deployment.html",
+      "what_we_applied": "MIX_ENV=prod; secrets and ports from runtime.exs at boot; server started with PHX_SERVER=true; force_ssl with X-Forwarded-Proto rewrite as the generator writes it; log level warning"
+    },
+    {
+      "title": "Phoenix guide: Deploying with Releases (v1.8.17)",
+      "url": "https://hexdocs.pm/phoenix/1.8.17/releases.html",
+      "what_we_applied": "mix release with ERTS included (the target has no Erlang); deps fetched --only prod; the release started in the foreground with bin/phoenix_bench start"
+    },
+    {
+      "title": "Bandit documentation (v1.15.0)",
+      "url": "https://hexdocs.pm/bandit/1.15.0/Bandit.html",
+      "what_we_applied": "Bandit.PhoenixAdapter; https keyfile/certfile with thousand_island_options transport_options for TLS 1.3 only, cipher order, X25519 first and nodelay; Thousand Island defaults otherwise (100 acceptors)"
+    },
+    {
+      "title": "Erlang erl(1) emulator flags (ERTS 17)",
+      "url": "https://www.erlang.org/doc/apps/erts/erl_cmd.html",
+      "what_we_applied": "schedulers left to the VM (1 on a 1-vCPU host); +sbwt none +sbwtdcpu none +sbwtdio none (no scheduler busy-wait on one shared vCPU); RELEASE_DISTRIBUTION=none (no epmd)"
+    }
+  ],
+  "process_model": "1 BEAM OS process (1 scheduler, 1 dirty CPU scheduler, busy-wait off), Bandit with 100 acceptor processes, no distribution"
 }

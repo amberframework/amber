@@ -246,5 +246,33 @@
 
       ]
     }
-  }
+  },
+  "production_guides": [
+    {
+      "title": "Rails Guides: Tuning Performance for Deployment",
+      "url": "https://guides.rubyonrails.org/tuning_performance_for_deployment.html",
+      "what_we_applied": "one Puma process per CPU core (1 vCPU: one process); 3 threads (the guide and Rails default); YJIT on (Rails 8.1 enables it through config.yjit); jemalloc as the allocator"
+    },
+    {
+      "title": "Rails generated Dockerfile and config/environments/production.rb (rails new 8.1.4.1)",
+      "url": "https://github.com/rails/rails/blob/v8.1.4.1/railties/lib/rails/generators/rails/app/templates/Dockerfile.tt",
+      "what_we_applied": "RAILS_ENV=production, BUNDLE_DEPLOYMENT=1 with development gems left out, LD_PRELOAD of libjemalloc.so.2, eager_load, assume_ssl and force_ssl as generated, log level warn (request lines off)"
+    },
+    {
+      "title": "Puma deployment guide (v8.1.4 docs/deployment/README.md)",
+      "url": "https://github.com/puma/puma/blob/v8.1.4/docs/deployment/README.md",
+      "what_we_applied": "single mode (workers 0) because only 1 CPU core is available; threads 3; preload_app! not applicable in single mode"
+    },
+    {
+      "title": "Puma README: binding TCP sockets with SSL (ssl_bind)",
+      "url": "https://github.com/puma/puma/blob/v8.1.4/README.md#binding-tcp--sockets",
+      "what_we_applied": "Puma own TLS listener via ssl_bind with ssl_ciphersuites (AES-128-GCM first) and low_latency (TCP_NODELAY); TLS 1.3 only and X25519 first through OPENSSL_CONF (tls/openssl.cnf), since ssl_bind can raise the floor only to TLS 1.2"
+    },
+    {
+      "title": "Ruby YJIT documentation (building YJIT needs rustc 1.58.0 or newer)",
+      "url": "https://docs.ruby-lang.org/en/4.0/yjit/yjit_md.html",
+      "what_we_applied": "built with --enable-yjit against Ubuntu 24.04 rustc 1.75.0 (apt, pinned and index-checked); default YJIT memory size"
+    }
+  ],
+  "process_model": "1 Puma process (single mode) x 3 threads, YJIT on, jemalloc preloaded"
 }
