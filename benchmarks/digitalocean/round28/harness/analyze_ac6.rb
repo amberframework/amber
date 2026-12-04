@@ -34,7 +34,9 @@ def stats(values)
 end
 
 sessions = ARGV.empty? ? Dir[File.join(AC6, "ac6-*")].select { |d| File.directory?(d) } : ARGV.map { |a| File.expand_path(a) }
-sessions = sessions.sort.reject do |dir|
+running = sessions.reject { |dir| File.exist?(File.join(dir, "session", "session.json")) }
+warn "skipping sessions still running (no session/session.json): #{running.map { |d| File.basename(d) }.join(", ")}" unless running.empty?
+sessions = (sessions - running).sort.reject do |dir|
   plan = File.exist?(File.join(dir, "session", "session.json")) ? JSON.parse(File.read(File.join(dir, "session", "session.json"))) : {}
   ARGV.empty? && plan["cells_file"].to_s.include?("smoke")
 end
@@ -42,6 +44,9 @@ abort "no AC6 sessions found" if sessions.empty?
 
 # Every kept run of every throughput cell, and every idle cell's pair records, keyed by row.
 runs = Hash.new { |h, k| h[k] = [] } # [framework, front, payload, connections] => [run records with session and pair]
+# Runs excluded only because oha reported client timeouts (every response it did get was 2xx): kept
+# apart, so a server that times out a few connections in every run still has a labeled figure.
+timeout_only = Hash.new { |h, k| h[k] = [] }
 idle = Hash.new { |h, k| h[k] = [] } # [framework, front] => [pair records]
 excluded = Hash.new { |h, k| h[k] = [] }
 session_records = []
@@ -81,7 +86,10 @@ sessions.each do |dir|
     next unless framework_front
     key = [framework_front[1], framework_front[2], framework_front[3], framework_front[4].to_i]
     c["runs"].each do |r|
-      if r["excluded"]
+      if r["excluded"] && r["exclusion_reasons"].to_a.all? { |reason| reason.start_with?("client errors: {\"timeout\"=>") } && r["requests_per_second"]
+        timeout_only[key] << r.merge("session" => id, "pair" => "#{id}/#{r["run"][/pair\d+/]}")
+        excluded[key] << {"session" => id, "run" => r["run"], "reasons" => r["exclusion_reasons"]}
+      elsif r["excluded"]
         excluded[key] << {"session" => id, "run" => r["run"], "reasons" => r["exclusion_reasons"]}
       else
         runs[key] << r.merge("session" => id, "pair" => "#{id}/#{r["run"][/pair\d+/]}")
@@ -102,11 +110,11 @@ end
 metric = ->(list, key) { stats(list.map { |r| r[key] }) }
 
 rows = {}
-runs.keys.map { |f, front, _, _| [f, front] }.uniq.each do |framework, front|
+(runs.keys + timeout_only.keys).map { |f, front, _, _| [f, front] }.uniq.each do |framework, front|
   row = {"framework" => framework, "front" => front, "cells" => {}}
   PAYLOADS.product(CONNECTIONS).each do |payload, connections|
     list = runs[[framework, front, payload, connections]]
-    next if list.empty?
+    next if list.empty? && timeout_only[[framework, front, payload, connections]].empty?
     row["cells"]["#{payload}-C#{connections}"] = {
       "runs_kept" => list.size, "runs_excluded" => excluded[[framework, front, payload, connections]].size,
       "pairs" => list.map { |r| r["pair"] }.uniq.size, "sessions" => list.map { |r| r["session"] }.uniq,
@@ -123,6 +131,11 @@ runs.keys.map { |f, front, _, _| [f, front] }.uniq.each do |framework, front|
       "alloc_bytes_per_request" => framework.start_with?("amber") && !framework.end_with?("generated") ? metric.(list, "alloc_bytes_per_request") : nil,
       "per_pair_median_cpu_us_per_request" => list.group_by { |r| r["pair"] }.to_h { |pair, rs| [pair, median(rs.map { |r| r["tree_cpu_us_per_request"] })] },
       "excluded_runs" => excluded[[framework, front, payload, connections]],
+      "runs_excluded_only_for_client_timeouts" => timeout_only[[framework, front, payload, connections]].size,
+      "client_timeouts_per_run" => timeout_only[[framework, front, payload, connections]].map { |r| r.dig("errors", "timeout") },
+      "with_timeout_runs" => (all = list + timeout_only[[framework, front, payload, connections]]) && {
+        "runs" => all.size, "requests_per_second" => metric.(all, "requests_per_second"), "p99_ms" => metric.(all, "p99_ms"),
+        "cpu_us_per_request" => metric.(all, "tree_cpu_us_per_request"), "peak_tree_pss_kb" => metric.(all, "peak_tree_pss_kb")},
     }
   end
   idle_rows = idle[[framework, front]]
@@ -234,8 +247,8 @@ lines << ""
 PAYLOADS.each do |payload|
   lines << "## #{payload == "P0" ? "P0: GET on a filler route (AC1's P0)" : "P1: schema JSON POST (typed decode and validation)"}"
   lines << ""
-  lines << "| Framework | Front | Conns | Runs kept (pairs) | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | Busy KiB/conn (peak) | Peak MiB | Idle KiB/conn (1,000) | Wire in/out B/req | GC alloc B/req |"
-  lines << "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+  lines << "| Framework | Front | Conns | Runs kept (pairs) | Excluded for client timeouts only | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | Busy KiB/conn (peak) | Peak MiB | Idle KiB/conn (1,000) | Wire in/out B/req | GC alloc B/req |"
+  lines << "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
   ordered.each do |key|
     row = rows[key]
     CONNECTIONS.each do |connections|
@@ -243,7 +256,7 @@ PAYLOADS.each do |payload|
       next unless c
       rps = c["requests_per_second"] || {}
       idle_kib = connections == 256 || connections == 16 ? kib.(row.dig("idle_1000", "tree_pss_bytes_per_connection", "median")) : "n/a"
-      lines << "| #{row["framework"]} | #{row["front"]} | #{connections} | #{c["runs_kept"]} (#{c["pairs"]}) | #{fmt.(rps["median"])} | #{fmt.(rps["min"])}-#{fmt.(rps["max"])} | " \
+      lines << "| #{row["framework"]} | #{row["front"]} | #{connections} | #{c["runs_kept"]} (#{c["pairs"]}) | #{c["runs_excluded_only_for_client_timeouts"].zero? ? "" : "#{c["runs_excluded_only_for_client_timeouts"]} (#{c["client_timeouts_per_run"].join(", ")} timeouts)"} | #{fmt.(rps["median"])} | #{fmt.(rps["min"])}-#{fmt.(rps["max"])} | " \
                "#{fmt.(c.dig("p50_ms", "median"), 3)} | #{fmt.(c.dig("p99_ms", "median"), 3)} | #{fmt.(c.dig("cpu_us_per_request", "median"), 1)} | " \
                "#{connections == 256 ? kib.(c.dig("tree_pss_bytes_per_busy_connection_peak", "median")) : "n/a"} | #{mib.(c.dig("peak_tree_pss_kb", "median"))} | #{row["front"] == "own" ? idle_kib : "n/a"} | " \
                "#{fmt.(c.dig("wire_rx_bytes_per_request", "median"))}/#{fmt.(c.dig("wire_tx_bytes_per_request", "median"))} | #{c["alloc_bytes_per_request"] ? fmt.(c.dig("alloc_bytes_per_request", "median")) : "n/a"} |"
@@ -254,7 +267,7 @@ PAYLOADS.each do |payload|
       pm = peer_median.dig(front, "#{payload}-C#{connections}")
       next unless pm && pm["cpu_us_per_request"]["n"].positive?
       idle_pm = peer_median.dig(front, "idle_1000", "tree_pss_bytes_per_connection")
-      lines << "| **median of the peers** (#{pm["cpu_us_per_request"]["n"]} of 5) | #{front} | #{connections} |  | #{fmt.(pm["requests_per_second"]["median"])} |  | " \
+      lines << "| **median of the peers** (#{pm["cpu_us_per_request"]["n"]} of 5) | #{front} | #{connections} |  |  | #{fmt.(pm["requests_per_second"]["median"])} |  | " \
                "#{fmt.(pm["p50_ms"]["median"], 3)} | #{fmt.(pm["p99_ms"]["median"], 3)} | #{fmt.(pm["cpu_us_per_request"]["median"], 1)} | " \
                "#{connections == 256 ? kib.(pm["tree_pss_bytes_per_busy_connection_peak"]["median"]) : "n/a"} | #{mib.(pm["peak_tree_pss_kb"]["median"])} | #{front == "own" ? kib.(idle_pm["median"]) : "n/a"} | " \
                "#{fmt.(pm["wire_rx_bytes_per_request"]["median"])}/#{fmt.(pm["wire_tx_bytes_per_request"]["median"])} | n/a |"
