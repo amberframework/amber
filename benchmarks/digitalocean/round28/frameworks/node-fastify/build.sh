@@ -11,7 +11,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$(mkdir -p "$1" && cd "$1" && pwd)"
 ROOT=/opt/r28/$NAME
 PINS="$HERE/framework.json"
-PIN_TOOL="$HERE/../lib/framework_pins.rb"
+PIN_TOOL="$HERE/../support/framework_pins.rb"
 NODE_TARBALL=node-v26.14.0-linux-x64.tar.gz
 
 rm -rf "$ROOT"
@@ -38,5 +38,5 @@ cp "$ROOT/toolchain/LICENSE" "$ROOT/stage/runtime/LICENSE"
 (cd "$ROOT/stage" && runtime/bin/node -e 'console.log(`node ${process.version}, fastify ${require("fastify/package.json").version}`)')
 rm -f "$OUT/$NAME.tar.gz"
 tar -czf "$OUT/$NAME.tar.gz" -C "$ROOT/stage" .
-ruby "$HERE/../lib/build_record.rb" "$OUT" "$NAME" "$COMMAND" "node=$(node --version)" "npm=$(npm --version)" \
+ruby "$HERE/../support/build_record.rb" "$OUT" "$NAME" "$COMMAND" "node=$(node --version)" "npm=$(npm --version)" \
   "fastify=$(cd "$ROOT/stage" && node -p 'require("fastify/package.json").version')"
