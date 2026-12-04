@@ -38,14 +38,13 @@ jobs:
             crystal_version: 1.22.1
             crystal_tarball: crystal-1.22.1-1-darwin-universal.tar.gz
             crystal_sha256: 8f2dc1ba8219bb2606a2390b11f903f70be346cfeae869557b7c927f37ed9023
-          # The lowest Crystal that shard.yml declares (`crystal: ">= 1.21.0"`,
-          # the floor of the Mica and Beryl shards Amber depends on). Keep this
-          # entry equal to that bound, so the declared range is compiled and
-          # tested rather than assumed.
+          # The lowest Crystal that shard.yml declares (`crystal: ">= 1.20.0"`).
+          # Keep this entry equal to that bound, so the declared range is
+          # compiled and tested rather than assumed.
           - os: ubuntu-24.04
-            crystal_version: 1.21.0
-            crystal_tarball: crystal-1.21.0-1-linux-x86_64-bundled.tar.gz
-            crystal_sha256: cc407bd071915cc7b5d9348281e669a911d20a1f4b9fac52a62088660eb22208
+            crystal_version: 1.20.0
+            crystal_tarball: crystal-1.20.0-1-linux-x86_64-bundled.tar.gz
+            crystal_sha256: 9f6fb0dd6b38daa22b6fba07342ff72390efe533639d181360793a218ca164c9
 
     steps:
       - name: Checkout

@@ -24,7 +24,7 @@ generator is production-ready.
 
 ## Prerequisites
 
-Install Crystal 1.21 or newer, but earlier than 2.0, using the
+Install Crystal 1.20 or newer, but earlier than 2.0, using the
 [official Crystal instructions](https://crystal-lang.org/install/). Verify the
 toolchain:
 

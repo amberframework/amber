@@ -10,9 +10,9 @@
   `Beryl::TLS::Context::Server`, `Mica::HTTP2::PREFACE`), and requires
   `mica/http2`, `mica/deflate`, `mica/brotli`, `beryl/crypto` or `beryl`.
   An app with Amber, Grant and asset_pipeline installs one Mica and one
-  Beryl. The vendored-copy specs and their manifests are removed. Amber's
-  Crystal floor rises to 1.21.0, the floor of both shards; CI tests that
-  floor and installs the dependencies with `--frozen` in the linkage job too.
+  Beryl. The vendored-copy specs and their manifests are removed. Both
+  shards declare Crystal 1.19.0 as their floor, so Amber's floor stays
+  1.20.0. CI's linkage job now installs the dependencies with `--frozen` too.
 - **HTTP/2 (H2.4).** The server speaks HTTP/2 (RFC 9113) next to HTTP/1.1
   on the same listeners, on by default: over TLS the HTTPS listener offers
   `h2` and `http/1.1` in ALPN (`Amber::TLS::LIST_OF_ALPN_PROTOCOLS`), and

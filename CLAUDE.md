@@ -5,7 +5,7 @@
 Amber V2 is a web application framework written in Crystal. It provides an efficient, cohesive framework that embraces Crystal's language philosophies with near-zero runtime dependencies.
 
 **Version**: the 2.0 beta line; `shard.yml` names the exact release
-**Crystal**: >= 1.21.0, < 2.0 (as `shard.yml` declares)
+**Crystal**: >= 1.20.0, < 2.0 (as `shard.yml` declares)
 **License**: MIT
 **Dependencies**: ameba (dev only) — framework is entirely self-contained at runtime
 
