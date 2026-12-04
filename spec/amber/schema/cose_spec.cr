@@ -80,3 +80,107 @@ describe Amber::Schema::COSE::ChaCha20Poly1305 do
     Amber::Schema::COSE::ChaCha20Poly1305.open(key, nonce, sealed, aad).should eq(plaintext)
   end
 end
+
+describe "Amber::Schema::COSE wire compatibility and stack buffers" do
+  vector_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32) { |index| (index * 7 + 1).to_u8 }, "vector-2026-12")
+  # Sealed by upstream v2-dev at f3504ad4 (before AC7), one short and one
+  # longer than the 1 KiB stack plaintext.
+  list_of_vectors = File.read_lines(File.join(__DIR__, "../../fixtures/cose/encrypt0_from_v2_dev.txt")).map(&.hexbytes)
+
+  it "opens messages the earlier encoder sealed, through decrypt0 and decrypt_object" do
+    short_message, long_message = list_of_vectors
+    expected_short = {"note" => JSON::Any.new("sealed by v2-dev"), "count" => JSON::Any.new(3_i64)}
+    Amber::Schema::CBOR.decode_object(Amber::Schema::COSE.decrypt0(IO::Memory.new(short_message), vector_provider)).should eq(expected_short)
+    Amber::Schema::COSE.decrypt_object(IO::Memory.new(short_message), vector_provider).should eq(expected_short)
+    Amber::Schema::COSE.decrypt_object(IO::Memory.new(long_message), vector_provider)["note"].as_s.should eq("x" * 1500)
+  end
+
+  it "writes the earlier encoder's bytes exactly from the same nonce and ciphertext" do
+    list_of_vectors.each do |message|
+      # The v2-dev layout: d0 83 44 a1011818 a2 04 4e <key id> 05 4c <nonce> 58|59 <len> <ciphertext>
+      nonce = StaticArray(UInt8, 12).new { |index| message[26 + index] }
+      ciphertext_start = message[38] == 0x58 ? 40 : 41
+      rebuilt = Amber::Schema::COSE::Encrypt0Message.new("vector-2026-12", nonce, message[ciphertext_start..])
+      rebuilt.to_bytes.should eq(message)
+      rebuilt.encoded_size.should eq(message.size)
+    end
+  end
+
+  it "rejects a tampered message through decrypt_object" do
+    tampered = list_of_vectors[1].dup
+    tampered[tampered.size - 20] ^= 1_u8
+    expect_raises(Amber::Schema::COSE::Error) do
+      Amber::Schema::COSE.decrypt_object(IO::Memory.new(tampered), vector_provider)
+    end
+  end
+
+  it "seals short and long objects that open to the same data" do
+    short = {"note" => JSON::Any.new("short")}
+    long = {"note" => JSON::Any.new("y" * 2000)}
+    [short, long].each do |data|
+      sealed = Amber::Schema::COSE.seal_object(data, vector_provider).to_bytes
+      Amber::Schema::COSE.decrypt_object(IO::Memory.new(sealed), vector_provider).should eq(data)
+    end
+  end
+end
+
+private def nonce_through_a_helper(message : Amber::Schema::COSE::Encrypt0Message) : StaticArray(UInt8, 12)
+  message.nonce
+end
+
+# True when *part* occurs inside *bytes*.
+private def bytes_include?(bytes : Bytes, part : Bytes) : Bool
+  (0..bytes.size - part.size).any? { |start| bytes[start, part.size] == part }
+end
+
+# Seals *plaintext* in an Encrypt0 envelope whose protected header is
+# *protected_bytes* exactly, authenticated as written.
+private def seal_with_protected_header(protected_bytes : Bytes, plaintext : Bytes, key : Bytes, key_id : String) : Bytes
+  nonce = Bytes.new(12) { |index| (index + 40).to_u8 }
+  structure = IO::Memory.new
+  Amber::Schema::CBOR.write_head(structure, 4_u8, 3_u64)
+  Amber::Schema::CBOR.write_text(structure, "Encrypt0")
+  Amber::Schema::CBOR.write_bytes(structure, protected_bytes)
+  Amber::Schema::CBOR.write_bytes(structure, Bytes.empty)
+  ciphertext = Amber::Schema::COSE::ChaCha20Poly1305.seal(key, nonce, plaintext, structure.to_slice)
+  message = IO::Memory.new
+  Amber::Schema::CBOR.write_head(message, 6_u8, 16_u64)
+  Amber::Schema::CBOR.write_head(message, 4_u8, 3_u64)
+  Amber::Schema::CBOR.write_bytes(message, protected_bytes)
+  Amber::Schema::CBOR.write_head(message, 5_u8, 2_u64)
+  Amber::Schema::CBOR.write_int(message, 4_i64)
+  Amber::Schema::CBOR.write_bytes(message, key_id.to_slice)
+  Amber::Schema::CBOR.write_int(message, 5_i64)
+  Amber::Schema::CBOR.write_bytes(message, nonce)
+  Amber::Schema::CBOR.write_bytes(message, ciphertext)
+  message.to_slice
+end
+
+describe "Amber::Schema::COSE protected headers" do
+  key = Bytes.new(32) { |index| (index * 3 + 5).to_u8 }
+  provider = Amber::Schema::COSE::KeyProvider.new(key, "header-check")
+  data = {"note" => JSON::Any.new("long form header")}
+  plaintext = Amber::Schema::CBOR.encode(data)
+
+  it "opens authentic messages whose protected header is a longer valid encoding of {1: 24}" do
+    [Bytes[0xb8, 0x01, 0x01, 0x18, 0x18], Bytes[0xa1, 0x18, 0x01, 0x18, 0x18], Bytes[0xa1, 0x01, 0x19, 0x00, 0x18]].each do |protected_bytes|
+      message = seal_with_protected_header(protected_bytes, plaintext, key, "header-check")
+      Amber::Schema::COSE.decrypt_object(IO::Memory.new(message), provider).should eq(data)
+      Amber::Schema::CBOR.decode_object(Amber::Schema::COSE.decrypt0(IO::Memory.new(message), provider)).should eq(data)
+    end
+  end
+
+  it "rejects a protected header naming another algorithm or carrying more" do
+    [Bytes[0xa1, 0x01, 0x03], Bytes[0xa2, 0x01, 0x18, 0x18, 0x04, 0x41, 0x00], Bytes[0xa1, 0x01, 0x18, 0x18, 0x00]].each do |protected_bytes|
+      message = seal_with_protected_header(protected_bytes, plaintext, key, "header-check")
+      expect_raises(Amber::Schema::COSE::Error) { Amber::Schema::COSE.decrypt_object(IO::Memory.new(message), provider) }
+    end
+  end
+
+  it "hands back a nonce that outlives the message value" do
+    sealed = Amber::Schema::COSE.seal0(plaintext, provider)
+    nonce = nonce_through_a_helper(sealed)
+    Amber::Schema::COSE.seal0(plaintext, provider) # another call reuses the stack
+    bytes_include?(sealed.to_bytes, nonce.to_slice).should be_true
+  end
+end

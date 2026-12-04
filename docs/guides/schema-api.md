@@ -312,22 +312,38 @@ content_type "application/json", "application/cbor", "application/cose"
 
 JSON is the default: a request with no `Accept` header, or with only a wildcard, gets JSON. Keep it that way for browser clients. Offer CBOR to Crystal clients, such as a native app or another server, that ask for it by name.
 
-Measured on 2026-12-04 (Round 28, card AC4; method and raw data in `benchmarks/digitalocean/round28/AC4/RESULTS.md`):
+Measured on 2026-12-04 (Round 28, cards AC4 and AC7; method and raw data in `benchmarks/digitalocean/round28/AC7/RESULTS.md`):
 
 | Per message, decode time | 202-byte game update | 2 KB record | 50 KB list |
 |---|---:|---:|---:|
-| $4 droplet, JSON into `JSON::Any` | 3.6 µs | 27.7 µs | 739 µs |
-| $4 droplet, JSON into a `JSON::Serializable` struct | 3.0 µs | 19.5 µs | 563 µs |
-| $4 droplet, CBOR into `JSON::Any` | 2.7 µs | 18.1 µs | 645 µs |
-| Chrome, the browser's own `JSON.parse` | 0.24 µs | 1.1 µs | 36 µs |
-| Chrome, Crystal compiled to wasm, CBOR | 2.3 µs | 14.2 µs | 503 µs |
+| $4 droplet, JSON into `JSON::Any` | 3.6 µs | 22.4 µs | 718 µs |
+| $4 droplet, JSON into a `JSON::Serializable` struct | 3.2 µs | 19.0 µs | 530 µs |
+| $4 droplet, CBOR into `JSON::Any` | 2.5 µs | 16.5 µs | 545 µs |
+| $4 droplet, CBOR into a `CBOR::Serializable` struct | 1.2 µs | 7.3 µs | 224 µs |
+| Chrome, the browser's own `JSON.parse` | 0.24 µs | 1.1 µs | 35 µs |
+| Chrome, Crystal compiled to wasm, CBOR into a struct | 1.4 µs | 10.7 µs | 328 µs |
 
-- **On the server,** CBOR decodes 13-35% faster than JSON and encodes 28-47% faster, per message. With TLS 1.3 the whole request costs only about 4% less CPU, because the body codec is about a tenth of a request's work.
-- **JSON parsed into a `JSON::Serializable` struct** is about as fast as CBOR and allocates a third as much memory at 50 KB. On the server, typed JSON is 8-10% slower than CBOR at 200 B and 2 KB. Today CBOR allocates more than JSON at 2 KB and 50 KB: it builds a `JSON::Any` tree and copies each string twice.
-- **In a browser,** the engine's own `JSON.parse` is 9-20 times faster than any Crystal decoder compiled to WebAssembly, so a web page should speak JSON.
+- **On the server,** CBOR decodes 24-31% faster than JSON and allocates less at every size (1.8, 10.3 and 324 KB against 2.6, 12.1 and 347 KB per message). Encoding CBOR allocates a third or less of what JSON does. With TLS 1.3 the body codec is about 7% of a request's CPU, so most of a request's cost is elsewhere.
+- **Typed CBOR is the fastest path.** A struct that includes `Amber::Schema::CBOR::Serializable` decodes 2.4-2.7 times faster than the same struct through `JSON::Serializable` on the droplet, and allocates 17-75% less. It reads the `JSON::Field` options the struct already carries, so one type serves both formats:
+
+  ```crystal
+  struct GameUpdate
+    include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
+
+    getter room_code : String
+    getter tick_number : Int64
+  end
+
+  update = GameUpdate.from_cbor(request.body || IO::Memory.new, max_document_body_bytes: 65_536)
+  response.write(update.to_cbor)
+  ```
+
+- **In a browser,** the engine's own `JSON.parse` is 6-10 times faster than the fastest Crystal decoder compiled to WebAssembly (typed CBOR) and 15-21 times faster than typed JSON in WebAssembly, so a web page should speak JSON.
 - **On the wire,** CBOR is 9-18% smaller before compression: 176, 1,841 and 41,007 bytes against 202, 2,032 and 49,993.
+- **COSE** costs about 700 bytes per request more than plain CBOR (14.5 against 13.7 KB end to end at TLS 1.3); small messages are sealed and opened on the stack and wiped after use.
 
-CBOR decoding is bounded to a 1 MiB document, 32 levels of nesting, and 16,384 collection items. It rejects indefinite lengths, duplicate map keys, invalid UTF-8, trailing bytes, byte strings where a JSON-compatible value is required, and non-finite numbers.
+CBOR decoding, tree or typed, is bounded to a 1 MiB document, 32 levels of nesting, and 16,384 collection items, and to the request's `max_document_body_bytes`. It rejects indefinite lengths, duplicate map keys, invalid UTF-8, trailing bytes, byte strings where a JSON-compatible value is required, and non-finite numbers.
 
 COSE authenticates both inbound and outbound messages. Amber generates a fresh 96-bit nonce for every response, selects keys by COSE key ID, and supports a grace key during rotation. There is no built-in development key.
 

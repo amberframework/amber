@@ -103,8 +103,7 @@ module Amber::Schema
             "cose_not_configured",
             503
           )
-          plaintext = request.guard_body_read { COSE.decrypt0(request.body || IO::Memory.new, provider, max_document_body_bytes: max_document_body_bytes(request)) }
-          CBOR.decode_object(IO::Memory.new(plaintext))
+          request.guard_body_read { COSE.decrypt_object(request.body || IO::Memory.new, provider, max_document_body_bytes(request)) }
         else
           return {} of String => JSON::Any unless request.body
           if schema_class
