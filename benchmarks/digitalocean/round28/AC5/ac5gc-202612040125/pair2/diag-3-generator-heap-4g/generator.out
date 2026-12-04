@@ -1,0 +1,91 @@
+Grow heap to 4194304 KiB after 0 bytes allocated
+Grew heap sections array to 32 elements
+Number of processors: 8
+Will retry suspend and restart signals if necessary
+Initiating full world-stop collection!
+
+--> Marking for collection #1 after 0 allocated bytes
+GC #1 freed 0 bytes, heap 4194304 KiB (+ 0 KiB unmapped + 768 KiB internal)
+World-stopped marking took 0 ms 174803 ns (0 ms in average)
+In-use heap: 0% (0 KiB pointers + 0 KiB other)
+0 finalization entries; 0/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 1653 ns + 0 ms 8443 ns
+Complete collection took 3 ms 295083 ns
+Adding block map for size of 3 granules (48 bytes)
+Adding block map for size of 4 granules (64 bytes)
+Adding block map for size of 2 granules (32 bytes)
+Grew fo table to 2 entries
+Adding block map for size of 14 granules (224 bytes)
+Adding block map for size of 11 granules (176 bytes)
+Adding block map for size of 16 granules (256 bytes)
+Adding block map for size of 1 granules (16 bytes)
+Adding block map for size of 17 granules (272 bytes)
+Adding block map for size of 0 granules (0 bytes)
+Grew fo table to 4 entries
+Adding block map for size of 42 granules (672 bytes)
+Adding block map for size of 5 granules (80 bytes)
+Grew fo table to 8 entries
+Adding block map for size of 13 granules (208 bytes)
+Adding block map for size of 6 granules (96 bytes)
+Adding block map for size of 9 granules (144 bytes)
+Grew fo table to 16 entries
+Started 7 mark helper threads
+Adding block map for size of 64 granules (1024 bytes)
+Adding block map for size of 7 granules (112 bytes)
+Grew fo table to 32 entries
+Adding block map for size of 84 granules (1344 bytes)
+Adding block map for size of 23 granules (368 bytes)
+Adding block map for size of 28 granules (448 bytes)
+Adding block map for size of 128 granules (2048 bytes)
+Adding block map for size of 19 granules (304 bytes)
+Grew dl table to 2 entries
+Adding block map for size of 15 granules (240 bytes)
+Adding block map for size of 8 granules (128 bytes)
+Adding block map for size of 32 granules (512 bytes)
+Adding block map for size of 12 granules (192 bytes)
+Adding block map for size of 22 granules (352 bytes)
+Grew fo table to 64 entries
+Adding block map for size of 21 granules (336 bytes)
+Adding block map for size of 10 granules (160 bytes)
+{"form":"compact","url":"wss://10.160.0.4:8443/sample_game/ws","positions_per_second":6.0,"snapshots_per_second":2.61,"allowance_ms":0.0,"snapshots_per_second_all_channel":0.86,"snapshot_rates_source":"defaults: rates.md, gr1/snapshot-rate client (planter growth in 24ths, commit 07c064b), active play","p2p":"off","turn":"off","relay_only_game_share":0.0,"relay_only_screen_share":0.0,"relay_only_screen_share_counts":"screens","game_offset":0,"workers":6,"tcp_nodelay":"on","world_bytes":2500,"step_seconds":60,"warmup_seconds":10,"latency_limit_ms":100000.0,"delivery_p99_limit_ms":50.0,"strain_on_loss":true,"drain_seconds":1.0}
+Adding block map for size of 20 granules (320 bytes)
+Grew fo table to 128 entries
+Adding block map for size of 18 granules (288 bytes)
+Grew fo table to 256 entries
+Grew fo table to 512 entries
+Grew fo table to 1024 entries
+{"games":75,"games_running":75,"games_refused":0,"games_performed_distinct":75,"game_performs":75,"form":"compact","p2p":"off","relay_out_messages_per_s":5989.4,"relay_out_kib_per_s":3119.3,"relay_in_messages_per_s":1993.2,"relay_in_kib_per_s":614.4,"position_p50_ms":1.4,"position_p95_ms":6.2,"position_p99_ms":18.9,"position_samples":323541,"world_p50_ms":1.7,"world_p95_ms":6.7,"world_p99_ms":20.6,"world_samples":35226,"delivery_p50_ms":1.5,"delivery_p99_ms":19.2,"delivery_max_ms":52.7,"delivery_samples":358767,"messages_lost":0,"games_with_lost_messages":0,"messages_out_of_order":0,"messages_undelivered":0,"phones_gone":0,"measured_from_unix_s":1796348169.917,"measured_to_unix_s":1796348229.917,"signal_p95_ms":0.0,"signal_samples":0,"handshake_p95_ms":0.0,"handshake_samples":0,"screens":225,"screens_on_channel":0,"rejoins_welcomed":0,"rejoins_seat_proven":0,"rejoins_turned_away":0,"relay_cpu_percent":0.0,"relay_rss_mib":0.0,"caddy_cpu_percent":0.0,"caddy_rss_mib":0.0,"generator_cpu_percent":80.0,"combined_cpu_percent":0.0,"games_running_off":75,"relay_messages_per_game_s_off":106.43}
+Grew fo table to 2048 entries
+Initiating full world-stop collection!
+
+--> Marking for collection #2 after 4250974660 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #2 freed 0 bytes, heap 4194304 KiB (+ 0 KiB unmapped + 329280 KiB internal)
+World-stopped marking took 178 ms 236865 ns (89 ms in average)
+In-use heap: 0% (5453 KiB pointers + 20208 KiB other)
+475 finalization entries; 3/0 short/long disappearing links alive
+811 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 1 ms 472008 ns + 105 ms 386928 ns
+Complete collection took 449 ms 356848 ns
+{"games":100,"games_running":100,"games_refused":0,"games_performed_distinct":100,"game_performs":100,"form":"compact","p2p":"off","relay_out_messages_per_s":7944.3,"relay_out_kib_per_s":4151.8,"relay_in_messages_per_s":2643.6,"relay_in_kib_per_s":819.6,"position_p50_ms":3.5,"position_p95_ms":27.9,"position_p99_ms":58.2,"position_samples":428943,"world_p50_ms":4.6,"world_p95_ms":37.5,"world_p99_ms":69.6,"world_samples":46917,"delivery_p50_ms":3.6,"delivery_p99_ms":59.5,"delivery_max_ms":454.3,"delivery_samples":475860,"messages_lost":0,"games_with_lost_messages":0,"messages_out_of_order":0,"messages_undelivered":0,"phones_gone":0,"measured_from_unix_s":1796348242.131,"measured_to_unix_s":1796348302.131,"signal_p95_ms":0.0,"signal_samples":0,"handshake_p95_ms":0.0,"handshake_samples":0,"screens":300,"screens_on_channel":0,"rejoins_welcomed":0,"rejoins_seat_proven":0,"rejoins_turned_away":0,"relay_cpu_percent":0.0,"relay_rss_mib":0.0,"caddy_cpu_percent":0.0,"caddy_rss_mib":0.0,"generator_cpu_percent":76.7,"combined_cpu_percent":0.0,"games_running_off":100,"relay_messages_per_game_s_off":105.88}
+{"verdict":"strained","reason":"delivery_p99","games_supported":75,"strained_at":100}
