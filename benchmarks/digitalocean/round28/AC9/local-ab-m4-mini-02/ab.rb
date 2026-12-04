@@ -9,12 +9,12 @@ require "open3"
 require "digest"
 root = Dir.pwd
 abort "oha hash mismatch" unless Digest::SHA256.file("#{root}/oha").hexdigest == "f36ac794c1d7c8211c7bccc22670020d2ff4a7d6a69f5225d4ab107b0036c096"
-labels = %w[r27 base ac9]
+labels = (ENV["LABELS"] || "r27 base ac9").split
 rounds = (ENV["ROUNDS"] || "6").to_i
 seconds = (ENV["SECONDS_PER_RUN"] || "8").to_i
 threads = labels.map do |label|
   Thread.new do
-    out, st = Open3.capture2e("crystal", "build", "benchmarks/schema_contract_http_server.cr", "--release", "-Dbenchmark_diagnostics", "-o", "#{root}/server-#{label}", chdir: "#{root}/#{label}")
+    out, st = Open3.capture2e("crystal", "build", "benchmarks/schema_contract_http_server.cr", "--release", "-Dbenchmark_diagnostics", *(ENV["TLS"] ? ["-Dbenchmark_tls_openssl"] : []), "-o", "#{root}/server-#{label}", chdir: "#{root}/#{label}")
     abort "BUILD_FAILED #{label}\n#{out}" unless st.success?
   end
 end
@@ -24,7 +24,7 @@ labels.each_with_index do |label, i|
   port = 41900 + i
   gc = "#{root}/gc-#{label}.tsv"
   File.delete(gc) if File.exist?(gc)
-  pid = spawn("#{root}/server-#{label}", "--host=127.0.0.1", "--port=#{port}", "--emit-payloads=#{root}/payloads", "--gc-stats=#{gc}", out: File::NULL, err: File::NULL)
+  pid = spawn("#{root}/server-#{label}", "--host=127.0.0.1", "--port=#{port}", "--emit-payloads=#{root}/payloads", "--gc-stats=#{gc}", *(ENV["TLS"] ? ["--tls-key=#{root}/key.pem", "--tls-cert=#{root}/cert.pem"] : []), out: File::NULL, err: File::NULL)
   servers[label] = {pid: pid, port: port, gc: gc}
 end
 sleep 3
@@ -40,9 +40,9 @@ payloads = {
   "P0" => ["-m", "GET"], "path0" => "/bench/filler/0/1",
 }
 cells = []
-%w[P0 P1 P2].each { |p| [16, 256].each { |c| cells << [p, c] } }
+(ENV["PAYLOADS"] || "P0 P1 P2").split.each { |p| [16, 256].each { |c| cells << [p, c] } }
 oha_args = lambda do |payload, conns|
-  base = ["-c", conns.to_s, "--no-tui", "--output-format", "json"]
+  base = ["-c", conns.to_s, "--no-tui", "--output-format", "json"] + (ENV["TLS"] ? ["--insecure"] : [])
   case payload
   when "P0" then [base, "/bench/filler/0/1"]
   when "P1" then [base + ["-m", "POST", "-D", "#{root}/payloads/request.json", "-T", "application/json", "-A", "application/json"], "/bench/validated"]
@@ -54,7 +54,7 @@ measure = lambda do |label, payload, conns, secs_run|
   args, path = oha_args.(payload, conns)
   cpu0 = secs.(`ps -o time= -p #{s[:pid]}`.strip)
   alloc0 = gc_total.(label)
-  out = `#{root}/oha -z #{secs_run}s #{args.join(" ")} http://127.0.0.1:#{s[:port]}#{path}`
+  out = `#{root}/oha -z #{secs_run}s #{args.join(" ")} #{ENV["TLS"] ? "https" : "http"}://127.0.0.1:#{s[:port]}#{path}`
   cpu1 = secs.(`ps -o time= -p #{s[:pid]}`.strip)
   alloc1 = gc_total.(label)
   j = JSON.parse(out)
@@ -72,11 +72,9 @@ cells.each do |payload, conns|
   end
 end
 servers.each_value { |s| Process.kill("TERM", s[:pid]) }
-File.write("#{root}/ab-results.json", JSON.pretty_generate(results))
+File.write("#{root}/ab-results#{ENV["TLS"] ? "-tls" : ""}.json", JSON.pretty_generate(results))
 median = ->(xs) { s = xs.sort; s.size.odd? ? s[s.size / 2] : (s[s.size / 2 - 1] + s[s.size / 2]) / 2.0 }
 cells.each do |payload, conns|
   row = labels.to_h { |l| rs = results.select { |x| x["label"] == l && x["payload"] == payload && x["connections"] == conns }; [l, [median.(rs.map { |x| x["cpu_us_per_request"] }), median.(rs.map { |x| x["alloc_bytes_per_request"] })]] }
-  printf "%s C%-3d cpu us/req r27 %.2f base %.2f ac9 %.2f | ac9/r27 %.3f base/r27 %.3f | alloc B/req r27 %.0f base %.0f ac9 %.0f (ac9-r27 %+.0f)\n",
-    payload, conns, row["r27"][0], row["base"][0], row["ac9"][0], row["ac9"][0] / row["r27"][0], row["base"][0] / row["r27"][0],
-    row["r27"][1], row["base"][1], row["ac9"][1], row["ac9"][1] - row["r27"][1]
+  puts "#{payload} C#{conns} " + labels.map { |l| format("%s %.2f us (x%.3f) %d B", l, row[l][0], row[l][0] / row[labels.first][0], row[l][1]) }.join(" | ")
 end
