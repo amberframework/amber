@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Server defaults for the smallest droplet (Round 28, AC6).** One server
+  process holds at most `server.max_connections` connections at once
+  (default 3,000; 0 removes the limit); at the limit it stops accepting and
+  new clients wait in the listen backlog, so memory stays bounded. Round 28
+  AC1 measured about 61 KiB per idle TLS connection on Beryl and saw a 512 MB
+  droplet kill a server holding 4,500. With a limit set, the server raises
+  its soft open file limit to fit. Every listener (TCP, TLS, UNIX socket) now
+  uses `server.listen_backlog`, default 4,096 instead of Crystal's 128.
+  `server.ssl` gains `cipher_suites`, `key_exchange_groups` and
+  `session_ticket_count` (defaults: AES-128-GCM and X25519 first, one
+  ticket), which `Amber::TLS::Backend.server_context` and `bind_listener`
+  apply. `server.gc_free_space_divisor` sets the collector's free space
+  divisor at start (default 0, the collector's own). Each has an
+  `AMBER_SERVER_*` variable. New: `Amber::Server::ConnectionLimit`,
+  `HTTPServerWithConnectionLimit`, `RaiseOpenFileLimit` and
+  `SetCollectorFreeSpaceDivisor`.
 - **Route audit.** `Amber::Router::RouteAudit::AuditRouteTable` reads the
   router's real tree and reports, each with the file and line that drew the
   route: duplicate, shadowed and never-matching routes, including a route

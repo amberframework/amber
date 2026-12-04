@@ -158,6 +158,31 @@ describe "TLS as an opt-in" do
       outcome.value_for("body").should eq "served over TLS"
     end
 
+    it "negotiates AES-128-GCM with X25519 and builds the context from server.ssl's TLS settings" do
+      outcome = HTTPSAppProbe.outcome
+
+      outcome.value_for("cipher_suite").should eq("TLS_AES_128_GCM_SHA256"), outcome.output
+      outcome.value_for("group").should eq "X25519"
+      outcome.value_for("default_cipher_suites").to_s.split(",").first.should eq "TLS_AES_128_GCM_SHA256"
+      outcome.value_for("default_groups").to_s.split(",").first.should eq "X25519"
+      outcome.value_for("default_session_ticket_count").should eq "1"
+      outcome.value_for("default_alpn").should eq "http/1.1"
+      outcome.value_for("configured_cipher_suites").should eq "TLS_CHACHA20_POLY1305_SHA256"
+      outcome.value_for("configured_groups").should eq "Secp256r1"
+      outcome.value_for("configured_session_ticket_count").should eq "0"
+    end
+
+    it "refuses a client that offers only TLS 1.2" do
+      outcome = HTTPSAppProbe.outcome
+
+      outcome.value_for("tls_1_2_client").should eq("alert"), outcome.output
+    end
+
+    it "listens with the backlog it is given" do
+      backlog = HTTPSAppProbe.outcome.value_for("listen_backlog")
+      backlog.should eq("77") unless backlog == "unreported"
+    end
+
     it "delivers mail over STARTTLS and implicit TLS, verifying the server's chain and name" do
       outcome = HTTPSAppProbe.outcome
 

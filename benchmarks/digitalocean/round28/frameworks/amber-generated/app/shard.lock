@@ -1,0 +1,22 @@
+version: 2.0
+shards:
+  amber:
+    git: https://github.com/amberframework/amber.git
+    version: 2.0.0-beta.17+git.commit.6f49f14768f9cacfcda6b529979f91530da63386
+    checksum: sha256-v2:190ab2d752d4339976a7675e088112927672b3d7ffadbe8660c259511c6fd382
+
+  asset_pipeline:
+    git: https://github.com/amberframework/asset_pipeline.git
+    version: 0.41.0+git.commit.29afae38c14f82c61084dbf88cd0f2b8db169afd
+    checksum: sha256-v2:ebb059b9c5878f9368afb36a0936c592e3179a4ce96415726b91065beb1b29d0
+
+  db:
+    git: https://github.com/crystal-lang/crystal-db.git
+    version: 0.14.0
+    checksum: sha256-v2:1eb6f1bf214c7b5a8135b5fb626ef4d55fae66ac85ed1e01c45c3b079a72df4e
+
+  grant:
+    git: https://github.com/crimson-knight/grant.git
+    version: 0.30.0+git.commit.90b542bc7e20828834ec945941b560a676e5d3ba
+    checksum: sha256-v2:576362650964f54e2e3876cc265a041fe3c60dfe441fb007275d21466d71f68e
+

@@ -16,6 +16,7 @@ require "../../../src/amber/server/ssl"
 require "../../../src/amber/tls"
 require "../../../src/amber/mailer"
 require "http/client/response"
+require "../../support/listen_backlog_reader"
 
 private alias BerylTLS = Amber::Beryl::TLS
 
@@ -33,8 +34,36 @@ STDOUT.puts "context=#{Amber::SSL.new(key_file, chain_file).generate_tls.class}"
 server = HTTP::Server.new do |context|
   context.response.print "served over TLS"
 end
-address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false)
+address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false, listen_backlog: 77)
 spawn(name: "tls probe server") { server.listen }
+STDOUT.puts "listen_backlog=#{ListenBacklogReader.backlog_of_port(address.port) || "unreported"}"
+
+# The server context's TLS settings: the defaults, and `server.ssl` values.
+default_context = Amber::TLS::Backend.server_context(key_file, chain_file)
+STDOUT.puts "default_cipher_suites=#{default_context.list_of_cipher_suites.join(",")}"
+STDOUT.puts "default_groups=#{default_context.list_of_groups.join(",")}"
+STDOUT.puts "default_session_ticket_count=#{default_context.session_ticket_count}"
+STDOUT.puts "default_alpn=#{default_context.list_of_alpn_protocols.join(",")}"
+ssl_settings = Amber::Configuration::SSLConfig.new
+ssl_settings.list_of_cipher_suites = ["TLS_CHACHA20_POLY1305_SHA256"]
+ssl_settings.list_of_key_exchange_groups = ["secp256r1"]
+ssl_settings.session_ticket_count = 0
+configured_context = Amber::TLS::Backend.server_context(key_file, chain_file, ssl_settings)
+STDOUT.puts "configured_cipher_suites=#{configured_context.list_of_cipher_suites.join(",")}"
+STDOUT.puts "configured_groups=#{configured_context.list_of_groups.join(",")}"
+STDOUT.puts "configured_session_ticket_count=#{configured_context.session_ticket_count}"
+
+# A client offering only TLS 1.2 (a ClientHello with no supported_versions
+# extension and one TLS 1.2 cipher suite) gets an alert, not a ServerHello.
+tls_1_2_client_hello_body = Bytes[3, 3] + Bytes.new(32, 9) + Bytes[0, 0, 2, 0xC0, 0x2F, 1, 0, 0, 0]
+tls_1_2_client_hello = Bytes[1, 0, 0, tls_1_2_client_hello_body.size.to_u8] + tls_1_2_client_hello_body
+tls_1_2_client = TCPSocket.new("127.0.0.1", address.port)
+tls_1_2_client.write(Bytes[22, 3, 1, 0, tls_1_2_client_hello.size.to_u8] + tls_1_2_client_hello)
+tls_1_2_client.flush
+tls_1_2_client.read_timeout = 5.seconds
+first_reply_byte = tls_1_2_client.read_byte
+STDOUT.puts "tls_1_2_client=#{first_reply_byte == 21 ? "alert" : first_reply_byte.inspect}"
+tls_1_2_client.close
 
 client_context = BerylTLS::Context::Client.new
 client_context.ca_certificates = ca_file
@@ -49,6 +78,8 @@ plain_client.close
 tls_socket = BerylTLS::Socket::Client.new(TCPSocket.new("127.0.0.1", address.port), client_context, sync_close: true, hostname: "localhost")
 STDOUT.puts "tls_version=#{tls_socket.tls_version}"
 STDOUT.puts "alpn=#{tls_socket.alpn_protocol}"
+STDOUT.puts "cipher_suite=#{tls_socket.cipher_suite}"
+STDOUT.puts "group=#{tls_socket.group}"
 tls_socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
 tls_socket.flush
 response = HTTP::Client::Response.from_io(tls_socket)

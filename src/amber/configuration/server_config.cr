@@ -1,18 +1,82 @@
 require "yaml"
+require "../exceptions/configuration_error"
 require "../support/trusted_proxy_network"
 
 module Amber::Configuration
+  # The HTTPS listener's settings, under `server.ssl`. Amber speaks TLS 1.3
+  # only, on Beryl (`require "amber/tls"`); these name the certificate files
+  # and the server's preferences within TLS 1.3.
   class SSLConfig
     include YAML::Serializable
 
+    # TLS 1.3 cipher suites Amber's TLS can run, by their IANA names.
+    LIST_OF_SUPPORTED_CIPHER_SUITES = ["TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256", "TLS_AES_256_GCM_SHA384"]
+
+    # Key exchange groups Amber's TLS can run, by their IANA names.
+    LIST_OF_SUPPORTED_KEY_EXCHANGE_GROUPS = ["x25519", "secp256r1"]
+
+    # AES-128-GCM first: x86_64 and arm64 server CPUs have AES instructions,
+    # and it is the cheapest of the three per record.
+    DEFAULT_CIPHER_SUITES = ["TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256", "TLS_AES_256_GCM_SHA384"]
+
+    # X25519 first: the cheapest key exchange per handshake, and the group
+    # browsers send a key share for, so no extra round trip is needed.
+    DEFAULT_KEY_EXCHANGE_GROUPS = ["x25519", "secp256r1"]
+
+    # One ticket per full handshake: a client resumes with one, and each
+    # extra ticket is another record written on every new connection.
+    DEFAULT_SESSION_TICKET_COUNT = 1
+
+    # The most session tickets the server may send after one handshake.
+    LARGEST_SESSION_TICKET_COUNT = 16
+
     property key_file : String? = nil
     property cert_file : String? = nil
+
+    # The cipher suites the server accepts, most preferred first. The server
+    # picks the first one in this list that the client offers.
+    @[YAML::Field(key: "cipher_suites")]
+    property list_of_cipher_suites : Array(String) = DEFAULT_CIPHER_SUITES.dup
+
+    # The key exchange groups the server accepts, most preferred first.
+    @[YAML::Field(key: "key_exchange_groups")]
+    property list_of_key_exchange_groups : Array(String) = DEFAULT_KEY_EXCHANGE_GROUPS.dup
+
+    # How many session tickets the server sends after a full handshake, so a
+    # returning client can resume without one. 0 sends none.
+    property session_ticket_count : Int32 = DEFAULT_SESSION_TICKET_COUNT
 
     def initialize
     end
 
     def is_enabled? : Bool
       !key_file.nil? && !cert_file.nil?
+    end
+
+    # Raises `Amber::Exceptions::ConfigurationError` naming the first setting
+    # Amber's TLS cannot run: an empty cipher suite or group list, a name it
+    # does not know, or a session ticket count outside 0 to 16.
+    def validate! : Nil
+      check_names!("cipher_suites", list_of_cipher_suites, LIST_OF_SUPPORTED_CIPHER_SUITES)
+      check_names!("key_exchange_groups", list_of_key_exchange_groups, LIST_OF_SUPPORTED_KEY_EXCHANGE_GROUPS)
+      return if session_ticket_count.in?(0..LARGEST_SESSION_TICKET_COUNT)
+
+      raise Amber::Exceptions::ConfigurationError.new(
+        "server.ssl.session_ticket_count must be between 0 and #{LARGEST_SESSION_TICKET_COUNT}, got #{session_ticket_count}"
+      )
+    end
+
+    private def check_names!(key : String, list_of_names : Array(String), list_of_supported_names : Array(String)) : Nil
+      if list_of_names.empty?
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.ssl.#{key} must name at least one of #{list_of_supported_names.join(", ")}"
+        )
+      end
+      if unknown_name = list_of_names.find { |name| !list_of_supported_names.includes?(name) }
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.ssl.#{key} entry #{unknown_name.inspect} is not one of #{list_of_supported_names.join(", ")}"
+        )
+      end
     end
   end
 
@@ -72,6 +136,42 @@ module Amber::Configuration
     # a Linux peer delays up to 40 ms. Turn it off only for a server that sends
     # few, large responses. A UNIX socket (`unix_socket`) has no such delay.
     property? tcp_nodelay : Bool = true
+
+    # Listen backlog of every listener: how many connections the kernel queues
+    # for the server before it accepts them. Crystal's own default is 128,
+    # which a burst of new clients overflows; Linux then drops their SYNs and
+    # each client retries a second or more later. Linux caps the value at
+    # `net.core.somaxconn` (4,096 since kernel 5.4), macOS at
+    # `kern.ipc.somaxconn`.
+    DEFAULT_LISTEN_BACKLOG = 4_096
+
+    # The most connections one server process holds open at once, sized for
+    # the smallest DigitalOcean droplet (1 vCPU, 512 MB) serving TLS. Each
+    # idle TLS connection on Beryl costs the process about 61 KiB (37 KiB of
+    # it is plain HTTP's), so the droplet has room for about 3,900 to 4,300
+    # of them, and a server that held 4,500 was killed for running out of
+    # memory a few minutes later (Round 28, AC1). 3,000 (about 180 MiB of
+    # connections) leaves the app's own work room. A larger machine raises it.
+    DEFAULT_MAX_CONNECTIONS = 3_000
+
+    # How many connections the kernel queues for the server before it accepts
+    # them. See `DEFAULT_LISTEN_BACKLOG`.
+    property listen_backlog : Int32 = DEFAULT_LISTEN_BACKLOG
+
+    # The most connections the server process holds open at once, over plain
+    # HTTP, TLS and `unix_socket` together. At the limit the server stops
+    # accepting: new connections wait in the listen backlog until an open one
+    # closes, so memory stays bounded instead of growing until the kernel
+    # kills the process. 0 removes the limit. See `DEFAULT_MAX_CONNECTIONS`.
+    property max_connections : Int32 = DEFAULT_MAX_CONNECTIONS
+
+    # The garbage collector's free space divisor, set before the server takes
+    # requests (see `Amber::Server::SetCollectorFreeSpaceDivisor`). The
+    # collector lets the heap grow by about heap size / divisor before it
+    # collects again; 1 lets it grow to about twice the live data, so it
+    # collects less often and holds more memory. 0 leaves the collector's own
+    # value (3, or what `GC_FREE_SPACE_DIVISOR` set).
+    property gc_free_space_divisor : Int32 = 0
 
     # The validated, parsed form of `trusted_proxies`. Nothing changes it
     # after it is built: an assignment builds a new one and replaces the
@@ -215,6 +315,24 @@ module Amber::Configuration
         )
       end
 
+      unless @gc_free_space_divisor >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.gc_free_space_divisor must be 0 or more, got #{@gc_free_space_divisor}"
+        )
+      end
+
+      unless @listen_backlog.in?(1..65_535)
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.listen_backlog must be between 1 and 65535, got #{@listen_backlog}"
+        )
+      end
+
+      unless @max_connections >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.max_connections must be 0 (no limit) or more, got #{@max_connections}"
+        )
+      end
+
       unless @process_count >= 1
         raise Amber::Exceptions::ConfigurationError.new(
           "server.process_count must be at least 1, got #{@process_count}"
@@ -238,6 +356,8 @@ module Amber::Configuration
       if listens_on_unix_socket?
         self.class.check_unix_socket!(ssl.is_enabled?, @process_count)
       end
+
+      ssl.validate!
 
       if ssl.is_enabled?
         if ssl.key_file && !File.exists?(ssl.key_file.not_nil!)

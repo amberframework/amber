@@ -17,6 +17,7 @@
 require "http/server"
 require "./vendor/beryl"
 require "./server/ssl"
+require "./configuration/server_config"
 
 module Amber
   module TLS
@@ -27,22 +28,34 @@ module Amber
     # Mozilla roots (or a CA file the app names), no OpenSSL.
     module BerylBackend
       # Returns the server context for the PEM key and certificate chain
-      # files.
-      def self.server_context(key_file : String, cert_file : String) : Beryl::TLS::Context::Server
+      # files, with the cipher suites, key exchange groups and session ticket
+      # count of *ssl_settings* (`server.ssl`). By default that is AES-128-GCM
+      # and X25519 preferred, one session ticket per full handshake, and ALPN
+      # `http/1.1`.
+      def self.server_context(key_file : String, cert_file : String,
+                              ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : Beryl::TLS::Context::Server
         context = Beryl::TLS::Context::Server.new
         context.certificate_chain = cert_file
         context.private_key = key_file
         context.alpn_protocols = LIST_OF_ALPN_PROTOCOLS
+        context.list_of_cipher_suites = ssl_settings.list_of_cipher_suites.map { |suite_name| Beryl::TLS::CipherSuite.parse(suite_name) }
+        context.list_of_groups = ssl_settings.list_of_key_exchange_groups.map { |group_name| Beryl::TLS::NamedGroup.parse(group_name) }
+        context.session_ticket_count = ssl_settings.session_ticket_count
         context
       end
 
       # Binds *server* to *host*:*port* over TLS with the key and certificate
-      # files. Each handshake runs in its connection's fiber, on its first
-      # read, so a slow client never holds up the accept loop. Each accepted
-      # connection gets `TCP_NODELAY` when *tcp_nodelay* is true.
-      def self.bind_listener(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String, reuse_port : Bool, tcp_nodelay : Bool = true) : Socket::IPAddress
-        context = server_context(key_file, cert_file)
-        tcp_server = TCPServer.new(host, port, reuse_port: reuse_port)
+      # files and the TLS settings of *ssl_settings*. Each handshake runs in
+      # its connection's fiber, on its first read, so a slow client never
+      # holds up the accept loop. Each accepted connection gets `TCP_NODELAY`
+      # when *tcp_nodelay* is true, and the kernel queues up to
+      # *listen_backlog* connections before the server accepts them.
+      def self.bind_listener(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String, reuse_port : Bool,
+                             tcp_nodelay : Bool = true,
+                             listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG,
+                             ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : Socket::IPAddress
+        context = server_context(key_file, cert_file, ssl_settings)
+        tcp_server = TCPServer.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
         tls_server = Beryl::TLS::Server.new(tcp_server, context)
         tls_server.tcp_nodelay = tcp_nodelay
         server.bind(tls_server)
