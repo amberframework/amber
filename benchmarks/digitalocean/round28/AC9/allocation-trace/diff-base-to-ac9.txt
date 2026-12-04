@@ -1,0 +1,56 @@
+== P1 v2-dev before AC9 -> with AC9
+ -4096  from  1/ 4096  to  0/    0  Pointer(UInt8)@Pointer(T)::malloc  <=  HTTP::Request#query_params:URI::Params
+  -512  from  1/  512  to  0/    0  IO::Memory#resize_to_capacity  <=  Amber::Router::Parsers::ParamBudget#read_bounded
+  -176  from  2/  176  to  0/    0  IO::Memory::new:IO::Memory  <=  Amber::Router::Parsers::FormScanner::new
+  -128  from  2/  128  to  0/    0  IO::Memory#initialize:Bool  <=  Amber::Router::Parsers::FormScanner::new
+  -123  from  6/  123  to  0/    0  String#byte_slice?  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#accepted_quality
+   +96  from  0/    0  to  3/   96  Indexable::ItemIterator(Slice(UInt8), UInt8)@Indexable::ItemIterator(A, T)::new  <=  Amber::Schema::Parser::ParserRegistry::normalize_content_type
+   -88  from  1/   88  to  0/    0  IO::Memory::new:IO::Memory  <=  Amber::Router::Parsers::ParamBudget#read_bounded
+   -88  from  1/   88  to  0/    0  IO::Memory::new:writable  <=  HTTP::Request#raw_query_io:IO::Memory
+   -87  from  3/   87  to  0/    0  String#downcase:String  <=  Amber::Schema::Parser::ParserRegistry::normalize_content_type
+   -87  from  3/   87  to  0/    0  String::new  <=  Amber::Schema::Parser::ParserRegistry::normalize_content_type
+   -72  from  3/   72  to  0/    0  Array(String)@Array(T)::new:Array(String)  <=  Amber::Schema::Parser::ParserRegistry::normalize_content_type
+   -72  from  3/   72  to  0/    0  Pointer(String)@Pointer(T)::malloc  <=  Amber::Schema::Parser::ParserRegistry::normalize_content_type
+   -72  from  1/   72  to  0/    0  String::CharIterator::new  <=  Amber::Support::TextFormats::loose_email?
+   -64  from  1/   64  to  0/    0  IO::Memory#initialize:Bool  <=  Amber::Router::Parsers::ParamBudget#read_bounded
+   -58  from  2/   58  to  0/    0  String::new  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -52  from  2/   52  to  0/    0  String::interpolation  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#accepted_quality
+   -48  from  1/   48  to  0/    0  Pointer(Tuple(String, Float64))@Pointer(T)::malloc  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -48  from  2/   48  to  0/    0  String#byte_slice?  <=  Amber::Support::TextFormats::loose_email?
+   -48  from  2/   48  to  0/    0  Array(String)@Array(T)::new:Array(String)  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -48  from  1/   48  to  0/    0  Amber::Router::Parsers::FormScanner::new  <=  Amber::Router::Parsers::FormScanner::new
+   -42  from  3/   42  to  0/    0  Char#to_s:String  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#accepted_quality
+   -29  from  1/   29  to  0/    0  String#downcase:String  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -24  from  1/   24  to  0/    0  Pointer(String)@Pointer(T)::malloc  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -24  from  1/   24  to  0/    0  Array(Tuple(String, File::Info))@Array(T)::new:Array(Tuple(String, File::Info))  <=  Amber::Router::File::retry_leftover_deletions:Nil
+   -24  from  1/   24  to  0/    0  Array(Tuple(String, Float64))@Array(T)::new:Array(Tuple(String, Float64))  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -14  from  1/   14  to  0/    0  Char#to_s:String  <=  Amber::Support::TextFormats::loose_email?
+net -6028
+== P2 v2-dev before AC9 -> with AC9
+ -4096  from  1/ 4096  to  0/    0  Pointer(UInt8)@Pointer(T)::malloc  <=  HTTP::Request#query_params:URI::Params
+  -176  from  2/  176  to  0/    0  IO::Memory::new:IO::Memory  <=  Amber::Router::Parsers::FormScanner::new
+  -128  from  2/  128  to  0/    0  IO::Memory#initialize:Bool  <=  Amber::Router::Parsers::FormScanner::new
+  -123  from  6/  123  to  0/    0  String#byte_slice?  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#accepted_quality
+   +96  from  0/    0  to  3/   96  Indexable::ItemIterator(Slice(UInt8), UInt8)@Indexable::ItemIterator(A, T)::new  <=  Amber::Schema::Parser::ParserRegistry::normalize_content_type
+   -88  from  1/   88  to  0/    0  IO::Memory::new:writable  <=  HTTP::Request#raw_query_io:IO::Memory
+   -87  from  3/   87  to  0/    0  String#downcase:String  <=  Amber::Schema::Parser::ParserRegistry::normalize_content_type
+   -87  from  3/   87  to  0/    0  String::new  <=  Amber::Schema::Parser::ParserRegistry::normalize_content_type
+   -72  from  1/   72  to  0/    0  String::CharIterator::new  <=  Amber::Support::TextFormats::loose_email?
+   -72  from  3/   72  to  0/    0  Pointer(String)@Pointer(T)::malloc  <=  Amber::Schema::Parser::ParserRegistry::normalize_content_type
+   -72  from  3/   72  to  0/    0  Array(String)@Array(T)::new:Array(String)  <=  Amber::Schema::Parser::ParserRegistry::normalize_content_type
+   -58  from  2/   58  to  0/    0  String::new  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -52  from  2/   52  to  0/    0  String::interpolation  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#accepted_quality
+   -48  from  1/   48  to  0/    0  Amber::Router::Parsers::FormScanner::new  <=  Amber::Router::Parsers::FormScanner::new
+   -48  from  2/   48  to  0/    0  Array(String)@Array(T)::new:Array(String)  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -48  from  1/   48  to  0/    0  Pointer(Tuple(String, Float64))@Pointer(T)::malloc  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -48  from  2/   48  to  0/    0  String#byte_slice?  <=  Amber::Support::TextFormats::loose_email?
+   -42  from  3/   42  to  0/    0  Char#to_s:String  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#accepted_quality
+   -29  from  1/   29  to  0/    0  String#downcase:String  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -24  from  1/   24  to  0/    0  Array(Tuple(String, File::Info))@Array(T)::new:Array(Tuple(String, File::Info))  <=  Amber::Router::File::retry_leftover_deletions:Nil
+   -24  from  1/   24  to  0/    0  Array(Tuple(String, Float64))@Array(T)::new:Array(Tuple(String, Float64))  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -24  from  1/   24  to  0/    0  Pointer(String)@Pointer(T)::malloc  <=  Amber::Benchmarks::SchemaContractHTTP::ValidatedController@Amber::Schema::ControllerIntegration#parse_accept_media_ranges
+   -14  from  1/   14  to  0/    0  Char#to_s:String  <=  Amber::Support::TextFormats::loose_email?
+net -5364
+== P0 v2-dev before AC9 -> with AC9
+   -24  from  1/   24  to  0/    0  Array(Tuple(String, File::Info))@Array(T)::new:Array(Tuple(String, File::Info))  <=  Amber::Router::File::retry_leftover_deletions:Nil
+net -24

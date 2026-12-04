@@ -232,6 +232,30 @@ def prices(sizes)
   doctl_json("compute", "size", "list").select { |s| sizes.include?(s["slug"]) }.to_h { |s| [s["slug"], {"hourly_usd" => s["price_hourly"], "monthly_usd" => s["price_monthly"]}] }
 end
 
+# Installs a binary's shards from the repository's shard.yml and shard.lock at its commit with
+# `minecart install --frozen --without-development` on this machine (each dependency at its locked
+# commit, its sha256-v2 checksum checked; a mismatch fails) and streams lib/ into the builder's
+# source tree. A commit whose lock has no runtime dependency (Round 27's) installs nothing.
+# Returns what was installed, for session.json. (AC3's harness branch carries the same step.)
+def install_shards(commit, builder_ip, src)
+  lock = `git -C #{REPO} show #{commit}:shard.lock 2>/dev/null`
+  return {"installed" => {}, "source" => "no shard.lock at #{commit}"} unless $?.success?
+  dir = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-shards-#{Process.pid}-#{File.basename(src)}")
+  FileUtils.rm_rf(dir)
+  FileUtils.mkdir_p(dir)
+  File.write(File.join(dir, "shard.yml"), run!("git", "-C", REPO, "show", "#{commit}:shard.yml"))
+  File.write(File.join(dir, "shard.lock"), lock)
+  output = run!("bash", "-c", "cd #{dir} && minecart install --frozen --without-development 2>&1")
+  present = Dir[File.join(dir, "lib", "*")].map { |lib| File.basename(lib) }
+  unless present.empty?
+    run!("bash", "-o", "pipefail", "-c", "tar -C #{dir} -cf - lib | ssh #{SSH_OPTS.join(" ")} root@#{builder_ip} 'tar -x -C #{src}'")
+  end
+  installed = lock.scan(/^  ([\w-]+):\n(?:    .*\n)*?    version: (\S+)/).to_h.select { |name, _| present.include?(name) }
+  FileUtils.rm_rf(dir)
+  {"source" => "the repository's shard.yml and shard.lock at #{commit}", "installed" => installed,
+   "minecart_version" => run!("minecart", "--version").strip, "minecart_output" => output}
+end
+
 def in_threads(work_items)
   errors = []
   threads = work_items.map do |work_item|
@@ -304,13 +328,15 @@ def session(cells_path, alongside)
       spec.fetch("overlay", []).each do |path|
         run!("bash", "-o", "pipefail", "-c", "git -C #{REPO} show #{amber_commit}:#{path} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'cat > #{src}/#{path}'")
       end
+      shards = install_shards(commit, builder["public_ip"], src)
+      log "#{label} shards: #{shards["installed"].map { |name, version| "#{name} #{version}" }.join(", ")} (#{shards["source"]})"
       compiler = binary_compiler(plan, spec)
       flags = binary_flags(plan, spec)
       log "building #{label} at #{commit[0, 12]} with #{compiler} #{flags.join(" ")}"
       ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
       $mutex.synchronize { record["binaries"][label] = {"commit" => commit, "overlay" => spec.fetch("overlay", []), "from" => spec["commit"],
                                    "compiler" => compiler, "compiler_lock" => LOCK.dig("compilers", compiler), "build_flags" => flags,
-                                   "tls_library" => spec["tls_library"], "note" => spec["note"]} }
+                                   "tls_library" => spec["tls_library"], "note" => spec["note"], "shards" => shards} }
     end
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/", "#{build_dir}/")
     local_bin = File.join(generated, "bin")
