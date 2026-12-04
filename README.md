@@ -98,6 +98,12 @@ including the published installation, CLI, support-matrix, and migration guides.
 The [Amber 1.4.1 documentation](https://amberframework.org/docs/v1.4.1) remains
 available for the stable V1 release.
 
+## Capacity on the smallest droplet
+
+On DigitalOcean's smallest droplet (1 vCPU, 512 MB, $4/month) with TLS 1.3 served by Amber itself, one Amber process answered a simple GET for 28 µs of server CPU and a validated 257-byte JSON POST for 69 µs, about 33,700 and 13,800 requests a second over 16 keep-alive connections. Against the median of Go net/http, Node with Fastify, Rails with Puma, Phoenix with Bandit and Kemal on the same droplets, Amber used 30% to 64% less CPU per request and 19% to 23% less memory per busy connection. An idle TLS connection costs Amber more than average: 61 KiB against a 40 KiB median. Premium: measured equal to open source today; premium margin is future work.
+
+Every figure, the misses, the excluded runs and the commands to rerun any cell on your own DigitalOcean account are in [Capacity on the smallest droplet](docs/guides/capacity.md).
+
 ## Benchmarks
 
 [Techempower Framework Benchmarks - Round 18 (2019-07-09)](https://www.techempower.com/benchmarks/#section=data-r18&hw=ph&test=json&c=6&d=9&o=e)
