@@ -127,9 +127,13 @@ module Amber::Beryl::TLS
 
     # Sends a KeyUpdate and moves to the next sending key (§4.6.3). With
     # *request_peer_update* the peer is asked to update its key too.
+    # Raises `IO::Error` after `close_write`: nothing follows close_notify
+    # (§6.1).
     def update_keys(request_peer_update : Bool = false) : Nil
+      check_write_open
       outcome = handshake_outcome
       @write_mutex.synchronize do
+        check_write_open
         request = request_peer_update ? KeyUpdateRequest::UpdateRequested : KeyUpdateRequest::UpdateNotRequested
         send_key_update(outcome, request)
         @is_key_update_owed = false
@@ -226,16 +230,17 @@ module Amber::Beryl::TLS
       begin
         write_pending_plaintext unless @has_failed
       ensure
-        @has_closed_write = true
         @write_mutex.synchronize do
+          @has_closed_write = true
           @record_layer.write_alert(AlertLevel::Warning, AlertDescription::CloseNotify) if @outcome && !@has_failed
         end
         io = @io
         if io.is_a?(::Socket)
           begin
             io.close_write
-          rescue error : ::Socket::Error
-            # The peer is gone already; reads report it.
+          rescue IO::Error
+            # The peer is gone already (a ::Socket::Error, or a closed
+            # socket); reads report it.
           end
         end
       end
@@ -258,7 +263,6 @@ module Amber::Beryl::TLS
     end
 
     def unbuffered_write(slice : Bytes) : Nil
-      check_write_open
       with_io_errors { write_application_data(slice) }
     end
 
@@ -340,6 +344,9 @@ module Amber::Beryl::TLS
       # After a fatal alert either way, nothing more is sent (§6.2).
       raise ConnectionClosed.new("the connection failed earlier", AlertDescription::InternalError) if @has_failed
       @write_mutex.synchronize do
+        # Checked under the lock, so a writer that waited on it while
+        # `close_write` sent close_notify sends nothing after it.
+        check_write_open
         if @is_key_update_owed || is_key_worn_out?(slice.size)
           with_alert_on_failure { send_key_update(outcome, KeyUpdateRequest::UpdateNotRequested) }
           @is_key_update_owed = false
