@@ -25,10 +25,17 @@ class HTTP2TestClient
     property reset_code : UInt32? = nil
     property? has_ended = false
     getter finished = Channel(Nil).new(1)
+    # Receives once for each informational (1xx) header block.
+    getter informational_received = Channel(Nil).new(4)
 
     def status : Int32
       field = list_of_headers.find { |header| header.name == ":status" }
       field ? field.value.to_i : 0
+    end
+
+    # Returns every `:status` received, informational ones first.
+    def list_of_statuses : Array(Int32)
+      list_of_headers.select { |header| header.name == ":status" }.map(&.value.to_i)
     end
 
     # Returns the value of the first field named *name*, or nil.
@@ -93,9 +100,11 @@ class HTTP2TestClient
 
   # Sends a request and returns its stream id. A *body* goes out as DATA
   # frames of at most 16 KiB, the last with END_STREAM, as the server's
-  # flow-control windows allow.
+  # flow-control windows allow. With *sends_body_later* the HEADERS frame
+  # leaves the stream open for a body sent with `#send_body`.
   def send_request(method : String, path : String, list_of_fields : Array({String, String}) = [] of {String, String},
-                   body : Bytes? = nil, authority : String = "localhost", scheme : String = "http") : Int32
+                   body : Bytes? = nil, authority : String = "localhost", scheme : String = "http",
+                   sends_body_later : Bool = false) : Int32
     stream_id = 0
     @write_lock.synchronize do
       stream_id = @next_stream_id
@@ -106,16 +115,39 @@ class HTTP2TestClient
       list_of_fields.each { |(name, value)| list_of_headers << HPACK::Header.new(name, value) }
       block = @encoder.encode(list_of_headers)
       @window_lock.synchronize { @stream_send_windows[stream_id] = @peer_initial_window }
-      @io.write(H2::HeadersFrame.new(stream_id.to_u32, block, end_stream: body.nil?, end_headers: true).to_slice(max_frame_size: 16_384))
+      @io.write(H2::HeadersFrame.new(stream_id.to_u32, block, end_stream: body.nil? && !sends_body_later, end_headers: true).to_slice(max_frame_size: 16_384))
       @io.flush
     end
     send_body(stream_id, body) if body
     stream_id
   end
 
+  # Sends a GET for *path* and an RST_STREAM CANCEL for it in one write,
+  # as a Rapid Reset client does; returns the stream id.
+  def send_request_and_reset(path : String) : Int32
+    stream_id = 0
+    @write_lock.synchronize do
+      stream_id = @next_stream_id
+      @next_stream_id += 2
+      @streams_lock.synchronize { @streams[stream_id] = StreamResult.new }
+      list_of_headers = [HPACK::Header.new(":method", "GET"), HPACK::Header.new(":scheme", "http"),
+                         HPACK::Header.new(":authority", "localhost"), HPACK::Header.new(":path", path)]
+      block = @encoder.encode(list_of_headers)
+      @io.write(H2::HeadersFrame.new(stream_id.to_u32, block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+      @io.write(H2::RstStreamFrame.new(stream_id.to_u32, H2::ErrorCode::Cancel).to_slice(max_frame_size: 16_384))
+      @io.flush
+    end
+    stream_id
+  end
+
+  # Resets *stream_id* with *error_code*.
+  def send_reset(stream_id : Int32, error_code : H2::ErrorCode = H2::ErrorCode::Cancel) : Nil
+    write_frame(H2::RstStreamFrame.new(stream_id.to_u32, error_code))
+  end
+
   # Sends *body* on *stream_id* as DATA frames of at most 16 KiB, the last
   # with END_STREAM, waiting whenever the server's windows are spent.
-  private def send_body(stream_id : Int32, body : Bytes) : Nil
+  def send_body(stream_id : Int32, body : Bytes) : Nil
     offset = 0
     loop do
       size = 0
@@ -274,7 +306,15 @@ class HTTP2TestClient
 
   private def finish_header_block : Nil
     result = stream(@open_block_stream_id)
-    result.list_of_headers.concat(@decoder.decode(@open_block.to_slice))
+    list_of_fields = @decoder.decode(@open_block.to_slice)
+    result.list_of_headers.concat(list_of_fields)
+    status_field = list_of_fields.find { |header| header.name == ":status" }
+    if status_field && status_field.value.starts_with?('1')
+      select
+      when result.informational_received.send(nil)
+      else
+      end
+    end
     if @open_block_ends_stream
       result.has_ended = true
       result.finish

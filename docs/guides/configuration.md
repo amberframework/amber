@@ -285,12 +285,29 @@ server:
     # connection_window_size: 1048576   unset: the preset's (1 MiB or 16 MiB)
     # max_header_list_bytes: 16384      unset: the preset's (16 KiB or 64 KiB)
     # max_streams_per_connection: 10000 unset: the preset's (10,000 or 1,000,000)
-    preface_timeout_seconds: 10   # preface and first SETTINGS
+    preface_timeout_seconds: 10   # a begun preface, and the first SETTINGS
     header_timeout_seconds: 10    # a started frame or header block, while no request is open
     idle_timeout_seconds: 300     # no open request and no frames: GOAWAY, close
-    ping_timeout_seconds: 20      # silent client with open requests: PING, then close if unanswered
+    ping_timeout_seconds: 20      # silent client with open requests: PING, then close if unanswered;
+                                  # also how long one write may wait on a client that takes no bytes
     drain_timeout_seconds: 30     # graceful shutdown: open requests get this long to finish
 ```
+
+On a plaintext listener with `h2c` on, a new connection's first bytes are
+awaited exactly as an HTTP/1.1 connection awaits its first request, with
+no HTTP/2 deadline. Once those bytes begin the HTTP/2 preface, the rest of
+the preface must arrive within `preface_timeout_seconds`. An HTTP/1.1
+client that waits before its first request is served as before.
+
+A connection that is closing (a timeout, an error, the drain) sends its
+last frames and closes. If the client has stopped reading, the server
+shuts the socket down after one second, and a write blocked on such a
+client fails after `ping_timeout_seconds`, so a client that never reads
+cannot keep a connection open.
+
+A request with `Expect: 100-continue` gets a `100` response when the
+handler first reads its body, unless the final response has already
+begun.
 
 On shutdown (`SIGINT`, or `HTTP::Server#close`) each HTTP/2 connection
 drains in two steps: GOAWAY with the largest stream id and a PING, then,

@@ -6,7 +6,7 @@ module Amber::Mica::HPACK
   # ```
   # io = IO::Memory.new
   # Amber::Mica::HPACK::PrefixInteger.encode(io, 0x00_u8, 5, 1_337_i64)
-  # io.to_slice                                          # => Bytes[0x1f, 0x9a, 0x0a]
+  # io.to_slice                                                 # => Bytes[0x1f, 0x9a, 0x0a]
   # Amber::Mica::HPACK::PrefixInteger.decode(io.to_slice, 0, 5) # => {1337, 3}
   # ```
   module PrefixInteger

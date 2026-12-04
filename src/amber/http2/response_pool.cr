@@ -9,6 +9,12 @@ module Amber::HTTP2
   # garbage collector busy; the pool hands back responses whose buffers are
   # already allocated. It holds at most *capacity* idle responses: about
   # the peak number of requests in flight at once, never more.
+  #
+  # One pool serves every connection of a server, which bounds the idle
+  # buffers to *capacity* however many connections are open. A response is
+  # cleared and detached from its stream before it waits here, so it
+  # carries no status, header or cookie into the next request and keeps no
+  # connection, socket or protocol core alive.
   class ResponsePool
     DEFAULT_CAPACITY = 1024
 
@@ -18,7 +24,7 @@ module Amber::HTTP2
     def initialize(@capacity : Int32 = DEFAULT_CAPACITY)
     end
 
-    # Returns a response for *stream*: an idle one, cleared, or a new one.
+    # Returns a response for *stream*: an idle one or a new one.
     def take(stream : Stream) : StreamResponse
       if response = @lock.synchronize { @list_of_idle_responses.pop? }
         response.attach(stream)
@@ -28,8 +34,10 @@ module Amber::HTTP2
       end
     end
 
-    # Keeps *response*, whose request is finished, for a later stream.
+    # Clears *response*, whose request is finished, and keeps it for a
+    # later stream.
     def give_back(response : StreamResponse) : Nil
+      response.detach
       @lock.synchronize do
         @list_of_idle_responses << response if @list_of_idle_responses.size < @capacity
       end

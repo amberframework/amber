@@ -104,10 +104,7 @@ jobs:
           CRYSTAL: crystal
 
       - name: Check formatting
-        # The vendored copies under src/amber/vendor are pinned by sha256
-        # (spec/amber/vendor); renaming their namespace can shift aligned
-        # comments, so the formatter skips them.
-        run: crystal tool format --check -e lib -e src/amber/vendor
+        run: crystal tool format --check
 
   linkage:
     # A minimal JSON API on stock Crystal links no regex engine. The stock
@@ -259,7 +256,4 @@ jobs:
 
       - name: Check formatting
         working-directory: amber
-        # The vendored copies under src/amber/vendor are pinned by sha256
-        # (spec/amber/vendor); renaming their namespace can shift aligned
-        # comments, so the formatter skips them.
-        run: crystal tool format --check -e lib -e src/amber/vendor
+        run: crystal tool format --check

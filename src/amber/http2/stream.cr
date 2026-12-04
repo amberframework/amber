@@ -56,7 +56,12 @@ module Amber::HTTP2
       rescue error
         Log.error(exception: error) { "Unhandled exception on HTTP::Handler" }
         if !response.closed? && !response.headers_sent?
-          response.respond_with_status(:internal_server_error)
+          begin
+            response.respond_with_status(:internal_server_error)
+          rescue client_error : ::HTTP::Server::ClientError
+            # The client reset the stream meanwhile.
+            Log.debug(exception: client_error.cause) { client_error.message }
+          end
         else
           @connection.reset_stream(self, Mica::HTTP2::ErrorCode::InternalError)
         end
@@ -65,12 +70,16 @@ module Amber::HTTP2
       response
     end
 
-    # Ends the response if the handler left it open, then tells the client
-    # to stop sending a request body nobody will read.
+    # Ends the response if the handler left it open. A response the core
+    # refuses to end (an informational status as the final one, say) resets
+    # the stream with INTERNAL_ERROR, so the client is never left waiting.
     private def finish_response(response : StreamResponse) : Nil
       response.close unless was_reset?
     rescue error : ::HTTP::Server::ClientError
       Log.debug(exception: error.cause) { error.message }
+    rescue error
+      Log.error(exception: error) { "HTTP/2 stream #{@id}: the response could not end" }
+      @connection.reset_stream(self, Mica::HTTP2::ErrorCode::InternalError)
     end
 
     # Records the response status and headers as HPACK fields: names in
@@ -87,6 +96,16 @@ module Amber::HTTP2
         end
       end
       @list_of_staged_headers = list_of_fields
+    end
+
+    # Returns `true` when *headers* ask for a 100 (Continue) response before
+    # the client sends the body (RFC 9110 section 10.1.1).
+    def self.expects_continue?(headers : ::HTTP::Headers) : Bool
+      if expectation = headers["Expect"]?
+        expectation.compare("100-continue", case_insensitive: true) == 0
+      else
+        false
+      end
     end
 
     # Returns *name* in lowercase, without copying a name that already is.
@@ -183,6 +202,9 @@ module Amber::HTTP2
       end
       if list_of_cookies
         headers["Cookie"] = list_of_cookies.size == 1 ? list_of_cookies.first : list_of_cookies.join("; ")
+      end
+      if (body = @request_body) && self.class.expects_continue?(headers)
+        body.expects_continue = true
       end
       request.remote_address = @connection.remote_address
       request.local_address = @connection.local_address

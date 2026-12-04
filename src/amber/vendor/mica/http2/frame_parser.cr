@@ -47,6 +47,13 @@ module Amber::Mica::HTTP2
       @preface_left == 0
     end
 
+    # Returns true while the parser holds bytes it has not turned into a
+    # frame yet: part of the preface or of a frame (`next_frame` returned
+    # nil with input left over).
+    def partial_input_buffered? : Bool
+      @end > @start || (0 < @preface_left < PREFACE.size)
+    end
+
     # Returns true while a header block waits for CONTINUATION frames.
     def inside_header_block? : Bool
       !@open_block_stream.nil?

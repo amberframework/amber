@@ -51,7 +51,7 @@ module Amber::HTTP2
     def close : Nil
       super
       list_of_connections = @connections_lock.synchronize { @list_of_connections.to_a }
-      list_of_connections.each(&.start_drain)
+      list_of_connections.each { |connection| drain(connection) }
     end
 
     # Binds a plaintext listener that speaks only HTTP/2 with prior
@@ -91,7 +91,7 @@ module Amber::HTTP2
         return
       end
 
-      if detection.is_http2?
+      if detection.http2?
         serve_http2(io, detection.list_of_early_bytes)
       elsif detection.list_of_early_bytes.empty?
         super
@@ -109,20 +109,12 @@ module Amber::HTTP2
       false
     end
 
-    # Detects the connection's protocol. A plaintext socket reads its first
-    # bytes under `server.http2.preface_timeout_seconds`, so a client that
-    # stops inside a possible preface cannot hold its fiber; the socket's
-    # own read timeout is put back afterward.
+    # Detects the connection's protocol. On a plaintext socket the first
+    # bytes are awaited as HTTP/1.1 awaits its first request; a preface that
+    # has begun must be finished within `server.http2.preface_timeout_seconds`,
+    # so a client that stops inside one cannot hold its fiber.
     private def detect_protocol(io : IO) : PrefaceDetection
-      return PrefaceDetection.detect(io, @config.serves_h2c?) unless @config.serves_h2c? && io.is_a?(Socket)
-
-      previous_read_timeout = io.read_timeout
-      io.read_timeout = @policy.preface_timeout
-      begin
-        PrefaceDetection.detect(io, true)
-      ensure
-        io.read_timeout = previous_read_timeout
-      end
+      PrefaceDetection.detect(io, @config.serves_h2c?, @policy.preface_timeout)
     end
 
     private def serve_http2(io : IO, list_of_early_bytes : Bytes) : Nil
@@ -139,7 +131,16 @@ module Amber::HTTP2
     private def track(connection : ServeConnection) : Nil
       @connections_lock.synchronize { @list_of_connections << connection }
       # A connection accepted while the server was closing drains at once.
-      connection.start_drain if closed?
+      drain(connection) if closed?
+    end
+
+    # Starts *connection*'s drain. One whose core refuses it is reset, so
+    # the others still drain.
+    private def drain(connection : ServeConnection) : Nil
+      connection.start_drain
+    rescue error : Mica::HTTP2::ConnectionStateError
+      Log.debug { "HTTP/2 connection could not drain: #{error.message}" }
+      connection.abort
     end
 
     private def untrack(connection : ServeConnection) : Nil

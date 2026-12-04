@@ -12,7 +12,9 @@ module Amber::HTTP2
   #   and writes it with one flush, so the frames of many streams leave
   #   together;
   # - the watchdog fiber: enforces the preface, idle, header and PING
-  #   timeouts, and moves a drain to its second GOAWAY.
+  #   timeouts, moves a drain to its second GOAWAY, and shuts the socket
+  #   down when a closing connection has not closed within
+  #   `CLOSE_GRACE_PERIOD` (a client that stopped reading).
   #
   # Every touch of the core, the stream table and the request bodies happens
   # under one lock per connection. Handler fibers take it only to queue
@@ -42,8 +44,16 @@ module Amber::HTTP2
     # NO_ERROR (RFC 9113 section 8.1).
     DISCARD_LIMIT_BYTESIZE = 1_048_576
 
+    # The header block of a 100 (Continue) response.
+    LIST_OF_CONTINUE_HEADERS = [Mica::HPACK::Header.new(":status", "100")]
+
     # The shortest pause of the watchdog between two checks.
     SHORTEST_WATCHDOG_PAUSE = 50.milliseconds
+
+    # How long a closing connection may take to send its last frames before
+    # the watchdog shuts the socket down, which ends a write blocked on a
+    # client that stopped reading.
+    CLOSE_GRACE_PERIOD = 1.second
 
     getter remote_address : Socket::Address?
     getter local_address : Socket::Address?
@@ -64,6 +74,9 @@ module Amber::HTTP2
     @writer_wakeup = Channel(Nil).new(1)
     @writer_stopped = Channel(Nil).new(1)
     @watchdog_stop = Channel(Nil).new(1)
+    # Wakes the watchdog when a nearer deadline appears: input stalls inside
+    # a frame, the first stream opens, a drain starts, or closing begins.
+    @watchdog_wakeup = Channel(Nil).new(1)
     @highest_stream_id = 0
     @has_received_settings = false
     @incomplete_input_since : Time::Instant? = nil
@@ -72,6 +85,8 @@ module Amber::HTTP2
     @has_sent_final_goaway = false
     @drain_started_at : Time::Instant? = nil
     @is_closing = false
+    @closing_started_at : Time::Instant? = nil
+    @has_shut_down_socket = false
     @is_over = false
     # Whether a fiber holds the right to write to the socket (see
     # `#write_outbound`).
@@ -84,6 +99,10 @@ module Amber::HTTP2
       @last_received_at = @started_at
       @remote_address = self.class.remote_address_of(@socket)
       @local_address = self.class.local_address_of(@socket)
+      # A write blocked this long on a client that takes no bytes fails, so
+      # no fiber waits on such a client forever.
+      socket = @socket
+      socket.write_timeout = @policy.write_timeout if socket.responds_to?(:write_timeout=)
     end
 
     # Returns the peer address of *socket*, or nil when it has none (or lost
@@ -116,21 +135,29 @@ module Amber::HTTP2
     # Starts a graceful drain (RFC 9113 section 6.8): GOAWAY with the largest
     # stream id and a PING, then, once the PING returns, GOAWAY with the last
     # stream the server accepted. Open streams finish; the connection closes
-    # when the last one does.
+    # when the last one does. A connection that is already closing, or
+    # whose core has ended, has nothing to drain.
     def start_drain : Nil
       @lock.synchronize do
-        return if @is_draining || @is_over
+        return if @is_draining || @is_over || @is_closing || @core.closed?
         @is_draining = true
         @drain_started_at = Time.instant
-        @core.close
-        @core.ping(DRAIN_PING_OPAQUE)
+        begin
+          @core.close
+          @core.ping(DRAIN_PING_OPAQUE)
+        rescue error : Mica::HTTP2::ConnectionStateError
+          abort_streams
+          begin_closing("drain refused by the core: #{error.message}")
+        end
         close_when_idle
+        wake_watchdog
       end
       wake_writer
     end
 
     # Ends the connection now: open streams are reset and the socket closes
-    # after a final GOAWAY.
+    # after a final GOAWAY, or after `CLOSE_GRACE_PERIOD` when the client
+    # takes no more bytes.
     def abort : Nil
       @lock.synchronize do
         return if @is_over
@@ -201,17 +228,29 @@ module Amber::HTTP2
     end
 
     # Copies request body bytes of *body* into *slice*: returns the count,
-    # 0 at the end of the body, or nil when the caller must wait.
-    protected def read_request_body(body : RequestBody, slice : Bytes) : Int32?
+    # 0 at the end of the body, or nil when the caller must wait. The first
+    # read of a body whose client sent `Expect: 100-continue` and is waiting
+    # queues a 100 (Continue) response first, unless the final response has
+    # begun.
+    protected def read_request_body(body : RequestBody, stream : Stream, slice : Bytes) : Int32?
       count = nil
-      credit = 0
+      has_outbound_bytes = false
       @lock.synchronize do
+        if body.take_continue_request && !stream.has_sent_headers? && !stream.was_reset? && !@is_over && !@core.closed?
+          @core.send_headers(stream.id, LIST_OF_CONTINUE_HEADERS, false)
+          has_outbound_bytes = true
+        end
         count = body.take_into(slice)
         credit = body.take_acknowledgement
-        @core.acknowledge_received_data(body.stream_id, credit) if credit > 0 && !@is_over
+        if credit > 0 && !@is_over
+          @core.acknowledge_received_data(stream.id, credit)
+          has_outbound_bytes = true
+        end
       end
-      wake_writer if credit > 0
+      wake_writer if has_outbound_bytes
       count
+    rescue error : Mica::HTTP2::ConnectionStateError
+      raise StreamClosedError.new(error.message)
     end
 
     # Resets *stream* with *error_code*, unless it is already closed.
@@ -284,11 +323,17 @@ module Amber::HTTP2
         now = Time.instant
         @last_received_at = now
         @liveness_ping_sent_at = nil
+        had_streams = !@streams.empty?
+        was_stalled = !@incomplete_input_since.nil?
         # Abuse windows (resets, control frames) follow the clock.
         @core.tick(now - @started_at)
         list_of_events = @core.receive_data(bytes)
-        @incomplete_input_since = list_of_events.empty? ? (@incomplete_input_since || now) : nil
+        @incomplete_input_since = @core.partial_frame_buffered? ? (@incomplete_input_since || now) : nil
         list_of_events.each { |event| apply(event) }
+        # A frame left unfinished starts the header timeout, and a first
+        # open stream the PING timeout: both are nearer than the deadline
+        # the watchdog sleeps toward.
+        wake_watchdog if (!was_stalled && @incomplete_input_since) || (!had_streams && !@streams.empty?)
         has_outbound_bytes = @core.outbound_bytes > 0 || @is_closing
       end
       @list_of_new_streams.each do |stream|
@@ -399,11 +444,15 @@ module Amber::HTTP2
     end
 
     # Marks the connection as closing: once woken, the writer sends what is
-    # queued, then closes the socket, which ends the reader. Runs under the
-    # lock.
+    # queued, then closes the socket, which ends the reader. The watchdog
+    # shuts the socket down if that has not happened within
+    # `CLOSE_GRACE_PERIOD`. Runs under the lock.
     private def begin_closing(reason : String) : Nil
-      Log.debug { "HTTP/2 connection closing: #{reason}" } unless @is_closing
+      return if @is_closing
+      Log.debug { "HTTP/2 connection closing: #{reason}" }
       @is_closing = true
+      @closing_started_at = Time.instant
+      wake_watchdog
     end
 
     private def abort_streams : Nil
@@ -439,6 +488,13 @@ module Amber::HTTP2
       end
     end
 
+    private def wake_watchdog : Nil
+      select
+      when @watchdog_wakeup.send(nil)
+      else
+      end
+    end
+
     # Writes what the core queues whenever woken, until the connection
     # closes; then closes the socket.
     private def run_writer : Nil
@@ -448,11 +504,12 @@ module Amber::HTTP2
         break if closing?
       end
       # A last pass for frames queued while the flag was set, after any
-      # handler still writing has finished.
+      # handler still writing has finished: a handler that gives up the
+      # right to write while the connection closes wakes this fiber.
       loop do
         write_outbound
         break unless @lock.synchronize { @is_writing }
-        sleep 1.millisecond
+        @writer_wakeup.receive
       end
     rescue error : IO::Error
       Log.debug { "HTTP/2 connection write ended: #{error.message}" }
@@ -506,6 +563,8 @@ module Amber::HTTP2
         end
         if queued.empty?
           @is_writing = false
+          # The writer's last pass waits for this right.
+          wake_writer if @is_closing
           return Bytes.empty
         end
         if @outbound_copy.size < queued.size
@@ -521,6 +580,29 @@ module Amber::HTTP2
       @socket.close
     rescue error : IO::Error
       Log.debug { "HTTP/2 connection close: #{error.message}" }
+    end
+
+    # Shuts both directions of the socket down without closing it, so a
+    # fiber blocked reading or writing it wakes with an error at once while
+    # the writer still owns the close. A TLS socket offers no shutdown; its
+    # blocked writes end at the socket's write timeout instead. Runs under
+    # the lock.
+    private def shut_down_socket : Nil
+      return if @has_shut_down_socket
+      @has_shut_down_socket = true
+      socket = @socket
+      return unless socket.is_a?(::Socket)
+      Log.debug { "HTTP/2 connection did not close within #{CLOSE_GRACE_PERIOD}: shutting its socket down" }
+      begin
+        socket.close_read
+      rescue error : Socket::Error
+        Log.debug { "HTTP/2 connection shutdown (read): #{error.message}" }
+      end
+      begin
+        socket.close_write
+      rescue error : Socket::Error
+        Log.debug { "HTTP/2 connection shutdown (write): #{error.message}" }
+      end
     end
 
     # Stops the writer and watchdog once the reader is done.
@@ -546,6 +628,7 @@ module Amber::HTTP2
         select
         when @watchdog_stop.receive
           break
+        when @watchdog_wakeup.receive
         when timeout(pause)
         end
       end
@@ -555,8 +638,15 @@ module Amber::HTTP2
     # for the next one, or nil once the connection is over. Runs under the
     # lock.
     private def check_deadlines : Time::Span?
-      return nil if @is_over || @is_closing
+      return nil if @is_over
       now = Time.instant
+      if closing_started_at = @closing_started_at
+        left = CLOSE_GRACE_PERIOD - (now - closing_started_at)
+        return Math.max(left, SHORTEST_WATCHDOG_PAUSE) if left > Time::Span.zero
+        # The writer could not finish: a client that takes no bytes.
+        shut_down_socket
+        return nil
+      end
       wait = @policy.idle_timeout
 
       unless @has_received_settings
@@ -611,11 +701,12 @@ module Amber::HTTP2
     end
 
     # Closes the connection with GOAWAY NO_ERROR, resetting open streams.
-    # Runs under the lock.
-    private def expire(reason : String) : Nil
+    # Returns how long the watchdog waits before it shuts the socket down,
+    # should the client take no more bytes. Runs under the lock.
+    private def expire(reason : String) : Time::Span
       Log.debug { "HTTP/2 connection closed: #{reason}" }
       abort_streams_with_goaway
-      nil
+      CLOSE_GRACE_PERIOD
     end
   end
 end

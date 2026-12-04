@@ -9,6 +9,9 @@ module Amber::HTTP2
     getter header_timeout : Time::Span
     getter ping_timeout : Time::Span
     getter drain_timeout : Time::Span
+    # How long one write may wait on a client that takes no bytes before it
+    # fails: the PING timeout, the time a silent client is given to answer.
+    getter write_timeout : Time::Span
 
     def initialize(config : Amber::Configuration::HTTP2Config)
       @limits = self.class.limits_for(config)
@@ -17,6 +20,7 @@ module Amber::HTTP2
       @header_timeout = config.header_timeout
       @ping_timeout = config.ping_timeout
       @drain_timeout = config.drain_timeout
+      @write_timeout = config.ping_timeout
     end
 
     # Returns the connection limits of *config*: its preset, with the

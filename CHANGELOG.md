@@ -10,12 +10,15 @@
   `Amber::HTTP2::DualProtocolServer` (an `HTTP::Server`); every HTTP/2
   request reaches the pipeline as an ordinary `HTTP::Server::Context`.
   The protocol core is Mica's `Mica::HTTP2::Connection`, vendored with
-  HPACK as `Amber::Mica` (component `http2`, which includes the
-  compression component). Per connection: one reader, one writer and one
-  watchdog fiber, one handler fiber per request; flow control becomes
-  backpressure on handler writes; the preface, header, idle and PING
-  timeouts are enforced; shutdown drains with two GOAWAYs and loses no
-  accepted request. Settings live in `server.http2`
+  HPACK as `Amber::Mica` (components `compression,http2`). Per
+  connection: one reader, one writer and one watchdog fiber, one handler
+  fiber per request; flow control becomes backpressure on handler writes;
+  the preface, header, idle and PING timeouts are enforced; a client that
+  stops reading is shut out within one second of its connection closing,
+  and a blocked write fails after the PING timeout; shutdown drains with
+  two GOAWAYs and loses no accepted request, even when another connection
+  has already failed; `Expect: 100-continue` is answered with `100`.
+  Settings live in `server.http2`
   (`Amber::Configuration::HTTP2Config`) with `AMBER_SERVER_HTTP2_*`
   overrides. `DualProtocolServer#bind_http2_only_tcp` binds a listener
   that speaks only HTTP/2. `benchmarks/http2_hello_server.cr` serves a

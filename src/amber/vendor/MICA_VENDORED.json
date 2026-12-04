@@ -1,7 +1,7 @@
 {
   "source": "https://github.com/amberframework/mica",
-  "commit": "df68730a7ae6e84a32cfe5e803d9a4c5daa8a3a4",
-  "component": "http2",
+  "commit": "9d332fdcba0e474bf748d672ba9c3a64db8887cb",
+  "component": "compression,http2",
   "namespace": "Amber::Mica",
   "made_by": "scripts/vendor_into.rb",
   "note": "A pinned copy. Change Mica in its own repository, then run the script again; edits made here fail the check.",
@@ -353,7 +353,7 @@
     },
     {
       "path": "mica/hpack/prefix_integer.cr",
-      "sha256": "893d11689ac161acfafbc9e8fa69b4bbc116d9e2df5183a503fa096c4957404e",
+      "sha256": "ceb7f4709445ee7ae29639117e9e76b42fae018515a36b0d49b8bd929afeda5a",
       "source_sha256": "afe27791334c29145a7e7a990e602036cb9ef0b1a663ca7f3f82f00e81499422"
     },
     {
@@ -368,8 +368,8 @@
     },
     {
       "path": "mica/http2/connection.cr",
-      "sha256": "f2d06a55d97b6ee7527511c864aa6c9c5093410b19cd92f21ac7d78da56dbe31",
-      "source_sha256": "1191cb0dc4f3a94f848f928427a4e169b6cada676c9ee1c09b36752004842980"
+      "sha256": "efe4aeebbe804aad3c84e7e2885df1df3670fa5e6190c6ef5738299f8b3a0218",
+      "source_sha256": "9c12178f369ca3f132bd84ae084c079e10635343e6710c7adccdc5886c1e7c05"
     },
     {
       "path": "mica/http2/connection_limits.cr",
@@ -408,8 +408,8 @@
     },
     {
       "path": "mica/http2/frame_parser.cr",
-      "sha256": "916d9b650a7bb06ae6674fd3150b5c7cbd7430d2c5a8b3a3111ad090b8d4225d",
-      "source_sha256": "7bbeb67d6c233d73fa93de7ce09927e6806d36f1c4b93ebddfcb04c364e27ff8"
+      "sha256": "bea1e79aa52f4cf09ddd2692287ddc62f800d7f323d2375381d10155aecaa5c3",
+      "source_sha256": "301103b875e36d13c10e0d45a6c67ee415f3d026f45d5fc573d2e510378241fb"
     },
     {
       "path": "mica/http2/role.cr",

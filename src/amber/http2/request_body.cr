@@ -24,6 +24,10 @@ module Amber::HTTP2
     @has_ended = false
     @was_aborted = false
     @is_closed = false
+    @has_received_data = false
+    # Set when the request carries `Expect: 100-continue`; cleared once the
+    # first read has answered it.
+    @expects_continue = false
 
     def initialize(@connection : ServeConnection, @stream : Stream)
     end
@@ -37,7 +41,7 @@ module Amber::HTTP2
       return 0 if slice.empty?
       raise IO::Error.new("Closed stream") if @is_closed
       loop do
-        count = @connection.read_request_body(self, slice)
+        count = @connection.read_request_body(self, @stream, slice)
         return count if count
         @stream.wait_for_wakeup
       end
@@ -69,8 +73,20 @@ module Amber::HTTP2
       @buffered_bytesize
     end
 
+    protected def expects_continue=(@expects_continue : Bool)
+    end
+
+    # Returns `true`, once, at the first read of a body whose client waits
+    # for a 100 (Continue) response and has sent no body bytes yet.
+    protected def take_continue_request : Bool
+      return false unless @expects_continue
+      @expects_continue = false
+      !@has_received_data && !@has_ended && !@was_aborted
+    end
+
     # Keeps a copy of *received_bytes*, which belongs to the protocol core.
     protected def append(received_bytes : Bytes) : Nil
+      @has_received_data = true
       return if received_bytes.empty?
       @list_of_chunks << received_bytes.dup
       @buffered_bytesize += received_bytes.size
