@@ -1,0 +1,46 @@
+starting benchmark...
+spawning thread #0: 64 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #1: 64 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #2: 64 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #3: 64 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+Warm-up started for thread #3.
+Warm-up started for thread #0.
+Warm-up started for thread #1.
+Warm-up started for thread #2.
+Warm-up phase is over for thread #3.
+Main benchmark duration is started for thread #3.
+progress: 9% of clients started
+progress: 18% of clients started
+progress: 28% of clients started
+progress: 37% of clients started
+progress: 46% of clients started
+progress: 56% of clients started
+progress: 65% of clients started
+Warm-up phase is over for thread #1.
+Main benchmark duration is started for thread #1.
+progress: 75% of clients started
+Warm-up phase is over for thread #2.
+Main benchmark duration is started for thread #2.
+progress: 84% of clients started
+progress: 93% of clients started
+Warm-up phase is over for thread #0.
+Main benchmark duration is started for thread #0.
+Application protocol: h2c
+Main benchmark duration is over for thread #3. Stopping all clients.
+Stopped all clients for thread #3
+Main benchmark duration is over for thread #1. Stopping all clients.
+Stopped all clients for thread #1
+Main benchmark duration is over for thread #2. Stopping all clients.
+Stopped all clients for thread #2
+Main benchmark duration is over for thread #0. Stopping all clients.
+Stopped all clients for thread #0
+
+finished in 60.08s, 2612.03 req/s, 400.72KB/s
+requests: 156722 total, 182322 started, 156722 done, 156722 succeeded, 0 failed, 0 errored, 0 timeout
+status codes: 156722 2xx, 0 3xx, 0 4xx, 0 5xx
+traffic: 23.48MB (24619986) total, 463.02KB (474134) headers (space savings 94.50%), 20.33MB (21314192) data
+                 min         max         median     p95        p99        mean         sd        +/- sd
+request     :    45.25ms       5.52s       2.46s      5.03s      5.43s      2.73s       1.26s    68.44%
+connect     :       43us     43.23ms     13.83ms    39.97ms    42.80ms    17.31ms     13.61ms    53.91%
+TTFB        :    66.81ms       2.99s       1.21s      2.91s      2.98s      1.30s    890.76ms    58.87%
+req/s       :       0.00       36.45       31.24      36.41      36.45      31.84        6.20    96.88%

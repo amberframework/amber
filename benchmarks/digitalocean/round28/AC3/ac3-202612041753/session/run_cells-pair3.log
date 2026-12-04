@@ -1,0 +1,18 @@
+2026-12-04T18:11:13Z pair3 serving dnew --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 (pid 4049); warmup T2-Dnew-idle-R1002-KXmlkem
+2026-12-04T18:12:00Z pair3 T2-Dnew-idle-R1002-KXmlkem AT 1000 1000: target established=1000 rss=182700 kB available=124092 kB
+2026-12-04T18:40:05Z pair3 T2-Dnew-idle-R1002-KXmlkem no after-close reading: failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.162.0.5 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date
+2026-12-04T18:40:07Z pair3 T2-Dnew-idle-R1002-KXmlkem pair3-idle FAILED idle cell T2-Dnew-idle-R1002-KXmlkem passed its deadline
+2026-12-04T18:40:09Z pair3 serving dnew --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519 (pid 5136); warmup T2-Dnew-idle-R1002-KXx25519
+2026-12-04T18:40:56Z pair3 T2-Dnew-idle-R1002-KXx25519 AT 1000 1000: target established=1000 rss=178808 kB available=119780 kB
+2026-12-04T19:08:59Z pair3 T2-Dnew-idle-R1002-KXx25519 no after-close reading: failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.162.0.5 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date
+2026-12-04T19:09:01Z pair3 T2-Dnew-idle-R1002-KXx25519 pair3-idle FAILED idle cell T2-Dnew-idle-R1002-KXx25519 passed its deadline
+2026-12-04T19:09:03Z pair3 serving dnew --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 (pid 6292); warmup T1-Dnew-idle-R1002-KXmlkem
+2026-12-04T19:09:49Z pair3 T1-Dnew-idle-R1002-KXmlkem AT 1000 1000: target established=1000 rss=95980 kB available=212320 kB
+2026-12-04T19:10:12Z pair3 T1-Dnew-idle-R1002-KXmlkem target MemAvailable 20036 kB below 32768 kB at 3500 connections: stop opening
+2026-12-04T19:10:29Z pair3 T1-Dnew-idle-R1002-KXmlkem STOPPED 3500 1796411412: target established=3500 rss=264808 kB available=19756 kB
+2026-12-04T19:10:43Z pair3 T1-Dnew-idle-R1002-KXmlkem idle cell done: level 0=0, AT 1000=1000, STOPPED 3500=3500, after close=0
+2026-12-04T19:10:43Z pair3 all cells done

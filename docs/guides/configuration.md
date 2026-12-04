@@ -405,6 +405,7 @@ server:
     # max_concurrent_streams: 100       unset: the preset's (100 or 250)
     # initial_window_size: 65535        unset: the preset's (64 KiB or 1 MiB)
     # connection_window_size: 1048576   unset: the preset's (1 MiB or 16 MiB)
+    # header_table_size: 4096           unset: the preset's (4 KiB); 0 turns the HPACK dynamic table off
     # max_header_list_bytes: 16384      unset: the preset's (16 KiB or 64 KiB)
     # max_streams_per_connection: 10000 unset: the preset's (10,000 or 1,000,000)
     preface_timeout_seconds: 10   # a begun preface, and the first SETTINGS
@@ -704,6 +705,7 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS` | `server.http2.max_concurrent_streams` |
 | `AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE` | `server.http2.initial_window_size` |
 | `AMBER_SERVER_HTTP2_CONNECTION_WINDOW_SIZE` | `server.http2.connection_window_size` |
+| `AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE` | `server.http2.header_table_size` |
 | `AMBER_SERVER_HTTP2_MAX_HEADER_LIST_BYTES` | `server.http2.max_header_list_bytes` |
 | `AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION` | `server.http2.max_streams_per_connection` |
 | `AMBER_SERVER_HTTP2_PREFACE_TIMEOUT_SECONDS` | `server.http2.preface_timeout_seconds` |

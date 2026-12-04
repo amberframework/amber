@@ -1,0 +1,2 @@
+RuntimeError: failed (244): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.8 perf record -F 99 -g -p 41386 -o /tmp/perf.data -- sleep 20 >/tmp/perf-record.log 2>&1
+

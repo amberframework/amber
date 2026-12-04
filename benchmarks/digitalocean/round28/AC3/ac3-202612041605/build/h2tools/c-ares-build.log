@@ -1,0 +1,490 @@
+checking for gcc... gcc
+checking whether the C compiler works... yes
+checking for C compiler default output file name... a.out
+checking for suffix of executables... 
+checking whether we are cross compiling... no
+checking for suffix of object files... o
+checking whether the compiler supports GNU C... yes
+checking whether gcc accepts -g... yes
+checking for gcc option to enable C11 features... none needed
+checking whether gcc understands -c and -o together... yes
+checking for stdio.h... yes
+checking for stdlib.h... yes
+checking for string.h... yes
+checking for inttypes.h... yes
+checking for stdint.h... yes
+checking for strings.h... yes
+checking for sys/stat.h... yes
+checking for sys/types.h... yes
+checking for unistd.h... yes
+checking for wchar.h... yes
+checking for minix/config.h... no
+checking whether it is safe to define __EXTENSIONS__... yes
+checking whether _XOPEN_SOURCE should be defined... no
+checking for g++... g++
+checking whether the compiler supports GNU C++... yes
+checking whether g++ accepts -g... yes
+checking for g++ option to enable C++11 features... none needed
+checking whether g++ supports C++14 features with -std=c++14... yes
+checking whether g++ -std=c++14 supports C++17 features with -std=c++17... yes
+checking for a BSD-compatible install... /usr/bin/install -c
+checking whether build environment is sane... yes
+checking for a race-free mkdir -p... /usr/bin/mkdir -p
+checking for gawk... gawk
+checking whether make sets $(MAKE)... yes
+checking whether make supports the include directive... yes (GNU style)
+checking whether make supports nested variables... yes
+checking dependency style of gcc... gcc3
+checking dependency style of g++ -std=c++14 -std=c++17... gcc3
+checking build system type... x86_64-pc-linux-gnu
+checking host system type... x86_64-pc-linux-gnu
+checking how to print strings... printf
+checking for a sed that does not truncate output... /usr/bin/sed
+checking for grep that handles long lines and -e... /usr/bin/grep
+checking for egrep... /usr/bin/grep -E
+checking for fgrep... /usr/bin/grep -F
+checking for ld used by gcc... /usr/bin/ld
+checking if the linker (/usr/bin/ld) is GNU ld... yes
+checking for BSD- or MS-compatible name lister (nm)... /usr/bin/nm -B
+checking the name lister (/usr/bin/nm -B) interface... BSD nm
+checking whether ln -s works... yes
+checking the maximum length of command line arguments... 1572864
+checking how to convert x86_64-pc-linux-gnu file names to x86_64-pc-linux-gnu format... func_convert_file_noop
+checking how to convert x86_64-pc-linux-gnu file names to toolchain format... func_convert_file_noop
+checking for /usr/bin/ld option to reload object files... -r
+checking for file... file
+checking for objdump... objdump
+checking how to recognize dependent libraries... pass_all
+checking for dlltool... no
+checking how to associate runtime and link libraries... printf %s\n
+checking for ar... ar
+checking for archiver @FILE support... @
+checking for strip... strip
+checking for ranlib... ranlib
+checking command to parse /usr/bin/nm -B output from gcc object... ok
+checking for sysroot... no
+checking for a working dd... /usr/bin/dd
+checking how to truncate binary pipes... /usr/bin/dd bs=4096 count=1
+checking for mt... mt
+checking if mt is a manifest tool... no
+checking for dlfcn.h... yes
+checking for objdir... .libs
+checking if gcc supports -fno-rtti -fno-exceptions... no
+checking for gcc option to produce PIC... -fPIC -DPIC
+checking if gcc PIC flag -fPIC -DPIC works... yes
+checking if gcc static flag -static works... yes
+checking if gcc supports -c -o file.o... yes
+checking if gcc supports -c -o file.o... (cached) yes
+checking whether the gcc linker (/usr/bin/ld -m elf_x86_64) supports shared libraries... yes
+checking whether -lc should be explicitly linked in... no
+checking dynamic linker characteristics... GNU/Linux ld.so
+checking how to hardcode library paths into programs... immediate
+checking whether stripping libraries is possible... yes
+checking if libtool supports shared libraries... yes
+checking whether to build shared libraries... yes
+checking whether to build static libraries... no
+checking how to run the C++ preprocessor... g++ -std=c++14 -std=c++17 -E
+checking for ld used by g++ -std=c++14 -std=c++17... /usr/bin/ld -m elf_x86_64
+checking if the linker (/usr/bin/ld -m elf_x86_64) is GNU ld... yes
+checking whether the g++ -std=c++14 -std=c++17 linker (/usr/bin/ld -m elf_x86_64) supports shared libraries... yes
+checking for g++ -std=c++14 -std=c++17 option to produce PIC... -fPIC -DPIC
+checking if g++ -std=c++14 -std=c++17 PIC flag -fPIC -DPIC works... yes
+checking if g++ -std=c++14 -std=c++17 static flag -static works... yes
+checking if g++ -std=c++14 -std=c++17 supports -c -o file.o... yes
+checking if g++ -std=c++14 -std=c++17 supports -c -o file.o... (cached) yes
+checking whether the g++ -std=c++14 -std=c++17 linker (/usr/bin/ld -m elf_x86_64) supports shared libraries... yes
+checking dynamic linker characteristics... (cached) GNU/Linux ld.so
+checking how to hardcode library paths into programs... immediate
+checking for gcc... (cached) gcc
+checking whether the compiler supports GNU C... (cached) yes
+checking whether gcc accepts -g... (cached) yes
+checking for gcc option to enable C11 features... (cached) none needed
+checking whether gcc understands -c and -o together... (cached) yes
+checking for egrep... (cached) /usr/bin/grep -E
+checking for C compiler vendor... gnu
+checking whether this is native windows... no
+checking whether to enable maintainer-specific portions of Makefiles... no
+checking whether make supports nested variables... (cached) yes
+checking whether to build with code coverage support... no
+checking for special C compiler options needed for large files... no
+checking for _FILE_OFFSET_BITS value needed for large files... no
+checking whether the C compiler accepts -fvisibility=hidden... yes
+checking whether the C compiler accepts -Wall... yes
+checking whether the C compiler accepts -Wextra... yes
+checking whether the C compiler accepts -Waggregate-return... yes
+checking whether the C compiler accepts -Wcast-align... yes
+checking whether the C compiler accepts -Wcast-qual... yes
+checking whether the C compiler accepts -Wconversion... yes
+checking whether the C compiler accepts -Wdeclaration-after-statement... yes
+checking whether the C compiler accepts -Wdouble-promotion... yes
+checking whether the C compiler accepts -Wfloat-equal... yes
+checking whether the C compiler accepts -Wformat-security... yes
+checking whether the C compiler accepts -Winit-self... yes
+checking whether the C compiler accepts -Wjump-misses-init... yes
+checking whether the C compiler accepts -Wlogical-op... yes
+checking whether the C compiler accepts -Wmissing-braces... yes
+checking whether the C compiler accepts -Wmissing-declarations... yes
+checking whether the C compiler accepts -Wmissing-format-attribute... yes
+checking whether the C compiler accepts -Wmissing-include-dirs... yes
+checking whether the C compiler accepts -Wmissing-prototypes... yes
+checking whether the C compiler accepts -Wnested-externs... yes
+checking whether the C compiler accepts -Wno-coverage-mismatch... yes
+checking whether the C compiler accepts -Wold-style-definition... yes
+checking whether the C compiler accepts -Wpacked... yes
+checking whether the C compiler accepts -Wpedantic... yes
+checking whether the C compiler accepts -Wpointer-arith... yes
+checking whether the C compiler accepts -Wredundant-decls... yes
+checking whether the C compiler accepts -Wshadow... yes
+checking whether the C compiler accepts -Wsign-conversion... yes
+checking whether the C compiler accepts -Wstrict-overflow... yes
+checking whether the C compiler accepts -Wstrict-prototypes... yes
+checking whether the C compiler accepts -Wtrampolines... yes
+checking whether the C compiler accepts -Wundef... yes
+checking whether the C compiler accepts -Wunreachable-code... yes
+checking whether the C compiler accepts -Wunused... yes
+checking whether the C compiler accepts -Wvariadic-macros... yes
+checking whether the C compiler accepts -Wvla... yes
+checking whether the C compiler accepts -Wwrite-strings... yes
+checking whether the C compiler accepts -Werror=implicit-int... yes
+checking whether the C compiler accepts -Werror=implicit-function-declaration... yes
+checking whether the C compiler accepts -Werror=partial-availability... no
+checking whether the C compiler accepts -Wno-long-long... yes
+checking whether the C compiler accepts -std=c90... yes
+checking for library containing getservbyport... none required
+checking if libxnet is required... no
+checking whether to use libgcc... no
+checking for malloc.h... yes
+checking for memory.h... yes
+checking for AvailabilityMacros.h... no
+checking for sys/types.h... (cached) yes
+checking for sys/time.h... yes
+checking for sys/select.h... yes
+checking for sys/socket.h... yes
+checking for sys/filio.h... no
+checking for sys/ioctl.h... yes
+checking for sys/param.h... yes
+checking for sys/uio.h... yes
+checking for sys/random.h... yes
+checking for sys/event.h... no
+checking for sys/epoll.h... yes
+checking for assert.h... yes
+checking for iphlpapi.h... no
+checking for netioapi.h... no
+checking for netdb.h... yes
+checking for netinet/in.h... yes
+checking for netinet6/in6.h... no
+checking for netinet/tcp.h... yes
+checking for net/if.h... yes
+checking for ifaddrs.h... yes
+checking for fcntl.h... yes
+checking for errno.h... yes
+checking for socket.h... no
+checking for strings.h... (cached) yes
+checking for stdbool.h... yes
+checking for time.h... yes
+checking for poll.h... yes
+checking for limits.h... yes
+checking for arpa/nameser.h... yes
+checking for arpa/nameser_compat.h... yes
+checking for arpa/inet.h... yes
+checking for sys/system_properties.h... no
+checking for gcc options needed to detect all undeclared functions... none needed
+checking whether HAVE_ARPA_NAMESER_H is declared... yes
+checking whether HAVE_ARPA_NAMESER_COMPAT_H is declared... yes
+checking for long long... yes
+checking for ssize_t... yes
+checking for socklen_t... yes
+checking for SOCKET... no
+checking for library containing clock_gettime... none required
+checking whether strnlen is declared... yes
+checking whether memmem is declared... yes
+checking whether recv is declared... yes
+checking whether recvfrom is declared... yes
+checking whether send is declared... yes
+checking whether sendto is declared... yes
+checking whether getnameinfo is declared... yes
+checking whether gethostname is declared... yes
+checking whether connect is declared... yes
+checking whether connectx is declared... no
+checking whether closesocket is declared... no
+checking whether CloseSocket is declared... no
+checking whether fcntl is declared... yes
+checking whether getenv is declared... yes
+checking whether gethostname is declared... (cached) yes
+checking whether getrandom is declared... yes
+checking whether getservbyport_r is declared... yes
+checking whether inet_net_pton is declared... yes
+checking whether inet_ntop is declared... yes
+checking whether inet_pton is declared... yes
+checking whether ioctl is declared... yes
+checking whether ioctlsocket is declared... no
+checking whether IoctlSocket is declared... no
+checking whether setsockopt is declared... yes
+checking whether socket is declared... yes
+checking whether strcasecmp is declared... yes
+checking whether strdup is declared... yes
+checking whether stricmp is declared... no
+checking whether strncasecmp is declared... yes
+checking whether strncmpi is declared... no
+checking whether strnicmp is declared... no
+checking whether writev is declared... yes
+checking whether arc4random_buf is declared... yes
+checking whether stat is declared... yes
+checking whether gettimeofday is declared... yes
+checking whether clock_gettime is declared... yes
+checking whether if_indextoname is declared... yes
+checking whether if_nametoindex is declared... yes
+checking whether getifaddrs is declared... yes
+checking whether poll is declared... yes
+checking whether pipe is declared... yes
+checking whether pipe2 is declared... yes
+checking whether kqueue is declared... no
+checking whether epoll_create1 is declared... yes
+checking whether GetBestRoute2 is declared... no
+checking whether ConvertInterfaceIndexToLuid is declared... no
+checking whether ConvertInterfaceLuidToNameA is declared... no
+checking whether NotifyIpInterfaceChange is declared... no
+checking whether RegisterWaitForSingleObject is declared... no
+checking whether __system_property_get is declared... no
+checking number of arguments for getservbyport_r()... 6
+checking for size_t... yes
+checking whether AF_INET6 is declared... yes
+checking whether PF_INET6 is declared... yes
+checking for struct in6_addr... yes
+checking for struct sockaddr_in6... yes
+checking for struct sockaddr_storage... yes
+checking for struct addrinfo... yes
+checking for struct timeval... yes
+checking for struct sockaddr_in6.sin6_scope_id... yes
+checking for struct addrinfo.ai_flags... yes
+checking whether FIONBIO is declared... yes
+checking whether O_NONBLOCK is declared... yes
+checking whether SO_NONBLOCK is declared... no
+checking whether MSG_NOSIGNAL is declared... yes
+checking whether CLOCK_MONOTONIC is declared... yes
+checking whether gcc is Clang... no
+checking whether pthreads work with "-pthread" and "-lpthread"... yes
+checking for joinable pthread attribute... PTHREAD_CREATE_JOINABLE
+checking whether more special flags are required for pthreads... no
+checking for PTHREAD_PRIO_INHERIT... yes
+checking for pthread.h... yes
+checking for pthread_np.h... no
+checking whether to build tests... no
+checking that generated files are newer than configure... done
+configure: creating ./config.status
+config.status: creating Makefile
+config.status: creating include/Makefile
+config.status: creating src/Makefile
+config.status: creating src/lib/Makefile
+config.status: creating src/tools/Makefile
+config.status: creating docs/Makefile
+config.status: creating libcares.pc
+config.status: creating src/lib/ares_config.h
+config.status: creating include/ares_build.h
+config.status: executing depfiles commands
+config.status: executing libtool commands
+Making all in include
+make[1]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/include'
+make  all-am
+make[2]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/include'
+make[2]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/include'
+make[1]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/include'
+Making all in src
+make[1]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src'
+Making all in lib
+make[2]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+make  all-recursive
+make[3]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+make[4]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+  CC       libcares_la-ares_addrinfo2hostent.lo
+  CC       libcares_la-ares_addrinfo_localhost.lo
+  CC       libcares_la-ares_android.lo
+  CC       libcares_la-ares_cancel.lo
+  CC       libcares_la-ares_close_sockets.lo
+  CC       libcares_la-ares_conn.lo
+  CC       libcares_la-ares_cookie.lo
+  CC       libcares_la-ares_data.lo
+  CC       libcares_la-ares_destroy.lo
+  CC       libcares_la-ares_free_hostent.lo
+  CC       libcares_la-ares_free_string.lo
+  CC       libcares_la-ares_freeaddrinfo.lo
+  CC       libcares_la-ares_getaddrinfo.lo
+  CC       libcares_la-ares_getenv.lo
+  CC       libcares_la-ares_gethostbyaddr.lo
+  CC       libcares_la-ares_gethostbyname.lo
+  CC       libcares_la-ares_getnameinfo.lo
+  CC       libcares_la-ares_hosts_file.lo
+  CC       libcares_la-ares_init.lo
+  CC       libcares_la-ares_library_init.lo
+  CC       libcares_la-ares_metrics.lo
+  CC       libcares_la-ares_options.lo
+  CC       libcares_la-ares_parse_into_addrinfo.lo
+  CC       libcares_la-ares_process.lo
+  CC       libcares_la-ares_qcache.lo
+  CC       libcares_la-ares_query.lo
+  CC       libcares_la-ares_search.lo
+  CC       libcares_la-ares_send.lo
+  CC       libcares_la-ares_set_socket_functions.lo
+  CC       libcares_la-ares_socket.lo
+  CC       libcares_la-ares_sortaddrinfo.lo
+  CC       libcares_la-ares_strerror.lo
+  CC       libcares_la-ares_sysconfig.lo
+  CC       libcares_la-ares_sysconfig_files.lo
+  CC       libcares_la-ares_sysconfig_mac.lo
+  CC       libcares_la-ares_sysconfig_win.lo
+  CC       libcares_la-ares_timeout.lo
+  CC       libcares_la-ares_update_servers.lo
+  CC       libcares_la-ares_version.lo
+  CC       libcares_la-inet_net_pton.lo
+  CC       libcares_la-inet_ntop.lo
+  CC       libcares_la-windows_port.lo
+  CC       dsa/libcares_la-ares_array.lo
+  CC       dsa/libcares_la-ares_htable.lo
+  CC       dsa/libcares_la-ares_htable_asvp.lo
+  CC       dsa/libcares_la-ares_htable_dict.lo
+  CC       dsa/libcares_la-ares_htable_strvp.lo
+  CC       dsa/libcares_la-ares_htable_szvp.lo
+  CC       dsa/libcares_la-ares_htable_vpstr.lo
+  CC       dsa/libcares_la-ares_htable_vpvp.lo
+  CC       dsa/libcares_la-ares_llist.lo
+  CC       dsa/libcares_la-ares_slist.lo
+  CC       event/libcares_la-ares_event_configchg.lo
+  CC       event/libcares_la-ares_event_epoll.lo
+  CC       event/libcares_la-ares_event_kqueue.lo
+  CC       event/libcares_la-ares_event_poll.lo
+  CC       event/libcares_la-ares_event_select.lo
+  CC       event/libcares_la-ares_event_thread.lo
+  CC       event/libcares_la-ares_event_wake_pipe.lo
+  CC       event/libcares_la-ares_event_win32.lo
+  CC       legacy/libcares_la-ares_create_query.lo
+  CC       legacy/libcares_la-ares_expand_name.lo
+  CC       legacy/libcares_la-ares_expand_string.lo
+  CC       legacy/libcares_la-ares_fds.lo
+  CC       legacy/libcares_la-ares_getsock.lo
+  CC       legacy/libcares_la-ares_parse_a_reply.lo
+  CC       legacy/libcares_la-ares_parse_aaaa_reply.lo
+  CC       legacy/libcares_la-ares_parse_caa_reply.lo
+  CC       legacy/libcares_la-ares_parse_mx_reply.lo
+  CC       legacy/libcares_la-ares_parse_naptr_reply.lo
+  CC       legacy/libcares_la-ares_parse_ns_reply.lo
+  CC       legacy/libcares_la-ares_parse_ptr_reply.lo
+  CC       legacy/libcares_la-ares_parse_soa_reply.lo
+  CC       legacy/libcares_la-ares_parse_srv_reply.lo
+  CC       legacy/libcares_la-ares_parse_txt_reply.lo
+  CC       legacy/libcares_la-ares_parse_uri_reply.lo
+  CC       record/libcares_la-ares_dns_mapping.lo
+  CC       record/libcares_la-ares_dns_multistring.lo
+  CC       record/libcares_la-ares_dns_name.lo
+  CC       record/libcares_la-ares_dns_parse.lo
+  CC       record/libcares_la-ares_dns_record.lo
+  CC       record/libcares_la-ares_dns_write.lo
+  CC       str/libcares_la-ares_buf.lo
+  CC       str/libcares_la-ares_str.lo
+  CC       str/libcares_la-ares_strsplit.lo
+  CC       util/libcares_la-ares_iface_ips.lo
+  CC       util/libcares_la-ares_threads.lo
+  CC       util/libcares_la-ares_timeval.lo
+  CC       util/libcares_la-ares_math.lo
+  CC       util/libcares_la-ares_rand.lo
+  CC       util/libcares_la-ares_uri.lo
+  CCLD     libcares.la
+make[4]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+make[3]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+make[2]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+Making all in tools
+make[2]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src/tools'
+  CC       ahost-ares_getopt.o
+  CC       adig-adig.o
+  CC       ahost-ahost.o
+ahost.c:51:12: warning: ‘final_rv’ defined but not used [-Wunused-variable]
+   51 | static int final_rv = RV_OK;
+      |            ^~~~~~~~
+  CCLD     ahost
+  CCLD     adig
+make[2]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src/tools'
+make[2]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src'
+make[2]: Nothing to be done for 'all-am'.
+make[2]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src'
+make[1]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src'
+Making all in docs
+make[1]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/docs'
+make[1]: Nothing to be done for 'all'.
+make[1]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/docs'
+make[1]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9'
+make[1]: Nothing to be done for 'all-am'.
+make[1]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9'
+Making install in include
+make[1]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/include'
+make[2]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/include'
+make[2]: Nothing to be done for 'install-exec-am'.
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/include'
+ /usr/bin/install -c -m 644 ares.h ares_version.h ares_build.h ares_dns.h ares_dns_record.h ares_nameser.h '/opt/amber-bench/h2tools/include'
+make[2]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/include'
+make[1]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/include'
+Making install in src
+make[1]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src'
+Making install in lib
+make[2]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+make[3]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+make[4]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/lib'
+ /bin/bash ../../libtool   --mode=install /usr/bin/install -c   libcares.la '/opt/amber-bench/h2tools/lib'
+libtool: install: /usr/bin/install -c .libs/libcares.so.2.19.8 /opt/amber-bench/h2tools/lib/libcares.so.2.19.8
+libtool: install: (cd /opt/amber-bench/h2tools/lib && { ln -s -f libcares.so.2.19.8 libcares.so.2 || { rm -f libcares.so.2 && ln -s libcares.so.2.19.8 libcares.so.2; }; })
+libtool: install: (cd /opt/amber-bench/h2tools/lib && { ln -s -f libcares.so.2.19.8 libcares.so || { rm -f libcares.so && ln -s libcares.so.2.19.8 libcares.so; }; })
+libtool: install: /usr/bin/install -c .libs/libcares.lai /opt/amber-bench/h2tools/lib/libcares.la
+libtool: finish: PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/sbin" ldconfig -n /opt/amber-bench/h2tools/lib
+----------------------------------------------------------------------
+Libraries have been installed in:
+   /opt/amber-bench/h2tools/lib
+
+If you ever happen to want to link against installed libraries
+in a given directory, LIBDIR, you must either use libtool, and
+specify the full pathname of the library, or use the '-LLIBDIR'
+flag during linking and do at least one of the following:
+   - add LIBDIR to the 'LD_LIBRARY_PATH' environment variable
+     during execution
+   - add LIBDIR to the 'LD_RUN_PATH' environment variable
+     during linking
+   - use the '-Wl,-rpath -Wl,LIBDIR' linker flag
+   - have your system administrator add LIBDIR to '/etc/ld.so.conf'
+
+See any operating system documentation about shared libraries for
+more information, such as the ld(1) and ld.so(8) manual pages.
+----------------------------------------------------------------------
+make[4]: Nothing to be done for 'install-data-am'.
+make[4]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+make[3]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+make[2]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src/lib'
+Making install in tools
+make[2]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src/tools'
+make[3]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src/tools'
+make[3]: Nothing to be done for 'install-exec-am'.
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src/tools'
+make[2]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src/tools'
+make[2]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src'
+make[3]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/src'
+make[3]: Nothing to be done for 'install-exec-am'.
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src'
+make[2]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src'
+make[1]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/src'
+Making install in docs
+make[1]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/docs'
+make[2]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9/docs'
+make[2]: Nothing to be done for 'install-exec-am'.
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/share/man/man3'
+ /usr/bin/install -c -m 644 ares_cancel.3 ares_create_query.3 ares_destroy.3 ares_destroy_options.3 ares_dns_class_fromstr.3 ares_dns_class_t.3 ares_dns_class_tostr.3 ares_dns_datatype_t.3 ares_dns_flags_t.3 ares_dns_mapping.3 ares_dns_opcode_tostr.3 ares_dns_opt_datatype_t.3 ares_dns_opt_get_datatype.3 ares_dns_opt_get_name.3 ares_dns_opcode_t.3 ares_dns_parse.3 ares_dns_rcode_t.3 ares_dns_rcode_tostr.3 ares_dns_record.3 ares_dns_record_create.3 ares_dns_record_duplicate.3 ares_dns_record_get_flags.3 ares_dns_record_get_id.3 ares_dns_record_get_opcode.3 ares_dns_record_get_rcode.3 ares_dns_record_destroy.3 ares_dns_record_query_add.3 ares_dns_record_query_set_name.3 ares_dns_record_query_set_type.3 ares_dns_record_query_cnt.3 ares_dns_record_query_get.3 ares_dns_record_rr_add.3 ares_dns_record_rr_cnt.3 ares_dns_record_rr_del.3 ares_dns_record_rr_get.3 ares_dns_record_rr_get_const.3 ares_dns_record_set_id.3 ares_dns_rec_type_fromstr.3 ares_dns_rec_type_tostr.3 ares_dns_rec_type_t.3 '/opt/amber-bench/h2tools/share/man/man3'
+ /usr/bin/install -c -m 644 ares_dns_rr.3 ares_dns_rr_add_abin.3 ares_dns_rr_del_abin.3 ares_dns_rr_del_opt_byid.3 ares_dns_rr_get_abin.3 ares_dns_rr_get_abin_cnt.3 ares_dns_rr_get_addr.3 ares_dns_rr_get_addr6.3 ares_dns_rr_get_bin.3 ares_dns_rr_get_class.3 ares_dns_rr_get_keys.3 ares_dns_rr_get_name.3 ares_dns_rr_get_opt.3 ares_dns_rr_get_opt_byid.3 ares_dns_rr_get_opt_cnt.3 ares_dns_rr_get_str.3 ares_dns_rr_get_type.3 ares_dns_rr_get_ttl.3 ares_dns_rr_get_u16.3 ares_dns_rr_get_u32.3 ares_dns_rr_get_u8.3 ares_dns_rr_key_datatype.3 ares_dns_rr_key_t.3 ares_dns_rr_key_to_rec_type.3 ares_dns_rr_key_tostr.3 ares_dns_rr_set_addr.3 ares_dns_rr_set_addr6.3 ares_dns_rr_set_bin.3 ares_dns_rr_set_opt.3 ares_dns_rr_set_str.3 ares_dns_rr_set_u16.3 ares_dns_rr_set_u32.3 ares_dns_rr_set_u8.3 ares_dns_section_t.3 ares_dns_section_tostr.3 ares_dns_write.3 ares_dup.3 ares_expand_name.3 ares_expand_string.3 ares_fds.3 '/opt/amber-bench/h2tools/share/man/man3'
+ /usr/bin/install -c -m 644 ares_free_data.3 ares_free_hostent.3 ares_free_string.3 ares_freeaddrinfo.3 ares_get_servers.3 ares_get_servers_csv.3 ares_get_servers_ports.3 ares_getaddrinfo.3 ares_gethostbyaddr.3 ares_gethostbyname.3 ares_gethostbyname_file.3 ares_getnameinfo.3 ares_getsock.3 ares_inet_ntop.3 ares_inet_pton.3 ares_init.3 ares_init_options.3 ares_library_cleanup.3 ares_library_init.3 ares_library_init_android.3 ares_library_initialized.3 ares_mkquery.3 ares_opt_param_t.3 ares_parse_a_reply.3 ares_parse_aaaa_reply.3 ares_parse_caa_reply.3 ares_parse_mx_reply.3 ares_parse_naptr_reply.3 ares_parse_ns_reply.3 ares_parse_ptr_reply.3 ares_parse_soa_reply.3 ares_parse_srv_reply.3 ares_parse_txt_reply.3 ares_parse_uri_reply.3 ares_process.3 ares_process_fd.3 ares_process_fds.3 ares_process_pending_write.3 ares_query.3 ares_query_dnsrec.3 '/opt/amber-bench/h2tools/share/man/man3'
+ /usr/bin/install -c -m 644 ares_queue.3 ares_queue_active_queries.3 ares_queue_wait_empty.3 ares_reinit.3 ares_save_options.3 ares_search.3 ares_search_dnsrec.3 ares_send.3 ares_send_dnsrec.3 ares_set_local_dev.3 ares_set_local_ip4.3 ares_set_local_ip6.3 ares_set_pending_write_cb.3 ares_set_server_state_callback.3 ares_set_servers.3 ares_set_servers_csv.3 ares_set_servers_ports.3 ares_set_servers_ports_csv.3 ares_set_socket_callback.3 ares_set_socket_configure_callback.3 ares_set_socket_functions.3 ares_set_socket_functions_ex.3 ares_set_sortlist.3 ares_strerror.3 ares_svcb_param_t.3 ares_threadsafety.3 ares_timeout.3 ares_tlsa_match_t.3 ares_tlsa_selector_t.3 ares_tlsa_usage_t.3 ares_version.3 '/opt/amber-bench/h2tools/share/man/man3'
+make[2]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/docs'
+make[1]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9/docs'
+make[1]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9'
+make[2]: Entering directory '/tmp/h2tools-src/c-ares-1.34.9'
+make[2]: Nothing to be done for 'install-exec-am'.
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/lib/pkgconfig'
+ /usr/bin/install -c -m 644 libcares.pc '/opt/amber-bench/h2tools/lib/pkgconfig'
+make[2]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9'
+make[1]: Leaving directory '/tmp/h2tools-src/c-ares-1.34.9'

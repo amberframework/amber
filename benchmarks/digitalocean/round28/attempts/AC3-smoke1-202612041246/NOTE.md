@@ -1,0 +1,1 @@
+AC3 smoke 1 (2026-12-04, $0.07): stopped at the builder step. nghttp2 1.71.0 needs C++23 (<print>, std::expected) and Ubuntu 24.04's g++ 13 has no <print>; the harness now pins nghttp2 1.69.0, the newest release that builds with C++20. Kept as the record of the attempt; the session cleaned up its droplets (cleanup/doctl-after.txt).

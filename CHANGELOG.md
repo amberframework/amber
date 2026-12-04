@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **HTTP/2 HPACK table size (Round 28, AC3).** `server.http2.header_table_size`
+  (or `AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE`) sets the HPACK dynamic table,
+  in bytes, that the server keeps for each connection's request headers and
+  advertises as `SETTINGS_HEADER_TABLE_SIZE`, from 0 to 65,536. `0` turns the
+  table off: less state per connection, larger request headers on the wire.
+  Unset, the preset's 4,096 stays, and the SETTINGS frame is unchanged.
+
 ## 2.0.0-beta.18 (2026-12-04)
 
 Amber 2.0.0-beta.18 keeps one server process up on the smallest droplet

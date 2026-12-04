@@ -1,0 +1,154 @@
+{
+  "card": "AC3",
+  "pairs": 1,
+  "runs_per_cell": 1,
+  "warmup_seconds": 5,
+  "measured_seconds": 20,
+  "handshake_seconds": 5,
+  "profile_seconds": 10,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom. h2load runs 4 threads (-t 4, at most half the load generator's vCPUs), so it stays under the 70% exclusion line.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "h2tools": true,
+  "h2load_threads": 4,
+  "max_concurrent_streams": 256,
+  "full_handshake_clients": 16,
+  "kx_groups": {
+    "mlkem": [
+      "X25519MLKEM768",
+      "X25519"
+    ],
+    "x25519": [
+      "X25519"
+    ]
+  },
+  "purpose": "AC3 smoke: one pair, one run per cell, short runs; T1 D-old P0, T1 D-new P0 with each group (full handshakes), T2 P1 S10 with each group (one profiled), T2c P0 S10 with trimmed headers, T2 P0 S10 HPACK 0 (full handshakes with ALPN h2), and 1,000 held T2 connections.",
+  "binaries": {
+    "dold": {
+      "commit": "HEAD",
+      "compiler": "D-old",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_openssl"
+      ],
+      "tls_library": "OpenSSL (Ubuntu libssl3 3.0.13)",
+      "note": "D-old, as AC1: stock Crystal 1.22.3; TLS on OpenSSL through stdlib HTTP::Server#bind_tls (handshake in the connection fiber), TLS 1.3 only, groups X25519 then P-256; HTTP/1.1 only. Shards from the repository's shard.lock (Beryl 0.2.6, Mica 0.4.0)."
+    },
+    "dnew": {
+      "commit": "HEAD",
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "shards": "dnew-beryl-7ae0e3b",
+      "tls_library": "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca (X25519MLKEM768 first), amber/tls",
+      "note": "D-new: crystal-alpha 1.22.3-incremental-8_2 (Mica, Beryl); TLS through Amber's Beryl listener with the cell's --tls-groups; HTTP/1.1 and HTTP/2 through Amber::HTTP2::DualProtocolServer (--http2)."
+    }
+  },
+  "cells": [
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dold",
+      "kx": "x25519",
+      "keeps_library_groups": true
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "kx": "mlkem",
+      "http2_server": true
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "kx": "x25519",
+      "http2_server": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 10,
+      "kx": "mlkem",
+      "http2_server": true,
+      "profile": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 10,
+      "kx": "x25519",
+      "http2_server": true
+    },
+    {
+      "transport": "T2c",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 10,
+      "http2_server": true,
+      "trim_response_headers": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 10,
+      "kx": "mlkem",
+      "http2_server": true,
+      "hpack_table_size": 0
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "dnew",
+      "kx": "mlkem",
+      "http2_server": true,
+      "kind": "idle"
+    }
+  ],
+  "idle_levels": [
+    1000
+  ],
+  "idle_pause_seconds": 10,
+  "idle_batch": 250,
+  "estimate": {
+    "wall_hours": 0.49,
+    "droplet_hours": 1.14,
+    "dollars": 0.1
+  }
+}

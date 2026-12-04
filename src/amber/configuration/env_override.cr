@@ -343,6 +343,9 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION"]?
         config.max_streams_per_connection = v.to_i
       end
+      if v = ENV["AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE"]?
+        config.header_table_size = v.to_i
+      end
       if v = ENV["AMBER_SERVER_HTTP2_MAX_HEADER_LIST_BYTES"]?
         config.max_header_list_bytes = v.to_i
       end

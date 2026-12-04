@@ -1,0 +1,125 @@
+2026-12-04T14:15:12Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 (pid 4056); warmup T2-Dnew-P1-C16-S1-R1002-KXmlkem
+2026-12-04T14:16:35Z pair1 T2-Dnew-P1-C16-S1-R1002-KXmlkem pair1-run1 rps=11646 requests=698755 statuses={"200"=>698755} errors={}
+2026-12-04T14:17:43Z pair1 T2-Dnew-P1-C256-S1-R1002-KXmlkem pair1-run1 rps=8679 requests=520751 statuses={"200"=>520751} errors={}
+2026-12-04T14:18:51Z pair1 T2-Dnew-P1-C16-S10-R1002-KXmlkem pair1-run1 rps=18126 requests=1087580 statuses={"200"=>1087580} errors={}
+2026-12-04T14:19:57Z pair1 T2-Dnew-P1-C256-S10-R1002-KXmlkem pair1-run1 rps=11285 requests=677080 statuses={"200"=>677080} errors={}
+2026-12-04T14:21:05Z pair1 T2-Dnew-P1-C16-S100-R1002-KXmlkem pair1-run1 rps=18742 requests=1124525 statuses={"200"=>1124525} errors={}
+2026-12-04T14:22:08Z pair1 T2-Dnew-P1-C256-S100-R1002-KXmlkem pair1-run1 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T14:22:11Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519 (pid 7401); warmup T2-Dnew-P1-C16-S1-R1002-KXx25519
+2026-12-04T14:23:34Z pair1 T2-Dnew-P1-C16-S1-R1002-KXx25519 pair1-run1 rps=11279 requests=676763 statuses={"200"=>676763} errors={}
+2026-12-04T14:24:41Z pair1 T2-Dnew-P1-C256-S1-R1002-KXx25519 pair1-run1 rps=8886 requests=533164 statuses={"200"=>533164} errors={}
+2026-12-04T14:25:49Z pair1 T2-Dnew-P1-C16-S10-R1002-KXx25519 pair1-run1 rps=17236 requests=1034180 statuses={"200"=>1034180} errors={}
+2026-12-04T14:26:56Z pair1 T2-Dnew-P1-C256-S10-R1002-KXx25519 pair1-run1 rps=11103 requests=666188 statuses={"200"=>666188} errors={}
+2026-12-04T14:28:05Z pair1 T2-Dnew-P1-C16-S100-R1002-KXx25519 pair1-run1 rps=18844 requests=1130663 statuses={"200"=>1130663} errors={}
+2026-12-04T14:33:45Z pair1 T2-Dnew-P1-C256-S100-R1002-KXx25519 pair1-run1 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T14:33:47Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 (pid 10960); warmup T2-Dnew-P1-C256-S1-R1002-KXmlkem
+2026-12-04T14:35:10Z pair1 T2-Dnew-P1-C256-S1-R1002-KXmlkem pair1-run2 rps=8451 requests=507054 statuses={"200"=>507054} errors={}
+2026-12-04T14:36:18Z pair1 T2-Dnew-P1-C16-S10-R1002-KXmlkem pair1-run2 rps=18021 requests=1081250 statuses={"200"=>1081250} errors={}
+2026-12-04T14:37:25Z pair1 T2-Dnew-P1-C256-S10-R1002-KXmlkem pair1-run2 rps=12584 requests=755030 statuses={"200"=>755030} errors={}
+2026-12-04T14:38:32Z pair1 T2-Dnew-P1-C16-S100-R1002-KXmlkem pair1-run2 rps=19023 requests=1141394 statuses={"200"=>1141394} errors={}
+2026-12-04T14:39:36Z pair1 T2-Dnew-P1-C256-S100-R1002-KXmlkem pair1-run2 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T14:39:39Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519 (pid 13881); warmup T2-Dnew-P1-C16-S1-R1002-KXx25519
+2026-12-04T14:41:02Z pair1 T2-Dnew-P1-C16-S1-R1002-KXx25519 pair1-run2 rps=10963 requests=657798 statuses={"200"=>657798} errors={}
+2026-12-04T14:42:10Z pair1 T2-Dnew-P1-C256-S1-R1002-KXx25519 pair1-run2 rps=8853 requests=531172 statuses={"200"=>531172} errors={}
+2026-12-04T14:43:16Z pair1 T2-Dnew-P1-C16-S10-R1002-KXx25519 pair1-run2 rps=17726 requests=1063530 statuses={"200"=>1063530} errors={}
+2026-12-04T14:44:23Z pair1 T2-Dnew-P1-C256-S10-R1002-KXx25519 pair1-run2 rps=11232 requests=673919 statuses={"200"=>673919} errors={}
+2026-12-04T14:45:30Z pair1 T2-Dnew-P1-C16-S100-R1002-KXx25519 pair1-run2 rps=18996 requests=1139746 statuses={"200"=>1139746} errors={}
+2026-12-04T14:54:35Z pair1 T2-Dnew-P1-C256-S100-R1002-KXx25519 pair1-run2 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T14:54:38Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 (pid 17350); warmup T2-Dnew-P1-C16-S1-R1002-KXmlkem
+2026-12-04T14:56:01Z pair1 T2-Dnew-P1-C16-S1-R1002-KXmlkem pair1-run2 rps=11240 requests=674406 statuses={"200"=>674406} errors={}
+2026-12-04T14:57:08Z pair1 T2-Dnew-P1-C16-S10-R1002-KXmlkem pair1-run3 rps=14978 requests=898700 statuses={"200"=>898700} errors={}
+2026-12-04T14:58:15Z pair1 T2-Dnew-P1-C256-S10-R1002-KXmlkem pair1-run3 rps=14372 requests=862334 statuses={"200"=>862334} errors={}
+2026-12-04T14:59:22Z pair1 T2-Dnew-P1-C16-S100-R1002-KXmlkem pair1-run3 rps=19283 requests=1156985 statuses={"200"=>1156985} errors={}
+2026-12-04T15:00:25Z pair1 T2-Dnew-P1-C256-S100-R1002-KXmlkem pair1-run3 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T15:00:28Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519 (pid 20340); warmup T2-Dnew-P1-C16-S1-R1002-KXx25519
+2026-12-04T15:01:52Z pair1 T2-Dnew-P1-C16-S1-R1002-KXx25519 pair1-run3 rps=11277 requests=676635 statuses={"200"=>676635} errors={}
+2026-12-04T15:03:00Z pair1 T2-Dnew-P1-C256-S1-R1002-KXx25519 pair1-run3 rps=8991 requests=539431 statuses={"200"=>539431} errors={}
+2026-12-04T15:04:11Z pair1 T2-Dnew-P1-C16-S10-R1002-KXx25519 pair1-run3 rps=17727 requests=1063600 statuses={"200"=>1063600} errors={}
+2026-12-04T15:05:17Z pair1 T2-Dnew-P1-C256-S10-R1002-KXx25519 pair1-run3 rps=11257 requests=675443 statuses={"200"=>675443} errors={}
+2026-12-04T15:06:28Z pair1 T2-Dnew-P1-C16-S100-R1002-KXx25519 pair1-run3 rps=18819 requests=1129162 statuses={"200"=>1129162} errors={}
+2026-12-04T15:07:49Z pair1 T2-Dnew-P1-C256-S100-R1002-KXx25519 pair1-run3 rps=2713 requests=162774 statuses={"200"=>162774} errors={}
+2026-12-04T15:07:52Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 (pid 24181); warmup T2-Dnew-P1-C16-S1-R1002-KXmlkem
+2026-12-04T15:09:16Z pair1 T2-Dnew-P1-C16-S1-R1002-KXmlkem pair1-run3 rps=11154 requests=669254 statuses={"200"=>669254} errors={}
+2026-12-04T15:10:24Z pair1 T2-Dnew-P1-C256-S1-R1002-KXmlkem pair1-run3 rps=8586 requests=515151 statuses={"200"=>515151} errors={}
+2026-12-04T15:11:32Z pair1 T2-Dnew-P1-C256-S10-R1002-KXmlkem pair1-run4 rps=13470 requests=808190 statuses={"200"=>808190} errors={}
+2026-12-04T15:12:45Z pair1 T2-Dnew-P1-C16-S100-R1002-KXmlkem pair1-run4 rps=19024 requests=1141455 statuses={"200"=>1141455} errors={}
+2026-12-04T15:18:30Z pair1 T2-Dnew-P1-C256-S100-R1002-KXmlkem pair1-run4 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T15:18:33Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519 (pid 27125); warmup T2-Dnew-P1-C16-S1-R1002-KXx25519
+2026-12-04T15:19:57Z pair1 T2-Dnew-P1-C16-S1-R1002-KXx25519 pair1-run4 rps=11162 requests=669725 statuses={"200"=>669725} errors={}
+2026-12-04T15:21:04Z pair1 T2-Dnew-P1-C256-S1-R1002-KXx25519 pair1-run4 rps=8454 requests=507251 statuses={"200"=>507251} errors={}
+2026-12-04T15:22:12Z pair1 T2-Dnew-P1-C16-S10-R1002-KXx25519 pair1-run4 rps=17876 requests=1072570 statuses={"200"=>1072570} errors={}
+2026-12-04T15:23:19Z pair1 T2-Dnew-P1-C256-S10-R1002-KXx25519 pair1-run4 rps=11138 requests=668252 statuses={"200"=>668252} errors={}
+2026-12-04T15:24:29Z pair1 T2-Dnew-P1-C16-S100-R1002-KXx25519 pair1-run4 rps=18695 requests=1121716 statuses={"200"=>1121716} errors={}
+2026-12-04T15:28:46Z pair1 T2-Dnew-P1-C256-S100-R1002-KXx25519 pair1-run4 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T15:28:49Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 (pid 30678); warmup T2-Dnew-P1-C16-S1-R1002-KXmlkem
+2026-12-04T15:30:14Z pair1 T2-Dnew-P1-C16-S1-R1002-KXmlkem pair1-run4 rps=11104 requests=666227 statuses={"200"=>666227} errors={}
+2026-12-04T15:31:22Z pair1 T2-Dnew-P1-C256-S1-R1002-KXmlkem pair1-run4 rps=8461 requests=507677 statuses={"200"=>507677} errors={}
+2026-12-04T15:32:33Z pair1 T2-Dnew-P1-C16-S10-R1002-KXmlkem pair1-run4 rps=17510 requests=1050570 statuses={"200"=>1050570} errors={}
+2026-12-04T15:33:43Z pair1 T2-Dnew-P1-C16-S100-R1002-KXmlkem pair1-run5 rps=18966 requests=1137947 statuses={"200"=>1137947} errors={}
+2026-12-04T15:35:45Z pair1 T2-Dnew-P1-C256-S100-R1002-KXmlkem pair1-run5 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T15:35:47Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519 (pid 33690); warmup T2-Dnew-P1-C16-S1-R1002-KXx25519
+2026-12-04T15:37:10Z pair1 T2-Dnew-P1-C16-S1-R1002-KXx25519 pair1-run5 rps=11022 requests=661343 statuses={"200"=>661343} errors={}
+2026-12-04T15:38:17Z pair1 T2-Dnew-P1-C256-S1-R1002-KXx25519 pair1-run5 rps=8780 requests=526811 statuses={"200"=>526811} errors={}
+2026-12-04T15:39:26Z pair1 T2-Dnew-P1-C16-S10-R1002-KXx25519 pair1-run5 rps=17621 requests=1057260 statuses={"200"=>1057260} errors={}
+2026-12-04T15:40:33Z pair1 T2-Dnew-P1-C256-S10-R1002-KXx25519 pair1-run5 rps=11068 requests=664109 statuses={"200"=>664109} errors={}
+2026-12-04T15:41:44Z pair1 T2-Dnew-P1-C16-S100-R1002-KXx25519 pair1-run5 rps=18450 requests=1107014 statuses={"200"=>1107014} errors={}
+2026-12-04T15:42:47Z pair1 T2-Dnew-P1-C256-S100-R1002-KXx25519 pair1-run5 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T15:42:50Z pair1 serving dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 (pid 37310); warmup T2-Dnew-P1-C16-S1-R1002-KXmlkem
+2026-12-04T15:44:15Z pair1 T2-Dnew-P1-C16-S1-R1002-KXmlkem pair1-run5 rps=11210 requests=672613 statuses={"200"=>672613} errors={}
+2026-12-04T15:45:24Z pair1 T2-Dnew-P1-C256-S1-R1002-KXmlkem pair1-run5 rps=8716 requests=522973 statuses={"200"=>522973} errors={}
+2026-12-04T15:46:37Z pair1 T2-Dnew-P1-C16-S10-R1002-KXmlkem pair1-run5 rps=17934 requests=1076060 statuses={"200"=>1076060} errors={}
+2026-12-04T15:47:47Z pair1 T2-Dnew-P1-C256-S10-R1002-KXmlkem pair1-run5 rps=13154 requests=789219 statuses={"200"=>789219} errors={}
+2026-12-04T15:47:50Z pair1 profiling dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 with its frame-pointer build, pid 39983
+2026-12-04T15:48:40Z pair1 T2-Dnew-P1-C256-S1-R1002-KXmlkem profile written
+2026-12-04T15:49:30Z pair1 T2-Dnew-P1-C256-S10-R1002-KXmlkem profile written
+2026-12-04T15:49:51Z pair1 T2-Dnew-P1-C256-S100-R1002-KXmlkem profile FAILED failed (244): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 perf record -F 99 -g -p 39983 -o /tmp/perf.data -- sleep 20 >/tmp/perf-record.log 2>&1
+2026-12-04T15:49:54Z pair1 profiling dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519 with its frame-pointer build, pid 41041
+2026-12-04T15:50:39Z pair1 T2-Dnew-P1-C256-S1-R1002-KXx25519 profile FAILED No such file or directory @ rb_sysopen - /tmp/h2load-46808-pair1-profile.log
+2026-12-04T15:51:30Z pair1 T2-Dnew-P1-C256-S10-R1002-KXx25519 profile written
+2026-12-04T15:51:51Z pair1 T2-Dnew-P1-C256-S100-R1002-KXx25519 profile FAILED failed (244): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 perf record -F 99 -g -p 41041 -o /tmp/perf.data -- sleep 20 >/tmp/perf-record.log 2>&1
+2026-12-04T15:51:51Z pair1 all cells done

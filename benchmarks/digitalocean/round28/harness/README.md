@@ -59,6 +59,53 @@ AC4 (CBOR against JSON) adds one key:
   pass whose steal passed 10%. The client-side places (macOS arm64, the game kit's wasm build in
   Chrome) run from `benchmarks/codec/run_codec_on_mac.rb`. See `../AC4/RESULTS.md`.
 
+AC3 (HTTP/2 over TLS 1.3, post-quantum key exchange) runs six sessions, two waves of three
+(`cells/make_ac3_cells.rb` writes them and states the trim of the full sweep in its header):
+
+```sh
+/usr/bin/ruby cells/make_ac3_cells.rb                      # writes cells/AC3-*.json with each session's estimate
+/usr/bin/ruby test/check_ac3_analysis.rb                   # laptop check of analyze.rb on a hand-made h2load report and captures
+/usr/bin/ruby round28.rb session cells/AC3-t1.json         # wave 1: AC3-t1, AC3-t2-p1, AC3-t2-p0 (each later one --alongside the earlier ids)
+/usr/bin/ruby round28.rb session cells/AC3-t2-p1.json --alongside ac3-<id of t1>
+/usr/bin/ruby analyze.rb ../AC3/<session id>
+```
+
+What AC3 adds:
+- **Transports T2 and T2c.** h2load (nghttp2 1.69.0, the newest that builds with C++20) drives HTTP/2 over TLS 1.3 with ALPN h2 (T2)
+  and prior-knowledge h2c (T2c), `-m` streams per connection (cell key `streams`), 4 threads.
+  `load.json` is written in oha's shape from `h2load.txt` and h2load's per-request log
+  (`remote/h2load_report.rb`: p50/p90/p99 from every request, a latency histogram; the log is
+  deleted). HTTP/2 cells have no new-connection run (h2load has no keep-alive-off mode).
+- **The HTTP/2 tools, built once per session** (`"h2tools": true`, `remote/build_h2tools.sh`):
+  OpenSSL 3.5.10, libev, c-ares and nghttp2 from release tarballs pinned by sha256 in
+  `tools.lock.json`, into `/opt/amber-bench/h2tools` on the builder, packed and copied to every
+  load generator by sha256. OpenSSL 3.5's `s_time` runs T1 full handshakes; `run_full_handshakes.cr`
+  (16 processes, a full handshake with ALPN h2, preface, SETTINGS and one GET each) runs T2's;
+  `hold_idle_connections.cr --http2` holds T2 idle connections. All clients offer
+  X25519MLKEM768 and X25519 key shares (h2load `--groups=*X25519MLKEM768:*X25519:P-256`).
+- **D-new on Beryl main.** A binary's `"shards"` key names a `benchmark_shards` entry in
+  `tools.lock.json`; `round28.rb` installs that shard.lock (or the repository's) with
+  `minecart install --frozen` (sha256-v2 checksums checked) on the laptop and streams `lib/` into
+  the builder's source tree. AC3's D-new uses `shards/dnew-beryl-7ae0e3b` (Beryl 7ae0e3b).
+- **Server settings per cell**, as workload-server flags: `http2_server` (`--http2`,
+  Amber::HTTP2::DualProtocolServer with `--max-concurrent-streams=256`), `kx` (the plan's
+  `kx_groups` list as `--tls-groups`; D-old cells keep AC1's groups), `hpack_table_size`
+  (`--hpack-table-size` on the server and h2load's `--header-table-size`, so both directions'
+  tables match), `trim_response_headers` (`../AC3/HEADERS.md`). A server process serves every
+  cell with the same binary and arguments, so T1 and T2 cells of one setting share it.
+- **Proof of the group.** Every TLS cell's first run on each pair captures its connection setup
+  (`tls_handshakes.pcap`, both directions, full length), as do the new-connection and
+  full-handshake runs. `analyze.rb` follows each ServerHello (through a HelloRetryRequest) to the
+  negotiated group, cipher and resumption, measures the handshake's bytes each way (ClientHello,
+  the client's and server's handshake records, and the same flights as frames on the wire), and
+  marks a cell invalid (`group_check`) when a group differs from its `kx` (0x11EC
+  X25519MLKEM768, 0x001D X25519). ALPN is encrypted in TLS 1.3, so it comes from h2load's report
+  (every T2 run), `openssl s_client -alpn` (`tls_probe.txt`) and `nghttp -nv` (`http2_probe.txt`,
+  which also records the server's SETTINGS and the reply's headers).
+- **Profiles** are charged by `analyze.rb` to categories (ML-KEM, handshake math, TLS records,
+  HPACK, HTTP/2 framing, routing, JSON and schema, allocation, GC, kernel) by each stack's
+  leaf-most matching frame (`profile_cpu_share_percent`); a heuristic beside the flame graph.
+
 `round28.rb resolve cells/AC0.json` refreshes the apt pins in `tools.lock.json` (Ubuntu's
 archive drops superseded versions, so pins age); commit the diff before the next session.
 `round28.rb cleanup` destroys every droplet tagged `amber-capacity` and the harness's VPCs.
