@@ -37,11 +37,13 @@ developer get from `amber new` on the smallest droplet", next to the hand-tuned 
 
 From the generated `config/environments/production.yml` (also in the tarball as
 `generated-production.yml`): `server.max_connections: 3000`, `server.keep_alive_timeout_seconds: 60`,
-`server.request_head_timeout_seconds: 10`, `server.write_timeout_seconds: 30`, `server.listen_backlog: 4096`,
+`server.request_head_timeout_seconds: 10`, `server.request_body_timeout_seconds: 30`,
+`server.write_timeout_seconds: 30`, `server.listen_backlog: 4096`,
 `server.gc_free_space_divisor: 0`, `server.gc_initial_heap_mib: 8`, and `server.ssl` with
 `TLS_AES_128_GCM_SHA256` and `x25519` first and `session_ticket_count: 1`. `config/application.cr`
 requires `amber/tls` (TLS 1.3 only, on Beryl, ALPN `http/1.1`); the server sets `TCP_NODELAY` and
-raises its open file limit to fit `max_connections`, and logs its limit, backlog and timeouts at start.
+raises its open file limit to fit `max_connections`, and closes any connection past its wall-clock deadline (head, body, response write, keep-alive wait), and
+logs its limit, backlog and deadlines at start.
 Production has no request logger.
 
 `run.sh` sets only the environment the generated README names: `AMBER_ENV=production`, the port and
@@ -51,7 +53,7 @@ the generated `server.trusted_proxies` trusts loopback, so Caddy's `X-Forwarded-
 
 ## Production guides
 
-- [Amber V2 configuration guide](https://github.com/amberframework/amber/blob/ea4648748b5af43c876323983b504df81c580ca4/docs/guides/configuration.md):
+- [Amber V2 configuration guide](https://github.com/amberframework/amber/blob/6906a3f56098ee862c402d55bdc4ed1a5747b5d6/docs/guides/configuration.md):
   applied as `amber new` writes it, nothing added. That is the point of this row.
 - [Crystal `crystal build`](https://crystal-lang.org/reference/latest/man/crystal/index.html): `--release
   --no-debug`, plus `--mcpu=x86-64-v2` so a binary built on the load generator runs on the target's CPU.
@@ -59,7 +61,7 @@ the generated `server.trusted_proxies` trusts loopback, so Caddy's `X-Forwarded-
 ## Proof so far
 
 This proof predates review 1 (it ran before the idle timeouts and the merge with `v2-dev`); the
-pins above have moved to amber_cli `339e35f` and Amber `ea464874`, and it has not been repeated.
+pins above have moved to amber_cli `b1a61a5` and Amber `6906a3f5`, and it has not been repeated.
 
 A macOS arm64 build of the same app (amber_cli `c01ca63`, the drop-in files, Amber `cd80613f`, which
 has the same server code as `6f49f147`) passed `frameworks/smoke.rb` 17 of 17: P0 and P1 byte for byte
