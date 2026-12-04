@@ -223,6 +223,9 @@ def run_split_load(cell, seconds, run_dir, captures_setup)
   threads.each(&:join)
   loads = list_of_generators.each_index.map { |i| JSON.parse(File.read(File.join(run_dir, "generators", "gen#{i + 1}", "load.json"))) }
   File.write(File.join(run_dir, "load.json"), JSON.pretty_generate(combine_generator_loads(loads)) + "\n")
+  if http2?(cell) # every generator's own h2load report, one after another
+    File.write(File.join(run_dir, "h2load.txt"), list_of_generators.each_index.map { |i| "== gen#{i + 1}\n" + File.read(File.join(run_dir, "generators", "gen#{i + 1}", "h2load.txt")) }.join("\n"))
+  end
   first_capture = File.join(run_dir, "generators", "gen1", "tls_handshakes.pcap")
   FileUtils.cp(first_capture, File.join(run_dir, "tls_handshakes.pcap")) if File.exist?(first_capture)
 end

@@ -118,7 +118,8 @@ def install_shards(spec, commit, builder_ip, src)
   output = run!("bash", "-c", "cd #{dir} && minecart install --frozen --without-development 2>&1")
   run!("bash", "-o", "pipefail", "-c", "tar -C #{dir} -cf - lib | ssh #{SSH_OPTS.join(" ")} root@#{builder_ip} 'tar -x -C #{src}'")
   # What the frozen install put in lib/, as the lock names it (version and commit).
-  installed = files["shard.lock"].scan(/^  ([\w-]+):\n(?:    .*\n)*?    version: (\S+)/).to_h
+  present = Dir[File.join(dir, "lib", "*")].map { |lib| File.basename(lib) }
+  installed = files["shard.lock"].scan(/^  ([\w-]+):\n(?:    .*\n)*?    version: (\S+)/).to_h.select { |name, _| present.include?(name) }
   FileUtils.rm_rf(dir)
   files.merge("minecart_version" => run!("minecart", "--version").strip, "minecart_output" => output, "installed" => installed)
 end
