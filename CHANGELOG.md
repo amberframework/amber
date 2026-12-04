@@ -14,10 +14,9 @@ Mica 0.4.0 and Beryl 0.2.6 become shard dependencies. The release also
 gains a route audit, a glob-routing fix, and leaner request handling (JSON
 bodies read without a 64 KiB buffer, and 527 bytes less per JSON request
 than Round 27).
-Amber CLI 2.0.21 still pins 2.0.0-beta.17. The CLI release that pins this
-beta waits on a crystal-mysql release on Beryl 0.2.6, which is in
-progress; until then a MySQL app stays on beta.17. Notes:
-`RELEASE_NOTES_V2_BETA18.md`.
+Amber CLI 2.0.21 still pins 2.0.0-beta.17; the CLI release that pins this
+beta follows. A MySQL app moves to crystal-mysql 0.20.0, on Beryl 0.2.6, in
+the same step. Notes: `RELEASE_NOTES_V2_BETA18.md`.
 
 - **Connection limits, timeouts and server tuning (Round 28, AC6).**
   `server.max_connections` caps the connections one server process holds

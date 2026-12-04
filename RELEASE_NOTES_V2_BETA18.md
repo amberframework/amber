@@ -17,10 +17,10 @@ The release also brings:
 
 This release ships with Beryl 0.2.6 and Mica 0.4.0, which Amber pins in
 `shard.lock`. The current Amber CLI is 2.0.21, which still generates apps
-pinned to 2.0.0-beta.17. The CLI release that pins this beta waits on a
-crystal-mysql release on Beryl 0.2.6, which is in progress (see Upgrading).
-Once that CLI ships, generated apps will write the tuned connection settings
-below. Until then, move an app to this beta by hand.
+pinned to 2.0.0-beta.17. The CLI release that pins this beta follows, with
+crystal-mysql 0.20.0 for MySQL apps. Once it ships, generated apps will
+write the tuned connection settings below. Until then, move an app to this
+beta by hand (see Upgrading).
 
 ## Connection limits and deadlines
 
@@ -188,11 +188,13 @@ or existing app to this beta:
 2. Run `minecart update amber`.
 3. Run `minecart install --frozen` from then on.
 
-An app that uses MySQL stays on 2.0.0-beta.17 for now. Its crystal-mysql
-0.19.0 pins Beryl 0.2.5, and this beta requires Beryl 0.2.6, so Minecart
-cannot resolve the two together. A crystal-mysql release on Beryl 0.2.6,
-in progress now, lifts this. The Amber CLI release that pins this beta
-waits on it too. Apps on PostgreSQL or SQLite are not affected.
+An app that uses MySQL moves to crystal-mysql 0.20.0 in the same step.
+crystal-mysql 0.19.0 pins Beryl 0.2.5, and this beta requires Beryl 0.2.6,
+so Minecart cannot resolve the two together; 0.20.0 requires Beryl 0.2.6.
+In `shard.yml`, pin `mysql` (`github: crimson-knight/crystal-mysql`) to
+`commit: df3572c7f37b58a857d78fa5779a7bf46f2f2033 # 0.20.0`, then run
+`minecart update amber mysql`. Apps on PostgreSQL or SQLite need no other
+change.
 
 An app on 2.0.0-beta.17 that sets none of the new keys changes in these ways:
 - **HTTP/2 is on.** Over TLS the listener offers `h2` first in ALPN, so
