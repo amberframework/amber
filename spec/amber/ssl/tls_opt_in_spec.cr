@@ -166,7 +166,7 @@ describe "TLS as an opt-in" do
       outcome.value_for("default_cipher_suites").to_s.split(",").first.should eq "TLS_AES_128_GCM_SHA256"
       outcome.value_for("default_groups").to_s.split(",").first.should eq "X25519"
       outcome.value_for("default_session_ticket_count").should eq "1"
-      outcome.value_for("default_alpn").should eq "http/1.1"
+      outcome.value_for("default_alpn").should eq "h2,http/1.1"
       outcome.value_for("configured_cipher_suites").should eq "TLS_CHACHA20_POLY1305_SHA256"
       outcome.value_for("configured_groups").should eq "Secp256r1"
       outcome.value_for("configured_session_ticket_count").should eq "0"
