@@ -80,13 +80,17 @@ module Amber::Benchmarks::MemoryCensus
   end
 
   BERYL_BUFFER_NAMES = %w(record_layers sockets read read_plaintext write_record write_scratch handshake pending_plaintext
-    largest_pending_plaintext tcp_sockets tcp_in_buffers tcp_out_buffers tls_in_buffers tls_out_buffers)
+    largest_pending_plaintext tcp_sockets tcp_in_buffers tcp_out_buffers tls_in_buffers tls_out_buffers
+    io_buffers io_buffer_allocated_bytes io_buffer_resident_bytes)
 
   @@counters : Counters? = nil
   @@type_names : Hash(Int32, String)? = nil
   @@record_layer_type_id = -1
   @@socket_type_ids = [] of Int32
   @@tcp_socket_type_id = TCPSocket.crystal_instance_type_id
+  @@response_output_type_id = HTTP::Server::Response::Output.crystal_instance_type_id
+  # mincore's answer for one IO::Buffered buffer, allocated before the census (no allocation under the lock).
+  @@residency_vector = Pointer(UInt8).malloc(64)
 
   # Installs the SIGUSR2 hook. The label for each census is read from `<path>.label` when it
   # exists, so the harness names the level it measured.
@@ -164,8 +168,15 @@ module Amber::Benchmarks::MemoryCensus
           counters.beryl_buffer_bytes[13] += 1 unless socket.@out_buffer.null?
         end
       {% end %}
+      if type_id == @@response_output_type_id
+        output = object.as(HTTP::Server::Response::Output)
+        count_io_buffer(counters, output.@in_buffer, output.@buffer_size)
+        count_io_buffer(counters, output.@out_buffer, output.@buffer_size)
+      end
       if type_id == @@tcp_socket_type_id
         tcp_socket = object.as(TCPSocket)
+        count_io_buffer(counters, tcp_socket.@in_buffer, tcp_socket.@buffer_size)
+        count_io_buffer(counters, tcp_socket.@out_buffer, tcp_socket.@buffer_size)
         counters.beryl_buffer_bytes[9] += 1
         counters.beryl_buffer_bytes[10] += 1 unless tcp_socket.@in_buffer.null?
         counters.beryl_buffer_bytes[11] += 1 unless tcp_socket.@out_buffer.null?
@@ -175,6 +186,23 @@ module Amber::Benchmarks::MemoryCensus
       counters.untyped_counts[size_class] += 1
       counters.untyped_bytes[size_class] += bytesize
     end
+  end
+
+  # Counts one IO::Buffered buffer (a socket's or a response's): its allocated size and its
+  # resident pages, from mincore. Runs under the allocator lock: no allocation.
+  def count_io_buffer(counters : Counters, buffer : UInt8*, bytesize : Int32) : Nil
+    return if buffer.null? || bytesize <= 0
+    counters.beryl_buffer_bytes[14] += 1
+    counters.beryl_buffer_bytes[15] += bytesize
+    start = buffer.address & ~(PAGE_BYTESIZE.to_u64 - 1)
+    finish = buffer.address + bytesize
+    page_count = ((finish - start + PAGE_BYTESIZE - 1) // PAGE_BYTESIZE).to_i
+    return if page_count > 64
+    return unless LibBenchmarkCensusC.mincore(Pointer(Void).new(start), finish - start, @@residency_vector) == 0
+    resident_page_count = 0
+    page_count.times { |index| resident_page_count += 1 if @@residency_vector[index] & 1 == 1 }
+    # Pages shared with neighbors at either end count in full; that rounding is under two pages.
+    counters.beryl_buffer_bytes[16] += resident_page_count * PAGE_BYTESIZE
   end
 
   private def clear(counters : Counters) : Nil
