@@ -1,0 +1,235 @@
+#!/usr/bin/ruby
+# Round 28, card AC5: co-op game players on one $4 droplet (PLAN section 7, "AC5").
+#
+#   /usr/bin/ruby ac5_game.rb session cells/AC5.json KIT_REPO   # create, build, run, fetch, destroy
+#   /usr/bin/ruby ac5_game.rb cleanup [SESSION_ID]              # as round28.rb cleanup
+#
+# The game kit's sample relay (amberframework/amber_game_kit, an Amber V2 app over the kit's
+# relay base) runs on each pair's s-1vcpu-512mb-10gb target with its production settings and
+# TLS 1.3 on Beryl through its tls_listener, the way the live games serve phones. The kit's
+# relay_load generator on the pair's load generator opens rooms of 4 phones over wss:// that
+# send compact positions at the kit's rate (6 a second, web/kit/peer_motion.js) and host world
+# snapshots (2.61 a second, the generator's measured default), every message through the relay
+# (no direct links: the relay's worst case). remote/run_game_cells.rb ramps the rooms and then
+# holds the largest count that passed for 10 minutes; see its header.
+#
+# Caps lifted, as the kit's own run_capacity.rb lifts them: every phone comes from one address,
+# so the per-network and per-visitor limits would turn the ramp away long before the relay
+# strains, and the game cap (max_active_games, 60 by default) is what this card sizes. Every
+# other setting is the kit's sample_game/relay/config/environments/production.yml at the commit.
+#
+# Machines, tags, expiry names, pinned tools, the D-new compiler install, iperf3/ping, and the
+# ensure-step cleanup with its doctl proof are round28.rb's (required below).
+require_relative "round28"
+require "yaml"
+require "securerandom"
+
+RELAY_PORT = 8443
+PLAIN_RELAY_PORT = 4232
+LIFTED = 1_000_000
+
+def kit_production_settings(kit_repo, kit_commit)
+  YAML.safe_load(run!("git", "-C", kit_repo, "show", "#{kit_commit}:sample_game/relay/config/environments/production.yml")) || {}
+end
+
+# The kit's production settings with the caps lifted and the TLS listener on TARGET_PRIVATE.
+def relay_settings(base, target_private)
+  settings = Marshal.load(Marshal.dump(base))
+  settings["server"] = (settings["server"] || {}).merge("host" => "127.0.0.1", "port" => PLAIN_RELAY_PORT, "secret_key_base" => "")
+  settings["logging"] = (settings["logging"] || {}).merge("severity" => "warn", "colorize" => false)
+  limits = settings["game_limits"] || {}
+  %w[max_active_games max_rooms_in_memory max_connections_per_network max_new_rooms_per_network_per_hour].each { |key| limits[key] = LIFTED }
+  settings["game_limits"] = limits
+  shares = [0.10, 0.25, 0.50, 1.0]
+  settings["game_cost"] = {"list_of_relay_only_shares" => shares, "list_of_games_on_tls_listener" => shares.map { LIFTED.to_f },
+                           "list_of_games_through_proxy" => shares.map { LIFTED.to_f }}
+  settings["tls_listener"] = {"host" => target_private, "port" => RELAY_PORT,
+                              "key_file" => "/opt/amber-bench/tls/game.key", "cert_file" => "/opt/amber-bench/tls/game.crt",
+                              "max_connections_per_visitor" => LIFTED, "new_connections_per_visitor_per_minute" => LIFTED,
+                              "max_open_connections" => LIFTED}
+  settings
+end
+
+# The amber commit the relay's shard.lock pins (`version: ...+git.commit.<sha>`).
+def relay_amber_commit(kit_repo, kit_commit)
+  lock = YAML.safe_load(run!("git", "-C", kit_repo, "show", "#{kit_commit}:sample_game/relay/shard.lock"))
+  version = lock.dig("shards", "amber", "version").to_s
+  version[/git\.commit\.([0-9a-f]{40})\z/, 1] or abort "the relay's shard.lock pins amber without a commit: #{version}"
+end
+
+def ac5_session(cells_path, kit_repo)
+  preflight!
+  kit_repo = File.expand_path(kit_repo)
+  plan = JSON.parse(File.read(cells_path))
+  card = plan.fetch("card")
+  kit_commit = run!("git", "-C", kit_repo, "rev-parse", plan.fetch("kit_commit")).strip
+  status = run!("git", "-C", kit_repo, "status", "--porcelain", "--", "tooling/relay_load", "src", "sample_game/relay")
+  abort "refusing to start: commit the kit's relay and generator first\n#{status}" unless status.strip.empty?
+  amber_for_relay = relay_amber_commit(kit_repo, kit_commit)
+  run!("git", "-C", REPO, "cat-file", "-e", "#{amber_for_relay}^{commit}")
+  started = Time.now.utc
+  session_id = "#{plan.fetch("session_prefix", card.downcase)}-#{started.strftime("%Y%m%d%H%M")}"
+  $scope = session_id
+  expiry = (started + MAX_DROPLET_HOURS * 3600).strftime("%Y%m%d%H%M")
+  out_dir = File.join(ROUND28, card, session_id)
+  abort "#{out_dir} exists" if File.exist?(out_dir)
+  FileUtils.mkdir_p(File.join(out_dir, "session"))
+  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{session_id}")
+  render_generated(generated)
+  amber_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
+  record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_harness_commit" => amber_commit,
+            "kit_repository" => "amberframework/amber_game_kit", "kit_commit" => kit_commit, "relay_amber_commit" => amber_for_relay,
+            "cells_file" => File.basename(cells_path), "plan" => plan, "lock" => LOCK,
+            "prices" => prices([plan["target_size"], plan["loadgen_size"]].uniq), "droplets" => {}}
+  begin
+    vpc = create_vpc(session_id, plan.fetch("region"))
+    record["vpc"] = {"id" => vpc["id"], "name" => vpc["name"], "ip_range" => vpc["ip_range"]}
+    pairs = (1..plan.fetch("pairs")).to_a
+    specs = pairs.flat_map { |k| [["p#{k}-target", plan["target_size"]], ["p#{k}-loadgen", plan["loadgen_size"]]] }
+    in_threads(specs) do |role, size|
+      droplet = create_droplet("#{TAG}-#{session_id}-#{role}-exp#{expiry}", size, plan["region"], vpc["id"])
+      $mutex.synchronize { record["droplets"][role] = droplet }
+    end
+    droplets = record["droplets"]
+    in_threads(droplets.values) { |d| wait_for_ssh(d); push_harness(d, generated) }
+    log "setting up machines"
+    in_threads(droplets.keys) do |role|
+      droplet = droplets[role]
+      script = role.end_with?("loadgen") ? "bash /opt/amber-bench/harness/remote/setup_loadgen.sh #{role == "p1-loadgen" ? "yes" : "no"}" : "bash /opt/amber-bench/harness/remote/setup_target.sh"
+      File.write(File.join(out_dir, "session", "setup-#{role}.log"), ssh!(droplet["public_ip"], script))
+      log "#{role} set up"
+    end
+
+    # Build: the kit at its commit and the relay's pinned amber, both from git archive (a commit
+    # names its content), on the first load generator with the cells file's compiler.
+    builder = droplets["p1-loadgen"]
+    rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/compiler-install-*", "#{out_dir}/session/") rescue log("no compiler install log")
+    ssh!(builder["public_ip"], "rm -rf /opt/amber-bench/kit; mkdir -p /opt/amber-bench/kit/sample_game/relay/lib/amber")
+    run!("bash", "-o", "pipefail", "-c", "git -C #{kit_repo} archive #{kit_commit} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'tar -x -C /opt/amber-bench/kit'")
+    run!("bash", "-o", "pipefail", "-c", "git -C #{REPO} archive #{amber_for_relay} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'tar -x -C /opt/amber-bench/kit/sample_game/relay/lib/amber'")
+    log "building the relay and relay_load at kit #{kit_commit[0, 12]} (amber #{amber_for_relay[0, 12]}) with #{plan.fetch("compiler")}"
+    ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_game.sh #{plan.fetch("compiler")} '#{plan.fetch("relay_build_flags").join(" ")}' '#{plan.fetch("generator_build_flags").join(" ")}'")
+    build_dir = File.join(out_dir, "build")
+    rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/", "#{build_dir}/")
+    local_bin = File.join(generated, "bin")
+    FileUtils.rm_rf(local_bin)
+    FileUtils.mkdir_p(local_bin)
+    rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/bin/game_relay", "#{local_bin}/")
+    rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/bin/relay_load", "#{local_bin}/")
+    rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/relay_public/", "#{generated}/relay_public/")
+    binary_sha = File.read(File.join(build_dir, "game", "binaries.sha256")).lines.to_h { |l| l.split.reverse }
+    log "built: #{binary_sha}"
+
+    # One self-signed ECDSA P-256 certificate naming every target's private address, which the
+    # generator checks (--ca-file), as phones check the live relay's.
+    target_ips = pairs.map { |k| droplets["p#{k}-target"]["vpc_ip"] }
+    ssh!(builder["public_ip"], "mkdir -p /opt/amber-bench/tls && cd /opt/amber-bench/tls && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes " \
+                               "-keyout game.key -out game.crt -days 3 -subj /CN=amber-game-bench -addext 'subjectAltName=#{target_ips.map { |ip| "IP:#{ip}" }.join(",")}' 2>/dev/null; " \
+                               "openssl x509 -in game.crt -noout -text > /opt/amber-bench/results/build/game/tls-certificate.txt; sha256sum game.crt >> /opt/amber-bench/results/build/game/tls-certificate.txt")
+    rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/tls/", "#{generated}/tls/")
+    rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/game/tls-certificate.txt", "#{build_dir}/game/")
+
+    base_settings = kit_production_settings(kit_repo, kit_commit)
+    in_threads(droplets.keys) do |role|
+      droplet = droplets[role]
+      rsync!("#{local_bin}/", "root@#{droplet["public_ip"]}:/opt/amber-bench/bin/")
+      rsync!("#{generated}/tls/", "root@#{droplet["public_ip"]}:/opt/amber-bench/tls/")
+      sums = ssh!(droplet["public_ip"], "cd /opt/amber-bench/bin && sha256sum game_relay relay_load")
+      sums.lines.each { |l| sha, name = l.split; raise "binary hash mismatch on #{role}" unless binary_sha[name] == sha }
+      next unless role.end_with?("target")
+      settings = relay_settings(base_settings, droplet["vpc_ip"])
+      File.write(File.join(out_dir, "session", "relay-production-#{role}.yml"), settings.to_yaml)
+      ssh!(droplet["public_ip"], "mkdir -p /opt/amber-bench/relay_home/config/environments /var/lib/amber-bench && cat > /opt/amber-bench/relay_home/config/environments/production.yml <<'EOF'\n#{settings.to_yaml}EOF")
+      rsync!("#{generated}/relay_public/", "root@#{droplet["public_ip"]}:/opt/amber-bench/relay_home/public/")
+    end
+
+    pairs.each do |k|
+      target = droplets["p#{k}-target"]
+      loadgen = droplets["p#{k}-loadgen"]
+      pub = ssh!(loadgen["public_ip"], "cat /root/.ssh/target_key.pub").strip
+      ssh!(target["public_ip"], "grep -qF '#{pub}' /root/.ssh/authorized_keys || echo '#{pub}' >> /root/.ssh/authorized_keys")
+      ssh!(loadgen["public_ip"], "ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@#{target["vpc_ip"]} true")
+      dir = File.join(out_dir, "pairs", "pair#{k}")
+      FileUtils.mkdir_p(dir)
+      ssh!(target["public_ip"], "iperf3 -s -1 -D")
+      sleep 1
+      File.write(File.join(dir, "iperf3.json"), ssh!(loadgen["public_ip"], "iperf3 -c #{target["vpc_ip"]} -t 10 -J"))
+      File.write(File.join(dir, "ping.txt"), ssh!(loadgen["public_ip"], "ping -c 20 -i 0.2 #{target["vpc_ip"]}"))
+      File.write(File.join(dir, "loadgen-host.txt"), host_facts(loadgen))
+      File.write(File.join(dir, "target-host.txt"), host_facts(target))
+    end
+
+    in_threads(pairs) do |k|
+      target = droplets["p#{k}-target"]
+      loadgen = droplets["p#{k}-loadgen"]
+      environment = {
+        "card" => card, "session_id" => session_id, "pair" => k, "region" => plan["region"], "target" => target, "loadgen" => loadgen,
+        "vpc" => record["vpc"], "amber_harness_commit" => amber_commit, "kit_commit" => kit_commit, "relay_amber_commit" => amber_for_relay,
+        "compiler" => plan["compiler"], "compiler_lock" => LOCK.dig("compilers", plan["compiler"]),
+        "compiler_version" => File.read(File.join(build_dir, "game", "compiler-version.txt")).strip,
+        "relay_build_command" => File.read(File.join(build_dir, "game", "relay-build-command.txt")).strip,
+        "generator_build_command" => File.read(File.join(build_dir, "game", "generator-build-command.txt")).strip,
+        "binary_sha256" => binary_sha, "relay_link_ldd" => File.read(File.join(build_dir, "game", "game_relay-link-ldd.txt")),
+        "relay_link_symbol_families" => File.read(File.join(build_dir, "game", "game_relay-link-symbol-families.tsv")),
+        "tls_certificate_file" => "build/game/tls-certificate.txt", "relay_settings_file" => "session/relay-production-p#{k}-target.yml",
+        "apt_lock" => LOCK["apt"], "image" => LOCK["image"], "prices" => record["prices"],
+        "target_host" => File.read(File.join(out_dir, "pairs", "pair#{k}", "target-host.txt")),
+        "loadgen_host" => File.read(File.join(out_dir, "pairs", "pair#{k}", "loadgen-host.txt")),
+      }
+      config = {
+        "pair" => k, "target_private" => target["vpc_ip"], "relay_port" => RELAY_PORT,
+        "target_interface" => interface_for(target), "loadgen_interface" => interface_for(loadgen),
+        "ca_file" => "/opt/amber-bench/tls/game.crt", "out_dir" => "/opt/amber-bench/results/game",
+        "relay_environment" => {"AMBER_ENV" => "production", "AMBER_SERVER_SECRET_KEY_BASE" => SecureRandom.hex(32),
+                                "AMBER_LOGGING_SEVERITY" => "warn", "AMBER_LOGGING_COLORIZE" => "false"},
+        "generator_arguments" => plan.fetch("generator_arguments"),
+        "ramp_steps" => plan.fetch("ramp_steps"), "step_seconds" => plan.fetch("step_seconds"), "warmup_seconds" => plan.fetch("warmup_seconds"),
+        "hold_steps" => plan.fetch("hold_steps"), "hold_step_seconds" => plan.fetch("hold_step_seconds"),
+        "hold_warmup_seconds" => plan.fetch("hold_warmup_seconds"), "hold_attempts" => plan.fetch("hold_attempts"),
+        "p99_limit_ms" => plan.fetch("p99_limit_ms"), "memory_floor_kb" => plan.fetch("memory_floor_kb"),
+        "settle_seconds" => plan.fetch("settle_seconds"), "environment" => environment,
+      }
+      ssh!(loadgen["public_ip"], "cat > /opt/amber-bench/game_config.json <<'EOF'\n#{JSON.pretty_generate(config)}\nEOF")
+      log "pair#{k} game cells starting"
+      begin
+        File.write(File.join(out_dir, "session", "run_game_cells-pair#{k}.log"),
+                   ssh!(loadgen["public_ip"], "ruby /opt/amber-bench/harness/remote/run_game_cells.rb /opt/amber-bench/game_config.json"))
+      ensure
+        FileUtils.mkdir_p(File.join(out_dir, "pair#{k}"))
+        rsync!("root@#{loadgen["public_ip"]}:/opt/amber-bench/results/game/", "#{out_dir}/pair#{k}/")
+        log "pair#{k} results fetched"
+      end
+    end
+    record["finished_at"] = Time.now.utc.iso8601
+  rescue => e
+    record["error"] = "#{e.class}: #{e.message}"
+    log "SESSION ERROR #{record["error"][0, 2000]}"
+  ensure
+    begin
+      destroy_everything(out_dir)
+    rescue => e
+      record["cleanup_error"] = e.message
+      log "CLEANUP FAILED, check the DigitalOcean account now: #{e.message}"
+    end
+    record["destroyed_at"] = Time.now.utc.iso8601
+    record["droplet_hours"] = record["droplets"].to_h do |role, d|
+      [role, ((Time.parse(record["destroyed_at"]) - Time.parse(d["created_at"])) / 3600.0).round(3)]
+    end
+    record["estimated_cost_usd"] = record["droplets"].sum { |role, d| record["droplet_hours"][role] * record["prices"].dig(d["size"], "hourly_usd").to_f }.round(4)
+    record["wall_hours"] = ((Time.parse(record["destroyed_at"]) - started) / 3600.0).round(3)
+    record["timeline"] = $timeline
+    File.write(File.join(out_dir, "session", "session.json"), JSON.pretty_generate(record) + "\n")
+    log "session record written; estimated cost $#{record["estimated_cost_usd"]}"
+  end
+  abort "session failed: #{record["error"]}" if record["error"]
+  abort "cleanup failed: #{record["cleanup_error"]}" if record["cleanup_error"]
+  puts out_dir
+end
+
+case ARGV.shift
+when "session" then ac5_session(ARGV.fetch(0), ARGV.fetch(1))
+when "cleanup"
+  $scope = ARGV[0]
+  destroy_everything(nil)
+else abort File.read(__FILE__).lines[1, 4].join
+end

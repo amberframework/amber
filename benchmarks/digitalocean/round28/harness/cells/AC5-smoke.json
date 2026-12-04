@@ -1,0 +1,50 @@
+{
+  "card": "AC5",
+  "pairs": 1,
+  "region": "nyc1",
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; per-step load-generator CPU (loadgen_busy_share) and the generator CPU cap prove its headroom.",
+  "purpose": "Smoke run of the AC5 pipeline: one pair, two short ramp steps, a 40-second hold.",
+  "compiler": "D-new",
+  "relay_build_flags": [
+    "--release",
+    "--mcpu=x86-64-v2",
+    "-Dwithout_mt"
+  ],
+  "relay_build_note": "-Dwithout_mt as the kit builds its production relay (tooling/build_linux_relay.rb); glibc and dynamic here instead of static musl, as the Round 28 workload server",
+  "generator_build_flags": [
+    "--release",
+    "--mcpu=x86-64-v2",
+    "-Dpreview_mt",
+    "-Dexecution_context"
+  ],
+  "kit_commit": "d0abce09727eb6aab4e5ef349ee02e6501cf7c43",
+  "generator_arguments": [
+    "--form",
+    "compact",
+    "--p2p",
+    "off",
+    "--workers",
+    "6",
+    "--latency-limit-ms",
+    "100000",
+    "--generator-cpu-limit",
+    "560"
+  ],
+  "generator_note": "compact positions at 6 a second per phone (web/kit/peer_motion.js POSITION_SEND_MS 167), host worlds 2.61 a second with a 2,500-byte pad (the generator defaults, measured active play), every guest relay-fed (no direct links): the relay-only worst case. The p95 limit is set out of the way so the ramp stops on the p99 rule (--strain-p99-ms) or a lost message (--strain-on-loss); --generator-cpu-limit 560 is 70% of the 8 vCPUs (PLAN 11a.3d).",
+  "ramp_steps": [
+    10,
+    25
+  ],
+  "step_seconds": 20,
+  "warmup_seconds": 5,
+  "hold_steps": 2,
+  "hold_step_seconds": 20,
+  "hold_warmup_seconds": 5,
+  "hold_attempts": 1,
+  "p99_limit_ms": 50,
+  "memory_floor_kb": 32768,
+  "settle_seconds": 10,
+  "session_prefix": "ac5smoke"
+}
