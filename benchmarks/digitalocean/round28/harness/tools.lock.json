@@ -486,6 +486,18 @@
         "commit": "36badd67f0ef3ebad632b0a5e53262af9ffe3deb",
         "checksum": "sha256-v2:b6720b98dc698d4685b0c7d91b06f639595109fdad7c54364026e84404eea6c4"
       }
+    },
+    "dnew-beryl-ac10-8361806": {
+      "dir": "shards/dnew-beryl-ac10-8361806",
+      "description": "AC10 D-new build only: Amber's runtime shards with Beryl at branch ac10/connection-memory 8361806 (each flight in one write; the handshake in its own fiber, which gives back its deep stack pages; idle buffers released after the handshake). Installed with `minecart install --frozen`, which checks each sha256-v2 checksum; Amber's own shard.yml keeps Beryl 0.2.6.",
+      "beryl": {
+        "commit": "83618069e698ea98b3a6392c76ca25887d5af08a",
+        "checksum": "sha256-v2:0937db684a2e63b1084bdfefbe72e0a2c3a8c48c58ccc404aefbc47c774268cb"
+      },
+      "mica": {
+        "commit": "36badd67f0ef3ebad632b0a5e53262af9ffe3deb",
+        "checksum": "sha256-v2:b6720b98dc698d4685b0c7d91b06f639595109fdad7c54364026e84404eea6c4"
+      }
     }
   }
 }

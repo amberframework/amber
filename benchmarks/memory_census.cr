@@ -24,6 +24,7 @@ lib LibBenchmarkCensusGC
   alias LockedCallback = Void* -> Void*
 
   fun enumerate_reachable_objects_inner = GC_enumerate_reachable_objects_inner(callback : ReachableObjectCallback, client_data : Void*) : Void
+  fun get_kind_and_size = GC_get_kind_and_size(object : Void*, bytesize : LibC::SizeT*) : LibC::Int
   fun call_with_alloc_lock = GC_call_with_alloc_lock(callback : LockedCallback, client_data : Void*) : Void*
 end
 
@@ -54,6 +55,8 @@ module Amber::Benchmarks::MemoryCensus
   # Type ids above this are not looked up; they come from untyped blocks.
   LARGEST_TRACKED_TYPE_ID = 65_535
   PAGE_BYTESIZE           =  4_096
+  # The collector's kind for blocks that hold no pointers (`GC_I_PTRFREE`).
+  POINTER_FREE_KIND = 0
 
   # The counters the collector's callback fills. They live outside the collected heap and are
   # allocated before the enumeration, because the callback runs under the allocator lock and
@@ -136,7 +139,9 @@ module Amber::Benchmarks::MemoryCensus
   def count_object(object : Void*, bytesize : LibC::SizeT) : Nil
     counters = @@counters
     return unless counters
-    type_id = object.as(Int32*).value
+    # Byte buffers are allocated pointer-free (kind 0); their first word is data, not a type id.
+    is_pointer_free = LibBenchmarkCensusGC.get_kind_and_size(object, Pointer(LibC::SizeT).null) == POINTER_FREE_KIND
+    type_id = is_pointer_free ? 0 : object.as(Int32*).value
     if 0 < type_id <= LARGEST_TRACKED_TYPE_ID && counters.known_type_ids[type_id]
       counters.object_counts[type_id] += 1
       counters.object_bytes[type_id] += bytesize

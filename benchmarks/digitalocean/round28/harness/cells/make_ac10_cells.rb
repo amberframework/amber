@@ -6,7 +6,7 @@
 require "json"
 
 # The Beryl under test: branch ac10/connection-memory (tools.lock.json benchmark_shards).
-AFTER_SHARDS = "dnew-beryl-ac10-74292a2"
+AFTER_SHARDS = "dnew-beryl-ac10-8361806"
 
 BASE = JSON.parse(File.read(File.join(__dir__, "AC1-idle-soak.json")))
   .slice("runs_per_cell", "warmup_seconds", "measured_seconds", "handshake_seconds", "profile_seconds",
