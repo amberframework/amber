@@ -190,13 +190,13 @@ jobs:
     # commit (git verifies every object against that SHA, and the tree hash is
     # checked too) inside the official Crystal 1.22.1 build image, pinned by
     # digest, which supplies the bootstrap compiler, shards and LLVM.
-    name: crystal-alpha 1.22.3-incremental-8 on ubuntu-24.04
+    name: crystal-alpha 1.22.3-incremental-9 on ubuntu-24.04
     runs-on: ubuntu-24.04
     container:
       image: crystallang/crystal:1.22.1-build@sha256:037cc42d8a270f73754aeeca48cb2fcdaa5f883b24a7751ad994bd0fc465cee2
     env:
-      CRYSTAL_ALPHA_COMMIT: a7c844b412c039460665d0d6e41ab57b162cf8c3 # tag v1.22.3-incremental-8
-      CRYSTAL_ALPHA_TREE: c5d1904437f9a848412a152018dc205f9e0913be
+      CRYSTAL_ALPHA_COMMIT: 63ec60fcf7c4601169dc83d28faae346edf14e3d # tag v1.22.3-incremental-9
+      CRYSTAL_ALPHA_TREE: a631033fded18bf305f2fd4f09b2dfd88831df7a
     defaults:
       run:
         shell: bash
@@ -211,7 +211,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: crimson-knight/crystal
-          ref: a7c844b412c039460665d0d6e41ab57b162cf8c3 # v1.22.3-incremental-8
+          ref: 63ec60fcf7c4601169dc83d28faae346edf14e3d # v1.22.3-incremental-9
           path: crystal-alpha
           persist-credentials: false
 
@@ -228,7 +228,7 @@ jobs:
         working-directory: crystal-alpha
         run: |
           set -euo pipefail
-          make crystal release=1 interpreter=1 FLAGS=--no-debug \
+          make crystal release=1 FLAGS=--no-debug \
             CRYSTAL_CONFIG_BUILD_COMMIT="${CRYSTAL_ALPHA_COMMIT:0:7}"
           echo "$PWD/bin" >> "$GITHUB_PATH"
 
@@ -236,7 +236,7 @@ jobs:
         run: |
           set -euo pipefail
           crystal --version
-          crystal --version | grep -q '^Crystal 1\.22\.3 \[a7c844b\]'
+          crystal --version | grep -q '^Crystal 1\.22\.3 \[63ec60f\]'
 
       - name: Install dependencies
         working-directory: amber
