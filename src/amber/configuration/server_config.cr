@@ -209,6 +209,24 @@ module Amber::Configuration
     # value (3, or what `GC_FREE_SPACE_DIVISOR` set).
     property gc_free_space_divisor : Int32 = 0
 
+    # A ceiling on the garbage collector's heap, in MiB, set before the
+    # server takes requests (see `Amber::Server::CapCollectorHeap`). Past it
+    # an allocation fails and the process stops, so a supervisor restarts
+    # it, rather than the kernel killing a process on a small machine. 0 (the
+    # default) sets no ceiling. At least `gc_initial_heap_mib` when both are
+    # set.
+    property gc_max_heap_mib : Int32 = 0
+
+    # Turns on the collector's incremental, generational mode before the
+    # server takes requests (see `Amber::Server::EnableIncrementalCollection`):
+    # most collections then mark only what changed since the last one.
+    property? gc_incremental : Bool = false
+
+    # With `gc_incremental`, how long one step of a collection aims to take,
+    # in milliseconds; the collector splits a collection into steps of about
+    # this length. 0 (the default) keeps whole, generational collections.
+    property gc_pause_target_ms : Int32 = 0
+
     # The validated, parsed form of `trusted_proxies`. Nothing changes it
     # after it is built: an assignment builds a new one and replaces the
     # reference, so a request running on another thread sees either the old
@@ -346,6 +364,24 @@ module Amber::Configuration
       unless @gc_free_space_divisor >= 0
         raise Amber::Exceptions::ConfigurationError.new(
           "server.gc_free_space_divisor must be 0 or more, got #{@gc_free_space_divisor}"
+        )
+      end
+
+      unless @gc_max_heap_mib >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.gc_max_heap_mib must be 0 or more, got #{@gc_max_heap_mib}"
+        )
+      end
+
+      if @gc_max_heap_mib > 0 && @gc_max_heap_mib < @gc_initial_heap_mib
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.gc_max_heap_mib (#{@gc_max_heap_mib}) must be at least server.gc_initial_heap_mib (#{@gc_initial_heap_mib})"
+        )
+      end
+
+      unless @gc_pause_target_ms >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.gc_pause_target_ms must be 0 or more, got #{@gc_pause_target_ms}"
         )
       end
 

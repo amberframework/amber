@@ -37,8 +37,16 @@ module Amber
             instance.on_reconnect
           end
 
-          socket.on_message do |message|
-            instance.on_message(message)
+          # Text messages arrive as bytes; `ClientSocket#on_text_bytes`
+          # makes a String only for a socket that does not read the bytes.
+          if socket.is_a?(Connection)
+            socket.on_text_bytes do |payload|
+              instance.on_text_bytes(payload)
+            end
+          else
+            socket.on_message do |message|
+              instance.on_message(message)
+            end
           end
 
           # Also fires when a read fails, for instance after the heartbeat has
@@ -51,7 +59,8 @@ module Amber
 
       # Upgrades socket routes like `HTTP::WebSocketHandler`, but reads every
       # connection through a `BoundedProtocol`, so each message is capped at
-      # `Amber.settings.params.max_websocket_message_bytes` while it arrives.
+      # `Amber.settings.params.max_websocket_message_bytes` while it arrives,
+      # and hands each connection over as a `Connection`.
       class Handler < HTTP::WebSocketHandler
         def initialize(@path : String, &@proc : HTTP::WebSocket, HTTP::Server::Context -> Void)
           Amber::Server.router.add_socket_route(@path, self)
@@ -89,7 +98,7 @@ module Amber
           max_message_bytes = Amber.settings.params.max_websocket_message_bytes
           response.upgrade do |io|
             protocol_reader = BoundedProtocol.new(io, max_message_bytes, sync_close: false)
-            ws_session = HTTP::WebSocket.new(protocol_reader)
+            ws_session = Connection.new(protocol_reader)
             @proc.call(ws_session, context)
             ws_session.run
           end

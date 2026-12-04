@@ -278,6 +278,15 @@ module Amber
         on_connect
       end
 
+      # Receives each text message as bytes: a view of the connection's
+      # reused message buffer, valid only during this call (see
+      # `Connection#on_text_bytes`). The default makes a String and calls
+      # `#on_message`; a socket that can read the bytes in place overrides
+      # this and allocates nothing per message.
+      def on_text_bytes(payload : Bytes) : Nil
+        on_message(String.new(payload))
+      end
+
       protected def on_message(message)
         if @socket.closed? || disconnecting?
           Log.error { "Ignoring message sent to closed socket" }
