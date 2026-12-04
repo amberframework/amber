@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 2.0.0-beta.18 (2026-12-04)
+
+Amber 2.0.0-beta.18 keeps one server process up on the smallest droplet
+(1 vCPU, 512 MB) with TLS on: a connection limit and four wall-clock
+deadlines, all off until an app sets them. The server speaks HTTP/2 next to
+HTTP/1.1, takes Mica 0.4.0 and Beryl 0.2.6 as shard dependencies, and gains
+a route audit, a glob-routing fix and cheaper JSON body reads. Amber CLI
+2.0.21 still pins 2.0.0-beta.17; the CLI release that pins this beta
+follows. Notes: `RELEASE_NOTES_V2_BETA18.md`.
+
 - **Connection limits, timeouts and server tuning (Round 28, AC6).**
   `server.max_connections` caps the connections one server process holds
   open at once; at the limit it stops accepting and new clients wait in the
