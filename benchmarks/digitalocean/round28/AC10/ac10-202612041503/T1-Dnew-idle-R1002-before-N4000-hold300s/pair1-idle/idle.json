@@ -1,0 +1,96 @@
+{
+  "method": "fresh server, warmed with 15 s of P0 at 16 connections, settled 10 s; the holder opens keep-alive connections in batches of 250, each completes its handshake and one GET, then idles; the harness approves each next batch only while the server is the same process and the target's MemAvailable is above the floor; at each level the target is read after half the pause (at most 15 s); per-connection bytes are (value at the level - value at level 0) / connections held",
+  "levels": [
+    4000
+  ],
+  "pause_seconds": 30,
+  "batch": 250,
+  "memory_floor_kb": 32768,
+  "outcome": "complete",
+  "memory_stop": null,
+  "server_lost": null,
+  "hold": {
+    "held": 4000,
+    "seconds_wanted": 300,
+    "seconds_held": 642,
+    "survived": false,
+    "lowest_mem_available_kb": 315736
+  },
+  "settle_mem_available_kb": [
+    276096,
+    307076,
+    307364
+  ],
+  "rows": [
+    {
+      "label": "level 0",
+      "held_by_client": 0,
+      "established_on_target": 0,
+      "process_rss_kb": 17056,
+      "process_anonymous_kb": 9400,
+      "kernel_tcp_mem_pages": 0,
+      "tcp_inuse": 5,
+      "meminfo_kb": {
+        "MemTotal": 469216,
+        "MemFree": 251364,
+        "MemAvailable": 306808,
+        "Slab": 51324,
+        "SReclaimable": 10344,
+        "SUnreclaim": 40980,
+        "KernelStack": 2048,
+        "PageTables": 2380
+      },
+      "gc": {
+        "unix_ms": 1796399325404,
+        "heap_size": 8466432,
+        "free_bytes": 1626112,
+        "unmapped_bytes": 0,
+        "bytes_since_gc": 2182976,
+        "total_bytes": 987324048,
+        "gc_no": 282
+      },
+      "per_connection_bytes": {
+        "process_rss": null,
+        "process_anonymous": null,
+        "kernel_tcp_buffers": null,
+        "kernel_slab": null,
+        "whole_machine_mem_available_drop": null
+      }
+    },
+    {
+      "label": "AT 4000",
+      "held_by_client": 4000,
+      "established_on_target": 4000,
+      "process_rss_kb": 256528,
+      "process_anonymous_kb": 253044,
+      "kernel_tcp_mem_pages": 0,
+      "tcp_inuse": 4005,
+      "meminfo_kb": {
+        "MemTotal": 469216,
+        "MemFree": 9756,
+        "MemAvailable": 32732,
+        "Slab": 68624,
+        "SReclaimable": 13608,
+        "SUnreclaim": 55016,
+        "KernelStack": 2064,
+        "PageTables": 18932
+      },
+      "gc": {
+        "unix_ms": 1796399352311,
+        "heap_size": 216330240,
+        "free_bytes": 15810560,
+        "unmapped_bytes": 0,
+        "bytes_since_gc": 21833489,
+        "total_bytes": 1350772694,
+        "gc_no": 299
+      },
+      "per_connection_bytes": {
+        "process_rss": 61305,
+        "process_anonymous": 62373,
+        "kernel_tcp_buffers": 0,
+        "kernel_slab": 4429,
+        "whole_machine_mem_available_drop": 70163
+      }
+    }
+  ]
+}

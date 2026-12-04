@@ -1,0 +1,112 @@
+{
+  "plain": {
+    "count": 1000,
+    "process_anonymous": 44589.056,
+    "rows": {
+      "fiber stacks (resident): main": 4.096,
+      "fiber stacks (resident): unnamed": 10256.384,
+      "fiber stacks (resident): pooled": -24.576,
+      "collector heap: other typed objects": 3.200000000000001,
+      "collector heap: socket objects": 315.2,
+      "collector heap: fibers, channels, timers": 176.176,
+      "collector heap: HTTP server objects": 687.616,
+      "collector heap: untyped blocks up to 16 KiB (byte buffers, array storage, closures)": 908.5279999999999,
+      "collector heap: untyped blocks over 16 KiB other than IO buffers": 211.44,
+      "IO::Buffered buffers (sockets, responses): resident pages": 13512.704,
+      "glibc malloc (in use)": 3.488,
+      "remainder: collector pages resident without reachable objects (freed garbage), less untouched pages of other blocks": 18534.799999999996
+    },
+    "beryl_buffers_requested": {
+      "record_layers": 0.0,
+      "sockets": 0.0,
+      "read": 0.0,
+      "read_plaintext": 0.0,
+      "write_record": 0.0,
+      "write_scratch": 0.0,
+      "handshake": 0.0,
+      "pending_plaintext": 0.0,
+      "largest_pending_plaintext": 0.0,
+      "tcp_sockets": 1.001,
+      "tcp_in_buffers": 1.001,
+      "tcp_out_buffers": 1.001,
+      "tls_in_buffers": 0.0,
+      "tls_out_buffers": 0.0,
+      "io_buffers": 3.002,
+      "io_buffer_allocated_bytes": 98369.536,
+      "io_buffer_resident_bytes": 13643.776
+    }
+  },
+  "tls_before": {
+    "count": 1000,
+    "process_anonymous": 66867.2,
+    "rows": {
+      "fiber stacks (resident): unnamed": 40353.792,
+      "fiber stacks (resident): pooled": -40.96,
+      "collector heap: other typed objects": 169.77599999999998,
+      "collector heap: socket objects": 314.912,
+      "collector heap: HTTP server objects": 909.744,
+      "collector heap: Beryl objects": 1009.552,
+      "collector heap: fibers, channels, timers": 322.57599999999996,
+      "collector heap: untyped blocks up to 16 KiB (byte buffers, array storage, closures)": 5913.727999999999,
+      "collector heap: untyped blocks over 16 KiB other than IO buffers": 212.688,
+      "IO::Buffered buffers (sockets, responses): resident pages": 5349.376,
+      "glibc malloc (in use)": 0.0,
+      "remainder: collector pages resident without reachable objects (freed garbage), less untouched pages of other blocks": 12352.015999999996
+    },
+    "beryl_buffers_requested": {
+      "record_layers": 1.0,
+      "sockets": 1.0,
+      "read": 207.0,
+      "read_plaintext": 106.0,
+      "write_record": 425.0,
+      "write_scratch": 404.0,
+      "handshake": 0.0,
+      "pending_plaintext": 128.0,
+      "largest_pending_plaintext": 0.128,
+      "tcp_sockets": 1.0,
+      "tcp_in_buffers": 0.0,
+      "tcp_out_buffers": 0.0,
+      "tls_in_buffers": 0.0,
+      "tls_out_buffers": 0.0,
+      "io_buffers": 1.0,
+      "io_buffer_allocated_bytes": 32768.0,
+      "io_buffer_resident_bytes": 5353.472
+    }
+  },
+  "tls_after": {
+    "count": 1000,
+    "process_anonymous": 39821.312,
+    "rows": {
+      "fiber stacks (resident): unnamed": 12746.752,
+      "collector heap: other typed objects": 150.25599999999997,
+      "collector heap: socket objects": 314.88,
+      "collector heap: HTTP server objects": 908.624,
+      "collector heap: Beryl objects": 1152.1280000000002,
+      "collector heap: fibers, channels, timers": 194.432,
+      "collector heap: untyped blocks up to 16 KiB (byte buffers, array storage, closures)": 5607.919999999999,
+      "collector heap: untyped blocks over 16 KiB other than IO buffers": 147.12,
+      "IO::Buffered buffers (sockets, responses): resident pages": 5332.992,
+      "glibc malloc (in use)": 0.0,
+      "remainder: collector pages resident without reachable objects (freed garbage), less untouched pages of other blocks": 13266.207999999999
+    },
+    "beryl_buffers_requested": {
+      "record_layers": 1.0,
+      "sockets": 1.0,
+      "read": 98.0,
+      "read_plaintext": 93.0,
+      "write_record": 116.0,
+      "write_scratch": 95.0,
+      "handshake": 0.0,
+      "pending_plaintext": 128.0,
+      "largest_pending_plaintext": 0.128,
+      "tcp_sockets": 1.0,
+      "tcp_in_buffers": 0.0,
+      "tcp_out_buffers": 0.0,
+      "tls_in_buffers": 0.0,
+      "tls_out_buffers": 0.0,
+      "io_buffers": 1.0,
+      "io_buffer_allocated_bytes": 32768.0,
+      "io_buffer_resident_bytes": 5365.76
+    }
+  }
+}

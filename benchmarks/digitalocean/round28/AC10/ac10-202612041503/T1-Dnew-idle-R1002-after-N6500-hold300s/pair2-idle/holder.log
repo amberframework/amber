@@ -1,0 +1,8 @@
+Unhandled exception: write (#<TCPSocket:0x72c97eb28b40>): Broken pipe (IO::Error)
+  from ?? in 'close'
+  from /opt/amber-bench/toolchains/D-old/share/crystal/src/io/buffered.cr:260:5 in '__crystal_main'
+  from /opt/amber-bench/toolchains/D-old/share/crystal/src/crystal/main.cr:174:5 in 'main'
+  from /opt/amber-bench/toolchains/D-old/share/crystal/src/crystal/system/unix/main.cr:9:12 in 'main'
+  from /lib/x86_64-linux-gnu/libc.so.6 in '??'
+  from /lib/x86_64-linux-gnu/libc.so.6 in '__libc_start_main'
+  from /opt/amber-bench/bin/hold_idle_connections in '_start'

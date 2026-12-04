@@ -1,0 +1,52 @@
+[
+  {
+    "label": "level 0",
+    "held": 0,
+    "snapshot": {
+      "raw": "@pid 26762\n@time 1796400502.873531828\n@clk 100\n@stat 26762 (schema_contract) S 1 26762 26762 0 -1 4194560 3179 0 44 0 637 846 0 0 20 0 2 0 377567 148103168 4251 18446744073709551615 103212496142336 103212501272845 140725105469584 0 0 0 0 4096 545343042 0 0 0 17 0 0 0 0 0 0 103212503239376 103212503319576 103212646903808 140725105474954 140725105475201 140725105475201 140725105475520 0\n@smaps Rss: 17008\n@smaps Pss: 14771\n@smaps Anonymous: 9408\n@net rx_bytes 8397162968\n@net tx_bytes 4909043688\n@net rx_packets 27379185\n@net tx_packets 27092433\n@sockstat 5 0 0 6 0\n@meminfo MemTotal: 469216\n@meminfo MemFree: 247492\n@meminfo MemAvailable: 307468\n@meminfo Slab: 50780\n@meminfo SReclaimable: 9860\n@meminfo SUnreclaim: 40920\n@meminfo KernelStack: 2064\n@meminfo PageTables: 2380\n@established 0\n@gc 1796400502896\t8466432\t1748992\t0\t2056464\t1005324128\t287\n",
+      "smaps_kb": {
+        "rss": 17008,
+        "pss": 14771,
+        "anonymous": 9408
+      },
+      "net": {
+        "rx_bytes": 8397162968,
+        "tx_bytes": 4909043688,
+        "rx_packets": 27379185,
+        "tx_packets": 27092433
+      },
+      "meminfo_kb": {
+        "MemTotal": 469216,
+        "MemFree": 247492,
+        "MemAvailable": 307468,
+        "Slab": 50780,
+        "SReclaimable": 9860,
+        "SUnreclaim": 40920,
+        "KernelStack": 2064,
+        "PageTables": 2380
+      },
+      "pid": 26762,
+      "time": 1796400502.8735318,
+      "clk_tck": 100,
+      "utime_ticks": 637,
+      "stime_ticks": 846,
+      "sockstat": {
+        "inuse": 5,
+        "orphan": 0,
+        "tw": 0,
+        "alloc": 6,
+        "mem_pages": 0
+      },
+      "established": 0,
+      "gc": {
+        "unix_ms": 1796400502896,
+        "heap_size": 8466432,
+        "free_bytes": 1748992,
+        "unmapped_bytes": 0,
+        "bytes_since_gc": 2056464,
+        "total_bytes": 1005324128,
+        "gc_no": 287
+      }
+    }
+  }
+]

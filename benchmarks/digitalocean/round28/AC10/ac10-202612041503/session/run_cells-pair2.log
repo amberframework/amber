@@ -1,0 +1,60 @@
+2026-12-04T15:17:00Z pair2 serving before --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem (pid 4181); warmup T1-Dnew-P0-C16-R1002-before
+2026-12-04T15:18:47Z pair2 T1-Dnew-P0-C16-R1002-before pair2-run1 rps=20359 requests=1221806 statuses={"200"=>1221806} errors={}
+2026-12-04T15:18:50Z pair2 serving after --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem (pid 5231); warmup T1-Dnew-P0-C16-R1002-after
+2026-12-04T15:20:37Z pair2 T1-Dnew-P0-C16-R1002-after pair2-run1 rps=25091 requests=1505701 statuses={"200"=>1505701} errors={}
+2026-12-04T15:22:08Z pair2 T1-Dnew-P0-C16-R1002-after pair2-run2 rps=23919 requests=1435436 statuses={"200"=>1435436} errors={}
+2026-12-04T15:22:10Z pair2 serving before --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem (pid 7107); warmup T1-Dnew-P0-C16-R1002-before
+2026-12-04T15:23:58Z pair2 T1-Dnew-P0-C16-R1002-before pair2-run2 rps=26131 requests=1568073 statuses={"200"=>1568073} errors={}
+2026-12-04T15:25:29Z pair2 T1-Dnew-P0-C16-R1002-before pair2-run3 rps=23527 requests=1412163 statuses={"200"=>1412163} errors={}
+2026-12-04T15:25:31Z pair2 serving after --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem (pid 8984); warmup T1-Dnew-P0-C16-R1002-after
+2026-12-04T15:27:18Z pair2 T1-Dnew-P0-C16-R1002-after pair2-run3 rps=15359 requests=921724 statuses={"200"=>921724} errors={}
+2026-12-04T15:27:21Z pair2 serving before --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --memory-census=/var/lib/amber-bench/census.jsonl (pid 10026); warmup T0-Dnew-idle-R1002-before
+2026-12-04T15:29:02Z pair2 T0-Dnew-idle-R1002-before AT 1000 1000: target established=1000 rss=52820 kB available=257264 kB
+2026-12-04T15:29:28Z pair2 T0-Dnew-idle-R1002-before idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T15:29:31Z pair2 serving before --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --memory-census=/var/lib/amber-bench/census.jsonl (pid 11406); warmup T1-Dnew-idle-R1002-before
+2026-12-04T15:31:02Z pair2 T1-Dnew-idle-R1002-before AT 1000 1000: target established=1000 rss=83016 kB available=232040 kB
+2026-12-04T15:31:30Z pair2 T1-Dnew-idle-R1002-before idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T15:31:33Z pair2 serving after --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --memory-census=/var/lib/amber-bench/census.jsonl (pid 12724); warmup T1-Dnew-idle-R1002-after
+2026-12-04T15:32:32Z pair2 T1-Dnew-idle-R1002-after AT 1000 1000: target established=1000 rss=56676 kB available=251268 kB
+2026-12-04T15:32:59Z pair2 T1-Dnew-idle-R1002-after idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T15:33:01Z pair2 serving before --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem (pid 13829); warmup T1-Dnew-idle-R1002-before-N3750-hold300s
+2026-12-04T15:34:31Z pair2 T1-Dnew-idle-R1002-before-N3750-hold300s AT 3750 3750: target established=3750 rss=245952 kB available=44280 kB
+2026-12-04T15:39:45Z pair2 T1-Dnew-idle-R1002-before-N3750-hold300s hold of 3750 connections: survived (lowest MemAvailable 41532 kB)
+2026-12-04T15:39:59Z pair2 T1-Dnew-idle-R1002-before-N3750-hold300s idle cell done: level 0=0, AT 3750=3750, after close=0
+2026-12-04T15:40:01Z pair2 serving after --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem (pid 17054); warmup T1-Dnew-idle-R1002-after-N5500-hold300s
+2026-12-04T15:41:58Z pair2 T1-Dnew-idle-R1002-after-N5500-hold300s AT 5500 5500: target established=5500 rss=204532 kB available=75036 kB
+2026-12-04T15:47:22Z pair2 T1-Dnew-idle-R1002-after-N5500-hold300s hold of 5500 connections: survived (lowest MemAvailable 72912 kB)
+2026-12-04T15:47:36Z pair2 T1-Dnew-idle-R1002-after-N5500-hold300s idle cell done: level 0=0, AT 5500=5500, after close=0
+2026-12-04T15:47:38Z pair2 serving before --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem (pid 20742); warmup T1-Dnew-idle-R1002-before-N4000-hold300s
+2026-12-04T15:50:38Z pair2 T1-Dnew-idle-R1002-before-N4000-hold300s no after-close reading: failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.162.0.5 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date
+2026-12-04T15:50:41Z pair2 T1-Dnew-idle-R1002-before-N4000-hold300s pair2-idle FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.162.0.5 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T15:50:43Z pair2 serving after --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem (pid 22371); warmup T1-Dnew-idle-R1002-after-N6000-hold300s
+2026-12-04T15:51:57Z pair2 T1-Dnew-idle-R1002-after-N6000-hold300s AT 6000 6000: target established=6000 rss=215984 kB available=60360 kB
+2026-12-04T15:57:12Z pair2 T1-Dnew-idle-R1002-after-N6000-hold300s hold of 6000 connections: survived (lowest MemAvailable 57080 kB)
+2026-12-04T15:57:26Z pair2 T1-Dnew-idle-R1002-after-N6000-hold300s idle cell done: level 0=0, AT 6000=6000, after close=0
+2026-12-04T15:57:28Z pair2 serving before --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem (pid 25971); warmup T1-Dnew-idle-R1002-before-N4250-hold300s
+2026-12-04T16:01:12Z pair2 T1-Dnew-idle-R1002-before-N4250-hold300s AT 4250 4250: target established=4250 rss= kB available=185348 kB
+2026-12-04T16:01:12Z pair2 T1-Dnew-idle-R1002-before-N4250-hold300s only 0 of 4250 held connections are established 0 s into the hold
+2026-12-04T16:01:12Z pair2 T1-Dnew-idle-R1002-before-N4250-hold300s server 25971 lost 0 s into the 300 s hold of 4250 connections
+2026-12-04T16:01:13Z pair2 T1-Dnew-idle-R1002-before-N4250-hold300s hold of 4250 connections: LOST (lowest MemAvailable 317352 kB)
+2026-12-04T16:01:24Z pair2 T1-Dnew-idle-R1002-before-N4250-hold300s no after-close reading: failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.162.0.5 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date
+2026-12-04T16:01:26Z pair2 T1-Dnew-idle-R1002-before-N4250-hold300s idle cell done: level 0=0, AT 4250=4250
+2026-12-04T16:01:28Z pair2 serving after --host=10.162.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem (pid 27809); warmup T1-Dnew-idle-R1002-after-N6500-hold300s
+2026-12-04T16:02:44Z pair2 T1-Dnew-idle-R1002-after-N6500-hold300s AT 6500 6500: target established=6500 rss=236896 kB available=31916 kB
+2026-12-04T16:04:48Z pair2 T1-Dnew-idle-R1002-after-N6500-hold300s only 0 of 6500 held connections are established 111 s into the hold
+2026-12-04T16:04:48Z pair2 T1-Dnew-idle-R1002-after-N6500-hold300s server 27809 lost 111 s into the 300 s hold of 6500 connections
+2026-12-04T16:04:49Z pair2 T1-Dnew-idle-R1002-after-N6500-hold300s hold of 6500 connections: LOST (lowest MemAvailable 33640 kB)
+2026-12-04T16:05:00Z pair2 T1-Dnew-idle-R1002-after-N6500-hold300s no after-close reading: failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.162.0.5 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date
+2026-12-04T16:05:02Z pair2 T1-Dnew-idle-R1002-after-N6500-hold300s idle cell done: level 0=0, AT 6500=6500
+2026-12-04T16:05:03Z pair2 all cells done
