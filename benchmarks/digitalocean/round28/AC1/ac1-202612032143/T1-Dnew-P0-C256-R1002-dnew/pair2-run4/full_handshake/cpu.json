@@ -1,0 +1,13 @@
+{
+  "method": "server utime+stime delta divided by full TLS 1.3 handshakes (each with one GET), from 16 concurrent `openssl s_time -connect 10.160.0.3:41019 -new -time 10 -www /bench/filler/0/1`",
+  "clk_tck": 100,
+  "utime_ticks": 686,
+  "stime_ticks": 363,
+  "cpu_seconds": 10.49,
+  "wall_seconds": 12.037241697311401,
+  "completed_requests": 14267,
+  "cpu_microseconds_per_request": 735.263,
+  "connections_per_second": 1426.7,
+  "clients": 16,
+  "command": "openssl s_time -connect 10.160.0.3:41019 -new -time 10 -www /bench/filler/0/1"
+}

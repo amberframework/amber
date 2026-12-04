@@ -3,11 +3,14 @@
 #
 #   /usr/bin/ruby round28.rb session cells/AC0.json   # whole card: create, set up, build, calibrate, run, fetch, destroy
 #   /usr/bin/ruby round28.rb resolve cells/AC0.json   # refresh the apt pins in tools.lock.json on fresh droplets
-#   /usr/bin/ruby round28.rb cleanup                  # destroy every droplet tagged amber-capacity and its VPC
+#   /usr/bin/ruby round28.rb cleanup [SESSION_ID]     # destroy every droplet tagged amber-capacity (or one session's) and its VPC
 #   /usr/bin/ruby round28.rb preflight                # refuse to start while an earlier session's droplets exist
+#   /usr/bin/ruby round28.rb session cells/AC1-core.json --alongside ac1-202612032010
+#                                                     # start while the named sessions are still running
 #
-# Every droplet carries the tag amber-capacity and an expiry time in its name; the session
-# destroys its droplets and VPC in an ensure step and saves a doctl listing as proof.
+# Every droplet carries the tag amber-capacity, its session's tag amber-capacity-<session id>, and
+# an expiry time in its name; the session destroys its own droplets and VPC in an ensure step and
+# saves a doctl listing as proof. A session started --alongside others leaves theirs alone.
 require "json"
 require "open3"
 require "fileutils"
@@ -55,6 +58,25 @@ def rsync!(source, dest)
   run!("rsync", "-az", "-e", "ssh #{SSH_OPTS.join(" ")}", source, dest)
 end
 
+# One line of compilers.tsv: an official tarball from the downloads table, or crystal-alpha from
+# pinned Homebrew (brew, homebrew/core and tap commits, and the package version).
+def compiler_line(chain, compiler)
+  if (brew = compiler["homebrew"])
+    "#{chain}\thomebrew\t#{brew.values_at("brew_commit", "core_commit", "tap_commit", "compiler_version").join(" ")}\n"
+  else
+    "#{chain}\tdownload\t#{compiler.fetch("download")}\n"
+  end
+end
+
+# A binary's compiler and flags: its own, or the cells file's defaults.
+def binary_compiler(plan, spec)
+  spec.fetch("compiler", plan["compiler"])
+end
+
+def binary_flags(plan, spec)
+  spec.fetch("build_flags", plan["build_flags"])
+end
+
 # The remote scripts read plain text rendered from the lock, so the base image needs no JSON tool.
 def render_generated(dir)
   FileUtils.rm_rf(dir)
@@ -64,7 +86,7 @@ def render_generated(dir)
   end
   LOCK.fetch("apt_wanted").each { |role, names| File.write(File.join(dir, "apt-wanted-#{role}.txt"), names.join("\n") + "\n") }
   File.write(File.join(dir, "downloads.tsv"), LOCK.fetch("downloads").map { |name, d| "#{name}\t#{d["url"]}\t#{d["sha256"]}\n" }.join)
-  File.write(File.join(dir, "compilers.tsv"), LOCK.fetch("compilers").map { |chain, c| "#{chain}\t#{c["download"]}\n" }.join)
+  File.write(File.join(dir, "compilers.tsv"), LOCK.fetch("compilers").map { |chain, c| compiler_line(chain, c) }.join)
 end
 
 def user_data
@@ -83,18 +105,30 @@ def user_data
   YAML
 end
 
+# The session this process owns: nil for the whole-harness commands (cleanup, resolve), else
+# its session id. Cleanup and the proof listing cover only the owned scope.
+$scope = nil
+
+def scope_tag
+  $scope ? "#{TAG}-#{$scope}" : TAG
+end
+
 def tagged_droplets
-  doctl_json("compute", "droplet", "list", "--tag-name", TAG)
+  doctl_json("compute", "droplet", "list", "--tag-name", scope_tag)
 end
 
 def our_vpcs
-  doctl_json("vpcs", "list").select { |vpc| vpc["name"].start_with?("#{TAG}-") }
+  doctl_json("vpcs", "list").select { |vpc| $scope ? vpc["name"] == "#{TAG}-#{$scope}" : vpc["name"].start_with?("#{TAG}-") }
 end
 
-def preflight!
-  left = tagged_droplets
+# Refuses to start while any amber-capacity droplet or VPC exists that does not belong to one of
+# the ALONGSIDE sessions (sessions known to be running now, named on the command line).
+def preflight!(alongside = [])
+  allowed_tags = alongside.map { |id| "#{TAG}-#{id}" }
+  left = doctl_json("compute", "droplet", "list", "--tag-name", TAG).reject { |d| (d["tags"] & allowed_tags).any? }
   abort "refusing to start: droplets tagged #{TAG} still exist: #{left.map { |d| d["name"] }.join(", ")} (run cleanup)" unless left.empty?
-  vpcs = our_vpcs
+  vpcs = doctl_json("vpcs", "list").select { |vpc| vpc["name"].start_with?("#{TAG}-") }
+                                   .reject { |vpc| alongside.include?(vpc["name"].delete_prefix("#{TAG}-")) }
   abort "refusing to start: VPCs from an earlier session exist: #{vpcs.map { |v| v["name"] }.join(", ")} (run cleanup)" unless vpcs.empty?
   status = run!("git", "-C", REPO, "status", "--porcelain", "--", "src", "benchmarks/schema_contract_http_server.cr", "benchmarks/digitalocean/round28/harness")
   abort "refusing to start: commit the source and harness first; a run must name a commit\n#{status}" unless status.strip.empty?
@@ -120,7 +154,7 @@ end
 
 def create_droplet(name, size, region, vpc_id)
   row = doctl_json("compute", "droplet", "create", name, "--size", size, "--image", LOCK.dig("image", "id").to_s,
-                   "--region", region, "--vpc-uuid", vpc_id, "--user-data", user_data, "--tag-name", TAG, "--wait").first
+                   "--region", region, "--vpc-uuid", vpc_id, "--user-data", user_data, "--tag-names", [TAG, scope_tag].uniq.join(","), "--wait").first
   net = row.fetch("networks").fetch("v4")
   droplet = {"name" => name, "id" => row["id"], "size" => size, "region" => region, "image_id" => row.dig("image", "id"),
              "public_ip" => net.find { |n| n["type"] == "public" }["ip_address"],
@@ -152,18 +186,19 @@ def host_facts(droplet)
   ssh!(droplet["public_ip"], "echo '== uname'; uname -a; echo '== os-release'; cat /etc/os-release; echo '== lscpu'; lscpu; echo '== meminfo'; head -5 /proc/meminfo")
 end
 
-# Destroys every droplet tagged amber-capacity and every amber-capacity-* VPC, retrying through
-# transient API failures, and raises if anything is still there after about ten minutes. The
-# proof file lists only this harness's own resources.
+# Destroys every droplet with the owned tag (one session's, or amber-capacity for a whole-harness
+# cleanup) and the owned VPCs, retrying through transient API failures, and raises if anything is
+# still there after about ten minutes. The proof file lists the owned scope and, for reference,
+# every amber-capacity droplet still running (other sessions' included).
 def destroy_everything(out_dir)
-  log "destroying droplets tagged #{TAG}"
+  log "destroying droplets tagged #{scope_tag}"
   remaining = nil
   vpcs_left = nil
   40.times do
     begin
       remaining = tagged_droplets
       unless remaining.empty?
-        system("doctl", "compute", "droplet", "delete", "--tag-name", TAG, "--force", out: File::NULL, err: File::NULL)
+        system("doctl", "compute", "droplet", "delete", "--tag-name", scope_tag, "--force", out: File::NULL, err: File::NULL)
         sleep 10
         next
       end
@@ -177,17 +212,20 @@ def destroy_everything(out_dir)
   end
   if out_dir
     FileUtils.mkdir_p(File.join(out_dir, "cleanup"))
-    listing = run!("doctl", "compute", "droplet", "list", "--tag-name", TAG, "--format", "ID,Name,Status")
+    listing = run!("doctl", "compute", "droplet", "list", "--tag-name", scope_tag, "--format", "ID,Name,Status")
+    everyone = run!("doctl", "compute", "droplet", "list", "--tag-name", TAG, "--format", "ID,Name,Status,Tags")
     vpc_names = our_vpcs.map { |vpc| vpc["name"] }
     File.write(File.join(out_dir, "cleanup", "doctl-after.txt"),
-               "checked_at #{Time.now.utc.iso8601}\n\n$ doctl compute droplet list --tag-name #{TAG}\n#{listing}\n" \
-               "amber-capacity-* VPCs remaining: #{vpc_names.empty? ? "none" : vpc_names.join(", ")}\n")
+               "checked_at #{Time.now.utc.iso8601}\n\n$ doctl compute droplet list --tag-name #{scope_tag}\n#{listing}\n" \
+               "this session's VPC remaining: #{vpc_names.empty? ? "none" : vpc_names.join(", ")}\n\n" \
+               "for reference, every droplet tagged #{TAG} (other running sessions' included):\n" \
+               "$ doctl compute droplet list --tag-name #{TAG}\n#{everyone}\n")
   end
   left = (remaining || []).size + (vpcs_left || []).size
   if remaining.nil? || vpcs_left.nil? || left > 0
     raise "cleanup incomplete or unconfirmed: droplets #{(remaining || ["unknown"]).map { |r| r.is_a?(Hash) ? r["name"] : r }.join(", ")}; VPCs #{(vpcs_left || ["unknown"]).map { |v| v.is_a?(Hash) ? v["name"] : v }.join(", ")}"
   end
-  log "cleanup verified: no tagged droplets, no amber-capacity VPCs"
+  log "cleanup verified: no droplets tagged #{scope_tag}, no owned VPCs"
 end
 
 def prices(sizes)
@@ -207,16 +245,18 @@ def in_threads(work_items)
   raise errors.first unless errors.empty?
 end
 
-def session(cells_path)
-  preflight!
+def session(cells_path, alongside)
+  preflight!(alongside)
   plan = JSON.parse(File.read(cells_path))
   card = plan.fetch("card")
   started = Time.now.utc
   session_id = "#{card.downcase}-#{started.strftime("%Y%m%d%H%M")}"
+  abort "session #{session_id} already exists; start the next one in a minute" if alongside.include?(session_id) || File.exist?(File.join(ROUND28, card, session_id))
+  $scope = session_id
   expiry = (started + MAX_DROPLET_HOURS * 3600).strftime("%Y%m%d%H%M")
   out_dir = File.join(ROUND28, card, session_id)
   FileUtils.mkdir_p(File.join(out_dir, "session"))
-  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated")
+  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{session_id}") # one folder per session: concurrent sessions each render, build and copy their own
   render_generated(generated)
   amber_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
   record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_commit" => amber_commit,
@@ -248,9 +288,15 @@ def session(cells_path)
     # benchmark server file (and its diagnostics hook) unchanged otherwise.
     builder = droplets["p1-loadgen"]
     build_dir = File.join(out_dir, "build")
+    begin
+      rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/compiler-install-*", "#{out_dir}/session/")
+    rescue => e
+      log "no Homebrew compiler install log on the builder: #{e.message[0, 120]}"
+    end
     binaries = plan.fetch("binaries", {"head" => {"commit" => "HEAD"}})
     record["binaries"] = {}
-    binaries.each do |label, spec|
+    # Each binary builds in its own thread: a release build is one LLVM module, one core each.
+    in_threads(binaries.each_with_index.to_a) do |(label, spec), index|
       commit = spec["commit"] == "HEAD" ? amber_commit : run!("git", "-C", REPO, "rev-parse", spec.fetch("commit")).strip
       src = "/opt/amber-bench/src-#{label}"
       ssh!(builder["public_ip"], "rm -rf #{src}; mkdir -p #{src}")
@@ -258,9 +304,13 @@ def session(cells_path)
       spec.fetch("overlay", []).each do |path|
         run!("bash", "-o", "pipefail", "-c", "git -C #{REPO} show #{amber_commit}:#{path} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'cat > #{src}/#{path}'")
       end
-      log "building #{label} at #{commit[0, 12]} with #{plan["compiler"]} #{plan["build_flags"].join(" ")}"
-      ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{plan["compiler"]} '#{plan["build_flags"].join(" ")}' #{label}")
-      record["binaries"][label] = {"commit" => commit, "overlay" => spec.fetch("overlay", []), "from" => spec["commit"]}
+      compiler = binary_compiler(plan, spec)
+      flags = binary_flags(plan, spec)
+      log "building #{label} at #{commit[0, 12]} with #{compiler} #{flags.join(" ")}"
+      ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
+      $mutex.synchronize { record["binaries"][label] = {"commit" => commit, "overlay" => spec.fetch("overlay", []), "from" => spec["commit"],
+                                   "compiler" => compiler, "compiler_lock" => LOCK.dig("compilers", compiler), "build_flags" => flags,
+                                   "tls_library" => spec["tls_library"], "note" => spec["note"]} }
     end
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/", "#{build_dir}/")
     local_bin = File.join(generated, "bin")
@@ -268,6 +318,7 @@ def session(cells_path)
     FileUtils.mkdir_p(local_bin)
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/bin/", "#{local_bin}/")
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/payloads/", "#{generated}/payloads/")
+    rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/tls/", "#{generated}/tls/")
     binary_sha = binaries.keys.map { |label| File.read(File.join(build_dir, label, "binaries.sha256")) }.join.lines.to_h { |l| l.split.reverse }
     log "built: #{binary_sha}"
 
@@ -275,6 +326,7 @@ def session(cells_path)
       droplet = droplets[role]
       rsync!("#{local_bin}/", "root@#{droplet["public_ip"]}:/opt/amber-bench/bin/")
       rsync!("#{generated}/payloads/", "root@#{droplet["public_ip"]}:/opt/amber-bench/payloads/")
+      rsync!("#{generated}/tls/", "root@#{droplet["public_ip"]}:/opt/amber-bench/tls/")
       sums = ssh!(droplet["public_ip"], "cd /opt/amber-bench/bin && sha256sum #{binary_sha.keys.join(" ")}")
       sums.lines.each { |l| sha, name = l.split; raise "binary hash mismatch on #{role}" unless binary_sha[name] == sha }
     end
@@ -283,8 +335,6 @@ def session(cells_path)
     pairs.each do |k|
       target = droplets["p#{k}-target"]
       loadgen = droplets["p#{k}-loadgen"]
-      routes = plan["cells"].map { |c| c["routes"] }.uniq
-      raise "one route table per session" unless routes.size == 1
       pub = ssh!(loadgen["public_ip"], "cat /root/.ssh/target_key.pub").strip
       ssh!(target["public_ip"], "grep -qF '#{pub}' /root/.ssh/authorized_keys || echo '#{pub}' >> /root/.ssh/authorized_keys")
       ssh!(loadgen["public_ip"], "ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@#{target["vpc_ip"]} true")
@@ -325,15 +375,17 @@ def session(cells_path)
       environment = {
         "card" => card, "session_id" => session_id, "pair" => k, "region" => plan["region"],
         "target" => target, "loadgen" => loadgen, "vpc" => record["vpc"],
-        "amber_commit" => amber_commit, "compiler" => plan["compiler"], "compiler_lock" => LOCK.dig("compilers", plan["compiler"]),
+        "amber_commit" => amber_commit,
         "binaries" => record["binaries"].to_h do |label, info|
           [label, info.merge("compiler_version" => File.read(File.join(build_dir, label, "compiler-version.txt")).strip,
+                             "link_symbol_families" => File.read(File.join(build_dir, label, "link-symbol-families.tsv")),
+                             "link_readelf_file" => "build/#{label}/link-readelf.txt",
                              "build_command" => File.read(File.join(build_dir, label, "build-command.txt")).strip,
                              "link_ldd" => File.read(File.join(build_dir, label, "link-ldd.txt")),
                              "link_needed" => File.read(File.join(build_dir, label, "link-needed.txt")),
                              "link_nm_undefined_file" => "build/#{label}/link-nm-undefined.txt")]
         end,
-        "build_flags" => plan["build_flags"], "binary_sha256" => binary_sha,
+        "binary_sha256" => binary_sha, "tls_certificate_file" => "build/#{binaries.keys.first}/tls-certificate.txt",
         "tools" => LOCK["downloads"].select { |name, _| name == "oha" || name.start_with?("flamegraph") },
         "apt_lock" => LOCK["apt"], "image" => LOCK["image"], "prices" => record["prices"],
         "target_host" => File.read(File.join(out_dir, "pairs", "pair#{k}", "target-host.txt")),
@@ -344,12 +396,20 @@ def session(cells_path)
         "target_interface" => interface_for(target), "loadgen_interface" => interface_for(loadgen),
         "cells" => plan["cells"].map do |c|
           binary = c.fetch("binary", "head")
-          c.merge("binary" => binary, "name" => [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"], binary].join("-"))
+          raise "cell names unknown binary #{binary}" unless binaries.key?(binary)
+          raise "cell chain #{c["dependency_chain"]} differs from binary #{binary}'s compiler" unless binary_compiler(plan, binaries[binary]) == c["dependency_chain"]
+          kind = c.fetch("kind", "throughput")
+          name = [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"], binary].join("-")
+          name = [c["transport"], c["dependency_chain"].delete("-"), "idle", c["routes"], binary].join("-") if kind == "idle"
+          name += "-soak#{c["measured_seconds"]}s" if kind == "soak"
+          c.merge("binary" => binary, "kind" => kind, "name" => name)
         end,
         "runs_per_cell" => plan["runs_per_cell"], "warmup_seconds" => plan["warmup_seconds"], "measured_seconds" => plan["measured_seconds"],
         "handshake_seconds" => plan["handshake_seconds"], "profile_seconds" => plan["profile_seconds"],
         "out_dir" => "/opt/amber-bench/results/cells", "environment" => environment,
-        "server_arguments" => ["--host=#{target["vpc_ip"]}", "--port=#{PORT}", "--filler-routes=#{plan["cells"].first["routes"].delete("R").to_i - 2}", "--gc-stats=/var/lib/amber-bench/gc.tsv"],
+        "server_arguments" => ["--host=#{target["vpc_ip"]}", "--port=#{PORT}", "--gc-stats=/var/lib/amber-bench/gc.tsv"],
+        "tls_arguments" => ["--tls-key=/opt/amber-bench/tls/key.pem", "--tls-cert=/opt/amber-bench/tls/cert.pem"],
+        "idle_levels" => plan.fetch("idle_levels", [1_000, 10_000, 50_000]), "idle_pause_seconds" => plan.fetch("idle_pause_seconds", 30), "idle_batch" => plan.fetch("idle_batch", 250),
       }
       ssh!(loadgen["public_ip"], "cat > /opt/amber-bench/run_config.json <<'EOF'\n#{JSON.pretty_generate(config)}\nEOF")
       log "pair#{k} cells starting"
@@ -402,8 +462,9 @@ def resolve(cells_path)
   preflight!
   plan = JSON.parse(File.read(cells_path))
   session_id = "resolve-#{Time.now.utc.strftime("%Y%m%d%H%M")}"
+  $scope = session_id # its cleanup removes only its own droplets and VPC
   expiry = (Time.now.utc + 3600).strftime("%Y%m%d%H%M")
-  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated")
+  generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{session_id}")
   render_generated(generated)
   begin
     vpc = create_vpc(session_id, plan.fetch("region"))
@@ -430,9 +491,14 @@ def resolve(cells_path)
 end
 
 case ARGV.shift
-when "session" then session(ARGV.fetch(0))
+when "session"
+  cells_path = ARGV.fetch(0)
+  alongside_index = ARGV.index("--alongside")
+  session(cells_path, alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [])
 when "resolve" then resolve(ARGV.fetch(0))
-when "cleanup" then destroy_everything(nil)
+when "cleanup"
+  $scope = ARGV[0]
+  destroy_everything(nil)
 when "preflight" then preflight!; puts "preflight ok"
 else abort File.read(__FILE__).lines[1, 7].join
 end

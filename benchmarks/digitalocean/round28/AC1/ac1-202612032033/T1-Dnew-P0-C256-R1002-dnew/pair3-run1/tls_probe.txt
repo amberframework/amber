@@ -1,0 +1,17 @@
+$ openssl s_client -connect 10.161.0.7:41019 -tls1_3 -brief
+Can't use SSL_get_servername
+depth=0 CN = amber-bench
+verify error:num=18:self-signed certificate
+CONNECTION ESTABLISHED
+Protocol version: TLSv1.3
+Ciphersuite: TLS_AES_128_GCM_SHA256
+Peer certificate: CN = amber-bench
+Hash used: SHA256
+Signature type: ECDSA
+Verification error: self-signed certificate
+Server Temp Key: X25519, 253 bits
+DONE
+
+$ openssl s_client -connect 10.161.0.7:41019 -tls1_2 -brief (must fail)
+40978AB548710000:error:0A00042E:SSL routines:ssl3_read_bytes:tlsv1 alert protocol version:../ssl/record/rec_layer_s3.c:1599:SSL alert number 70
+exit status 1 (refused, as required)

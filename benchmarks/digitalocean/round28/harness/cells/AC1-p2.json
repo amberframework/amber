@@ -1,0 +1,107 @@
+{
+  "card": "AC1",
+  "pairs": 3,
+  "runs_per_cell": 5,
+  "warmup_seconds": 15,
+  "measured_seconds": 60,
+  "handshake_seconds": 10,
+  "profile_seconds": 20,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0: DigitalOcean offers no dedicated-CPU size in nyc1 on 2026-12-03, so the load generator is the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "purpose": "AC1 throughput session for P2 (schema CBOR): T0 and T1 x D-old and D-new x 16 and 256 connections on the 1,002-route table. Each run is followed by a new-connection run (a TLS 1.3 handshake per request at T1).",
+  "binaries": {
+    "dold": {
+      "commit": "HEAD",
+      "compiler": "D-old",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_openssl"
+      ],
+      "tls_library": "OpenSSL (Ubuntu libssl3)",
+      "note": "D-old: stock Crystal 1.22.3; TLS on OpenSSL through stdlib HTTP::Server#bind_tls (handshake in the connection fiber), TLS 1.3 only"
+    },
+    "dnew": {
+      "commit": "HEAD",
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "tls_library": "Beryl (Amber's vendored copy, amber/tls)",
+      "note": "D-new: crystal-alpha 1.22.3-incremental-8_2 (Mica, Beryl); TLS through Amber's own listener, Amber::TLS::Backend"
+    }
+  },
+  "cells": [
+    {
+      "transport": "T0",
+      "dependency_chain": "D-old",
+      "payload": "P2",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dold"
+    },
+    {
+      "transport": "T0",
+      "dependency_chain": "D-old",
+      "payload": "P2",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "dold"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P2",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dold"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P2",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "dold"
+    },
+    {
+      "transport": "T0",
+      "dependency_chain": "D-new",
+      "payload": "P2",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew"
+    },
+    {
+      "transport": "T0",
+      "dependency_chain": "D-new",
+      "payload": "P2",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "dnew"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": "P2",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": "P2",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "dnew"
+    }
+  ]
+}
