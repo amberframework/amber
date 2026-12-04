@@ -53,6 +53,7 @@ module Amber::Beryl::TLS
     @has_failed = false
     @is_key_update_owed = false
     @are_secrets_wiped = false
+    @has_closed_write = false
     # How many KeyUpdates this end sent.
     getter sent_key_update_count : Int32 = 0
 
@@ -126,9 +127,13 @@ module Amber::Beryl::TLS
 
     # Sends a KeyUpdate and moves to the next sending key (§4.6.3). With
     # *request_peer_update* the peer is asked to update its key too.
+    # Raises `IO::Error` after `close_write`: nothing follows close_notify
+    # (§6.1).
     def update_keys(request_peer_update : Bool = false) : Nil
+      check_write_open
       outcome = handshake_outcome
       @write_mutex.synchronize do
+        check_write_open
         request = request_peer_update ? KeyUpdateRequest::UpdateRequested : KeyUpdateRequest::UpdateNotRequested
         send_key_update(outcome, request)
         @is_key_update_owed = false
@@ -173,6 +178,7 @@ module Amber::Beryl::TLS
     # in the same record.
     def write(slice : Bytes) : Nil
       check_open
+      check_write_open
       return if slice.empty?
       return unbuffered_write(slice) if sync?
       largest_bytesize = @record_layer.largest_outgoing_fragment_bytesize
@@ -204,6 +210,47 @@ module Amber::Beryl::TLS
       self
     end
 
+    # Ends this side of the connection and keeps the other open (RFC 8446
+    # §6.1): seals and sends what was written, sends close_notify, then
+    # shuts down the write side of the socket below when it is a
+    # `::Socket`. The peer reads every record, then the end of the stream;
+    # this side goes on reading until the peer sends its own close_notify
+    # or closes, so a peer still sending is never answered with a reset.
+    # A write after it raises `IO::Error`; `close` later sends no second
+    # close_notify. Does nothing on a closed socket or a second call.
+    #
+    # ```
+    # socket.print "last response"
+    # socket.close_write
+    # socket.gets_to_end # reads until the peer closes
+    # socket.close
+    # ```
+    def close_write : Nil
+      return if @closed || @has_closed_write
+      begin
+        write_pending_plaintext unless @has_failed
+      ensure
+        @write_mutex.synchronize do
+          @has_closed_write = true
+          @record_layer.write_alert(AlertLevel::Warning, AlertDescription::CloseNotify) if @outcome && !@has_failed
+        end
+        io = @io
+        if io.is_a?(::Socket)
+          begin
+            io.close_write
+          rescue IO::Error
+            # The peer is gone already (a ::Socket::Error, or a closed
+            # socket); reads report it.
+          end
+        end
+      end
+    end
+
+    # Whether `close_write` has been called.
+    def write_closed? : Bool
+      @has_closed_write
+    end
+
     # Seals the gathered plaintext, then closes as `unbuffered_close` does.
     def close : Nil
       write_pending_plaintext unless @closed || @has_failed
@@ -217,6 +264,10 @@ module Amber::Beryl::TLS
 
     def unbuffered_write(slice : Bytes) : Nil
       with_io_errors { write_application_data(slice) }
+    end
+
+    private def check_write_open : Nil
+      raise IO::Error.new("Closed stream (the write side was closed)") if @has_closed_write
     end
 
     # :nodoc:
@@ -293,6 +344,9 @@ module Amber::Beryl::TLS
       # After a fatal alert either way, nothing more is sent (§6.2).
       raise ConnectionClosed.new("the connection failed earlier", AlertDescription::InternalError) if @has_failed
       @write_mutex.synchronize do
+        # Checked under the lock, so a writer that waited on it while
+        # `close_write` sent close_notify sends nothing after it.
+        check_write_open
         if @is_key_update_owed || is_key_worn_out?(slice.size)
           with_alert_on_failure { send_key_update(outcome, KeyUpdateRequest::UpdateNotRequested) }
           @is_key_update_owed = false

@@ -20,28 +20,32 @@ require "./server/ssl"
 
 module Amber
   module TLS
-    # The ALPN protocol the HTTPS listener offers. Amber serves HTTP/1.1.
-    LIST_OF_ALPN_PROTOCOLS = ["http/1.1"]
+    # The ALPN protocols the HTTPS listener offers, in order of preference:
+    # HTTP/2, then HTTP/1.1. A client that offers no ALPN gets HTTP/1.1.
+    LIST_OF_ALPN_PROTOCOLS = ["h2", "http/1.1"]
+
+    # The ALPN protocols offered when `server.http2.enabled` is false.
+    LIST_OF_HTTP1_ALPN_PROTOCOLS = ["http/1.1"]
 
     # Amber's TLS on Beryl: TLS 1.3, certificates verified against the
     # Mozilla roots (or a CA file the app names), no OpenSSL.
     module BerylBackend
       # Returns the server context for the PEM key and certificate chain
       # files.
-      def self.server_context(key_file : String, cert_file : String) : Beryl::TLS::Context::Server
+      def self.server_context(key_file : String, cert_file : String, list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS) : Beryl::TLS::Context::Server
         context = Beryl::TLS::Context::Server.new
         context.certificate_chain = cert_file
         context.private_key = key_file
-        context.alpn_protocols = LIST_OF_ALPN_PROTOCOLS
+        context.alpn_protocols = list_of_alpn_protocols
         context
       end
 
       # Binds *server* to *host*:*port* over TLS with the key and certificate
-      # files. Each handshake runs in its connection's fiber, on its first
+      # files, offering *list_of_alpn_protocols*. Each handshake runs in its connection's fiber, on its first
       # read, so a slow client never holds up the accept loop. Each accepted
       # connection gets `TCP_NODELAY` when *tcp_nodelay* is true.
-      def self.bind_listener(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String, reuse_port : Bool, tcp_nodelay : Bool = true) : Socket::IPAddress
-        context = server_context(key_file, cert_file)
+      def self.bind_listener(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String, reuse_port : Bool, tcp_nodelay : Bool = true, list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS) : Socket::IPAddress
+        context = server_context(key_file, cert_file, list_of_alpn_protocols)
         tcp_server = TCPServer.new(host, port, reuse_port: reuse_port)
         tls_server = Beryl::TLS::Server.new(tcp_server, context)
         tls_server.tcp_nodelay = tcp_nodelay

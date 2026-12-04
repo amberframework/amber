@@ -89,7 +89,7 @@ module Amber
       GrowHeapToStartingSize.new(settings.server.gc_initial_heap_mib).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
       handler.prepare_pipelines
-      server = HTTP::Server.new(handler)
+      server = Amber::HTTP2::DualProtocolServer.new(handler, settings.server.http2)
 
       if socket_path = unix_socket_path
         self.class.bind_unix_socket(server, socket_path)
@@ -176,7 +176,8 @@ module Amber
       # required, so `require "amber/tls"` may come before or after
       # `require "amber"`.
       {% if Amber::TLS.has_constant?(:Backend) %}
-        Amber::TLS::Backend.bind_listener(server, settings.host, settings.port, key_file, cert_file, settings.port_reuse, settings.server.tcp_nodelay?)
+        list_of_alpn_protocols = settings.server.http2.enabled? ? Amber::TLS::LIST_OF_ALPN_PROTOCOLS : Amber::TLS::LIST_OF_HTTP1_ALPN_PROTOCOLS
+        Amber::TLS::Backend.bind_listener(server, settings.host, settings.port, key_file, cert_file, settings.port_reuse, settings.server.tcp_nodelay?, list_of_alpn_protocols)
       {% else %}
         raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::LISTENER)
       {% end %}

@@ -94,6 +94,8 @@ module Amber::Beryl::TLS
     # records as it takes. The first ClientHello goes out with the legacy
     # record version 0x0301 (§5.1).
     def write_handshake(message : Bytes, *, legacy_record_version : UInt16 = ProtocolVersion::TLS_1_2) : Nil
+      # Nothing follows close_notify (§6.1), a KeyUpdate included.
+      raise ConnectionClosed.new("the connection was closed for writing", AlertDescription::CloseNotify) if @closed_for_writing
       write_content(ContentType::Handshake, message, legacy_record_version)
     end
 
