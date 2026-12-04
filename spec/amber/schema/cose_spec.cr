@@ -95,6 +95,17 @@ describe "Amber::Schema::COSE wire compatibility and stack buffers" do
     Amber::Schema::COSE.decrypt_object(IO::Memory.new(long_message), vector_provider)["note"].as_s.should eq("x" * 1500)
   end
 
+  it "writes the earlier encoder's bytes exactly from the same nonce and ciphertext" do
+    list_of_vectors.each do |message|
+      # The v2-dev layout: d0 83 44 a1011818 a2 04 4e <key id> 05 4c <nonce> 58|59 <len> <ciphertext>
+      nonce = StaticArray(UInt8, 12).new { |index| message[26 + index] }
+      ciphertext_start = message[38] == 0x58 ? 40 : 41
+      rebuilt = Amber::Schema::COSE::Encrypt0Message.new("vector-2026-12", nonce, message[ciphertext_start..])
+      rebuilt.to_bytes.should eq(message)
+      rebuilt.encoded_size.should eq(message.size)
+    end
+  end
+
   it "rejects a tampered message through decrypt_object" do
     tampered = list_of_vectors[1].dup
     tampered[tampered.size - 20] ^= 1_u8
@@ -111,6 +122,15 @@ describe "Amber::Schema::COSE wire compatibility and stack buffers" do
       Amber::Schema::COSE.decrypt_object(IO::Memory.new(sealed), vector_provider).should eq(data)
     end
   end
+end
+
+private def nonce_through_a_helper(message : Amber::Schema::COSE::Encrypt0Message) : StaticArray(UInt8, 12)
+  message.nonce
+end
+
+# True when *part* occurs inside *bytes*.
+private def bytes_include?(bytes : Bytes, part : Bytes) : Bool
+  (0..bytes.size - part.size).any? { |start| bytes[start, part.size] == part }
 end
 
 # Seals *plaintext* in an Encrypt0 envelope whose protected header is
@@ -158,10 +178,9 @@ describe "Amber::Schema::COSE protected headers" do
   end
 
   it "hands back a nonce that outlives the message value" do
-    nonce = Amber::Schema::COSE.seal0(plaintext, provider).nonce
     sealed = Amber::Schema::COSE.seal0(plaintext, provider)
-    copied = sealed.nonce
-    copied.should eq(sealed.nonce)
-    nonce.size.should eq(12)
+    nonce = nonce_through_a_helper(sealed)
+    Amber::Schema::COSE.seal0(plaintext, provider) # another call reuses the stack
+    bytes_include?(sealed.to_bytes, nonce.to_slice).should be_true
   end
 end

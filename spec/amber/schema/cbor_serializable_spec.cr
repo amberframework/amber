@@ -102,6 +102,43 @@ module CBORSerializableSpec
     end
   end
 
+  struct Profile
+    include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
+
+    getter user_name : String
+
+    @[JSON::Field(ignore_serialize: hides_email?)]
+    getter email : String
+
+    @[JSON::Serializable::Options(emit_nulls: true)]
+    def initialize(@user_name, @email, @is_email_hidden : Bool)
+    end
+
+    @[JSON::Field(ignore: true)]
+    @is_email_hidden : Bool = false
+
+    def hides_email? : Bool
+      @is_email_hidden
+    end
+  end
+
+  @[JSON::Serializable::Options(emit_nulls: true)]
+  struct Article
+    include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
+
+    getter title : String
+
+    @[JSON::Field(emit_null: false)]
+    getter subtitle : String?
+
+    getter summary : String?
+
+    def initialize(@title, @subtitle = nil, @summary = nil)
+    end
+  end
+
   struct Counter
     include Amber::Schema::CBOR::Serializable
 
@@ -339,6 +376,25 @@ describe "Amber::Schema::CBOR::Serializable and JSON::Field options" do
       CBORSerializableSpec::Payment.from_cbor(Amber::Schema::CBOR.encode({"amount_cents" => JSON::Any.new(-500_i64)}))
     end
     CBORSerializableSpec::Payment.from_cbor(Amber::Schema::CBOR.encode({"amount_cents" => JSON::Any.new(500_i64)})).amount_cents.should eq(500)
+  end
+
+  it "evaluates a runtime ignore_serialize per value, as JSON does" do
+    [true, false].each do |is_hidden|
+      profile = CBORSerializableSpec::Profile.new("ann", "ann@example.com", is_hidden)
+      sent = Amber::Schema::CBOR.decode_object(Amber::Schema::CBOR::ByteReader.new(profile.to_cbor))
+      sent.should eq(JSON.parse(profile.to_json).as_h)
+      sent.has_key?("email").should eq(!is_hidden)
+      profile.cbor_size.should eq(profile.to_cbor.size)
+    end
+  end
+
+  it "lets a field's emit_null: false win over the type's emit_nulls, as JSON does" do
+    article = CBORSerializableSpec::Article.new("t")
+    sent = Amber::Schema::CBOR.decode_object(Amber::Schema::CBOR::ByteReader.new(article.to_cbor))
+    sent.should eq(JSON.parse(article.to_json).as_h)
+    sent.has_key?("subtitle").should be_false
+    sent["summary"].raw.should be_nil
+    article.cbor_size.should eq(article.to_cbor.size)
   end
 
   it "round-trips a UInt64 past Int64's maximum" do

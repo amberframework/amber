@@ -38,6 +38,7 @@ module Amber::Schema::CBOR
   # `to_cbor` allocates the encoded bytes once.
   module Serializable
     macro included
+      # :nodoc:
       def self.new(__cbor_reader reader : ::Amber::Schema::CBOR::Reader, initial : UInt8, depth : Int32)
         new_from_cbor_reader(reader, initial, depth)
       end
@@ -61,16 +62,18 @@ module Amber::Schema::CBOR
       end
 
       macro inherited
+        # :nodoc:
         def self.new(__cbor_reader reader : ::Amber::Schema::CBOR::Reader, initial : UInt8, depth : Int32)
           new_from_cbor_reader(reader, initial, depth)
         end
       end
 
+      # :nodoc:
       def initialize(*, __cbor_reader reader : ::Amber::Schema::CBOR::Reader, initial : UInt8, depth : Int32)
         {% verbatim do %}
           {% begin %}
             {% if @type < ::JSON::Serializable::Unmapped %}
-              {% raise "Amber::Schema::CBOR::Serializable does not support JSON::Serializable::Unmapped ()" %}
+              {% raise "Amber::Schema::CBOR::Serializable does not support JSON::Serializable::Unmapped (#{@type})" %}
             {% end %}
             {% properties = {} of Nil => Nil %}
             {% for ivar in @type.instance_vars %}
@@ -175,10 +178,18 @@ module Amber::Schema::CBOR
     protected def after_initialize
     end
 
-    # Writes this value's CBOR to *io*.
-    def to_cbor(io : IO) : Nil
+    # Expands, inside `to_cbor(io)` or `cbor_size`, the one field list both
+    # use, so the size always matches the bytes written. A field is left
+    # out when its CBOR or JSON annotation says `ignore: true` or
+    # `ignore_serialize: true`; any other `ignore_serialize` expression is
+    # evaluated at run time, as `JSON::Serializable` does. A nil field is
+    # written as null when its own `emit_null` (CBOR's, else JSON's) says
+    # so, else when the type's `JSON::Serializable::Options(emit_nulls:)`
+    # does, and left out otherwise.
+    private macro __cbor_encode(io)
       {% begin %}
-        {% emits_nulls = (options = @type.annotation(::JSON::Serializable::Options)) && options[:emit_nulls] %}
+        {% options = @type.annotation(::JSON::Serializable::Options) %}
+        {% type_emits_nulls = options && options[:emit_nulls] == true %}
         {% list_of_fields = [] of Nil %}
         {% for ivar in @type.instance_vars %}
           {% ann = ivar.annotation(::Amber::Schema::CBOR::Field) %}
@@ -188,76 +199,77 @@ module Amber::Schema::CBOR
               {% raise "Amber::Schema::CBOR::Serializable does not support the #{option.id} option (#{@type}##{ivar})" %}
             {% end %}
           {% end %}
-          {% unless (ann && (ann[:ignore] || ann[:ignore_serialize])) || (json_ann && (json_ann[:ignore] || json_ann[:ignore_serialize])) %}
+          {% list_of_conditions = [] of Nil %}
+          {% is_left_out = false %}
+          {% for field_annotation in [ann, json_ann] %}
+            {% if field_annotation %}
+              {% is_left_out = true if field_annotation[:ignore] == true %}
+              {% condition = field_annotation[:ignore_serialize] %}
+              {% if condition == true %}
+                {% is_left_out = true %}
+              {% elsif condition != nil && condition != false %}
+                {% list_of_conditions << condition %}
+              {% end %}
+            {% end %}
+          {% end %}
+          {% unless is_left_out %}
             {% key = ((ann && ann[:key]) || (json_ann && json_ann[:key]) || ivar).id.stringify %}
             {% raise "Amber::Schema::CBOR::Serializable keys are printable ASCII; #{@type}'s key #{key} is not" unless key =~ /\A[ -~]*\z/ %}
             {% raise "Amber::Schema::CBOR::Serializable keys are at most 999 bytes; #{@type}'s key #{key} is longer" if key.size > 999 %}
-            {% writes_null = emits_nulls || (ann && ann[:emit_null]) || (json_ann && json_ann[:emit_null]) %}
-            {% list_of_fields << {ivar.id, key, ivar.type.nilable? && !writes_null} %}
+            {% if ann && ann[:emit_null] != nil %}
+              {% writes_null = ann[:emit_null] == true %}
+            {% elsif json_ann && json_ann[:emit_null] != nil %}
+              {% writes_null = json_ann[:emit_null] == true %}
+            {% else %}
+              {% writes_null = type_emits_nulls %}
+            {% end %}
+            {% list_of_fields << {ivar.id, key, ivar.type.nilable? && !writes_null, list_of_conditions} %}
           {% end %}
         {% end %}
         {% list_of_fields = list_of_fields.sort_by { |field| (field[1].size < 10 ? "00" : (field[1].size < 100 ? "0" : "")) + field[1].size.stringify + ":" + field[1] } %}
 
         %count = 0
+        %total = 0
         {% for field in list_of_fields %}
+          %value{field[0]} = @{{ field[0] }}
+          %included{field[0]} = true
+          {% for condition in field[3] %}
+            %included{field[0]} = false if {{ condition }}
+          {% end %}
           {% if field[2] %}
-            %count += 1 unless @{{ field[0] }}.nil?
-          {% else %}
+            %included{field[0]} = false if %value{field[0]}.nil?
+          {% end %}
+          if %included{field[0]}
             %count += 1
-          {% end %}
+            {% if io %}
+            {% else %}
+              %total += ::Amber::Schema::CBOR.text_size({{ field[1] }}) + ::Amber::Schema::CBOR.typed_size(%value{field[0]})
+            {% end %}
+          end
         {% end %}
-        ::Amber::Schema::CBOR.write_head(io, 5_u8, %count.to_u64)
-        {% for field in list_of_fields %}
-          {% if field[2] %}
-            unless (%value{field[0]} = @{{ field[0] }}).nil?
-              ::Amber::Schema::CBOR.write_text(io, {{ field[1] }})
-              ::Amber::Schema::CBOR.write_typed(io, %value{field[0]})
+
+        {% if io %}
+          ::Amber::Schema::CBOR.write_head({{ io }}, 5_u8, %count.to_u64)
+          {% for field in list_of_fields %}
+            if %included{field[0]}
+              ::Amber::Schema::CBOR.write_text({{ io }}, {{ field[1] }})
+              ::Amber::Schema::CBOR.write_typed({{ io }}, %value{field[0]})
             end
-          {% else %}
-            ::Amber::Schema::CBOR.write_text(io, {{ field[1] }})
-            ::Amber::Schema::CBOR.write_typed(io, @{{ field[0] }})
           {% end %}
+        {% else %}
+          %total + ::Amber::Schema::CBOR.head_size(%count.to_u64)
         {% end %}
       {% end %}
     end
 
+    # Writes this value's CBOR to *io*.
+    def to_cbor(io : IO) : Nil
+      __cbor_encode(io)
+    end
+
     # The number of bytes `to_cbor` writes.
     def cbor_size : Int32
-      {% begin %}
-        {% emits_nulls = (options = @type.annotation(::JSON::Serializable::Options)) && options[:emit_nulls] %}
-        {% list_of_fields = [] of Nil %}
-        {% for ivar in @type.instance_vars %}
-          {% ann = ivar.annotation(::Amber::Schema::CBOR::Field) %}
-          {% json_ann = ivar.annotation(::JSON::Field) %}
-          {% for option in [:converter, :root, :presence] %}
-            {% if (ann && ann[option]) || (json_ann && json_ann[option]) %}
-              {% raise "Amber::Schema::CBOR::Serializable does not support the #{option.id} option (#{@type}##{ivar})" %}
-            {% end %}
-          {% end %}
-          {% unless (ann && (ann[:ignore] || ann[:ignore_serialize])) || (json_ann && (json_ann[:ignore] || json_ann[:ignore_serialize])) %}
-            {% key = ((ann && ann[:key]) || (json_ann && json_ann[:key]) || ivar).id.stringify %}
-            {% raise "Amber::Schema::CBOR::Serializable keys are printable ASCII; #{@type}'s key #{key} is not" unless key =~ /\A[ -~]*\z/ %}
-            {% raise "Amber::Schema::CBOR::Serializable keys are at most 999 bytes; #{@type}'s key #{key} is longer" if key.size > 999 %}
-            {% writes_null = emits_nulls || (ann && ann[:emit_null]) || (json_ann && json_ann[:emit_null]) %}
-            {% list_of_fields << {ivar.id, key, ivar.type.nilable? && !writes_null} %}
-          {% end %}
-        {% end %}
-        {% list_of_fields = list_of_fields.sort_by { |field| (field[1].size < 10 ? "00" : (field[1].size < 100 ? "0" : "")) + field[1].size.stringify + ":" + field[1] } %}
-        %total = 0
-        %count = 0
-        {% for field in list_of_fields %}
-          {% if field[2] %}
-            unless (%value{field[0]} = @{{ field[0] }}).nil?
-              %count += 1
-              %total += ::Amber::Schema::CBOR.text_size({{ field[1] }}) + ::Amber::Schema::CBOR.typed_size(%value{field[0]})
-            end
-          {% else %}
-            %count += 1
-            %total += ::Amber::Schema::CBOR.text_size({{ field[1] }}) + ::Amber::Schema::CBOR.typed_size(@{{ field[0] }})
-          {% end %}
-        {% end %}
-        %total + ::Amber::Schema::CBOR.head_size(%count.to_u64)
-      {% end %}
+      __cbor_encode(nil)
     end
 
     # Encodes this value as CBOR into a buffer of exactly its size.

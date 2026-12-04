@@ -107,6 +107,7 @@ module Amber::Schema::COSE
     def initialize(@key_id : String, @nonce : StaticArray(UInt8, 12), @ciphertext : Bytes)
     end
 
+    # The protected header, `{1: 24}`, as written (read-only).
     def protected_bytes : Bytes
       Slice.new(PROTECTED_HEADER.to_unsafe, PROTECTED_HEADER.size, read_only: true)
     end
@@ -116,6 +117,7 @@ module Amber::Schema::COSE
       @nonce
     end
 
+    # The number of bytes `write` writes.
     def encoded_size : Int32
       CBOR.head_size(TAG_ENCRYPT0.to_u64) + 1 +
         bytes_size(PROTECTED_HEADER.size) + 1 +
@@ -124,6 +126,7 @@ module Amber::Schema::COSE
         bytes_size(ciphertext.size)
     end
 
+    # Writes the tagged COSE_Encrypt0 message to *io*.
     def write(io : IO) : Nil
       CBOR.write_head(io, 6_u8, TAG_ENCRYPT0.to_u64)
       CBOR.write_head(io, 4_u8, 3_u64)
@@ -136,6 +139,7 @@ module Amber::Schema::COSE
       CBOR.write_bytes(io, ciphertext)
     end
 
+    # The message in a buffer of exactly `encoded_size` bytes.
     def to_bytes : Bytes
       bytes = Bytes.new(encoded_size)
       write(CBOR::ByteWriter.new(bytes))

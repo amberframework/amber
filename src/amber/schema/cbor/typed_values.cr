@@ -21,6 +21,8 @@ module Amber::Schema::CBOR
       reader.read_text_after(initial)
     {% elsif T == Bool %}
       reader.read_bool_after(initial)
+    {% elsif T == Int128 || T == UInt128 %}
+      {% raise "Amber::Schema::CBOR carries integers up to 64 bits; #{T} is wider" %}
     {% elsif T == Int64 %}
       reader.read_int_after(initial)
     {% elsif T == UInt64 %}
@@ -64,14 +66,25 @@ module Amber::Schema::CBOR
     {% end %}
   end
 
+  # :nodoc:
+  # Writes *value* as CBOR, the typed counterpart of `write_json`: an
+  # overload per supported type, each writing exactly `typed_size(value)`
+  # bytes.
+  def write_typed(io : IO, value : Int128 | UInt128) : Nil
+    {% raise "Amber::Schema::CBOR carries integers up to 64 bits; Int128 and UInt128 are wider" %}
+  end
+
+  # :nodoc:
   def write_typed(io : IO, value : Nil) : Nil
     io.write_byte(NULL_BYTE)
   end
 
+  # :nodoc:
   def write_typed(io : IO, value : Bool) : Nil
     io.write_byte(value ? TRUE_BYTE : FALSE_BYTE)
   end
 
+  # :nodoc:
   def write_typed(io : IO, value : Int) : Nil
     if value >= 0
       write_head(io, 0_u8, value.to_u64)
@@ -82,23 +95,28 @@ module Amber::Schema::CBOR
 
   # Every float is written as a 64-bit float, as the tree encoder writes a
   # `JSON::Any` number, so typed and tree encodings of a value match.
+  # :nodoc:
   def write_typed(io : IO, value : Float) : Nil
     write_float(io, value)
   end
 
+  # :nodoc:
   def write_typed(io : IO, value : String) : Nil
     write_text(io, value)
   end
 
+  # :nodoc:
   def write_typed(io : IO, value : JSON::Any) : Nil
     write_json(io, value)
   end
 
+  # :nodoc:
   def write_typed(io : IO, value : Array) : Nil
     write_head(io, 4_u8, value.size.to_u64)
     value.each { |item| write_typed(io, item) }
   end
 
+  # :nodoc:
   def write_typed(io : IO, value : Hash(String, V)) : Nil forall V
     write_head(io, 5_u8, value.size.to_u64)
     each_key_in_canonical_order(value) do |key|
@@ -107,40 +125,50 @@ module Amber::Schema::CBOR
     end
   end
 
+  # :nodoc:
   def write_typed(io : IO, value : Serializable) : Nil
     value.to_cbor(io)
   end
 
+  # :nodoc:
+  # The number of bytes `write_typed` writes for *value*.
   def typed_size(value : Nil | Bool) : Int32
     1
   end
 
+  # :nodoc:
   def typed_size(value : Int) : Int32
     head_size(value >= 0 ? value.to_u64 : (-1_i128 - value.to_i128).to_u64)
   end
 
+  # :nodoc:
   def typed_size(value : Float) : Int32
     float_size(value)
   end
 
+  # :nodoc:
   def typed_size(value : String) : Int32
     text_size(value)
   end
 
+  # :nodoc:
   def typed_size(value : JSON::Any) : Int32
     encoded_size(value)
   end
 
+  # :nodoc:
   def typed_size(value : Array) : Int32
     value.sum(head_size(value.size.to_u64)) { |item| typed_size(item) }
   end
 
+  # :nodoc:
   def typed_size(value : Hash(String, V)) : Int32 forall V
     total = head_size(value.size.to_u64)
     value.each { |key, item| total += text_size(key) + typed_size(item) }
     total
   end
 
+  # :nodoc:
   def typed_size(value : Serializable) : Int32
     value.cbor_size
   end
