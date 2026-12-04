@@ -157,7 +157,7 @@ connection(classical, 50_011, group: 0x001d, server_key_bytes: 32, client_hello_
 retried = Capture.new
 connection(retried, 50_021, group: 0x001d, server_key_bytes: 32, client_hello_bytes: 1_800, retry_request: true)
 write_run(File.join(FOLDER, "T2-Dnew-P1-C16-S10-R1002-KXmlkem"), kx: "mlkem", group_seen: "X25519MLKEM768", capture: hybrid)
-write_run(File.join(FOLDER, "T2-Dnew-P1-C16-S10-R1002-KXx25519"), kx: "x25519", group_seen: "X25519", capture: classical)
+write_run(File.join(FOLDER, "T2-Dnew-P1-C16-S10-R1002-KXx25519"), kx: "x25519", group_seen: "x25519", capture: classical) # h2load prints OpenSSL's lower-case name
 write_run(File.join(FOLDER, "T2-Dnew-P0-C16-S10-R1002-KXmlkem-HPACK0"), kx: "mlkem", group_seen: "X25519MLKEM768", capture: retried)
 
 output = `/usr/bin/ruby #{File.join(HARNESS, "analyze.rb")} #{FOLDER} 2>&1`

@@ -236,6 +236,11 @@ end
 
 # The group a cell's setting asks for (environment.json cell "kx"), as TLS_GROUPS names it.
 EXPECTED_GROUPS = {"mlkem" => "X25519MLKEM768", "x25519" => "X25519"}.freeze
+# OpenSSL (and so h2load) names some groups in lower case ("x25519"); the capture decoder uses the
+# IANA names. Map either spelling onto the IANA name before comparing.
+def canonical_group_name(name)
+  EXPECTED_GROUPS.values.find { |g| g.casecmp(name).zero? } || name
+end
 
 # HTTP/2 cells (T2, T2c) run h2load, whose raw report is h2load.txt, and have no new-connection run.
 def http2_cell?(run_dir)
@@ -245,9 +250,10 @@ end
 # The server's SETTINGS and the reply's header fields from nghttp's verbose log (http2_probe.txt).
 def http2_probe(path)
   text = File.read(path)
-  settings_block = text[/recv SETTINGS frame <length=\d+, flags=0x00, stream_id=0>\n((?:\s+.*\n)+?)\s*\[/, 1] ||
-                   text[/recv SETTINGS frame <length=\d+, flags=0x00, stream_id=0>\n((?:.*\[.*\]:.*\n)+)/, 1] || ""
-  settings = settings_block.scan(/\[(SETTINGS_[A-Z_]+)\((0x[0-9a-f]+)\)\]:(\d+)/).to_h { |name, _, value| [name, value.to_i] }
+  # The server's first SETTINGS frame (not the ACK): every indented line up to nghttp's next
+  # timestamped event ("[  0.012] ..."), past the "(niv=3)" count line.
+  settings_block = text[/recv SETTINGS frame <length=\d+, flags=0x00, stream_id=0>\n((?:(?!\[\s*\d+\.\d+\]).*\n)*)/, 1] || ""
+  settings = settings_block.scan(/\[(SETTINGS_[A-Z0-9_]+)\((0x[0-9a-f]+)\):(\d+)\]/).to_h { |name, _, value| [name, value.to_i] }
   headers = text.scan(/recv \(stream_id=13?\) (\S+): (.*)$/).map { |name, value| "#{name}: #{value}" }
   {"server_settings" => settings, "reply_headers" => headers}
 end
@@ -506,7 +512,7 @@ Dir[File.join(CARD_DIR, "T*-*")].select { |d| File.directory?(d) }.sort.each do 
     # Count keys read "TLS 1.3 / cipher / group / full handshake"; the rest are per-connection figures.
     seen = runs.flat_map { |r| %w[tls_server_hellos full_handshake_server_hellos connection_setup_server_hellos].flat_map { |f| (r[f] || {}).keys } }
                .select { |k| k.start_with?("TLS ") || k.start_with?("0x") }.map { |k| k.split(" / ")[2] }.compact.uniq
-    seen |= runs.map { |r| r.dig("client_tls", "negotiated_group") }.compact.uniq
+    seen |= runs.map { |r| r.dig("client_tls", "negotiated_group") }.compact.map { |g| canonical_group_name(g) }.uniq
     wrong = seen - [expected]
     summary["cells"][cell]["group_check"] = {"expected" => expected, "seen" => seen, "valid" => wrong.empty? && !seen.empty?,
                                              "reason" => seen.empty? ? "no captured handshake for this cell" : (wrong.empty? ? nil : "negotiated #{wrong.join(", ")}, the cell asks for #{expected}")}
