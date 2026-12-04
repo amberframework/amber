@@ -28,7 +28,7 @@ def per_connection(path)
 end
 
 json_out = ARGV.index("--json") ? ARGV.delete_at(ARGV.index("--json") + 1).tap { ARGV.delete("--json") } : nil
-results = ARGV.map { |p| [File.basename(p), per_connection(p)] }.to_h
+results = ARGV.map { |p| [p.split("/").last(3).join("/"), per_connection(p)] }.to_h
 results.each do |name, (count, rows)|
   puts "== #{name}: bytes per connection at #{count}"
   rows.select { |_, v| v.abs >= 8 }.sort_by { |_, v| -v.abs }.each { |k, v| puts format("%10.0f  %s", v, k) }

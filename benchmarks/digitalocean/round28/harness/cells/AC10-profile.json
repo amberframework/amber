@@ -11,7 +11,7 @@
   "region": "nyc1",
   "card": "AC10",
   "pairs": 1,
-  "purpose": "AC10 profile: itemize memory per idle connection, T0 against T1 on Beryl main 7ae0e3b, census at 0 and 1,000 held.",
+  "purpose": "AC10 profile: itemize memory per idle connection, T0 against T1 on Beryl main 7ae0e3b and T1 on the AC10 branch, census at 0 and 1,000 held.",
   "binaries": {
     "before": {
       "commit": "HEAD",
@@ -26,6 +26,20 @@
       "shards": "dnew-beryl-7ae0e3b",
       "tls_library": "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca, amber/tls",
       "note": "D-new: crystal-alpha 1.22.3-incremental-8_2; Amber's Beryl listener; memory census on SIGUSR2"
+    },
+    "after": {
+      "commit": "HEAD",
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl",
+        "-Dbenchmark_memory_census"
+      ],
+      "shards": "dnew-beryl-ac10-74292a2",
+      "tls_library": "Beryl ac10/connection-memory 74292a2, amber/tls",
+      "note": "D-new: crystal-alpha 1.22.3-incremental-8_2; Amber's Beryl listener; memory census on SIGUSR2"
     }
   },
   "cells": [
@@ -37,7 +51,8 @@
       "routes": "R1002",
       "binary": "before",
       "kind": "idle",
-      "census": true
+      "census": true,
+      "holder_groups": "X25519"
     },
     {
       "transport": "T1",
@@ -47,7 +62,19 @@
       "routes": "R1002",
       "binary": "before",
       "kind": "idle",
-      "census": true
+      "census": true,
+      "holder_groups": "X25519"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "after",
+      "kind": "idle",
+      "census": true,
+      "holder_groups": "X25519"
     }
   ],
   "idle_levels": [

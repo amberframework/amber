@@ -562,6 +562,14 @@ def wait_for_settled_memory
   readings
 end
 
+# The OpenSSL groups list the idle holder offers: the cell's own (AC10 names X25519, the group
+# AC1's clients negotiated, which the stock OpenSSL 3.0 holder accepts), or with h2tools the
+# session's h2load groups.
+def holder_groups(cell)
+  return nil unless tls?(cell)
+  cell["holder_groups"] || (USES_H2TOOLS ? CONFIG.fetch("h2load_groups") : nil)
+end
+
 # Memory per held idle connection (PLAN section 4): a fresh server, warmed, settles; then the
 # holder opens keep-alive connections (each finishes its handshake and one GET) in batches.
 # Before approving each next batch the harness checks that the server is still the same process
@@ -590,7 +598,7 @@ def idle_cell(cell, dir)
   holder = "ulimit -n 200000; exec #{HOLDER} --host=#{TARGET} --port=#{PORT} " \
            "--path=#{PAYLOAD_REQUESTS["P0"]["path"]} --levels=#{levels.join(",")} --pause=#{pause} --batch=#{batch} " \
            "--status=#{status_path}#{tls?(cell) ? " --tls" : ""}#{http2?(cell) ? " --http2" : ""}" \
-           "#{USES_H2TOOLS && tls?(cell) ? " --groups='#{CONFIG.fetch("h2load_groups")}'" : ""}"
+           "#{holder_groups(cell) ? " --groups='#{holder_groups(cell)}'" : ""}"
   File.write(File.join(dir, "environment.json"), JSON.pretty_generate(CONFIG.fetch("environment").merge(
     "cell" => cell, "run_dir" => dir, "server_pid" => base["pid"], "server_arguments" => server_arguments(cell), "holder_command" => holder)) + "\n")
   rows = [{"label" => "level 0", "held" => 0, "snapshot" => base}]
