@@ -1,0 +1,45 @@
+{
+  "session": "ac5-202612040221",
+  "ceilings_players_by_pair": {
+    "pair1": 300,
+    "pair2": 300,
+    "pair3": 500
+  },
+  "ceiling_players_median": 300,
+  "ceiling_players_min": 300,
+  "ceiling_players_max": 500,
+  "held_measured_minutes": 30.16,
+  "held_p99_ms_max": 45.4,
+  "held_messages_lost": 0,
+  "held_relay_cpu_us_per_message_handled_median": 32.815,
+  "held_relay_cpu_us_per_relayed_message_median": 131.435,
+  "held_machine_cpu_us_per_message_handled_median": 47.425,
+  "held_relay_cpu_share_median": 0.267,
+  "held_machine_busy_share_median": 0.398,
+  "held_messages_undelivered": 0,
+  "held_process_kb_per_room_median": 641.7,
+  "held_process_kb_per_player_median": 160.41,
+  "held_kernel_slab_kb_per_player_median": null,
+  "ramp_kernel_slab_kb_per_player_at_ceiling_by_pair": {
+    "pair1": 3.79,
+    "pair2": 3.83,
+    "pair3": 4.06
+  },
+  "ramp_kernel_slab_kb_per_player_at_ceiling_median": 3.83,
+  "ramp_machine_kb_per_player_at_ceiling_median": 124.01,
+  "ceiling_is_lower_bound": false,
+  "held_machine_kb_per_player_median": 164.18,
+  "held_mem_available_kb_min": 220104.0,
+  "ramp_limited_by_generator": [
+    false,
+    false,
+    false
+  ],
+  "held_payload_bytes_per_player_per_s_median": 12833.45,
+  "held_wire_rx_bytes_per_player_per_s_median": 3827.286,
+  "held_wire_tx_bytes_per_player_per_s_median": 12759.159,
+  "held_loadgen_busy_share_max": 0.303,
+  "errors": [
+
+  ]
+}

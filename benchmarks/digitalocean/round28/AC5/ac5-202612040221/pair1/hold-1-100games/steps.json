@@ -1,0 +1,79 @@
+{
+  "phase": "hold-1-100games",
+  "list_of_steps": [
+    100,
+    100,
+    100,
+    100,
+    100,
+    100,
+    100,
+    100,
+    100,
+    100
+  ],
+  "step_seconds": 60,
+  "relay_pid": 4645,
+  "relay_alive_at_end": true,
+  "generator_exit_statuses": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "generator_verdict": {
+    "verdict": "strained",
+    "reason": "g0: delivery_p99",
+    "games_supported": 0,
+    "strained_at": 25
+  },
+  "memory_floor": null,
+  "steps": [
+    {
+      "games": 100,
+      "games_running": 100,
+      "players": 400,
+      "games_refused": 0,
+      "measured_seconds": 60.03,
+      "delivery_p50_ms": 3.0,
+      "delivery_p99_ms": 72.6,
+      "delivery_max_ms": 264.3,
+      "position_p99_ms": 73.0,
+      "world_p99_ms": 66.7,
+      "delivery_samples": 477570,
+      "messages_lost": 0,
+      "messages_undelivered": 0,
+      "games_with_lost_messages": 0,
+      "messages_out_of_order": 0,
+      "phones_gone": 0,
+      "rejoins_this_step": 0,
+      "rejoins_turned_away_since_start": 0,
+      "relay_messages_in_per_s": 2652.9,
+      "relay_messages_out_per_s": 7972.2,
+      "relay_cpu_share_of_one_vcpu": 0.3481,
+      "relay_cpu_us_per_message_handled": 32.77,
+      "relay_cpu_us_per_relayed_message": 131.23,
+      "machine_cpu_us_per_message_handled": 46.55,
+      "target_busy_share": 0.494,
+      "target_softirq_share": 0.0905,
+      "target_steal_share": 0.0244,
+      "loadgen_busy_share": 0.2367,
+      "relay_rss_kb_median": 75624.0,
+      "relay_anonymous_kb_median": 68788.0,
+      "relay_rss_kb_at_rest": 10300.0,
+      "process_kb_per_room": 653.2,
+      "process_kb_per_player": 163.31,
+      "kernel_slab_kb_per_player": 3.15,
+      "machine_kb_per_player": 173.33,
+      "mem_available_kb_min": 242100.0,
+      "payload_bytes_per_player_per_s": 12798.7,
+      "generator_cpu_percent": 100,
+      "excluded": false,
+      "fail_reasons": [
+        "p99 72.6 ms over 50"
+      ],
+      "passed": false
+    }
+  ],
+  "passed": false
+}
