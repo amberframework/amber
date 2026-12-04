@@ -1,0 +1,802 @@
+{
+  "steal_limit": 0.1,
+  "list_of_exclusions": [
+
+  ],
+  "messages": {
+    "game_update_200b": {
+      "json_bytes": 202,
+      "cbor_bytes": 176
+    },
+    "record_2kb": {
+      "json_bytes": 2032,
+      "cbor_bytes": 1841
+    },
+    "list_50kb": {
+      "json_bytes": 49993,
+      "cbor_bytes": 41007
+    }
+  },
+  "cells": {
+    "droplet-dnew|game_update_200b|json_decode_tree": {
+      "place": "droplet-dnew",
+      "message": "game_update_200b",
+      "operation": "json_decode_tree",
+      "passes": 9,
+      "median_ns": 3595.4,
+      "min_ns": 2440.0,
+      "max_ns": 5363.1,
+      "allocated_bytes": 2624
+    },
+    "droplet-dnew|game_update_200b|json_decode_typed": {
+      "place": "droplet-dnew",
+      "message": "game_update_200b",
+      "operation": "json_decode_typed",
+      "passes": 9,
+      "median_ns": 3018.6,
+      "min_ns": 2141.9,
+      "max_ns": 4895.7,
+      "allocated_bytes": 1648
+    },
+    "droplet-dnew|game_update_200b|cbor_decode_tree": {
+      "place": "droplet-dnew",
+      "message": "game_update_200b",
+      "operation": "cbor_decode_tree",
+      "passes": 9,
+      "median_ns": 2733.7,
+      "min_ns": 1782.0,
+      "max_ns": 4452.2,
+      "allocated_bytes": 2016
+    },
+    "droplet-dnew|game_update_200b|json_encode_tree": {
+      "place": "droplet-dnew",
+      "message": "game_update_200b",
+      "operation": "json_encode_tree",
+      "passes": 9,
+      "median_ns": 2776.4,
+      "min_ns": 1732.9,
+      "max_ns": 4534.8,
+      "allocated_bytes": 928
+    },
+    "droplet-dnew|game_update_200b|json_encode_typed": {
+      "place": "droplet-dnew",
+      "message": "game_update_200b",
+      "operation": "json_encode_typed",
+      "passes": 9,
+      "median_ns": 2548.4,
+      "min_ns": 1683.7,
+      "max_ns": 4133.4,
+      "allocated_bytes": 928
+    },
+    "droplet-dnew|game_update_200b|cbor_encode_tree": {
+      "place": "droplet-dnew",
+      "message": "game_update_200b",
+      "operation": "cbor_encode_tree",
+      "passes": 9,
+      "median_ns": 1755.2,
+      "min_ns": 1103.1,
+      "max_ns": 2639.2,
+      "allocated_bytes": 1264
+    },
+    "droplet-dnew|record_2kb|json_decode_tree": {
+      "place": "droplet-dnew",
+      "message": "record_2kb",
+      "operation": "json_decode_tree",
+      "passes": 9,
+      "median_ns": 27715.6,
+      "min_ns": 14983.0,
+      "max_ns": 36219.7,
+      "allocated_bytes": 12064
+    },
+    "droplet-dnew|record_2kb|json_decode_typed": {
+      "place": "droplet-dnew",
+      "message": "record_2kb",
+      "operation": "json_decode_typed",
+      "passes": 9,
+      "median_ns": 19516.6,
+      "min_ns": 13275.9,
+      "max_ns": 30384.8,
+      "allocated_bytes": 6464
+    },
+    "droplet-dnew|record_2kb|cbor_decode_tree": {
+      "place": "droplet-dnew",
+      "message": "record_2kb",
+      "operation": "cbor_decode_tree",
+      "passes": 9,
+      "median_ns": 18093.6,
+      "min_ns": 11416.4,
+      "max_ns": 22281.0,
+      "allocated_bytes": 12688
+    },
+    "droplet-dnew|record_2kb|json_encode_tree": {
+      "place": "droplet-dnew",
+      "message": "record_2kb",
+      "operation": "json_encode_tree",
+      "passes": 9,
+      "median_ns": 17537.1,
+      "min_ns": 9948.1,
+      "max_ns": 25269.5,
+      "allocated_bytes": 6960
+    },
+    "droplet-dnew|record_2kb|json_encode_typed": {
+      "place": "droplet-dnew",
+      "message": "record_2kb",
+      "operation": "json_encode_typed",
+      "passes": 9,
+      "median_ns": 16080.8,
+      "min_ns": 10625.3,
+      "max_ns": 25335.2,
+      "allocated_bytes": 6960
+    },
+    "droplet-dnew|record_2kb|cbor_encode_tree": {
+      "place": "droplet-dnew",
+      "message": "record_2kb",
+      "operation": "cbor_encode_tree",
+      "passes": 9,
+      "median_ns": 9279.9,
+      "min_ns": 6132.1,
+      "max_ns": 16101.4,
+      "allocated_bytes": 9312
+    },
+    "droplet-dnew|list_50kb|json_decode_tree": {
+      "place": "droplet-dnew",
+      "message": "list_50kb",
+      "operation": "json_decode_tree",
+      "passes": 9,
+      "median_ns": 739149.2,
+      "min_ns": 475935.9,
+      "max_ns": 1111320.7,
+      "allocated_bytes": 346565
+    },
+    "droplet-dnew|list_50kb|json_decode_typed": {
+      "place": "droplet-dnew",
+      "message": "list_50kb",
+      "operation": "json_decode_typed",
+      "passes": 9,
+      "median_ns": 563073.1,
+      "min_ns": 368778.2,
+      "max_ns": 916994.9,
+      "allocated_bytes": 138756
+    },
+    "droplet-dnew|list_50kb|cbor_decode_tree": {
+      "place": "droplet-dnew",
+      "message": "list_50kb",
+      "operation": "cbor_decode_tree",
+      "passes": 9,
+      "median_ns": 644781.6,
+      "min_ns": 457468.4,
+      "max_ns": 1355858.3,
+      "allocated_bytes": 455314
+    },
+    "droplet-dnew|list_50kb|json_encode_tree": {
+      "place": "droplet-dnew",
+      "message": "list_50kb",
+      "operation": "json_encode_tree",
+      "passes": 9,
+      "median_ns": 467442.5,
+      "min_ns": 316153.3,
+      "max_ns": 720881.9,
+      "allocated_bytes": 132115
+    },
+    "droplet-dnew|list_50kb|json_encode_typed": {
+      "place": "droplet-dnew",
+      "message": "list_50kb",
+      "operation": "json_encode_typed",
+      "passes": 9,
+      "median_ns": 480352.1,
+      "min_ns": 343449.4,
+      "max_ns": 689244.8,
+      "allocated_bytes": 132114
+    },
+    "droplet-dnew|list_50kb|cbor_encode_tree": {
+      "place": "droplet-dnew",
+      "message": "list_50kb",
+      "operation": "cbor_encode_tree",
+      "passes": 9,
+      "median_ns": 336402.5,
+      "min_ns": 252372.8,
+      "max_ns": 504087.7,
+      "allocated_bytes": 283346
+    },
+    "droplet-dold|game_update_200b|json_decode_tree": {
+      "place": "droplet-dold",
+      "message": "game_update_200b",
+      "operation": "json_decode_tree",
+      "passes": 9,
+      "median_ns": 4107.7,
+      "min_ns": 2795.8,
+      "max_ns": 6159.7,
+      "allocated_bytes": 2624
+    },
+    "droplet-dold|game_update_200b|json_decode_typed": {
+      "place": "droplet-dold",
+      "message": "game_update_200b",
+      "operation": "json_decode_typed",
+      "passes": 9,
+      "median_ns": 4437.5,
+      "min_ns": 3024.9,
+      "max_ns": 5898.8,
+      "allocated_bytes": 1648
+    },
+    "droplet-dold|game_update_200b|cbor_decode_tree": {
+      "place": "droplet-dold",
+      "message": "game_update_200b",
+      "operation": "cbor_decode_tree",
+      "passes": 9,
+      "median_ns": 2860.7,
+      "min_ns": 1725.4,
+      "max_ns": 4225.4,
+      "allocated_bytes": 2016
+    },
+    "droplet-dold|game_update_200b|json_encode_tree": {
+      "place": "droplet-dold",
+      "message": "game_update_200b",
+      "operation": "json_encode_tree",
+      "passes": 9,
+      "median_ns": 2695.8,
+      "min_ns": 1852.1,
+      "max_ns": 3941.6,
+      "allocated_bytes": 928
+    },
+    "droplet-dold|game_update_200b|json_encode_typed": {
+      "place": "droplet-dold",
+      "message": "game_update_200b",
+      "operation": "json_encode_typed",
+      "passes": 9,
+      "median_ns": 2816.7,
+      "min_ns": 1810.8,
+      "max_ns": 4088.3,
+      "allocated_bytes": 928
+    },
+    "droplet-dold|game_update_200b|cbor_encode_tree": {
+      "place": "droplet-dold",
+      "message": "game_update_200b",
+      "operation": "cbor_encode_tree",
+      "passes": 9,
+      "median_ns": 1591.8,
+      "min_ns": 1172.0,
+      "max_ns": 2130.6,
+      "allocated_bytes": 1264
+    },
+    "droplet-dold|record_2kb|json_decode_tree": {
+      "place": "droplet-dold",
+      "message": "record_2kb",
+      "operation": "json_decode_tree",
+      "passes": 9,
+      "median_ns": 29927.6,
+      "min_ns": 22448.4,
+      "max_ns": 43670.4,
+      "allocated_bytes": 12064
+    },
+    "droplet-dold|record_2kb|json_decode_typed": {
+      "place": "droplet-dold",
+      "message": "record_2kb",
+      "operation": "json_decode_typed",
+      "passes": 9,
+      "median_ns": 25423.4,
+      "min_ns": 18080.1,
+      "max_ns": 43622.2,
+      "allocated_bytes": 6464
+    },
+    "droplet-dold|record_2kb|cbor_decode_tree": {
+      "place": "droplet-dold",
+      "message": "record_2kb",
+      "operation": "cbor_decode_tree",
+      "passes": 9,
+      "median_ns": 18563.0,
+      "min_ns": 11568.2,
+      "max_ns": 27444.4,
+      "allocated_bytes": 12688
+    },
+    "droplet-dold|record_2kb|json_encode_tree": {
+      "place": "droplet-dold",
+      "message": "record_2kb",
+      "operation": "json_encode_tree",
+      "passes": 9,
+      "median_ns": 15361.8,
+      "min_ns": 9688.2,
+      "max_ns": 22758.9,
+      "allocated_bytes": 6960
+    },
+    "droplet-dold|record_2kb|json_encode_typed": {
+      "place": "droplet-dold",
+      "message": "record_2kb",
+      "operation": "json_encode_typed",
+      "passes": 9,
+      "median_ns": 15648.6,
+      "min_ns": 10430.6,
+      "max_ns": 20845.6,
+      "allocated_bytes": 6960
+    },
+    "droplet-dold|record_2kb|cbor_encode_tree": {
+      "place": "droplet-dold",
+      "message": "record_2kb",
+      "operation": "cbor_encode_tree",
+      "passes": 9,
+      "median_ns": 8967.6,
+      "min_ns": 6376.1,
+      "max_ns": 11796.3,
+      "allocated_bytes": 9312
+    },
+    "droplet-dold|list_50kb|json_decode_tree": {
+      "place": "droplet-dold",
+      "message": "list_50kb",
+      "operation": "json_decode_tree",
+      "passes": 9,
+      "median_ns": 939547.1,
+      "min_ns": 621979.7,
+      "max_ns": 1282857.4,
+      "allocated_bytes": 346563
+    },
+    "droplet-dold|list_50kb|json_decode_typed": {
+      "place": "droplet-dold",
+      "message": "list_50kb",
+      "operation": "json_decode_typed",
+      "passes": 9,
+      "median_ns": 818315.9,
+      "min_ns": 528857.0,
+      "max_ns": 1008521.8,
+      "allocated_bytes": 138755
+    },
+    "droplet-dold|list_50kb|cbor_decode_tree": {
+      "place": "droplet-dold",
+      "message": "list_50kb",
+      "operation": "cbor_decode_tree",
+      "passes": 9,
+      "median_ns": 700585.1,
+      "min_ns": 518773.6,
+      "max_ns": 980485.4,
+      "allocated_bytes": 455315
+    },
+    "droplet-dold|list_50kb|json_encode_tree": {
+      "place": "droplet-dold",
+      "message": "list_50kb",
+      "operation": "json_encode_tree",
+      "passes": 9,
+      "median_ns": 475446.7,
+      "min_ns": 322417.7,
+      "max_ns": 694920.0,
+      "allocated_bytes": 132114
+    },
+    "droplet-dold|list_50kb|json_encode_typed": {
+      "place": "droplet-dold",
+      "message": "list_50kb",
+      "operation": "json_encode_typed",
+      "passes": 9,
+      "median_ns": 406039.7,
+      "min_ns": 296054.4,
+      "max_ns": 710257.2,
+      "allocated_bytes": 132114
+    },
+    "droplet-dold|list_50kb|cbor_encode_tree": {
+      "place": "droplet-dold",
+      "message": "list_50kb",
+      "operation": "cbor_encode_tree",
+      "passes": 9,
+      "median_ns": 306651.8,
+      "min_ns": 222521.9,
+      "max_ns": 456179.7,
+      "allocated_bytes": 283345
+    },
+    "macos-arm64-native|game_update_200b|json_decode_tree": {
+      "place": "macos-arm64-native",
+      "message": "game_update_200b",
+      "operation": "json_decode_tree",
+      "passes": 3,
+      "median_ns": 1075.8,
+      "min_ns": 1045.4,
+      "max_ns": 1086.5,
+      "allocated_bytes": 2592
+    },
+    "macos-arm64-native|game_update_200b|json_decode_typed": {
+      "place": "macos-arm64-native",
+      "message": "game_update_200b",
+      "operation": "json_decode_typed",
+      "passes": 3,
+      "median_ns": 935.6,
+      "min_ns": 902.9,
+      "max_ns": 965.9,
+      "allocated_bytes": 1648
+    },
+    "macos-arm64-native|game_update_200b|cbor_decode_tree": {
+      "place": "macos-arm64-native",
+      "message": "game_update_200b",
+      "operation": "cbor_decode_tree",
+      "passes": 3,
+      "median_ns": 746.1,
+      "min_ns": 734.1,
+      "max_ns": 769.9,
+      "allocated_bytes": 1984
+    },
+    "macos-arm64-native|game_update_200b|json_encode_tree": {
+      "place": "macos-arm64-native",
+      "message": "game_update_200b",
+      "operation": "json_encode_tree",
+      "passes": 3,
+      "median_ns": 570.3,
+      "min_ns": 552.5,
+      "max_ns": 586.2,
+      "allocated_bytes": 928
+    },
+    "macos-arm64-native|game_update_200b|json_encode_typed": {
+      "place": "macos-arm64-native",
+      "message": "game_update_200b",
+      "operation": "json_encode_typed",
+      "passes": 3,
+      "median_ns": 554.2,
+      "min_ns": 540.1,
+      "max_ns": 572.1,
+      "allocated_bytes": 928
+    },
+    "macos-arm64-native|game_update_200b|cbor_encode_tree": {
+      "place": "macos-arm64-native",
+      "message": "game_update_200b",
+      "operation": "cbor_encode_tree",
+      "passes": 3,
+      "median_ns": 464.1,
+      "min_ns": 457.9,
+      "max_ns": 478.8,
+      "allocated_bytes": 1264
+    },
+    "macos-arm64-native|record_2kb|json_decode_tree": {
+      "place": "macos-arm64-native",
+      "message": "record_2kb",
+      "operation": "json_decode_tree",
+      "passes": 3,
+      "median_ns": 6646.5,
+      "min_ns": 6512.1,
+      "max_ns": 6756.8,
+      "allocated_bytes": 12064
+    },
+    "macos-arm64-native|record_2kb|json_decode_typed": {
+      "place": "macos-arm64-native",
+      "message": "record_2kb",
+      "operation": "json_decode_typed",
+      "passes": 3,
+      "median_ns": 6637.8,
+      "min_ns": 6168.8,
+      "max_ns": 6756.1,
+      "allocated_bytes": 6496
+    },
+    "macos-arm64-native|record_2kb|cbor_decode_tree": {
+      "place": "macos-arm64-native",
+      "message": "record_2kb",
+      "operation": "cbor_decode_tree",
+      "passes": 3,
+      "median_ns": 5216.1,
+      "min_ns": 4986.7,
+      "max_ns": 5321.0,
+      "allocated_bytes": 12720
+    },
+    "macos-arm64-native|record_2kb|json_encode_tree": {
+      "place": "macos-arm64-native",
+      "message": "record_2kb",
+      "operation": "json_encode_tree",
+      "passes": 3,
+      "median_ns": 3571.4,
+      "min_ns": 3459.0,
+      "max_ns": 3621.1,
+      "allocated_bytes": 5536
+    },
+    "macos-arm64-native|record_2kb|json_encode_typed": {
+      "place": "macos-arm64-native",
+      "message": "record_2kb",
+      "operation": "json_encode_typed",
+      "passes": 3,
+      "median_ns": 3476.8,
+      "min_ns": 3299.5,
+      "max_ns": 3513.9,
+      "allocated_bytes": 5536
+    },
+    "macos-arm64-native|record_2kb|cbor_encode_tree": {
+      "place": "macos-arm64-native",
+      "message": "record_2kb",
+      "operation": "cbor_encode_tree",
+      "passes": 3,
+      "median_ns": 3262.3,
+      "min_ns": 2779.8,
+      "max_ns": 3330.9,
+      "allocated_bytes": 10608
+    },
+    "macos-arm64-native|list_50kb|json_decode_tree": {
+      "place": "macos-arm64-native",
+      "message": "list_50kb",
+      "operation": "json_decode_tree",
+      "passes": 3,
+      "median_ns": 207304.8,
+      "min_ns": 198738.5,
+      "max_ns": 220492.3,
+      "allocated_bytes": 339792
+    },
+    "macos-arm64-native|list_50kb|json_decode_typed": {
+      "place": "macos-arm64-native",
+      "message": "list_50kb",
+      "operation": "json_decode_typed",
+      "passes": 3,
+      "median_ns": 189426.0,
+      "min_ns": 183298.9,
+      "max_ns": 193246.2,
+      "allocated_bytes": 140049
+    },
+    "macos-arm64-native|list_50kb|cbor_decode_tree": {
+      "place": "macos-arm64-native",
+      "message": "list_50kb",
+      "operation": "cbor_decode_tree",
+      "passes": 3,
+      "median_ns": 206135.5,
+      "min_ns": 199383.6,
+      "max_ns": 210430.7,
+      "allocated_bytes": 448543
+    },
+    "macos-arm64-native|list_50kb|json_encode_tree": {
+      "place": "macos-arm64-native",
+      "message": "list_50kb",
+      "operation": "json_encode_tree",
+      "passes": 3,
+      "median_ns": 102032.1,
+      "min_ns": 98063.6,
+      "max_ns": 102928.8,
+      "allocated_bytes": 132737
+    },
+    "macos-arm64-native|list_50kb|json_encode_typed": {
+      "place": "macos-arm64-native",
+      "message": "list_50kb",
+      "operation": "json_encode_typed",
+      "passes": 3,
+      "median_ns": 95928.6,
+      "min_ns": 94963.8,
+      "max_ns": 96954.0,
+      "allocated_bytes": 132737
+    },
+    "macos-arm64-native|list_50kb|cbor_encode_tree": {
+      "place": "macos-arm64-native",
+      "message": "list_50kb",
+      "operation": "cbor_encode_tree",
+      "passes": 3,
+      "median_ns": 103099.2,
+      "min_ns": 100382.5,
+      "max_ns": 109599.5,
+      "allocated_bytes": 283968
+    },
+    "chrome-wasm32|game_update_200b|json_decode_tree": {
+      "place": "chrome-wasm32",
+      "message": "game_update_200b",
+      "operation": "json_decode_tree",
+      "passes": 3,
+      "median_ns": 3515.1,
+      "min_ns": 3468.9,
+      "max_ns": 3632.5,
+      "allocated_bytes": 1936
+    },
+    "chrome-wasm32|game_update_200b|json_decode_typed": {
+      "place": "chrome-wasm32",
+      "message": "game_update_200b",
+      "operation": "json_decode_typed",
+      "passes": 3,
+      "median_ns": 3618.1,
+      "min_ns": 3581.8,
+      "max_ns": 3702.3,
+      "allocated_bytes": 1232
+    },
+    "chrome-wasm32|game_update_200b|cbor_decode_tree": {
+      "place": "chrome-wasm32",
+      "message": "game_update_200b",
+      "operation": "cbor_decode_tree",
+      "passes": 3,
+      "median_ns": 2251.8,
+      "min_ns": 2231.4,
+      "max_ns": 2294.8,
+      "allocated_bytes": 1520
+    },
+    "chrome-wasm32|game_update_200b|json_encode_tree": {
+      "place": "chrome-wasm32",
+      "message": "game_update_200b",
+      "operation": "json_encode_tree",
+      "passes": 3,
+      "median_ns": 2583.2,
+      "min_ns": 2557.9,
+      "max_ns": 2661.4,
+      "allocated_bytes": 744
+    },
+    "chrome-wasm32|game_update_200b|json_encode_typed": {
+      "place": "chrome-wasm32",
+      "message": "game_update_200b",
+      "operation": "json_encode_typed",
+      "passes": 3,
+      "median_ns": 2487.3,
+      "min_ns": 2454.5,
+      "max_ns": 2560,
+      "allocated_bytes": 744
+    },
+    "chrome-wasm32|game_update_200b|cbor_encode_tree": {
+      "place": "chrome-wasm32",
+      "message": "game_update_200b",
+      "operation": "cbor_encode_tree",
+      "passes": 3,
+      "median_ns": 1449.5,
+      "min_ns": 1429.1,
+      "max_ns": 1483.6,
+      "allocated_bytes": 1016
+    },
+    "chrome-wasm32|record_2kb|json_decode_tree": {
+      "place": "chrome-wasm32",
+      "message": "record_2kb",
+      "operation": "json_decode_tree",
+      "passes": 3,
+      "median_ns": 22978.5,
+      "min_ns": 22492.5,
+      "max_ns": 23601.7,
+      "allocated_bytes": 9144
+    },
+    "chrome-wasm32|record_2kb|json_decode_typed": {
+      "place": "chrome-wasm32",
+      "message": "record_2kb",
+      "operation": "json_decode_typed",
+      "passes": 3,
+      "median_ns": 23561.9,
+      "min_ns": 22944.7,
+      "max_ns": 23999.1,
+      "allocated_bytes": 5216
+    },
+    "chrome-wasm32|record_2kb|cbor_decode_tree": {
+      "place": "chrome-wasm32",
+      "message": "record_2kb",
+      "operation": "cbor_decode_tree",
+      "passes": 3,
+      "median_ns": 14161.6,
+      "min_ns": 13963.1,
+      "max_ns": 14519,
+      "allocated_bytes": 9872
+    },
+    "chrome-wasm32|record_2kb|json_encode_tree": {
+      "place": "chrome-wasm32",
+      "message": "record_2kb",
+      "operation": "json_encode_tree",
+      "passes": 3,
+      "median_ns": 15380.7,
+      "min_ns": 15179.4,
+      "max_ns": 15744.3,
+      "allocated_bytes": 6784
+    },
+    "chrome-wasm32|record_2kb|json_encode_typed": {
+      "place": "chrome-wasm32",
+      "message": "record_2kb",
+      "operation": "json_encode_typed",
+      "passes": 3,
+      "median_ns": 14908,
+      "min_ns": 14654,
+      "max_ns": 15308.5,
+      "allocated_bytes": 6784
+    },
+    "chrome-wasm32|record_2kb|cbor_encode_tree": {
+      "place": "chrome-wasm32",
+      "message": "record_2kb",
+      "operation": "cbor_encode_tree",
+      "passes": 3,
+      "median_ns": 8054.3,
+      "min_ns": 7963.3,
+      "max_ns": 8199.7,
+      "allocated_bytes": 7648
+    },
+    "chrome-wasm32|list_50kb|json_decode_tree": {
+      "place": "chrome-wasm32",
+      "message": "list_50kb",
+      "operation": "json_decode_tree",
+      "passes": 3,
+      "median_ns": 669090.9,
+      "min_ns": 660000,
+      "max_ns": 683636.4,
+      "allocated_bytes": 256656
+    },
+    "chrome-wasm32|list_50kb|json_decode_typed": {
+      "place": "chrome-wasm32",
+      "message": "list_50kb",
+      "operation": "json_decode_typed",
+      "passes": 3,
+      "median_ns": 703636.4,
+      "min_ns": 694545.5,
+      "max_ns": 714545.5,
+      "allocated_bytes": 100528
+    },
+    "chrome-wasm32|list_50kb|cbor_decode_tree": {
+      "place": "chrome-wasm32",
+      "message": "list_50kb",
+      "operation": "cbor_decode_tree",
+      "passes": 3,
+      "median_ns": 503268,
+      "min_ns": 497093,
+      "max_ns": 514534.9,
+      "allocated_bytes": 351056
+    },
+    "chrome-wasm32|list_50kb|json_encode_tree": {
+      "place": "chrome-wasm32",
+      "message": "list_50kb",
+      "operation": "json_encode_tree",
+      "passes": 3,
+      "median_ns": 534545.5,
+      "min_ns": 525454.5,
+      "max_ns": 541818.2,
+      "allocated_bytes": 131824
+    },
+    "chrome-wasm32|list_50kb|json_encode_typed": {
+      "place": "chrome-wasm32",
+      "message": "list_50kb",
+      "operation": "json_encode_typed",
+      "passes": 3,
+      "median_ns": 509090.9,
+      "min_ns": 500000,
+      "max_ns": 520000,
+      "allocated_bytes": 131824
+    },
+    "chrome-wasm32|list_50kb|cbor_encode_tree": {
+      "place": "chrome-wasm32",
+      "message": "list_50kb",
+      "operation": "cbor_encode_tree",
+      "passes": 3,
+      "median_ns": 291166.8,
+      "min_ns": 282241,
+      "max_ns": 311403.5,
+      "allocated_bytes": 233480
+    },
+    "chrome-javascript|game_update_200b|json_decode_tree": {
+      "place": "chrome-javascript",
+      "message": "game_update_200b",
+      "operation": "json_decode_tree",
+      "passes": 3,
+      "median_ns": 238.3,
+      "min_ns": 233.5,
+      "max_ns": 245,
+      "allocated_bytes": null
+    },
+    "chrome-javascript|game_update_200b|json_encode_tree": {
+      "place": "chrome-javascript",
+      "message": "game_update_200b",
+      "operation": "json_encode_tree",
+      "passes": 3,
+      "median_ns": 104,
+      "min_ns": 102.1,
+      "max_ns": 106.6,
+      "allocated_bytes": null
+    },
+    "chrome-javascript|record_2kb|json_decode_tree": {
+      "place": "chrome-javascript",
+      "message": "record_2kb",
+      "operation": "json_decode_tree",
+      "passes": 3,
+      "median_ns": 1123.9,
+      "min_ns": 1099.4,
+      "max_ns": 1196.7,
+      "allocated_bytes": null
+    },
+    "chrome-javascript|record_2kb|json_encode_tree": {
+      "place": "chrome-javascript",
+      "message": "record_2kb",
+      "operation": "json_encode_tree",
+      "passes": 3,
+      "median_ns": 579.1,
+      "min_ns": 566.7,
+      "max_ns": 611.1,
+      "allocated_bytes": null
+    },
+    "chrome-javascript|list_50kb|json_decode_tree": {
+      "place": "chrome-javascript",
+      "message": "list_50kb",
+      "operation": "json_decode_tree",
+      "passes": 3,
+      "median_ns": 35592.7,
+      "min_ns": 35083.6,
+      "max_ns": 37978.8,
+      "allocated_bytes": null
+    },
+    "chrome-javascript|list_50kb|json_encode_tree": {
+      "place": "chrome-javascript",
+      "message": "list_50kb",
+      "operation": "json_encode_tree",
+      "passes": 3,
+      "median_ns": 18173.5,
+      "min_ns": 17960.7,
+      "max_ns": 18800.4,
+      "allocated_bytes": null
+    }
+  }
+}
