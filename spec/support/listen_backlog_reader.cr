@@ -1,13 +1,14 @@
 # Reads the listen backlog the kernel holds for a TCP port on 127.0.0.1, as
 # the operating system reports it: `netstat -Lan` (maxqlen) on macOS and
 # `ss -ltn` (Send-Q) on Linux. Returns nil where neither tool reports it.
+# netstat and sysctl live in /usr/sbin, which a job runner's PATH can leave out.
 #
 # The kernel caps a backlog at `kern.ipc.somaxconn` (macOS, 128 by default)
 # or `net.core.somaxconn` (Linux), so specs ask for a backlog below 128.
 module ListenBacklogReader
   def self.backlog_of_port(port : Int32) : Int32?
     {% if flag?(:darwin) %}
-      output = run("netstat", ["-Lan", "-p", "tcp"])
+      output = run("/usr/sbin/netstat", ["-Lan", "-p", "tcp"])
       output.each_line do |line|
         queue_sizes, _, local_address = line.strip.partition(/\s+/)
         next unless local_address.strip == "127.0.0.1.#{port}"
@@ -16,7 +17,7 @@ module ListenBacklogReader
       end
       nil
     {% elsif flag?(:linux) %}
-      output = run("ss", ["-H", "-ltn", "sport = :#{port}"])
+      output = run(Process.find_executable("ss") || "/usr/bin/ss", ["-H", "-ltn", "sport = :#{port}"])
       output.each_line do |line|
         list_of_columns = line.split
         # State, Recv-Q, Send-Q (the backlog of a listening socket), local address.
@@ -32,7 +33,7 @@ module ListenBacklogReader
   # `net.core.somaxconn` on Linux. Returns nil where it cannot be read.
   def self.somaxconn : Int32?
     {% if flag?(:darwin) %}
-      run("sysctl", ["-n", "kern.ipc.somaxconn"]).strip.to_i?
+      run("/usr/sbin/sysctl", ["-n", "kern.ipc.somaxconn"]).strip.to_i?
     {% elsif flag?(:linux) %}
       File.read("/proc/sys/net/core/somaxconn").strip.to_i?
     {% else %}
