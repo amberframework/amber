@@ -5,7 +5,7 @@
   "target_size": "s-1vcpu-512mb-10gb",
   "loadgen_size": "s-8vcpu-16gb-intel",
   "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; per-step load-generator CPU (loadgen_busy_share) and the generator CPU cap prove its headroom.",
-  "purpose": "AC11 relay collector sweep: the relay before (kit main 200f029, Amber c49aa65) and after the allocation work (kit#19 a358aa4, Amber#1521 8dd2202) under AC5's load shape at fixed 300 and 600 players (75 and 150 rooms of 4, --p2p off), WebSockets over HTTP/1.1 + TLS 1.3, 3 measured minutes per phase on a fresh relay, one cell per collector setting. Picks the server.gc_* values the sample relay ships.",
+  "purpose": "AC11 relay collector sweep: the relay before (kit main 200f029, Amber c49aa65) and after the allocation work (kit#19 f488f93, Amber#1521 8dd2202) under AC5's load shape at fixed 300 and 600 players (75 and 150 rooms of 4, --p2p off), WebSockets over HTTP/1.1 + TLS 1.3, 3 measured minutes per phase on a fresh relay, one cell per collector setting. Picks the server.gc_* values the sample relay ships.",
   "compiler": "D-new",
   "relay_build_flags": [
     "--release",
@@ -19,7 +19,7 @@
     "-Dpreview_mt",
     "-Dexecution_context"
   ],
-  "kit_commit": "a358aa4a27ef8ba9059f24165315870936fc968b",
+  "kit_commit": "f488f9341241ca79d73c781cab7dec0598c9edcf",
   "kit_commit_note": "The after build's commit; the session record's kit_commit. Each relay's own commit is in kit_builds.",
   "kit_builds": [
     {
@@ -28,16 +28,16 @@
     },
     {
       "label": "after",
-      "kit_commit": "a358aa4a27ef8ba9059f24165315870936fc968b"
+      "kit_commit": "f488f9341241ca79d73c781cab7dec0598c9edcf"
     }
   ],
-  "kit_builds_note": "before: kit main 200f029, whose relay shard.lock pins Amber c49aa65; after: amber_game_kit#19 head a358aa4, pinning Amber#1521 head 8dd2202 (server.gc_max_heap_mib, gc_incremental, gc_pause_target_ms, ApplyCollectorSettings on the TLS-listener boot path). relay_load is built from after (its tooling/relay_load/relay_load_main.cr is the same at both commits).",
+  "kit_builds_note": "before: kit main 200f029, whose relay shard.lock pins Amber c49aa65; after: amber_game_kit#19 head f488f93, pinning Amber#1521 head 8dd2202 (server.gc_max_heap_mib, gc_incremental, gc_pause_target_ms, ApplyCollectorSettings on the TLS-listener boot path). relay_load is built from after (its tooling/relay_load/relay_load_main.cr is the same at both commits). f488f93 is a358aa4 plus the TLS listener offering http/1.1 alone in ALPN: session ac11gc-202612042143 (at a358aa4) found every after relay answering curl's h2 offer with HTTP/1.1 bytes, so its health check failed.",
   "relay_entry": "../../tooling/relay_load/relay_with_collector_record.cr",
   "relay_entry_files": [
     "tooling/relay_load/relay_with_collector_record.cr",
     "tooling/relay_load/record_collector_activity.cr"
   ],
-  "relay_entry_files_from": "a358aa4a27ef8ba9059f24165315870936fc968b",
+  "relay_entry_files_from": "f488f9341241ca79d73c781cab7dec0598c9edcf",
   "relay_entry_note": "Both relays are the sample relay compiled through the kit's relay_with_collector_record.cr (kit#19), which starts RecordCollectorActivity when RELAY_COLLECTOR_RECORD names a file: GC.stats (total_bytes), gc_no, CPU ticks, RSS and the collector's stop-the-world events once a second. The before tree predates the recorder, so its two files are copied in from after; the relay itself is untouched.",
   "collector_record": true,
   "generator_arguments": [
