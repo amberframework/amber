@@ -102,15 +102,25 @@ module Amber::Router::Parsers
     #
     # Each block is read into a fixed scratch buffer and checked against the
     # remaining allowance before it is kept, so an over-limit body never
-    # grows the result past the limit.
+    # grows the result past the limit. A body that fits in the scratch
+    # buffer becomes the result directly; only a longer one is gathered in
+    # an `IO::Memory`.
     def read_bounded(io : IO, max_bytes : Int, limit_name : String) : String
       # A String holds at most Int32::MAX bytes.
       cap = Math.min(max_bytes.to_i64, Int32::MAX.to_i64 - 1)
       buffer = uninitialized UInt8[SCRATCH_BYTES]
       scratch = buffer.to_slice
-      kept = IO::Memory.new
-      total = 0_i64
+      filled = 0
 
+      while filled < SCRATCH_BYTES && (count = io.read(scratch[filled..])) > 0
+        filled += count
+        exceed!(limit_name, max_bytes) if filled > cap
+      end
+      return String.new(scratch[0, filled]) if filled < SCRATCH_BYTES
+
+      kept = IO::Memory.new(SCRATCH_BYTES * 2)
+      kept.write(scratch)
+      total = filled.to_i64
       while (count = io.read(scratch)) > 0
         total += count
         exceed!(limit_name, max_bytes) if total > cap
