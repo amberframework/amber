@@ -1,0 +1,232 @@
+{
+  "card": "AC7",
+  "recorded_at": "2026-12-04T03:36:41Z",
+  "amber_commit": "f4d32bd74523907b233afcc2bb1f1d93ff934ce4",
+  "kit_commit": "b53f95db67127fe255205dbe0e5c7be7b7c32bf8",
+  "host": {
+    "hostname": "agentc-build-mini-m4",
+    "model": "Mac16,10",
+    "cpu": "Apple M4",
+    "logical_cpus": "10",
+    "memory_bytes": "17179869184",
+    "macos": "27.2.1",
+    "load_average_at_start": "{ 3.48 2.56 2.08 }"
+  },
+  "crystal_alpha_version": "Crystal 1.22.3 (2026-11-13)\n\nLLVM: 21.1.8\nDefault target: aarch64-apple-macosx27.2",
+  "native_build_command": "crystal-alpha build --release benchmarks/codec/cbor_json_codec_bench.cr -o /Users/agentc/build/pool.noindex/ac7-mac-5228db38-20261204T033547-06ddf5/out/build/codec_bench-macos-arm64",
+  "wasm_build_command": "crystal-alpha build benchmarks/codec/cbor_json_codec_bench.cr -o /Users/agentc/build/pool.noindex/ac7-mac-5228db38-20261204T033547-06ddf5/amber/benchmarks/codec/browser/codec_bench.wasm --target wasm32-wasi -Dwithout_iconv -Dwithout_openssl -Dwithout_mt --release --verbose",
+  "wasm_build_env": {
+    "WASI_SDK_PATH": "/Users/agentc/.amber_game_kit/toolchain/wasi-33.0m-crystal-1.22.3-incremental-8/wasi-sdk",
+    "CRYSTAL_LIBRARY_PATH": "/Users/agentc/.amber_game_kit/toolchain/wasi-33.0m-crystal-1.22.3-incremental-8/wasm32-wasi-libs",
+    "PATH": "/Users/agentc/.amber_game_kit/toolchain/wasi-33.0m-crystal-1.22.3-incremental-8/binaryen/bin:/Users/agentc/.amber_game_kit/toolchain/wasi-33.0m-crystal-1.22.3-incremental-8/wasi-sdk/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  },
+  "toolchain_lock": {
+    "lock_version": 1,
+    "toolchain_version": "wasi-33.0m-crystal-1.22.3-incremental-8",
+    "toolchain_home": "~/.amber_game_kit/toolchain",
+    "crystal_alpha": {
+      "formula": "crimson-knight/agent-crystal/agent-crystal",
+      "tap_commit": "258b7e679d4beecb534816941f8f2b2ead291db0",
+      "version": "1.22.3-incremental-8",
+      "pkg_version": "1.22.3-incremental-8_2",
+      "version_line": "Crystal 1.22.3 (2026-11-13)",
+      "bottle_sha256": {
+        "arm64_tahoe": "d628c7fa7411288bfda74ebcf0334a5ca176a9a881e02dde3285a94ad8122222",
+        "arm64_linux": "b1259853ce0e83e36a060dd72a78f151e6079f4884a1dc624a7886aa5bab8c37",
+        "x86_64_linux": "5130ffa29d413538ea0017a54c062040027fa8e343ae0fa1a550f74dd9f5ac00"
+      }
+    },
+    "minecart": {
+      "formula": "amberframework/amber_cli/minecart",
+      "tap_commit": "49064b6a14f0b1dc080a68dc121d50410a9c1618",
+      "version": "2025.11.25.10",
+      "pkg_version": "2025.11.25.10_5",
+      "version_line": "Minecart 2025.11.25.10 (2026-11-25)",
+      "bottle_sha256": {
+        "arm64_tahoe": "85510030e8287a06fd0e50aa583b9dc13e871c0cf8742fc803df07629bc3e037",
+        "arm64_linux": "7604df23d6462e5d26b030a215a3731704e4bc49ce4f3ee8ff298ef258d50271",
+        "x86_64_linux": "5910d6f02e6351ae77ae16e4a954251d5d7d551c6c683270fb2d2dbf7cc82528"
+      },
+      "refused_formula": "crimson-knight/tap/shards-alpha"
+    },
+    "list_of_homebrew_dependencies": [
+      {
+        "formula": "lz4",
+        "pkg_version": "1.11.1",
+        "ghcr_repository": "homebrew/core/lz4",
+        "bottle_sha256": {
+          "arm64_golden_gate": "b2422bda202e4a59007a9189493902ac7a75423640081da43de9281a89770d5c",
+          "arm64_tahoe": "9ab0175d769ca830f573defafb22b020f3e9b4e0862ee6ee9f47e0b46a29468d",
+          "arm64_sequoia": "69c0c38e660f81b36bbd165a77d7619d2b8b6b175bf670a4840aaaaddd86a520"
+        }
+      },
+      {
+        "formula": "xz",
+        "pkg_version": "5.8.4",
+        "ghcr_repository": "homebrew/core/xz",
+        "bottle_sha256": {
+          "arm64_golden_gate": "b2b5d6523153be05c20bcc51cd358ea3dd1f4bf893748fdedb779ab508ea63ce",
+          "arm64_tahoe": "d291ad2277682238329b0e4d249e5e2c948c4b10cd64dba1963d897330ad88dd",
+          "arm64_sequoia": "c2724c0db0398134694b8366d30d14f4de376115fb54c559c331d5fd0474af76"
+        }
+      },
+      {
+        "formula": "zstd",
+        "pkg_version": "1.6.0",
+        "ghcr_repository": "homebrew/core/zstd",
+        "bottle_sha256": {
+          "arm64_golden_gate": "78df508100eba34ed911f4e3ced121d5d001f1a340ae800f38f2325df56bfe2a",
+          "arm64_tahoe": "406c93bb4ed7d09e857ba4d00e30fb72c2f6e7d610bd5e888a498b9269c957c4",
+          "arm64_sequoia": "7c49194de54641895c5c965446472552d4619e30170eb8fd9d10eef223919730"
+        }
+      },
+      {
+        "formula": "pkgconf",
+        "pkg_version": "3.0.11",
+        "ghcr_repository": "homebrew/core/pkgconf",
+        "bottle_sha256": {
+          "arm64_golden_gate": "f5da9ea7e060cd8a7d06e31bdb76dbf74e5d46d77b6657d0573ba1d548216d33",
+          "arm64_tahoe": "84d9b76f2382bca438590bb86a0e1d464147ec70d0bc9a20c25b665c29535aa3",
+          "arm64_sequoia": "984325551072d74b5c32e4c0a48464250612eaf835c39f8b23425fbaf7d3cbc1"
+        }
+      },
+      {
+        "formula": "llvm@21",
+        "pkg_version": "21.1.8_1",
+        "ghcr_repository": "homebrew/core/llvm/21",
+        "bottle_sha256": {
+          "arm64_golden_gate": "47ec474083c17dcd646723068669418c4cc2acc31162b16eebcf5cab47dbc055",
+          "arm64_tahoe": "aef68da81e94be677a2260d4901f156b54e70fbde69a92c0b47d28573eca0f8e",
+          "arm64_sequoia": "63d776e3c1865f647b9c3df8dba8ef2ab024f6f045a07b7f1cdf5af6e0d0e9c3"
+        }
+      },
+      {
+        "formula": "lld@21",
+        "pkg_version": "21.1.8_1",
+        "ghcr_repository": "homebrew/core/lld/21",
+        "bottle_sha256": {
+          "arm64_golden_gate": "5dd16f6481f378cf6f69b965afe1a877f58744cb29c07c98da160f5f500cef91",
+          "arm64_tahoe": "ac2b17659f0a2434c6ed399b3a0fe31c8d052f7433568020a692dfe6a213a1f4",
+          "arm64_sequoia": "196025bea4256271e57d59adb230f8b99f2d153cfe027b2d3af863006f7fc08d"
+        }
+      }
+    ],
+    "list_of_archives": [
+      {
+        "name": "wasi_sdk",
+        "version": "33.0+m",
+        "platform": "macos-arm64",
+        "url": "https://github.com/amberframework/amber_game_kit/releases/download/toolchain-wasi-33.0m/wasi-sdk-33.0m-macos-arm64.tar.xz",
+        "sha256": "e9536ae17a3d5d32fdc3da6f1c452049b89c02bc677cce6d316ec4935b41db6f",
+        "top_folder": "wasi-sdk",
+        "install_as": "wasi-sdk"
+      },
+      {
+        "name": "wasm32_libraries",
+        "version": "crystal-1.22.3-incremental-8",
+        "platform": "any",
+        "url": "https://github.com/amberframework/amber_game_kit/releases/download/toolchain-wasi-33.0m/wasm32-wasi-libs-crystal-1.22.3-incremental-8.tar.xz",
+        "sha256": "75f2675901008ac9c7b4cb442187a39452bd67eca695a3ded80e6c62fea35b82",
+        "top_folder": "wasm32-wasi-libs",
+        "install_as": "wasm32-wasi-libs"
+      },
+      {
+        "name": "binaryen",
+        "version": "126",
+        "platform": "macos-arm64",
+        "url": "https://github.com/WebAssembly/binaryen/releases/download/version_126/binaryen-version_126-arm64-macos.tar.gz",
+        "sha256": "3f1e1379894944531501a8ccc6b59c57f0c7a00fc136dd933f8a6b0c53515a88",
+        "top_folder": "binaryen-version_126",
+        "install_as": "binaryen"
+      }
+    ],
+    "linux_sysroot": {
+      "about": "The static x86_64-musl libraries the Linux relay links against (Alpine 3.22), each .apk by exact file name and sha256, and the linker: lld@21 from list_of_homebrew_dependencies (the WASI SDK's lld cannot read Alpine's zlib-compressed debug sections).",
+      "list_of_sources": [
+        "https://github.com/amberframework/amber_game_kit/releases/download/toolchain-linux-sysroot-1",
+        "https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64"
+      ],
+      "list_of_packages": [
+        {
+          "file": "musl-dev-1.2.5-r13.apk",
+          "sha256": "2ca496dd68c0b340b50cf9940bc2f3312eac8b56ec2d3284a621be6f0c09ffb1"
+        },
+        {
+          "file": "gc-dev-8.2.8-r1.apk",
+          "sha256": "562bea3a234e75423c9a50cc4072b87b9a7a41bcb721158953a16a9bc7aea53a"
+        },
+        {
+          "file": "gc-static-8.2.8-r1.apk",
+          "sha256": "76868185ce8fe5c00cabd8edec79b178e65314ff4b93a302baa25392721b6818"
+        },
+        {
+          "file": "gcc-14.2.0-r6.apk",
+          "sha256": "4fd10bd05784f596e5ff0adc724a94b71380fac0ac276bd257dd861e8b5822e6"
+        }
+      ],
+      "tree_sha256": "ab9f986a64d4571b8e49acf74850f2736e46e17347f30a17acab74fc981d72a9",
+      "gcc_library_dir": "usr/lib/gcc/x86_64-alpine-linux-musl/14.2.0",
+      "linker": {
+        "formula": "lld@21",
+        "executable": "bin/ld.lld",
+        "version_line": "Homebrew LLD 21.1.8 (compatible with GNU linkers)"
+      }
+    },
+    "wasm_opt": {
+      "version": "126",
+      "list_of_version_lines": [
+        "wasm-opt version 126 (version_126)",
+        "wasm-opt version 126"
+      ]
+    },
+    "chrome_for_testing": {
+      "version": "158.0.8127.88",
+      "platform": "mac-arm64",
+      "url": "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/mac-arm64/chrome-mac-arm64.zip",
+      "sha256": "6caf16b007aafaf6d4a4db252262be8ebbf0d91a2af005257e388996dbe463d6",
+      "top_folder": "chrome-mac-arm64",
+      "install_as": "chrome",
+      "executable": "chrome/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    },
+    "ruby": {
+      "local_path": "/usr/bin/ruby",
+      "local_install_prefix": "/System/Library/Frameworks/Ruby.framework/",
+      "local_version_prefix": "ruby 2.6.10",
+      "language_level": "2.6",
+      "ci_runner": "macos-26",
+      "ci_path": "/usr/bin/ruby",
+      "ci_version_prefix": "ruby 2.6.10p210"
+    },
+    "list_of_supported_amber_commits": [
+      "c49aa6549c95b77b591a9f373312ddafd1daf961"
+    ]
+  },
+  "toolchain_receipt": {
+    "sha256_by_name": {
+      "wasi_sdk": "e9536ae17a3d5d32fdc3da6f1c452049b89c02bc677cce6d316ec4935b41db6f",
+      "wasm32_libraries": "75f2675901008ac9c7b4cb442187a39452bd67eca695a3ded80e6c62fea35b82",
+      "binaryen": "3f1e1379894944531501a8ccc6b59c57f0c7a00fc136dd933f8a6b0c53515a88",
+      "chrome_for_testing": "6caf16b007aafaf6d4a4db252262be8ebbf0d91a2af005257e388996dbe463d6"
+    },
+    "version_by_name": {
+      "wasi_sdk": "33.0+m",
+      "wasm32_libraries": "crystal-1.22.3-incremental-8",
+      "binaryen": "126",
+      "chrome_for_testing": "158.0.8127.88"
+    },
+    "toolchain_version": "wasi-33.0m-crystal-1.22.3-incremental-8",
+    "tree_sha256_by_name": {
+      "wasi_sdk": "f5d5bcad971ac3170b7a7c823dfa6346ce7e6fc86900ab57190e6b395321a5c7",
+      "wasm32_libraries": "90a52c257e5a1c9f52cb84d5d29532839fe2207fd6916d0927233df8fe484aab",
+      "binaryen": "bd1834c69a329ae7c4a2c08813af503b28b1afbaccc54435dacf3003bee64e28",
+      "chrome_for_testing": "7467fa307757de956a41506b2b1edc568f45d48000d3413c586da4d2f18f80ef"
+    }
+  },
+  "chrome": "Google Chrome for Testing 158.0.8127.88",
+  "chrome_flags": "--headless=new (ChromePipe defaults, desktop profile 800x900, no CPU throttling)",
+  "binary_sha256": {
+    "codec_bench-macos-arm64": "8597f68281dbe4501552f69dae7f5da1c852635a94b1c9935d37706361250f2d",
+    "codec_bench.wasm": "f3704c901f96d700661d8e85b20104a37d82c5a3ec94a55abf272a515646cf9e"
+  },
+  "runs": 3
+}

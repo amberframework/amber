@@ -4,10 +4,12 @@ require "json"
 # 200 bytes, a record of about 2 KB, and a list of about 50 KB. Each has a
 # typed form (`JSON::Serializable`, the house rule for incoming JSON) and the
 # generic tree form (`Hash(String, JSON::Any)`) that Amber's schema parser
-# builds from both JSON and CBOR request bodies.
+# builds from both JSON and CBOR request bodies. AC7 added the typed CBOR
+# form (`Amber::Schema::CBOR::Serializable`) to the same types.
 module Amber::Benchmarks::Codec
   struct GameUpdate
     include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
 
     getter message_kind : String
     getter room_code : String
@@ -26,6 +28,7 @@ module Amber::Benchmarks::Codec
 
   struct PostalAddress
     include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
 
     getter street_line : String
     getter city_name : String
@@ -39,6 +42,7 @@ module Amber::Benchmarks::Codec
 
   struct VisitEntry
     include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
 
     getter visit_id : Int64
     getter visited_on : String
@@ -52,6 +56,7 @@ module Amber::Benchmarks::Codec
 
   struct PetRecord
     include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
 
     getter pet_id : Int64
     getter owner_account_id : String
@@ -80,6 +85,7 @@ module Amber::Benchmarks::Codec
 
   struct PetSummary
     include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
 
     getter pet_id : Int64
     getter pet_name : String
@@ -98,6 +104,7 @@ module Amber::Benchmarks::Codec
 
   struct PetSummaryPage
     include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
 
     getter page_number : Int64
     getter per_page : Int64

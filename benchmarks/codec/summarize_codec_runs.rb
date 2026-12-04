@@ -14,7 +14,7 @@ require "json"
 require "fileutils"
 
 STEAL_LIMIT = 0.10
-LIST_OF_OPERATIONS = %w[json_decode_tree json_decode_typed cbor_decode_tree json_encode_tree json_encode_typed cbor_encode_tree].freeze
+LIST_OF_OPERATIONS = %w[json_decode_tree json_decode_typed cbor_decode_tree cbor_decode_typed json_encode_tree json_encode_typed cbor_encode_tree cbor_encode_typed].freeze
 LIST_OF_MESSAGES = %w[game_update_200b record_2kb list_50kb].freeze
 LIST_OF_PLACES = %w[droplet-dnew droplet-dold macos-arm64-native chrome-wasm32 chrome-javascript].freeze
 PLACE_LABEL = {
@@ -25,8 +25,8 @@ PLACE_LABEL = {
   "chrome-javascript" => "Chrome for Testing 158, the browser's own JSON",
 }.freeze
 OPERATION_LABEL = {
-  "json_decode_tree" => "JSON decode (tree)", "json_decode_typed" => "JSON decode (typed)", "cbor_decode_tree" => "CBOR decode (tree)",
-  "json_encode_tree" => "JSON encode (tree)", "json_encode_typed" => "JSON encode (typed)", "cbor_encode_tree" => "CBOR encode (tree)",
+  "json_decode_tree" => "JSON decode (tree)", "json_decode_typed" => "JSON decode (typed)", "cbor_decode_tree" => "CBOR decode (tree)", "cbor_decode_typed" => "CBOR decode (typed)",
+  "json_encode_tree" => "JSON encode (tree)", "json_encode_typed" => "JSON encode (typed)", "cbor_encode_tree" => "CBOR encode (tree)", "cbor_encode_typed" => "CBOR encode (typed)",
 }.freeze
 
 def median(list)
