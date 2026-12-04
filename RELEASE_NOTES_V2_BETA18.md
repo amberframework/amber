@@ -122,6 +122,11 @@ or existing app to this beta:
 2. Run `minecart update amber`.
 3. Run `minecart install --frozen` from then on.
 
+An app that uses MySQL stays on 2.0.0-beta.17 for now. Its crystal-mysql
+0.19.0 pins Beryl 0.2.5, and this beta requires Beryl 0.2.6, so Minecart
+cannot resolve the two together. A crystal-mysql release on Beryl 0.2.6
+lifts this. Apps on PostgreSQL or SQLite are not affected.
+
 An app that sets none of the new keys changes in four ways only:
 - Every listener asks for a backlog of 4,096 instead of 128. Set
   `server.listen_backlog: 128` for the old value.

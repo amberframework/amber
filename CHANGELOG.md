@@ -10,7 +10,8 @@ deadlines, all off until an app sets them. The server speaks HTTP/2 next to
 HTTP/1.1, takes Mica 0.4.0 and Beryl 0.2.6 as shard dependencies, and gains
 a route audit, a glob-routing fix and cheaper JSON body reads. Amber CLI
 2.0.21 still pins 2.0.0-beta.17; the CLI release that pins this beta
-follows. Notes: `RELEASE_NOTES_V2_BETA18.md`.
+follows. A MySQL app stays on beta.17 until crystal-mysql moves to Beryl
+0.2.6. Notes: `RELEASE_NOTES_V2_BETA18.md`.
 
 - **Connection limits, timeouts and server tuning (Round 28, AC6).**
   `server.max_connections` caps the connections one server process holds
