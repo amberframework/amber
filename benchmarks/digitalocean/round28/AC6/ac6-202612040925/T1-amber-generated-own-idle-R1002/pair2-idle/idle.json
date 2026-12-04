@@ -1,0 +1,185 @@
+{
+  "method": "fresh server, warmed with 15 s of P0 at 16 connections, settled 10 s; the holder opens keep-alive connections in batches of 250, each completes its handshake and one GET, then idles; the harness approves each next batch only while the server is the same process and the target's MemAvailable is above the floor; at each level the target is read after half the pause (at most 15 s); per-connection bytes are (value at the level - value at level 0) / connections held",
+  "levels": [
+    1000
+  ],
+  "pause_seconds": 30,
+  "batch": 250,
+  "memory_floor_kb": 32768,
+  "outcome": "complete",
+  "memory_stop": null,
+  "server_lost": null,
+  "rows": [
+    {
+      "label": "level 0",
+      "held_by_client": 0,
+      "established_on_target": 0,
+      "process_rss_kb": 29192,
+      "process_anonymous_kb": 20484,
+      "kernel_tcp_mem_pages": 242,
+      "tcp_inuse": 5,
+      "meminfo_kb": {
+        "MemTotal": 469216,
+        "MemFree": 138760,
+        "MemAvailable": 273504,
+        "Slab": 75504,
+        "SReclaimable": 32816,
+        "SUnreclaim": 42688,
+        "KernelStack": 2080,
+        "PageTables": 3028
+      },
+      "gc": null,
+      "process_tree": {
+        "processes": 1,
+        "rss_kb": 29192,
+        "pss_kb": 26884,
+        "anonymous_kb": 20484,
+        "cpu_usage_usec": 14331585
+      },
+      "process_tree_units": {
+        "amber-bench": {
+          "main_pid": 65097,
+          "cpu_usage_usec": 14331585,
+          "cpu_user_usec": 7408087,
+          "cpu_system_usec": 6923498,
+          "processes": [
+            {
+              "pid": 65097,
+              "comm": "amber_generated",
+              "rss_kb": 29192,
+              "pss_kb": 26884,
+              "anonymous_kb": 20484
+            }
+          ]
+        }
+      },
+      "per_connection_bytes_by_established": {
+        "process_tree_pss": null,
+        "kernel_slab": null
+      },
+      "per_connection_bytes": {
+        "process_tree_pss": null,
+        "process_tree_rss": null,
+        "process_rss": null,
+        "process_anonymous": null,
+        "kernel_tcp_buffers": null,
+        "kernel_slab": null,
+        "whole_machine_mem_available_drop": null
+      }
+    },
+    {
+      "label": "AT 1000",
+      "held_by_client": 1000,
+      "established_on_target": 1000,
+      "process_rss_kb": 87156,
+      "process_anonymous_kb": 77520,
+      "kernel_tcp_mem_pages": 242,
+      "tcp_inuse": 1005,
+      "meminfo_kb": {
+        "MemTotal": 469216,
+        "MemFree": 73076,
+        "MemAvailable": 208600,
+        "Slab": 79500,
+        "SReclaimable": 33568,
+        "SUnreclaim": 45932,
+        "KernelStack": 2112,
+        "PageTables": 7244
+      },
+      "gc": null,
+      "process_tree": {
+        "processes": 1,
+        "rss_kb": 87156,
+        "pss_kb": 84843,
+        "anonymous_kb": 77520,
+        "cpu_usage_usec": 15147396
+      },
+      "process_tree_units": {
+        "amber-bench": {
+          "main_pid": 65097,
+          "cpu_usage_usec": 15147396,
+          "cpu_user_usec": 7966856,
+          "cpu_system_usec": 7180540,
+          "processes": [
+            {
+              "pid": 65097,
+              "comm": "amber_generated",
+              "rss_kb": 87156,
+              "pss_kb": 84843,
+              "anonymous_kb": 77520
+            }
+          ]
+        }
+      },
+      "per_connection_bytes_by_established": {
+        "process_tree_pss": 59350,
+        "kernel_slab": 4092
+      },
+      "per_connection_bytes": {
+        "process_tree_pss": 59350,
+        "process_tree_rss": 59355,
+        "process_rss": 59355,
+        "process_anonymous": 58405,
+        "kernel_tcp_buffers": 0,
+        "kernel_slab": 4092,
+        "whole_machine_mem_available_drop": 66462
+      }
+    },
+    {
+      "label": "after close",
+      "held_by_client": 0,
+      "established_on_target": 0,
+      "process_rss_kb": 62040,
+      "process_anonymous_kb": 52404,
+      "kernel_tcp_mem_pages": 242,
+      "tcp_inuse": 5,
+      "meminfo_kb": {
+        "MemTotal": 469216,
+        "MemFree": 74584,
+        "MemAvailable": 209416,
+        "Slab": 75900,
+        "SReclaimable": 32864,
+        "SUnreclaim": 43036,
+        "KernelStack": 2096,
+        "PageTables": 4228
+      },
+      "gc": null,
+      "process_tree": {
+        "processes": 1,
+        "rss_kb": 62040,
+        "pss_kb": 59727,
+        "anonymous_kb": 52404,
+        "cpu_usage_usec": 15355234
+      },
+      "process_tree_units": {
+        "amber-bench": {
+          "main_pid": 65097,
+          "cpu_usage_usec": 15355234,
+          "cpu_user_usec": 8072458,
+          "cpu_system_usec": 7282775,
+          "processes": [
+            {
+              "pid": 65097,
+              "comm": "amber_generated",
+              "rss_kb": 62040,
+              "pss_kb": 59727,
+              "anonymous_kb": 52404
+            }
+          ]
+        }
+      },
+      "per_connection_bytes_by_established": {
+        "process_tree_pss": null,
+        "kernel_slab": null
+      },
+      "per_connection_bytes": {
+        "process_tree_pss": null,
+        "process_tree_rss": null,
+        "process_rss": null,
+        "process_anonymous": null,
+        "kernel_tcp_buffers": null,
+        "kernel_slab": null,
+        "whole_machine_mem_available_drop": null
+      }
+    }
+  ]
+}
