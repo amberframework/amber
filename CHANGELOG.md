@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+- **Beryl 0.2.7.** Amber depends on Beryl 0.2.7 (commit `3565fd8`, pinned by
+  checksum in `shard.lock`). An idle HTTPS connection holds less memory:
+  on a 512 MB droplet with 1,000 idle TLS 1.3 connections, process memory
+  per connection fell from 67.1 KB to 40.3 KB, because the handshake runs
+  in its own fiber and gives its deep stack pages back, and the buffers
+  sized for the handshake are released when it ends. Each handshake flight
+  goes out in one write. TLS key exchange now offers X25519MLKEM768 first
+  (post-quantum hybrid), with X25519 and P-256 after it.
 - **Mica and Beryl are shard dependencies.** Amber depends on the tagged
-  Mica (0.4.0) and Beryl (0.2.6) shards, pinned by commit and checksum in
+  Mica (0.4.0) and Beryl (0.2.7) shards, pinned by commit and checksum in
   `shard.lock`, instead of carrying copies under `src/amber/vendor`. The
   vendored namespaces `Amber::Mica` and `Amber::Beryl` are gone: code that
   named them uses `Mica` and `Beryl` (for example
