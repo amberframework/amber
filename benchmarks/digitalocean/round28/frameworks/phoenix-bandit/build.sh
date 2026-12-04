@@ -30,6 +30,9 @@ pin() { jq -er --arg n "$1" --arg f "$2" '.pins.downloads[$n][$f]' "$PINS"; }
 # archive index (apt then checks each downloaded .deb against that index), and apt may not add any
 # package the pins do not list.
 install_pinned_packages() {
+  # One apt run at a time when two framework builds share the load generator.
+  exec 9> /var/lock/r28-apt.lock
+  flock 9
   apt-get -o DPkg::Lock::Timeout=900 update -qq
   local specs=() spec sha got
   while read -r spec sha; do
@@ -44,6 +47,7 @@ install_pinned_packages() {
   [ -z "$extra" ] || fail "apt would install packages the pins do not list: $extra"
   apt-get -o DPkg::Lock::Timeout=900 install -y -qq --no-install-recommends --allow-downgrades "${specs[@]}" >/dev/null
   echo "apt: ${#specs[@]} pinned packages verified and installed"
+  exec 9>&-
 }
 
 # Downloads one pinned file and checks its sha256; removes it and fails on a mismatch.
