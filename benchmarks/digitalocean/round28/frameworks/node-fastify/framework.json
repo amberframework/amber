@@ -1,0 +1,52 @@
+{
+  "name": "node-fastify",
+  "display_name": "Node.js + Fastify",
+  "language": "JavaScript",
+  "runtime": {"name": "node", "version": "26.14.0"},
+  "framework": {"name": "fastify", "version": "5.12.8"},
+  "server": {"name": "node:https / node:http (Node.js core, OpenSSL bundled with Node)", "version": "26.14.0"},
+  "pins": {
+    "downloads": {
+      "node-shasums": {
+        "version": "26.14.0",
+        "url": "https://nodejs.org/dist/v26.14.0/SHASUMS256.txt",
+        "sha256": "f882e48803b3998d4719332e62cb744d16bed12ccafe58670c7a44942900ae47"
+      },
+      "node": {
+        "version": "26.14.0",
+        "url": "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz",
+        "sha256": "a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c"
+      }
+    },
+    "npm_lockfile": "package-lock.json (lockfileVersion 3, every package with sha512 integrity; npm ci checks each)",
+    "apt": []
+  },
+  "production_guides": [
+    {
+      "title": "Fastify: Recommendations (production deployment)",
+      "url": "https://fastify.dev/docs/latest/Guides/Recommendations/",
+      "what_we_applied": "one instance per vCPU (the target has 1 vCPU, and the guide says 1 vCPU is fine for throughput), response schemas for serialization, Ajv allErrors left off; the reverse-proxy advice is the Caddy row"
+    },
+    {
+      "title": "Fastify: Validation and Serialization",
+      "url": "https://fastify.dev/docs/latest/Reference/Validation-and-Serialization/",
+      "what_we_applied": "JSON schema body validation compiled by Fastify's Ajv (additionalProperties false, formats uuid and email), removeAdditional turned off so unknown properties are refused, response schema serializer"
+    },
+    {
+      "title": "Node.js, the difference between development and production",
+      "url": "https://nodejs.org/en/learn/getting-started/nodejs-the-difference-between-development-and-production",
+      "what_we_applied": "NODE_ENV=production"
+    },
+    {
+      "title": "npm ci",
+      "url": "https://docs.npmjs.com/cli/v11/commands/npm-ci",
+      "what_we_applied": "npm ci --omit=dev from the committed package-lock.json, install scripts off"
+    },
+    {
+      "title": "Node.js TLS (node:tls) documentation",
+      "url": "https://nodejs.org/api/tls.html",
+      "what_we_applied": "minVersion and maxVersion TLSv1.3, TLS_AES_128_GCM_SHA256 first with honorCipherOrder, ecdhCurve X25519:P-256, ALPN http/1.1"
+    }
+  ],
+  "process_model": "1 Node.js process (single event loop), NODE_ENV=production, Fastify logger off"
+}
