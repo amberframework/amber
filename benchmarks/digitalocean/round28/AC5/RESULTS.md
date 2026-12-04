@@ -29,11 +29,11 @@ Across the six held pairs (60 measured minutes, 25.1 million timed deliveries, 2
 
 | Prediction (PLAN H6) | Result |
 |---|---|
-| One $4 droplet carries at least a few thousand concurrent co-op players at p99 under 50 ms | **Refuted.** Median 300, lowest 200, best 600: about a tenth of "a few thousand". By memory alone the droplet would reach roughly 1,500 players (below); by CPU throughput roughly 1,600 (600 players at 36% of a vCPU). The tail-latency rule binds first. |
+| One $4 droplet carries at least a few thousand concurrent co-op players at p99 under 50 ms | **Refuted.** Median 300, lowest 200, best 600: about a tenth of "a few thousand". By memory alone the droplet would reach roughly 1,500 players (below); by CPU roughly 1,200 (at 600 players the one vCPU was 50% busy: the relay 36%, TLS included, and the kernel's network work most of the rest). The tail-latency rule binds first. |
 
 ## Method
 
-**Machines.** DigitalOcean nyc1, each pair in its own VPC (private network):
+**Machines.** DigitalOcean nyc1, each session in its own VPC (private network) shared by its three pairs:
 - target: `s-1vcpu-512mb-10gb` ($4/month, 1 vCPU, 512 MiB, 0.5 TB transfer);
 - load generator: `s-8vcpu-16gb-intel`.
 
@@ -45,7 +45,7 @@ Both run Ubuntu 24.04 (image 255376831, kernel 6.8.0-149). Droplets carry the ta
 - Flags: `--release --mcpu=x86-64-v2 -Dwithout_mt`, as the kit's production relay build.
 - It serves WebSockets on TLS 1.3 through Amber's `tls_listener` (Beryl). Each pair records an `openssl s_client -tls1_3` proof: `TLSv1.3`, `TLS_AES_128_GCM_SHA256` (`ramp/tls_probe.txt`).
 - One ECDSA certificate covers the target addresses, and the relay secret is generated on the target.
-- The relay runs under systemd, `AMBER_ENV=production`, logging at `warn`. Binary sha256: game_relay `68363b3e…e647`, relay_load `1816d05a…4e47`, the same in every session.
+- The relay runs under systemd, `AMBER_ENV=production`, logging at `warn` (the shipped production setting is `info`; at `info` the relay writes a line per connection, which this run left out). Binary sha256: game_relay `68363b3e…e647`, relay_load `1816d05a…4e47`, the same in every session.
 
 **Caps lifted.** All phones come from one load-generator address, so the relay's per-network and total caps would refuse them long before the relay strains. `game_limits` `max_active_games`, `max_rooms_in_memory`, `max_connections_per_network` and `max_new_rooms_per_network_per_hour` are set to 1,000,000, `game_cost` is lifted, and the `tls_listener`'s per-visitor and `max_open_connections` limits are lifted (`session/relay-production-p*-target.yml`). The measured ceilings are what the relay carries; the shipped caps (60 games, 320 open connections) are what it admits.
 
@@ -55,6 +55,8 @@ Both run Ubuntu 24.04 (image 255376831, kernel 6.8.0-149). Droplets carry the ta
 - Each host sends world snapshots 2.61 times a second with a 2,500-byte pad (the generator's defaults, measured active play).
 - Every position and world carries a per-sender sequence number (about 6 bytes per position), so a gap shows a lost message. After each step the generator waits 1 s and counts every sent message that never arrived as undelivered.
 - Four generator processes share each step, each with its own rooms (game numbers offset by 1,000,000) and 2 worker threads. Their reports merge step by step: counts summed, p50/p99/max the highest of the four (an upper bound on the true merged percentile). Why four processes: see "Exclusions".
+
+**Load-generator calibration.** PLAN 11a.3c asks for a calibration cell. This card measures the generator's headroom in every step instead: the load generator's busy share, from its own `/proc/stat`, with any step over 70% excluded. Each pair also records `pairs/pair<k>/iperf3.json` and `ping.txt` for the private link.
 
 **Phases.** Each pair ran a fresh relay for each phase:
 1. **Ramp:** 25 to 300 rooms in 25-room steps, 60 s each after a 10 s warmup. It stops at the first step that fails the pass rule.
@@ -106,7 +108,7 @@ Bold figure: the step failed the pass rule. †: one generator process strained 
 
 A minute at a count is easier than ten in a row. Three pairs passed 400 players in the ramp and then failed a 10-minute hold at 400:
 - 0148/pair2 failed 400 in minute 5 and 300 in minute 2, then held 200;
-- 0221/pair1 failed 400 in minute 2, then held 300;
+- 0221/pair1 failed 400 in minute 1, then held 300;
 - 0221/pair2 failed 400 in minute 6, then held 300.
 
 The tail is spiky: a collection or a burst of steal that lands in one minute is enough to fail it.
@@ -141,11 +143,13 @@ Memory is far from the limit. At 600 players the droplet still had 189 MiB avail
 
 | Measure | Bytes per player per second |
 |---|---:|
-| Relayed payload (message bodies delivered to the player) | 12,855 |
+| Relayed payload the player sends (positions, and the host's worlds) | 2,110 |
+| Relayed payload delivered to the player | 10,750 |
+| Relayed payload, sent plus delivered (`payload_bytes_per_player_per_s`) | 12,855 |
 | Target network interface, in | 3,830 |
 | Target network interface, out | 12,760 |
 
-Each player costs about 46 MB of outbound transfer per hour (12,760 B/s × 3,600). The droplet's 0.5 TB monthly transfer allowance therefore covers about 10,900 player-hours of relay-fed play a month: 300 players playing nonstop would use it in about 36 hours. With direct links on, guests whose link opens do not go through the relay, and these figures fall with the share of linked guests. This card measured the relay-only worst case.
+The wire figures come from `analyze_ac5.rb` (`held_wire_*` in each session's `summary.json`); the payload figures from the merged generator reports. Each player costs about 46 MB of outbound transfer per hour (12,760 B/s × 3,600). The droplet's 0.5 TB monthly transfer allowance therefore covers about 10,900 player-hours of relay-fed play a month: 300 players playing nonstop would use it in about 36 hours. With direct links on, guests whose link opens do not go through the relay, and these figures fall with the share of linked guests. This card measured the relay-only worst case.
 
 ## Why the pairs differ
 
@@ -168,7 +172,7 @@ Two side sessions isolated the delivery tail (both printed Boehm GC statistics w
 |---|---:|---:|---:|
 | Defaults | 145 to 151 in about 146 s | 18.9 to 22.2 ms / 53 ms | 24.8 to 41.1 ms / 106 ms |
 | Relay starting heap 256 MiB (`AMBER_SERVER_GC_INITIAL_HEAP_MIB`) | 4 (no step ran) | 0.4 to 0.5 ms / 0.8 ms | 14.0 to 27.2 ms / 50 ms |
-| Generator starting heap 4 GiB | 146 | 20.3 to 24.1 ms / 72 ms | 2 collections of 209 to 449 ms |
+| Generator starting heap 4 GiB | 146 | 20.3 to 24.1 ms / 72 ms | 2 collections per pair: 2 to 3 ms, then 416 to 449 ms |
 
 - The 256 MiB starting heap all but removed the relay's collections. But it reserved enough to put the 512 MiB droplet under the 32 MiB MemAvailable floor before the first step, so that phase stopped at once ("memory floor"). A starting heap that large does not fit this droplet.
 - The single-process generator's own pauses (25 to 41 ms) inflated the measured tail. That is why the headline sessions split the generator into four processes, each with a quarter of the heap: its pauses fell to 5 to 11 ms on average.
@@ -177,10 +181,10 @@ Two side sessions isolated the delivery tail (both printed Boehm GC statistics w
 
 | Relay setting | Collections per phase | p99 at 300 / 400 / 500 players | Relay RSS at 500 players |
 |---|---:|---|---:|
-| Defaults | 199 to 202 in about 215 s | 13.5–21.1 / 19.5–37.7 / 40.7–41.2 ms | 95 MiB |
+| Defaults | 199 to 202 in about 215 s | 13.5–21.1 / 19.5–37.7 / 40.7–41.2 ms | 93 to 94 MiB |
 | `GC_FREE_SPACE_DIVISOR=1` | 80 to 81 | 5.2–8.6 / 12.3–21.8 / 24.8–33.0 ms | 106 MiB |
 
-With `GC_FREE_SPACE_DIVISOR=1`, Boehm lets the heap grow to about twice the live data before it collects, instead of collecting when a third of the heap is free. Collections came 60% less often, and p99 fell by 19 to 61% at every count, for about 11 to 25 MiB more resident memory. Each pause stayed about as long (mean 22 to 26 ms with defaults, 26 to 28 ms with the setting), so this setting moves the ceiling, but the collector still bounds the tail. AC6 decides whether generated relays ship it. This card measured defaults, as shipped.
+With `GC_FREE_SPACE_DIVISOR=1`, Boehm lets the heap grow to about twice the live data before it collects, instead of collecting when a third of the heap is free. Collections came 60% less often, and p99 fell by 19 to 61% at every count, for about 12 to 25 MiB more resident memory. Each pause stayed about as long (mean 22 to 26 ms with defaults, 26 to 28 ms with the setting), so this setting moves the ceiling, but the collector still bounds the tail. AC6 decides whether generated relays ship it. This card measured defaults, as shipped.
 
 ## Exclusions and superseded runs
 
@@ -204,6 +208,18 @@ With `GC_FREE_SPACE_DIVISOR=1`, Boehm lets the heap grow to about twice the live
 - **Review notes N1/N2 (review 2, MINOR, open).** Both can only make a minute fail, never pass, so they can only understate a ceiling:
   - N1: when a receiver has no baseline for a stream (after a rejoin or a host change), the undelivered count takes the stream's whole history. This happens only on paths that a rejoin already fails.
   - N2: a message later than the 1 s drain counts as undelivered, so a very late message reads as a lost one. No held minute had a delivery over 1 s; the worst held maximum was 217.2 ms.
+
+## Reproduce
+
+From the amber repository's `benchmarks/digitalocean/round28/harness`, with `doctl` signed in and a kit checkout:
+
+```
+/usr/bin/ruby ac5_game.rb session cells/AC5.json <path to an amber_game_kit checkout at 6062d7f>
+/usr/bin/ruby analyze_ac5.rb ../AC5/<session id>
+/usr/bin/ruby combine_ac5.rb ../AC5 ../AC5/<session id> ../AC5/<another session id>
+```
+
+The session creates, uses and destroys its own droplets; `ac5_game.rb cleanup <session id>` destroys a session's tag by hand.
 
 ## Cost
 

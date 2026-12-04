@@ -402,7 +402,7 @@ begin
   summary["ramp"] = ramp
   passing = ramp["steps"].take_while { |s| s["passed"] }.map { |s| s["games"] }
   # A ramp the generator stopped (its own CPU) has not found the relay's limit.
-  summary["ramp_limited_by_generator"] = ramp.dig("generator_verdict", "reason") == "generator_cpu" || ramp["steps"].any? { |s| s["excluded"] }
+  summary["ramp_limited_by_generator"] = ramp.dig("generator_verdict", "reason").to_s.end_with?("generator_cpu") || ramp["steps"].any? { |s| s["excluded"] }
   candidates = CONFIG.fetch("ramp_steps").select { |g| g <= (passing.last || 0) }.reverse
   candidates = [CONFIG.fetch("ramp_steps").first] if candidates.empty?
   summary["holds"] = []
