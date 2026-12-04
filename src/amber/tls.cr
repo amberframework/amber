@@ -15,7 +15,7 @@
 #
 # Beryl is the only TLS backend; there is no OpenSSL build option.
 require "http/server"
-require "./vendor/beryl"
+require "beryl"
 require "./server/ssl"
 
 module Amber
@@ -32,8 +32,8 @@ module Amber
     module BerylBackend
       # Returns the server context for the PEM key and certificate chain
       # files.
-      def self.server_context(key_file : String, cert_file : String, list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS) : Beryl::TLS::Context::Server
-        context = Beryl::TLS::Context::Server.new
+      def self.server_context(key_file : String, cert_file : String, list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS) : ::Beryl::TLS::Context::Server
+        context = ::Beryl::TLS::Context::Server.new
         context.certificate_chain = cert_file
         context.private_key = key_file
         context.alpn_protocols = list_of_alpn_protocols
@@ -47,7 +47,7 @@ module Amber
       def self.bind_listener(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String, reuse_port : Bool, tcp_nodelay : Bool = true, list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS) : Socket::IPAddress
         context = server_context(key_file, cert_file, list_of_alpn_protocols)
         tcp_server = TCPServer.new(host, port, reuse_port: reuse_port)
-        tls_server = Beryl::TLS::Server.new(tcp_server, context)
+        tls_server = ::Beryl::TLS::Server.new(tcp_server, context)
         tls_server.tcp_nodelay = tcp_nodelay
         server.bind(tls_server)
         tcp_server.local_address
@@ -58,10 +58,10 @@ module Amber
       # the Mozilla roots, or against the certificates in *ca_certificates_file*
       # when one is given.
       def self.start_client_session(socket : IO, hostname : String, ca_certificates_file : String? = nil) : IO
-        context = Beryl::TLS::Context::Client.new
+        context = ::Beryl::TLS::Context::Client.new
         context.ca_certificates = ca_certificates_file if ca_certificates_file
-        Beryl::TLS::Socket::Client.new(socket, context, sync_close: true, hostname: hostname)
-      rescue error : Beryl::TLS::Error
+        ::Beryl::TLS::Socket::Client.new(socket, context, sync_close: true, hostname: hostname)
+      rescue error : ::Beryl::TLS::Error
         raise ClientSessionFailed.new(hostname, error.message.to_s, error.alert_description.protocol_version? ||
                                                                     error.alert_description.handshake_failure? ||
                                                                     error.alert_description.insufficient_security?)

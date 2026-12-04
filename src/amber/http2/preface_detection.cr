@@ -15,7 +15,7 @@ module Amber::HTTP2
   # the rest of a preface that has begun is read under the preface timeout.
   struct PrefaceDetection
     # The client connection preface (RFC 9113, section 3.4).
-    PREFACE = Mica::HTTP2::PREFACE
+    PREFACE = ::Mica::HTTP2::PREFACE
 
     # The ALPN protocol id of HTTP/2 over TLS (RFC 9113, section 3.2).
     ALPN_PROTOCOL = "h2"

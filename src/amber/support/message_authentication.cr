@@ -1,4 +1,4 @@
-require "../vendor/beryl/crypto"
+require "beryl/crypto"
 
 module Amber::Support
   # The keyed digests (HMAC) Amber signs messages with: `:sha256` (the
@@ -37,13 +37,13 @@ module Amber::Support
     # Returns the HMAC tag of *message* under *key*.
     def self.authentication_tag(digest_name : Symbol, key : String | Bytes, message : String | Bytes) : Bytes
       if digest_name == :sha512
-        Amber::Beryl::Crypto::V1::HMAC(Amber::Beryl::Crypto::V1::SHA512).authenticate(message, key: key)
+        ::Beryl::Crypto::V1::HMAC(::Beryl::Crypto::V1::SHA512).authenticate(message, key: key)
       elsif digest_name == :sha384
-        Amber::Beryl::Crypto::V1::HMAC(Amber::Beryl::Crypto::V1::SHA384).authenticate(message, key: key)
+        ::Beryl::Crypto::V1::HMAC(::Beryl::Crypto::V1::SHA384).authenticate(message, key: key)
       elsif digest_name == :sha1
-        Amber::Beryl::Crypto::V1::HMAC(Amber::Beryl::Crypto::Compatibility::SHA1).authenticate(message, key: key)
+        ::Beryl::Crypto::V1::HMAC(::Beryl::Crypto::Compatibility::SHA1).authenticate(message, key: key)
       else
-        Amber::Beryl::Crypto::V1::HMAC(Amber::Beryl::Crypto::V1::SHA256).authenticate(message, key: key)
+        ::Beryl::Crypto::V1::HMAC(::Beryl::Crypto::V1::SHA256).authenticate(message, key: key)
       end
     end
   end

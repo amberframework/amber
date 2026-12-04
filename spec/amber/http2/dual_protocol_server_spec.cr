@@ -146,14 +146,14 @@ end
 private def stalled_reader(port : Int32) : TCPSocket
   socket = TCPSocket.new("127.0.0.1", port)
   socket.recv_buffer_size = 4096
-  list_of_settings = [Amber::Mica::HTTP2::Setting.new(Amber::Mica::HTTP2::SettingId::InitialWindowSize, 2_147_483_647_u32)]
-  socket.write(Amber::Mica::HTTP2::PREFACE)
-  socket.write(Amber::Mica::HTTP2::SettingsFrame.new(list_of_settings).to_slice(max_frame_size: 16_384))
-  socket.write(Amber::Mica::HTTP2::WindowUpdateFrame.new(0_u32, (2_147_483_647 - 65_535).to_u32).to_slice(max_frame_size: 16_384))
-  list_of_headers = [Amber::Mica::HPACK::Header.new(":method", "GET"), Amber::Mica::HPACK::Header.new(":scheme", "http"),
-                     Amber::Mica::HPACK::Header.new(":authority", "localhost"), Amber::Mica::HPACK::Header.new(":path", "/huge")]
-  block = Amber::Mica::HPACK::Encoder.new.encode(list_of_headers)
-  socket.write(Amber::Mica::HTTP2::HeadersFrame.new(1_u32, block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+  list_of_settings = [::Mica::HTTP2::Setting.new(::Mica::HTTP2::SettingId::InitialWindowSize, 2_147_483_647_u32)]
+  socket.write(::Mica::HTTP2::PREFACE)
+  socket.write(::Mica::HTTP2::SettingsFrame.new(list_of_settings).to_slice(max_frame_size: 16_384))
+  socket.write(::Mica::HTTP2::WindowUpdateFrame.new(0_u32, (2_147_483_647 - 65_535).to_u32).to_slice(max_frame_size: 16_384))
+  list_of_headers = [::Mica::HPACK::Header.new(":method", "GET"), ::Mica::HPACK::Header.new(":scheme", "http"),
+                     ::Mica::HPACK::Header.new(":authority", "localhost"), ::Mica::HPACK::Header.new(":path", "/huge")]
+  block = ::Mica::HPACK::Encoder.new.encode(list_of_headers)
+  socket.write(::Mica::HTTP2::HeadersFrame.new(1_u32, block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
   socket.flush
   socket
 end
@@ -323,12 +323,12 @@ describe Amber::HTTP2::DualProtocolServer do
     it "serves HTTP/2 when the preface arrives in pieces" do
       serving_http2(HTTP2SpecHandler.new) do |_server, port|
         socket = TCPSocket.new("127.0.0.1", port)
-        socket.write(Amber::Mica::HTTP2::PREFACE[0, 10])
+        socket.write(::Mica::HTTP2::PREFACE[0, 10])
         socket.flush
         sleep 20.milliseconds
-        socket.write(Amber::Mica::HTTP2::PREFACE[10, 14])
+        socket.write(::Mica::HTTP2::PREFACE[10, 14])
         client = HTTP2TestClient.new(socket, sends_preface: false)
-        client.write_frame(Amber::Mica::HTTP2::SettingsFrame.new)
+        client.write_frame(::Mica::HTTP2::SettingsFrame.new)
         client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
         client.close
       end
@@ -338,7 +338,7 @@ describe Amber::HTTP2::DualProtocolServer do
       config = http2_config(&.serves_h2c = false)
       serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
         socket = TCPSocket.new("127.0.0.1", port)
-        socket.write(Amber::Mica::HTTP2::PREFACE)
+        socket.write(::Mica::HTTP2::PREFACE)
         socket.flush
         socket.gets.to_s.should start_with("HTTP/1.1 ")
         socket.close
@@ -349,7 +349,7 @@ describe Amber::HTTP2::DualProtocolServer do
       config = http2_config(&.enabled = false)
       serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
         socket = TCPSocket.new("127.0.0.1", port)
-        socket.write(Amber::Mica::HTTP2::PREFACE)
+        socket.write(::Mica::HTTP2::PREFACE)
         socket.flush
         socket.gets.to_s.should start_with("HTTP/1.1 ")
         socket.close
@@ -375,7 +375,7 @@ describe Amber::HTTP2::DualProtocolServer do
           refused = HTTP2TestClient.new(socket, sends_preface: false)
           refused.wait_until_closed.should be_true
           goaway = refused.list_of_goaways.first?
-          goaway.try(&.error_code).should eq Amber::Mica::HTTP2::ErrorCode::ProtocolError if goaway
+          goaway.try(&.error_code).should eq ::Mica::HTTP2::ErrorCode::ProtocolError if goaway
         ensure
           listener_server.close
         end
@@ -438,7 +438,7 @@ describe Amber::HTTP2::DualProtocolServer do
         spawn(name: "http2 spec close") { server.close }
         first_goaway = client.goaway_received.receive
         first_goaway.last_stream_id.should eq 0x7fff_ffff
-        first_goaway.error_code.should eq Amber::Mica::HTTP2::ErrorCode::NoError
+        first_goaway.error_code.should eq ::Mica::HTTP2::ErrorCode::NoError
 
         # Sent after the first GOAWAY, before the PING that times the
         # round trip comes back: the server still accepts it.
@@ -501,7 +501,7 @@ describe Amber::HTTP2::DualProtocolServer do
         stream_id = client.send_request("GET", "/slow")
         eventually { handler.slow_started.get == 1 }.should be_true
         server.close
-        client.goaway_received.receive.error_code.should eq Amber::Mica::HTTP2::ErrorCode::NoError
+        client.goaway_received.receive.error_code.should eq ::Mica::HTTP2::ErrorCode::NoError
         result = client.response(stream_id)
         result.status.should eq 200
         result.body_text.should eq "slow done"
@@ -535,19 +535,19 @@ describe Amber::HTTP2::DualProtocolServer do
           socket.recv_buffer_size = 16_384
           write_lock = Mutex.new
           send_bytes = ->(bytes : Bytes) { write_lock.synchronize { socket.write(bytes); socket.flush } }
-          list_of_settings = [Amber::Mica::HTTP2::Setting.new(Amber::Mica::HTTP2::SettingId::InitialWindowSize, 16_777_216_u32)]
-          send_bytes.call(Amber::Mica::HTTP2::PREFACE)
-          send_bytes.call(Amber::Mica::HTTP2::SettingsFrame.new(list_of_settings).to_slice(max_frame_size: 16_384))
-          send_bytes.call(Amber::Mica::HTTP2::WindowUpdateFrame.new(0_u32, 16_777_216_u32).to_slice(max_frame_size: 16_384))
-          list_of_headers = [Amber::Mica::HPACK::Header.new(":method", "GET"), Amber::Mica::HPACK::Header.new(":scheme", "http"),
-                             Amber::Mica::HPACK::Header.new(":authority", "localhost"), Amber::Mica::HPACK::Header.new(":path", "/large_after_drain")]
-          encoder = Amber::Mica::HPACK::Encoder.new
-          send_bytes.call(Amber::Mica::HTTP2::HeadersFrame.new(1_u32, encoder.encode(list_of_headers), end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+          list_of_settings = [::Mica::HTTP2::Setting.new(::Mica::HTTP2::SettingId::InitialWindowSize, 16_777_216_u32)]
+          send_bytes.call(::Mica::HTTP2::PREFACE)
+          send_bytes.call(::Mica::HTTP2::SettingsFrame.new(list_of_settings).to_slice(max_frame_size: 16_384))
+          send_bytes.call(::Mica::HTTP2::WindowUpdateFrame.new(0_u32, 16_777_216_u32).to_slice(max_frame_size: 16_384))
+          list_of_headers = [::Mica::HPACK::Header.new(":method", "GET"), ::Mica::HPACK::Header.new(":scheme", "http"),
+                             ::Mica::HPACK::Header.new(":authority", "localhost"), ::Mica::HPACK::Header.new(":path", "/large_after_drain")]
+          encoder = ::Mica::HPACK::Encoder.new
+          send_bytes.call(::Mica::HTTP2::HeadersFrame.new(1_u32, encoder.encode(list_of_headers), end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
           # A second request open until the body is queued, so the body goes
           # through the connection's queue and the drain ends while most of it
           # is still there.
-          list_of_headers[3] = Amber::Mica::HPACK::Header.new(":path", "/wait_for_large_written")
-          send_bytes.call(Amber::Mica::HTTP2::HeadersFrame.new(3_u32, encoder.encode(list_of_headers), end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+          list_of_headers[3] = ::Mica::HPACK::Header.new(":path", "/wait_for_large_written")
+          send_bytes.call(::Mica::HTTP2::HeadersFrame.new(3_u32, encoder.encode(list_of_headers), end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
 
           received_bytesize = 0
           has_ended = false
@@ -556,7 +556,7 @@ describe Amber::HTTP2::DualProtocolServer do
           list_of_goaways = [] of String
           reader_done = Channel(Nil).new(1)
           spawn(name: "http2 spec slow reader") do
-            parser = Amber::Mica::HTTP2::FrameParser.new(limits: Amber::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
+            parser = ::Mica::HTTP2::FrameParser.new(limits: ::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
             buffer = Bytes.new(16_384)
             read_count = 0
             loop do
@@ -567,23 +567,23 @@ describe Amber::HTTP2::DualProtocolServer do
               read_count += 1
               if read_count % 10 == 0 && write_error.nil?
                 begin
-                  send_bytes.call(Amber::Mica::HTTP2::PingFrame.new(read_count.to_u64).to_slice(max_frame_size: 16_384))
+                  send_bytes.call(::Mica::HTTP2::PingFrame.new(read_count.to_u64).to_slice(max_frame_size: 16_384))
                 rescue error : IO::Error
                   # Recorded; the client goes on reading what the server sent.
                   write_error = "#{error.class}: #{error.message}"
                 end
               end
               parser.feed(buffer[0, count]) do |frame|
-                if frame.is_a?(Amber::Mica::HTTP2::DataFrame) && frame.stream_id == 1
+                if frame.is_a?(::Mica::HTTP2::DataFrame) && frame.stream_id == 1
                   received_bytesize += frame.data.size
                   has_ended = true if frame.end_stream?
-                elsif frame.is_a?(Amber::Mica::HTTP2::PingFrame) && !frame.ack? && write_error.nil?
+                elsif frame.is_a?(::Mica::HTTP2::PingFrame) && !frame.ack? && write_error.nil?
                   begin
-                    send_bytes.call(Amber::Mica::HTTP2::PingFrame.new(frame.opaque_data, ack: true).to_slice(max_frame_size: 16_384))
+                    send_bytes.call(::Mica::HTTP2::PingFrame.new(frame.opaque_data, ack: true).to_slice(max_frame_size: 16_384))
                   rescue error : IO::Error
                     write_error = "#{error.class}: #{error.message}"
                   end
-                elsif frame.is_a?(Amber::Mica::HTTP2::GoawayFrame)
+                elsif frame.is_a?(::Mica::HTTP2::GoawayFrame)
                   list_of_goaways << "last stream #{frame.last_stream_id}, #{frame.error_code}"
                 end
               end
@@ -651,7 +651,7 @@ describe Amber::HTTP2::DualProtocolServer do
         client = h2c_client(port)
         client.response(client.send_request("GET", "/hello")).status.should eq 200
         client.wait_until_closed(5.seconds).should be_true
-        client.list_of_goaways.last.error_code.should eq Amber::Mica::HTTP2::ErrorCode::NoError
+        client.list_of_goaways.last.error_code.should eq ::Mica::HTTP2::ErrorCode::NoError
         client.list_of_goaways.last.last_stream_id.should eq 1
       end
     end
@@ -660,7 +660,7 @@ describe Amber::HTTP2::DualProtocolServer do
       config = http2_config(&.preface_timeout_seconds = 0.2)
       serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
         socket = TCPSocket.new("127.0.0.1", port)
-        socket.write(Amber::Mica::HTTP2::PREFACE)
+        socket.write(::Mica::HTTP2::PREFACE)
         socket.flush
         client = HTTP2TestClient.new(socket, sends_preface: false)
         client.wait_until_closed(5.seconds).should be_true
@@ -671,7 +671,7 @@ describe Amber::HTTP2::DualProtocolServer do
       config = http2_config(&.preface_timeout_seconds = 0.2)
       serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
         socket = TCPSocket.new("127.0.0.1", port)
-        socket.write(Amber::Mica::HTTP2::PREFACE[0, 5])
+        socket.write(::Mica::HTTP2::PREFACE[0, 5])
         socket.flush
         socket.read_timeout = 5.seconds
         socket.read(Bytes.new(16)).should eq 0
@@ -733,7 +733,7 @@ describe Amber::HTTP2::DualProtocolServer do
         eventually { handler.hang_started.get == 1 }.should be_true
         client.wait_until_closed(3.seconds).should be_true
         client.list_of_unanswered_pings.should_not be_empty
-        client.list_of_goaways.last.error_code.should eq Amber::Mica::HTTP2::ErrorCode::NoError
+        client.list_of_goaways.last.error_code.should eq ::Mica::HTTP2::ErrorCode::NoError
       end
     end
 
@@ -755,7 +755,7 @@ describe Amber::HTTP2::DualProtocolServer do
       serving_http2(HTTP2SpecHandler.new) do |_server, port|
         client = h2c_client(port)
         result = client.response(client.send_request("GET", "/informational"))
-        result.reset_code.should eq Amber::Mica::HTTP2::ErrorCode::InternalError.value
+        result.reset_code.should eq ::Mica::HTTP2::ErrorCode::InternalError.value
         client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
         client.close
       end

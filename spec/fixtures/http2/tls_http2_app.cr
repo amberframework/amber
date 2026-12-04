@@ -18,7 +18,7 @@ require "../../../src/amber/tls"
 require "../../support/http2_test_client"
 require "http/client/response"
 
-private alias BerylTLS = Amber::Beryl::TLS
+private alias BerylTLS = ::Beryl::TLS
 
 # The directory make_spec_chain.sh wrote the chain into.
 chain_directory = ARGV[0]
@@ -87,13 +87,13 @@ server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, Amber::Configu
 address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false)
 spawn(name: "tls http2 fixture server") { server.listen }
 
-def tls_client(port : Int32, ca_file : String, list_of_alpn_protocols : Array(String), recv_buffer_size : Int32? = nil) : Amber::Beryl::TLS::Socket::Client
-  context = Amber::Beryl::TLS::Context::Client.new
+def tls_client(port : Int32, ca_file : String, list_of_alpn_protocols : Array(String), recv_buffer_size : Int32? = nil) : ::Beryl::TLS::Socket::Client
+  context = ::Beryl::TLS::Context::Client.new
   context.ca_certificates = ca_file
   context.alpn_protocols = list_of_alpn_protocols unless list_of_alpn_protocols.empty?
   tcp_socket = TCPSocket.new("127.0.0.1", port)
   tcp_socket.recv_buffer_size = recv_buffer_size if recv_buffer_size
-  Amber::Beryl::TLS::Socket::Client.new(tcp_socket, context, sync_close: true, hostname: "localhost")
+  ::Beryl::TLS::Socket::Client.new(tcp_socket, context, sync_close: true, hostname: "localhost")
 end
 
 # HTTP/2 chosen through ALPN.
@@ -134,14 +134,14 @@ stalled_server = Amber::HTTP2::DualProtocolServer.new(stalled_handler, stalled_c
 stalled_address = Amber::TLS::Backend.bind_listener(stalled_server, "127.0.0.1", 0, key_file, chain_file, false)
 spawn(name: "tls http2 fixture stalled server") { stalled_server.listen }
 stalled_socket = tls_client(stalled_address.port, ca_file, ["h2"], recv_buffer_size: 4096)
-list_of_settings = [Amber::Mica::HTTP2::Setting.new(Amber::Mica::HTTP2::SettingId::InitialWindowSize, 2_147_483_647_u32)]
-stalled_socket.write(Amber::Mica::HTTP2::PREFACE)
-stalled_socket.write(Amber::Mica::HTTP2::SettingsFrame.new(list_of_settings).to_slice(max_frame_size: 16_384))
-stalled_socket.write(Amber::Mica::HTTP2::WindowUpdateFrame.new(0_u32, (2_147_483_647 - 65_535).to_u32).to_slice(max_frame_size: 16_384))
-list_of_headers = [Amber::Mica::HPACK::Header.new(":method", "GET"), Amber::Mica::HPACK::Header.new(":scheme", "https"),
-                   Amber::Mica::HPACK::Header.new(":authority", "localhost"), Amber::Mica::HPACK::Header.new(":path", "/huge")]
-block = Amber::Mica::HPACK::Encoder.new.encode(list_of_headers)
-stalled_socket.write(Amber::Mica::HTTP2::HeadersFrame.new(1_u32, block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+list_of_settings = [::Mica::HTTP2::Setting.new(::Mica::HTTP2::SettingId::InitialWindowSize, 2_147_483_647_u32)]
+stalled_socket.write(::Mica::HTTP2::PREFACE)
+stalled_socket.write(::Mica::HTTP2::SettingsFrame.new(list_of_settings).to_slice(max_frame_size: 16_384))
+stalled_socket.write(::Mica::HTTP2::WindowUpdateFrame.new(0_u32, (2_147_483_647 - 65_535).to_u32).to_slice(max_frame_size: 16_384))
+list_of_headers = [::Mica::HPACK::Header.new(":method", "GET"), ::Mica::HPACK::Header.new(":scheme", "https"),
+                   ::Mica::HPACK::Header.new(":authority", "localhost"), ::Mica::HPACK::Header.new(":path", "/huge")]
+block = ::Mica::HPACK::Encoder.new.encode(list_of_headers)
+stalled_socket.write(::Mica::HTTP2::HeadersFrame.new(1_u32, block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
 stalled_socket.flush
 deadline = Time.instant + 5.seconds
 until stalled_handler.huge_started.get == 1 || Time.instant > deadline
@@ -176,14 +176,14 @@ end
 drain_socket = tls_client(drain_address.port, ca_file, ["h2"], recv_buffer_size: 16_384)
 drain_write_lock = Mutex.new
 drain_send = ->(bytes : Bytes) { drain_write_lock.synchronize { drain_socket.write(bytes); drain_socket.flush } }
-list_of_drain_settings = [Amber::Mica::HTTP2::Setting.new(Amber::Mica::HTTP2::SettingId::InitialWindowSize, 16_777_216_u32)]
-drain_send.call(Amber::Mica::HTTP2::PREFACE)
-drain_send.call(Amber::Mica::HTTP2::SettingsFrame.new(list_of_drain_settings).to_slice(max_frame_size: 16_384))
-drain_send.call(Amber::Mica::HTTP2::WindowUpdateFrame.new(0_u32, 16_777_216_u32).to_slice(max_frame_size: 16_384))
-list_of_drain_headers = [Amber::Mica::HPACK::Header.new(":method", "GET"), Amber::Mica::HPACK::Header.new(":scheme", "https"),
-                         Amber::Mica::HPACK::Header.new(":authority", "localhost"), Amber::Mica::HPACK::Header.new(":path", "/mebibyte")]
-drain_block = Amber::Mica::HPACK::Encoder.new.encode(list_of_drain_headers)
-drain_send.call(Amber::Mica::HTTP2::HeadersFrame.new(1_u32, drain_block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+list_of_drain_settings = [::Mica::HTTP2::Setting.new(::Mica::HTTP2::SettingId::InitialWindowSize, 16_777_216_u32)]
+drain_send.call(::Mica::HTTP2::PREFACE)
+drain_send.call(::Mica::HTTP2::SettingsFrame.new(list_of_drain_settings).to_slice(max_frame_size: 16_384))
+drain_send.call(::Mica::HTTP2::WindowUpdateFrame.new(0_u32, 16_777_216_u32).to_slice(max_frame_size: 16_384))
+list_of_drain_headers = [::Mica::HPACK::Header.new(":method", "GET"), ::Mica::HPACK::Header.new(":scheme", "https"),
+                         ::Mica::HPACK::Header.new(":authority", "localhost"), ::Mica::HPACK::Header.new(":path", "/mebibyte")]
+drain_block = ::Mica::HPACK::Encoder.new.encode(list_of_drain_headers)
+drain_send.call(::Mica::HTTP2::HeadersFrame.new(1_u32, drain_block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
 drain_received_bytesize = 0
 drain_has_ended = false
 drain_read_error = "none"
@@ -198,7 +198,7 @@ drain_reader_done = Channel(Nil).new(1)
 drain_pinger_stop = Channel(Nil).new(1)
 spawn(name: "tls http2 fixture pinger") do
   loop do
-    drain_send.call(Amber::Mica::HTTP2::PingFrame.new(42_u64).to_slice(max_frame_size: 16_384))
+    drain_send.call(::Mica::HTTP2::PingFrame.new(42_u64).to_slice(max_frame_size: 16_384))
     drain_ping_count += 1
     select
     when drain_pinger_stop.receive
@@ -210,7 +210,7 @@ rescue IO::Error | BerylTLS::Error
   # The server has closed; the reader reports what arrived.
 end
 spawn(name: "tls http2 fixture slow reader") do
-  parser = Amber::Mica::HTTP2::FrameParser.new(limits: Amber::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
+  parser = ::Mica::HTTP2::FrameParser.new(limits: ::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
   buffer = Bytes.new(16_384)
   loop do
     count = drain_socket.read(buffer)
@@ -221,14 +221,14 @@ spawn(name: "tls http2 fixture slow reader") do
     end
     drain_read_count += 1
     parser.feed(buffer[0, count]) do |frame|
-      if frame.is_a?(Amber::Mica::HTTP2::DataFrame) && frame.stream_id == 1
+      if frame.is_a?(::Mica::HTTP2::DataFrame) && frame.stream_id == 1
         drain_received_bytesize += frame.data.size
         drain_has_ended = true if frame.end_stream?
-      elsif frame.is_a?(Amber::Mica::HTTP2::PingFrame) && frame.ack?
+      elsif frame.is_a?(::Mica::HTTP2::PingFrame) && frame.ack?
         drain_ping_ack_count += 1
-      elsif frame.is_a?(Amber::Mica::HTTP2::PingFrame) && !frame.ack?
+      elsif frame.is_a?(::Mica::HTTP2::PingFrame) && !frame.ack?
         begin
-          drain_send.call(Amber::Mica::HTTP2::PingFrame.new(frame.opaque_data, ack: true).to_slice(max_frame_size: 16_384))
+          drain_send.call(::Mica::HTTP2::PingFrame.new(frame.opaque_data, ack: true).to_slice(max_frame_size: 16_384))
         rescue IO::Error | BerylTLS::Error
           # The server has closed its side; reading goes on to the end.
         end
