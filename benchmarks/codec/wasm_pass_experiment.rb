@@ -53,6 +53,8 @@ VARIANTS = {
   "runtime_removed" => ["--spill-pointers #{ASYNCIFY_RUNTIME}", :merge, "--translate-to-exnref", "-O3"],
   "optimized_gc_removed" => ["-O3 --spill-pointers #{ASYNCIFY_GC_ONLY}", :merge, "--translate-to-exnref", "-O3"],
   "optimized_runtime_removed" => ["-O3 --spill-pointers #{ASYNCIFY_RUNTIME}", :merge, "--translate-to-exnref", "-O3"],
+  "runtime_removed_level" => ["--spill-pointers --optimize-level=3 --shrink-level=0 #{ASYNCIFY_RUNTIME}", :merge, "--translate-to-exnref", "-O3"],
+  "spill_then_optimized_runtime_removed" => ["--spill-pointers -O3 #{ASYNCIFY_RUNTIME}", :merge, "--translate-to-exnref", "-O3"],
   "optimized_ignore_indirect" => ["-O3 --spill-pointers #{ASYNCIFY} --pass-arg=asyncify-ignore-indirect", :merge, "--translate-to-exnref", "-O3"],
 }.freeze
 
