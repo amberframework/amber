@@ -192,6 +192,10 @@ describe "TLS as an opt-in" do
       outcome.value_for("after_tls_slow_head").should eq("served after a slow head")
     end
 
+    it "raises in the app, never handing it a truncated body, when the body deadline ends a TLS read" do
+      HTTPSAppProbe.outcome.value_for("tls_truncated_body").should eq("raised HTTP::Server::ClientError")
+    end
+
     it "listens with the backlog it is given" do
       backlog = HTTPSAppProbe.outcome.value_for("listen_backlog")
       backlog.should eq("77")

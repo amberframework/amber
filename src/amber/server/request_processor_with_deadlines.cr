@@ -109,15 +109,20 @@ module Amber
         end
 
         # RFC 6455's opening handshake is a GET with no body. An upgrade
-        # request that declares one would have the server skip that body
-        # before the handoff, with no deadline, so it is refused instead.
+        # request that has one would have the server skip that body before
+        # the handoff, with no deadline, so it is refused instead. The body
+        # is judged as stdlib built it, not from the header text: chunked,
+        # any declared length above 0 (a repeated `Content-Length` included),
+        # or a compressed body.
         private def web_socket_upgrade_with_a_body?(request : HTTP::Request) : Bool
           upgrade = request.headers["Upgrade"]?
           return false unless upgrade && upgrade.compare("websocket", case_insensitive: true) == 0
 
-          declared_length = request.headers["Content-Length"]?.try(&.to_i64?) || 0_i64
-          transfer_encoding = request.headers["Transfer-Encoding"]?
-          declared_length > 0 || (!transfer_encoding.nil? && transfer_encoding.downcase.includes?("chunked"))
+          case body = request.body
+          when Nil                      then false
+          when HTTP::FixedLengthContent then body.read_remaining > 0
+          else                               true
+          end
         end
 
         private def refuse_upgrade_with_a_body(response : HTTP::Server::Response) : Nil

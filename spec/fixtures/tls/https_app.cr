@@ -211,6 +211,47 @@ end
 after_slow_socket.close
 deadline_server.close
 
+# A client that sends 9 of its 20 body bytes and stalls past the body
+# deadline (1 s): what the app's handler sees when the deadline ends the
+# read. It must raise, never take the 9 bytes for the whole body.
+class RecordingTruncatedBody
+  include HTTP::Handler
+
+  getter list_of_outcomes = Channel(String).new(1)
+
+  def call(context : HTTP::Server::Context) : Nil
+    body = context.request.body
+    text = body ? body.gets_to_end : ""
+    @list_of_outcomes.send "read #{text.bytesize} bytes"
+    context.response.print "ok"
+  rescue error
+    @list_of_outcomes.send "raised #{error.class}"
+    raise error
+  end
+end
+
+body_handler = RecordingTruncatedBody.new
+body_server = Amber::Server::HTTPServerWithConnectionLimits.new(body_handler,
+  Amber::Configuration::HTTP2Config.new, Amber::Server::ConnectionLimit.new(1),
+  Amber::Server::ConnectionTimeouts.new(keep_alive: 3.seconds, request_head: 3.seconds, request_body: 1.second, write: 3.seconds))
+body_address = Amber::TLS::Backend.bind_listener(body_server, "127.0.0.1", 0, key_file, chain_file, false)
+spawn(name: "tls body deadline server") { body_server.listen }
+stalled_client = BerylTLS::Socket::Client.new(TCPSocket.new("127.0.0.1", body_address.port), client_context, sync_close: true, hostname: "localhost")
+stalled_client << "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 20\r\n\r\namount=10"
+stalled_client.flush
+truncated_body_outcome = select
+when outcome = body_handler.list_of_outcomes.receive
+  outcome
+when timeout(5.seconds)
+  "nothing within 5 s"
+end
+STDOUT.puts "tls_truncated_body=#{truncated_body_outcome}"
+begin
+  stalled_client.close
+rescue IO::Error
+end
+body_server.close
+
 # A mail server on Beryl's TLS 1.3 server with the spec chain. With
 # *is_implicit* TLS starts at once; otherwise after STARTTLS. Returns its
 # port and a channel that receives the message data.

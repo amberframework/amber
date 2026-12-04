@@ -78,11 +78,15 @@ module Amber
       end
 
       def read(slice : Bytes) : Int32
-        failing_quietly_once_expired { @deadline.reading_body { @body.read(slice) } }
+        count = failing_quietly_once_expired { @deadline.reading_body { @body.read(slice) } }
+        refuse_end_of_body_once_expired if count == 0 && !slice.empty?
+        count
       end
 
       def peek : Bytes?
-        failing_quietly_once_expired { @deadline.reading_body { @body.peek } }
+        bytes = failing_quietly_once_expired { @deadline.reading_body { @body.peek } }
+        refuse_end_of_body_once_expired if bytes.nil? || bytes.empty?
+        bytes
       end
 
       def skip(bytes_count : Int) : Nil
@@ -110,6 +114,18 @@ module Amber
       rescue error : IO::Error
         raise error unless @deadline.expired?
         raise HTTP::Server::ClientError.new("Request body not received before the connection's deadline", cause: error)
+      end
+
+      # Once the deadline has shut the connection down, a plain socket's read
+      # returns 0 bytes, which would end the body early with no error, and the
+      # app would take the bytes it got for the whole body. An end of the body
+      # seen after expiry raises `HTTP::Server::ClientError` instead, so the
+      # app never acts on a truncated body. (A skip that ends early already
+      # raises `IO::EOFError`, an `IO::Error`.)
+      private def refuse_end_of_body_once_expired : Nil
+        return unless @deadline.expired?
+
+        raise HTTP::Server::ClientError.new("Request body cut short at the connection's deadline")
       end
     end
   end

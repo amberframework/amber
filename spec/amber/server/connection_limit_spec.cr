@@ -148,6 +148,24 @@ private class AnsweringWithLargeBody
   end
 end
 
+# Reads the whole request body and reports what it saw: the bytes it read, or
+# the error its read raised.
+private class RecordingWholeBody
+  include HTTP::Handler
+
+  getter list_of_outcomes = Channel(String).new(1)
+
+  def call(context : HTTP::Server::Context) : Nil
+    body = context.request.body
+    text = body ? body.gets_to_end : ""
+    @list_of_outcomes.send "read #{text.bytesize} bytes"
+    context.response.print "ok"
+  rescue error
+    @list_of_outcomes.send "raised #{error.class}"
+    raise error
+  end
+end
+
 # Reads the whole request body, then answers with its size.
 private class ReadingWholeBody
   include HTTP::Handler
@@ -516,7 +534,8 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     port = listen_on_loopback(server)
     begin
       # A declared body the client never sends, by length and chunked.
-      ["Content-Length: 1000", "Transfer-Encoding: chunked"].each do |declared_body|
+      # A repeated Content-Length is one body to stdlib (review-5 probe D3).
+      ["Content-Length: 1000", "Content-Length: 1000\r\nContent-Length: 1000", "Transfer-Encoding: chunked"].each do |declared_body|
         status_line, closed_after = upgrade_with_a_body(port, declared_body)
         status_line.should eq "HTTP/1.1 400 Bad Request"
         closed_after.should_not be_nil
@@ -670,6 +689,29 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
+  it "raises in the app, never handing it a truncated body, when the body deadline ends a plain read" do
+    handler = RecordingWholeBody.new
+    timeouts = Amber::Server::ConnectionTimeouts.new(request_head: 3.seconds, request_body: 500.milliseconds, write: 3.seconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(handler, http2_settings, Amber::Server::ConnectionLimit.new(1), timeouts)
+    port = listen_on_loopback(server)
+    socket = TCPSocket.new("127.0.0.1", port)
+    begin
+      # 9 of 20 body bytes (review-5 probe K), then nothing.
+      socket << "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 20\r\n\r\namount=10"
+      socket.flush
+      outcome = select
+      when seen = handler.list_of_outcomes.receive
+        seen
+      when timeout(5.seconds)
+        "nothing within 5 s"
+      end
+      outcome.should eq "raised HTTP::Server::ClientError"
+    ensure
+      socket.close
+      server.close
+    end
+  end
+
   it "reads a request body that arrives within the body deadline" do
     timeouts = Amber::Server::ConnectionTimeouts.new(request_head: 5.seconds, request_body: 2.seconds)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(ReadingWholeBody.new, http2_settings, nil, timeouts)
@@ -765,6 +807,25 @@ describe Amber::Server::ConnectionReaper do
     reaper.close_connections_past_deadline(Time.instant + 1.hour)
     io.closed?.should be_false
     deadline.state.should eq Amber::Server::ConnectionDeadline::State::HandedOff
+  end
+
+  it "raises once expired where a body read, peek or skip would end the body early" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_body: 1.hour))
+    io = IO::Memory.new
+    deadline = reaper.register(io, io)
+    deadline.start_handling_request
+    body = Amber::Server::RequestBodyWithDeadline.new(IO::Memory.new("amount=10"), deadline)
+    body.gets_to_end.should eq "amount=10"
+    # Before expiry the end of the body is an ordinary end.
+    body.read(Bytes.new(4)).should eq 0
+    body.peek.try(&.empty?).should_not be_false
+
+    deadline.expire
+    expect_raises(HTTP::Server::ClientError) { body.read(Bytes.new(4)) }
+    expect_raises(HTTP::Server::ClientError) { body.peek }
+    expect_raises(HTTP::Server::ClientError) { body.skip(1) }
+    # A read into an empty buffer asks for nothing and still returns 0.
+    body.read(Bytes.empty).should eq 0
   end
 
   it "closes the connection when a body read starts after the body deadline, with no answer" do
