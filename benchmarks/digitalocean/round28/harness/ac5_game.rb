@@ -1,7 +1,7 @@
 #!/usr/bin/ruby
 # Round 28, card AC5: co-op game players on one $4 droplet (PLAN section 7, "AC5").
 #
-#   /usr/bin/ruby ac5_game.rb session cells/AC5.json KIT_REPO   # create, build, run, fetch, destroy
+#   /usr/bin/ruby ac5_game.rb session cells/AC5.json KIT_REPO [--alongside ID,...]   # create, build, run, fetch, destroy
 #   /usr/bin/ruby ac5_game.rb cleanup [SESSION_ID]              # as round28.rb cleanup
 #
 # The game kit's sample relay (amberframework/amber_game_kit, an Amber V2 app over the kit's
@@ -57,8 +57,8 @@ def relay_amber_commit(kit_repo, kit_commit)
   version[/git\.commit\.([0-9a-f]{40})\z/, 1] or abort "the relay's shard.lock pins amber without a commit: #{version}"
 end
 
-def ac5_session(cells_path, kit_repo)
-  preflight!
+def ac5_session(cells_path, kit_repo, alongside = [])
+  preflight!(alongside)
   kit_repo = File.expand_path(kit_repo)
   plan = JSON.parse(File.read(cells_path))
   card = plan.fetch("card")
@@ -227,7 +227,9 @@ def ac5_session(cells_path, kit_repo)
 end
 
 case ARGV.shift
-when "session" then ac5_session(ARGV.fetch(0), ARGV.fetch(1))
+when "session"
+  alongside_index = ARGV.index("--alongside")
+  ac5_session(ARGV.fetch(0), ARGV.fetch(1), alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [])
 when "cleanup"
   $scope = ARGV[0]
   destroy_everything(nil)
