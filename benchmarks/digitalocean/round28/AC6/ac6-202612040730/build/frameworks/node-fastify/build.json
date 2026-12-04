@@ -1,0 +1,16 @@
+{
+  "name": "node-fastify",
+  "tarball": "node-fastify.tar.gz",
+  "tarball_sha256": "2424a172808c57ed8cdfb3af579893796c2d7ecd8549ad6f88537dc65cc29290",
+  "tarball_bytes": 52296527,
+  "toolchain": {
+    "node": "v26.14.0",
+    "npm": "11.21.3",
+    "fastify": "5.12.8"
+  },
+  "build_command": "npm ci --omit=dev --ignore-scripts --no-audit --no-fund",
+  "source_commit": null,
+  "source_tree_clean": null,
+  "built_at": "2026-12-04T07:38:29Z",
+  "build_host": "Linux 6.8.0-149-generic x86_64"
+}

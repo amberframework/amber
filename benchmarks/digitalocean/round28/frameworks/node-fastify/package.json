@@ -1,0 +1,14 @@
+{
+  "name": "round28-node-fastify",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Round 28 AC6 peer: Node.js LTS with Fastify serving the AC6 workload",
+  "main": "server.js",
+  "license": "MIT",
+  "engines": {
+    "node": "26.14.0"
+  },
+  "dependencies": {
+    "fastify": "5.12.8"
+  }
+}

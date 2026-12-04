@@ -1,0 +1,86 @@
+2026-12-04T09:42:36Z pair3 smoke amber-generated/own/T1/R1002: exit 0
+2026-12-04T09:42:36Z pair3 serving amber-generated/own/T1/R1002 (pid 4505); warmup T1-amber-generated-own-P0-C16-R1002
+2026-12-04T09:44:20Z pair3 T1-amber-generated-own-P0-C16-R1002 pair3-run1 rps=21618 requests=1297189 statuses={"200"=>1297189} errors={}
+2026-12-04T09:45:49Z pair3 T1-amber-generated-own-P0-C256-R1002 pair3-run1 rps=16697 requests=1002117 statuses={"200"=>1002117} errors={}
+2026-12-04T09:47:06Z pair3 T1-amber-generated-own-P1-C16-R1002 pair3-run1 rps=10123 requests=607434 statuses={"200"=>607434} errors={}
+2026-12-04T09:48:22Z pair3 T1-amber-generated-own-P1-C256-R1002 pair3-run1 rps=8499 requests=510206 statuses={"200"=>510206} errors={}
+2026-12-04T09:48:27Z pair3 smoke amber-generated/caddy/T1/R1002: exit 0
+2026-12-04T09:48:27Z pair3 serving amber-generated/caddy/T1/R1002 (pid 8162); warmup T1-amber-generated-caddy-P0-C16-R1002
+2026-12-04T09:50:10Z pair3 T1-amber-generated-caddy-P0-C16-R1002 pair3-run1 rps=3136 requests=188191 statuses={"200"=>188191} errors={}
+2026-12-04T09:51:39Z pair3 T1-amber-generated-caddy-P0-C256-R1002 pair3-run1 rps=1689 requests=101538 statuses={"200"=>101538} errors={}
+2026-12-04T09:52:56Z pair3 T1-amber-generated-caddy-P1-C16-R1002 pair3-run1 rps=1972 requests=118351 statuses={"200"=>118351} errors={}
+2026-12-04T09:54:12Z pair3 T1-amber-generated-caddy-P1-C256-R1002 pair3-run1 rps=1221 requests=73550 statuses={"200"=>73550} errors={}
+2026-12-04T09:54:16Z pair3 smoke amber/own/dnew/T1/R1002: exit 0
+2026-12-04T09:54:16Z pair3 serving amber/own/dnew/T1/R1002 (pid 12343); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T09:56:02Z pair3 T1-amber-own-P0-C16-R1002 pair3-run1 rps=28894 requests=1733932 statuses={"200"=>1733932} errors={}
+2026-12-04T09:57:33Z pair3 T1-amber-own-P0-C256-R1002 pair3-run1 rps=20581 requests=1235244 statuses={"200"=>1235244} errors={}
+2026-12-04T09:58:51Z pair3 T1-amber-own-P1-C16-R1002 pair3-run1 rps=10855 requests=651376 statuses={"200"=>651376} errors={}
+2026-12-04T10:00:09Z pair3 T1-amber-own-P1-C256-R1002 pair3-run1 rps=9014 requests=541170 statuses={"200"=>541170} errors={}
+2026-12-04T10:00:13Z pair3 serving amber-generated/own/T1/R1002 (pid 16556); warmup T1-amber-generated-own-P0-C256-R1002
+2026-12-04T10:01:56Z pair3 T1-amber-generated-own-P0-C256-R1002 pair3-run2 rps=15855 requests=951567 statuses={"200"=>951567} errors={}
+2026-12-04T10:03:14Z pair3 T1-amber-generated-own-P1-C16-R1002 pair3-run2 rps=10162 requests=609816 statuses={"200"=>609816} errors={}
+2026-12-04T10:04:31Z pair3 T1-amber-generated-own-P1-C256-R1002 pair3-run2 rps=7469 requests=448363 statuses={"200"=>448363} errors={}
+2026-12-04T10:04:35Z pair3 serving amber-generated/caddy/T1/R1002 (pid 19460); warmup T1-amber-generated-caddy-P0-C16-R1002
+2026-12-04T10:06:19Z pair3 T1-amber-generated-caddy-P0-C16-R1002 pair3-run2 rps=2456 requests=147372 statuses={"200"=>147372} errors={}
+2026-12-04T10:07:49Z pair3 T1-amber-generated-caddy-P0-C256-R1002 pair3-run2 rps=1128 requests=67880 statuses={"200"=>67849, "502"=>31} errors={}
+2026-12-04T10:09:06Z pair3 T1-amber-generated-caddy-P1-C16-R1002 pair3-run2 rps=1874 requests=112437 statuses={"200"=>112437} errors={}
+2026-12-04T10:10:22Z pair3 T1-amber-generated-caddy-P1-C256-R1002 pair3-run2 rps=1150 requests=69173 statuses={"200"=>69173} errors={}
+2026-12-04T10:10:26Z pair3 serving amber/own/dnew/T1/R1002 (pid 23700); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T10:12:13Z pair3 T1-amber-own-P0-C16-R1002 pair3-run2 rps=26153 requests=1569431 statuses={"200"=>1569431} errors={}
+2026-12-04T10:13:45Z pair3 T1-amber-own-P0-C256-R1002 pair3-run2 rps=20594 requests=1236000 statuses={"200"=>1236000} errors={}
+2026-12-04T10:15:03Z pair3 T1-amber-own-P1-C16-R1002 pair3-run2 rps=11132 requests=668063 statuses={"200"=>668063} errors={}
+2026-12-04T10:16:21Z pair3 T1-amber-own-P1-C256-R1002 pair3-run2 rps=8403 requests=504493 statuses={"200"=>504493} errors={}
+2026-12-04T10:16:25Z pair3 serving amber-generated/own/T1/R1002 (pid 27906); warmup T1-amber-generated-own-P0-C16-R1002
+2026-12-04T10:18:09Z pair3 T1-amber-generated-own-P0-C16-R1002 pair3-run2 rps=18739 requests=1124522 statuses={"200"=>1124522} errors={}
+2026-12-04T10:19:26Z pair3 T1-amber-generated-own-P1-C16-R1002 pair3-run3 rps=9293 requests=557665 statuses={"200"=>557665} errors={}
+2026-12-04T10:20:42Z pair3 T1-amber-generated-own-P1-C256-R1002 pair3-run3 rps=7904 requests=474587 statuses={"200"=>474587} errors={}
+2026-12-04T10:20:46Z pair3 serving amber-generated/caddy/T1/R1002 (pid 30742); warmup T1-amber-generated-caddy-P0-C16-R1002
+2026-12-04T10:22:29Z pair3 T1-amber-generated-caddy-P0-C16-R1002 pair3-run3 rps=3245 requests=194714 statuses={"200"=>194714} errors={}
+2026-12-04T10:23:58Z pair3 T1-amber-generated-caddy-P0-C256-R1002 pair3-run3 rps=1531 requests=91949 statuses={"200"=>91949} errors={}
+2026-12-04T10:25:15Z pair3 T1-amber-generated-caddy-P1-C16-R1002 pair3-run3 rps=1989 requests=119326 statuses={"200"=>119326} errors={}
+2026-12-04T10:26:31Z pair3 T1-amber-generated-caddy-P1-C256-R1002 pair3-run3 rps=1157 requests=69742 statuses={"200"=>69742} errors={}
+2026-12-04T10:26:35Z pair3 serving amber/own/dnew/T1/R1002 (pid 35024); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T10:28:22Z pair3 T1-amber-own-P0-C16-R1002 pair3-run3 rps=25698 requests=1542086 statuses={"200"=>1542086} errors={}
+2026-12-04T10:29:53Z pair3 T1-amber-own-P0-C256-R1002 pair3-run3 rps=21103 requests=1266531 statuses={"200"=>1266531} errors={}
+2026-12-04T10:31:12Z pair3 T1-amber-own-P1-C16-R1002 pair3-run3 rps=10848 requests=650975 statuses={"200"=>650975} errors={}
+2026-12-04T10:32:30Z pair3 T1-amber-own-P1-C256-R1002 pair3-run3 rps=9221 requests=553748 statuses={"200"=>553748} errors={}
+2026-12-04T10:32:34Z pair3 serving amber-generated/own/T1/R1002 (pid 39286); warmup T1-amber-generated-own-P0-C16-R1002
+2026-12-04T10:34:18Z pair3 T1-amber-generated-own-P0-C16-R1002 pair3-run3 rps=24060 requests=1443748 statuses={"200"=>1443748} errors={}
+2026-12-04T10:35:47Z pair3 T1-amber-generated-own-P0-C256-R1002 pair3-run3 rps=19025 requests=1142035 statuses={"200"=>1142035} errors={}
+2026-12-04T10:37:03Z pair3 T1-amber-generated-own-P1-C256-R1002 pair3-run4 rps=9429 requests=565982 statuses={"200"=>565982} errors={}
+2026-12-04T10:37:07Z pair3 serving amber-generated/caddy/T1/R1002 (pid 42286); warmup T1-amber-generated-caddy-P0-C16-R1002
+2026-12-04T10:38:50Z pair3 T1-amber-generated-caddy-P0-C16-R1002 pair3-run4 rps=3572 requests=214330 statuses={"200"=>214330} errors={}
+2026-12-04T10:40:18Z pair3 T1-amber-generated-caddy-P0-C256-R1002 pair3-run4 rps=1713 requests=103027 statuses={"200"=>103027} errors={}
+2026-12-04T10:41:34Z pair3 T1-amber-generated-caddy-P1-C16-R1002 pair3-run4 rps=2204 requests=132232 statuses={"200"=>132232} errors={}
+2026-12-04T10:42:51Z pair3 T1-amber-generated-caddy-P1-C256-R1002 pair3-run4 rps=1342 requests=80659 statuses={"200"=>80659} errors={}
+2026-12-04T10:42:54Z pair3 serving amber/own/dnew/T1/R1002 (pid 46520); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T10:44:41Z pair3 T1-amber-own-P0-C16-R1002 pair3-run4 rps=29736 requests=1784410 statuses={"200"=>1784410} errors={}
+2026-12-04T10:46:13Z pair3 T1-amber-own-P0-C256-R1002 pair3-run4 rps=20644 requests=1239043 statuses={"200"=>1239043} errors={}
+2026-12-04T10:47:31Z pair3 T1-amber-own-P1-C16-R1002 pair3-run4 rps=12649 requests=759093 statuses={"200"=>759093} errors={}
+2026-12-04T10:48:49Z pair3 T1-amber-own-P1-C256-R1002 pair3-run4 rps=10355 requests=621803 statuses={"200"=>621803} errors={}
+2026-12-04T10:48:52Z pair3 serving amber-generated/own/T1/R1002 (pid 50762); warmup T1-amber-generated-own-P0-C16-R1002
+2026-12-04T10:50:36Z pair3 T1-amber-generated-own-P0-C16-R1002 pair3-run4 rps=26547 requests=1592982 statuses={"200"=>1592982} errors={}
+2026-12-04T10:52:05Z pair3 T1-amber-generated-own-P0-C256-R1002 pair3-run4 rps=20328 requests=1219945 statuses={"200"=>1219945} errors={}
+2026-12-04T10:53:21Z pair3 T1-amber-generated-own-P1-C16-R1002 pair3-run4 rps=12989 requests=779421 statuses={"200"=>779421} errors={}
+2026-12-04T10:53:25Z pair3 serving amber-generated/caddy/T1/R1002 (pid 53852); warmup T1-amber-generated-caddy-P0-C16-R1002
+2026-12-04T10:55:07Z pair3 T1-amber-generated-caddy-P0-C16-R1002 pair3-run5 rps=3672 requests=220339 statuses={"200"=>220339} errors={}
+2026-12-04T10:56:35Z pair3 T1-amber-generated-caddy-P0-C256-R1002 pair3-run5 rps=1945 requests=116898 statuses={"200"=>116898} errors={}
+2026-12-04T10:57:51Z pair3 T1-amber-generated-caddy-P1-C16-R1002 pair3-run5 rps=2414 requests=144831 statuses={"200"=>144831} errors={}
+2026-12-04T10:59:07Z pair3 T1-amber-generated-caddy-P1-C256-R1002 pair3-run5 rps=1548 requests=93145 statuses={"200"=>93145} errors={}
+2026-12-04T10:59:11Z pair3 serving amber/own/dnew/T1/R1002 (pid 58097); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T11:00:57Z pair3 T1-amber-own-P0-C16-R1002 pair3-run5 rps=28258 requests=1695676 statuses={"200"=>1695676} errors={}
+2026-12-04T11:02:29Z pair3 T1-amber-own-P0-C256-R1002 pair3-run5 rps=19346 requests=1161422 statuses={"200"=>1161422} errors={}
+2026-12-04T11:03:48Z pair3 T1-amber-own-P1-C16-R1002 pair3-run5 rps=8887 requests=533321 statuses={"200"=>533321} errors={}
+2026-12-04T11:05:07Z pair3 T1-amber-own-P1-C256-R1002 pair3-run5 rps=7709 requests=462787 statuses={"200"=>462787} errors={}
+2026-12-04T11:05:10Z pair3 serving amber-generated/own/T1/R1002 (pid 62230); warmup T1-amber-generated-own-P0-C16-R1002
+2026-12-04T11:06:54Z pair3 T1-amber-generated-own-P0-C16-R1002 pair3-run5 rps=20990 requests=1259501 statuses={"200"=>1259501} errors={}
+2026-12-04T11:08:22Z pair3 T1-amber-generated-own-P0-C256-R1002 pair3-run5 rps=17184 requests=1031290 statuses={"200"=>1031290} errors={}
+2026-12-04T11:09:38Z pair3 T1-amber-generated-own-P1-C16-R1002 pair3-run5 rps=11154 requests=669299 statuses={"200"=>669299} errors={}
+2026-12-04T11:10:55Z pair3 T1-amber-generated-own-P1-C256-R1002 pair3-run5 rps=8371 requests=502721 statuses={"200"=>502721} errors={}
+2026-12-04T11:10:58Z pair3 serving amber-generated/own/T1/R1002 (pid 66207); warmup T1-amber-generated-own-idle-R1002
+2026-12-04T11:11:44Z pair3 T1-amber-generated-own-idle-R1002 AT 1000 1000: target established=1000 rss=87636 kB available=221920 kB
+2026-12-04T11:12:12Z pair3 T1-amber-generated-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T11:12:15Z pair3 serving amber-generated/own/T1/R1002 (pid 67236); warmup T1-amber-generated-own-P1-C256-R1002
+2026-12-04T11:12:32Z pair3 profiling amber-generated/own/T1/R1002, pids 67236
+2026-12-04T11:13:20Z pair3 T1-amber-generated-own-P1-C256-R1002 profile written
+2026-12-04T11:13:21Z pair3 all cells done

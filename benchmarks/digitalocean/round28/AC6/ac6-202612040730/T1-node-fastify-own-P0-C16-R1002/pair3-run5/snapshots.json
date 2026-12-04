@@ -1,0 +1,124 @@
+{
+  "before": {
+    "raw": "@pid 61938\n@time 1796375126.178244045\n@clk 100\n@stat 61938 (node-MainThread) S 1 61938 61938 0 -1 4194560 17867 132 16 0 1102 486 0 0 20 0 7 0 566547 1564282880 27066 18446744073709551615 103737032146944 103737079763893 140723724486624 0 0 0 0 16781312 17922 0 0 0 17 0 0 0 0 0 0 103737142855264 103737144480800 103737786851328 140723724492198 140723724492227 140723724492227 140723724492753 0\n@smaps Rss: 108352\n@smaps Pss: 106008\n@smaps Anonymous: 58040\n@unit amber-bench 61938 usage_usec=15893583 user_usec=11026505 system_usec=4867077 core_sched.force_idle_usec=0 \n@proc amber-bench 61938 node-MainThread 108352 106008 58040\n@net rx_bytes 14545681404\n@net tx_bytes 9496126312\n@net rx_packets 43088915\n@net tx_packets 44551732\n@sockstat 5 0 0 6 229\n@meminfo MemTotal: 469220\n@meminfo MemFree: 60476\n@meminfo MemAvailable: 241732\n@meminfo Slab: 67804\n@meminfo SReclaimable: 25124\n@meminfo SUnreclaim: 42680\n@meminfo KernelStack: 2128\n@meminfo PageTables: 4640\n@established 0\n",
+    "smaps_kb": {
+      "rss": 108352,
+      "pss": 106008,
+      "anonymous": 58040
+    },
+    "net": {
+      "rx_bytes": 14545681404,
+      "tx_bytes": 9496126312,
+      "rx_packets": 43088915,
+      "tx_packets": 44551732
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 60476,
+      "MemAvailable": 241732,
+      "Slab": 67804,
+      "SReclaimable": 25124,
+      "SUnreclaim": 42680,
+      "KernelStack": 2128,
+      "PageTables": 4640
+    },
+    "units": {
+      "amber-bench": {
+        "main_pid": 61938,
+        "cpu_usage_usec": 15893583,
+        "cpu_user_usec": 11026505,
+        "cpu_system_usec": 4867077,
+        "processes": [
+          {
+            "pid": 61938,
+            "comm": "node-MainThread",
+            "rss_kb": 108352,
+            "pss_kb": 106008,
+            "anonymous_kb": 58040
+          }
+        ]
+      }
+    },
+    "pid": 61938,
+    "time": 1796375126.178244,
+    "clk_tck": 100,
+    "utime_ticks": 1102,
+    "stime_ticks": 486,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 6,
+      "mem_pages": 229
+    },
+    "established": 0,
+    "tree": {
+      "processes": 1,
+      "rss_kb": 108352,
+      "pss_kb": 106008,
+      "anonymous_kb": 58040,
+      "cpu_usage_usec": 15893583
+    }
+  },
+  "after": {
+    "raw": "@pid 61938\n@time 1796375187.376175730\n@clk 100\n@stat 61938 (node-MainThread) S 1 61938 61938 0 -1 4194560 17979 132 16 0 4462 2215 0 0 20 0 7 0 566547 1564545024 27194 18446744073709551615 103737032146944 103737079763893 140723724486624 0 0 0 0 16781312 17922 0 0 0 17 0 0 0 0 0 0 103737142855264 103737144480800 103737786851328 140723724492198 140723724492227 140723724492227 140723724492753 0\n@smaps Rss: 108800\n@smaps Pss: 106451\n@smaps Anonymous: 58488\n@unit amber-bench 61938 usage_usec=66782555 user_usec=44625323 system_usec=22157232 core_sched.force_idle_usec=0 \n@proc amber-bench 61938 node-MainThread 108800 106451 58488\n@net rx_bytes 14670030903\n@net tx_bytes 9628609851\n@net rx_packets 43631906\n@net tx_packets 45094672\n@sockstat 5 0 1 6 229\n@meminfo MemTotal: 469220\n@meminfo MemFree: 55884\n@meminfo MemAvailable: 240792\n@meminfo Slab: 67792\n@meminfo SReclaimable: 25108\n@meminfo SUnreclaim: 42684\n@meminfo KernelStack: 2160\n@meminfo PageTables: 4768\n@established 0\n",
+    "smaps_kb": {
+      "rss": 108800,
+      "pss": 106451,
+      "anonymous": 58488
+    },
+    "net": {
+      "rx_bytes": 14670030903,
+      "tx_bytes": 9628609851,
+      "rx_packets": 43631906,
+      "tx_packets": 45094672
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 55884,
+      "MemAvailable": 240792,
+      "Slab": 67792,
+      "SReclaimable": 25108,
+      "SUnreclaim": 42684,
+      "KernelStack": 2160,
+      "PageTables": 4768
+    },
+    "units": {
+      "amber-bench": {
+        "main_pid": 61938,
+        "cpu_usage_usec": 66782555,
+        "cpu_user_usec": 44625323,
+        "cpu_system_usec": 22157232,
+        "processes": [
+          {
+            "pid": 61938,
+            "comm": "node-MainThread",
+            "rss_kb": 108800,
+            "pss_kb": 106451,
+            "anonymous_kb": 58488
+          }
+        ]
+      }
+    },
+    "pid": 61938,
+    "time": 1796375187.3761756,
+    "clk_tck": 100,
+    "utime_ticks": 4462,
+    "stime_ticks": 2215,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 1,
+      "alloc": 6,
+      "mem_pages": 229
+    },
+    "established": 0,
+    "tree": {
+      "processes": 1,
+      "rss_kb": 108800,
+      "pss_kb": 106451,
+      "anonymous_kb": 58488,
+      "cpu_usage_usec": 66782555
+    }
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "before": {
+    "raw": "@pid 28052\n@time 1796375149.875945341\n@clk 100\n@stat 28052 (ruby) S 1 28052 28052 0 -1 4194560 63800 797 1123 13 13389 2134 0 0 20 0 8 0 280857 779952128 34325 18446744073709551615 107836683341824 107836688491365 140733212382832 0 0 0 0 4096 1644260975 0 0 0 17 0 0 0 0 0 0 107836690219208 107836690312284 107837243342848 140733212384203 140733212384307 140733212384307 140733212385238 0\n@smaps Rss: 137304\n@smaps Pss: 132513\n@smaps Anonymous: 119524\n@unit amber-bench 28052 usage_usec=155246786 user_usec=133901470 system_usec=21345316 core_sched.force_idle_usec=0 \n@proc amber-bench 28052 ruby 137304 132513 119524\n@net rx_bytes 6707207133\n@net tx_bytes 3551122455\n@net rx_packets 15575557\n@net tx_packets 15749872\n@sockstat 5 0 0 6 254\n@meminfo MemTotal: 469220\n@meminfo MemFree: 35380\n@meminfo MemAvailable: 182920\n@meminfo Slab: 87540\n@meminfo SReclaimable: 44008\n@meminfo SUnreclaim: 43532\n@meminfo KernelStack: 2112\n@meminfo PageTables: 2740\n@established 0\n",
+    "smaps_kb": {
+      "rss": 137304,
+      "pss": 132513,
+      "anonymous": 119524
+    },
+    "net": {
+      "rx_bytes": 6707207133,
+      "tx_bytes": 3551122455,
+      "rx_packets": 15575557,
+      "tx_packets": 15749872
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 35380,
+      "MemAvailable": 182920,
+      "Slab": 87540,
+      "SReclaimable": 44008,
+      "SUnreclaim": 43532,
+      "KernelStack": 2112,
+      "PageTables": 2740
+    },
+    "units": {
+      "amber-bench": {
+        "main_pid": 28052,
+        "cpu_usage_usec": 155246786,
+        "cpu_user_usec": 133901470,
+        "cpu_system_usec": 21345316,
+        "processes": [
+          {
+            "pid": 28052,
+            "comm": "ruby",
+            "rss_kb": 137304,
+            "pss_kb": 132513,
+            "anonymous_kb": 119524
+          }
+        ]
+      }
+    },
+    "pid": 28052,
+    "time": 1796375149.8759453,
+    "clk_tck": 100,
+    "utime_ticks": 13389,
+    "stime_ticks": 2134,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 6,
+      "mem_pages": 254
+    },
+    "established": 0,
+    "tree": {
+      "processes": 1,
+      "rss_kb": 137304,
+      "pss_kb": 132513,
+      "anonymous_kb": 119524,
+      "cpu_usage_usec": 155246786
+    }
+  },
+  "after": {
+    "raw": "@pid 28052\n@time 1796375211.060903585\n@clk 100\n@stat 28052 (ruby) S 1 28052 28052 0 -1 4194560 79072 797 1123 13 18130 2743 0 0 20 0 8 0 280857 834740224 31016 18446744073709551615 107836683341824 107836688491365 140733212382832 0 0 0 0 4096 1644260975 0 0 0 17 0 0 0 0 0 0 107836690219208 107836690312284 107837243342848 140733212384203 140733212384307 140733212384307 140733212385238 0\n@smaps Rss: 124192\n@smaps Pss: 119387\n@smaps Anonymous: 106412\n@unit amber-bench 28052 usage_usec=208748140 user_usec=181313033 system_usec=27435106 core_sched.force_idle_usec=0 \n@proc amber-bench 28052 ruby 124192 119384 106412\n@net rx_bytes 6735837203\n@net tx_bytes 3592349780\n@net rx_packets 15628607\n@net tx_packets 15853255\n@sockstat 5 0 0 6 254\n@meminfo MemTotal: 469220\n@meminfo MemFree: 55536\n@meminfo MemAvailable: 204492\n@meminfo Slab: 87592\n@meminfo SReclaimable: 43964\n@meminfo SUnreclaim: 43628\n@meminfo KernelStack: 2144\n@meminfo PageTables: 2872\n@established 0\n",
+    "smaps_kb": {
+      "rss": 124192,
+      "pss": 119387,
+      "anonymous": 106412
+    },
+    "net": {
+      "rx_bytes": 6735837203,
+      "tx_bytes": 3592349780,
+      "rx_packets": 15628607,
+      "tx_packets": 15853255
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 55536,
+      "MemAvailable": 204492,
+      "Slab": 87592,
+      "SReclaimable": 43964,
+      "SUnreclaim": 43628,
+      "KernelStack": 2144,
+      "PageTables": 2872
+    },
+    "units": {
+      "amber-bench": {
+        "main_pid": 28052,
+        "cpu_usage_usec": 208748140,
+        "cpu_user_usec": 181313033,
+        "cpu_system_usec": 27435106,
+        "processes": [
+          {
+            "pid": 28052,
+            "comm": "ruby",
+            "rss_kb": 124192,
+            "pss_kb": 119384,
+            "anonymous_kb": 106412
+          }
+        ]
+      }
+    },
+    "pid": 28052,
+    "time": 1796375211.0609035,
+    "clk_tck": 100,
+    "utime_ticks": 18130,
+    "stime_ticks": 2743,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 6,
+      "mem_pages": 254
+    },
+    "established": 0,
+    "tree": {
+      "processes": 1,
+      "rss_kb": 124192,
+      "pss_kb": 119384,
+      "anonymous_kb": 106412,
+      "cpu_usage_usec": 208748140
+    }
+  }
+}

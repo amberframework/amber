@@ -1,0 +1,22 @@
+$ ruby /opt/amber-bench/frameworks/smoke.rb --host 10.162.0.4 --port 41019 --scheme https --name amber/own/dnew/T1/R1002 --json-out /opt/amber-bench/results/cells/smoke/amber_own_dnew_T1_R1002-pair1.json
+smoke amber/own/dnew/T1/R1002 at https://10.162.0.4:41019 against /opt/amber-bench/frameworks/reference/amber-reference.json
+PASS GET /bench/filler/0/1: status 200, text/plain, 6 body bytes identical to Amber's
+PASS GET /bench/filler/0/1 keep-alive: Connection header "keep-alive"
+PASS GET /bench/filler/999/42: status 200, text/plain, 6 body bytes identical to Amber's
+PASS GET /bench/filler/999/42 keep-alive: Connection header "keep-alive"
+PASS POST /bench/validated: status 200, application/json, 136 body bytes identical to Amber's
+PASS bad P1 (additional property): status 422
+PASS bad P1 (request_id shorter than 20): status 422
+PASS bad P1 (request_id longer than 40): status 422
+PASS bad P1 (account_id not a uuid): status 422
+PASS bad P1 (email without @): status 422
+PASS bad P1 (quantity 0): status 422
+PASS bad P1 (quantity 101): status 422
+PASS bad P1 (priority 4): status 422
+PASS bad P1 (note longer than 200): status 422
+PASS bad P1 (tags missing): status 422
+PASS TLS 1.2 refused: a TLS 1.2-only client failed its handshake
+PASS TLS 1.3 negotiation: TLSv1.3 TLS_AES_128_GCM_SHA256 group X25519
+PASSED amber/own/dnew/T1/R1002: 17/17 checks
+
+exit status 0

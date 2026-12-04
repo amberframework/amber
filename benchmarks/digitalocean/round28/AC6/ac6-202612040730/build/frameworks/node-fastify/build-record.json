@@ -1,0 +1,96 @@
+{
+  "name": "node-fastify",
+  "build_exit": 0,
+  "build_seconds": 13,
+  "tarball": "/opt/amber-bench/fw-out/node-fastify/node-fastify.tar.gz",
+  "tarball_sha256": "2424a172808c57ed8cdfb3af579893796c2d7ecd8549ad6f88537dc65cc29290",
+  "tarball_bytes": 52296527,
+  "build_json": {
+    "name": "node-fastify",
+    "tarball": "node-fastify.tar.gz",
+    "tarball_sha256": "2424a172808c57ed8cdfb3af579893796c2d7ecd8549ad6f88537dc65cc29290",
+    "tarball_bytes": 52296527,
+    "toolchain": {
+      "node": "v26.14.0",
+      "npm": "11.21.3",
+      "fastify": "5.12.8"
+    },
+    "build_command": "npm ci --omit=dev --ignore-scripts --no-audit --no-fund",
+    "source_commit": null,
+    "source_tree_clean": null,
+    "built_at": "2026-12-04T07:38:29Z",
+    "build_host": "Linux 6.8.0-149-generic x86_64"
+  },
+  "build_json_names_tarball_sha256": true,
+  "framework_json": {
+    "name": "node-fastify",
+    "display_name": "Node.js + Fastify",
+    "language": "JavaScript",
+    "runtime": {
+      "name": "node",
+      "version": "26.14.0"
+    },
+    "framework": {
+      "name": "fastify",
+      "version": "5.12.8"
+    },
+    "server": {
+      "name": "node:https / node:http (Node.js core, OpenSSL bundled with Node)",
+      "version": "26.14.0"
+    },
+    "pins": {
+      "downloads": {
+        "node-shasums": {
+          "version": "26.14.0",
+          "url": "https://nodejs.org/dist/v26.14.0/SHASUMS256.txt",
+          "sha256": "f882e48803b3998d4719332e62cb744d16bed12ccafe58670c7a44942900ae47"
+        },
+        "node": {
+          "version": "26.14.0",
+          "url": "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz",
+          "sha256": "a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c"
+        }
+      },
+      "npm_lockfile": "package-lock.json (lockfileVersion 3, every package with sha512 integrity; npm ci checks each)",
+      "apt": [
+
+      ]
+    },
+    "production_guides": [
+      {
+        "title": "Fastify: Recommendations (production deployment)",
+        "url": "https://fastify.dev/docs/latest/Guides/Recommendations/",
+        "what_we_applied": "one instance per vCPU (the target has 1 vCPU, and the guide says 1 vCPU is fine for throughput), response schemas for serialization, Ajv allErrors left off; the reverse-proxy advice is the Caddy row"
+      },
+      {
+        "title": "Fastify: Validation and Serialization",
+        "url": "https://fastify.dev/docs/latest/Reference/Validation-and-Serialization/",
+        "what_we_applied": "JSON schema body validation compiled by Fastify's Ajv (additionalProperties false, formats uuid and email), removeAdditional turned off so unknown properties are refused, response schema serializer"
+      },
+      {
+        "title": "Node.js, the difference between development and production",
+        "url": "https://nodejs.org/en/learn/getting-started/nodejs-the-difference-between-development-and-production",
+        "what_we_applied": "NODE_ENV=production"
+      },
+      {
+        "title": "npm ci",
+        "url": "https://docs.npmjs.com/cli/v11/commands/npm-ci",
+        "what_we_applied": "npm ci --omit=dev from the committed package-lock.json, install scripts off"
+      },
+      {
+        "title": "Node.js TLS (node:tls) documentation",
+        "url": "https://nodejs.org/api/tls.html",
+        "what_we_applied": "minVersion and maxVersion TLSv1.3, TLS_AES_128_GCM_SHA256 first with honorCipherOrder, ecdhCurve X25519:P-256, ALPN http/1.1"
+      }
+    ],
+    "process_model": "1 Node.js process (single event loop), NODE_ENV=production, Fastify logger off",
+    "target_apt": [
+      {
+        "spec": "libatomic1=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "fe49cbbc7be753528380c724a8eef5f1e31dffa9221f692c5069048d81c7449d"
+      }
+    ],
+    "target_apt_note": "The official Node.js linux-x64 binary links libatomic.so.1, which the 512 MB target's base image lacks (smoke ac6-202612040607: 'error while loading shared libraries: libatomic.so.1'); the harness installs this pin (harness/tools.lock.json's loadgen row) on each target before unpacking."
+  },
+  "run_dir": "/opt/r28/node-fastify"
+}

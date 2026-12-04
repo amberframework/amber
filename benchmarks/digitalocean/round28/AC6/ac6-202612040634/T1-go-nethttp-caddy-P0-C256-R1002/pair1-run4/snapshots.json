@@ -1,0 +1,154 @@
+{
+  "before": {
+    "raw": "@pid 40595\n@time 1796370013.413527408\n@clk 100\n@stat 40595 (go-nethttp) S 1 40595 40595 0 -1 4194560 4172 133 0 0 1147 702 0 0 20 0 4 0 384697 1296572416 2953 18446744073709551615 4194304 7512465 140735139778608 0 0 0 0 0 2143420159 0 0 0 17 0 0 0 0 0 0 10973184 11291456 779730944 140735139786189 140735139786206 140735139786206 140735139786709 0\n@smaps Rss: 11932\n@smaps Pss: 11928\n@smaps Anonymous: 6564\n@unit amber-bench 40595 usage_usec=18493476 user_usec=11468686 system_usec=7024789 core_sched.force_idle_usec=0 \n@proc amber-bench 40595 go-nethttp 11932 11928 6564\n@unit amber-bench-front 40661 usage_usec=73979398 user_usec=56624473 system_usec=17354925 core_sched.force_idle_usec=0 \n@proc amber-bench-front 40661 caddy 52732 52728 16328\n@net rx_bytes 13958639877\n@net tx_bytes 8545455612\n@net rx_packets 39359173\n@net tx_packets 39563581\n@sockstat 38 0 0 39 241\n@meminfo MemTotal: 469216\n@meminfo MemFree: 99536\n@meminfo MemAvailable: 282584\n@meminfo Slab: 76804\n@meminfo SReclaimable: 34248\n@meminfo SUnreclaim: 42556\n@meminfo KernelStack: 2272\n@meminfo PageTables: 3140\n@established 0\n",
+    "smaps_kb": {
+      "rss": 11932,
+      "pss": 11928,
+      "anonymous": 6564
+    },
+    "net": {
+      "rx_bytes": 13958639877,
+      "tx_bytes": 8545455612,
+      "rx_packets": 39359173,
+      "tx_packets": 39563581
+    },
+    "meminfo_kb": {
+      "MemTotal": 469216,
+      "MemFree": 99536,
+      "MemAvailable": 282584,
+      "Slab": 76804,
+      "SReclaimable": 34248,
+      "SUnreclaim": 42556,
+      "KernelStack": 2272,
+      "PageTables": 3140
+    },
+    "units": {
+      "amber-bench": {
+        "main_pid": 40595,
+        "cpu_usage_usec": 18493476,
+        "cpu_user_usec": 11468686,
+        "cpu_system_usec": 7024789,
+        "processes": [
+          {
+            "pid": 40595,
+            "comm": "go-nethttp",
+            "rss_kb": 11932,
+            "pss_kb": 11928,
+            "anonymous_kb": 6564
+          }
+        ]
+      },
+      "amber-bench-front": {
+        "main_pid": 40661,
+        "cpu_usage_usec": 73979398,
+        "cpu_user_usec": 56624473,
+        "cpu_system_usec": 17354925,
+        "processes": [
+          {
+            "pid": 40661,
+            "comm": "caddy",
+            "rss_kb": 52732,
+            "pss_kb": 52728,
+            "anonymous_kb": 16328
+          }
+        ]
+      }
+    },
+    "pid": 40595,
+    "time": 1796370013.4135275,
+    "clk_tck": 100,
+    "utime_ticks": 1147,
+    "stime_ticks": 702,
+    "sockstat": {
+      "inuse": 38,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 39,
+      "mem_pages": 241
+    },
+    "established": 0,
+    "tree": {
+      "processes": 2,
+      "rss_kb": 64664,
+      "pss_kb": 64656,
+      "anonymous_kb": 22892,
+      "cpu_usage_usec": 92472874
+    }
+  },
+  "after": {
+    "raw": "@pid 40595\n@time 1796370074.445198087\n@clk 100\n@stat 40595 (go-nethttp) S 1 40595 40595 0 -1 4194560 10025 133 0 0 2003 1358 0 0 20 0 6 0 384697 1296834560 4500 18446744073709551615 4194304 7512465 140735139778608 0 0 0 0 0 2143420159 0 0 0 17 0 0 0 0 0 0 10973184 11291456 779730944 140735139786189 140735139786206 140735139786206 140735139786709 0\n@smaps Rss: 18064\n@smaps Pss: 18060\n@smaps Anonymous: 12636\n@unit amber-bench 40595 usage_usec=33615357 user_usec=20035293 system_usec=13580063 core_sched.force_idle_usec=0 \n@proc amber-bench 40595 go-nethttp 18064 18060 12636\n@unit amber-bench-front 40661 usage_usec=114540038 user_usec=84286457 system_usec=30253581 core_sched.force_idle_usec=0 \n@proc amber-bench-front 40661 caddy 90472 90468 54068\n@net rx_bytes 13984464444\n@net tx_bytes 8576472335\n@net rx_packets 39472350\n@net tx_packets 39786600\n@sockstat 70 0 2048 71 241\n@meminfo MemTotal: 469216\n@meminfo MemFree: 53400\n@meminfo MemAvailable: 236692\n@meminfo Slab: 78368\n@meminfo SReclaimable: 34464\n@meminfo SUnreclaim: 43904\n@meminfo KernelStack: 2288\n@meminfo PageTables: 3336\n@established 0\n",
+    "smaps_kb": {
+      "rss": 18064,
+      "pss": 18060,
+      "anonymous": 12636
+    },
+    "net": {
+      "rx_bytes": 13984464444,
+      "tx_bytes": 8576472335,
+      "rx_packets": 39472350,
+      "tx_packets": 39786600
+    },
+    "meminfo_kb": {
+      "MemTotal": 469216,
+      "MemFree": 53400,
+      "MemAvailable": 236692,
+      "Slab": 78368,
+      "SReclaimable": 34464,
+      "SUnreclaim": 43904,
+      "KernelStack": 2288,
+      "PageTables": 3336
+    },
+    "units": {
+      "amber-bench": {
+        "main_pid": 40595,
+        "cpu_usage_usec": 33615357,
+        "cpu_user_usec": 20035293,
+        "cpu_system_usec": 13580063,
+        "processes": [
+          {
+            "pid": 40595,
+            "comm": "go-nethttp",
+            "rss_kb": 18064,
+            "pss_kb": 18060,
+            "anonymous_kb": 12636
+          }
+        ]
+      },
+      "amber-bench-front": {
+        "main_pid": 40661,
+        "cpu_usage_usec": 114540038,
+        "cpu_user_usec": 84286457,
+        "cpu_system_usec": 30253581,
+        "processes": [
+          {
+            "pid": 40661,
+            "comm": "caddy",
+            "rss_kb": 90472,
+            "pss_kb": 90468,
+            "anonymous_kb": 54068
+          }
+        ]
+      }
+    },
+    "pid": 40595,
+    "time": 1796370074.445198,
+    "clk_tck": 100,
+    "utime_ticks": 2003,
+    "stime_ticks": 1358,
+    "sockstat": {
+      "inuse": 70,
+      "orphan": 0,
+      "tw": 2048,
+      "alloc": 71,
+      "mem_pages": 241
+    },
+    "established": 0,
+    "tree": {
+      "processes": 2,
+      "rss_kb": 108536,
+      "pss_kb": 108528,
+      "anonymous_kb": 66704,
+      "cpu_usage_usec": 148155395
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "caddy",
+  "tarball": "caddy.tar.gz",
+  "tarball_sha256": "443846a984b2631330a663c8197c0df8205ab4f884990b01bf589ded7ecbc6cd",
+  "tarball_bytes": 17811344,
+  "toolchain": {
+    "caddy": "v2.11.9"
+  },
+  "build_command": "tar -xzf caddy_2.11.9_linux_amd64.tar.gz (official release binary); caddy validate --config Caddyfile --adapter caddyfile",
+  "source_commit": null,
+  "source_tree_clean": null,
+  "built_at": "2026-12-04T07:01:07Z",
+  "build_host": "Linux 6.8.0-149-generic x86_64"
+}

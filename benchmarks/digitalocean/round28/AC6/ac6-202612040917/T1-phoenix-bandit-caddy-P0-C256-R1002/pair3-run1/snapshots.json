@@ -1,0 +1,168 @@
+{
+  "before": {
+    "raw": "@pid 8368\n@time 1796377108.850284107\n@clk 100\n@stat 8368 (beam.smp) S 1 8368 8368 0 -1 4194560 38080 2573 39 4 3315 657 0 1 20 0 18 0 115168 1862987776 40288 18446744073709551615 106218435641344 106218440079677 140722611209472 0 0 0 0 69760 134365702 0 0 0 17 0 0 0 0 0 0 106218446089368 106218446222936 106218458558464 140722611214312 140722611214852 140722611214852 140722611216319 0\n@smaps Rss: 161384\n@smaps Pss: 128930\n@smaps Anonymous: 90388\n@unit amber-bench 8368 usage_usec=39763205 user_usec=33165965 system_usec=6597240 core_sched.force_idle_usec=0 \n@proc amber-bench 8368 beam.smp 161384 128930 90388\n@proc amber-bench 8408 erl_child_setup 1736 182 92\n@unit amber-bench-front 8511 usage_usec=50235052 user_usec=38496780 system_usec=11738271 core_sched.force_idle_usec=0 \n@proc amber-bench-front 8511 caddy 52964 52960 16188\n@net rx_bytes 2825914987\n@net tx_bytes 496208413\n@net rx_packets 1675836\n@net tx_packets 1868257\n@sockstat 38 0 2 39 116\n@meminfo MemTotal: 469220\n@meminfo MemFree: 13772\n@meminfo MemAvailable: 178500\n@meminfo Slab: 71084\n@meminfo SReclaimable: 29208\n@meminfo SUnreclaim: 41876\n@meminfo KernelStack: 2480\n@meminfo PageTables: 2996\n@established 0\n",
+    "smaps_kb": {
+      "rss": 161384,
+      "pss": 128930,
+      "anonymous": 90388
+    },
+    "net": {
+      "rx_bytes": 2825914987,
+      "tx_bytes": 496208413,
+      "rx_packets": 1675836,
+      "tx_packets": 1868257
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 13772,
+      "MemAvailable": 178500,
+      "Slab": 71084,
+      "SReclaimable": 29208,
+      "SUnreclaim": 41876,
+      "KernelStack": 2480,
+      "PageTables": 2996
+    },
+    "units": {
+      "amber-bench": {
+        "main_pid": 8368,
+        "cpu_usage_usec": 39763205,
+        "cpu_user_usec": 33165965,
+        "cpu_system_usec": 6597240,
+        "processes": [
+          {
+            "pid": 8368,
+            "comm": "beam.smp",
+            "rss_kb": 161384,
+            "pss_kb": 128930,
+            "anonymous_kb": 90388
+          },
+          {
+            "pid": 8408,
+            "comm": "erl_child_setup",
+            "rss_kb": 1736,
+            "pss_kb": 182,
+            "anonymous_kb": 92
+          }
+        ]
+      },
+      "amber-bench-front": {
+        "main_pid": 8511,
+        "cpu_usage_usec": 50235052,
+        "cpu_user_usec": 38496780,
+        "cpu_system_usec": 11738271,
+        "processes": [
+          {
+            "pid": 8511,
+            "comm": "caddy",
+            "rss_kb": 52964,
+            "pss_kb": 52960,
+            "anonymous_kb": 16188
+          }
+        ]
+      }
+    },
+    "pid": 8368,
+    "time": 1796377108.850284,
+    "clk_tck": 100,
+    "utime_ticks": 3315,
+    "stime_ticks": 657,
+    "sockstat": {
+      "inuse": 38,
+      "orphan": 0,
+      "tw": 2,
+      "alloc": 39,
+      "mem_pages": 116
+    },
+    "established": 0,
+    "tree": {
+      "processes": 3,
+      "rss_kb": 216084,
+      "pss_kb": 182072,
+      "anonymous_kb": 106668,
+      "cpu_usage_usec": 89998257
+    }
+  },
+  "after": {
+    "raw": "@pid 8368\n@time 1796377169.902609922\n@clk 100\n@stat 8368 (beam.smp) S 1 8368 8368 0 -1 4194560 43916 2573 40 4 5378 1119 0 1 20 0 18 0 115168 1879764992 43874 18446744073709551615 106218435641344 106218440079677 140722611209472 0 0 0 0 69760 134365702 0 0 0 17 0 0 0 0 0 0 106218446089368 106218446222936 106218458558464 140722611214312 140722611214852 140722611214852 140722611216319 0\n@smaps Rss: 175688\n@smaps Pss: 143214\n@smaps Anonymous: 105576\n@unit amber-bench 8368 usage_usec=65015011 user_usec=53792685 system_usec=11222326 core_sched.force_idle_usec=0 \n@proc amber-bench 8368 beam.smp 175688 143215 105576\n@proc amber-bench 8408 erl_child_setup 1736 177 92\n@unit amber-bench-front 8511 usage_usec=76173732 user_usec=57221400 system_usec=18952331 core_sched.force_idle_usec=0 \n@proc amber-bench-front 8511 caddy 93556 93552 56780\n@net rx_bytes 2845379196\n@net tx_bytes 532344658\n@net rx_packets 1760815\n@net tx_packets 2035305\n@sockstat 70 0 2048 71 116\n@meminfo MemTotal: 469220\n@meminfo MemFree: 12928\n@meminfo MemAvailable: 120136\n@meminfo Slab: 72292\n@meminfo SReclaimable: 28628\n@meminfo SUnreclaim: 43664\n@meminfo KernelStack: 2480\n@meminfo PageTables: 3224\n@established 0\n",
+    "smaps_kb": {
+      "rss": 175688,
+      "pss": 143214,
+      "anonymous": 105576
+    },
+    "net": {
+      "rx_bytes": 2845379196,
+      "tx_bytes": 532344658,
+      "rx_packets": 1760815,
+      "tx_packets": 2035305
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 12928,
+      "MemAvailable": 120136,
+      "Slab": 72292,
+      "SReclaimable": 28628,
+      "SUnreclaim": 43664,
+      "KernelStack": 2480,
+      "PageTables": 3224
+    },
+    "units": {
+      "amber-bench": {
+        "main_pid": 8368,
+        "cpu_usage_usec": 65015011,
+        "cpu_user_usec": 53792685,
+        "cpu_system_usec": 11222326,
+        "processes": [
+          {
+            "pid": 8368,
+            "comm": "beam.smp",
+            "rss_kb": 175688,
+            "pss_kb": 143215,
+            "anonymous_kb": 105576
+          },
+          {
+            "pid": 8408,
+            "comm": "erl_child_setup",
+            "rss_kb": 1736,
+            "pss_kb": 177,
+            "anonymous_kb": 92
+          }
+        ]
+      },
+      "amber-bench-front": {
+        "main_pid": 8511,
+        "cpu_usage_usec": 76173732,
+        "cpu_user_usec": 57221400,
+        "cpu_system_usec": 18952331,
+        "processes": [
+          {
+            "pid": 8511,
+            "comm": "caddy",
+            "rss_kb": 93556,
+            "pss_kb": 93552,
+            "anonymous_kb": 56780
+          }
+        ]
+      }
+    },
+    "pid": 8368,
+    "time": 1796377169.9026098,
+    "clk_tck": 100,
+    "utime_ticks": 5378,
+    "stime_ticks": 1119,
+    "sockstat": {
+      "inuse": 70,
+      "orphan": 0,
+      "tw": 2048,
+      "alloc": 71,
+      "mem_pages": 116
+    },
+    "established": 0,
+    "tree": {
+      "processes": 3,
+      "rss_kb": 270980,
+      "pss_kb": 236944,
+      "anonymous_kb": 162448,
+      "cpu_usage_usec": 141188743
+    }
+  }
+}

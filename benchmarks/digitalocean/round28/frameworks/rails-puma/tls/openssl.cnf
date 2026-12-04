@@ -1,0 +1,17 @@
+# OpenSSL configuration Puma's TLS listener loads through OPENSSL_CONF (set by run.sh).
+# Puma's ssl_bind can raise the floor only to TLS 1.2 (no_tlsv1_1), so the TLS 1.3-only rule
+# is applied here: OpenSSL applies `system_default` to every SSL_CTX it creates, and the
+# Protocol line sets SSL_OP_NO_TLSv1_2 (and older), which Puma's later
+# SSL_CTX_set_min_proto_version call does not clear. Groups puts X25519 first.
+openssl_conf = r28_openssl
+
+[r28_openssl]
+ssl_conf = r28_ssl
+
+[r28_ssl]
+system_default = r28_tls
+
+[r28_tls]
+MinProtocol = TLSv1.3
+Protocol = -ALL, TLSv1.3
+Groups = X25519:P-256

@@ -1,0 +1,37 @@
+{
+  "method": "the cgroup usage_usec delta of every unit of the server (amber-bench + amber-bench-front: every process in each, exited ones included), summed, divided by completed requests; main_process_cpu_microseconds_per_request is the main process's /proc/<pid>/stat utime+stime alone",
+  "clk_tck": 100,
+  "utime_ticks": 1337,
+  "stime_ticks": 323,
+  "cpu_seconds": 16.6,
+  "wall_seconds": 61.196006298065186,
+  "completed_requests": 131485,
+  "cpu_microseconds_per_request": 403.126,
+  "main_process_cpu_microseconds_per_request": 126.25,
+  "units": {
+    "amber-bench": {
+      "cpu_usage_usec": 16601522,
+      "cpu_user_usec": 13369716,
+      "cpu_system_usec": 3231806,
+      "cpu_microseconds_per_request": 126.262,
+      "main_pid_before": 22156,
+      "main_pid_after": 22156,
+      "processes_after": [
+        "schema_contract(22156)"
+      ]
+    },
+    "amber-bench-front": {
+      "cpu_usage_usec": 36403505,
+      "cpu_user_usec": 25591606,
+      "cpu_system_usec": 10811900,
+      "cpu_microseconds_per_request": 276.864,
+      "main_pid_before": 22212,
+      "main_pid_after": 22212,
+      "processes_after": [
+        "caddy(22212)"
+      ]
+    }
+  },
+  "tree_cpu_usage_usec": 53005027,
+  "tree_cpu_microseconds_per_request": 403.126
+}
