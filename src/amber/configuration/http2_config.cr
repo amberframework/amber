@@ -79,6 +79,13 @@ module Amber::Configuration
     # header list. Unset, the preset's (16 KiB or 64 KiB).
     property max_header_list_bytes : Int32? = nil
 
+    # SETTINGS_HEADER_TABLE_SIZE: the bytes of HPACK dynamic table the
+    # server keeps for each connection's request headers, which caps the table
+    # the client may compress them with. `0` turns the table off (smaller
+    # state per connection, larger request headers on the wire). Unset, the
+    # preset's (4,096 for both).
+    property header_table_size : Int32? = nil
+
     # How many streams one connection may open in its lifetime before the
     # server sends a graceful GOAWAY and the client reconnects. Unset, the
     # preset's (10,000 or 1,000,000).
@@ -153,6 +160,9 @@ module Amber::Configuration
       end
       if (streams = @max_streams_per_connection) && streams < 1
         list_of_errors << "server.http2.max_streams_per_connection must be positive, got #{streams}"
+      end
+      if (bytes = @header_table_size) && !bytes.in?(0..65_536)
+        list_of_errors << "server.http2.header_table_size must be between 0 and 65536, got #{bytes}"
       end
       if (bytes = @max_header_list_bytes) && bytes < 1
         list_of_errors << "server.http2.max_header_list_bytes must be positive, got #{bytes}"
