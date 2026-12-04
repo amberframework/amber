@@ -88,6 +88,13 @@ describe "Request path allocation" do
       registry.get("application/x-unknown").should be_nil
     end
 
+    it "lowercases a media type whose capital letters are not ASCII" do
+      registry = Amber::Schema::Parser::ParserRegistry
+      registry.register("application/x-ölist", "json")
+      registry.get("application/x-Ölist").should eq "json"
+      registry.get("APPLICATION/X-ÖLIST; charset=utf-8").should eq "json"
+    end
+
     it "looks up a bare lowercase media type without allocating" do
       registry = Amber::Schema::Parser::ParserRegistry
       registry.get("application/json")

@@ -478,12 +478,13 @@ def session(cells_path, alongside)
           raise "cell names unknown binary #{binary}" unless binaries.key?(binary)
           raise "cell chain #{c["dependency_chain"]} differs from binary #{binary}'s compiler" unless binary_compiler(plan, binaries[binary]) == c["dependency_chain"]
           kind = c.fetch("kind", "throughput")
+          raise "cell sets server_env without env_tag, so its name would match its plain twin: #{c.inspect}" if c.key?("server_env") && !c["env_tag"]
           # A cell's optional "server_env" (environment for the server process) is named by its "env_tag", before the binary.
           name = [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"], c["env_tag"], binary].compact.join("-")
           name = [c["transport"], c["dependency_chain"].delete("-"), "idle", c["routes"], binary].join("-") if kind == "idle"
           name += "-soak#{c["measured_seconds"]}s" if kind == "soak"
           c.merge("binary" => binary, "kind" => kind, "name" => name)
-        end,
+        end.tap { |list| duplicates = list.map { |c| c["name"] }.group_by(&:itself).select { |_, same| same.size > 1 }.keys; raise "cells share a name: #{duplicates.join(", ")}" unless duplicates.empty? },
         "runs_per_cell" => plan["runs_per_cell"], "warmup_seconds" => plan["warmup_seconds"], "measured_seconds" => plan["measured_seconds"],
         "handshake_seconds" => plan["handshake_seconds"], "profile_seconds" => plan["profile_seconds"],
         "out_dir" => "/opt/amber-bench/results/cells", "environment" => environment,

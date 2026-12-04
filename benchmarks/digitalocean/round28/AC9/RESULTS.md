@@ -11,14 +11,14 @@ Card AC9 of the Amber capacity program (vault `plans/amber-capacity-2026-12-03/P
 
   | Payload | ac9 / Round 27 | v2-dev before AC9 / Round 27 |
   |---|---:|---:|
-  | P0 empty GET | 0.958 | 0.972 |
+  | P0 empty GET | 0.958 | 0.973 |
   | P1 JSON | 0.958 | 1.158 |
   | P2 CBOR | 0.966 | 1.210 |
 
 - **CPU on the droplet** (same droplets, alternating runs, three pairs): 6 of 8 cells meet the 3% bar.
   - One cell, T0 P0 C256, read 1.036 here. It came from other commits (v2-dev before AC9 read 1.023 on the same droplets), and it read 1.016 on the recheck.
   - One cell misses: **T1 P1 C16**, at 1.065 on all three pairs and 1.075 on the recheck, against 1.158 for v2-dev before AC9.
-    - Part of the miss is the collector's pacing. In that cell AC9's heap settles where the collector runs after every 2.6 MB allocated, while Round 27's runs after every 4.8 MB. Giving both the same 32 MiB starting heap brings the cell to 1.050 (1.031 run by run).
+    - Part of the miss is the collector's pacing. In that cell AC9's heap settles where the collector runs after every 2.6 MB allocated, while Round 27's runs after every 4.8-4.9 MB (`gc.tsv`, decimal MB). Giving both the same 32 MiB starting heap brings the cell to 1.050 (1.031 run by run).
     - The rest appears only on the droplet with TLS at 16 connections. On m4-mini-01 the same cell reads 1.018-1.034. Leaving HTTP/2 out of the build does not change it (1.042).
     - The follow-up is named at the end.
 
@@ -65,7 +65,7 @@ Kept on purpose: each schema parse gets a deep copy of the request's parsed data
 
 ### Same droplets: sessions `ac9-202612041337` (T0) and `ac9-202612041338` (T1)
 
-Three target-and-load pairs in nyc1, target `s-1vcpu-512mb-10gb`, load `s-8vcpu-16gb-intel`, five 30-second runs per cell per pair after a 15-second warmup. Round 27 (`r27`), v2-dev before AC9 (`base`, 8ff6fd60) and v2-dev with AC9 (`ac9`, 1c420a838) take turns run by run on each pair. All three are built with stock Crystal 1.22.3 and the same flags (`--release --mcpu=x86-64-v2 -Dbenchmark_diagnostics -Dbenchmark_tls_openssl`), so T1 uses OpenSSL in all three and only Amber's request path differs. No run was excluded. `done_test.rb` computes the table (`done_test.md`, `done_test.json`).
+Three target-and-load pairs in nyc1, target `s-1vcpu-512mb-10gb`, load `s-8vcpu-16gb-intel`, five 30-second runs per cell per pair after a 15-second warmup. Round 27 (`r27`), v2-dev before AC9 (`base`, 8ff6fd60) and v2-dev with AC9 (`ac9`, 1c420a838: the source change before review-1's non-ASCII fixes in 5fa7ee915, which change no ASCII request and so none of these payloads; the shard install then had no minecart hash check) take turns run by run on each pair. All three are built with stock Crystal 1.22.3 and the same flags (`--release --mcpu=x86-64-v2 -Dbenchmark_diagnostics -Dbenchmark_tls_openssl`), so T1 uses OpenSSL in all three and only Amber's request path differs. No run was excluded. `done_test.rb` computes the table (`done_test.md`, `done_test.json`).
 
 | Cell | ac9/r27 CPU, per pair | median of pairs | run-by-run median | base/r27 | Alloc B/req r27 / base / ac9 | ac9 - r27 | Pass |
 |---|---|---:|---:|---:|---|---:|---|
@@ -91,18 +91,18 @@ The 16-connection cells are partly capped by VPC round trips (target busy 39-84%
 
 ### Recheck: session `ac9-202612041531`
 
-One pair (the account had four free droplet slots), seven runs per cell, both cells profiled, `r27` against `ac9` at 1c420a838:
+One pair (the account had four free droplet slots), seven runs per cell, both cells profiled, `r27` against `ac9` at 2dd215f3b (the session's commit; its source is the final source, with review-1's fixes):
 - T0 P0 C256: 1.016 (run by run 1.012). Passes.
 - T1 P1 C16: 1.075 (run by run 1.054). Misses again.
 
 ### Collector check: session `ac9-202612041621`
 
-One pair, seven runs, T1 P1 C16. Each binary ran with the collector's default starting heap and with `GC_INITIAL_HEAP_SIZE=32 MiB` (what `server.gc_initial_heap_mib: 32` does in an Amber app). Each setting is a separate process.
+One pair, seven runs, T1 P1 C16, `ac9` at 6e846f598 (the session's commit; same source as the final head). Each binary ran with the collector's default starting heap and with `GC_INITIAL_HEAP_SIZE=32 MiB` (what `server.gc_initial_heap_mib: 32` does in an Amber app). Each setting is a separate process.
 
-| Setting | ac9/r27 CPU | run by run | Allocated between collections, r27 / ac9 |
+| Setting | ac9/r27 CPU | run by run | Allocated between collections (`gc.tsv`, decimal MB), r27 / ac9 |
 |---|---:|---:|---|
-| Default heap | 1.062 | 1.066 | 4.7 MB / 2.6 MB |
-| 32 MiB starting heap | 1.050 | 1.031 | 32.1 MB / 28.8 MB |
+| Default heap | 1.062 | 1.066 | 4.83 MB / 2.63 MB |
+| 32 MiB starting heap | 1.050 | 1.031 | 32.84 MB / 29.51 MB |
 
 ### Local A/B on the minis (loopback; compare ratios only)
 
@@ -123,8 +123,8 @@ One pair, seven runs, T1 P1 C16. Each binary ran with the collector's default st
    - In-process, with the network out of the picture, AC9's request processing is 4.2% cheaper than Round 27 for P1.
    - The T1 P1 C256 profile shows `Amber::Pipe::Pipeline#call` and everything Amber does under it within about 2 µs of Round 27 (1.8 µs, mostly the JSON body parse and the schema-data copy, inside run-to-run noise of the profile).
 2. **Part of it is the collector's pacing.** Boehm collects after allocating a fraction of the heap it has. Where the heap settles depends on the binary and the load:
-   - In this cell AC9 collects 1.5 times as often per request as Round 27, and marks about 29% more per collection. `GC_mark_from` alone is 2.3 µs per request higher.
-   - In T0 P1 C16 the pacing goes the other way: AC9 runs after every 4.1 MB, Round 27 after every 2.4 MB, and AC9 reads 0.962.
+   - In this cell AC9 collects 1.59-1.76 times as often per request as Round 27 (sessions 1531, 1338, 1621; collections from `gc.tsv` over completed requests). In the session 1531 profiles (`perf.folded`, self time scaled to each binary's CPU per request), `GC_mark_from` is 2.3 µs per request higher for AC9.
+   - In T0 P1 C16 the pacing goes the other way: AC9 runs after every 4.20 MB, Round 27 after every 2.46 MB, and AC9 reads 0.962.
    - An equal 32 MiB starting heap brings the cell from 1.062 to 1.050.
 3. **The rest (about 3-5%) shows up only on the droplet with TLS at 16 connections.** On m4-mini-01 it reads 1.018-1.034. The packets, bytes on the wire and TLS records per response are the same for all three binaries. Leaving HTTP/2 out of the build does not help.
 

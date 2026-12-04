@@ -14,6 +14,7 @@ require "json"
 require "open3"
 require "fileutils"
 require "time"
+require "shellwords"
 
 CONFIG = JSON.parse(File.read(ARGV.fetch(0)))
 TARGET = CONFIG.fetch("target_private")
@@ -345,7 +346,7 @@ end
 def start_server(unit, binary_file, cell)
   arguments = server_arguments(cell).join(" ")
   # A cell's "server_env" sets the server process's environment (AC9: GC_INITIAL_HEAP_SIZE).
-  setenv = cell.fetch("server_env", {}).map { |key, value| "--setenv=#{key}=#{value}" }.join(" ")
+  setenv = cell.fetch("server_env", {}).map { |key, value| Shellwords.escape("--setenv=#{key}=#{value}") }.join(" ")
   started = Time.now
   on_target("systemctl stop #{unit} 2>/dev/null; systemctl reset-failed #{unit} 2>/dev/null; rm -f #{GC_FILE}; " \
             "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 #{setenv} /opt/amber-bench/bin/#{binary_file} #{arguments} >/dev/null; " \
