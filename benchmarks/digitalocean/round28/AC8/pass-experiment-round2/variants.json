@@ -1,0 +1,76 @@
+{
+  "recorded_at": "2026-12-04T03:37:05Z",
+  "crystal_alpha_version": "Crystal 1.22.3 (2026-11-13)\n\nLLVM: 21.1.8\nDefault target: aarch64-apple-macosx27.2",
+  "wasm_opt_version": "wasm-opt version 126 (version_126)",
+  "linked_sha256": "fc388e5213ecc80df9c3cae8d2a2f88d46f5accb71fe98b0e7b61c7c537df9d1",
+  "host": "agentc-build-mini-m4",
+  "load_average_at_start": "{ 4.21 2.81 2.19 }",
+  "sample_seconds": "0.1",
+  "samples": "5",
+  "variants": {
+    "base": {
+      "steps": [
+        "--spill-pointers --asyncify --pass-arg=asyncify-removelist@_start --pass-arg=asyncify-imports@env.crystal_asyncify_switch",
+        "merge",
+        "--translate-to-exnref",
+        "-O3"
+      ],
+      "bytes": 1650373,
+      "sha256": "e32dd1d8245cf2fc2613e002e6264a818c95c6eaa66d7cf7f4b62b40a282db11"
+    },
+    "asyncify_optimized": {
+      "steps": [
+        "-O3 --spill-pointers --asyncify --pass-arg=asyncify-removelist@_start --pass-arg=asyncify-imports@env.crystal_asyncify_switch",
+        "merge",
+        "--translate-to-exnref",
+        "-O3"
+      ],
+      "bytes": 1338219,
+      "sha256": "9933fc9439cd956af43d904b355f2d06b1d5d6578e657de20426412b2614368c"
+    },
+    "runtime_removed": {
+      "steps": [
+        "--spill-pointers --asyncify --pass-arg=asyncify-removelist@_start,GC_*,alloc_mark_stack,block_unmap_inner,__funcs_on_exit,__stdio_exit,__uflow,__toread,__fwritex,fwrite,vfprintf --pass-arg=asyncify-imports@env.crystal_asyncify_switch",
+        "merge",
+        "--translate-to-exnref",
+        "-O3"
+      ],
+      "bytes": 1110445,
+      "sha256": "aefd4508985fd0c72538c6773438a268ad91bd4e18355cb659d6c655dbadb712"
+    },
+    "optimized_gc_removed": {
+      "steps": [
+        "-O3 --spill-pointers --asyncify --pass-arg=asyncify-removelist@_start,GC_* --pass-arg=asyncify-imports@env.crystal_asyncify_switch",
+        "merge",
+        "--translate-to-exnref",
+        "-O3"
+      ],
+      "bytes": 1290572,
+      "sha256": "ba279d04318e83e8d6bbb2a67c7f3d6c48d5b84d3e42590c5b207823e64144cf"
+    },
+    "optimized_runtime_removed": {
+      "steps": [
+        "-O3 --spill-pointers --asyncify --pass-arg=asyncify-removelist@_start,GC_*,alloc_mark_stack,block_unmap_inner,__funcs_on_exit,__stdio_exit,__uflow,__toread,__fwritex,fwrite,vfprintf --pass-arg=asyncify-imports@env.crystal_asyncify_switch",
+        "merge",
+        "--translate-to-exnref",
+        "-O3"
+      ],
+      "bytes": 1096213,
+      "sha256": "71345a0fb3ec74576a3a966d991fe5c35c935a3d0c53df08100a0ba336a0a41c"
+    },
+    "optimized_ignore_indirect": {
+      "steps": [
+        "-O3 --spill-pointers --asyncify --pass-arg=asyncify-removelist@_start --pass-arg=asyncify-imports@env.crystal_asyncify_switch --pass-arg=asyncify-ignore-indirect",
+        "merge",
+        "--translate-to-exnref",
+        "-O3"
+      ],
+      "bytes": 1090264,
+      "sha256": "d93d652f4c0651439387c17ef74f55b1e2c7163d900912070be055da958a391a"
+    },
+    "compiler_output": {
+      "bytes": 1650373,
+      "sha256": "e32dd1d8245cf2fc2613e002e6264a818c95c6eaa66d7cf7f4b62b40a282db11"
+    }
+  }
+}
