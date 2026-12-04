@@ -163,12 +163,13 @@ end
 # the groups the client offers (Chrome's: X25519MLKEM768 and X25519 shares), the HPACK table it
 # advertises for the server's encoder (--header-table-size, 0 in HPACK0 cells), and a per-request
 # log for latency percentiles. h2load uses ALPN h2 over https and prior knowledge over http.
-def h2load_command(cell, seconds, raw_path, log_path)
+def h2load_command(cell, seconds, raw_path, log_path, threads: nil)
   spec = PAYLOAD_REQUESTS.fetch(cell["payload"])
   connections = cell["connections"]
-  threads = [CONFIG.fetch("h2load_threads"), connections].min
+  threads = [threads || CONFIG.fetch("h2load_threads"), connections].min
   cmd = [File.join(H2TOOLS, "h2load"), "-D", seconds.to_s, "-c", connections.to_s, "-m", cell.fetch("streams", 1).to_s,
-         "-t", threads.to_s, "--groups=#{CONFIG.fetch("h2load_groups")}", "--log-file=#{log_path}"]
+         "-t", threads.to_s, "--groups=#{CONFIG.fetch("h2load_groups")}"]
+  cmd << "--log-file=#{log_path}" if log_path
   cmd << "--header-table-size=#{cell["hpack_table_size"]}" if cell["hpack_table_size"]
   cmd += ["-d", File.join(PAYLOADS, spec["body"]), "-H", "content-type: #{spec["type"]}", "-H", "accept: #{spec["type"]}"] if spec["body"]
   cmd << "#{tls?(cell) ? "https" : "http"}://#{TARGET}:#{PORT}#{spec["path"]}"
@@ -186,6 +187,44 @@ def run_load(cell, seconds, output, keepalive: true)
   File.write(output, JSON.pretty_generate(h2load_load_json(raw, log_path)) + "\n")
 ensure
   File.delete(log_path) if log_path && File.exist?(log_path)
+end
+
+# Seth's load-generator cost comparison (2026-12-04): a cell with "split_generators": N is driven
+# by N of the pair's extra load generators (CONFIG split_generators, e.g. three Basic droplets)
+# instead of this one. Its connections are split evenly (the first ones take any remainder);
+# every generator starts in the same second (remote/generator_run.sh waits for it), samples its
+# own CPU, and the first captures its connections' handshakes. Their files come back to
+# generators/gen<i>/ and their load.json are summed into the run's load.json.
+def run_split_load(cell, seconds, run_dir, captures_setup)
+  list_of_generators = CONFIG.fetch("split_generators").first(cell.fetch("split_generators"))
+  raise "cell asks for #{cell["split_generators"]} generators, the pair has #{list_of_generators.size}" if list_of_generators.size < cell["split_generators"]
+  total = cell.fetch("connections")
+  shares = list_of_generators.each_index.map { |i| total / list_of_generators.size + (i < total % list_of_generators.size ? 1 : 0) }
+  start = Time.now.to_i + 8 # time for every ssh to arrive before the start second
+  remote_dir = "/tmp/split-#{File.basename(File.dirname(run_dir))}-#{File.basename(run_dir)}"
+  threads = list_of_generators.each_with_index.map do |generator, i|
+    share = cell.merge("connections" => shares[i])
+    command = if http2?(cell)
+                h2load_command(share, seconds, nil, nil, threads: generator.fetch("vcpus"))
+              else
+                oha_command(share, seconds, File.join(remote_dir, "load.json"))
+              end
+    tool = http2?(cell) ? "h2load" : "oha"
+    capture = captures_setup && i.zero? && tls?(cell) ? "yes" : "no"
+    script = "bash /opt/amber-bench/harness/remote/generator_run.sh #{start} #{remote_dir} #{tool} #{capture} #{PORT} -- #{command.map { |a| "'#{a}'" }.join(" ")}"
+    Thread.new do
+      run!("ssh", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes", "root@#{generator.fetch("vpc_ip")}", script)
+      local = File.join(run_dir, "generators", "gen#{i + 1}")
+      FileUtils.mkdir_p(local)
+      run!("scp", "-q", "-r", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes", "root@#{generator["vpc_ip"]}:#{remote_dir}/.", local)
+      File.write(File.join(local, "generator.json"), JSON.pretty_generate(generator.merge("connections" => shares[i], "start_unix" => start)) + "\n")
+    end
+  end
+  threads.each(&:join)
+  loads = list_of_generators.each_index.map { |i| JSON.parse(File.read(File.join(run_dir, "generators", "gen#{i + 1}", "load.json"))) }
+  File.write(File.join(run_dir, "load.json"), JSON.pretty_generate(combine_generator_loads(loads)) + "\n")
+  first_capture = File.join(run_dir, "generators", "gen1", "tls_handshakes.pcap")
+  FileUtils.cp(first_capture, File.join(run_dir, "tls_handshakes.pcap")) if File.exist?(first_capture)
 end
 
 # The load command as environment.json records it.
@@ -370,10 +409,15 @@ def measured_run(cell, run_dir, first_of_variant, captures_setup = first_of_vari
     system("timeout", "2", "tcpdump", "-q", "-i", LOADGEN_INTERFACE, "-s", "128", "-w", File.join(run_dir, "sample.pcap"),
            "host", TARGET, "and", "port", PORT.to_s, out: File::NULL, err: File::NULL)
   end
-  setup_capture = tls?(cell) && captures_setup ? capture_connection_setup(File.join(run_dir, "tls_handshakes.pcap")) : nil
+  split = cell["split_generators"]
+  setup_capture = tls?(cell) && captures_setup && !split ? capture_connection_setup(File.join(run_dir, "tls_handshakes.pcap")) : nil
   sleep 0.5 if setup_capture # tcpdump is listening before the first connection opens
   lg_pre = loadgen_net
-  run_load(cell, seconds, File.join(run_dir, "load.json"))
+  if split
+    run_split_load(cell, seconds, run_dir, captures_setup)
+  else
+    run_load(cell, seconds, File.join(run_dir, "load.json"))
+  end
   lg_post = loadgen_net
   setup_capture&.join
   post = target_snapshot
@@ -424,7 +468,7 @@ def measured_run(cell, run_dir, first_of_variant, captures_setup = first_of_vari
   env = CONFIG.fetch("environment").merge(
     "cell" => cell, "run_dir" => run_dir, "server_pid" => pre["pid"], "server_arguments" => server_arguments(cell),
     "measured_window_utc" => [Time.at(pre["time"]).utc.iso8601(3), Time.at(post["time"]).utc.iso8601(3)],
-    "load_tool" => http2?(cell) ? "h2load" : "oha",
+    "measured_seconds" => seconds, "load_tool" => http2?(cell) ? "h2load" : "oha",
     "oha_command" => http2?(cell) ? nil : oha_command(cell, seconds, "load.json"),
     "h2load_command" => http2?(cell) ? load_command(cell, seconds, "load.json") : nil,
     "handshake_command" => cell["kind"] == "soak" || http2?(cell) ? nil : oha_command(cell, CONFIG.fetch("handshake_seconds"), "handshake/load.json", keepalive: false))

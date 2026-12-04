@@ -117,10 +117,8 @@ def install_shards(spec, commit, builder_ip, src)
   File.write(File.join(dir, "shard.lock"), files["shard.lock"])
   output = run!("bash", "-c", "cd #{dir} && minecart install --frozen --without-development 2>&1")
   run!("bash", "-o", "pipefail", "-c", "tar -C #{dir} -cf - lib | ssh #{SSH_OPTS.join(" ")} root@#{builder_ip} 'tar -x -C #{src}'")
-  installed = Dir[File.join(dir, "lib", "*")].sort.map do |lib|
-    head = File.exist?(File.join(lib, ".git")) ? run!("git", "-C", lib, "rev-parse", "HEAD").strip : nil
-    [File.basename(lib), head || "installed without .git; see shard.lock"]
-  end.to_h
+  # What the frozen install put in lib/, as the lock names it (version and commit).
+  installed = files["shard.lock"].scan(/^  ([\w-]+):\n(?:    .*\n)*?    version: (\S+)/).to_h
   FileUtils.rm_rf(dir)
   files.merge("minecart_version" => run!("minecart", "--version").strip, "minecart_output" => output, "installed" => installed)
 end
@@ -282,6 +280,7 @@ def cell_name(cell, binary, kind)
   parts << "KX#{cell["kx"]}" if cell["kx"]
   parts << "HPACK#{cell["hpack_table_size"]}" if cell["hpack_table_size"]
   parts << "trim" if cell["trim_response_headers"]
+  parts << "LG#{cell["split_generators"]}x#{cell["generator_size"]}" if cell["split_generators"]
   name = parts.join("-")
   name += "-soak#{cell["measured_seconds"]}s" if kind == "soak"
   name
@@ -316,13 +315,17 @@ def session(cells_path, alongside)
   amber_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
   record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_commit" => amber_commit,
             "cells_file" => File.basename(cells_path), "plan" => plan, "lock" => LOCK,
-            "prices" => prices([plan["target_size"], plan["loadgen_size"], plan["calibration_size"]].uniq), "droplets" => {}}
+            "prices" => prices([plan["target_size"], plan["loadgen_size"], plan["calibration_size"], plan.dig("extra_loadgens", "size")].compact.uniq), "droplets" => {}}
   begin
     vpc = create_vpc(session_id, plan.fetch("region"))
     record["vpc"] = {"id" => vpc["id"], "name" => vpc["name"], "ip_range" => vpc["ip_range"]}
     pairs = (1..plan.fetch("pairs")).to_a
+    # "extra_loadgens" ({"size", "count"}) adds that many more load generators per pair, named
+    # p<k>-gen<i>-loadgen, for cells that split their connections across them (split_generators).
+    extra = plan["extra_loadgens"]
     specs = pairs.flat_map do |k|
-      [["p#{k}-target", plan["target_size"]], ["p#{k}-loadgen", plan["loadgen_size"]]]
+      [["p#{k}-target", plan["target_size"]], ["p#{k}-loadgen", plan["loadgen_size"]]] +
+        (extra ? (1..extra.fetch("count")).map { |i| ["p#{k}-gen#{i}-loadgen", extra.fetch("size")] } : [])
     end + [["calibration", plan["calibration_size"]]]
     in_threads(specs) do |role, size|
       droplet = create_droplet("#{TAG}-#{session_id}-#{role}-exp#{expiry}", size, plan["region"], vpc["id"])
@@ -369,7 +372,7 @@ def session(cells_path, alongside)
         run!("bash", "-o", "pipefail", "-c", "git -C #{REPO} show #{amber_commit}:#{path} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'cat > #{src}/#{path}'")
       end
       shards = install_shards(spec, commit, builder["public_ip"], src)
-      log "#{label} shards: #{shards["installed"].map { |name, head| "#{name} #{head[0, 12]}" }.join(", ")} (#{shards["source"]})"
+      log "#{label} shards: #{shards["installed"].map { |name, head| "#{name} #{head}" }.join(", ")} (#{shards["source"]})"
       compiler = binary_compiler(plan, spec)
       flags = binary_flags(plan, spec)
       log "building #{label} at #{commit[0, 12]} with #{compiler} #{flags.join(" ")}"
@@ -407,6 +410,11 @@ def session(cells_path, alongside)
       pub = ssh!(loadgen["public_ip"], "cat /root/.ssh/target_key.pub").strip
       ssh!(target["public_ip"], "grep -qF '#{pub}' /root/.ssh/authorized_keys || echo '#{pub}' >> /root/.ssh/authorized_keys")
       ssh!(loadgen["public_ip"], "ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@#{target["vpc_ip"]} true")
+      # The pair's load generator starts the extra generators' shares of split cells over ssh.
+      droplets.select { |role, _| role.start_with?("p#{k}-gen") }.each_value do |generator|
+        ssh!(generator["public_ip"], "grep -qF '#{pub}' /root/.ssh/authorized_keys || echo '#{pub}' >> /root/.ssh/authorized_keys")
+        ssh!(loadgen["public_ip"], "ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@#{generator["vpc_ip"]} true")
+      end
     end
 
     # Calibration (PLAN 11a.3): the network path and the generator's headroom, proven per session.
@@ -505,6 +513,10 @@ def session(cells_path, alongside)
         "server_arguments" => ["--host=#{target["vpc_ip"]}", "--port=#{PORT}", "--gc-stats=/var/lib/amber-bench/gc.tsv"],
         "tls_arguments" => ["--tls-key=/opt/amber-bench/tls/key.pem", "--tls-cert=/opt/amber-bench/tls/cert.pem"],
         "idle_levels" => plan.fetch("idle_levels", [1_000, 10_000, 50_000]), "idle_pause_seconds" => plan.fetch("idle_pause_seconds", 30), "idle_batch" => plan.fetch("idle_batch", 250),
+        "split_generators" => droplets.select { |role, _| role.start_with?("p#{k}-gen") }.sort.map do |role, generator|
+          {"role" => role, "vpc_ip" => generator["vpc_ip"], "size" => generator["size"], "droplet_id" => generator["id"],
+           "vcpus" => ssh!(generator["public_ip"], "nproc").strip.to_i}
+        end,
         "h2tools" => plan["h2tools"] ? true : false, "h2load_groups" => LOCK.dig("h2tools", "h2load_groups"), "h2load_threads" => plan.fetch("h2load_threads", 4),
         "max_concurrent_streams" => plan.fetch("max_concurrent_streams", 256), "full_handshake_clients" => plan.fetch("full_handshake_clients", 16),
       }
@@ -541,9 +553,14 @@ def session(cells_path, alongside)
       ended = d["destroyed_at"] ? Time.parse(d["destroyed_at"]) : Time.parse(record["destroyed_at"])
       [role, ((ended - Time.parse(d["created_at"])) / 3600.0).round(3)]
     end
-    record["estimated_cost_usd"] = record["droplets"].sum do |role, d|
-      record["droplet_hours"][role] * record["prices"].dig(d["size"], "hourly_usd").to_f
-    end.round(4)
+    record["droplet_costs"] = record["droplets"].to_h do |role, d|
+      hourly = record["prices"].dig(d["size"], "hourly_usd").to_f
+      [role, {"size" => d["size"], "hours" => record["droplet_hours"][role], "hourly_usd" => hourly, "usd" => (record["droplet_hours"][role] * hourly).round(4)}]
+    end
+    record["cost_by_size"] = record["droplet_costs"].values.group_by { |c| c["size"] }.to_h do |size, rows|
+      [size, {"droplets" => rows.size, "hours" => rows.sum { |r| r["hours"] }.round(3), "usd" => rows.sum { |r| r["usd"] }.round(4)}]
+    end
+    record["estimated_cost_usd"] = record["droplet_costs"].values.sum { |c| c["usd"] }.round(4)
     record["wall_hours"] = hours.round(3)
     record["timeline"] = $timeline
     File.write(File.join(out_dir, "session", "session.json"), JSON.pretty_generate(record) + "\n")

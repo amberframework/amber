@@ -71,7 +71,7 @@ AC3 (HTTP/2 over TLS 1.3, post-quantum key exchange) runs six sessions, two wave
 ```
 
 What AC3 adds:
-- **Transports T2 and T2c.** h2load (nghttp2 1.71.0) drives HTTP/2 over TLS 1.3 with ALPN h2 (T2)
+- **Transports T2 and T2c.** h2load (nghttp2 1.69.0, the newest that builds with C++20) drives HTTP/2 over TLS 1.3 with ALPN h2 (T2)
   and prior-knowledge h2c (T2c), `-m` streams per connection (cell key `streams`), 4 threads.
   `load.json` is written in oha's shape from `h2load.txt` and h2load's per-request log
   (`remote/h2load_report.rb`: p50/p90/p99 from every request, a latency histogram; the log is

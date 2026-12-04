@@ -45,8 +45,25 @@ def cpu_percentages(path)
     total = deltas.sum
     next nil if total <= 0
     idle = deltas[3] + deltas[4]
-    {"busy" => 100.0 * (total - idle) / total, "steal" => 100.0 * deltas[7] / total}
+    {"time" => after[0], "busy" => 100.0 * (total - idle) / total, "steal" => 100.0 * deltas[7] / total}
   end.compact
+end
+
+# Split-generator runs (Seth's load-generator cost comparison): each extra generator's CPU from
+# generators/gen<i>/, its share of connections and requests per second, and the load window
+# (from the shared start second for the measured seconds) in which the target's CPU is read.
+def generator_records(run_dir, measured_seconds)
+  Dir[File.join(run_dir, "generators", "gen*")].sort.map do |dir|
+    info = File.exist?(File.join(dir, "generator.json")) ? read_json(File.join(dir, "generator.json")) : {}
+    start = info["start_unix"].to_f
+    cpu = File.exist?(File.join(dir, "loadgen_proc_stat.tsv")) ? cpu_percentages(File.join(dir, "loadgen_proc_stat.tsv")) : []
+    window = cpu.select { |sample| sample["time"] > start + 1 && sample["time"] <= start + measured_seconds }
+    load = File.exist?(File.join(dir, "load.json")) ? read_json(File.join(dir, "load.json")) : {}
+    {"generator" => File.basename(dir), "role" => info["role"], "size" => info["size"], "vcpus" => info["vcpus"], "connections" => info["connections"],
+     "start_unix" => info["start_unix"], "requests_per_second" => load.dig("summary", "requestsPerSec"),
+     "cpu_mean_percent" => window.empty? ? nil : (window.sum { |sample| sample["busy"] } / window.size).round(1),
+     "cpu_max_percent" => window.map { |sample| sample["busy"] }.max&.round(1)}
+  end
 end
 
 def read_json(path)
@@ -253,6 +270,16 @@ def run_record(run_dir, soak)
   reasons << "client errors: #{errors}" unless errors.empty?
   reasons << "target steal above #{STEAL_LIMIT_PERCENT}% for #{steal_seconds} s" if steal_seconds > STEAL_LIMIT_SECONDS
   reasons << "load generator CPU mean #{loadgen_mean.round(1)}% above #{LOADGEN_CPU_LIMIT_PERCENT}%" if loadgen_mean && loadgen_mean > LOADGEN_CPU_LIMIT_PERCENT
+  environment_path = File.join(run_dir, "environment.json")
+  measured_seconds = (File.exist?(environment_path) ? read_json(environment_path)["measured_seconds"] : nil) || 60
+  generators = generator_records(run_dir, measured_seconds)
+  generators.each do |g|
+    reasons << "#{g["generator"]} (#{g["size"]}) CPU mean #{g["cpu_mean_percent"]}% above #{LOADGEN_CPU_LIMIT_PERCENT}%" if g["cpu_mean_percent"] && g["cpu_mean_percent"] > LOADGEN_CPU_LIMIT_PERCENT
+  end
+  # The target's CPU while the load runs: the generators' shared window for split runs, else the
+  # whole sampled run.
+  start = generators.map { |g| g["start_unix"].to_f }.max
+  load_window = start ? target_cpu.select { |sample| sample["time"] > start + 1 && sample["time"] <= start + measured_seconds } : target_cpu
   cpu = read_json(File.join(run_dir, "cpu.json"))
   alloc = read_json(File.join(run_dir, "alloc.json"))
   wire = read_json(File.join(run_dir, "wire.json"))
@@ -283,6 +310,9 @@ def run_record(run_dir, soak)
     "kernel_bytes_per_active_connection" => per_connection["kernel_bytes_per_connection"],
     "target_steal_mean_percent" => target_cpu.empty? ? nil : (target_cpu.sum { |s| s["steal"] } / target_cpu.size).round(2),
     "target_busy_mean_percent" => target_cpu.empty? ? nil : (target_cpu.sum { |s| s["busy"] } / target_cpu.size).round(1),
+    "target_busy_during_load_percent" => load_window.empty? ? nil : (load_window.sum { |s| s["busy"] } / load_window.size).round(1),
+    "generators" => generators.empty? ? nil : generators,
+    "generators_cpu_max_percent" => generators.map { |g| g["cpu_max_percent"] }.compact.max,
     "loadgen_cpu_mean_percent" => loadgen_mean&.round(1),
     "loadgen_cpu_max_percent" => loadgen_cpu.map { |s| s["busy"] }.max&.round(1),
     "excluded" => !reasons.empty?, "exclusion_reasons" => reasons,
@@ -485,7 +515,7 @@ Dir[File.join(CARD_DIR, "T*-*")].select { |d| File.directory?(d) }.sort.each do 
   %w[requests_per_second p50_ms p99_ms cpu_us_per_request alloc_bytes_per_request wire_rx_bytes_per_request wire_tx_bytes_per_request
      wire_rx_packets_per_request wire_tx_packets_per_request peak_rss_kb process_bytes_per_active_connection kernel_bytes_per_active_connection
      new_connection_requests_per_second new_connection_cpu_us_per_request full_handshake_cpu_us_per_connection full_handshakes_per_second loadgen_cpu_max_percent target_steal_mean_percent target_busy_mean_percent
-     loadgen_cpu_mean_percent steady_anonymous_kb peak_anonymous_kb wire_tx_bytes_per_request_with_ethernet_framing header_space_savings_percent].each do |key|
+     loadgen_cpu_mean_percent target_busy_during_load_percent generators_cpu_max_percent steady_anonymous_kb peak_anonymous_kb wire_tx_bytes_per_request_with_ethernet_framing header_space_savings_percent].each do |key|
     summary["cells"][cell][key] = stats(kept, key)
   end
   summary["cells"][cell]["soak"] = kept.map { |r| r["soak"].merge("run" => r["run"]) } if soak

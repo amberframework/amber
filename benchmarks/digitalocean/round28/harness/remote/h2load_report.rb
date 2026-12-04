@@ -2,6 +2,60 @@
 # load generator and by test/check_ac3_analysis.rb on the laptop; plain Ruby, no gems.
 require "json"
 
+# The latency histogram's bucket for MICROS: exact below 32 µs, then 32 buckets per doubling (each
+# bucket is its lower bound, at most about 3% below any value in it), so the histograms of several
+# generators merge into percentiles within 3%.
+def latency_bucket(micros)
+  return micros if micros < 32
+  shift = Math.log2(micros).floor - 5
+  (micros >> shift) << shift
+end
+
+# The percentile Q (0.5, 0.99) of a merged histogram {bucket µs => count}, in seconds.
+def histogram_percentile(histogram, quantile)
+  total = histogram.values.sum
+  return nil if total.zero?
+  rank = (quantile * total).ceil
+  seen = 0
+  histogram.sort_by { |bucket, _| bucket.to_i }.each do |bucket, count|
+    seen += count
+    return bucket.to_i / 1_000_000.0 if seen >= rank
+  end
+  nil
+end
+
+# Sums the load.json of several generators that drove one target at once (split_generators):
+# requests per second, statuses and errors add up; latency percentiles come from the merged h2load
+# histograms (within about 3%), or, for oha, are the request-weighted mean (p50) and the highest
+# of the generators (p90, p99: an upper bound).
+def combine_generator_loads(list_of_loads)
+  statuses = Hash.new(0)
+  errors = Hash.new(0)
+  list_of_loads.each do |load|
+    load.fetch("statusCodeDistribution", {}).each { |code, count| statuses[code] += count }
+    load.fetch("errorDistribution", {}).each { |name, count| errors[name] += count }
+  end
+  histograms = list_of_loads.map { |load| load["latency_histogram_microseconds"] }
+  percentiles = if histograms.all?
+                  merged = Hash.new(0)
+                  histograms.each { |h| h.each { |bucket, count| merged[bucket] += count } }
+                  {"method" => "merged h2load histograms", "p50" => histogram_percentile(merged, 0.5), "p90" => histogram_percentile(merged, 0.9),
+                   "p99" => histogram_percentile(merged, 0.99), "p99.9" => histogram_percentile(merged, 0.999)}
+                else
+                  weights = list_of_loads.map { |load| load.fetch("statusCodeDistribution", {}).values.sum.to_f }
+                  p50 = weights.sum.zero? ? nil : list_of_loads.zip(weights).sum { |load, w| load.dig("latencyPercentiles", "p50").to_f * w } / weights.sum
+                  {"method" => "p50: request-weighted mean of the generators; p90 and p99: the highest generator's (an upper bound)", "p50" => p50,
+                   "p90" => list_of_loads.map { |load| load.dig("latencyPercentiles", "p90") }.compact.max,
+                   "p99" => list_of_loads.map { |load| load.dig("latencyPercentiles", "p99") }.compact.max}
+                end
+  {"source" => "#{list_of_loads.size} generators at once (split_generators); per-generator files in generators/",
+   "summary" => {"requestsPerSec" => list_of_loads.sum { |load| load.dig("summary", "requestsPerSec").to_f }},
+   "latencyPercentiles" => percentiles,
+   "statusCodeDistribution" => statuses, "errorDistribution" => errors,
+   "tls" => list_of_loads.map { |load| load["tls"] }.compact.first,
+   "per_generator_requests_per_second" => list_of_loads.map { |load| load.dig("summary", "requestsPerSec") }}
+end
+
 # Reads h2load's report and its per-request log (start µs, status, µs to the end of the response)
 # into oha's load.json shape, so the analysis reads both tools alike. Percentiles are over every
 # logged request; a status of -1 is a failed stream. The log itself is summarized into a
@@ -18,7 +72,7 @@ def h2load_load_json(raw, log_path)
   durations.sort!
   pick = ->(q) { durations.empty? ? nil : durations[[(q * durations.size).ceil - 1, 0].max] / 1_000_000.0 }
   histogram = Hash.new(0)
-  durations.each { |micros| histogram[micros.zero? ? 0 : 2**Math.log2(micros).floor] += 1 }
+  durations.each { |micros| histogram[latency_bucket(micros)] += 1 }
   counts = raw[/requests: (\d+) total, (\d+) started, (\d+) done, (\d+) succeeded, (\d+) failed, (\d+) errored, (\d+) timeout/] ? $~.captures.map(&:to_i) : []
   errors = {}
   %w[failed errored timeout].each_with_index { |name, i| errors[name] = counts[4 + i] if counts[4 + i].to_i.positive? }

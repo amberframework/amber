@@ -69,7 +69,8 @@ end
 # minute per profile; per idle level its pause plus about two minutes. Three targets and three
 # load generators; the calibration droplet for 10 minutes. Hourly prices from DigitalOcean's
 # size list on 2026-12-03.
-HOURLY = {"s-1vcpu-512mb-10gb" => 0.00595, "s-8vcpu-16gb-intel" => 0.25, "s-4vcpu-8gb-intel" => 0.125}
+HOURLY = {"s-1vcpu-512mb-10gb" => 0.00595, "s-8vcpu-16gb-intel" => 0.16667, "s-4vcpu-8gb-intel" => 0.08333,
+          "s-2vcpu-4gb" => 0.03571, "s-4vcpu-8gb" => 0.07143}
 def estimate(plan)
   per_run = plan["cells"].select { |c| c.fetch("kind", "throughput") == "throughput" }.sum do |c|
     plan["measured_seconds"] + 12 + plan["warmup_seconds"] / 2.0 + (c["transport"] == "T1" ? plan["handshake_seconds"] + 5 : 0) +
@@ -81,8 +82,11 @@ def estimate(plan)
   seconds = 20 * 60 + per_run * plan["runs_per_cell"] + profiles * 60 + idle * (levels * (plan.fetch("idle_pause_seconds", 30) + 120) + 60)
   hours = seconds / 3600.0
   pairs = plan["pairs"]
-  {"wall_hours" => hours.round(2), "droplet_hours" => (hours * pairs * 2 + 10 / 60.0).round(2),
-   "dollars" => (hours * pairs * (HOURLY[plan["target_size"]] + HOURLY[plan["loadgen_size"]]) + HOURLY[plan["calibration_size"]] * 10 / 60.0).round(2)}
+  extra = plan["extra_loadgens"]
+  extra_count = extra ? extra["count"] : 0
+  extra_hourly = extra ? extra["count"] * HOURLY.fetch(extra["size"]) : 0
+  {"wall_hours" => hours.round(2), "droplet_hours" => (hours * pairs * (2 + extra_count) + 10 / 60.0).round(2),
+   "dollars" => (hours * pairs * (HOURLY[plan["target_size"]] + HOURLY[plan["loadgen_size"]] + extra_hourly) + HOURLY[plan["calibration_size"]] * 10 / 60.0).round(2)}
 end
 
 def write(name, purpose, binaries, cells, extra = {})
@@ -153,6 +157,23 @@ idle = [cell("T2", "dnew", nil, nil, kx: "mlkem", kind: "idle"), cell("T2", "dne
 write("AC3-idle", "AC3 memory per held idle connection: T2 with each key-exchange setting (each connection: TLS 1.3 with ALPN h2, the preface and SETTINGS exchange, one GET on stream 1, then idle) and T1 D-new (X25519MLKEM768) for reference, at 1,000, 10,000 and 50,000 down to the 32 MiB floor.",
       %w[dnew], idle, {"idle_levels" => [1_000, 10_000, 50_000], "idle_pause_seconds" => 30, "idle_batch" => 250})
 
+# Seth's load-generator cost comparison (2026-12-04): the same target and cells driven once by the
+# Premium s-8vcpu-16gb-intel generator and once by several Basic droplets together (connections
+# split evenly, started in the same second, results summed: split_generators). The goal is the
+# target's CPU at 85% or more during the load with every generator under 70%; analyze.rb reports
+# target_busy_during_load_percent, each generator's CPU and rate, and session.json each droplet's
+# size, hours and dollars (droplet_costs, cost_by_size).
+def generator_cells(size, count)
+  [cell("T2", "dnew", "P1", 256, streams: 10, kx: "mlkem"),
+   cell("T2", "dnew", "P1", 256, streams: 10, kx: "mlkem", split_generators: count, generator_size: size),
+   cell("T1", "dnew", "P1", 256, kx: "mlkem"),
+   cell("T1", "dnew", "P1", 256, kx: "mlkem", split_generators: count, generator_size: size)]
+end
+[["s-2vcpu-4gb", 3], ["s-4vcpu-8gb", 2]].each do |size, count|
+  write("AC3-loadgen-cost-#{count}x#{size}", "Load-generator cost comparison: T2 D-new P1 C256 S10 (X25519MLKEM768) and T1 D-new P1 C256, each driven by the Premium #{COMMON["loadgen_size"]} and by #{count} Basic #{size} droplets together.",
+        %w[dnew], generator_cells(size, count), {"pairs" => 1, "runs_per_cell" => 3, "extra_loadgens" => {"size" => size, "count" => count}})
+end
+
 # The smoke session (one pair, one run per cell, short runs): proves every mechanism before the
 # measured sessions spend their hour each.
 smoke = [
@@ -168,3 +189,6 @@ smoke = [
 write("AC3-smoke", "AC3 smoke: one pair, one run per cell, short runs; T1 D-old P0, T1 D-new P0 with each group (full handshakes), T2 P1 S10 with each group (one profiled), T2c P0 S10 with trimmed headers, T2 P0 S10 HPACK 0 (full handshakes with ALPN h2), and 1,000 held T2 connections.",
       %w[dold dnew], smoke, {"pairs" => 1, "runs_per_cell" => 1, "warmup_seconds" => 5, "measured_seconds" => 20, "handshake_seconds" => 5,
                              "profile_seconds" => 10, "idle_levels" => [1_000], "idle_pause_seconds" => 10, "idle_batch" => 250})
+write("AC3-smoke-loadgen", "AC3 smoke of the load-generator cost comparison: one run per cell, short runs, three Basic s-2vcpu-4gb generators.",
+      %w[dnew], generator_cells("s-2vcpu-4gb", 3), {"pairs" => 1, "runs_per_cell" => 1, "warmup_seconds" => 5, "measured_seconds" => 20, "handshake_seconds" => 5,
+                                                    "profile_seconds" => 10, "extra_loadgens" => {"size" => "s-2vcpu-4gb", "count" => 3}})
