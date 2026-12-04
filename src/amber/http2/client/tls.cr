@@ -1,5 +1,8 @@
 require "../../vendor/beryl"
-require "../../http2"
+
+# Only reopens the client: an app that requires "amber/tls" without
+# "amber/http2" (the TLS listener or the mailer alone) builds none of
+# HTTP/2. The rest of `Client` comes with "amber/http2".
 
 module Amber::HTTP2
   # TLS for `Client`, on Beryl (TLS 1.3). `require "amber/tls"` brings it
