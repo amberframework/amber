@@ -27,7 +27,7 @@ module Amber
 
         # Nil until the first write or flush decides the content coding, and
         # nil from then on for a body that passes through uncompressed.
-        @compressor : Amber::Mica::Deflate::StreamWriter | Amber::Mica::Brotli::Writer | Nil
+        @compressor : ::Mica::Deflate::StreamWriter | ::Mica::Brotli::Writer | Nil
         @is_decided = false
         # The start of the body, held until the coding is decided: the
         # first `@held_size` bytes of `@held_back` (allocated on first use).
@@ -123,18 +123,18 @@ module Amber
           list_of_offered = brotli_quality ? OFFERED_WITH_BROTLI : OFFERED_WITHOUT_BROTLI
           case ContentCoding.choose(@context.request.headers, list_of_offered)
           when "br"
-            @compressor = Amber::Mica::Brotli::Writer.new(@io, quality: brotli_quality || DEFAULT_BROTLI_QUALITY)
+            @compressor = ::Mica::Brotli::Writer.new(@io, quality: brotli_quality || DEFAULT_BROTLI_QUALITY)
             response.headers["Content-Encoding"] = "br"
           when "gzip"
             # No header fields: the modification time is 0 ("no time stamp",
             # RFC 1952), so the same body always compresses to the same bytes.
-            @compressor = Amber::Mica::Gzip::Writer.new(@io, level: @level)
+            @compressor = ::Mica::Gzip::Writer.new(@io, level: @level)
             response.headers["Content-Encoding"] = "gzip"
           when "deflate"
             @compressor = if ZLIB_FRAMED_DEFLATE
-                            Amber::Mica::Zlib::Writer.new(@io, level: @level)
+                            ::Mica::Zlib::Writer.new(@io, level: @level)
                           else
-                            Amber::Mica::Deflate::Writer.new(@io, level: @level)
+                            ::Mica::Deflate::Writer.new(@io, level: @level)
                           end
             response.headers["Content-Encoding"] = "deflate"
           else

@@ -214,7 +214,7 @@ module Amber::Benchmarks::SchemaContractHTTP
     {% if flag?(:benchmark_tls_openssl) %}
       "openssl-#{LibSSL::OPENSSL_VERSION}"
     {% elsif flag?(:benchmark_tls_beryl) %}
-      "beryl-#{Amber::Beryl::VERSION}"
+      "beryl-#{::Beryl::VERSION}"
     {% else %}
       "none"
     {% end %}

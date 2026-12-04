@@ -48,7 +48,7 @@ module Amber
       # `HTTP::WebSocket#close` marks the socket closed while the wire stays
       # open.
       #
-      # The wire errors are `IO::Error`, plus `Amber::Beryl::TLS::Error` in an
+      # The wire errors are `IO::Error`, plus `Beryl::TLS::Error` in an
       # app that requires `amber/tls`, as in `ClientSocket#beat`; the macro is
       # expanded when this method is instantiated, after every file is
       # required.
@@ -56,7 +56,7 @@ module Amber
         super
       rescue write_error
         {% begin %}
-          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | Amber::Beryl::TLS::Error".id : "IO::Error".id %}
+          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
           begin
             @io.close
           rescue close_error : {{wire_errors}}

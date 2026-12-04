@@ -1,0 +1,173 @@
+require "yaml"
+
+module Amber::Configuration
+  # The `server.http2` settings: whether the server speaks HTTP/2, the limits
+  # each HTTP/2 connection runs under and its timeouts.
+  #
+  # HTTP/2 is on by default. Over TLS the server offers `h2` and `http/1.1`
+  # in ALPN and serves whichever the client picks. On a plain TCP listener or
+  # a UNIX socket a connection that opens with the HTTP/2 preface is served
+  # as HTTP/2 ("prior knowledge" h2c, as a proxy such as Caddy speaks it),
+  # and any other connection as HTTP/1.1 (`h2c: false` turns that off).
+  #
+  # ```yaml
+  # server:
+  #   http2:
+  #     enabled: true
+  #     h2c: true
+  #     limits: public_server
+  #     max_concurrent_streams: 100
+  #     idle_timeout_seconds: 300
+  # ```
+  class HTTP2Config
+    include YAML::Serializable
+
+    # `limits` value for a server that faces the internet: the tight limits
+    # of `Mica::HTTP2::ConnectionLimits::PUBLIC_SERVER`.
+    LIMITS_PUBLIC_SERVER = "public_server"
+
+    # `limits` value for a server that only a trusted proxy reaches: the
+    # larger header and frame allowances of
+    # `Mica::HTTP2::ConnectionLimits::INTERNAL_SERVER`.
+    LIMITS_INTERNAL_SERVER = "internal_server"
+
+    LIST_OF_LIMITS = [LIMITS_PUBLIC_SERVER, LIMITS_INTERNAL_SERVER]
+
+    # Reads a number of seconds written as an integer (`60`) or a decimal
+    # (`0.5`).
+    module SecondsConverter
+      def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : Float64
+        unless node.is_a?(YAML::Nodes::Scalar)
+          node.raise "Expected a number of seconds, not #{node.class.name}"
+        end
+        node.value.to_f? || node.raise("Expected a number of seconds, not #{node.value.inspect}")
+      end
+
+      def self.to_yaml(value : Float64, yaml : YAML::Nodes::Builder) : Nil
+        value.to_yaml(yaml)
+      end
+    end
+
+    # Whether the server speaks HTTP/2 at all. With `false`, TLS offers only
+    # `http/1.1` and every plaintext connection is HTTP/1.1.
+    @[YAML::Field(key: "enabled")]
+    property? enabled : Bool = true
+
+    # Whether a plaintext connection (TCP or UNIX socket) that opens with the
+    # HTTP/2 preface is served as HTTP/2.
+    @[YAML::Field(key: "h2c")]
+    property? serves_h2c : Bool = true
+
+    # The preset the per-connection limits start from: `"public_server"`
+    # (the default) or `"internal_server"`.
+    property limits : String = LIMITS_PUBLIC_SERVER
+
+    # SETTINGS_MAX_CONCURRENT_STREAMS: how many requests one connection may
+    # have open at once. Unset, the preset's (100 for `public_server`, 250
+    # for `internal_server`).
+    property max_concurrent_streams : Int32? = nil
+
+    # SETTINGS_INITIAL_WINDOW_SIZE: the request body bytes a stream may send
+    # before the handler reads them. Unset, the preset's (65,535 or 1 MiB).
+    property initial_window_size : Int32? = nil
+
+    # The request body bytes all streams of one connection may send before
+    # their handlers read them. Unset, the preset's (1 MiB or 16 MiB).
+    property connection_window_size : Int32? = nil
+
+    # SETTINGS_MAX_HEADER_LIST_SIZE: the decoded size of one request's
+    # header list. Unset, the preset's (16 KiB or 64 KiB).
+    property max_header_list_bytes : Int32? = nil
+
+    # How many streams one connection may open in its lifetime before the
+    # server sends a graceful GOAWAY and the client reconnects. Unset, the
+    # preset's (10,000 or 1,000,000).
+    property max_streams_per_connection : Int32? = nil
+
+    # How long a new connection has to send its preface and SETTINGS.
+    @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
+    property preface_timeout_seconds : Float64 = 10.0
+
+    # How long a connection with no open stream may stay silent before the
+    # server closes it with GOAWAY.
+    @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
+    property idle_timeout_seconds : Float64 = 300.0
+
+    # How long a frame or header block that has begun may take to arrive
+    # in full.
+    @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
+    property header_timeout_seconds : Float64 = 10.0
+
+    # How long the client may stay silent while requests are open before the
+    # server sends a PING, and how long that PING may wait for its ACK
+    # before the server takes the client for gone.
+    @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
+    property ping_timeout_seconds : Float64 = 20.0
+
+    # How long a graceful shutdown waits for open requests to finish before
+    # it resets them and closes their connections.
+    @[YAML::Field(converter: Amber::Configuration::HTTP2Config::SecondsConverter)]
+    property drain_timeout_seconds : Float64 = 30.0
+
+    def initialize
+    end
+
+    def preface_timeout : Time::Span
+      @preface_timeout_seconds.seconds
+    end
+
+    def idle_timeout : Time::Span
+      @idle_timeout_seconds.seconds
+    end
+
+    def header_timeout : Time::Span
+      @header_timeout_seconds.seconds
+    end
+
+    def ping_timeout : Time::Span
+      @ping_timeout_seconds.seconds
+    end
+
+    def drain_timeout : Time::Span
+      @drain_timeout_seconds.seconds
+    end
+
+    # Returns `true` when the limits start from the internal-server preset.
+    def uses_internal_server_limits? : Bool
+      @limits == LIMITS_INTERNAL_SERVER
+    end
+
+    def validate! : Nil
+      list_of_errors = [] of String
+      unless LIST_OF_LIMITS.includes?(@limits)
+        list_of_errors << "server.http2.limits must be one of #{LIST_OF_LIMITS.join(", ")}, got #{@limits.inspect}"
+      end
+      if (streams = @max_concurrent_streams) && !streams.in?(1..1_000_000)
+        list_of_errors << "server.http2.max_concurrent_streams must be between 1 and 1000000, got #{streams}"
+      end
+      if (window = @initial_window_size) && !window.in?(1..2_147_483_647)
+        list_of_errors << "server.http2.initial_window_size must be between 1 and 2147483647, got #{window}"
+      end
+      if (window = @connection_window_size) && !window.in?(65_535..2_147_483_647)
+        list_of_errors << "server.http2.connection_window_size must be between 65535 and 2147483647, got #{window}"
+      end
+      if (streams = @max_streams_per_connection) && streams < 1
+        list_of_errors << "server.http2.max_streams_per_connection must be positive, got #{streams}"
+      end
+      if (bytes = @max_header_list_bytes) && bytes < 1
+        list_of_errors << "server.http2.max_header_list_bytes must be positive, got #{bytes}"
+      end
+
+      {
+        "preface_timeout_seconds" => @preface_timeout_seconds,
+        "idle_timeout_seconds"    => @idle_timeout_seconds,
+        "header_timeout_seconds"  => @header_timeout_seconds,
+        "ping_timeout_seconds"    => @ping_timeout_seconds,
+        "drain_timeout_seconds"   => @drain_timeout_seconds,
+      }.each do |key, seconds|
+        list_of_errors << "server.http2.#{key} must be positive, got #{seconds}" unless seconds > 0
+      end
+      raise Amber::Exceptions::ConfigurationError.new(list_of_errors) unless list_of_errors.empty?
+    end
+  end
+end

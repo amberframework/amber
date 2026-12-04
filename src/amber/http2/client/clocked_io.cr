@@ -1,0 +1,72 @@
+module Amber::HTTP2
+  class Client
+    # The socket of an HTTP/1.1 connection as one request uses it: before
+    # each read and each write, the socket's timeout is set to the longest
+    # the request's clock still allows, so the request timeout bounds the
+    # upload, the response head and the body as a whole, as it does over
+    # HTTP/2. A wait the clock no longer allows raises `TimeoutError` (the
+    # client's) at once; a read or write the socket's timeout cuts short
+    # raises it too.
+    class ClockedIO < IO
+      def initialize(@socket : IO, @clock : RequestClock)
+      end
+
+      def read(slice : Bytes) : Int32
+        return 0 if slice.empty?
+        bound_next_read
+        @socket.read(slice)
+      rescue error : IO::TimeoutError
+        raise @clock.timeout_error("No HTTP/1.1 response bytes arrived")
+      end
+
+      # Returns the socket's buffered bytes, filling the buffer first when
+      # it is empty, as `IO::Buffered#peek` does.
+      def peek : Bytes?
+        bound_next_read
+        @socket.peek
+      rescue error : IO::TimeoutError
+        raise @clock.timeout_error("No HTTP/1.1 response bytes arrived")
+      end
+
+      def skip(bytes_count : Int) : Nil
+        bound_next_read
+        @socket.skip(bytes_count)
+      rescue error : IO::TimeoutError
+        raise @clock.timeout_error("No HTTP/1.1 response bytes arrived")
+      end
+
+      def write(slice : Bytes) : Nil
+        return if slice.empty?
+        socket = @socket
+        wait = next_wait("The HTTP/1.1 request could not be sent")
+        socket.write_timeout = wait if socket.responds_to?(:write_timeout=)
+        socket.write(slice)
+      rescue error : IO::TimeoutError
+        raise @clock.timeout_error("The HTTP/1.1 request could not be sent")
+      end
+
+      def flush : self
+        socket = @socket
+        wait = next_wait("The HTTP/1.1 request could not be sent")
+        socket.write_timeout = wait if socket.responds_to?(:write_timeout=)
+        socket.flush
+        self
+      rescue error : IO::TimeoutError
+        raise @clock.timeout_error("The HTTP/1.1 request could not be sent")
+      end
+
+      private def bound_next_read : Nil
+        socket = @socket
+        wait = next_wait("No HTTP/1.1 response bytes arrived")
+        socket.read_timeout = wait if socket.responds_to?(:read_timeout=)
+      end
+
+      # The clock's next wait; raises once it has run out.
+      private def next_wait(what : String) : Time::Span
+        wait = @clock.next_wait
+        raise @clock.timeout_error(what) if wait <= Time::Span.zero
+        wait
+      end
+    end
+  end
+end

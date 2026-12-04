@@ -1,4 +1,5 @@
 require "http/server"
+require "../http2"
 
 module Amber
   class Server
@@ -137,22 +138,26 @@ module Amber
       end
     end
 
-    # The `HTTP::Server` Amber runs when `server.max_connections`,
-    # `server.keep_alive_timeout_seconds` or
+    # The server Amber runs (an `Amber::HTTP2::DualProtocolServer`) when
+    # `server.max_connections`, `server.keep_alive_timeout_seconds` or
     # `server.request_head_timeout_seconds` is above 0.
     #
     # With a *connection_limit*, every listener bound to it takes a slot
     # before it accepts (`ListenerWithConnectionLimit`), and the slot comes
     # back when the connection's fiber ends: after a normal close, a handler
     # that raised, or a failed TLS handshake. With *timeouts*, each
-    # connection's socket gets the read timeouts of `ConnectionTimeouts`.
+    # HTTP/1.1 connection's socket gets the read timeouts of
+    # `ConnectionTimeouts`. The request head timeout also bounds the wait for
+    # a connection's first bytes; once a connection turns out to be HTTP/2,
+    # it drops these timeouts and `server.http2`'s own idle and header
+    # timeouts apply.
     #
     # ```
-    # server = Amber::Server::HTTPServerWithConnectionLimits.new(handler,
+    # server = Amber::Server::HTTPServerWithConnectionLimits.new(handler, Amber.settings.server.http2,
     #   Amber::Server::ConnectionLimit.new(3_000),
     #   Amber::Server::ConnectionTimeouts.new(keep_alive: 60.seconds, request_head: 10.seconds))
     # ```
-    class HTTPServerWithConnectionLimits < HTTP::Server
+    class HTTPServerWithConnectionLimits < Amber::HTTP2::DualProtocolServer
       getter connection_limit : ConnectionLimit?
       getter timeouts : ConnectionTimeouts
 
@@ -161,14 +166,14 @@ module Amber
       @socket_by_fiber = {} of Fiber => IO
       @socket_by_fiber_lock = Mutex.new
 
-      def initialize(handler : HTTP::Handler | HTTP::Handler::HandlerProc, @connection_limit : ConnectionLimit?,
-                     @timeouts : ConnectionTimeouts = ConnectionTimeouts.new)
+      def initialize(handler : HTTP::Handler, http2_settings : Amber::Configuration::HTTP2Config,
+                     @connection_limit : ConnectionLimit?, @timeouts : ConnectionTimeouts = ConnectionTimeouts.new)
         if @timeouts.any?
           read_timeouts_handler = ApplyReadTimeouts.new(handler)
-          super(read_timeouts_handler)
+          super(read_timeouts_handler, http2_settings)
           read_timeouts_handler.server = self
         else
-          super(handler)
+          super(handler, http2_settings)
         end
       end
 
@@ -215,6 +220,14 @@ module Amber
         end
       end
 
+      # An HTTP/2 connection runs under `server.http2`'s own idle and header
+      # timeouts, and its requests run in stream fibers, so the HTTP/1.1 read
+      # timeouts come off its socket.
+      private def serve_http2(io : IO, list_of_early_bytes : Bytes) : Nil
+        set_read_timeout(io, nil) if @timeouts.any?
+        super
+      end
+
       # :nodoc:
       # Sets the read timeout of the connection the current fiber serves.
       def set_read_timeout_of_current_connection(timeout : Time::Span?) : Nil
@@ -240,7 +253,7 @@ module Amber
       # The server whose connections it times; set once, by that server.
       property server : HTTPServerWithConnectionLimits?
 
-      def initialize(@app_handler : HTTP::Handler | HTTP::Handler::HandlerProc)
+      def initialize(@app_handler : HTTP::Handler)
       end
 
       def call(context : HTTP::Server::Context) : Nil

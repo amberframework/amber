@@ -1,0 +1,175 @@
+module Amber::HTTP2
+  # The `HTTP::Server` Amber starts: it serves HTTP/2 and HTTP/1.1 on the
+  # same listeners.
+  #
+  # Each accepted connection goes through `PrefaceDetection`: a TLS
+  # connection that picked `h2` in ALPN, or a plaintext one that opens with
+  # the HTTP/2 preface, is served by a `ServeConnection`; every other
+  # connection goes to stdlib's HTTP/1.1 processor exactly as on a plain
+  # `HTTP::Server`. With `server.http2.enabled` false every connection is
+  # HTTP/1.1.
+  #
+  # `#close` drains the HTTP/2 connections (GOAWAY in two phases; open
+  # requests finish), and `#listen` returns once they have closed, or once
+  # `server.http2.drain_timeout_seconds` has passed and the rest were reset.
+  #
+  # ```
+  # server = Amber::HTTP2::DualProtocolServer.new(handler, Amber.settings.server.http2)
+  # server.bind_tcp("0.0.0.0", 3000)
+  # server.listen
+  # ```
+  class DualProtocolServer < ::HTTP::Server
+    Log = ::Log.for(self)
+
+    getter config : Amber::Configuration::HTTP2Config
+    getter policy : ConnectionPolicy
+
+    @connections_lock : Mutex = Mutex.new
+    @list_of_connections : Set(ServeConnection) = Set(ServeConnection).new
+    @connections_drained : Channel(Nil) = Channel(Nil).new(1)
+    # The local ports of listeners bound with `#bind_http2_only_tcp`. Set
+    # before `#listen`, read-only after.
+    @list_of_http2_only_ports : Array(Int32) = [] of Int32
+
+    def initialize(handler : ::HTTP::Handler, @config : Amber::Configuration::HTTP2Config)
+      super(handler)
+      @http2_handler = handler
+      @policy = ConnectionPolicy.new(@config)
+      @response_pool = ResponsePool.new
+    end
+
+    # Serves until the server is closed, then waits for the HTTP/2
+    # connections to drain.
+    def listen : Nil
+      super
+      wait_for_connections_to_drain
+    end
+
+    # Stops accepting connections and starts draining the HTTP/2 ones.
+    # HTTP/1.1 connections finish the request they are on, as with
+    # `HTTP::Server#close`.
+    def close : Nil
+      super
+      list_of_connections = @connections_lock.synchronize { @list_of_connections.to_a }
+      list_of_connections.each { |connection| drain(connection) }
+    end
+
+    # Binds a plaintext listener that speaks only HTTP/2 with prior
+    # knowledge, for a proxy that is configured to send h2c: every
+    # connection goes to the HTTP/2 loop, so one that does not open with the
+    # preface is answered with GOAWAY PROTOCOL_ERROR instead of being read as
+    # HTTP/1.1. Each accepted connection gets `TCP_NODELAY` when
+    # *tcp_nodelay* is true. Returns the address it listens on.
+    def bind_http2_only_tcp(host : String, port : Int32, reuse_port : Bool = false, tcp_nodelay : Bool = true) : Socket::IPAddress
+      address = Amber::Server.bind_tcp_listener(self, host, port, reuse_port, tcp_nodelay)
+      @list_of_http2_only_ports << address.port
+      address
+    end
+
+    # Returns how many HTTP/2 connections are open.
+    def http2_connection_count : Int32
+      @connections_lock.synchronize { @list_of_connections.size }
+    end
+
+    private def handle_client(io : IO)
+      return super unless @config.enabled?
+
+      if io.is_a?(IO::Buffered)
+        io.sync = false
+      end
+
+      if accepted_on_http2_only_listener?(io)
+        serve_http2(io, Bytes.empty)
+        return
+      end
+
+      detection = begin
+        detect_protocol(io)
+      rescue error : IO::Error
+        Log.debug { "Connection ended before its protocol was known: #{error.message}" }
+        close_quietly(io)
+        return
+      end
+
+      if detection.http2?
+        serve_http2(io, detection.list_of_early_bytes)
+      elsif detection.list_of_early_bytes.empty?
+        super
+      else
+        super(ReplayedIO.new(detection.list_of_early_bytes, io))
+      end
+    end
+
+    private def accepted_on_http2_only_listener?(io : IO) : Bool
+      return false if @list_of_http2_only_ports.empty?
+      return false unless io.is_a?(TCPSocket)
+      @list_of_http2_only_ports.includes?(io.local_address.port)
+    rescue error : Socket::Error
+      Log.debug { "Connection has no local address: #{error.message}" }
+      false
+    end
+
+    # Detects the connection's protocol. On a plaintext socket the first
+    # bytes are awaited as HTTP/1.1 awaits its first request; a preface that
+    # has begun must be finished within `server.http2.preface_timeout_seconds`,
+    # so a client that stops inside one cannot hold its fiber.
+    private def detect_protocol(io : IO) : PrefaceDetection
+      PrefaceDetection.detect(io, @config.serves_h2c?, @policy.preface_timeout)
+    end
+
+    private def serve_http2(io : IO, list_of_early_bytes : Bytes) : Nil
+      connection = ServeConnection.new(io, @http2_handler, @policy, @response_pool, list_of_early_bytes)
+      track(connection)
+      begin
+        connection.perform
+      ensure
+        untrack(connection)
+        close_quietly(io)
+      end
+    end
+
+    private def track(connection : ServeConnection) : Nil
+      @connections_lock.synchronize { @list_of_connections << connection }
+      # A connection accepted while the server was closing drains at once.
+      drain(connection) if closed?
+    end
+
+    # Starts *connection*'s drain. One whose core refuses it is reset, so
+    # the others still drain.
+    private def drain(connection : ServeConnection) : Nil
+      connection.start_drain
+    rescue error : ::Mica::HTTP2::ConnectionStateError
+      Log.debug { "HTTP/2 connection could not drain: #{error.message}" }
+      connection.abort
+    end
+
+    private def untrack(connection : ServeConnection) : Nil
+      @connections_lock.synchronize do
+        @list_of_connections.delete(connection)
+        if @list_of_connections.empty? && closed?
+          select
+          when @connections_drained.send(nil)
+          else
+          end
+        end
+      end
+    end
+
+    private def wait_for_connections_to_drain : Nil
+      return if http2_connection_count == 0
+      select
+      when @connections_drained.receive
+      when timeout(@policy.drain_timeout)
+        list_of_connections = @connections_lock.synchronize { @list_of_connections.to_a }
+        Log.warn { "Reset #{list_of_connections.size} HTTP/2 connection(s) still open after the drain timeout" }
+        list_of_connections.each(&.abort)
+      end
+    end
+
+    private def close_quietly(io : IO) : Nil
+      io.close
+    rescue error : IO::Error
+      Log.debug { "Connection close: #{error.message}" }
+    end
+  end
+end

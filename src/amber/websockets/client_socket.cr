@@ -205,7 +205,7 @@ module Amber
 
       # Sends ping opcode to client : https://tools.ietf.org/html/rfc6455#section-5.5.2
       protected def beat
-        # A failing socket raises `IO::Error`, or `Amber::Beryl::TLS::Error`
+        # A failing socket raises `IO::Error`, or `Beryl::TLS::Error`
         # from a TLS socket in an app that requires `amber/tls`; both disconnect, so
         # neither escapes and kills the heartbeat fiber. Closing a dead socket
         # writes a close frame to the same wire, which raises again; by then the
@@ -213,7 +213,7 @@ module Amber
         # logged and dropped too. The macro is expanded when this method is
         # instantiated, after every file is required.
         {% begin %}
-          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | Amber::Beryl::TLS::Error".id : "IO::Error".id %}
+          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
           begin
             @socket.send("ping")
             @socket.ping

@@ -1,10 +1,29 @@
 require "../../spec_helper"
 
-private def answering_ok : HTTP::Handler::HandlerProc
-  HTTP::Handler::HandlerProc.new do |context|
+private class AnsweringOk
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
     context.response.print "ok"
-    nil
   end
+end
+
+private def answering_ok : HTTP::Handler
+  AnsweringOk.new
+end
+
+# Raises for /raise and answers "ok" otherwise.
+private class RaisingForRaisePath
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
+    raise "handler failed" if context.request.path == "/raise"
+    context.response.print "ok"
+  end
+end
+
+private def http2_settings : Amber::Configuration::HTTP2Config
+  Amber::Configuration::HTTP2Config.new
 end
 
 # Waits up to two seconds for *limit* to hold *count* connections.
@@ -113,7 +132,7 @@ end
 describe Amber::Server::HTTPServerWithConnectionLimits do
   it "serves at most max_connections at once and the next one when a connection closes" do
     limit = Amber::Server::ConnectionLimit.new(2)
-    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, limit)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit)
     port = listen_on_loopback(server)
     list_of_sockets = [] of TCPSocket
     begin
@@ -143,7 +162,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
 
   it "accepts no connection while every slot is taken" do
     limit = Amber::Server::ConnectionLimit.new(1)
-    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, limit)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit)
     listener = ListenerThatCountsAccepts.new(TCPServer.new("127.0.0.1", 0))
     server.bind(listener)
     port = listener.local_address.port
@@ -170,12 +189,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
 
   it "gives the slot back when the handler raises" do
     limit = Amber::Server::ConnectionLimit.new(1)
-    raising = HTTP::Handler::HandlerProc.new do |context|
-      raise "handler failed" if context.request.path == "/raise"
-      context.response.print "ok"
-      nil
-    end
-    server = Amber::Server::HTTPServerWithConnectionLimits.new(raising, limit)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(RaisingForRaisePath.new, http2_settings, limit)
     port = listen_on_loopback(server)
     begin
       failing_socket = TCPSocket.new("127.0.0.1", port)
@@ -198,7 +212,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
   it "closes idle connections at the limit after the timeouts, so a new client is served" do
     limit = Amber::Server::ConnectionLimit.new(2)
     timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 300.milliseconds, request_head: 300.milliseconds)
-    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, limit, timeouts)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit, timeouts)
     port = listen_on_loopback(server)
     # One connection that sent nothing, one that went idle after a request.
     silent_socket = TCPSocket.new("127.0.0.1", port)
@@ -226,7 +240,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
 
   it "keeps a connection open while its keep-alive requests arrive within the timeout" do
     timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 500.milliseconds, request_head: 500.milliseconds)
-    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, nil, timeouts)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, nil, timeouts)
     port = listen_on_loopback(server)
     socket = TCPSocket.new("127.0.0.1", port)
     begin
@@ -241,9 +255,26 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
+  it "leaves an HTTP/2 connection to server.http2's timeouts" do
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 300.milliseconds, request_head: 300.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
+    port = listen_on_loopback(server)
+    client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true)
+    begin
+      client.exec(HTTP::Request.new("GET", "/")).body.should eq "ok"
+      server.http2_connection_count.should eq 1
+      sleep 700.milliseconds
+      server.http2_connection_count.should eq 1
+      client.exec(HTTP::Request.new("GET", "/")).body.should eq "ok"
+    ensure
+      client.close
+      server.close
+    end
+  end
+
   it "lets listen return when it closes while every slot is taken" do
     limit = Amber::Server::ConnectionLimit.new(1)
-    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, limit)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit)
     address = Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true)
     listen_returned = Channel(Nil).new(1)
     spawn do
@@ -273,8 +304,8 @@ end
 
 describe Amber::Server do
   describe "#build_http_server" do
-    it "builds a plain HTTP::Server with the framework defaults, as before these settings" do
-      Amber::Server.instance.build_http_server(Amber::Configuration::ServerConfig.new).class.should eq HTTP::Server
+    it "builds the plain DualProtocolServer with the framework defaults, as before these settings" do
+      Amber::Server.instance.build_http_server(Amber::Configuration::ServerConfig.new).class.should eq Amber::HTTP2::DualProtocolServer
     end
 
     it "limits connections to server.max_connections and applies the timeouts" do

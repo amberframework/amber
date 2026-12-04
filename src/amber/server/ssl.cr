@@ -30,8 +30,9 @@ module Amber
   # use.
   module TLS
     # The feature names `Amber::Exceptions::TLSNotCompiledIn` reports.
-    LISTENER = "The HTTPS listener (server.ssl.key_file and server.ssl.cert_file)"
-    STARTTLS = "SMTP STARTTLS or implicit TLS (mailer smtp use_tls or use_implicit_tls)"
+    LISTENER     = "The HTTPS listener (server.ssl.key_file and server.ssl.cert_file)"
+    STARTTLS     = "SMTP STARTTLS or implicit TLS (mailer smtp use_tls or use_implicit_tls)"
+    HTTP2_CLIENT = "The HTTP/2 client over TLS (Amber::HTTP2::Client with tls)"
 
     # The TLS 1.3 requirement, as `Amber::Mailer::SMTPAdapter` reports it
     # when a mail server cannot meet it.

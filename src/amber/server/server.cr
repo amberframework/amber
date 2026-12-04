@@ -132,22 +132,23 @@ module Amber
       "Amber #{Amber::VERSION}"
     end
 
-    # Returns the `HTTP::Server` for this process. With `server.max_connections`
-    # above 0 it holds at most that many connections open, after raising the
-    # open file limit to fit them; with a keep-alive or request head timeout
-    # above 0 it closes connections that wait on their client longer. With
-    # all three at 0 it is a plain `HTTP::Server`, as before these settings.
-    def build_http_server(server_settings : Configuration::ServerConfig) : HTTP::Server
+    # Returns the `Amber::HTTP2::DualProtocolServer` for this process. With
+    # `server.max_connections` above 0 it holds at most that many connections
+    # open, after raising the open file limit to fit them; with a keep-alive
+    # or request head timeout above 0 it closes HTTP/1.1 connections that wait
+    # on their client longer. With all three at 0 it is the plain
+    # `DualProtocolServer`, as before these settings.
+    def build_http_server(server_settings : Configuration::ServerConfig) : Amber::HTTP2::DualProtocolServer
       max_connections = effective_max_connections(server_settings.max_connections)
       timeouts = ConnectionTimeouts.from_seconds(
         server_settings.keep_alive_timeout_seconds,
         server_settings.request_head_timeout_seconds
       )
       Log.info { describe_connection_settings(max_connections, server_settings.listen_backlog, timeouts) }
-      return HTTP::Server.new(handler) unless max_connections > 0 || timeouts.any?
+      return Amber::HTTP2::DualProtocolServer.new(handler, server_settings.http2) unless max_connections > 0 || timeouts.any?
 
       connection_limit = ConnectionLimit.new(max_connections) if max_connections > 0
-      HTTPServerWithConnectionLimits.new(handler, connection_limit, timeouts)
+      HTTPServerWithConnectionLimits.new(handler, server_settings.http2, connection_limit, timeouts)
     end
 
     # Raises the open file limit to fit *max_connections* and returns the
@@ -236,8 +237,10 @@ module Amber
       # `require "amber"`.
       {% if Amber::TLS.has_constant?(:Backend) %}
         server_settings = settings.server
+        list_of_alpn_protocols = server_settings.http2.enabled? ? Amber::TLS::LIST_OF_ALPN_PROTOCOLS : Amber::TLS::LIST_OF_HTTP1_ALPN_PROTOCOLS
         Amber::TLS::Backend.bind_listener(server, settings.host, settings.port, key_file, cert_file, settings.port_reuse,
-          tcp_nodelay: server_settings.tcp_nodelay?, listen_backlog: server_settings.listen_backlog, ssl_settings: server_settings.ssl)
+          tcp_nodelay: server_settings.tcp_nodelay?, list_of_alpn_protocols: list_of_alpn_protocols,
+          listen_backlog: server_settings.listen_backlog, ssl_settings: server_settings.ssl)
       {% else %}
         raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::LISTENER)
       {% end %}

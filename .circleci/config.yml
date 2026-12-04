@@ -38,18 +38,28 @@ jobs:
       # the suite first so that compiler exits, then run the binary on its own.
       - run:
           name: Build framework specs
-          # Two binaries, each compiled by its own process: the whole suite in
+          # Four binaries, each compiled by its own process: the whole suite in
           # one compile peaked at 4.2 GB with the route audit (3.7 GB before it),
-          # past the medium class's 4 GiB (builds 392-401). The router specs
-          # compile in 3.3 GB and the rest in 3.8 GB.
+          # past the medium class's 4 GiB (builds 392-401). With HTTP/2 in the
+          # framework, the non-router specs no longer fit in one compile
+          # (builds 420-454), so they build in three parts. Each part was built
+          # in this image under a 4 GiB memory limit; the old non-router build
+          # was killed there, as on CircleCI.
+          # A filter that matches no file prints nothing and exits 1, which
+          # the job's pipefail shell would treat as a failure; `|| true` lets an
+          # empty part through.
           command: |
-            find spec -name "*_spec.cr" | LC_ALL=C sort | grep "^spec/amber/router/" | sed "s|^|require \"./|; s|\$|\"|" > spec_suite_router.cr
-            find spec -name "*_spec.cr" | LC_ALL=C sort | grep -v "^spec/amber/router/" | sed "s|^|require \"./|; s|\$|\"|" > spec_suite_rest.cr
+            find spec -name "*_spec.cr" | LC_ALL=C sort | { grep "^spec/amber/router/" || true; } | sed "s|^|require \"./|; s|\$|\"|" > spec_suite_router.cr
+            find spec -name "*_spec.cr" | LC_ALL=C sort | { grep "^spec/amber/http2/" || true; } | sed "s|^|require \"./|; s|\$|\"|" > spec_suite_http2.cr
+            find spec -name "*_spec.cr" | LC_ALL=C sort | { grep -E "^spec/amber/(schema|pipes|controller|configuration)/" || true; } | sed "s|^|require \"./|; s|\$|\"|" > spec_suite_core.cr
+            find spec -name "*_spec.cr" | LC_ALL=C sort | { grep -Ev "^spec/amber/(router|http2|schema|pipes|controller|configuration)/" || true; } | sed "s|^|require \"./|; s|\$|\"|" > spec_suite_rest.cr
             crystal build spec_suite_router.cr -o amber-router-specs
+            crystal build spec_suite_http2.cr -o amber-http2-specs
+            crystal build spec_suite_core.cr -o amber-core-specs
             crystal build spec_suite_rest.cr -o amber-specs
       - run:
           name: Run framework specs
-          command: ./amber-router-specs && ./amber-specs
+          command: ./amber-router-specs && ./amber-http2-specs && ./amber-core-specs && ./amber-specs
           environment:
             # Spec fixture programs build with the compiler that runs the
             # suite (spec/support/fixture_compiler.cr).

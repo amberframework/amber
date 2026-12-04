@@ -1,5 +1,5 @@
-require "../vendor/mica/deflate"
-require "../vendor/mica/brotli"
+require "mica/deflate"
+require "mica/brotli"
 
 module Amber
   module Pipe
@@ -7,13 +7,12 @@ module Amber
     # the client accepts best (RFC 9110, section 12.5.3: q-values are honored,
     # and on a tie Brotli comes first, then gzip, then deflate).
     #
-    # The compressors are Mica's Brotli and DEFLATE encoders in Crystal (a
-    # pinned copy under `Amber::Mica`, see
-    # `src/amber/vendor/MICA_VENDORED.json`), so the pipe compresses the same
-    # way in a program built with `-Dwithout_zlib`, and links no libz and no
-    # libbrotlienc. Each response's DEFLATE encoder keeps its tables (about
-    # 270 KB) in `malloc` memory, outside the garbage-collected heap, and
-    # frees them when the response closes.
+    # The compressors are Mica's Brotli and DEFLATE encoders in Crystal (the
+    # Mica shard, pinned by commit and checksum in `shard.lock`), so the pipe
+    # compresses the same way in a program built with `-Dwithout_zlib`, and
+    # links no libz and no libbrotlienc. Each response's DEFLATE encoder
+    # keeps its tables (about 270 KB) in `malloc` memory, outside the
+    # garbage-collected heap, and frees them when the response closes.
     #
     # A body shorter than 1,024 bytes is sent without a content coding, and
     # a response that already has a `Content-Encoding` passes through.

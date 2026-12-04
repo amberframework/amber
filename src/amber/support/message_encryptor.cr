@@ -2,7 +2,7 @@ require "json"
 require "crypto/subtle"
 require "random/secure"
 
-require "../vendor/beryl/crypto"
+require "beryl/crypto"
 require "./message_authentication"
 require "./message_verifier"
 
@@ -44,8 +44,8 @@ module Amber::Support
     # The only cipher of format version 1.
     VERSION_1_CIPHER_ALGORITHM = "aes-256-cbc"
 
-    private NONCE_BYTESIZE           = Amber::Beryl::Crypto::V1::XChaCha20Poly1305::NONCE_BYTESIZE
-    private TAG_BYTESIZE             = Amber::Beryl::Crypto::V1::AuthenticatedEncryption::FULL_TAG_BYTESIZE
+    private NONCE_BYTESIZE           = ::Beryl::Crypto::V1::XChaCha20Poly1305::NONCE_BYTESIZE
+    private TAG_BYTESIZE             = ::Beryl::Crypto::V1::AuthenticatedEncryption::FULL_TAG_BYTESIZE
     private VERSION_1_KEY_BYTESIZE   = 32
     private VERSION_1_BLOCK_BYTESIZE = 16
 
@@ -123,7 +123,7 @@ module Amber::Support
     # the result; it stays for callers written against version 1.
     def encrypt(value, sign = false)
       message = value.to_slice
-      cipher = Amber::Beryl::Crypto::V1::XChaCha20Poly1305.new(version_2_key(@secret))
+      cipher = ::Beryl::Crypto::V1::XChaCha20Poly1305.new(version_2_key(@secret))
       encrypted = Bytes.new(VERSION_2_HEADER.size + NONCE_BYTESIZE + message.size + TAG_BYTESIZE)
       VERSION_2_HEADER.copy_to(encrypted)
       nonce = encrypted[VERSION_2_HEADER.size, NONCE_BYTESIZE]
@@ -166,12 +166,12 @@ module Amber::Support
     end
 
     private def open_version_2(secret : String, nonce : Bytes, sealed : Bytes) : Bytes?
-      cipher = Amber::Beryl::Crypto::V1::XChaCha20Poly1305.new(version_2_key(secret))
+      cipher = ::Beryl::Crypto::V1::XChaCha20Poly1305.new(version_2_key(secret))
       cipher.decrypt(sealed, nonce: nonce, associated_data: VERSION_2_HEADER)
     end
 
     private def version_2_key(secret : String) : Bytes
-      Amber::Beryl::Crypto::V1::HKDF(Amber::Beryl::Crypto::V1::SHA256).derive_key(secret, info: VERSION_2_KEY_PURPOSE, bytesize: 32)
+      ::Beryl::Crypto::V1::HKDF(::Beryl::Crypto::V1::SHA256).derive_key(secret, info: VERSION_2_KEY_PURPOSE, bytesize: 32)
     end
 
     private def try_verify_and_decrypt(value : Bytes, enc_key : String, sign_key : String) : Bytes?
@@ -195,7 +195,7 @@ module Amber::Support
 
       data = value[0, value.size - VERSION_1_BLOCK_BYTESIZE]
       iv = value[value.size - VERSION_1_BLOCK_BYTESIZE, VERSION_1_BLOCK_BYTESIZE]
-      cipher = Amber::Beryl::Crypto::Compatibility::AESCBC.new(key.to_slice[0, VERSION_1_KEY_BYTESIZE])
+      cipher = ::Beryl::Crypto::Compatibility::AESCBC.new(key.to_slice[0, VERSION_1_KEY_BYTESIZE])
       cipher.decrypt(data, initialization_vector: iv) || raise "Version 1 message does not decrypt"
     end
 

@@ -1,6 +1,7 @@
 require "yaml"
 require "../exceptions/configuration_error"
 require "../support/trusted_proxy_network"
+require "./http2_config"
 
 module Amber::Configuration
   # The HTTPS listener's settings, under `server.ssl`. Amber speaks TLS 1.3
@@ -105,6 +106,9 @@ module Amber::Configuration
 
     @[YAML::Field(key: "ssl")]
     property ssl : SSLConfig = SSLConfig.new
+
+    @[YAML::Field(key: "http2")]
+    property http2 : HTTP2Config = HTTP2Config.new
 
     # The `trusted_proxies` list as written in YAML. Requests never read it;
     # they read `@trusted_proxy_snapshot`, which is rebuilt from it at load
@@ -389,6 +393,8 @@ module Amber::Configuration
           "server.secret_key_base should be at least 32 characters, got #{@secret_key_base.size}"
         )
       end
+
+      http2.validate!
 
       if listens_on_unix_socket?
         self.class.check_unix_socket!(ssl.is_enabled?, @process_count)

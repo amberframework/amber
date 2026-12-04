@@ -19,7 +19,7 @@ require "../../../src/amber/mailer"
 require "http/client/response"
 require "../../support/listen_backlog_reader"
 
-private alias BerylTLS = Amber::Beryl::TLS
+private alias BerylTLS = ::Beryl::TLS
 
 # The directory make_spec_chain.sh wrote the chain into.
 chain_directory = ARGV[0]
@@ -90,9 +90,16 @@ STDOUT.puts "body=#{response.body}"
 
 # A server limited to one connection: a client whose handshake fails gives its
 # slot back, so the next client is served.
-limited_server = Amber::Server::HTTPServerWithConnectionLimits.new(
-  HTTP::Handler::HandlerProc.new { |context| context.response.print "served after a failed handshake" },
-  Amber::Server::ConnectionLimit.new(1))
+class AnswerAfterFailedHandshake
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.print "served after a failed handshake"
+  end
+end
+
+limited_server = Amber::Server::HTTPServerWithConnectionLimits.new(AnswerAfterFailedHandshake.new,
+  Amber::Configuration::HTTP2Config.new, Amber::Server::ConnectionLimit.new(1))
 limited_address = Amber::TLS::Backend.bind_listener(limited_server, "127.0.0.1", 0, key_file, chain_file, false)
 spawn(name: "tls limited server") { limited_server.listen }
 failed_client = TCPSocket.new("127.0.0.1", limited_address.port)

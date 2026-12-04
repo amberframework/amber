@@ -1,0 +1,879 @@
+require "../../spec_helper"
+require "../../support/http2_test_client"
+
+# Answers the paths the HTTP/2 specs use.
+private class HTTP2SpecHandler
+  include HTTP::Handler
+
+  LARGE_CHUNK_BYTESIZE =    16_384
+  LARGE_BODY_BYTESIZE  = 1_048_576
+
+  # How many 16 KiB chunks the /large handler has handed to the response.
+  getter large_chunks_written = Atomic(Int32).new(0)
+  getter slow_started = Atomic(Int32).new(0)
+  getter barrier_arrived = Atomic(Int32).new(0)
+  property barrier_size = 100
+  getter huge_started = Atomic(Int32).new(0)
+  getter hang_started = Atomic(Int32).new(0)
+  getter fail_late_started = Atomic(Int32).new(0)
+  getter counted_calls = Atomic(Int32).new(0)
+  # The output a handler wrongly kept after its request (see /keep_output).
+  property kept_output : IO? = nil
+  # Lets /large_after_drain go once the spec has started the drain.
+  getter drain_started = Channel(Nil).new(1)
+  # Lets /wait_for_large_written go once /large_after_drain has queued its body.
+  getter large_written = Channel(Nil).new(1)
+
+  def call(context : HTTP::Server::Context)
+    request = context.request
+    response = context.response
+    case request.path
+    when "/hello"
+      response.content_type = "text/plain"
+      response.print "hello"
+    when "/echo"
+      body = request.body.try(&.gets_to_end) || ""
+      response.content_type = "text/plain"
+      response.headers["X-Method"] = request.method
+      response.print "#{request.method} #{body}"
+    when "/headers"
+      response.print "host=#{request.headers["Host"]?} cookie=#{request.headers["Cookie"]?} remote=#{!request.remote_address.nil?}"
+    when "/large"
+      chunk = Bytes.new(LARGE_CHUNK_BYTESIZE, 'a'.ord.to_u8)
+      (LARGE_BODY_BYTESIZE // LARGE_CHUNK_BYTESIZE).times do
+        response.write(chunk)
+        large_chunks_written.add(1)
+      end
+    when "/slow"
+      slow_started.add(1)
+      sleep 300.milliseconds
+      response.print "slow done"
+    when "/barrier"
+      # Answers only once every request of the batch is in a handler at
+      # the same time.
+      barrier_arrived.add(1)
+      deadline = Time.instant + 10.seconds
+      while barrier_arrived.get < barrier_size && Time.instant < deadline
+        sleep 1.millisecond
+      end
+      response.print "#{request.query_params["n"]?} saw #{barrier_arrived.get}"
+    when "/empty"
+      response.status_code = 204
+    when "/fail"
+      raise "handler failure"
+    when "/huge"
+      # 64 MiB, for a client that stops reading.
+      huge_started.add(1)
+      chunk = Bytes.new(LARGE_CHUNK_BYTESIZE, 'a'.ord.to_u8)
+      4096.times { response.write(chunk) }
+    when "/large_after_drain"
+      # Writes the body only once the drain is on, so the drain's PING
+      # leaves before it and the drain ends while the body is still queued.
+      select
+      when drain_started.receive
+      when timeout(5.seconds)
+      end
+      chunk = Bytes.new(LARGE_CHUNK_BYTESIZE, 'a'.ord.to_u8)
+      (LARGE_BODY_BYTESIZE // LARGE_CHUNK_BYTESIZE).times { response.write(chunk) }
+      large_written.send(nil)
+    when "/wait_for_large_written"
+      select
+      when large_written.receive
+      when timeout(10.seconds)
+      end
+      response.print "written"
+    when "/hang"
+      hang_started.add(1)
+      sleep 2.seconds
+      response.print "hang done"
+    when "/fail_late"
+      # Raises once the spec has had time to reset the stream.
+      fail_late_started.add(1)
+      sleep 300.milliseconds
+      raise "handler failure after a reset"
+    when "/informational"
+      response.status_code = 103
+    when "/cookie"
+      response.cookies << HTTP::Cookie.new("session", "abc")
+      response.headers["X-Once"] = "yes"
+      response.status_code = 201
+      response.print "cookie"
+    when "/keep_output"
+      # An application bug: the output outlives its request.
+      self.kept_output = response.output
+      response.print "a"
+    when "/status_then_keep_output"
+      # respond_with_status resets the response; the output kept afterward
+      # is still this request's own.
+      response.respond_with_status(:bad_request)
+      self.kept_output = response.output
+    when "/counted"
+      counted_calls.add(1)
+      response.print "counted"
+    else
+      response.status_code = 404
+      response.print "not found"
+    end
+  end
+end
+
+# Serves *handler* with a `DualProtocolServer` on a loopback port for the
+# block, which gets the server, the port and a channel that receives once
+# `listen` returns.
+private def serving_http2(handler : HTTP::Handler, config : Amber::Configuration::HTTP2Config = Amber::Configuration::HTTP2Config.new, &)
+  server = Amber::HTTP2::DualProtocolServer.new(handler, config)
+  address = server.bind_tcp("127.0.0.1", 0)
+  listen_returned = Channel(Nil).new(1)
+  spawn(name: "http2 spec server") do
+    server.listen
+    listen_returned.send(nil)
+  end
+  begin
+    yield server, address.port, listen_returned
+  ensure
+    server.close unless server.closed?
+  end
+end
+
+private def h2c_client(port : Int32, initial_window_size : Int32 = 65_535) : HTTP2TestClient
+  socket = TCPSocket.new("127.0.0.1", port)
+  socket.tcp_nodelay = true
+  HTTP2TestClient.new(socket, initial_window_size)
+end
+
+# Opens an h2c connection that raises its windows to the maximum, asks for
+# /huge and then never reads or sends again.
+private def stalled_reader(port : Int32) : TCPSocket
+  socket = TCPSocket.new("127.0.0.1", port)
+  socket.recv_buffer_size = 4096
+  list_of_settings = [::Mica::HTTP2::Setting.new(::Mica::HTTP2::SettingId::InitialWindowSize, 2_147_483_647_u32)]
+  socket.write(::Mica::HTTP2::PREFACE)
+  socket.write(::Mica::HTTP2::SettingsFrame.new(list_of_settings).to_slice(max_frame_size: 16_384))
+  socket.write(::Mica::HTTP2::WindowUpdateFrame.new(0_u32, (2_147_483_647 - 65_535).to_u32).to_slice(max_frame_size: 16_384))
+  list_of_headers = [::Mica::HPACK::Header.new(":method", "GET"), ::Mica::HPACK::Header.new(":scheme", "http"),
+                     ::Mica::HPACK::Header.new(":authority", "localhost"), ::Mica::HPACK::Header.new(":path", "/huge")]
+  block = ::Mica::HPACK::Encoder.new.encode(list_of_headers)
+  socket.write(::Mica::HTTP2::HeadersFrame.new(1_u32, block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+  socket.flush
+  socket
+end
+
+# Keeps the log entries of the HTTP/2 server (why connections closed), for
+# a spec's failure message.
+private class HTTP2SpecLogBackend < Log::Backend
+  @lock = Mutex.new
+  @list_of_lines = [] of String
+
+  def initialize
+    super(:direct)
+  end
+
+  def write(entry : Log::Entry) : Nil
+    @lock.synchronize { @list_of_lines << "#{entry.source}: #{entry.message}" }
+  end
+
+  def list_of_lines : Array(String)
+    @lock.synchronize { @list_of_lines.dup }
+  end
+end
+
+# Runs the block with the HTTP/2 server's debug log kept in a backend.
+private def capturing_http2_log(&)
+  backend = HTTP2SpecLogBackend.new
+  Log.builder.bind("amber.http2.*", :debug, backend)
+  begin
+    yield backend
+  ensure
+    Log.builder.unbind("amber.http2.*", :debug, backend)
+  end
+end
+
+private def http2_config(&) : Amber::Configuration::HTTP2Config
+  config = Amber::Configuration::HTTP2Config.new
+  yield config
+  config
+end
+
+# Waits until the block returns true; false after *timeout*.
+private def eventually(timeout : Time::Span = 5.seconds, &) : Bool
+  deadline = Time.instant + timeout
+  until yield
+    return false if Time.instant > deadline
+    sleep 5.milliseconds
+  end
+  true
+end
+
+private class StampHeaderPipe < Amber::Pipe::Base
+  def call(context : HTTP::Server::Context)
+    context.response.headers["X-Stamped-By"] = "spec pipe"
+    call_next(context)
+  end
+end
+
+private class HTTP2SpecController < Amber::Controller::Base
+  def show : String
+    response.content_type = "text/plain"
+    "controller saw #{params[:id]}"
+  end
+end
+
+describe Amber::HTTP2::DualProtocolServer do
+  describe "prior-knowledge h2c" do
+    it "serves a GET" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        result = client.response(client.send_request("GET", "/hello"))
+        result.status.should eq 200
+        result.body_text.should eq "hello"
+        result.header("content-type").should eq "text/plain"
+        result.header("content-length").should eq "5"
+        client.close
+      end
+    end
+
+    it "serves a POST with a body the handler reads" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        body = ("x" * 40_000).to_slice
+        result = client.response(client.send_request("POST", "/echo", [{"content-type", "text/plain"}], body: body))
+        result.status.should eq 200
+        result.header("x-method").should eq "POST"
+        result.body_text.should eq "POST #{"x" * 40_000}"
+        client.close
+      end
+    end
+
+    it "gives the handler Host from :authority, joined cookies and the peer address" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        result = client.response(client.send_request("GET", "/headers", [{"cookie", "a=1"}, {"cookie", "b=2"}], authority: "example.test"))
+        result.body_text.should eq "host=example.test cookie=a=1; b=2 remote=true"
+        client.close
+      end
+    end
+
+    it "answers a response with no body as one HEADERS frame with END_STREAM" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        result = client.response(client.send_request("GET", "/empty"))
+        result.status.should eq 204
+        result.has_ended?.should be_true
+        result.body.size.should eq 0
+        client.close
+      end
+    end
+
+    it "answers 500 when the handler raises before writing" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        result = client.response(client.send_request("GET", "/fail"))
+        result.status.should eq 500
+        client.close
+      end
+    end
+
+    it "runs 100 concurrent streams on one connection" do
+      handler = HTTP2SpecHandler.new
+      handler.barrier_size = 100
+      serving_http2(handler) do |_server, port|
+        client = h2c_client(port)
+        list_of_stream_ids = (1..100).map { |index| client.send_request("GET", "/barrier?n=#{index}") }
+        list_of_stream_ids.each_with_index do |stream_id, index|
+          result = client.response(stream_id)
+          result.status.should eq 200
+          result.body_text.should eq "#{index + 1} saw 100"
+        end
+        client.close
+      end
+    end
+
+    it "keeps serving HTTP/1.1 on the same listener" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        h2_client = h2c_client(port)
+        h2_client.response(h2_client.send_request("GET", "/hello")).body_text.should eq "hello"
+
+        http1_client = HTTP::Client.new("127.0.0.1", port)
+        response = http1_client.get("/hello")
+        response.status_code.should eq 200
+        response.body.should eq "hello"
+        response.version.should eq "HTTP/1.1"
+        # Keep-alive: a second request on the same HTTP/1.1 connection.
+        http1_client.post("/echo", body: "again").body.should eq "POST again"
+        http1_client.close
+        h2_client.close
+      end
+    end
+
+    it "serves HTTP/1.1 when a POST shares the preface's first letter" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        socket = TCPSocket.new("127.0.0.1", port)
+        # Arrives in pieces, so the server reads on past its first look.
+        socket << "P"
+        socket.flush
+        sleep 20.milliseconds
+        socket << "OST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbody"
+        socket.flush
+        response = HTTP::Client::Response.from_io(socket)
+        response.body.should eq "POST body"
+        socket.close
+      end
+    end
+
+    it "serves HTTP/2 when the preface arrives in pieces" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        socket = TCPSocket.new("127.0.0.1", port)
+        socket.write(::Mica::HTTP2::PREFACE[0, 10])
+        socket.flush
+        sleep 20.milliseconds
+        socket.write(::Mica::HTTP2::PREFACE[10, 14])
+        client = HTTP2TestClient.new(socket, sends_preface: false)
+        client.write_frame(::Mica::HTTP2::SettingsFrame.new)
+        client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+        client.close
+      end
+    end
+
+    it "treats the preface as HTTP/1.1 when h2c is off" do
+      config = http2_config(&.serves_h2c = false)
+      serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+        socket = TCPSocket.new("127.0.0.1", port)
+        socket.write(::Mica::HTTP2::PREFACE)
+        socket.flush
+        socket.gets.to_s.should start_with("HTTP/1.1 ")
+        socket.close
+      end
+    end
+
+    it "serves only HTTP/1.1 when HTTP/2 is disabled" do
+      config = http2_config(&.enabled = false)
+      serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+        socket = TCPSocket.new("127.0.0.1", port)
+        socket.write(::Mica::HTTP2::PREFACE)
+        socket.flush
+        socket.gets.to_s.should start_with("HTTP/1.1 ")
+        socket.close
+        HTTP::Client.get("http://127.0.0.1:#{port}/hello").body.should eq "hello"
+      end
+    end
+  end
+
+  describe "#bind_http2_only_tcp" do
+    it "serves HTTP/2 and answers anything else with GOAWAY PROTOCOL_ERROR" do
+      begin
+        listener_server = Amber::HTTP2::DualProtocolServer.new(HTTP2SpecHandler.new, Amber::Configuration::HTTP2Config.new)
+        only_address = listener_server.bind_http2_only_tcp("127.0.0.1", 0)
+        spawn(name: "http2-only spec server") { listener_server.listen }
+        begin
+          client = h2c_client(only_address.port)
+          client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+          client.close
+
+          socket = TCPSocket.new("127.0.0.1", only_address.port)
+          socket << "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n"
+          socket.flush
+          refused = HTTP2TestClient.new(socket, sends_preface: false)
+          refused.wait_until_closed.should be_true
+          goaway = refused.list_of_goaways.first?
+          goaway.try(&.error_code).should eq ::Mica::HTTP2::ErrorCode::ProtocolError if goaway
+        ensure
+          listener_server.close
+        end
+      end
+    end
+  end
+
+  describe "flow control" do
+    it "holds a large response back until the client opens its window" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        client = h2c_client(port)
+        client.opens_windows = false
+        stream_id = client.send_request("GET", "/large")
+
+        # The client's stream and connection windows are 65,535 bytes.
+        eventually { client.received_data_bytesize.get == 65_535 }.should be_true
+        sleep 200.milliseconds
+        client.received_data_bytesize.get.should eq 65_535
+        # The handler waits: what it has written fits the window plus its
+        # 32 KiB output buffer and one chunk.
+        handler.large_chunks_written.get.should be <= (65_535 + 32_768) // HTTP2SpecHandler::LARGE_CHUNK_BYTESIZE + 1
+        client.stream(stream_id).has_ended?.should be_false
+
+        client.send_window_update(stream_id, HTTP2SpecHandler::LARGE_BODY_BYTESIZE)
+        client.send_window_update(0, HTTP2SpecHandler::LARGE_BODY_BYTESIZE)
+        result = client.response(stream_id)
+        result.has_ended?.should be_true
+        result.body.size.should eq HTTP2SpecHandler::LARGE_BODY_BYTESIZE
+        handler.large_chunks_written.get.should eq HTTP2SpecHandler::LARGE_BODY_BYTESIZE // HTTP2SpecHandler::LARGE_CHUNK_BYTESIZE
+        client.close
+      end
+    end
+
+    it "takes a request body larger than the stream window" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        # Sent with WINDOW_UPDATEs from the server as the handler reads.
+        body = Bytes.new(200_000, 'b'.ord.to_u8)
+        stream_id = 0
+        spawn(name: "http2 spec large upload") { stream_id = client.send_request("POST", "/echo", body: body) }
+        eventually { stream_id != 0 }.should be_true
+        result = client.response(stream_id)
+        result.status.should eq 200
+        result.body.size.should eq "POST ".bytesize + 200_000
+        client.close
+      end
+    end
+  end
+
+  describe "#close" do
+    it "drains with two GOAWAYs and loses no accepted request" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |server, port, listen_returned|
+        client = h2c_client(port)
+        client.answers_pings = false
+        list_of_stream_ids = (1..5).map { client.send_request("GET", "/slow") }
+        eventually { handler.slow_started.get == 5 }.should be_true
+
+        spawn(name: "http2 spec close") { server.close }
+        first_goaway = client.goaway_received.receive
+        first_goaway.last_stream_id.should eq 0x7fff_ffff
+        first_goaway.error_code.should eq ::Mica::HTTP2::ErrorCode::NoError
+
+        # Sent after the first GOAWAY, before the PING that times the
+        # round trip comes back: the server still accepts it.
+        late_stream_id = client.send_request("GET", "/hello")
+        eventually { !client.list_of_unanswered_pings.empty? }.should be_true
+        client.list_of_unanswered_pings.each { |opaque| client.answer_ping(opaque) }
+
+        final_goaway = client.goaway_received.receive
+        final_goaway.last_stream_id.should eq late_stream_id
+
+        list_of_stream_ids.each do |stream_id|
+          result = client.response(stream_id)
+          result.status.should eq(200), "stream #{stream_id}: reset #{result.reset_code.inspect}, ended #{result.has_ended?}, " \
+                                        "client closed #{client.is_closed?}, GOAWAYs #{client.list_of_goaways.map(&.last_stream_id)}"
+          result.body_text.should eq "slow done"
+        end
+        client.response(late_stream_id).body_text.should eq "hello"
+
+        client.wait_until_closed.should be_true
+        select
+        when listen_returned.receive
+        when timeout(5.seconds)
+          fail "listen did not return after the drain"
+        end
+        server.http2_connection_count.should eq 0
+        expect_raises(Socket::ConnectError) { TCPSocket.new("127.0.0.1", port) }
+      end
+    end
+
+    it "resets requests still open when the drain timeout passes" do
+      config = http2_config(&.drain_timeout_seconds = 0.1)
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler, config) do |server, port, listen_returned|
+        client = h2c_client(port)
+        stream_id = client.send_request("GET", "/slow")
+        eventually { handler.slow_started.get == 1 }.should be_true
+        server.close
+        select
+        when listen_returned.receive
+        when timeout(5.seconds)
+          fail "listen did not return after the drain timeout"
+        end
+        client.wait_until_closed.should be_true
+        client.stream(stream_id).has_ended?.should be_false
+      end
+    end
+
+    it "drains the healthy connections when another has ended with an error" do
+      config = http2_config(&.ping_timeout_seconds = 30.0)
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler, config) do |server, port, listen_returned|
+        stalled = stalled_reader(port)
+        eventually { handler.huge_started.get == 1 }.should be_true
+        # A connection WINDOW_UPDATE of 0 is a connection error.
+        stalled.write(Bytes[0, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        stalled.flush
+        sleep 100.milliseconds
+
+        client = h2c_client(port)
+        stream_id = client.send_request("GET", "/slow")
+        eventually { handler.slow_started.get == 1 }.should be_true
+        server.close
+        client.goaway_received.receive.error_code.should eq ::Mica::HTTP2::ErrorCode::NoError
+        result = client.response(stream_id)
+        result.status.should eq 200
+        result.body_text.should eq "slow done"
+        select
+        when listen_returned.receive
+        when timeout(5.seconds)
+          fail "listen did not return after the drain"
+        end
+        eventually { server.http2_connection_count == 0 }.should be_true
+        stalled.close
+      end
+    end
+
+    it "sends the whole body to a client that reads slowly during the drain" do
+      capturing_http2_log do |server_log|
+        handler = HTTP2SpecHandler.new
+        server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new)
+        listener = TCPServer.new("127.0.0.1", 0)
+        # A small send buffer, which accepted sockets inherit, keeps most of
+        # the body in the connection's own queue rather than the kernel's.
+        listener.send_buffer_size = 16_384
+        server.bind(listener)
+        port = listener.local_address.port
+        listen_returned = Channel(Nil).new(1)
+        spawn(name: "http2 spec server") do
+          server.listen
+          listen_returned.send(nil)
+        end
+        begin
+          socket = TCPSocket.new("127.0.0.1", port)
+          socket.recv_buffer_size = 16_384
+          write_lock = Mutex.new
+          send_bytes = ->(bytes : Bytes) { write_lock.synchronize { socket.write(bytes); socket.flush } }
+          list_of_settings = [::Mica::HTTP2::Setting.new(::Mica::HTTP2::SettingId::InitialWindowSize, 16_777_216_u32)]
+          send_bytes.call(::Mica::HTTP2::PREFACE)
+          send_bytes.call(::Mica::HTTP2::SettingsFrame.new(list_of_settings).to_slice(max_frame_size: 16_384))
+          send_bytes.call(::Mica::HTTP2::WindowUpdateFrame.new(0_u32, 16_777_216_u32).to_slice(max_frame_size: 16_384))
+          list_of_headers = [::Mica::HPACK::Header.new(":method", "GET"), ::Mica::HPACK::Header.new(":scheme", "http"),
+                             ::Mica::HPACK::Header.new(":authority", "localhost"), ::Mica::HPACK::Header.new(":path", "/large_after_drain")]
+          encoder = ::Mica::HPACK::Encoder.new
+          send_bytes.call(::Mica::HTTP2::HeadersFrame.new(1_u32, encoder.encode(list_of_headers), end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+          # A second request open until the body is queued, so the body goes
+          # through the connection's queue and the drain ends while most of it
+          # is still there.
+          list_of_headers[3] = ::Mica::HPACK::Header.new(":path", "/wait_for_large_written")
+          send_bytes.call(::Mica::HTTP2::HeadersFrame.new(3_u32, encoder.encode(list_of_headers), end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+
+          received_bytesize = 0
+          has_ended = false
+          read_error = nil
+          write_error = nil
+          list_of_goaways = [] of String
+          reader_done = Channel(Nil).new(1)
+          spawn(name: "http2 spec slow reader") do
+            parser = ::Mica::HTTP2::FrameParser.new(limits: ::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
+            buffer = Bytes.new(16_384)
+            read_count = 0
+            loop do
+              count = socket.read(buffer)
+              break if count == 0
+              # Now and then a PING of its own, as browsers do: bytes that
+              # reach the server while it closes.
+              read_count += 1
+              if read_count % 10 == 0 && write_error.nil?
+                begin
+                  send_bytes.call(::Mica::HTTP2::PingFrame.new(read_count.to_u64).to_slice(max_frame_size: 16_384))
+                rescue error : IO::Error
+                  # Recorded; the client goes on reading what the server sent.
+                  write_error = "#{error.class}: #{error.message}"
+                end
+              end
+              parser.feed(buffer[0, count]) do |frame|
+                if frame.is_a?(::Mica::HTTP2::DataFrame) && frame.stream_id == 1
+                  received_bytesize += frame.data.size
+                  has_ended = true if frame.end_stream?
+                elsif frame.is_a?(::Mica::HTTP2::PingFrame) && !frame.ack? && write_error.nil?
+                  begin
+                    send_bytes.call(::Mica::HTTP2::PingFrame.new(frame.opaque_data, ack: true).to_slice(max_frame_size: 16_384))
+                  rescue error : IO::Error
+                    write_error = "#{error.class}: #{error.message}"
+                  end
+                elsif frame.is_a?(::Mica::HTTP2::GoawayFrame)
+                  list_of_goaways << "last stream #{frame.last_stream_id}, #{frame.error_code}"
+                end
+              end
+              # About 320 KB/s: slow, but reading.
+              sleep 50.milliseconds
+            end
+          rescue error : IO::Error
+            read_error = "#{error.class}: #{error.message}"
+          ensure
+            # The client closes once the server has ended, as browsers do.
+            socket.close
+            reader_done.send(nil)
+          end
+
+          sleep 100.milliseconds
+          server.close
+          handler.drain_started.send(nil)
+          select
+          when reader_done.receive
+          when timeout(30.seconds)
+            fail "the slow client did not see the connection end"
+          end
+          outcome = "received #{received_bytesize} of #{HTTP2SpecHandler::LARGE_BODY_BYTESIZE} bytes, END_STREAM #{has_ended}, " \
+                    "read error #{read_error.inspect}, write error #{write_error.inspect}, GOAWAYs #{list_of_goaways}, " \
+                    "server log: #{server_log.list_of_lines}"
+          received_bytesize.should eq(HTTP2SpecHandler::LARGE_BODY_BYTESIZE), outcome
+          has_ended.should be_true, outcome
+          read_error.should be_nil, outcome
+          select
+          when listen_returned.receive
+          when timeout(5.seconds)
+            fail "listen did not return after the drain"
+          end
+        ensure
+          server.close unless server.closed?
+        end
+      end
+    end
+
+    it "closes a connection whose client stopped reading" do
+      config = http2_config do |settings|
+        settings.ping_timeout_seconds = 30.0
+        settings.drain_timeout_seconds = 0.2
+      end
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler, config) do |server, port, listen_returned|
+        stalled = stalled_reader(port)
+        eventually { handler.huge_started.get == 1 }.should be_true
+        server.close
+        select
+        when listen_returned.receive
+        when timeout(5.seconds)
+          fail "listen did not return after the drain timeout"
+        end
+        eventually { server.http2_connection_count == 0 }.should be_true
+        stalled.close
+      end
+    end
+  end
+
+  describe "timeouts" do
+    it "closes an idle connection with GOAWAY" do
+      config = http2_config(&.idle_timeout_seconds = 0.2)
+      serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+        client = h2c_client(port)
+        client.response(client.send_request("GET", "/hello")).status.should eq 200
+        client.wait_until_closed(5.seconds).should be_true
+        client.list_of_goaways.last.error_code.should eq ::Mica::HTTP2::ErrorCode::NoError
+        client.list_of_goaways.last.last_stream_id.should eq 1
+      end
+    end
+
+    it "closes a connection that sends no SETTINGS after the preface" do
+      config = http2_config(&.preface_timeout_seconds = 0.2)
+      serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+        socket = TCPSocket.new("127.0.0.1", port)
+        socket.write(::Mica::HTTP2::PREFACE)
+        socket.flush
+        client = HTTP2TestClient.new(socket, sends_preface: false)
+        client.wait_until_closed(5.seconds).should be_true
+      end
+    end
+
+    it "closes a connection whose preface never completes" do
+      config = http2_config(&.preface_timeout_seconds = 0.2)
+      serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+        socket = TCPSocket.new("127.0.0.1", port)
+        socket.write(::Mica::HTTP2::PREFACE[0, 5])
+        socket.flush
+        socket.read_timeout = 5.seconds
+        socket.read(Bytes.new(16)).should eq 0
+        socket.close
+      end
+    end
+
+    it "keeps an HTTP/1.1 client whose first request comes after the preface timeout" do
+      config = http2_config(&.preface_timeout_seconds = 0.2)
+      serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+        socket = TCPSocket.new("127.0.0.1", port)
+        sleep 500.milliseconds
+        socket << "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        socket.flush
+        socket.read_timeout = 5.seconds
+        response = HTTP::Client::Response.from_io(socket)
+        response.status_code.should eq 200
+        response.body.should eq "hello"
+        socket.close
+      end
+    end
+
+    it "closes a connection whose HEADERS frame stops partway" do
+      config = http2_config(&.header_timeout_seconds = 0.3)
+      serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+        client = h2c_client(port)
+        # SETTINGS are exchanged and a request is served first.
+        client.response(client.send_request("GET", "/hello")).status.should eq 200
+        # A HEADERS frame that announces 100 bytes and sends 1.
+        client.write_bytes(Bytes[0, 0, 100, 1, 4, 0, 0, 0, 3, 0x82])
+        client.wait_until_closed(3.seconds).should be_true
+      end
+    end
+
+    it "keeps a connection whose last frame was a complete PRIORITY frame" do
+      config = http2_config(&.header_timeout_seconds = 0.2)
+      serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+        client = h2c_client(port)
+        client.response(client.send_request("GET", "/hello")).status.should eq 200
+        # PRIORITY on the closed stream 1: a whole frame with no event.
+        client.write_bytes(Bytes[0, 0, 5, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 15])
+        sleep 700.milliseconds
+        client.is_closed?.should be_false
+        client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+        client.close
+      end
+    end
+
+    it "closes a connection whose client answers no PING while a request is open" do
+      config = http2_config(&.ping_timeout_seconds = 0.3)
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler, config) do |_server, port|
+        client = h2c_client(port)
+        client.answers_pings = false
+        # The watchdog goes back to sleep toward the idle timeout first.
+        client.response(client.send_request("GET", "/hello")).status.should eq 200
+        sleep 600.milliseconds
+        client.send_request("GET", "/hang")
+        eventually { handler.hang_started.get == 1 }.should be_true
+        client.wait_until_closed(3.seconds).should be_true
+        client.list_of_unanswered_pings.should_not be_empty
+        client.list_of_goaways.last.error_code.should eq ::Mica::HTTP2::ErrorCode::NoError
+      end
+    end
+
+    it "closes a connection whose client stopped reading after the PING timeout" do
+      config = http2_config(&.ping_timeout_seconds = 0.3)
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler, config) do |server, port|
+        stalled = stalled_reader(port)
+        eventually { handler.huge_started.get == 1 }.should be_true
+        server.http2_connection_count.should eq 1
+        eventually(5.seconds) { server.http2_connection_count == 0 }.should be_true
+        stalled.close
+      end
+    end
+  end
+
+  describe "streams" do
+    it "resets the stream with INTERNAL_ERROR when the final status is informational" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        result = client.response(client.send_request("GET", "/informational"))
+        result.reset_code.should eq ::Mica::HTTP2::ErrorCode::InternalError.value
+        client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+        client.close
+      end
+    end
+
+    it "keeps serving after the client resets a stream whose handler then raises" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        client = h2c_client(port)
+        stream_id = client.send_request("GET", "/fail_late")
+        eventually { handler.fail_late_started.get == 1 }.should be_true
+        client.send_reset(stream_id)
+        sleep 500.milliseconds
+        result = client.stream(stream_id)
+        result.status.should eq 0
+        result.has_ended?.should be_false
+        client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+        client.close
+      end
+    end
+
+    it "starts no handler for a request reset in the same read (Rapid Reset)" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        client = h2c_client(port)
+        5.times { client.send_request_and_reset("/counted") }
+        client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+        handler.counted_calls.get.should eq 0
+        client.close
+      end
+    end
+
+    it "carries no header or cookie of one response into the next" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        first = client.response(client.send_request("GET", "/cookie"))
+        first.status.should eq 201
+        first.header("set-cookie").should_not be_nil
+        first.header("x-once").should eq "yes"
+        second = client.response(client.send_request("GET", "/hello"))
+        second.status.should eq 200
+        second.header("set-cookie").should be_nil
+        second.header("x-once").should be_nil
+        client.close
+      end
+    end
+
+    it "lets an output kept after its request write into no later request" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        first_client = h2c_client(port)
+        first_client.response(first_client.send_request("GET", "/keep_output")).body_text.should eq "a"
+        kept_output = handler.kept_output.should_not be_nil
+
+        other_client = h2c_client(port)
+        stream_id = other_client.send_request("GET", "/slow")
+        eventually { handler.slow_started.get == 1 }.should be_true
+        expect_raises(IO::Error) { kept_output.print "SECRET-OF-A;" }
+        other_client.response(stream_id).body_text.should eq "slow done"
+        first_client.close
+        other_client.close
+      end
+    end
+
+    it "lets an output kept after respond_with_status write into no later request" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        first_client = h2c_client(port)
+        first_client.response(first_client.send_request("GET", "/status_then_keep_output")).status.should eq 400
+        kept_output = handler.kept_output.should_not be_nil
+
+        other_client = h2c_client(port)
+        stream_id = other_client.send_request("GET", "/slow")
+        eventually { handler.slow_started.get == 1 }.should be_true
+        expect_raises(IO::Error) { kept_output.print "SECRET-OF-A;" }
+        other_client.response(stream_id).body_text.should eq "slow done"
+        first_client.close
+        other_client.close
+      end
+    end
+
+    it "answers Expect: 100-continue with a 100 before the body is read" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        stream_id = client.send_request("POST", "/echo", [{"expect", "100-continue"}], sends_body_later: true)
+        select
+        when client.stream(stream_id).informational_received.receive
+        when timeout(3.seconds)
+          fail "no 100 (Continue) arrived"
+        end
+        client.send_body(stream_id, "ping".to_slice)
+        result = client.response(stream_id)
+        result.list_of_statuses.should eq [100, 200]
+        result.body_text.should eq "POST ping"
+        client.close
+      end
+    end
+  end
+
+  describe "the Amber pipeline" do
+    it "runs pipes and controllers for an HTTP/2 request" do
+      Amber::Server.router.draw :http2_spec do
+        get "/http2/items/:id", HTTP2SpecController, :show
+      end
+      pipeline = Amber::Pipe::Pipeline.new
+      pipeline.build :http2_spec do
+        plug StampHeaderPipe.new
+      end
+      pipeline.prepare_pipelines
+
+      serving_http2(pipeline) do |_server, port|
+        client = h2c_client(port)
+        result = client.response(client.send_request("GET", "/http2/items/42"))
+        result.status.should eq 200
+        result.header("x-stamped-by").should eq "spec pipe"
+        result.body_text.should eq "controller saw 42"
+        client.close
+      end
+    end
+  end
+end
