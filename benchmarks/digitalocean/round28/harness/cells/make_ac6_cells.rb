@@ -6,7 +6,7 @@ require "json"
 # cells/AC6-smoke.json: every framework, 1 pair, 1 short run per cell, to find what breaks
 #   before measured money is spent.
 # cells/AC6-amber.json: the amber row (D-new, Beryl, as AC1 built it), own front and behind
-#   Caddy, plus 1,000 held idle TLS connections; with amber-premium when its compiler is pinned.
+#   Caddy, plus 1,000 held idle TLS connections.
 # cells/AC6-<framework>.json: one framework per session (own front, Caddy front, idle), plus
 #   the amber row's own-front cells as a same-droplet reference, so each peer is also compared
 #   with Amber on the same three droplet pairs (hosts differ by up to about 1.5x, AC1).
@@ -43,15 +43,11 @@ COMMON = {
 }
 BASE_FLAGS = ["--release", "--mcpu=x86-64-v2", "-Dbenchmark_diagnostics"]
 # The amber row: the Round 27 schema_contract server as AC1's D-new built it (crystal-alpha,
-# Beryl TLS through amber/tls). amber-premium is the same source built with the premium compiler
-# once its tarball is pinned in tools.lock.json as the compiler "D-premium".
+# Beryl TLS through amber/tls).
 AMBER_BINARIES = {
   "amber" => {"binary" => "dnew", "spec" => {"commit" => "HEAD", "compiler" => "D-new", "build_flags" => BASE_FLAGS + ["-Dbenchmark_tls_beryl"],
                                               "tls_library" => "Beryl (Amber's vendored copy, amber/tls)",
                                               "note" => "amber: crystal-alpha 1.22.3-incremental-8_2 (Mica, Beryl); TLS through Amber's own listener, as AC1's D-new"}},
-  "amber-premium" => {"binary" => "premium", "spec" => {"commit" => "HEAD", "compiler" => "D-premium", "build_flags" => BASE_FLAGS + ["-Dbenchmark_tls_beryl"],
-                                                         "tls_library" => "Beryl (Amber's vendored copy, amber/tls)",
-                                                         "note" => "amber-premium: the same source and TLS as amber"}},
 }
 PEERS = %w[go-nethttp node-fastify rails-puma phoenix-bandit kemal].freeze
 TARBALL_ORDER = (["amber-generated"] + PEERS).freeze
@@ -61,9 +57,7 @@ def landed?(name)
 end
 
 def amber_rows
-  rows = ["amber"]
-  rows << "amber-premium" if LOCK.fetch("compilers").key?("D-premium")
-  rows
+  ["amber"]
 end
 
 def cell(framework, front, payload, connections, kind: "throughput", profile: false)
@@ -114,7 +108,6 @@ tarball_rows = TARBALL_ORDER.select { |name| wanted.include?(name) && landed?(na
 absent = TARBALL_ORDER.select { |name| wanted.include?(name) } - tarball_rows
 caddy = landed?("caddy")
 puts "frameworks landed: #{tarball_rows.join(", ")}; absent: #{absent.empty? ? "none" : absent.join(", ")}; caddy #{caddy ? "landed" : "absent (no Caddy rows)"}"
-puts "amber rows: #{amber_rows.join(", ")}#{amber_rows.include?("amber-premium") ? "" : " (amber-premium waits for the D-premium compiler in tools.lock.json)"}"
 
 # Smoke: every row, one pair, one 15-second run per cell, idle cells included.
 smoke_cells = (amber_rows + tarball_rows).flat_map { |f| framework_cells(f, caddy: caddy) }

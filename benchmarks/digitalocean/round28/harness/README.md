@@ -70,9 +70,8 @@ AC6 (Amber against other frameworks, TLS 1.3 on every row) adds framework cells:
 ```
 
 - **Framework cells.** A cell may name `"framework": "<name>"` and `"front": "own" | "caddy"`.
-  With a `"binary"` it is the Crystal workload server above (the amber rows: `amber` is AC1's
-  D-new build; `amber-premium` the same source with the compiler `D-premium` once that compiler
-  is pinned in `tools.lock.json`). Without one, the harness drives the framework only through
+  With a `"binary"` it is the Crystal workload server above (the amber row: AC1's D-new
+  build). Without one, the harness drives the framework only through
   `../frameworks/<name>/` (the AC6 interface): the first load generator runs
   `build.sh OUT_DIR` from `git archive` of the session's commit (at most an hour), the build must
   write `OUT_DIR/<name>.tar.gz` and a `build.json` naming the tarball's sha256, and the builder

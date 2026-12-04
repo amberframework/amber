@@ -16,7 +16,7 @@ ROUND28 = File.expand_path("..", __dir__)
 AC6 = File.join(ROUND28, "AC6")
 PEERS = %w[go-nethttp node-fastify rails-puma phoenix-bandit kemal].freeze
 AMBER = "amber"
-ORDER = ["amber", "amber-premium", "amber-generated"] + PEERS
+ORDER = ["amber", "amber-generated"] + PEERS
 PAYLOADS = %w[P0 P1].freeze
 CONNECTIONS = [16, 256].freeze
 
@@ -153,7 +153,7 @@ position = {}
   idle_values = PEERS.to_h { |p| [p, rows.dig("#{p}/#{front}", "idle_1000", "tree_pss_bytes_per_connection", "median")] }.compact
   peer_median[front]["idle_1000"] = {"tree_pss_bytes_per_connection" => {"median" => median(idle_values.values), "peers" => idle_values, "n" => idle_values.size}}
   position[front] = {}
-  (["amber", "amber-premium", "amber-generated"]).each do |amber_row|
+  (["amber", "amber-generated"]).each do |amber_row|
     next unless rows["#{amber_row}/#{front}"]
     pct = ->(mine, theirs) { mine && theirs && theirs != 0 ? (100.0 * (mine - theirs) / theirs).round(1) : nil }
     entry = {}
