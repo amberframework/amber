@@ -68,6 +68,40 @@ module CBORSerializableSpec
     end
   end
 
+  struct Account
+    include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
+
+    getter email : String
+
+    @[JSON::Field(ignore_serialize: true)]
+    getter password_digest : String = ""
+
+    @[JSON::Field(ignore_deserialize: true)]
+    getter role : String = "member"
+
+    @[JSON::Field(emit_null: true)]
+    getter nickname : String?
+
+    def initialize(@email, @password_digest, @role, @nickname = nil)
+    end
+  end
+
+  struct Counter
+    include Amber::Schema::CBOR::Serializable
+
+    getter total : UInt64
+
+    def initialize(@total)
+    end
+  end
+
+  class NotFiniteController < Amber::Controller::Base
+    def show
+      respond_with({"ratio" => JSON::Any.new(Float64::NAN)})
+    end
+  end
+
   def self.player : Player
     Player.new("ROOM42", 3, 12.5, true, ["jump", "left"], nickname: "Mo",
       home: Address.new("Concord", "03301"), extra: JSON::Any.new({"level" => JSON::Any.new(2_i64)}))
@@ -267,7 +301,83 @@ describe Amber::Schema::CBOR::Serializable do
   end
 end
 
+describe "Amber::Schema::CBOR::Serializable and JSON::Field options" do
+  it "hides what JSON hides, and writes the nulls JSON writes" do
+    account = CBORSerializableSpec::Account.new("a@example.com", "secret-digest", "admin")
+    sent = Amber::Schema::CBOR.decode_object(IO::Memory.new(account.to_cbor))
+    sent.has_key?("password_digest").should be_false
+    sent["nickname"].raw.should be_nil
+    sent.should eq(JSON.parse(account.to_json).as_h)
+    account.cbor_size.should eq(account.to_cbor.size)
+  end
+
+  it "keeps an ignore_deserialize field at its default whatever the body says" do
+    body = {"email" => JSON::Any.new("a@example.com"), "role" => JSON::Any.new("admin")}
+    CBORSerializableSpec::Account.from_cbor(Amber::Schema::CBOR.encode(body)).role.should eq("member")
+  end
+
+  it "round-trips a UInt64 past Int64's maximum" do
+    counter = CBORSerializableSpec::Counter.new(UInt64::MAX)
+    CBORSerializableSpec::Counter.from_cbor(counter.to_cbor).total.should eq(UInt64::MAX)
+  end
+
+  it "rejects a duplicate among many unknown keys" do
+    io = IO::Memory.new
+    Amber::Schema::CBOR.write_head(io, 5_u8, 2_001_u64)
+    2_000.times do |index|
+      Amber::Schema::CBOR.write_text(io, "k#{index}")
+      Amber::Schema::CBOR.write_int(io, 0_i64)
+    end
+    Amber::Schema::CBOR.write_text(io, "k7")
+    Amber::Schema::CBOR.write_int(io, 0_i64)
+    expect_raises(Amber::Schema::CBOR::DecodeError, /duplicate map key 'k7'/) do
+      CBORSerializableSpec::Counter.from_cbor(io.to_slice)
+    end
+  end
+end
+
 describe "Amber::Schema::CBOR one copy per value" do
+  it "rejects a NaN while sizing a response, before any byte is written" do
+    output = IO::Memory.new
+    request = HTTP::Request.new("GET", "/ratio", HTTP::Headers{"Accept" => "application/cbor"})
+    context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(output))
+    controller = CBORSerializableSpec::NotFiniteController.new(context)
+    controller.run_before_filter(:show)
+    expect_raises(ArgumentError, /non-finite/) { controller.show }
+    output.size.should eq(0)
+  end
+
+  it "applies every rejection to pooled map keys, past the first 16" do
+    duplicate = IO::Memory.new
+    Amber::Schema::CBOR.write_head(duplicate, 5_u8, 21_u64)
+    20.times do |index|
+      Amber::Schema::CBOR.write_text(duplicate, "key#{index}")
+      Amber::Schema::CBOR.write_int(duplicate, 0_i64)
+    end
+    Amber::Schema::CBOR.write_text(duplicate, "key18")
+    Amber::Schema::CBOR.write_int(duplicate, 0_i64)
+    expect_raises(Amber::Schema::CBOR::DecodeError, /duplicate map key 'key18'/) do
+      Amber::Schema::CBOR.decode_object(IO::Memory.new(duplicate.to_slice))
+    end
+
+    invalid = IO::Memory.new
+    Amber::Schema::CBOR.write_head(invalid, 5_u8, 18_u64)
+    17.times do |index|
+      Amber::Schema::CBOR.write_text(invalid, "key#{index}")
+      Amber::Schema::CBOR.write_int(invalid, 0_i64)
+    end
+    invalid.write(Bytes[0x62, 0x61, 0xff, 0x00])
+    expect_raises(Amber::Schema::CBOR::DecodeError, /not valid UTF-8/) do
+      Amber::Schema::CBOR.decode_object(IO::Memory.new(invalid.to_slice))
+    end
+  end
+
+  it "sizes a COSE message exactly" do
+    provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 3_u8), "size-check")
+    message = Amber::Schema::COSE.seal0(Amber::Schema::CBOR.encode({"a" => JSON::Any.new(1_i64)}), provider)
+    message.encoded_size.should eq(message.to_bytes.size)
+  end
+
   it "decodes a text longer than one read chunk" do
     long_text = "x" * 70_000
     data = {"note" => JSON::Any.new(long_text)}

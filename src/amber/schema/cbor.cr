@@ -74,7 +74,7 @@ module Amber::Schema::CBOR
     when Int64
       head_size(raw >= 0 ? raw.to_u64 : (-1_i128 - raw.to_i128).to_u64)
     when Float64
-      9
+      float_size(raw)
     when String
       text_size(raw)
     when Array(JSON::Any)
@@ -86,6 +86,13 @@ module Amber::Schema::CBOR
     else
       0
     end
+  end
+
+  # Nine bytes for a float, checked here so that a NaN or infinity raises
+  # while the output is sized, before any byte is written to a response.
+  def float_size(value : Float) : Int32
+    raise ArgumentError.new("CBOR cannot encode non-finite JSON numbers") unless value.finite?
+    9
   end
 
   def head_size(value : UInt64) : Int32
@@ -214,6 +221,7 @@ module Amber::Schema::CBOR
       read_json_after(read_initial_byte, depth)
     end
 
+    # :nodoc:
     # Reads the value whose initial byte, *initial*, was already read.
     def read_json_after(initial : UInt8, depth : Int32) : JSON::Any
       raise DecodeError.new("nesting exceeds #{MAX_DEPTH}") if depth > MAX_DEPTH
@@ -250,11 +258,13 @@ module Amber::Schema::CBOR
       end
     end
 
+    # :nodoc:
     # Reads the initial byte of the next value.
     def read_initial_byte : UInt8
       read_byte
     end
 
+    # :nodoc:
     # Steps over any tags in front of a value, the way `read_json` does,
     # and answers the value's own initial byte and depth.
     def untagged(initial : UInt8, depth : Int32) : Tuple(UInt8, Int32)
@@ -277,6 +287,7 @@ module Amber::Schema::CBOR
       read_array_size_after(read_byte)
     end
 
+    # :nodoc:
     def read_array_size_after(initial : UInt8) : Int32
       raise DecodeError.new("expected array") unless initial >> 5 == 4
       checked_items(read_argument(initial & 0x1f))
@@ -286,6 +297,7 @@ module Amber::Schema::CBOR
       read_map_size_after(read_byte)
     end
 
+    # :nodoc:
     def read_map_size_after(initial : UInt8) : Int32
       raise DecodeError.new("expected map") unless initial >> 5 == 5
       checked_items(read_argument(initial & 0x1f))
@@ -295,6 +307,7 @@ module Amber::Schema::CBOR
       read_int_after(read_byte)
     end
 
+    # :nodoc:
     def read_int_after(initial : UInt8) : Int64
       case initial >> 5
       when 0
@@ -310,8 +323,16 @@ module Amber::Schema::CBOR
       end
     end
 
+    # :nodoc:
+    # Reads a non-negative integer up to UInt64's maximum, for a UInt64 field.
+    def read_unsigned_after(initial : UInt8) : UInt64
+      raise DecodeError.new("expected unsigned integer") unless initial >> 5 == 0
+      read_argument(initial & 0x1f)
+    end
+
     # Reads a number as Float64: a finite float, or an integer, as
     # `JSON::Serializable` accepts an integer for a Float64 field.
+    # :nodoc:
     def read_float_after(initial : UInt8) : Float64
       case initial
       when 0xfa_u8
@@ -326,6 +347,7 @@ module Amber::Schema::CBOR
       value
     end
 
+    # :nodoc:
     def read_bool_after(initial : UInt8) : Bool
       case initial
       when TRUE_BYTE  then true
@@ -348,6 +370,7 @@ module Amber::Schema::CBOR
     end
 
     # Reads a text string straight into its `String`, once.
+    # :nodoc:
     def read_text_after(initial : UInt8) : String
       raise DecodeError.new("expected text string") unless initial >> 5 == 3
       read_text_body(text_length(read_argument(initial & 0x1f)))
@@ -367,6 +390,7 @@ module Amber::Schema::CBOR
       key_pool.get?(key_bytes) || checked_text(key_pool.get(key_bytes))
     end
 
+    # :nodoc:
     # Reads a text string's head and answers its length in bytes, with
     # every bound checked and the bytes counted; the caller then reads
     # exactly that many with `read_text_bytes` or `read_text_body`.
@@ -377,14 +401,18 @@ module Amber::Schema::CBOR
       length
     end
 
+    # :nodoc:
     # Fills *buffer* with the next `buffer.size` bytes of a text string
-    # whose length `read_text_length_after` already counted.
+    # whose length `read_text_length_after` already counted. It counts
+    # nothing itself, so it is only ever called right after
+    # `read_text_length_after`, with a buffer of exactly that length.
     def read_text_bytes(buffer : Bytes) : Nil
       @io.read_fully(buffer)
     rescue IO::EOFError
       raise DecodeError.new("unexpected end of input")
     end
 
+    # :nodoc:
     # A `String` from text bytes already read, checked for UTF-8.
     def text_from(bytes : Bytes) : String
       checked_text(String.new(bytes))
@@ -415,9 +443,9 @@ module Amber::Schema::CBOR
     end
 
     # Reads a text string of *length* bytes into the `String` that keeps
-    # them. A text past `READ_CHUNK_BYTES` arrives in chunks first, so
-    # memory grows with the bytes that arrive rather than with the
-    # declared length.
+    # them, with no copy between. A text past `READ_CHUNK_BYTES` arrives in
+    # chunks first, and is copied once more into its `String`, so memory
+    # grows with the bytes that arrive rather than with the declared length.
     private def read_text_body(length : Int32) : String
       enforce_limit(length)
       fill_text(length)

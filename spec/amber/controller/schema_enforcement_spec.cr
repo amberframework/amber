@@ -208,6 +208,7 @@ describe "enforced controller schemas" do
     decoded = Amber::Schema::CBOR.decode_object(IO::Memory.new(response_body(output)))
     decoded["email"].as_s.should eq("amber@example.com")
     decoded["age"].as_i.should eq(21)
+    context.response.headers["Content-Length"].to_i.should eq(response_body(output).size)
   end
 
   it "negotiates an authenticated COSE response that opens to the declared CBOR schema" do
@@ -220,6 +221,7 @@ describe "enforced controller schemas" do
 
     context.response.content_type.should eq("application/cose")
     context.response.headers["X-Amber-Wire-Format"].should contain("chacha20-poly1305")
+    context.response.headers["Content-Length"].to_i.should eq(response_body(output).size)
     plaintext = Amber::Schema::COSE.decrypt0(IO::Memory.new(response_body(output)), provider)
     decoded = Amber::Schema::CBOR.decode_object(IO::Memory.new(plaintext))
     decoded["email"].as_s.should eq("amber@example.com")

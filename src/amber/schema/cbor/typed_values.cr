@@ -23,6 +23,8 @@ module Amber::Schema::CBOR
       reader.read_bool_after(initial)
     {% elsif T == Int64 %}
       reader.read_int_after(initial)
+    {% elsif T == UInt64 %}
+      reader.read_unsigned_after(initial)
     {% elsif T < Int %}
       integer = reader.read_int_after(initial)
       unless {{T}}::MIN <= integer <= {{T}}::MAX
@@ -118,7 +120,7 @@ module Amber::Schema::CBOR
   end
 
   def typed_size(value : Float) : Int32
-    9
+    float_size(value)
   end
 
   def typed_size(value : String) : Int32
