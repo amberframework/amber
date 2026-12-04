@@ -13,6 +13,10 @@ module Amber::HTTP2
     # in HTTP/2; a response drops them.
     LIST_OF_HOP_BY_HOP_HEADER_NAMES = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"}
 
+    # The `:status` field values of codes 100-599, made once, so a
+    # response does not build its status as a new String.
+    LIST_OF_STATUS_VALUES = Array(String).new(500) { |offset| (offset + 100).to_s }
+
     getter id : Int32
     getter request_body : RequestBody?
     getter? was_reset = false
@@ -90,7 +94,7 @@ module Amber::HTTP2
     # `response.cookies` already among *headers*.
     def stage_response_headers(status : ::HTTP::Status, headers : ::HTTP::Headers) : Nil
       list_of_fields = Array(::Mica::HPACK::Header).new(headers.size + 1)
-      list_of_fields << ::Mica::HPACK::Header.new(":status", status.code.to_s)
+      list_of_fields << ::Mica::HPACK::Header.new(":status", self.class.status_value(status.code))
       headers.each do |name, list_of_values|
         field_name = self.class.lowercase_name(name)
         next if LIST_OF_HOP_BY_HOP_HEADER_NAMES.includes?(field_name)
@@ -99,6 +103,12 @@ module Amber::HTTP2
         end
       end
       @list_of_staged_headers = list_of_fields
+    end
+
+    # Returns the `:status` field value of *code*: a shared String for a code
+    # from 100 to 599, a new one otherwise.
+    def self.status_value(code : Int32) : String
+      100 <= code <= 599 ? LIST_OF_STATUS_VALUES[code - 100] : code.to_s
     end
 
     # Returns `true` when *headers* ask for a 100 (Continue) response before

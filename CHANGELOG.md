@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **HTTP/2 at one stream per connection costs less (Round 28, AC11).** A
+  request that arrives whole while no other stream is open is served in the
+  connection's reader fiber, as HTTP/1.1 serves a request, with no handler
+  fiber and no fiber switch between request and response; when that stream
+  must wait (window, outbound room, body bytes) or its handler runs past
+  50 ms, reading goes on in a new reader fiber. The writer is woken only
+  when frames are queued, a stream's wakeup channel is made at its first
+  wait, the `:status` values of codes 100-599 are made once, and finished
+  responses share one closed output. On the $4 droplet (TLS 1.3, 16
+  connections, h2load `-m 1`) server CPU per request fell from 30.2 to
+  27.7 µs for the empty-body GET and from 64.7 to 60.4 µs for schema JSON,
+  against 23.1 and 53.7 µs over HTTP/1.1 on the same server.
+
 - **HTTP/2 HPACK table size (Round 28, AC3).** `server.http2.header_table_size`
   (or `AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE`) sets the HPACK dynamic table,
   in bytes, that the server keeps for each connection's request headers and
