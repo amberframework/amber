@@ -241,8 +241,17 @@ jobs:
           cp shard.yml "$control/"
           ruby -e 'lock = File.read("shard.lock"); changed = lock.sub(/(checksum: sha256-v2:)(\h)/) { "#{$1}#{$2 == "0" ? "1" : "0"}" }; abort "no sha256-v2 checksum in shard.lock" if changed == lock; File.write(ARGV[0], changed)' "$control/shard.lock"
           cd "$control"
-          if minecart install --frozen --skip-ai-docs --skip-postinstall; then
+          # The install must fail on the changed checksum and say so; a
+          # failure for any other reason (network, a missing tool) fails
+          # this step too.
+          if minecart install --frozen --skip-ai-docs --skip-postinstall > install.log 2>&1; then
+            cat install.log
             echo "FAIL: minecart accepted a lock with a changed checksum" >&2
+            exit 1
+          fi
+          cat install.log
+          if ! grep -qF "Checksum verification failed for beryl" install.log; then
+            echo "FAIL: minecart failed for a reason other than the changed beryl checksum" >&2
             exit 1
           fi
           echo "ok: minecart refused the changed checksum"
