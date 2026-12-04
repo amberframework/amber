@@ -17,6 +17,8 @@ private class HTTP2SpecHandler
   getter hang_started = Atomic(Int32).new(0)
   getter fail_late_started = Atomic(Int32).new(0)
   getter counted_calls = Atomic(Int32).new(0)
+  # The name of the fiber that ran the last /fiber_name request.
+  property served_by_fiber_name : String? = nil
   # The output a handler wrongly kept after its request (see /keep_output).
   property kept_output : IO? = nil
   # Lets /large_after_drain go once the spec has started the drain.
@@ -107,6 +109,9 @@ private class HTTP2SpecHandler
       # is still this request's own.
       response.respond_with_status(:bad_request)
       self.kept_output = response.output
+    when "/fiber_name"
+      self.served_by_fiber_name = Fiber.current.name
+      response.print "served"
     when "/counted"
       counted_calls.add(1)
       response.print "counted"
@@ -746,6 +751,44 @@ describe Amber::HTTP2::DualProtocolServer do
         server.http2_connection_count.should eq 1
         eventually(5.seconds) { server.http2_connection_count == 0 }.should be_true
         stalled.close
+      end
+    end
+  end
+
+  describe "a lone request" do
+    it "is served by the connection's reader, with no handler fiber of its own" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        client = h2c_client(port)
+        client.response(client.send_request("GET", "/fiber_name")).body_text.should eq "served"
+        handler.served_by_fiber_name.should_not eq "amber.http2.stream"
+        client.close
+      end
+    end
+
+    it "lets the connection go on reading while its handler works" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        client = h2c_client(port)
+        # /hang (2 seconds) is alone, so the reader serves it itself.
+        hang_stream_id = client.send_request("GET", "/hang")
+        eventually { handler.hang_started.get == 1 }.should be_true
+        hello_stream_id = client.send_request("GET", "/hello")
+        client.response(hello_stream_id, timeout: 1.second).body_text.should eq "hello"
+        client.response(hang_stream_id).body_text.should eq "hang done"
+        client.close
+      end
+    end
+
+    it "serves a request whose body arrives after its headers in a handler fiber" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        stream_id = client.send_request("POST", "/echo", sends_body_later: true)
+        sleep 50.milliseconds
+        client.send_body(stream_id, "late body".to_slice)
+        result = client.response(stream_id)
+        result.body_text.should eq "POST late body"
+        client.close
       end
     end
   end
