@@ -41,6 +41,16 @@ module Amber::HTTP2
         @is_usable.get
       end
 
+      # Returns whether *request* may be sent again on a new connection after a
+      # reused one failed: it has no body, and its method is safe or it carries
+      # an idempotency key. The same rule as `HTTP::Request#replayable?`, which
+      # Crystal 1.20 lacks.
+      def self.replayable?(request : ::HTTP::Request) : Bool
+        return false unless request.body.nil?
+        request.method.in?("GET", "HEAD", "OPTIONS", "TRACE") ||
+          request.headers.has_key?("Idempotency-Key") || request.headers.has_key?("X-Idempotency-Key")
+      end
+
       # Sends *request* and returns the response head: status, header
       # fields, and the coded body still to read from `body_io`. Every read
       # and write, the body's included, is bounded by *clock*.
@@ -52,16 +62,6 @@ module Amber::HTTP2
       # `UnusableConnectionError` so the client sends it again on a new
       # connection. A wait the clock does not allow raises `TimeoutError`;
       # any other failure, `ConnectionLostError`.
-      # Returns whether *request* may be sent again on a new connection after a
-      # reused one failed: it has no body, and its method is safe or it carries
-      # an idempotency key. The same rule as `HTTP::Request#replayable?`, which
-      # Crystal 1.20 lacks.
-      def self.replayable?(request : ::HTTP::Request) : Bool
-        return false unless request.body.nil?
-        request.method.in?("GET", "HEAD", "OPTIONS", "TRACE") ||
-          request.headers.has_key?("Idempotency-Key") || request.headers.has_key?("X-Idempotency-Key")
-      end
-
       def send_request(request : ::HTTP::Request, clock : RequestClock) : ::HTTP::Client::Response
         raise UnusableConnectionError.new("The HTTP/1.1 connection is closed") unless usable?
         is_reused = @exchange_count > 0
