@@ -26,7 +26,9 @@ module Amber::Router::Parsers
       max_body = @limits.max_form_body_bytes.to_i64
       max_raw_key = 3_i64 * @limits.max_key_bytes
       max_raw_value = 3_i64 * @limits.max_value_bytes
-      block = Bytes.new(BLOCK_SIZE)
+      # On the fiber stack, so a scan allocates no block buffer on the heap.
+      buffer = uninitialized UInt8[BLOCK_SIZE]
+      block = buffer.to_slice
       bytes_read = 0_i64
 
       loop do

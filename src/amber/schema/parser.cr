@@ -211,11 +211,17 @@ module Amber::Schema
           media_type.ends_with?("+xml")
       end
 
-      # Normalize content type (remove charset, etc)
+      # The media type of *content_type*, without parameters such as
+      # `charset`, stripped and lowercased. A value that is already a bare
+      # lowercase media type, as most clients send, is returned as it is,
+      # without allocating.
       private def self.normalize_content_type(content_type : String) : String
-        # Extract just the media type part
-        parts = content_type.split(';')
-        parts.first.strip.downcase
+        separator_index = content_type.byte_index(';'.ord)
+        media_type = separator_index ? content_type.byte_slice(0, separator_index) : content_type
+        media_type = media_type.strip
+        # Non-ASCII letters may lowercase too, so any such byte goes through `downcase`.
+        media_type.each_byte { |byte| return media_type.downcase if byte >= 0x80 || byte.unsafe_chr.ascii_uppercase? }
+        media_type
       end
     end
 

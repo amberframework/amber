@@ -15,6 +15,8 @@ require "json"
 require "open3"
 require "fileutils"
 require "time"
+require "digest"
+require "shellwords"
 
 HARNESS = __dir__
 ROUND28 = File.expand_path("..", HARNESS)
@@ -232,6 +234,58 @@ def prices(sizes)
   doctl_json("compute", "size", "list").select { |s| sizes.include?(s["slug"]) }.to_h { |s| [s["slug"], {"hourly_usd" => s["price_hourly"], "monthly_usd" => s["price_monthly"]}] }
 end
 
+# Installs a binary's shards from the repository's shard.yml and shard.lock at its commit with
+# `minecart install --frozen --without-development` on this machine (each dependency at its locked
+# commit, its sha256-v2 checksum checked; a mismatch fails) and streams lib/ into the builder's
+# source tree. minecart itself is checked against tools.lock.json local_tools first. A commit with
+# no shard.lock installs nothing only when its shard.yml declares no runtime dependency (Round 27);
+# otherwise, or when a locked dependency is missing from lib/, the session stops. Installs run one
+# at a time (they share minecart's cache). Returns what was installed, for session.json.
+# (AC3's harness branch carries the same step.)
+SHARDS_INSTALL_LOCK = Mutex.new
+
+def verified_minecart
+  pin = LOCK.fetch("local_tools").fetch("minecart")
+  path = File.realpath(run!("which", "minecart").strip)
+  actual = Digest::SHA256.file(path).hexdigest
+  raise "minecart at #{path} has sha256 #{actual}; tools.lock.json local_tools pins #{pin["sha256"]}" unless actual == pin["sha256"]
+  path
+end
+
+def install_shards(commit, builder_ip, src)
+  shard_yml = run!("git", "-C", REPO, "show", "#{commit}:shard.yml")
+  unless system("git", "-C", REPO, "cat-file", "-e", "#{commit}:shard.lock", err: File::NULL)
+    raise "#{commit} declares dependencies but has no shard.lock" if shard_yml.match?(/^dependencies:/)
+    return {"source" => "no shard.lock and no runtime dependency at #{commit}", "installed" => {}}
+  end
+  lock = run!("git", "-C", REPO, "show", "#{commit}:shard.lock")
+  locked = lock.scan(/^  ([\w-]+):\n((?:    .*\n)*)/).to_h do |name, body|
+    [name, {"version" => body[/^    version: (\S+)/, 1], "checksum" => body[/^    checksum: (\S+)/, 1]}]
+  end
+  development = shard_yml[/^development_dependencies:\n((?:  .*\n|\n)*)/, 1].to_s.scan(/^  ([\w-]+):/).flatten
+  runtime = locked.reject { |name, _| development.include?(name) }
+  SHARDS_INSTALL_LOCK.synchronize do
+    minecart = verified_minecart
+    dir = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-shards-#{Process.pid}-#{File.basename(src)}")
+    FileUtils.rm_rf(dir)
+    FileUtils.mkdir_p(dir)
+    File.write(File.join(dir, "shard.yml"), shard_yml)
+    File.write(File.join(dir, "shard.lock"), lock)
+    output, status = Open3.capture2e(minecart, "install", "--frozen", "--without-development", chdir: dir)
+    raise "minecart install --frozen failed for #{commit}:\n#{output[-4000, 4000] || output}" unless status.success?
+    present = Dir[File.join(dir, "lib", "*")].map { |lib| File.basename(lib) }
+    missing = runtime.keys - present
+    raise "locked dependencies missing from lib/ after install at #{commit}: #{missing.join(", ")}" unless missing.empty?
+    unless present.empty?
+      run!("bash", "-o", "pipefail", "-c",
+           "tar -C #{Shellwords.escape(dir)} -cf - lib | ssh #{SSH_OPTS.map { |o| Shellwords.escape(o) }.join(" ")} root@#{Shellwords.escape(builder_ip)} #{Shellwords.escape("tar -x -C #{Shellwords.escape(src)}")}")
+    end
+    FileUtils.rm_rf(dir)
+    {"source" => "the repository's shard.yml and shard.lock at #{commit}", "installed" => runtime,
+     "minecart" => {"path" => minecart, "version" => run!(minecart, "--version").strip}, "minecart_output" => output}
+  end
+end
+
 def in_threads(work_items)
   errors = []
   threads = work_items.map do |work_item|
@@ -304,13 +358,15 @@ def session(cells_path, alongside)
       spec.fetch("overlay", []).each do |path|
         run!("bash", "-o", "pipefail", "-c", "git -C #{REPO} show #{amber_commit}:#{path} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'cat > #{src}/#{path}'")
       end
+      shards = install_shards(commit, builder["public_ip"], src)
+      log "#{label} shards: #{shards["installed"].map { |name, version| "#{name} #{version}" }.join(", ")} (#{shards["source"]})"
       compiler = binary_compiler(plan, spec)
       flags = binary_flags(plan, spec)
       log "building #{label} at #{commit[0, 12]} with #{compiler} #{flags.join(" ")}"
       ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
       $mutex.synchronize { record["binaries"][label] = {"commit" => commit, "overlay" => spec.fetch("overlay", []), "from" => spec["commit"],
                                    "compiler" => compiler, "compiler_lock" => LOCK.dig("compilers", compiler), "build_flags" => flags,
-                                   "tls_library" => spec["tls_library"], "note" => spec["note"]} }
+                                   "tls_library" => spec["tls_library"], "note" => spec["note"], "shards" => shards} }
     end
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/", "#{build_dir}/")
     local_bin = File.join(generated, "bin")
@@ -422,11 +478,13 @@ def session(cells_path, alongside)
           raise "cell names unknown binary #{binary}" unless binaries.key?(binary)
           raise "cell chain #{c["dependency_chain"]} differs from binary #{binary}'s compiler" unless binary_compiler(plan, binaries[binary]) == c["dependency_chain"]
           kind = c.fetch("kind", "throughput")
-          name = [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"], binary].join("-")
+          raise "cell sets server_env without env_tag, so its name would match its plain twin: #{c.inspect}" if c.key?("server_env") && !c["env_tag"]
+          # A cell's optional "server_env" (environment for the server process) is named by its "env_tag", before the binary.
+          name = [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"], c["env_tag"], binary].compact.join("-")
           name = [c["transport"], c["dependency_chain"].delete("-"), "idle", c["routes"], binary].join("-") if kind == "idle"
           name += "-soak#{c["measured_seconds"]}s" if kind == "soak"
           c.merge("binary" => binary, "kind" => kind, "name" => name)
-        end,
+        end.tap { |list| duplicates = list.map { |c| c["name"] }.group_by(&:itself).select { |_, same| same.size > 1 }.keys; raise "cells share a name: #{duplicates.join(", ")}" unless duplicates.empty? },
         "runs_per_cell" => plan["runs_per_cell"], "warmup_seconds" => plan["warmup_seconds"], "measured_seconds" => plan["measured_seconds"],
         "handshake_seconds" => plan["handshake_seconds"], "profile_seconds" => plan["profile_seconds"],
         "out_dir" => "/opt/amber-bench/results/cells", "environment" => environment,

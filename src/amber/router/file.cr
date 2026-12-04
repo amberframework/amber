@@ -35,6 +35,9 @@ module Amber::Router
 
     private LEFTOVER_LOCK = Mutex.new
     private MAX_LEFTOVERS = 10_000
+    # Set while `@@list_of_leftovers` may hold paths, so the per-request retry
+    # can skip the lock when there is nothing to do.
+    private LEFTOVERS_PENDING = Atomic(Bool).new(false)
     @@list_of_leftovers = [] of Tuple(String, ::File::Info)
 
     # Returns a directory only this user can enter, so no other local user
@@ -275,7 +278,12 @@ module Amber::Router
     # the files Amber created; Amber calls it when a request finishes. Files
     # that still cannot be deleted are kept for the next call.
     def self.retry_leftover_deletions : Nil
+      # Nearly every request finds nothing to retry: it returns here
+      # without taking the lock or allocating.
+      return unless LEFTOVERS_PENDING.get
+
       list_of_attempts = LEFTOVER_LOCK.synchronize do
+        LEFTOVERS_PENDING.set(false)
         attempts = @@list_of_leftovers
         @@list_of_leftovers = [] of Tuple(String, ::File::Info)
         attempts
@@ -297,6 +305,7 @@ module Amber::Router
       tracked = LEFTOVER_LOCK.synchronize do
         next false if @@list_of_leftovers.size >= MAX_LEFTOVERS
         @@list_of_leftovers << {path, identity}
+        LEFTOVERS_PENDING.set(true)
         true
       end
       Log.error { "Too many undeletable upload tempfiles; #{path} is not tracked for retry" } unless tracked
