@@ -18,6 +18,45 @@
   `AMBER_SERVER_*` variable. New: `Amber::Server::ConnectionLimit`,
   `HTTPServerWithConnectionLimit`, `RaiseOpenFileLimit` and
   `SetCollectorFreeSpaceDivisor`.
+- **Mica and Beryl are shard dependencies.** Amber depends on the tagged
+  Mica (0.4.0) and Beryl (0.2.6) shards, pinned by commit and checksum in
+  `shard.lock`, instead of carrying copies under `src/amber/vendor`. The
+  vendored namespaces `Amber::Mica` and `Amber::Beryl` are gone: code that
+  named them uses `Mica` and `Beryl` (for example
+  `Beryl::TLS::Context::Server`, `Mica::HTTP2::PREFACE`), and requires
+  `mica/http2`, `mica/deflate`, `mica/brotli`, `beryl/crypto` or `beryl`.
+  An app with Amber, Grant and asset_pipeline installs one Mica and one
+  Beryl. The vendored-copy specs and their manifests are removed. Both
+  shards declare Crystal 1.19.0 as their floor, so Amber's floor stays
+  1.20.0. CI's linkage job now installs the runtime dependencies with
+  `--frozen --without-development`, and a new job installs with a pinned
+  Minecart, which verifies every `shard.lock` checksum (stock shards ignores
+  them). An app that requires a Mica component itself lists `mica` at
+  Amber's exact version; the XML and static-regex guides say so.
+- **HTTP/2 (H2.4).** The server speaks HTTP/2 (RFC 9113) next to HTTP/1.1
+  on the same listeners, on by default: over TLS the HTTPS listener offers
+  `h2` and `http/1.1` in ALPN (`Amber::TLS::LIST_OF_ALPN_PROTOCOLS`), and
+  a plaintext or `unix_socket` connection that opens with the HTTP/2
+  preface is served as prior-knowledge h2c. `Amber::Server` now starts an
+  `Amber::HTTP2::DualProtocolServer` (an `HTTP::Server`); every HTTP/2
+  request reaches the pipeline as an ordinary `HTTP::Server::Context`.
+  The protocol core is Mica's `Mica::HTTP2::Connection`, vendored with
+  HPACK as `Amber::Mica` (components `compression,http2`). Per
+  connection: one reader, one writer and one watchdog fiber, one handler
+  fiber per request; flow control becomes backpressure on handler writes;
+  the preface, header, idle and PING timeouts are enforced; a client that
+  stops reading is shut out one second after a forced close, and a
+  blocked write fails after the PING timeout, while a slow client that
+  still reads gets every byte of a drain; connections close lingering
+  (half-close, then wait for the client); shutdown drains with
+  two GOAWAYs and loses no accepted request, even when another connection
+  has already failed; `Expect: 100-continue` is answered with `100`.
+  Settings live in `server.http2`
+  (`Amber::Configuration::HTTP2Config`) with `AMBER_SERVER_HTTP2_*`
+  overrides. `DualProtocolServer#bind_http2_only_tcp` binds a listener
+  that speaks only HTTP/2. `benchmarks/http2_hello_server.cr` serves a
+  fixed page for h2load and h2spec runs. CI's format check skips
+  `src/amber/vendor`, whose files are pinned by sha256.
 - **Route audit.** `Amber::Router::RouteAudit::AuditRouteTable` reads the
   router's real tree and reports, each with the file and line that drew the
   route: duplicate, shadowed and never-matching routes, including a route

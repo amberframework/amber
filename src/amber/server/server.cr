@@ -94,7 +94,7 @@ module Amber
       SetCollectorFreeSpaceDivisor.new(server_settings.gc_free_space_divisor).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
       handler.prepare_pipelines
-      server = build_http_server(server_settings.max_connections)
+      server = build_http_server(server_settings.max_connections, server_settings.http2)
 
       if socket_path = unix_socket_path
         self.class.bind_unix_socket(server, socket_path, listen_backlog: server_settings.listen_backlog)
@@ -135,11 +135,11 @@ module Amber
     # Returns the `HTTP::Server` for this process: one that holds at most
     # *max_connections* open (`server.max_connections`), after raising the
     # open file limit to fit them, or a plain `HTTP::Server` when it is 0.
-    def build_http_server(max_connections : Int32) : HTTP::Server
-      return HTTP::Server.new(handler) unless max_connections > 0
+    def build_http_server(max_connections : Int32, http2_settings : Amber::Configuration::HTTP2Config) : Amber::HTTP2::DualProtocolServer
+      return Amber::HTTP2::DualProtocolServer.new(handler, http2_settings) unless max_connections > 0
 
       RaiseOpenFileLimit.new(max_connections + RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS).perform
-      HTTPServerWithConnectionLimit.new(handler, ConnectionLimit.new(max_connections))
+      HTTPServerWithConnectionLimit.new(handler, http2_settings, ConnectionLimit.new(max_connections))
     end
 
     def host_url
@@ -192,8 +192,10 @@ module Amber
       # `require "amber"`.
       {% if Amber::TLS.has_constant?(:Backend) %}
         server_settings = settings.server
+        list_of_alpn_protocols = server_settings.http2.enabled? ? Amber::TLS::LIST_OF_ALPN_PROTOCOLS : Amber::TLS::LIST_OF_HTTP1_ALPN_PROTOCOLS
         Amber::TLS::Backend.bind_listener(server, settings.host, settings.port, key_file, cert_file, settings.port_reuse,
-          tcp_nodelay: server_settings.tcp_nodelay?, listen_backlog: server_settings.listen_backlog, ssl_settings: server_settings.ssl)
+          tcp_nodelay: server_settings.tcp_nodelay?, list_of_alpn_protocols: list_of_alpn_protocols,
+          listen_backlog: server_settings.listen_backlog, ssl_settings: server_settings.ssl)
       {% else %}
         raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::LISTENER)
       {% end %}

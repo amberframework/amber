@@ -302,8 +302,79 @@ cheapest cipher per record and key exchange per handshake on x86_64 and
 arm64 servers. `ssl.session_ticket_count` is how many session tickets the
 server sends after a full handshake, so a returning client can resume
 without one; one is enough for a browser, and each extra ticket is another
-record on every new connection. The listener also offers ALPN `http/1.1`
-and sets `TCP_NODELAY` (`tcp_nodelay`).
+record on every new connection. The listener offers ALPN as `server.http2` below describes (`h2` and
+`http/1.1`, or `http/1.1` alone with HTTP/2 off) and sets `TCP_NODELAY`
+(`tcp_nodelay`).
+
+#### HTTP/2: `server.http2`
+
+The server speaks HTTP/2 (RFC 9113) by default, next to HTTP/1.1 on the
+same listener:
+
+- over TLS (`require "amber/tls"`), it offers `h2` and `http/1.1` in ALPN
+  and serves what the client picks; a client that offers no ALPN gets
+  HTTP/1.1;
+- on a plain TCP listener or `unix_socket`, a connection that opens with
+  the HTTP/2 preface is served as HTTP/2 ("prior knowledge" h2c, which a
+  proxy such as Caddy speaks with `transport http { versions h2c }`), and
+  any other connection as HTTP/1.1.
+
+Every HTTP/2 request reaches the app's pipeline as an ordinary
+`HTTP::Server::Context`: pipes, controllers and the page cache work as
+they do for HTTP/1.1. The request reports `HTTP/1.1` as its version,
+because stdlib knows no other.
+
+```yaml
+server:
+  http2:
+    enabled: true                 # false: HTTP/1.1 only (no h2 in ALPN, no h2c)
+    h2c: true                     # prior-knowledge HTTP/2 on plaintext listeners
+    limits: public_server         # or internal_server, behind a proxy you run
+    # max_concurrent_streams: 100       unset: the preset's (100 or 250)
+    # initial_window_size: 65535        unset: the preset's (64 KiB or 1 MiB)
+    # connection_window_size: 1048576   unset: the preset's (1 MiB or 16 MiB)
+    # max_header_list_bytes: 16384      unset: the preset's (16 KiB or 64 KiB)
+    # max_streams_per_connection: 10000 unset: the preset's (10,000 or 1,000,000)
+    preface_timeout_seconds: 10   # a begun preface, and the first SETTINGS
+    header_timeout_seconds: 10    # a started frame or header block, while no request is open
+    idle_timeout_seconds: 300     # no open request and no frames: GOAWAY, close
+    ping_timeout_seconds: 20      # silent client with open requests: PING, then close if unanswered;
+                                  # also how long one write may wait on a client that takes no bytes
+    drain_timeout_seconds: 30     # graceful shutdown: open requests get this long to finish
+```
+
+On a plaintext listener with `h2c` on, a new connection's first bytes are
+awaited exactly as an HTTP/1.1 connection awaits its first request, with
+no HTTP/2 deadline. Once those bytes begin the HTTP/2 preface, the rest of
+the preface must arrive within `preface_timeout_seconds`. An HTTP/1.1
+client that waits before its first request is served as before.
+
+A connection that closes in good order (drained, or after the client's
+own GOAWAY) sends every queued byte, however slowly the client reads,
+within `drain_timeout_seconds` during a drain; then it half-closes and
+waits up to one second for the client to close before closing itself, so
+the client reads every frame. A connection closed by force (a timeout, an
+error, the drain timeout) is shut down one second after it starts
+closing. A write blocked on a client that takes no bytes fails after
+`ping_timeout_seconds`, so a client that never reads cannot keep a
+connection open.
+
+A request with `Expect: 100-continue` gets a `100` response when the
+handler first reads its body, unless the final response has already
+begun.
+
+On shutdown (`SIGINT`, or `HTTP::Server#close`) each HTTP/2 connection
+drains in two steps: GOAWAY with the largest stream id and a PING, then,
+when the PING returns, GOAWAY with the last stream the server accepted.
+Requests already accepted finish; the client retries the rest on a new
+connection. The server stops once the connections have closed, or once
+`drain_timeout_seconds` has passed and the rest were reset.
+
+The limits answer the known HTTP/2 attacks (Rapid Reset, CONTINUATION
+flood, HPACK bomb, control-frame floods) inside Mica's protocol core
+(`Mica::HTTP2`, from the Mica shard Amber depends on). A connection reaches its
+`max_streams_per_connection` with a graceful GOAWAY, and clients open a
+new one.
 
 ### SessionConfig
 
@@ -551,6 +622,19 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_SERVER_SSL_CIPHER_SUITES` | `server.ssl.cipher_suites` (comma-separated) |
 | `AMBER_SERVER_SSL_KEY_EXCHANGE_GROUPS` | `server.ssl.key_exchange_groups` (comma-separated) |
 | `AMBER_SERVER_SSL_SESSION_TICKET_COUNT` | `server.ssl.session_ticket_count` |
+| `AMBER_SERVER_HTTP2_ENABLED` | `server.http2.enabled` |
+| `AMBER_SERVER_HTTP2_H2C` | `server.http2.h2c` |
+| `AMBER_SERVER_HTTP2_LIMITS` | `server.http2.limits` |
+| `AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS` | `server.http2.max_concurrent_streams` |
+| `AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE` | `server.http2.initial_window_size` |
+| `AMBER_SERVER_HTTP2_CONNECTION_WINDOW_SIZE` | `server.http2.connection_window_size` |
+| `AMBER_SERVER_HTTP2_MAX_HEADER_LIST_BYTES` | `server.http2.max_header_list_bytes` |
+| `AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION` | `server.http2.max_streams_per_connection` |
+| `AMBER_SERVER_HTTP2_PREFACE_TIMEOUT_SECONDS` | `server.http2.preface_timeout_seconds` |
+| `AMBER_SERVER_HTTP2_HEADER_TIMEOUT_SECONDS` | `server.http2.header_timeout_seconds` |
+| `AMBER_SERVER_HTTP2_IDLE_TIMEOUT_SECONDS` | `server.http2.idle_timeout_seconds` |
+| `AMBER_SERVER_HTTP2_PING_TIMEOUT_SECONDS` | `server.http2.ping_timeout_seconds` |
+| `AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS` | `server.http2.drain_timeout_seconds` |
 | `AMBER_DATABASE_URL` or `DATABASE_URL` | `database.url` |
 | `AMBER_SESSION_KEY` | `session.key` |
 | `AMBER_SESSION_STORE` | `session.store` |

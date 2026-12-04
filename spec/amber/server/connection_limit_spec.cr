@@ -1,10 +1,15 @@
 require "../../spec_helper"
 
-private def answering_ok : HTTP::Handler::HandlerProc
-  HTTP::Handler::HandlerProc.new do |context|
+private class AnsweringOk
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
     context.response.print "ok"
-    nil
   end
+end
+
+private def answering_ok : HTTP::Handler
+  AnsweringOk.new
 end
 
 # Waits up to two seconds for *limit* to hold *count* connections.
@@ -78,7 +83,7 @@ end
 describe Amber::Server::HTTPServerWithConnectionLimit do
   it "serves at most max_connections at once and the next one when a connection closes" do
     limit = Amber::Server::ConnectionLimit.new(2)
-    server = Amber::Server::HTTPServerWithConnectionLimit.new(answering_ok, limit)
+    server = Amber::Server::HTTPServerWithConnectionLimit.new(answering_ok, Amber::Configuration::HTTP2Config.new, limit)
     address = Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true)
     spawn { server.listen }
     list_of_sockets = [] of TCPSocket
@@ -109,7 +114,7 @@ describe Amber::Server::HTTPServerWithConnectionLimit do
 
   it "lets listen return when it closes while every slot is taken" do
     limit = Amber::Server::ConnectionLimit.new(1)
-    server = Amber::Server::HTTPServerWithConnectionLimit.new(answering_ok, limit)
+    server = Amber::Server::HTTPServerWithConnectionLimit.new(answering_ok, Amber::Configuration::HTTP2Config.new, limit)
     address = Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true)
     listen_returned = Channel(Nil).new(1)
     spawn do
@@ -140,13 +145,13 @@ end
 describe Amber::Server do
   describe "#build_http_server" do
     it "limits connections to server.max_connections" do
-      server = Amber::Server.instance.build_http_server(3_000)
+      server = Amber::Server.instance.build_http_server(3_000, Amber::Configuration::HTTP2Config.new)
       server.should be_a Amber::Server::HTTPServerWithConnectionLimit
       server.as(Amber::Server::HTTPServerWithConnectionLimit).connection_limit.max_connections.should eq 3_000
     end
 
     it "builds a server with no limit when server.max_connections is 0" do
-      Amber::Server.instance.build_http_server(0).class.should eq HTTP::Server
+      Amber::Server.instance.build_http_server(0, Amber::Configuration::HTTP2Config.new).class.should eq Amber::HTTP2::DualProtocolServer
     end
   end
 end

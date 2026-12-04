@@ -1,4 +1,5 @@
 require "http/server"
+require "../http2"
 
 module Amber
   class Server
@@ -61,7 +62,7 @@ module Amber
       end
     end
 
-    # The `HTTP::Server` Amber runs when `server.max_connections` is above 0:
+    # The server Amber runs (an `Amber::HTTP2::DualProtocolServer`) when `server.max_connections` is above 0:
     # it accepts a connection only once a `ConnectionLimit` slot is free, and
     # gives the slot back when the connection closes. While every slot is
     # taken, its accept loop waits, so new clients queue in the listen
@@ -69,13 +70,13 @@ module Amber
     #
     # ```
     # limit = Amber::Server::ConnectionLimit.new(max_connections: 3_000)
-    # server = Amber::Server::HTTPServerWithConnectionLimit.new(handler, limit)
+    # server = Amber::Server::HTTPServerWithConnectionLimit.new(handler, Amber.settings.server.http2, limit)
     # ```
-    class HTTPServerWithConnectionLimit < HTTP::Server
+    class HTTPServerWithConnectionLimit < Amber::HTTP2::DualProtocolServer
       getter connection_limit : ConnectionLimit
 
-      def initialize(handler : HTTP::Handler | HTTP::Handler::HandlerProc, @connection_limit : ConnectionLimit)
-        super(handler)
+      def initialize(handler : HTTP::Handler, http2_settings : Amber::Configuration::HTTP2Config, @connection_limit : ConnectionLimit)
+        super(handler, http2_settings)
       end
 
       # Stops accepting and releases an accept loop that is waiting for a

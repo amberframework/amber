@@ -15,48 +15,55 @@
 #
 # Beryl is the only TLS backend; there is no OpenSSL build option.
 require "http/server"
-require "./vendor/beryl"
+require "beryl"
 require "./server/ssl"
 require "./configuration/server_config"
 
 module Amber
   module TLS
-    # The ALPN protocol the HTTPS listener offers. Amber serves HTTP/1.1.
-    LIST_OF_ALPN_PROTOCOLS = ["http/1.1"]
+    # The ALPN protocols the HTTPS listener offers, in order of preference:
+    # HTTP/2, then HTTP/1.1. A client that offers no ALPN gets HTTP/1.1.
+    LIST_OF_ALPN_PROTOCOLS = ["h2", "http/1.1"]
+
+    # The ALPN protocols offered when `server.http2.enabled` is false.
+    LIST_OF_HTTP1_ALPN_PROTOCOLS = ["http/1.1"]
 
     # Amber's TLS on Beryl: TLS 1.3, certificates verified against the
     # Mozilla roots (or a CA file the app names), no OpenSSL.
     module BerylBackend
       # Returns the server context for the PEM key and certificate chain
-      # files, with the cipher suites, key exchange groups and session ticket
-      # count of *ssl_settings* (`server.ssl`). By default that is AES-128-GCM
-      # and X25519 preferred, one session ticket per full handshake, and ALPN
-      # `http/1.1`.
+      # files, offering *list_of_alpn_protocols*, with the cipher suites, key
+      # exchange groups and session ticket count of *ssl_settings*
+      # (`server.ssl`). By default that is AES-128-GCM and X25519 preferred
+      # and one session ticket per full handshake.
       def self.server_context(key_file : String, cert_file : String,
-                              ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : Beryl::TLS::Context::Server
-        context = Beryl::TLS::Context::Server.new
+                              ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new,
+                              list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS) : ::Beryl::TLS::Context::Server
+        context = ::Beryl::TLS::Context::Server.new
         context.certificate_chain = cert_file
         context.private_key = key_file
-        context.alpn_protocols = LIST_OF_ALPN_PROTOCOLS
-        context.list_of_cipher_suites = ssl_settings.list_of_cipher_suites.map { |suite_name| Beryl::TLS::CipherSuite.parse(suite_name) }
-        context.list_of_groups = ssl_settings.list_of_key_exchange_groups.map { |group_name| Beryl::TLS::NamedGroup.parse(group_name) }
+        context.alpn_protocols = list_of_alpn_protocols
+        context.list_of_cipher_suites = ssl_settings.list_of_cipher_suites.map { |suite_name| ::Beryl::TLS::CipherSuite.parse(suite_name) }
+        context.list_of_groups = ssl_settings.list_of_key_exchange_groups.map { |group_name| ::Beryl::TLS::NamedGroup.parse(group_name) }
         context.session_ticket_count = ssl_settings.session_ticket_count
         context
       end
 
       # Binds *server* to *host*:*port* over TLS with the key and certificate
-      # files and the TLS settings of *ssl_settings*. Each handshake runs in
-      # its connection's fiber, on its first read, so a slow client never
-      # holds up the accept loop. Each accepted connection gets `TCP_NODELAY`
-      # when *tcp_nodelay* is true, and the kernel queues up to
-      # *listen_backlog* connections before the server accepts them.
+      # files, offering *list_of_alpn_protocols*, with the TLS settings of
+      # *ssl_settings*. Each handshake runs in its connection's fiber, on its
+      # first read, so a slow client never holds up the accept loop. Each
+      # accepted connection gets `TCP_NODELAY` when *tcp_nodelay* is true,
+      # and the kernel queues up to *listen_backlog* connections before the
+      # server accepts them.
       def self.bind_listener(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String, reuse_port : Bool,
                              tcp_nodelay : Bool = true,
+                             list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS,
                              listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG,
                              ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : Socket::IPAddress
-        context = server_context(key_file, cert_file, ssl_settings)
+        context = server_context(key_file, cert_file, ssl_settings, list_of_alpn_protocols)
         tcp_server = TCPServer.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
-        tls_server = Beryl::TLS::Server.new(tcp_server, context)
+        tls_server = ::Beryl::TLS::Server.new(tcp_server, context)
         tls_server.tcp_nodelay = tcp_nodelay
         server.bind(tls_server)
         tcp_server.local_address
@@ -67,10 +74,10 @@ module Amber
       # the Mozilla roots, or against the certificates in *ca_certificates_file*
       # when one is given.
       def self.start_client_session(socket : IO, hostname : String, ca_certificates_file : String? = nil) : IO
-        context = Beryl::TLS::Context::Client.new
+        context = ::Beryl::TLS::Context::Client.new
         context.ca_certificates = ca_certificates_file if ca_certificates_file
-        Beryl::TLS::Socket::Client.new(socket, context, sync_close: true, hostname: hostname)
-      rescue error : Beryl::TLS::Error
+        ::Beryl::TLS::Socket::Client.new(socket, context, sync_close: true, hostname: hostname)
+      rescue error : ::Beryl::TLS::Error
         raise ClientSessionFailed.new(hostname, error.message.to_s, error.alert_description.protocol_version? ||
                                                                     error.alert_description.handshake_failure? ||
                                                                     error.alert_description.insufficient_security?)
@@ -81,3 +88,5 @@ module Amber
     Backend = BerylBackend
   end
 end
+
+require "./http2/client/tls"

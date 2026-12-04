@@ -20,6 +20,9 @@ module Amber::Configuration
       # Server SSL sub-section
       apply_server_ssl(config.server.ssl)
 
+      # Server HTTP/2 sub-section
+      apply_server_http2(config.server.http2)
+
       # Database section
       apply_database(config.database)
 
@@ -303,6 +306,48 @@ module Amber::Configuration
       end
       if v = ENV["AMBER_SERVER_SSL_SESSION_TICKET_COUNT"]?
         config.session_ticket_count = v.to_i
+      end
+    end
+
+    private def self.apply_server_http2(config : HTTP2Config) : Nil
+      if v = ENV["AMBER_SERVER_HTTP2_ENABLED"]?
+        config.enabled = parse_bool(v)
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_H2C"]?
+        config.serves_h2c = parse_bool(v)
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_LIMITS"]?
+        config.limits = v.strip
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS"]?
+        config.max_concurrent_streams = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE"]?
+        config.initial_window_size = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_CONNECTION_WINDOW_SIZE"]?
+        config.connection_window_size = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION"]?
+        config.max_streams_per_connection = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_MAX_HEADER_LIST_BYTES"]?
+        config.max_header_list_bytes = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_PREFACE_TIMEOUT_SECONDS"]?
+        config.preface_timeout_seconds = v.to_f
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_IDLE_TIMEOUT_SECONDS"]?
+        config.idle_timeout_seconds = v.to_f
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_HEADER_TIMEOUT_SECONDS"]?
+        config.header_timeout_seconds = v.to_f
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_PING_TIMEOUT_SECONDS"]?
+        config.ping_timeout_seconds = v.to_f
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS"]?
+        config.drain_timeout_seconds = v.to_f
       end
     end
 

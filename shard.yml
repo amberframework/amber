@@ -9,6 +9,14 @@ crystal: ">= 1.20.0, < 2.0"
 
 license: MIT
 
+dependencies:
+  mica:
+    github: amberframework/mica
+    version: "0.4.0"
+  beryl:
+    github: amberframework/beryl
+    version: "0.2.6"
+
 development_dependencies:
   ameba:
     github: crystal-ameba/ameba

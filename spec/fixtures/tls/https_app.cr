@@ -18,7 +18,7 @@ require "../../../src/amber/mailer"
 require "http/client/response"
 require "../../support/listen_backlog_reader"
 
-private alias BerylTLS = Amber::Beryl::TLS
+private alias BerylTLS = ::Beryl::TLS
 
 # The directory make_spec_chain.sh wrote the chain into.
 chain_directory = ARGV[0]
