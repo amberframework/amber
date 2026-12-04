@@ -442,6 +442,20 @@ def session(cells_path, alongside)
       end
     end
     framework_threads.each(&:join)
+    # A build that failed in the parallel round (two builds' apt steps can race for apt's lock)
+    # gets one more try on its own; both attempts' logs are kept.
+    record["frameworks_failed"].keys.each do |name|
+      first = record["frameworks_failed"].delete(name)
+      local = File.join(out_dir, "build", "frameworks", name)
+      FileUtils.mv("#{local}/build.log", "#{local}/build-attempt1.log") if File.exist?("#{local}/build.log")
+      log "framework #{name}: retrying alone after the parallel round failed"
+      begin
+        record["frameworks"][name] = build_framework(builder, name, out_dir).merge("first_attempt_error" => first[0, 1500])
+      rescue => e
+        log "FRAMEWORK #{name} FAILED again: #{e.message[0, 1500]}"
+        record["frameworks_failed"][name] = "attempt 1: #{first}\nattempt 2: #{e.message}"
+      end
+    end
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/", "#{build_dir}/")
     local_bin = File.join(generated, "bin")
     FileUtils.rm_rf(local_bin)
