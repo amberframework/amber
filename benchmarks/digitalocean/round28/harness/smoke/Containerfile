@@ -1,0 +1,29 @@
+# AC11 local smoke: one Linux machine (Ubuntu 24.04 with systemd) that is both the target and the
+# load generator, carrying the kit's relay and relay_load built static from the same trees the
+# droplet session builds, so remote/run_ac11_cells.rb runs unchanged against 127.0.0.1.
+# Built by smoke/run_container_smoke.sh; inputs/ comes from smoke/make_smoke_inputs.rb.
+FROM docker.io/crystallang/crystal:1.22.1-alpine@sha256:91c016f20baa6444f33235aac6ffbbefcc2ef582aecd6dc304803fa631b4ff5b AS build
+ARG RELAY_FLAGS="-Dwithout_mt"
+ARG GENERATOR_FLAGS="-Dpreview_mt -Dexecution_context"
+COPY inputs/kit.tar inputs/amber.tar /src/
+RUN mkdir -p /kit /out && tar -xf /src/kit.tar -C /kit \
+ && mkdir -p /kit/sample_game/relay/lib/amber && tar -xf /src/amber.tar -C /kit/sample_game/relay/lib/amber \
+ && ln -sfn ../../.. /kit/sample_game/relay/lib/amber_game_kit
+RUN cd /kit/sample_game/relay && crystal --version > /out/compiler-version.txt \
+ && crystal build src/relay.cr --static $RELAY_FLAGS -o /out/game_relay \
+ && echo "cd sample_game/relay && crystal build src/relay.cr --static $RELAY_FLAGS -o game_relay" > /out/relay-build-command.txt
+RUN cd /kit && crystal build tooling/relay_load/relay_load_main.cr --static $GENERATOR_FLAGS -o /out/relay_load \
+ && echo "crystal build tooling/relay_load/relay_load_main.cr --static $GENERATOR_FLAGS -o relay_load" > /out/generator-build-command.txt \
+ && cd /out && sha256sum game_relay relay_load > binaries.sha256
+
+FROM docker.io/library/ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+COPY harness /opt/amber-bench/harness
+RUN mkdir -p /opt/amber-bench/harness/generated \
+ && cp /opt/amber-bench/harness/smoke/apt-smoke.txt /opt/amber-bench/harness/generated/apt-smoke.txt \
+ && bash /opt/amber-bench/harness/remote/apt_pinned.sh install /opt/amber-bench/harness/generated smoke
+COPY --from=build /out/ /opt/amber-bench/bin/
+COPY --from=build /kit/sample_game/relay/public /opt/amber-bench/relay_home/public
+COPY inputs/production.yml /opt/amber-bench/relay_home/config/environments/production.yml
+COPY inputs/game_config.json /opt/amber-bench/game_config.json
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

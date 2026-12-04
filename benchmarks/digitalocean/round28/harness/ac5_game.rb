@@ -57,7 +57,28 @@ def relay_amber_commit(kit_repo, kit_commit)
   version[/git\.commit\.([0-9a-f]{40})\z/, 1] or abort "the relay's shard.lock pins amber without a commit: #{version}"
 end
 
-def ac5_session(cells_path, kit_repo, alongside = [])
+# The remote config of one pair (read by remote/run_game_cells.rb): the cells file's ramp, hold and
+# pass-rule settings, the target's private address and interfaces, and the run's environment.
+def game_run_config(plan, k, target_private:, target_interface:, loadgen_interface:, environment:)
+  {
+    "pair" => k, "target_private" => target_private, "relay_port" => RELAY_PORT,
+    "target_interface" => target_interface, "loadgen_interface" => loadgen_interface,
+    "ca_file" => "/opt/amber-bench/tls/game.crt", "out_dir" => "/opt/amber-bench/results/game",
+    "relay_environment" => {"AMBER_ENV" => "production",
+                            "AMBER_LOGGING_SEVERITY" => "warn", "AMBER_LOGGING_COLORIZE" => "false"},
+    "generator_arguments" => plan.fetch("generator_arguments"), "generator_processes" => plan.fetch("generator_processes", 1),
+    "ramp_steps" => plan.fetch("ramp_steps"), "step_seconds" => plan.fetch("step_seconds"), "warmup_seconds" => plan.fetch("warmup_seconds"),
+    "hold_steps" => plan.fetch("hold_steps"), "hold_step_seconds" => plan.fetch("hold_step_seconds"),
+    "hold_warmup_seconds" => plan.fetch("hold_warmup_seconds"), "hold_attempts" => plan.fetch("hold_attempts"),
+    "p99_limit_ms" => plan.fetch("p99_limit_ms"), "memory_floor_kb" => plan.fetch("memory_floor_kb"),
+    "settle_seconds" => plan.fetch("settle_seconds"), "environment" => environment,
+    "diagnostic_phases" => plan["diagnostic_phases"],
+  }
+end
+
+# EXTRA_RUN_CONFIG (plan, pair) returns keys merged into a pair's remote config; RUNNER is the
+# remote script that reads it (AC11 runs remote/run_ac11_cells.rb with its transport cells).
+def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb", &extra_run_config)
   preflight!(alongside)
   kit_repo = File.expand_path(kit_repo)
   plan = JSON.parse(File.read(cells_path))
@@ -107,6 +128,9 @@ def ac5_session(cells_path, kit_repo, alongside = [])
     ssh!(builder["public_ip"], "rm -rf /opt/amber-bench/kit; mkdir -p /opt/amber-bench/kit/sample_game/relay/lib/amber")
     run!("bash", "-o", "pipefail", "-c", "git -C #{kit_repo} archive #{kit_commit} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'tar -x -C /opt/amber-bench/kit'")
     run!("bash", "-o", "pipefail", "-c", "git -C #{REPO} archive #{amber_for_relay} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'tar -x -C /opt/amber-bench/kit/sample_game/relay/lib/amber'")
+    # Amber's own runtime shards (Mica and Beryl from 2.0.0-beta.17 on) beside it in the relay's lib/,
+    # installed by the pinned minecart from Amber's shard.lock at that commit, checksums checked.
+    record["relay_amber_shards"] = install_shards({}, amber_for_relay, builder["public_ip"], "/opt/amber-bench/kit/sample_game/relay")
     log "building the relay and relay_load at kit #{kit_commit[0, 12]} (amber #{amber_for_relay[0, 12]}) with #{plan.fetch("compiler")}"
     ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_game.sh #{plan.fetch("compiler")} '#{plan.fetch("relay_build_flags").join(" ")}' '#{plan.fetch("generator_build_flags").join(" ")}'")
     build_dir = File.join(out_dir, "build")
@@ -176,25 +200,14 @@ def ac5_session(cells_path, kit_repo, alongside = [])
         "target_host" => File.read(File.join(out_dir, "pairs", "pair#{k}", "target-host.txt")),
         "loadgen_host" => File.read(File.join(out_dir, "pairs", "pair#{k}", "loadgen-host.txt")),
       }
-      config = {
-        "pair" => k, "target_private" => target["vpc_ip"], "relay_port" => RELAY_PORT,
-        "target_interface" => interface_for(target), "loadgen_interface" => interface_for(loadgen),
-        "ca_file" => "/opt/amber-bench/tls/game.crt", "out_dir" => "/opt/amber-bench/results/game",
-        "relay_environment" => {"AMBER_ENV" => "production",
-                                "AMBER_LOGGING_SEVERITY" => "warn", "AMBER_LOGGING_COLORIZE" => "false"},
-        "generator_arguments" => plan.fetch("generator_arguments"), "generator_processes" => plan.fetch("generator_processes", 1),
-        "ramp_steps" => plan.fetch("ramp_steps"), "step_seconds" => plan.fetch("step_seconds"), "warmup_seconds" => plan.fetch("warmup_seconds"),
-        "hold_steps" => plan.fetch("hold_steps"), "hold_step_seconds" => plan.fetch("hold_step_seconds"),
-        "hold_warmup_seconds" => plan.fetch("hold_warmup_seconds"), "hold_attempts" => plan.fetch("hold_attempts"),
-        "p99_limit_ms" => plan.fetch("p99_limit_ms"), "memory_floor_kb" => plan.fetch("memory_floor_kb"),
-        "settle_seconds" => plan.fetch("settle_seconds"), "environment" => environment,
-        "diagnostic_phases" => plan["diagnostic_phases"],
-      }
+      config = game_run_config(plan, k, target_private: target["vpc_ip"], target_interface: interface_for(target),
+                               loadgen_interface: interface_for(loadgen), environment: environment)
+      config = config.merge(extra_run_config.call(plan, k)) if extra_run_config
       ssh!(loadgen["public_ip"], "cat > /opt/amber-bench/game_config.json <<'EOF'\n#{JSON.pretty_generate(config)}\nEOF")
       log "pair#{k} game cells starting"
       begin
         File.write(File.join(out_dir, "session", "run_game_cells-pair#{k}.log"),
-                   ssh!(loadgen["public_ip"], "timeout #{plan.fetch("pair_deadline_seconds")} ruby /opt/amber-bench/harness/remote/run_game_cells.rb /opt/amber-bench/game_config.json"))
+                   ssh!(loadgen["public_ip"], "timeout #{plan.fetch("pair_deadline_seconds")} ruby /opt/amber-bench/harness/remote/#{runner} /opt/amber-bench/game_config.json"))
       ensure
         FileUtils.mkdir_p(File.join(out_dir, "pair#{k}"))
         rsync!("root@#{loadgen["public_ip"]}:/opt/amber-bench/results/game/", "#{out_dir}/pair#{k}/")
@@ -227,12 +240,14 @@ def ac5_session(cells_path, kit_repo, alongside = [])
   puts out_dir
 end
 
-case ARGV.shift
-when "session"
-  alongside_index = ARGV.index("--alongside")
-  ac5_session(ARGV.fetch(0), ARGV.fetch(1), alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [])
-when "cleanup"
-  $scope = ARGV[0]
-  destroy_everything(nil)
-else abort File.read(__FILE__).lines[1, 4].join
+if __FILE__ == $PROGRAM_NAME
+  case ARGV.shift
+  when "session"
+    alongside_index = ARGV.index("--alongside")
+    ac5_session(ARGV.fetch(0), ARGV.fetch(1), alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [])
+  when "cleanup"
+    $scope = ARGV[0]
+    destroy_everything(nil)
+  else abort File.read(__FILE__).lines[1, 4].join
+  end
 end

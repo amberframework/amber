@@ -172,3 +172,33 @@ on a filler route, `P1` schema JSON, `P2` schema CBOR, `P3` COSE), connections, 
 A run is excluded only for a recorded reason, and stays in `summary.json` with it: any non-2xx
 or client error; target steal above 10% for more than 5 seconds; load-generator CPU mean above
 70%; any missing section 4 file.
+
+AC11 (WebSockets over HTTP/1.1 against HTTP/2 extended CONNECT, RFC 8441, both on TLS 1.3) runs AC5's
+game cells (`ac5_game.rb`, `remote/run_game_cells.rb`) once per transport cell on the same pairs:
+
+```sh
+/usr/bin/ruby test/check_ac11_analysis.rb                          # laptop check: order, transport proof, GC pauses per minute, combine
+/usr/bin/ruby ac11_game.rb dry-run cells/AC11.json KIT_REPO        # the whole plan, read-only (doctl lists and prices only)
+/usr/bin/ruby ac11_game.rb session cells/AC11.json KIT_REPO        # create, build, run, fetch, destroy
+/usr/bin/ruby combine_ac11.rb ../AC11 ../AC11/<session id> [...]   # combined.json and combined_table.md
+```
+
+What AC11 adds:
+- **Transport cells.** `transport_cells` lists `{label, transport: h1|h2, relay_environment, generator_arguments}`;
+  each runs a ramp and holds by AC5's rule, every phase on a fresh relay, with `relay_load --transport`.
+  The order rotates by one cell per pair, so with two cells each transport goes first on every other pair.
+  `relay_environment` overrides the relay's production YAML per cell (Amber's `AMBER_SERVER_*` variables),
+  so tuned and default cells can run in one session.
+- **Transport proof per phase.** `alpn_probe.txt` (openssl s_client `-tls1_3 -alpn` offering h2 and
+  http/1.1, http/1.1 alone, h2 alone) and each generator process's reported transport; a disagreement
+  fails the phase, and with `require_generator_transport_report` a silent generator does too. A
+  transport the generator (no `--transport` flag) or the relay (no h2 in ALPN) cannot speak is
+  recorded as unavailable and skipped.
+- **Relay collections.** `GC_PRINT_STATS=1` on the relay (`relay_gc_stats`); `relay_gc_journal.txt` and
+  `gc_events.tsv` per phase, and per step `gc_collections` and pause p50/p99/max from
+  "Complete collection took" (`remote/ac11_measures.rb`).
+- **Amber's runtime shards for the relay** (Mica and Beryl from beta.17 on) are installed beside it by the
+  pinned minecart from Amber's `shard.lock` (`install_shards`), for AC5's driver too.
+- **Local smoke** (`smoke/`): `make_smoke_inputs.rb` writes a folder that `run_container_smoke.sh` builds
+  into an Apple container (static relay and relay_load from the same trees, Ubuntu 24.04 with systemd,
+  apt pinned by `smoke/apt-smoke.txt`) and runs `remote/run_ac11_cells.rb` in against 127.0.0.1.
