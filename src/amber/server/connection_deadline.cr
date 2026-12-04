@@ -71,11 +71,26 @@ module Amber
       # Shuts the connection's socket down, once, in a fiber of its own: the
       # reaper calls it once the deadline has passed. It logs one debug line.
       def expire : Nil
-        return if @expired.swap(true)
+        return unless mark_expired
 
-        Log.debug { "Closing a connection past its deadline (#{@state})" }
         socket = @socket_to_close
         spawn(name: "amber connection expiry") { ConnectionDeadline.shut_down(socket) }
+      end
+
+      # Shuts the connection's socket down at once, from the connection's own
+      # fiber, before it can write anything more. The reaper may have marked
+      # it already, with its shutdown still waiting to run.
+      private def expire_in_this_fiber : Nil
+        mark_expired
+        ConnectionDeadline.shut_down(@socket_to_close)
+      end
+
+      # Marks the connection expired and logs it, the first time only.
+      private def mark_expired : Bool
+        return false if @expired.swap(true)
+
+        Log.debug { "Closing a connection past its deadline (#{@state})" }
+        true
       end
 
       # Ends every read and write on *socket* without flushing it and without
@@ -118,12 +133,13 @@ module Amber
       end
 
       # Runs a read of the request body under the body's deadline. A read
-      # that starts after the deadline shuts the connection down, as the
-      # reaper would, so the client gets no answer either way.
+      # that starts after the deadline shuts the connection down before it
+      # returns, so the answer the server would write next never reaches the
+      # client: it gets no answer, as when the reaper closes it.
       def reading_body(&)
         deadline = @body_deadline
         if deadline && deadline <= Time.instant
-          expire
+          expire_in_this_fiber
           raise HTTP::Server::ClientError.new("Request body not received within #{@timeouts.request_body}")
         end
         within(State::ReadingBody, deadline) { yield }

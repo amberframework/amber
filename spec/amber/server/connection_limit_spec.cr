@@ -775,7 +775,9 @@ describe Amber::Server::ConnectionReaper do
     sleep 5.milliseconds
     expect_raises(HTTP::Server::ClientError) { deadline.reading_body { 0 } }
     deadline.expired?.should be_true
-    wait_until { io.closed? }.should be_true
+    # Closed before the read returns, with no other fiber run: the server
+    # writes its answer right after this read, and that answer must not go out.
+    io.closed?.should be_true
   end
 
   it "shuts a socket down without flushing it, in a fiber of its own" do
