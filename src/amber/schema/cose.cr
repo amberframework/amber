@@ -255,7 +255,7 @@ module Amber::Schema::COSE
     end
     raise Error.new unless is_authentic
     plaintext
-  rescue ex : Error | Amber::Exceptions::ParameterLimitExceeded
+  rescue ex : Error | Amber::Exceptions::ParameterLimitExceeded | HTTP::Server::ClientError
     raise ex
   rescue
     raise Error.new

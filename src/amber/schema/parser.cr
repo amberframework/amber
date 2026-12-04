@@ -123,7 +123,9 @@ module Amber::Schema
         raise ex
       rescue ex : Amber::Exceptions::BadRequest
         raise bad_request_error(ex)
-      rescue ex : SchemaDefinitionError
+      rescue ex : SchemaDefinitionError | HTTP::Server::ClientError
+        # A client error: the client is gone or the body deadline ended the
+        # read; the server ends the request quietly.
         raise ex
       rescue ex
         raise SchemaDefinitionError.new("Failed to parse request: #{ex.message}")
@@ -188,7 +190,9 @@ module Amber::Schema
         fields = request_body_parser.call(bounded_body)
         bounded_body.skip_to_end
         fields
-      rescue ex : RequestParseError
+      rescue ex : RequestParseError | HTTP::Server::ClientError
+        # A client error: the client is gone or the body deadline ended the
+        # read; the server ends the request quietly.
         raise ex
       rescue ex : Amber::Exceptions::BadRequest
         raise bad_request_error(ex)

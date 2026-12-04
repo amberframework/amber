@@ -13,8 +13,14 @@
   a byte at a time is closed; `server.request_body_timeout_seconds` bounds
   each whole request body, from the end of its head, and a body read it
   ends raises `HTTP::Server::ClientError` in the app (never a short body
-  taken as whole), which `Amber::Pipe::Error` raises again rather than
-  rendering a 500 page nobody would receive or logging it as an error;
+  taken as whole), which `Amber::Pipe::Error` and the schema body parsers
+  (JSON, forms, CBOR, COSE, a registered parser and the standalone
+  fallback) raise again rather than answering a 400 or 500 nobody would
+  receive or logging it; the app must start reading a body within the body
+  deadline, because a body first read after it is refused, and the request
+  dropped with no response, even when every byte has arrived (a
+  `before_action` that waits longer than the deadline before the action
+  reads `params` has that effect);
   `server.write_timeout_seconds` is a progress deadline for each response:
   it starts at the response's first write and is extended by the write
   timeout each time the client accepts another 64 KiB, so a large download
