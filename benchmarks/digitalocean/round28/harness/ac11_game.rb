@@ -12,15 +12,25 @@
 # pair: every transport cell of the cells file (h1, WebSockets over HTTP/1.1 + TLS 1.3; h2,
 # WebSockets over HTTP/2 extended CONNECT + TLS 1.3) runs its ramp and hold on the same pair, in an
 # order that rotates by one cell per pair, so each transport goes first on every other pair.
+#
+# Collector sessions (cells/AC11-gc-*.json): kit_builds names two kit commits (before and after),
+# each built into its own relay with the Amber its shard.lock pins, and each cell names its "kit";
+# fixed_games, fixed_steps and fixed_repeats replace the ramp and holds with fixed counts on a
+# fresh relay per phase (remote/run_ac11_cells.rb); collector_record compiles the relays through
+# relay_entry (the kit's relay_with_collector_record.cr) and saves each phase's collector.jsonl.
 require_relative "ac5_game"
 require_relative "remote/ac11_measures"
 require "tempfile"
 
 # The keys AC11 adds to AC5's remote config for pair PAIR.
 def ac11_run_config(plan, pair)
-  {"transport_cells" => Ac11Measures.transport_order(plan.fetch("transport_cells"), pair),
-   "relay_gc_stats" => plan.fetch("relay_gc_stats", true),
-   "require_generator_transport_report" => plan.fetch("require_generator_transport_report", true)}
+  config = {"transport_cells" => Ac11Measures.transport_order(plan.fetch("transport_cells"), pair),
+            "relay_gc_stats" => plan.fetch("relay_gc_stats", true),
+            "require_generator_transport_report" => plan.fetch("require_generator_transport_report", true)}
+  %w[fixed_games fixed_steps fixed_step_seconds fixed_warmup_seconds fixed_repeats collector_record].each do |key|
+    config[key] = plan[key] if plan.key?(key)
+  end
+  config
 end
 
 def check_transport_cells!(plan)
@@ -32,6 +42,13 @@ def check_transport_cells!(plan)
   end
   labels = list_of_cells.map { |cell| cell["label"] }
   abort "transport cell labels repeat: #{labels.join(", ")}" unless labels.uniq.size == labels.size
+  if (list_of_builds = plan["kit_builds"])
+    kits = list_of_builds.map { |build| build["label"] }
+    list_of_cells.each { |cell| abort "transport cell #{cell["label"]}: kit must be one of #{kits.join(", ")}" unless kits.include?(cell["kit"]) }
+  end
+  if plan["fixed_games"]
+    %w[fixed_steps fixed_step_seconds fixed_warmup_seconds].each { |key| abort "fixed_games needs #{key}" unless plan[key].is_a?(Integer) && plan[key] > 0 }
+  end
 end
 
 # Everything a session would do, from the same functions the session uses, with placeholder
@@ -50,6 +67,14 @@ def ac11_dry_run(cells_path, kit_repo)
   puts "harness commit: #{harness_commit}"
   puts "kit: amberframework/amber_game_kit #{kit_commit}; relay_load --transport at this commit: #{kit_help.include?("--transport") ? "yes" : "NO (the h2 cell will record \"transport unavailable\")"}"
   puts "relay's Amber (shard.lock): #{amber_for_relay} #{has_relay_amber ? "(in this repository)" : "(MISSING here: the session refuses; git fetch it)"}"
+  list_of_builds = plan["kit_builds"] ? list_of_kit_builds(plan, kit_repo) : []
+  list_of_builds.each do |build|
+    present = system("git", "-C", REPO, "cat-file", "-e", "#{build["relay_amber_commit"]}^{commit}", err: File::NULL)
+    missing = plan.fetch("relay_entry_files", []).reject { |path| system("git", "-C", kit_repo, "cat-file", "-e", "#{build["kit_commit"]}:#{path}", err: File::NULL) }
+    puts "kit build #{build["label"]}: kit #{build["kit_commit"]}, Amber #{build["relay_amber_commit"]} #{present ? "(in this repository)" : "(MISSING here: the session refuses)"}; " \
+         "#{build["relay_binary"]} from #{plan.fetch("relay_entry", "src/relay.cr")}#{missing.empty? ? "" : ", copying #{missing.join(", ")} from #{plan["relay_entry_files_from"]}"}" \
+         "#{build["builds_generator"] ? "; relay_load from this tree" : ""}"
+  end
   if has_relay_amber
     files = shard_files({}, amber_for_relay)
     development = files["shard.yml"][/^development_dependencies:\n((?:  .*\n|\n)*)/, 1].to_s.scan(/^  ([\w-]+):/).flatten
@@ -93,11 +118,18 @@ def ac11_dry_run(cells_path, kit_repo)
   config_for = ->(pair) do
     game_run_config(plan, pair, target_private: "<p#{pair}-target-private>", target_interface: "eth1", loadgen_interface: "eth1",
                     environment: {"card" => card, "session_id" => session_id, "pair" => pair}).merge(ac11_run_config(plan, pair))
+      .merge(list_of_builds.empty? ? {} : {"relay_builds" => list_of_builds.to_h { |build| [build["label"], {"binary" => "/opt/amber-bench/bin/#{build["relay_binary"]}", "home" => build["relay_home"]}] }})
   end
-  cell_seconds = Ac11Measures.worst_case_seconds(config_for.(1))
-  pair_seconds = cell_seconds * plan["transport_cells"].size
   puts "\n== time and cost"
-  puts "worst case per transport cell: #{(cell_seconds / 60.0).round(1)} min; per pair (#{plan["transport_cells"].size} cells, pairs run in parallel): #{(pair_seconds / 60.0).round(1)} min"
+  if plan["fixed_games"]
+    phases = Ac11Measures.fixed_phase_count(config_for.(1))
+    pair_seconds = phases * Ac11Measures.fixed_phase_seconds(config_for.(1))
+    puts "collector session: #{phases} phases of about #{(Ac11Measures.fixed_phase_seconds(config_for.(1)) / 60.0).round(1)} min per pair (pairs run in parallel): #{(pair_seconds / 60.0).round(1)} min"
+  else
+    cell_seconds = Ac11Measures.worst_case_seconds(config_for.(1))
+    pair_seconds = cell_seconds * plan["transport_cells"].size
+    puts "worst case per transport cell: #{(cell_seconds / 60.0).round(1)} min; per pair (#{plan["transport_cells"].size} cells, pairs run in parallel): #{(pair_seconds / 60.0).round(1)} min"
+  end
   puts "pair deadline: #{plan["pair_deadline_seconds"]} s (#{(plan["pair_deadline_seconds"] / 60.0).round(1)} min)#{pair_seconds > plan["pair_deadline_seconds"] ? "  <- SHORTER than the worst case: a full run would be cut off" : ""}"
   setup_hours = 0.45
   expected_hours = setup_hours + pair_seconds / 3600.0

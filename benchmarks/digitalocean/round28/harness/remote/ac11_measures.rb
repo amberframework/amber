@@ -134,4 +134,13 @@ module Ac11Measures
     hold = per_phase + config.fetch("hold_warmup_seconds") + config.fetch("hold_steps") * (config.fetch("hold_step_seconds") + 3)
     ramp + config.fetch("hold_attempts") * hold
   end
+
+  # A collector session's phases (fixed_games, see run_ac11_cells.rb) and their seconds, as a hold's.
+  def fixed_phase_count(config)
+    config.fetch("fixed_repeats", 1) * config.fetch("fixed_games").size * config.fetch("transport_cells").size
+  end
+
+  def fixed_phase_seconds(config)
+    15 + config.fetch("settle_seconds") + 10 + config.fetch("fixed_warmup_seconds") + config.fetch("fixed_steps") * (config.fetch("fixed_step_seconds") + 3)
+  end
 end

@@ -21,6 +21,14 @@
 #                                   reported transport, and whether they agree
 #
 # A transport the generator or the relay cannot speak is recorded as unavailable and skipped.
+#
+# Collector sessions (the cells file's kit_builds and fixed_games, AC11's collector settings):
+# instead of a ramp and holds, every cell runs each count in fixed_games for fixed_steps measured
+# steps, each on a fresh relay of the cell's kit build (relay_builds[cell "kit"]), fixed_repeats
+# times. The order goes round the cells (this pair's rotation) inside each count, inside each
+# repeat, so before and after builds alternate. With collector_record the relay also writes
+# RELAY_COLLECTOR_RECORD (the kit's tooling/relay_load/record_collector_activity.cr: GC.stats,
+# gc_no, CPU ticks, RSS and collector events once a second), saved as collector.jsonl.
 #   ruby run_ac11_cells.rb CONFIG.json               run this pair's cells
 #   ruby run_ac11_cells.rb CONFIG.json --plan-only   print the phases and commands, run nothing
 require_relative "run_game_cells"
@@ -32,6 +40,8 @@ LIST_OF_CELLS = CONFIG.fetch("transport_cells")
 IS_COLLECTING_GC = CONFIG.fetch("relay_gc_stats", true)
 IS_REPORT_REQUIRED = CONFIG.fetch("require_generator_transport_report", true)
 GENERATOR = "/opt/amber-bench/bin/relay_load"
+RELAY_BUILDS = CONFIG["relay_builds"]
+IS_RECORDING_COLLECTOR = CONFIG.fetch("collector_record", false)
 
 def generator_has_transport_flag?
   out, = Open3.capture2e(GENERATOR, "--help")
@@ -85,11 +95,17 @@ def add_gc_figures(record, dir)
                   "pause_max_ms" => list_of_events.map { |event| event["pause_ms"] }.max, "missing" => IS_COLLECTING_GC && list_of_events.empty?}
 end
 
-# One cell's ramp and holds (AC5's rule: hold the largest count the ramp passed, one step lower
-# each time a hold fails, up to hold_attempts holds).
-def run_cell(cell, has_flag, result)
+# The relay build a cell runs on: nil (the one bin/game_relay) unless the session built several.
+def relay_build_for(cell)
+  return nil unless RELAY_BUILDS
+  RELAY_BUILDS.fetch(cell.fetch("kit")) { raise "cell #{cell["label"]}: kit #{cell["kit"].inspect} is not one of #{RELAY_BUILDS.keys.join(", ")}" }
+end
+
+# The options of one phase of CELL: the relay's environment (with the collector record at
+# RECORD_PATH when set), the generator's transport, the ALPN check after start, and the figures
+# added after the phase (transport check, the GC journal, the collector record).
+def phase_options(cell, has_flag, record_path = nil)
   transport = cell.fetch("transport")
-  label = cell.fetch("label")
   probe = nil
   after_start = lambda do |dir|
     tls_proof(dir)
@@ -108,9 +124,44 @@ def run_cell(cell, has_flag, result)
                            "generator_reported" => reports}.merge(check)
     (record["phase_fail_reasons"] ||= []).concat(check["fail_reasons"])
     add_gc_figures(record, dir) if IS_COLLECTING_GC
+    if record_path
+      run!(*SCP, "root@#{TARGET}:#{record_path}", File.join(dir, "collector.jsonl")) rescue (record["phase_fail_reasons"] ||= []) << "no collector record"
+    end
   end
-  options = {relay_environment: relay_environment_for(cell), generator_arguments: generator_arguments_for(cell, has_flag),
-             after_start: after_start, annotate: annotate}
+  environment = relay_environment_for(cell)
+  environment = environment.merge("RELAY_COLLECTOR_RECORD" => record_path) if record_path
+  {relay_environment: environment, generator_arguments: generator_arguments_for(cell, has_flag),
+   after_start: after_start, annotate: annotate, relay_build: relay_build_for(cell)}
+end
+
+# Every cell at each fixed count, fixed_repeats times, alternating cells (see the header).
+def run_fixed_cells(has_flag, summary)
+  CONFIG.fetch("fixed_repeats", 1).times do |repeat|
+    CONFIG.fetch("fixed_games").each do |games|
+      LIST_OF_CELLS.each do |cell|
+        result = summary["transports"][cell.fetch("label")]
+        name = "#{cell["label"]}/#{games}games-r#{repeat + 1}"
+        record_path = IS_RECORDING_COLLECTOR ? "/var/lib/amber-bench/collector-#{name.tr("/", "-")}.jsonl" : nil
+        begin
+          record = phase(name, [games] * CONFIG.fetch("fixed_steps"), CONFIG.fetch("fixed_step_seconds"), CONFIG.fetch("fixed_warmup_seconds"),
+                         **phase_options(cell, has_flag, record_path))
+          (result["phases"] ||= []) << {"phase" => name, "passed" => record["passed"], "gc" => record["gc"],
+                                         "delivery_p99_ms" => record["steps"].map { |step| step["delivery_p99_ms"] }}
+        rescue => e
+          (result["phase_errors"] ||= []) << "#{name}: #{e.class}: #{e.message[0, 1000]}"
+          log "#{name}: ERROR #{e.message[0, 1000]}"
+          on_target("systemctl stop #{UNIT} 2>/dev/null; true") rescue nil
+        end
+      end
+    end
+  end
+end
+
+# One cell's ramp and holds (AC5's rule: hold the largest count the ramp passed, one step lower
+# each time a hold fails, up to hold_attempts holds).
+def run_cell(cell, has_flag, result)
+  label = cell.fetch("label")
+  options = phase_options(cell, has_flag)
   ramp = phase("#{label}/ramp", CONFIG.fetch("ramp_steps"), CONFIG.fetch("step_seconds"), CONFIG.fetch("warmup_seconds"), **options)
   ramp["wire"] = wire_figures(File.join(OUT, label, "ramp"), ramp)
   result["ramp"] = ramp
@@ -133,6 +184,22 @@ end
 
 def print_plan
   puts "pair #{CONFIG["pair"]}: cells in order #{LIST_OF_CELLS.map { |cell| cell["label"] }.join(" then ")}"
+  if CONFIG["fixed_games"]
+    puts "  collector session: #{CONFIG.fetch("fixed_repeats", 1)} repeat(s) x counts #{CONFIG["fixed_games"].join(",")} games x cells, " \
+         "each a fresh relay, #{CONFIG["fixed_steps"]} x #{CONFIG["fixed_step_seconds"]} s after #{CONFIG["fixed_warmup_seconds"]} s warmup; collector record #{IS_RECORDING_COLLECTOR ? "on" : "off"}"
+    CONFIG.fetch("fixed_repeats", 1).times do |repeat|
+      CONFIG["fixed_games"].each do |games|
+        LIST_OF_CELLS.each do |cell|
+          build = relay_build_for(cell)
+          puts "    #{cell["label"]}/#{games}games-r#{repeat + 1}: #{build ? build["binary"] : "game_relay"} " \
+               "#{CONFIG.fetch("relay_environment").merge(relay_environment_for(cell)).map { |name, value| "#{name}=#{value}" }.join(" ")}"
+        end
+      end
+    end
+    phases = CONFIG.fetch("fixed_repeats", 1) * CONFIG["fixed_games"].size * LIST_OF_CELLS.size
+    puts "  #{phases} phases, about #{(phases * Ac11Measures.fixed_phase_seconds(CONFIG) / 60.0).round} min"
+    return
+  end
   LIST_OF_CELLS.each_with_index do |cell, position|
     puts "  #{position + 1}. #{cell["label"]} (transport #{cell["transport"]}), worst case #{(Ac11Measures.worst_case_seconds(CONFIG) / 60.0).round(1)} min"
     puts "     relay environment: #{CONFIG.fetch("relay_environment").merge(relay_environment_for(cell)).map { |name, value| "#{name}=#{value}" }.join(" ")}"
@@ -166,6 +233,14 @@ summary = {"pair" => CONFIG["pair"], "p99_limit_ms" => CONFIG["p99_limit_ms"], "
            "transport_order" => LIST_OF_CELLS.map { |cell| cell["label"] }, "generator_has_transport_flag" => has_flag, "transports" => {}}
 log "transport cells in order: #{summary["transport_order"].join(", ")}; relay_load --transport #{has_flag ? "present" : "absent"}"
 begin
+  if CONFIG["fixed_games"]
+    LIST_OF_CELLS.each_with_index do |cell, position|
+      summary["transports"][cell["label"]] = {"label" => cell["label"], "transport" => cell["transport"], "kit" => cell["kit"], "position" => position + 1,
+                                              "relay_environment" => relay_environment_for(cell), "generator_arguments" => generator_arguments_for(cell, has_flag)}
+    end
+    run_fixed_cells(has_flag, summary)
+    raise StopIteration
+  end
   LIST_OF_CELLS.each_with_index do |cell, position|
     result = {"label" => cell.fetch("label"), "transport" => cell.fetch("transport"), "position" => position + 1,
               "relay_environment" => relay_environment_for(cell), "generator_arguments" => generator_arguments_for(cell, has_flag)}
@@ -187,6 +262,7 @@ begin
     end
     log "#{cell["label"]}: ceiling #{result["ceiling_players"] || "none"} players"
   end
+rescue StopIteration
 ensure
   on_target("systemctl stop #{UNIT} 2>/dev/null; true") rescue nil
   errors = summary["transports"].values.map { |result| result["error"] }.compact

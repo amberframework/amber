@@ -73,15 +73,18 @@ end
 
 # Starts the relay as a transient unit in its home (config/environments/production.yml written
 # by the driver: the kit's production settings with the caps lifted and the TLS listener on the
-# private address), waits for its TLS health route, and returns its pid.
-def start_relay(dir, extra_environment = {})
+# private address), waits for its TLS health route, and returns its pid. RELAY_BUILD (AC11's
+# before/after sessions) names another binary and home: {"binary" => ..., "home" => ...}.
+def start_relay(dir, extra_environment = {}, relay_build = nil)
+  binary = relay_build ? relay_build.fetch("binary") : "/opt/amber-bench/bin/game_relay"
+  home = relay_build ? relay_build.fetch("home") : RELAY_HOME
   on_target("systemctl stop #{UNIT} 2>/dev/null; systemctl reset-failed #{UNIT} 2>/dev/null; true")
   started = Time.now
   env = CONFIG.fetch("relay_environment").merge(extra_environment).map { |k, v| "--setenv=#{k}=#{v}" }.join(" ")
   # The relay's secret_key_base (seat and reopen tokens) is made on the target for each start
   # and never leaves it.
-  on_target("systemd-run --unit=#{UNIT} --property=LimitNOFILE=200000 --working-directory=#{RELAY_HOME} #{env} " \
-            "--setenv=AMBER_SERVER_SECRET_KEY_BASE=$(openssl rand -hex 32) /opt/amber-bench/bin/game_relay >/dev/null")
+  on_target("systemd-run --unit=#{UNIT} --property=LimitNOFILE=200000 --working-directory=#{home} #{env} " \
+            "--setenv=AMBER_SERVER_SECRET_KEY_BASE=$(openssl rand -hex 32) #{binary} >/dev/null")
   health = "https://#{TARGET}:#{RELAY_PORT}/sample_game/health"
   ready = false
   240.times do
@@ -94,7 +97,7 @@ def start_relay(dir, extra_environment = {})
   raise "the relay never answered #{health}" unless ready
   pid = on_target("systemctl show -p MainPID --value #{UNIT}").strip.to_i
   raise "the relay has no pid" if pid.zero?
-  File.write(File.join(dir, "relay_start.json"), JSON.pretty_generate({"pid" => pid, "seconds_until_healthy_including_ssh" => (Time.now - started).round(2),
+  File.write(File.join(dir, "relay_start.json"), JSON.pretty_generate({"pid" => pid, "binary" => binary, "home" => home, "seconds_until_healthy_including_ssh" => (Time.now - started).round(2),
                                                                      "health" => health, "at" => Time.now.utc.iso8601}))
   pid
 end
@@ -225,12 +228,12 @@ end
 # One relay, one generator run over LIST_OF_STEPS, everything sampled; returns the phase record.
 # AC11 adds GENERATOR_ARGUMENTS (its --transport), AFTER_START (dir; probes the started relay
 # before the generator runs) and ANNOTATE (record, dir; adds figures and phase_fail_reasons,
-# any of which fails the phase).
+# any of which fails the phase) and RELAY_BUILD (start_relay's).
 def phase(name, list_of_steps, step_seconds, warmup_seconds, relay_environment: {}, generator_environment: {},
-          generator_arguments: [], after_start: nil, annotate: nil)
+          generator_arguments: [], after_start: nil, annotate: nil, relay_build: nil)
   dir = File.join(OUT, name)
   FileUtils.mkdir_p(dir)
-  pid = start_relay(dir, relay_environment)
+  pid = start_relay(dir, relay_environment, relay_build)
   File.write(File.join(dir, "phase_environment.json"), JSON.pretty_generate({"relay" => relay_environment, "generator" => generator_environment}))
   tls_proof(dir) if name == "ramp"
   after_start&.call(dir)
