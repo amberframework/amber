@@ -94,7 +94,15 @@ module Amber::HTTP2
     REQUEST_BODY_CHUNK_BYTESIZE = 16_384
 
     # Idle HTTP/1.1 connections kept for later requests; more are closed.
+    # All HTTP/1.1 connections of a client, idle and busy, are capped by
+    # `max_http1_connections` (`DEFAULT_MAX_HTTP1_CONNECTIONS`).
     MAX_IDLE_HTTP1_SESSIONS = 8
+
+    # The rest of an HTTP/1.1 body read after the caller is done with it,
+    # so the connection can serve the next request: a known rest of at most
+    # this many bytes, or a chunked body that ends within it. A larger or
+    # unknown rest closes the connection instead.
+    MAX_HTTP1_DRAIN_BYTESIZE = 65_536
 
     # How long opening a connection (the TCP connect, then the TLS
     # handshake within Beryl's own handshake deadline) may take.
@@ -112,6 +120,8 @@ module Amber::HTTP2
     DEFAULT_PING_TIMEOUT = 20.seconds
     # How many times a refused request is sent again.
     DEFAULT_MAX_RETRIES = 3
+    # How many HTTP/1.1 connections, busy and idle, a client keeps at once.
+    DEFAULT_MAX_HTTP1_CONNECTIONS = 32
     # The largest body the non-block forms read into memory: 64 MiB, the
     # output bound of Mica's `HTTP_CLIENT_RESPONSE` decode limits.
     DEFAULT_MAX_RESPONSE_BODY_BYTESIZE = 67_108_864_i64
@@ -155,6 +165,11 @@ module Amber::HTTP2
     # without a block read into memory; a larger one raises
     # `ResponseTooLargeError`. Set before the first request.
     property max_response_body_bytesize : Int64
+    # How many HTTP/1.1 connections, busy and idle, the client keeps at
+    # once. A request that finds them all busy waits for one, as long as its
+    # clock allows (`read_timeout`, and `request_timeout` when set). Set
+    # before the first request.
+    property max_http1_connections : Int32
     # Whether the client asks for coded responses and decodes them (when the
     # caller sets no `Accept-Encoding`). Set before the first request.
     property? decompress : Bool = true
@@ -163,6 +178,11 @@ module Amber::HTTP2
     @connection : Connection? = nil
     @list_of_idle_sessions = [] of HTTP1Session
     @list_of_busy_sessions = Set(HTTP1Session).new
+    # HTTP/1.1 connections being opened; they count toward
+    # `max_http1_connections`.
+    @http1_dial_count = 0
+    # Requests waiting for an HTTP/1.1 connection to free up.
+    @list_of_http1_waiters = [] of Channel(Nil)
     @pending_dial : PendingDial? = nil
     @protocol : Protocol? = nil
     # Counts `close` calls; connections opened before the latest one are
@@ -182,6 +202,7 @@ module Amber::HTTP2
                    @idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT, @ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT,
                    @max_retries : Int32 = DEFAULT_MAX_RETRIES,
                    @max_response_body_bytesize : Int64 = DEFAULT_MAX_RESPONSE_BODY_BYTESIZE,
+                   @max_http1_connections : Int32 = DEFAULT_MAX_HTTP1_CONNECTIONS,
                    @deflate_decode_limits : DeflateLimits = DeflateLimits::HTTP_CLIENT_RESPONSE,
                    @brotli_decode_limits : BrotliLimits = BrotliLimits::HTTP_CLIENT_RESPONSE)
       @uses_tls = tls
@@ -251,20 +272,25 @@ module Amber::HTTP2
     # it opens, and a later request opens a new connection. Waits for
     # neither.
     def close : Nil
-      list_of_sessions = [] of HTTP1Session
+      list_of_idle_sessions = [] of HTTP1Session
+      list_of_busy_sessions = [] of HTTP1Session
       connection = nil
       @connection_lock.synchronize do
         @generation += 1
         connection = @connection
         @connection = nil
         @pending_dial = nil
-        list_of_sessions.concat(@list_of_idle_sessions)
-        list_of_sessions.concat(@list_of_busy_sessions)
+        list_of_idle_sessions.concat(@list_of_idle_sessions)
+        list_of_busy_sessions.concat(@list_of_busy_sessions)
         @list_of_idle_sessions.clear
         @list_of_busy_sessions.clear
+        wake_http1_waiters
       end
       connection.try &.close
-      list_of_sessions.each(&.close)
+      list_of_idle_sessions.each(&.close)
+      # A busy session belongs to a request that may be blocked on it: it
+      # is shut down, which wakes that request, and the request closes it.
+      list_of_busy_sessions.each(&.shut_down)
     end
 
     # Adds *list_of_fields* to *headers*, leaving out pseudo-header fields.
@@ -288,6 +314,16 @@ module Amber::HTTP2
       Log.debug { "HTTP/2 client shutdown: #{error.message}" }
     end
 
+    # Shuts the writing side of *tcp_socket* down without closing it, so a
+    # fiber blocked writing it wakes at once with an error.
+    #
+    # :nodoc:
+    def self.shut_down_writing(tcp_socket : TCPSocket) : Nil
+      tcp_socket.close_write unless tcp_socket.closed?
+    rescue error : Socket::Error
+      Log.debug { "HTTP/2 client shutdown: #{error.message}" }
+    end
+
     # Reads the client's settings for one request, under the connection
     # lock.
     private def take_settings : SettingsSnapshot
@@ -295,7 +331,8 @@ module Amber::HTTP2
         SettingsSnapshot.new(limits: @limits, connect_timeout: @connect_timeout, read_timeout: @read_timeout,
           request_timeout: @request_timeout, idle_timeout: @idle_timeout, ping_timeout: @ping_timeout,
           max_retries: @max_retries, decompresses: @decompress, max_response_body_bytesize: @max_response_body_bytesize,
-          deflate_decode_limits: @deflate_decode_limits, brotli_decode_limits: @brotli_decode_limits)
+          deflate_decode_limits: @deflate_decode_limits, brotli_decode_limits: @brotli_decode_limits,
+          max_http1_connections: @max_http1_connections)
       end
     end
 
@@ -323,7 +360,7 @@ module Amber::HTTP2
       attempt = 0
       loop do
         begin
-          transport = take_transport(settings)
+          transport = take_transport(settings, clock)
           if transport.is_a?(Connection)
             return send_on_http2(transport, request, body_bytes, clock)
           else
@@ -375,12 +412,14 @@ module Amber::HTTP2
     # Returns a connection to send the next request on: the HTTP/2
     # connection while it takes streams, an idle HTTP/1.1 connection, or a
     # new one. A connection being opened is shared while the protocol is
-    # unknown or HTTP/2. The connection lock is never held while a
-    # connection opens.
-    private def take_transport(settings : SettingsSnapshot) : Connection | HTTP1Session
+    # unknown or HTTP/2. Over HTTP/1.1, a request that finds
+    # `max_http1_connections` busy waits for one, as long as *clock* allows.
+    # The connection lock is never held while a connection opens.
+    private def take_transport(settings : SettingsSnapshot, clock : RequestClock) : Connection | HTTP1Session
       loop do
         pending = nil
         dial = nil
+        waiter = nil
         @connection_lock.synchronize do
           if connection = @connection
             return connection if connection.accepting_streams?
@@ -391,25 +430,79 @@ module Amber::HTTP2
               @list_of_busy_sessions << session
               return session
             end
+            session.close
           end
           pending = @pending_dial
           unless pending
-            dial = PendingDial.new(@generation)
-            # An HTTP/1.1 connection serves one request at a time, so
-            # requests do not wait on another's.
-            @pending_dial = dial unless @protocol.try(&.http1_1?)
+            is_http1 = @protocol.try(&.http1_1?) || false
+            if is_http1 && http1_connection_count >= settings.max_http1_connections
+              waiter = Channel(Nil).new(1)
+              @list_of_http1_waiters << waiter
+            else
+              dial = PendingDial.new(@generation)
+              if is_http1
+                # An HTTP/1.1 connection serves one request at a time, so
+                # requests do not wait on another's dial.
+                @http1_dial_count += 1
+              else
+                @pending_dial = dial
+              end
+            end
           end
         end
         if pending
           pending.wait
           if failure = pending.failure
-            raise failure
+            raise error_for_waiter(failure)
           end
-          next
-        end
-        if new_dial = dial
+        elsif http1_waiter = waiter
+          wait_for_http1_connection(http1_waiter, clock)
+        elsif new_dial = dial
           return dial_transport(new_dial, settings)
         end
+      end
+    end
+
+    # HTTP/1.1 connections busy, idle and being opened. Runs under the
+    # connection lock.
+    private def http1_connection_count : Int32
+      @list_of_busy_sessions.size + @list_of_idle_sessions.size + @http1_dial_count
+    end
+
+    # Waits until an HTTP/1.1 connection frees up, as long as *clock*
+    # allows.
+    private def wait_for_http1_connection(waiter : Channel(Nil), clock : RequestClock) : Nil
+      select
+      when waiter.receive
+      when timeout(clock.next_wait)
+        @connection_lock.synchronize { @list_of_http1_waiters.delete(waiter) }
+        raise clock.timeout_error("No HTTP/1.1 connection became free")
+      end
+    end
+
+    # Wakes every request waiting for an HTTP/1.1 connection; each checks
+    # again. Runs under the connection lock.
+    private def wake_http1_waiters : Nil
+      @list_of_http1_waiters.each do |waiter|
+        select
+        when waiter.send(nil)
+        else
+        end
+      end
+      @list_of_http1_waiters.clear
+    end
+
+    # Returns the error a request that waited on another's dial raises: a
+    # new one of the dial's kind, so no exception object is raised in two
+    # fibers, with the dial's failure as its cause.
+    private def error_for_waiter(failure : Exception) : Exception
+      message = "The connection another request opened failed: #{failure.message}"
+      if failure.is_a?(TimeoutError)
+        TimeoutError.new(message, cause: failure)
+      elsif failure.is_a?(ConnectionLostError)
+        ConnectionLostError.new(message, cause: failure)
+      else
+        ConnectionFailedError.new(message, cause: failure)
       end
     end
 
@@ -417,15 +510,20 @@ module Amber::HTTP2
     # records it: an HTTP/2 connection becomes the shared one, an HTTP/1.1
     # connection belongs to the request that opened it.
     private def dial_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
+      is_shared = @connection_lock.synchronize { @pending_dial.same?(dial) }
       transport = begin
         open_transport(dial.generation, settings)
       rescue error
-        @connection_lock.synchronize { @pending_dial = nil if @pending_dial.same?(dial) }
+        @connection_lock.synchronize do
+          @pending_dial = nil if @pending_dial.same?(dial)
+          finish_http1_dial unless is_shared
+        end
         dial.finish(error)
         raise error
       end
       is_current = @connection_lock.synchronize do
         @pending_dial = nil if @pending_dial.same?(dial)
+        finish_http1_dial unless is_shared
         if dial.generation == @generation
           if transport.is_a?(Connection)
             @connection = transport
@@ -447,6 +545,13 @@ module Amber::HTTP2
       end
       dial.finish
       transport
+    end
+
+    # Counts an HTTP/1.1 dial as done, and wakes the requests waiting for a
+    # connection. Runs under the connection lock.
+    private def finish_http1_dial : Nil
+      @http1_dial_count -= 1
+      wake_http1_waiters
     end
 
     # Opens a connection and picks its protocol.
@@ -559,7 +664,7 @@ module Amber::HTTP2
       session = exchange.session
       raw_response = exchange.response
       headers = raw_response.headers
-      raw_body = raw_response.body_io?.try { |stdlib_body| HTTP1Body.new(session, stdlib_body, clock) }
+      raw_body = raw_response.body_io?.try { |stdlib_body| HTTP1Body.new(session, stdlib_body) }
       body_io = raw_body ? decoded(raw_body, headers, decodes_response, settings, closes_raw_body: false) : nil
       response = ::HTTP::Client::Response.new(raw_response.status, nil, headers, raw_response.status_message,
         raw_response.version, body_io)
@@ -567,7 +672,11 @@ module Amber::HTTP2
         yield response
       ensure
         body_io.try &.close
-        session.finish(raw_response)
+        # A small rest is read so the connection serves the next request; a
+        # large or unknown one would hold this caller, so the connection
+        # closes instead.
+        has_read_body = raw_body.nil? || raw_body.drain_rest(MAX_HTTP1_DRAIN_BYTESIZE)
+        session.close unless has_read_body && raw_response.keep_alive?
         release_session(session)
       end
     end
@@ -579,6 +688,7 @@ module Amber::HTTP2
         @list_of_busy_sessions.delete(session)
         keeps = session.usable? && session.generation == @generation && @list_of_idle_sessions.size < MAX_IDLE_HTTP1_SESSIONS
         @list_of_idle_sessions << session if keeps
+        wake_http1_waiters
         keeps
       end
       session.close unless is_kept
@@ -665,5 +775,6 @@ require "./client/connection"
 require "./client/response_body"
 require "./client/decoded_body"
 require "./client/http1_session"
+require "./client/clocked_io"
 require "./client/http1_body"
 require "./client/exchange"

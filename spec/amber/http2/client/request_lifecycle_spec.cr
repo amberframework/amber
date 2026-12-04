@@ -270,6 +270,154 @@ describe "Amber::HTTP2::Client request lifecycle" do
     end
   end
 
+  describe "HTTP/1.1 connections after the block" do
+    it "returns as the block does when a large rest of the body trickles in" do
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        socket << "HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nfirst"
+        socket.flush
+        20.times do
+          sleep 300.milliseconds
+          socket << "x"
+          socket.flush
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 1.second,
+        request_timeout: 2.seconds)
+      started_at = Time.instant
+      client.get("/big") { |response| response.body_io.read(Bytes.new(5)) }
+      (Time.instant - started_at).should be < 500.milliseconds
+      client.close
+      server.close
+    end
+
+    it "reads a small rest of the body and keeps the connection for the next request" do
+      accepted_count = Atomic(Int32).new(0)
+      server = serving_raw_http1 do |socket|
+        accepted_count.add(1)
+        3.times do
+          read_request_head(socket)
+          socket << "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n" << ("r" * 1000)
+          socket.flush
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port)
+      3.times do
+        client.get("/") { |response| response.body_io.read(Bytes.new(10)) }
+      end
+      accepted_count.get.should eq 1
+      client.close
+      server.close
+    end
+  end
+
+  describe "HTTP/1.1 request timeout" do
+    it "bounds a response head the server trickles byte by byte" do
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        "HTTP/1.1 200 OK\r\nX-Slow: ssssssssssssssssssssssssssssssssssssssss\r\nContent-Length: 0\r\n\r\n".each_char do |char|
+          socket << char
+          socket.flush
+          sleep 50.milliseconds
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 1.second,
+        request_timeout: 500.milliseconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /request timeout/) { client.get("/") }
+      (Time.instant - started_at).should be < 1.second
+      client.close
+      server.close
+    end
+  end
+
+  describe "#max_http1_connections" do
+    it "caps the HTTP/1.1 connections, and the requests over it wait for one" do
+      running = Atomic(Int32).new(0)
+      most_running = Atomic(Int32).new(0)
+      handler = ->(context : HTTP::Server::Context) do
+        now_running = running.add(1) + 1
+        most_running.max(now_running)
+        sleep 100.milliseconds
+        running.sub(1)
+        context.response.print "done"
+      end
+      serving_http1(handler) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 2)
+        client.get("/").body.should eq "done"
+        results = Channel(String).new(6)
+        6.times { spawn { results.send(client.get("/").body) } }
+        Array.new(6) { results.receive }.should eq ["done"] * 6
+        most_running.get.should be <= 2
+        client.close
+      end
+    end
+
+    it "raises TimeoutError when no connection frees up within the clock" do
+      handler = ->(context : HTTP::Server::Context) do
+        sleep 1.second
+        context.response.print "slow"
+      end
+      serving_http1(handler) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 1, read_timeout: 300.milliseconds)
+        client.read_timeout = 3.seconds
+        client.get("/").body.should eq "slow"
+        spawn { client.get("/") rescue nil }
+        sleep 50.milliseconds
+        client.read_timeout = 200.milliseconds
+        expect_raises(Amber::HTTP2::Client::TimeoutError, /HTTP\/1.1 connection became free/) { client.get("/") }
+        client.close
+      end
+    end
+  end
+
+  describe "#close" do
+    it "returns at once while a request is blocked writing its body, which then fails" do
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        sleep 3.seconds
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port)
+      outcome = Channel(String).new(1)
+      spawn do
+        client.post("/", body: "u" * 64_000_000)
+        outcome.send("finished")
+      rescue error : Amber::HTTP2::Client::Error
+        outcome.send(error.class.name)
+      end
+      sleep 300.milliseconds
+      started_at = Time.instant
+      client.close
+      (Time.instant - started_at).should be < 100.milliseconds
+      select
+      when result = outcome.receive
+        result.should eq "Amber::HTTP2::Client::ConnectionLostError"
+      when timeout(1.second)
+        fail "the blocked request did not end after close"
+      end
+      server.close
+    end
+  end
+
+  describe "a shared dial that fails" do
+    it "gives each waiting request an error object of its own" do
+      client = Amber::HTTP2::Client.new("10.255.255.1", 81, connect_timeout: 500.milliseconds)
+      errors = Channel(Exception?).new(20)
+      20.times do
+        spawn do
+          client.get("/")
+          errors.send(nil)
+        rescue error
+          errors.send(error)
+        end
+      end
+      list_of_errors = Array.new(20) { errors.receive }.compact
+      list_of_errors.size.should eq 20
+      list_of_errors.all?(Amber::HTTP2::Client::Error).should be_true
+      list_of_errors.map(&.object_id).uniq.size.should eq 20
+    end
+  end
+
   describe "GOAWAY with an error code" do
     it "lets the streams at or below its last stream id finish" do
       server = HTTP2HostileServer.new do |peer, _index|

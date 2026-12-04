@@ -15,7 +15,8 @@ module Amber::HTTP2
       decompresses : Bool,
       max_response_body_bytesize : Int64,
       deflate_decode_limits : DeflateLimits,
-      brotli_decode_limits : BrotliLimits do
+      brotli_decode_limits : BrotliLimits,
+      max_http1_connections : Int32 do
       # Whether the request asks for coded responses and decodes them.
       def decompresses? : Bool
         @decompresses

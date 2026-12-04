@@ -100,4 +100,10 @@ describe "Amber::HTTP2::Client over TLS" do
     outcome.value_for("http1_stream").should eq("100000"), outcome.output
     outcome.value_for("http1_after_stream").should eq("hello HTTP/1.1"), outcome.output
   end
+  it "closes at once while a request is blocked writing its body over TLS" do
+    outcome = TLSHTTP2ClientProbe.outcome
+    closed_after = outcome.value_for("http1_close_while_writing_ms").try(&.to_i) || Int32::MAX
+    closed_after.should be < 200
+    outcome.value_for("http1_close_while_writing_outcome").should eq("Amber::HTTP2::Client::ConnectionLostError"), outcome.output
+  end
 end

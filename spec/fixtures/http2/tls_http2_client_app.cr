@@ -42,6 +42,9 @@ private class TLSClientSpecHandler
         response.write(Bytes.new(count) { |index| ((offset + index) % 251).to_u8 })
         written += count
       end
+    when "/stall"
+      # Reads none of the request body, so a large upload blocks.
+      sleep 3.seconds
     when "/empty"
       response.status_code = 204
     when "/gzip"
@@ -133,6 +136,30 @@ report("http1_stream") do
 end
 report("http1_after_stream") { http1_client.get("/hello").body }
 http1_client.close
+
+# A request blocked writing a large body over TLS (the server reads none of
+# it): `close` must return at once, without waiting on the TLS socket's
+# write lock, and the request must fail.
+stalled_client = Amber::HTTP2::Client.new("localhost", http1_address.port, client_context(ca_file))
+stalled_outcome = Channel(String).new(1)
+spawn do
+  stalled_client.post("/stall", body: "u" * 64_000_000)
+  stalled_outcome.send("finished")
+rescue error : Amber::HTTP2::Client::Error
+  stalled_outcome.send(error.class.name)
+end
+sleep 500.milliseconds
+close_started_at = Time.instant
+stalled_client.close
+STDOUT.puts "http1_close_while_writing_ms=#{(Time.instant - close_started_at).total_milliseconds.to_i}"
+report("http1_close_while_writing_outcome") do
+  select
+  when outcome = stalled_outcome.receive
+    outcome
+  when timeout(2.seconds)
+    "still blocked"
+  end
+end
 
 server.close
 http1_server.close

@@ -11,22 +11,26 @@ module Amber::HTTP2
     # its idle list (or opens a new one) and gives it back once the request
     # is done, so no lock is held while the caller reads the response, and a
     # request made meanwhile, even from inside the caller's block, gets a
-    # connection of its own.
+    # connection of its own (up to `Client#max_http1_connections`).
     class HTTP1Session
       # The `Client#close` count when the session was opened; a session that
       # a `close` overtook is closed instead of kept.
       getter generation : Int32
 
-      @is_usable = true
+      # False once the session may serve no more requests.
+      @is_usable = Atomic(Bool).new(true)
+      # False once the socket is closed; swapped, so one closer closes it.
+      @is_open = Atomic(Bool).new(true)
       @exchange_count = 0
 
-      # *write_timeout* bounds each write to a server that takes no bytes.
-      # The client passes its PING timeout, the same bound its HTTP/2
-      # connections give a silent server, so both protocols give up on a
-      # stalled server alike.
       # *tcp_socket* is the TCP connection under *socket* (the same object
-      # in plaintext); `close` shuts it down first, which wakes a read in
-      # flight.
+      # in plaintext); `close` and `shut_down` act on it directly, which
+      # wakes a read or write in flight.
+      #
+      # *write_timeout* bounds each write to a server that takes no bytes
+      # when no request clock applies. The client passes its PING timeout,
+      # the same bound its HTTP/2 connections give a silent server, so both
+      # protocols give up on a stalled server alike.
       def initialize(@socket : IO, @tcp_socket : TCPSocket, @generation : Int32, write_timeout : Time::Span)
         socket = @socket
         socket.write_timeout = write_timeout if socket.responds_to?(:write_timeout=)
@@ -34,38 +38,32 @@ module Amber::HTTP2
 
       # Whether another request may use this connection.
       def usable? : Bool
-        @is_usable
-      end
-
-      # Bounds the next read from the server.
-      def read_timeout=(timeout : Time::Span) : Time::Span
-        socket = @socket
-        socket.read_timeout = timeout if socket.responds_to?(:read_timeout=)
-        timeout
+        @is_usable.get
       end
 
       # Sends *request* and returns the response head: status, header
-      # fields, and the coded body still to read from `body_io`.
+      # fields, and the coded body still to read from `body_io`. Every read
+      # and write, the body's included, is bounded by *clock*.
       #
       # Only transport failures are handled here. A connection that served
       # earlier requests may have been closed by the server meanwhile; when
       # it fails before any response arrives and *request* is replayable
       # (stdlib's `HTTP::Request#replayable?`), this raises
       # `UnusableConnectionError` so the client sends it again on a new
-      # connection. A read that runs out of time raises `TimeoutError`; any
-      # other failure, `ConnectionLostError`.
+      # connection. A wait the clock does not allow raises `TimeoutError`;
+      # any other failure, `ConnectionLostError`.
       def send_request(request : ::HTTP::Request, clock : RequestClock) : ::HTTP::Client::Response
-        raise UnusableConnectionError.new("The HTTP/1.1 connection is closed") unless @is_usable
+        raise UnusableConnectionError.new("The HTTP/1.1 connection is closed") unless usable?
         is_reused = @exchange_count > 0
         @exchange_count += 1
-        self.read_timeout = clock.next_wait
+        clocked_io = ClockedIO.new(@socket, clock)
         response = begin
-          request.to_io(@socket)
-          @socket.flush
-          ::HTTP::Client::Response.from_io?(@socket, ignore_body: request.ignore_body?, decompress: false) { |head| head }
-        rescue error : IO::TimeoutError
+          request.to_io(clocked_io)
+          clocked_io.flush
+          ::HTTP::Client::Response.from_io?(clocked_io, ignore_body: request.ignore_body?, decompress: false) { |head| head }
+        rescue error : Client::Error
           close
-          raise clock.timeout_error("No HTTP/1.1 response arrived")
+          raise error
         rescue error : IO::Error
           close
           if is_reused && request.replayable?
@@ -81,27 +79,22 @@ module Amber::HTTP2
         response
       end
 
-      # Skips what is left of *response*'s body, so the next response starts
-      # at its status line, and gives the connection up when that fails or
-      # the server asked to close it.
-      def finish(response : ::HTTP::Client::Response) : Nil
-        return unless @is_usable
-        if body_io = response.body_io?
-          begin
-            body_io.skip_to_end
-          rescue error : IO::Error
-            Log.debug { "HTTP/1.1 client connection: the body could not be skipped: #{error.message}" }
-            close
-            return
-          end
-        end
-        close unless response.keep_alive?
+      # Ends the session from another fiber than the one using it: shuts
+      # both directions of the TCP connection down, which wakes the owner's
+      # read or write at once, and leaves closing the socket to the owner.
+      # It never waits, not even on a TLS socket's write lock.
+      def shut_down : Nil
+        @is_usable.set(false)
+        return unless @is_open.get
+        Client.shut_down_reading(@tcp_socket)
+        Client.shut_down_writing(@tcp_socket)
       end
 
-      # Closes the connection.
+      # Closes the connection. Called by the request that owns it, or for
+      # an idle session; the first caller closes the socket.
       def close : Nil
-        return unless @is_usable
-        @is_usable = false
+        @is_usable.set(false)
+        return unless @is_open.swap(false)
         Client.shut_down_reading(@tcp_socket)
         @socket.close
       rescue error : IO::Error
