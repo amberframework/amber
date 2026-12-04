@@ -28,8 +28,15 @@ RELAY_PORT = CONFIG.fetch("relay_port")
 OUT = CONFIG.fetch("out_dir")
 LOADGEN_INTERFACE = CONFIG.fetch("loadgen_interface")
 TARGET_INTERFACE = CONFIG.fetch("target_interface")
-SSH = ["ssh", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "root@#{TARGET}"]
-SCP = ["scp", "-q", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes"]
+# One ssh connection to the target, reused by every call (ControlMaster), so polling the target
+# during a measured step costs it no new key exchange.
+SSH_SHARED = ["-o", "ControlMaster=auto", "-o", "ControlPath=/root/.ssh/cm-game-%r@%h", "-o", "ControlPersist=900"]
+SSH = ["ssh", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", *SSH_SHARED, "root@#{TARGET}"]
+SCP = ["scp", "-q", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes", *SSH_SHARED]
+# Every phone holds one socket; PLAN 11a.4 asks for 200,000 descriptors on both machines.
+GENERATOR_OPEN_FILES = 200_000
+# A step whose load generator was busier than this is excluded (PLAN 11a.3d).
+LOADGEN_BUSY_LIMIT = 0.70
 UNIT = "game-relay"
 RELAY_HOME = "/opt/amber-bench/relay_home"
 SAMPLER_DIR = "/var/lib/amber-bench/game-sampler"
@@ -153,6 +160,14 @@ def tls_proof(dir)
   File.write(File.join(dir, "tls_probe.txt"), probe)
 end
 
+# Both machines' clock sync state: steps are matched to the target's samples by wall clock.
+def record_clocks(dir)
+  command = "date -u +%s.%N; timedatectl show-timesync --all 2>&1 | grep -E 'NTPMessage|ServerAddress|Offset|RootDistance' | head -8; timedatectl status 2>&1 | grep -i synchronized"
+  text = +"== load generator\n" << Open3.capture2e("bash", "-c", command).first
+  text << "== target\n" << on_target(command)
+  File.write(File.join(dir, "clocks.txt"), text)
+end
+
 # One relay, one generator run over LIST_OF_STEPS, everything sampled; returns the phase record.
 def phase(name, list_of_steps, step_seconds, warmup_seconds)
   dir = File.join(OUT, name)
@@ -161,6 +176,7 @@ def phase(name, list_of_steps, step_seconds, warmup_seconds)
   tls_proof(dir) if name == "ramp"
   log "#{name}: relay pid #{pid}; settling #{CONFIG.fetch("settle_seconds")} s, then #{list_of_steps.join(",")} games"
   start_sampler(pid)
+  record_clocks(dir)
   sleep CONFIG.fetch("settle_seconds")
   snapshots = {"before" => {"target" => target_counters, "loadgen" => interface_counters, "unix_s" => Time.now.to_f}}
   stop = {now: false}
@@ -169,7 +185,9 @@ def phase(name, list_of_steps, step_seconds, warmup_seconds)
   report = File.join(dir, "relay_load.jsonl")
   command = generator_command(list_of_steps, step_seconds, warmup_seconds, report)
   File.write(File.join(dir, "generator_command.txt"), command.join(" ") + "\n")
-  generator_pid = Process.spawn(*command, out: [File.join(dir, "generator.out"), "w"], err: [:child, :out])
+  generator_pid = Process.spawn(*command, out: [File.join(dir, "generator.out"), "w"], err: [:child, :out],
+                                rlimit_nofile: [GENERATOR_OPEN_FILES, GENERATOR_OPEN_FILES])
+  File.write(File.join(dir, "generator_limits.txt"), File.read("/proc/#{generator_pid}/limits")) rescue nil
   memory_thread = watch_memory(generator_pid, stop, verdict)
   _, status = Process.wait2(generator_pid)
   stop[:now] = true
@@ -185,7 +203,7 @@ def phase(name, list_of_steps, step_seconds, warmup_seconds)
   record = {"phase" => name, "list_of_steps" => list_of_steps, "step_seconds" => step_seconds, "relay_pid" => pid,
             "relay_alive_at_end" => relay_alive, "generator_exit_status" => status.exitstatus,
             "generator_verdict" => verdict_line, "memory_floor" => verdict[:memory_floor],
-            "steps" => step_lines.map { |line| step_figures(line, dir) }}
+            "steps" => step_lines.each_with_index.map { |line, index| step_figures(line, index.zero? ? nil : step_lines[index - 1], dir) }}
   record["passed"] = record["steps"].size == list_of_steps.size && verdict_line.nil? && verdict[:memory_floor].nil? && relay_alive &&
                      record["steps"].all? { |s| s["passed"] }
   File.write(File.join(dir, "steps.json"), JSON.pretty_generate(record))
@@ -205,13 +223,12 @@ def nearest(rows, unix_s)
 end
 
 # Figures for one generator step line, from the target's samples over the same seconds.
-def step_figures(line, dir)
+def step_figures(line, previous_line, dir)
   from = line.fetch("measured_from_unix_s")
   to = line.fetch("measured_to_unix_s")
   relay = tsv(File.join(dir, "relay.tsv"))
   machine = tsv(File.join(dir, "proc_stat.tsv"))
   loadgen = tsv(File.join(dir, "loadgen_proc_stat.tsv"))
-  sockets = tsv(File.join(dir, "sockstat.tsv"))
   first = nearest(relay, from)
   last = nearest(relay, to)
   seconds = last["unix_s"] - first["unix_s"]
@@ -231,40 +248,65 @@ def step_figures(line, dir)
   rss_kb = median.(window.map { |r| r["rss_kb"] })
   anon_kb = median.(window.map { |r| r["anonymous_kb"] })
   baseline = relay.first
-  base_tcp = sockets.first
-  tcp_window = sockets.select { |r| r["unix_s"] >= from && r["unix_s"] <= to }
-  tcp_pages = median.(tcp_window.map { |r| r["tcp_mem_pages"] })
+  # Kernel memory: unreclaimable slab (socket objects, TCP and TLS-sized kmalloc caches) over the
+  # relay at rest; and the whole machine's drop in MemAvailable, process and kernel together.
+  slab_kb = median.(window.map { |r| r["sunreclaim_kb"] })
+  available_kb = median.(window.map { |r| r["mem_available_kb"] })
   games = line.fetch("games_running")
-  players = games * PHONES_PER_GAME
+  # Players measured: hosts (one per running game) plus the guests the generator holds seated.
+  players = line.fetch("screens") + games
   messages_in = line.fetch("relay_in_messages_per_s")   # phones to relay (generator sent)
   messages_out = line.fetch("relay_out_messages_per_s") # relay to phones (generator heard)
   messages_per_s = messages_in + messages_out
   payload_bytes_per_s = (line.fetch("relay_in_kib_per_s") + line.fetch("relay_out_kib_per_s")) * 1024
   min_available = window.map { |r| r["mem_available_kb"] }.min
+  cumulative_rejoins = ->(step) { step ? step["rejoins_welcomed"].to_i + step["rejoins_turned_away"].to_i : 0 }
+  per = ->(cpu_seconds, rate) { rate.zero? || cpu_seconds.nil? || seconds.zero? ? nil : (cpu_seconds / seconds / rate * 1_000_000).round(2) }
+  per_player = ->(kb) { players.zero? || kb.nil? ? nil : (kb / players).round(2) }
   figures = {
     "games" => line["games"], "games_running" => games, "players" => players, "games_refused" => line["games_refused"],
     "measured_seconds" => (to - from).round(2),
     "delivery_p50_ms" => line["delivery_p50_ms"], "delivery_p99_ms" => line["delivery_p99_ms"], "delivery_max_ms" => line["delivery_max_ms"],
     "position_p99_ms" => line["position_p99_ms"], "world_p99_ms" => line["world_p99_ms"], "delivery_samples" => line["delivery_samples"],
-    "messages_lost" => line["messages_lost"], "games_with_lost_messages" => line["games_with_lost_messages"],
-    "messages_out_of_order" => line["messages_out_of_order"],
-    "rejoins" => line["rejoins_welcomed"].to_i + line["rejoins_turned_away"].to_i,
+    "messages_lost" => line["messages_lost"], "messages_undelivered" => line["messages_undelivered"],
+    "games_with_lost_messages" => line["games_with_lost_messages"], "messages_out_of_order" => line["messages_out_of_order"],
+    "phones_gone" => line["phones_gone"],
+    "rejoins_this_step" => cumulative_rejoins.(line) - cumulative_rejoins.(previous_line),
+    "rejoins_turned_away_since_start" => line["rejoins_turned_away"].to_i,
     "relay_messages_in_per_s" => messages_in, "relay_messages_out_per_s" => messages_out,
     "relay_cpu_share_of_one_vcpu" => seconds.zero? ? nil : (relay_cpu_seconds / seconds).round(4),
-    "relay_cpu_us_per_message" => messages_per_s.zero? ? nil : (relay_cpu_seconds / seconds / messages_per_s * 1_000_000).round(2),
-    "target_cpu_us_per_message" => messages_per_s.zero? || target_cpu["busy_cpu_seconds"].nil? ? nil : (target_cpu["busy_cpu_seconds"] / seconds / messages_per_s * 1_000_000).round(2),
+    # Per message handled, in or out (one position in is three out to the other phones).
+    "relay_cpu_us_per_message_handled" => per.(relay_cpu_seconds, messages_per_s),
+    # Per message a phone sends, with its three deliveries.
+    "relay_cpu_us_per_relayed_message" => per.(relay_cpu_seconds, messages_in),
+    "machine_cpu_us_per_message_handled" => per.(target_cpu["busy_cpu_seconds"], messages_per_s),
     "target_busy_share" => target_cpu["busy_share"], "target_softirq_share" => target_cpu["softirq_share"], "target_steal_share" => target_cpu["steal_share"],
     "loadgen_busy_share" => loadgen_cpu["busy_share"],
     "relay_rss_kb_median" => rss_kb, "relay_anonymous_kb_median" => anon_kb, "relay_rss_kb_at_rest" => baseline["rss_kb"],
+    # Growth of the relay's resident memory over the relay at rest, GC heap headroom included.
     "process_kb_per_room" => games.zero? || rss_kb.nil? ? nil : ((rss_kb - baseline["rss_kb"]) / games).round(1),
-    "process_kb_per_player" => players.zero? || rss_kb.nil? ? nil : ((rss_kb - baseline["rss_kb"]) / players).round(2),
-    "kernel_tcp_kb_per_player" => players.zero? || tcp_pages.nil? ? nil : ((tcp_pages - base_tcp["tcp_mem_pages"]) * 4 / players).round(2),
+    "process_kb_per_player" => per_player.(rss_kb && rss_kb - baseline["rss_kb"]),
+    "kernel_slab_kb_per_player" => per_player.(slab_kb && slab_kb - baseline["sunreclaim_kb"]),
+    "machine_kb_per_player" => per_player.(available_kb && baseline["mem_available_kb"] - available_kb),
     "mem_available_kb_min" => min_available,
     "payload_bytes_per_player_per_s" => players.zero? ? nil : (payload_bytes_per_s / players).round(1),
     "generator_cpu_percent" => line["generator_cpu_percent"],
   }
-  figures["passed"] = line["delivery_p99_ms"].to_f <= CONFIG.fetch("p99_limit_ms") && line["messages_lost"].to_i.zero? &&
-                      line["games_refused"].to_i.zero? && games == line["games"] && (min_available.nil? || min_available >= MEMORY_FLOOR_KB)
+  reasons = []
+  reasons << "p99 #{line["delivery_p99_ms"]} ms over #{CONFIG.fetch("p99_limit_ms")}" if line["delivery_p99_ms"].to_f > CONFIG.fetch("p99_limit_ms")
+  reasons << "no deliveries" if line["delivery_samples"].to_i.zero?
+  reasons << "#{line["messages_lost"]} lost" unless line["messages_lost"].to_i.zero?
+  reasons << "#{line["messages_undelivered"]} undelivered" unless line["messages_undelivered"].to_i.zero?
+  reasons << "#{line["phones_gone"]} phones gone" unless line["phones_gone"].to_i.zero?
+  reasons << "#{figures["rejoins_this_step"]} rejoins" unless figures["rejoins_this_step"].zero?
+  reasons << "#{line["games_refused"]} games refused" unless line["games_refused"].to_i.zero?
+  reasons << "#{games} of #{line["games"]} games running" unless games == line["games"]
+  reasons << "#{players} players measured, #{line["games"] * PHONES_PER_GAME} asked" unless players == line["games"] * PHONES_PER_GAME
+  reasons << "target MemAvailable #{min_available.round} KiB under the floor" if min_available && min_available < MEMORY_FLOOR_KB
+  figures["excluded"] = loadgen_cpu["busy_share"].to_f > LOADGEN_BUSY_LIMIT
+  reasons << "excluded: load generator #{(loadgen_cpu["busy_share"] * 100).round(1)}% busy" if figures["excluded"]
+  figures["fail_reasons"] = reasons
+  figures["passed"] = reasons.empty?
   figures
 end
 
@@ -274,7 +316,7 @@ def wire_figures(dir, record)
   snapshots = JSON.parse(File.read(File.join(dir, "snapshots.json")))
   seconds = snapshots["after"]["unix_s"] - snapshots["before"]["unix_s"]
   delta = ->(who, key) { snapshots["after"][who][key] - snapshots["before"][who][key] }
-  {"method" => "target interface byte counters over the whole phase (games opening included) divided by its seconds; per player uses the phase's largest step",
+  {"method" => "target interface byte counters over the whole phase (games opening, warmups and the ssh polling included) divided by its seconds; per player is meaningful for holds only (one game count throughout)",
    "phase_seconds" => seconds.round(1), "target_rx_bytes" => delta.("target", "rx_bytes"), "target_tx_bytes" => delta.("target", "tx_bytes"),
    "target_rx_packets" => delta.("target", "rx_packets"), "target_tx_packets" => delta.("target", "tx_packets")}
 end
@@ -287,6 +329,8 @@ begin
   ramp["wire"] = wire_figures(File.join(OUT, "ramp"), ramp)
   summary["ramp"] = ramp
   passing = ramp["steps"].take_while { |s| s["passed"] }.map { |s| s["games"] }
+  # A ramp the generator stopped (its own CPU) has not found the relay's limit.
+  summary["ramp_limited_by_generator"] = ramp.dig("generator_verdict", "reason") == "generator_cpu" || ramp["steps"].any? { |s| s["excluded"] }
   candidates = CONFIG.fetch("ramp_steps").select { |g| g <= (passing.last || 0) }.reverse
   candidates = [CONFIG.fetch("ramp_steps").first] if candidates.empty?
   summary["holds"] = []

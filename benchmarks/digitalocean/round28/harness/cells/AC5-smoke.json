@@ -5,7 +5,7 @@
   "target_size": "s-1vcpu-512mb-10gb",
   "loadgen_size": "s-8vcpu-16gb-intel",
   "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; per-step load-generator CPU (loadgen_busy_share) and the generator CPU cap prove its headroom.",
-  "purpose": "Smoke run of the AC5 pipeline: one pair, two short ramp steps, a 40-second hold.",
+  "purpose": "Smoke run of the AC5 pipeline: one pair, a 10-room and a 300-room (1,200-socket, past the default 1,024 open files) ramp step, and a 40-second hold.",
   "compiler": "D-new",
   "relay_build_flags": [
     "--release",
@@ -19,7 +19,7 @@
     "-Dpreview_mt",
     "-Dexecution_context"
   ],
-  "kit_commit": "d0abce09727eb6aab4e5ef349ee02e6501cf7c43",
+  "kit_commit": "6062d7f15a4be82fe608b48e93314133e312b683",
   "generator_arguments": [
     "--form",
     "compact",
@@ -35,7 +35,7 @@
   "generator_note": "compact positions at 6 a second per phone (web/kit/peer_motion.js POSITION_SEND_MS 167), host worlds 2.61 a second with a 2,500-byte pad (the generator defaults, measured active play), every guest relay-fed (no direct links): the relay-only worst case. The p95 limit is set out of the way so the ramp stops on the p99 rule (--strain-p99-ms) or a lost message (--strain-on-loss); --generator-cpu-limit 560 is 70% of the 8 vCPUs (PLAN 11a.3d).",
   "ramp_steps": [
     10,
-    25
+    300
   ],
   "step_seconds": 20,
   "warmup_seconds": 5,
@@ -46,5 +46,7 @@
   "p99_limit_ms": 50,
   "memory_floor_kb": 32768,
   "settle_seconds": 10,
-  "session_prefix": "ac5smoke"
+  "session_prefix": "ac5smoke",
+  "pair_deadline_seconds": 1200,
+  "pair_deadline_note": "timeout on the pair run, so a hung step cannot keep droplets past the 3-hour limit (PLAN 11a.5)"
 }

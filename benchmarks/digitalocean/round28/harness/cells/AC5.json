@@ -19,7 +19,7 @@
     "-Dpreview_mt",
     "-Dexecution_context"
   ],
-  "kit_commit": "d0abce09727eb6aab4e5ef349ee02e6501cf7c43",
+  "kit_commit": "6062d7f15a4be82fe608b48e93314133e312b683",
   "generator_arguments": [
     "--form",
     "compact",
@@ -61,5 +61,7 @@
   "hold_attempts": 3,
   "p99_limit_ms": 50,
   "memory_floor_kb": 32768,
-  "settle_seconds": 10
+  "settle_seconds": 10,
+  "pair_deadline_seconds": 6600,
+  "pair_deadline_note": "timeout on the pair run, so a hung step cannot keep droplets past the 3-hour limit (PLAN 11a.5)"
 }

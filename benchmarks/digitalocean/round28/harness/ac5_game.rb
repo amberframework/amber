@@ -193,7 +193,7 @@ def ac5_session(cells_path, kit_repo, alongside = [])
       log "pair#{k} game cells starting"
       begin
         File.write(File.join(out_dir, "session", "run_game_cells-pair#{k}.log"),
-                   ssh!(loadgen["public_ip"], "ruby /opt/amber-bench/harness/remote/run_game_cells.rb /opt/amber-bench/game_config.json"))
+                   ssh!(loadgen["public_ip"], "timeout #{plan.fetch("pair_deadline_seconds")} ruby /opt/amber-bench/harness/remote/run_game_cells.rb /opt/amber-bench/game_config.json"))
       ensure
         FileUtils.mkdir_p(File.join(out_dir, "pair#{k}"))
         rsync!("root@#{loadgen["public_ip"]}:/opt/amber-bench/results/game/", "#{out_dir}/pair#{k}/")
