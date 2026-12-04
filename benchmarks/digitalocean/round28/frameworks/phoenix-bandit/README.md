@@ -87,4 +87,6 @@ The Phoenix peer for Round 28 AC6 (`../../AC6`, contract in the vault's `AC6/INT
 ## Server process tree and memory
 
 One OS process (`beam.smp`, the run.sh PID) and its `erl_child_setup` port helper. Idle memory
-at rest on the target is recorded in the AC6 evidence folder (`frameworks-a2/`).
+at rest on a fresh s-1vcpu-512mb-10gb target (2026-12-04, 30 s after start, no connections):
+157 MiB RSS, 124 MiB PSS, 86 MiB anonymous, 19 threads with MODE=tls (both processes); the same
+30 s after a smoke run. Raw files: vault `reports/amber-capacity-2026-12-03/AC6/frameworks-a2/`.

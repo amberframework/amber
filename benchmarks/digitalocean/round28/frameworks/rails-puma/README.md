@@ -97,5 +97,6 @@ The Rails peer for Round 28 AC6 (`../../AC6`, contract in the vault's `AC6/INTER
 ## Server process tree and memory
 
 Single mode: one OS process (`ruby`, the run.sh PID) with Puma's thread pool, reactor and
-listener threads. Idle memory at rest on the target is recorded in the AC6 evidence folder
-(`frameworks-a2/`).
+listener threads. Idle memory at rest on a fresh s-1vcpu-512mb-10gb target (2026-12-04, 30 s after start, no
+connections): 82 MiB RSS, 77 MiB PSS, 64 MiB anonymous, 8 threads with MODE=tls; 87 MiB RSS
+30 s after a smoke run. Raw files: vault `reports/amber-capacity-2026-12-03/AC6/frameworks-a2/`.
