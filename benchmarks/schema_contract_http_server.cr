@@ -14,6 +14,9 @@ require "../src/amber"
 {% elsif flag?(:benchmark_tls_beryl) %}
   require "../src/amber/tls"
 {% end %}
+{% if flag?(:benchmark_memory_census) %}
+  require "./memory_census"
+{% end %}
 
 module Amber::Benchmarks::SchemaContractHTTP
   extend self
@@ -199,6 +202,16 @@ module Amber::Benchmarks::SchemaContractHTTP
     {% end %}
   end
 
+  # Benchmark builds only (`-Dbenchmark_memory_census`): each SIGUSR2 appends a census of the
+  # reachable heap, fiber stacks and Beryl buffers to *path* (see `memory_census.cr`).
+  def install_memory_census(path : String) : Nil
+    {% if flag?(:benchmark_memory_census) %}
+      Amber::Benchmarks::MemoryCensus.install(path)
+    {% else %}
+      raise ArgumentError.new("--memory-census needs a build with -Dbenchmark_memory_census")
+    {% end %}
+  end
+
   # Raised when the server is asked for TLS but the binary was built without a TLS library.
   class TLSNotBuiltIn < Exception
     def initialize
@@ -263,13 +276,15 @@ module Amber::Benchmarks::SchemaContractHTTP
   end
 
   def run(host : String, port : Int32, filler_routes : Int32, payload_directory : String?, gc_stats_path : String? = nil,
-          tls_key_file : String? = nil, tls_cert_file : String? = nil, shadowed_routes : Int32 = 0) : Nil
+          tls_key_file : String? = nil, tls_cert_file : String? = nil, shadowed_routes : Int32 = 0,
+          memory_census_path : String? = nil) : Nil
     Amber::Schema::COSE.configure(KEY_PROVIDER)
     emit_payloads(payload_directory) if payload_directory
     install_routes(filler_routes)
     raise ArgumentError.new("--shadowed-routes cannot exceed --filler-routes") if shadowed_routes > filler_routes
     install_shadowed_routes(shadowed_routes)
     record_collector_statistics_on_signal(gc_stats_path) if gc_stats_path
+    install_memory_census(memory_census_path) if memory_census_path
 
     pipeline = Amber::Pipe::Pipeline.new
     pipeline.prepare_pipelines
@@ -297,6 +312,7 @@ gc_stats_path = nil.as(String?)
 tls_key_file = nil.as(String?)
 tls_cert_file = nil.as(String?)
 shadowed_routes = 0
+memory_census_path = nil.as(String?)
 
 OptionParser.parse do |parser|
   parser.banner = "Usage: schema_contract_http_server [options]"
@@ -306,10 +322,12 @@ OptionParser.parse do |parser|
   parser.on("--shadowed-routes=COUNT", "Unreachable routes drawn after the filler routes (AC1 pruning cells)") { |value| shadowed_routes = value.to_i }
   parser.on("--emit-payloads=PATH", "Write matched JSON, CBOR, and COSE request bodies") { |value| payload_directory = value }
   parser.on("--gc-stats=PATH", "Benchmark builds: append collector statistics to PATH on SIGUSR1") { |value| gc_stats_path = value }
+  parser.on("--memory-census=PATH", "Benchmark builds: append a memory census to PATH on SIGUSR2") { |value| memory_census_path = value }
   parser.on("--tls-key=PATH", "Serve HTTPS (TLS 1.3) with this PEM private key; needs --tls-cert") { |value| tls_key_file = value }
   parser.on("--tls-cert=PATH", "Serve HTTPS (TLS 1.3) with this PEM certificate chain; needs --tls-key") { |value| tls_cert_file = value }
 end
 
 abort "--tls-key and --tls-cert go together" if tls_key_file.nil? != tls_cert_file.nil?
 
-Amber::Benchmarks::SchemaContractHTTP.run(host, port, filler_routes, payload_directory, gc_stats_path, tls_key_file, tls_cert_file, shadowed_routes)
+Amber::Benchmarks::SchemaContractHTTP.run(host, port, filler_routes, payload_directory, gc_stats_path, tls_key_file, tls_cert_file, shadowed_routes,
+  memory_census_path)
