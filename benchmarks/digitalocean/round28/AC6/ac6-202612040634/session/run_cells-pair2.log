@@ -1,0 +1,86 @@
+2026-12-04T06:44:39Z pair2 smoke go-nethttp/own/T1/R1002: exit 0
+2026-12-04T06:44:39Z pair2 serving go-nethttp/own/T1/R1002 (pid 4427); warmup T1-go-nethttp-own-P0-C16-R1002
+2026-12-04T06:46:22Z pair2 T1-go-nethttp-own-P0-C16-R1002 pair2-run1 rps=18973 requests=1138550 statuses={"200"=>1138550} errors={}
+2026-12-04T06:47:50Z pair2 T1-go-nethttp-own-P0-C256-R1002 pair2-run1 rps=18640 requests=1118773 statuses={"200"=>1118773} errors={}
+2026-12-04T06:49:05Z pair2 T1-go-nethttp-own-P1-C16-R1002 pair2-run1 rps=13040 requests=782532 statuses={"200"=>782532} errors={}
+2026-12-04T06:50:21Z pair2 T1-go-nethttp-own-P1-C256-R1002 pair2-run1 rps=13845 requests=831194 statuses={"200"=>831194} errors={}
+2026-12-04T06:50:25Z pair2 smoke go-nethttp/caddy/T1/R1002: exit 0
+2026-12-04T06:50:25Z pair2 serving go-nethttp/caddy/T1/R1002 (pid 8038); warmup T1-go-nethttp-caddy-P0-C16-R1002
+2026-12-04T06:52:07Z pair2 T1-go-nethttp-caddy-P0-C16-R1002 pair2-run1 rps=3961 requests=237703 statuses={"200"=>237703} errors={}
+2026-12-04T06:53:34Z pair2 T1-go-nethttp-caddy-P0-C256-R1002 pair2-run1 rps=2135 requests=128305 statuses={"200"=>128305} errors={}
+2026-12-04T06:54:49Z pair2 T1-go-nethttp-caddy-P1-C16-R1002 pair2-run1 rps=2898 requests=173905 statuses={"200"=>173905} errors={}
+2026-12-04T06:56:05Z pair2 T1-go-nethttp-caddy-P1-C256-R1002 pair2-run1 rps=1711 requests=102823 statuses={"200"=>102823} errors={}
+2026-12-04T06:56:08Z pair2 smoke amber/own/dnew/T1/R1002: exit 0
+2026-12-04T06:56:08Z pair2 serving amber/own/dnew/T1/R1002 (pid 12071); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T06:57:54Z pair2 T1-amber-own-P0-C16-R1002 pair2-run1 rps=32695 requests=1961901 statuses={"200"=>1961901} errors={}
+2026-12-04T06:59:24Z pair2 T1-amber-own-P0-C256-R1002 pair2-run1 rps=22646 requests=1359181 statuses={"200"=>1359181} errors={}
+2026-12-04T07:00:41Z pair2 T1-amber-own-P1-C16-R1002 pair2-run1 rps=12825 requests=769596 statuses={"200"=>769596} errors={}
+2026-12-04T07:01:59Z pair2 T1-amber-own-P1-C256-R1002 pair2-run1 rps=10781 requests=647120 statuses={"200"=>647120} errors={}
+2026-12-04T07:02:02Z pair2 serving go-nethttp/own/T1/R1002 (pid 16124); warmup T1-go-nethttp-own-P0-C256-R1002
+2026-12-04T07:03:46Z pair2 T1-go-nethttp-own-P0-C256-R1002 pair2-run2 rps=20537 requests=1232747 statuses={"200"=>1232747} errors={}
+2026-12-04T07:05:02Z pair2 T1-go-nethttp-own-P1-C16-R1002 pair2-run2 rps=15902 requests=954211 statuses={"200"=>954211} errors={}
+2026-12-04T07:06:18Z pair2 T1-go-nethttp-own-P1-C256-R1002 pair2-run2 rps=12738 requests=764622 statuses={"200"=>764622} errors={}
+2026-12-04T07:06:22Z pair2 serving go-nethttp/caddy/T1/R1002 (pid 18888); warmup T1-go-nethttp-caddy-P0-C16-R1002
+2026-12-04T07:08:04Z pair2 T1-go-nethttp-caddy-P0-C16-R1002 pair2-run2 rps=3901 requests=234101 statuses={"200"=>234101} errors={}
+2026-12-04T07:09:32Z pair2 T1-go-nethttp-caddy-P0-C256-R1002 pair2-run2 rps=2048 requests=123185 statuses={"200"=>123185} errors={}
+2026-12-04T07:10:48Z pair2 T1-go-nethttp-caddy-P1-C16-R1002 pair2-run2 rps=2341 requests=140476 statuses={"200"=>140476} errors={}
+2026-12-04T07:12:04Z pair2 T1-go-nethttp-caddy-P1-C256-R1002 pair2-run2 rps=1680 requests=100932 statuses={"200"=>100932} errors={}
+2026-12-04T07:12:07Z pair2 serving amber/own/dnew/T1/R1002 (pid 22879); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T07:13:52Z pair2 T1-amber-own-P0-C16-R1002 pair2-run2 rps=33712 requests=2022960 statuses={"200"=>2022960} errors={}
+2026-12-04T07:15:22Z pair2 T1-amber-own-P0-C256-R1002 pair2-run2 rps=25228 requests=1514034 statuses={"200"=>1514034} errors={}
+2026-12-04T07:16:40Z pair2 T1-amber-own-P1-C16-R1002 pair2-run2 rps=14629 requests=877836 statuses={"200"=>877836} errors={}
+2026-12-04T07:17:57Z pair2 T1-amber-own-P1-C256-R1002 pair2-run2 rps=11938 requests=716576 statuses={"200"=>716576} errors={}
+2026-12-04T07:18:00Z pair2 serving go-nethttp/own/T1/R1002 (pid 26935); warmup T1-go-nethttp-own-P0-C16-R1002
+2026-12-04T07:19:44Z pair2 T1-go-nethttp-own-P0-C16-R1002 pair2-run2 rps=23304 requests=1398311 statuses={"200"=>1398311} errors={}
+2026-12-04T07:21:00Z pair2 T1-go-nethttp-own-P1-C16-R1002 pair2-run3 rps=15082 requests=904970 statuses={"200"=>904970} errors={}
+2026-12-04T07:22:16Z pair2 T1-go-nethttp-own-P1-C256-R1002 pair2-run3 rps=13896 requests=834303 statuses={"200"=>834303} errors={}
+2026-12-04T07:22:20Z pair2 serving go-nethttp/caddy/T1/R1002 (pid 29661); warmup T1-go-nethttp-caddy-P0-C16-R1002
+2026-12-04T07:24:02Z pair2 T1-go-nethttp-caddy-P0-C16-R1002 pair2-run3 rps=3768 requests=226118 statuses={"200"=>226118} errors={}
+2026-12-04T07:25:30Z pair2 T1-go-nethttp-caddy-P0-C256-R1002 pair2-run3 rps=2281 requests=137119 statuses={"200"=>137119} errors={}
+2026-12-04T07:26:46Z pair2 T1-go-nethttp-caddy-P1-C16-R1002 pair2-run3 rps=2863 requests=171820 statuses={"200"=>171820} errors={}
+2026-12-04T07:28:01Z pair2 T1-go-nethttp-caddy-P1-C256-R1002 pair2-run3 rps=1891 requests=113652 statuses={"200"=>113652} errors={}
+2026-12-04T07:28:05Z pair2 serving amber/own/dnew/T1/R1002 (pid 33703); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T07:29:51Z pair2 T1-amber-own-P0-C16-R1002 pair2-run3 rps=37416 requests=2245317 statuses={"200"=>2245317} errors={}
+2026-12-04T07:31:22Z pair2 T1-amber-own-P0-C256-R1002 pair2-run3 rps=23692 requests=1422075 statuses={"200"=>1422075} errors={}
+2026-12-04T07:32:39Z pair2 T1-amber-own-P1-C16-R1002 pair2-run3 rps=14078 requests=844716 statuses={"200"=>844716} errors={}
+2026-12-04T07:33:57Z pair2 T1-amber-own-P1-C256-R1002 pair2-run3 rps=11081 requests=665157 statuses={"200"=>665157} errors={}
+2026-12-04T07:34:00Z pair2 serving go-nethttp/own/T1/R1002 (pid 37830); warmup T1-go-nethttp-own-P0-C16-R1002
+2026-12-04T07:35:44Z pair2 T1-go-nethttp-own-P0-C16-R1002 pair2-run3 rps=21398 requests=1284031 statuses={"200"=>1284031} errors={}
+2026-12-04T07:37:12Z pair2 T1-go-nethttp-own-P0-C256-R1002 pair2-run3 rps=18419 requests=1105779 statuses={"200"=>1105779} errors={}
+2026-12-04T07:38:27Z pair2 T1-go-nethttp-own-P1-C256-R1002 pair2-run4 rps=14110 requests=846964 statuses={"200"=>846964} errors={}
+2026-12-04T07:38:32Z pair2 serving go-nethttp/caddy/T1/R1002 (pid 40824); warmup T1-go-nethttp-caddy-P0-C16-R1002
+2026-12-04T07:40:14Z pair2 T1-go-nethttp-caddy-P0-C16-R1002 pair2-run4 rps=3783 requests=226980 statuses={"200"=>226980} errors={}
+2026-12-04T07:41:41Z pair2 T1-go-nethttp-caddy-P0-C256-R1002 pair2-run4 rps=2100 requests=126142 statuses={"200"=>126142} errors={}
+2026-12-04T07:42:56Z pair2 T1-go-nethttp-caddy-P1-C16-R1002 pair2-run4 rps=3071 requests=184306 statuses={"200"=>184306} errors={}
+2026-12-04T07:44:12Z pair2 T1-go-nethttp-caddy-P1-C256-R1002 pair2-run4 rps=1809 requests=108699 statuses={"200"=>108699} errors={}
+2026-12-04T07:44:15Z pair2 serving amber/own/dnew/T1/R1002 (pid 44896); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T07:46:01Z pair2 T1-amber-own-P0-C16-R1002 pair2-run4 rps=34557 requests=2073723 statuses={"200"=>2073723} errors={}
+2026-12-04T07:47:31Z pair2 T1-amber-own-P0-C256-R1002 pair2-run4 rps=25631 requests=1538377 statuses={"200"=>1538377} errors={}
+2026-12-04T07:48:49Z pair2 T1-amber-own-P1-C16-R1002 pair2-run4 rps=15059 requests=903660 statuses={"200"=>903660} errors={}
+2026-12-04T07:50:06Z pair2 T1-amber-own-P1-C256-R1002 pair2-run4 rps=12402 requests=744457 statuses={"200"=>744457} errors={}
+2026-12-04T07:50:09Z pair2 serving go-nethttp/own/T1/R1002 (pid 48878); warmup T1-go-nethttp-own-P0-C16-R1002
+2026-12-04T07:51:53Z pair2 T1-go-nethttp-own-P0-C16-R1002 pair2-run4 rps=23284 requests=1397135 statuses={"200"=>1397135} errors={}
+2026-12-04T07:53:22Z pair2 T1-go-nethttp-own-P0-C256-R1002 pair2-run4 rps=20387 requests=1223669 statuses={"200"=>1223669} errors={}
+2026-12-04T07:54:37Z pair2 T1-go-nethttp-own-P1-C16-R1002 pair2-run4 rps=16061 requests=963726 statuses={"200"=>963726} errors={}
+2026-12-04T07:54:40Z pair2 serving go-nethttp/caddy/T1/R1002 (pid 51801); warmup T1-go-nethttp-caddy-P0-C16-R1002
+2026-12-04T07:56:23Z pair2 T1-go-nethttp-caddy-P0-C16-R1002 pair2-run5 rps=3500 requests=210004 statuses={"200"=>210004} errors={}
+2026-12-04T07:57:51Z pair2 T1-go-nethttp-caddy-P0-C256-R1002 pair2-run5 rps=2143 requests=128736 statuses={"200"=>128736} errors={}
+2026-12-04T07:59:07Z pair2 T1-go-nethttp-caddy-P1-C16-R1002 pair2-run5 rps=3135 requests=188139 statuses={"200"=>188139} errors={}
+2026-12-04T08:00:22Z pair2 T1-go-nethttp-caddy-P1-C256-R1002 pair2-run5 rps=1804 requests=108421 statuses={"200"=>108421} errors={}
+2026-12-04T08:00:26Z pair2 serving amber/own/dnew/T1/R1002 (pid 55882); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T08:02:13Z pair2 T1-amber-own-P0-C16-R1002 pair2-run5 rps=35426 requests=2125774 statuses={"200"=>2125774} errors={}
+2026-12-04T08:03:42Z pair2 T1-amber-own-P0-C256-R1002 pair2-run5 rps=27054 requests=1623652 statuses={"200"=>1623652} errors={}
+2026-12-04T08:05:00Z pair2 T1-amber-own-P1-C16-R1002 pair2-run5 rps=15160 requests=909671 statuses={"200"=>909671} errors={}
+2026-12-04T08:06:17Z pair2 T1-amber-own-P1-C256-R1002 pair2-run5 rps=10514 requests=631405 statuses={"200"=>631405} errors={}
+2026-12-04T08:06:21Z pair2 serving go-nethttp/own/T1/R1002 (pid 60051); warmup T1-go-nethttp-own-P0-C16-R1002
+2026-12-04T08:08:04Z pair2 T1-go-nethttp-own-P0-C16-R1002 pair2-run5 rps=23585 requests=1415228 statuses={"200"=>1415228} errors={}
+2026-12-04T08:09:32Z pair2 T1-go-nethttp-own-P0-C256-R1002 pair2-run5 rps=19233 requests=1154447 statuses={"200"=>1154447} errors={}
+2026-12-04T08:10:47Z pair2 T1-go-nethttp-own-P1-C16-R1002 pair2-run5 rps=14905 requests=894382 statuses={"200"=>894382} errors={}
+2026-12-04T08:12:03Z pair2 T1-go-nethttp-own-P1-C256-R1002 pair2-run5 rps=13754 requests=825693 statuses={"200"=>825693} errors={}
+2026-12-04T08:12:06Z pair2 serving go-nethttp/own/T1/R1002 (pid 63755); warmup T1-go-nethttp-own-idle-R1002
+2026-12-04T08:12:53Z pair2 T1-go-nethttp-own-idle-R1002 AT 1000 1000: target established=1000 rss=45324 kB available=233684 kB
+2026-12-04T08:13:20Z pair2 T1-go-nethttp-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T08:13:23Z pair2 serving go-nethttp/own/T1/R1002 (pid 64765); warmup T1-go-nethttp-own-P1-C256-R1002
+2026-12-04T08:13:38Z pair2 profiling go-nethttp/own/T1/R1002, pids 64765
+2026-12-04T08:14:27Z pair2 T1-go-nethttp-own-P1-C256-R1002 profile written
+2026-12-04T08:14:27Z pair2 all cells done

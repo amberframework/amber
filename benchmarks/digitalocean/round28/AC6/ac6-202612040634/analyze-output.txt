@@ -1,0 +1,31 @@
+| Cell | Runs kept | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | vs T0: CPU | vs T0: req/s | GC heap alloc B/req | Wire in/out B/req | New-conn CPU µs (T1: mostly resumed TLS) | Full TLS handshake CPU µs | Peak RSS MiB, median (range) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| T1-amber-own-P0-C16-R1002 | 14/15 | 33,508 | 29,328-37,416 | 0.426 | 2.176 | 28.2 |  |  | 1,522 | 229/182 | 591.9 | 633.9 | 15.7 (15.4-16.0) |
+| T1-amber-own-P0-C256-R1002 | 14/15 | 24,080 | 21,809-27,054 | 9.368 | 25.195 | 38.1 |  |  | 1,538 | 229/182 | 652.2 | 630.0 | 34.7 (34.4-35.9) |
+| T1-amber-own-P1-C16-R1002 | 11/15 | 14,119 | 12,368-15,232 | 0.995 | 4.398 | 67.6 |  |  | 16,581 | 552/320 | 623.3 | n/a | 32.8 (31.7-33.5) |
+| T1-amber-own-P1-C256-R1002 | 15/15 | 10,666 | 9,442-12,402 | 21.583 | 62.564 | 85.1 |  |  | 16,618 | 553/326 | 728.0 | n/a | 47.1 (46.4-48.8) |
+| T1-go-nethttp-caddy-P0-C16-R1002 | 15/15 | 3,628 | 3,263-4,230 | 3.778 | 13.641 | 263.9 |  |  | n/a | 229/211 | 981.2 | 1123.9 | 63.2 (62.2-63.8) |
+| T1-go-nethttp-caddy-P0-C256-R1002 | 15/15 | 2,085 | 1,841-2,328 | 117.731 | 257.876 | 447.5 |  |  | n/a | 233/280 | 1145.4 | 1088.1 | 113.0 (112.2-114.7) |
+| T1-go-nethttp-caddy-P1-C16-R1002 | 15/15 | 2,715 | 2,341-3,144 | 5.024 | 18.203 | 351.1 |  |  | n/a | 552/349 | 1086.7 | n/a | 69.6 (67.8-70.2) |
+| T1-go-nethttp-caddy-P1-C256-R1002 | 15/15 | 1,718 | 1,516-1,892 | 145.520 | 297.743 | 544.0 |  |  | n/a | 557/418 | 1289.2 | n/a | 113.4 (111.5-116.1) |
+| T1-go-nethttp-own-P0-C16-R1002 | 14/15 | 21,577 | 18,933-23,585 | 0.669 | 2.420 | 44.5 |  |  | n/a | 229/195 | 603.1 | 648.7 | 12.7 (12.4-13.1) |
+| T1-go-nethttp-own-P0-C256-R1002 | 15/15 | 19,233 | 17,830-21,029 | 12.699 | 29.160 | 50.8 |  |  | n/a | 229/195 | 681.5 | 663.3 | 22.7 (22.3-23.0) |
+| T1-go-nethttp-own-P1-C16-R1002 | 14/15 | 14,629 | 13,010-16,685 | 0.992 | 3.651 | 66.3 |  |  | n/a | 552/333 | 620.4 | n/a | 13.6 (13.1-13.8) |
+| T1-go-nethttp-own-P1-C256-R1002 | 15/15 | 13,101 | 12,110-14,220 | 18.827 | 44.981 | 74.7 |  |  | n/a | 553/336 | 709.3 | n/a | 22.7 (21.3-23.4) |
+
+| Idle cell | Level | Held (per pair) | On target | Process B/conn | Kernel TCP buffers B/conn | Kernel slab B/conn | Whole machine B/conn |
+|---|---|---|---|---:|---:|---:|---:|
+| T1-go-nethttp-own-idle-R1002 | level 0 | 0 / 0 / 0 | 0 / 0 / 0 | n/a | n/a | n/a | n/a |
+| T1-go-nethttp-own-idle-R1002 | AT 1000 | 1000 / 1000 / 1000 | 1000 / 1000 / 1000 | 32,203 | 0 | 3,785 | 66,486 |
+| T1-go-nethttp-own-idle-R1002 | after close | 0 / 0 / 0 | 0 / 0 / 0 | n/a | n/a | n/a | n/a |
+EXCLUDED T1-amber-own-P0-C16-R1002 pair3-run5: target steal above 10.0% for 11 s
+T1-amber-own-P0-C16-R1002 TLS ServerHellos: {"oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)"=>91, "oha new connections: complete connections"=>82, "openssl s_time -new: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake"=>99, "openssl s_time -new: complete connections"=>85, "oha new connections: server segments per connection (median of runs)"=>8.0, "oha new connections: server payload bytes per connection (median of runs)"=>478.0, "oha new connections: server segments holding only a record header, per connection (median of runs)"=>1.0, "openssl s_time -new: server segments per connection (median of runs)"=>8.0, "openssl s_time -new: server payload bytes per connection (median of runs)"=>997.0, "openssl s_time -new: server segments holding only a record header, per connection (median of runs)"=>1.0}
+EXCLUDED T1-amber-own-P0-C256-R1002 pair3-run3: target steal above 10.0% for 7 s
+EXCLUDED T1-amber-own-P1-C16-R1002 pair1-run1: target steal above 10.0% for 9 s
+EXCLUDED T1-amber-own-P1-C16-R1002 pair1-run4: target steal above 10.0% for 7 s
+EXCLUDED T1-amber-own-P1-C16-R1002 pair2-run1: target steal above 10.0% for 14 s
+EXCLUDED T1-amber-own-P1-C16-R1002 pair3-run1: target steal above 10.0% for 16 s
+T1-go-nethttp-caddy-P0-C16-R1002 TLS ServerHellos: {"oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake"=>34, "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)"=>106, "oha new connections: complete connections"=>119, "openssl s_time -new: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake"=>183, "openssl s_time -new: complete connections"=>150, "oha new connections: server segments per connection (median of runs)"=>3, "oha new connections: server payload bytes per connection (median of runs)"=>557, "oha new connections: server segments holding only a record header, per connection (median of runs)"=>0, "openssl s_time -new: server segments per connection (median of runs)"=>3.0, "openssl s_time -new: server payload bytes per connection (median of runs)"=>1057.0, "openssl s_time -new: server segments holding only a record header, per connection (median of runs)"=>0.0}
+EXCLUDED T1-go-nethttp-own-P0-C16-R1002 pair2-run1: target steal above 10.0% for 10 s
+T1-go-nethttp-own-P0-C16-R1002 TLS ServerHellos: {"oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)"=>116, "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake"=>31, "oha new connections: complete connections"=>125, "openssl s_time -new: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake"=>188, "openssl s_time -new: complete connections"=>167, "oha new connections: server segments per connection (median of runs)"=>3, "oha new connections: server payload bytes per connection (median of runs)"=>541, "oha new connections: server segments holding only a record header, per connection (median of runs)"=>0, "openssl s_time -new: server segments per connection (median of runs)"=>3.0, "openssl s_time -new: server payload bytes per connection (median of runs)"=>1041.0, "openssl s_time -new: server segments holding only a record header, per connection (median of runs)"=>0.0}
+EXCLUDED T1-go-nethttp-own-P1-C16-R1002 pair2-run1: target steal above 10.0% for 7 s
