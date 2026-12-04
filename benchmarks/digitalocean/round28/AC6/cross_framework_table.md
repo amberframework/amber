@@ -1,21 +1,21 @@
 # AC6 cross-framework table
 
-Generated 2026-12-04T11:17:21Z by `harness/analyze_ac6.rb` from 7 session(s): `ac6-202612040626`, `ac6-202612040634`, `ac6-202612040730`, `ac6-202612040740`, `ac6-202612040815`, `ac6-202612040917`, `ac6-202612040925`. Raw figures and per-unit breakdowns: `combined.json`.
+Generated 2026-12-04T11:55:59Z by `harness/analyze_ac6.rb` from 7 session(s): `ac6-202612040626`, `ac6-202612040634`, `ac6-202612040730`, `ac6-202612040740`, `ac6-202612040815`, `ac6-202612040917`, `ac6-202612040925`. Raw figures and per-unit breakdowns: `combined.json`.
 
-Every row is TLS 1.3 on the 1 vCPU, 512 MB droplet (`s-1vcpu-512mb-10gb`, nyc1), the 1,002-route table, keep-alive connections. Front `own`: the framework's own TLS server; `caddy`: Caddy terminates TLS and proxies HTTP/1.1 on loopback (its CPU and memory are included). CPU and memory cover the server's whole process tree. Busy memory per connection (256 connections only) is the median peak during the runs above the median of the same server freshly started and at rest, divided by 256 (at 16 connections the collector's heap swings are larger than the connections' share); idle memory per connection is at 1,000 held TLS connections. GC heap allocation per request is measured for the Crystal workload server only (amber rows); n/a elsewhere.
+Every row is TLS 1.3 on the 1 vCPU, 512 MB droplet (`s-1vcpu-512mb-10gb`, nyc1), the 1,002-route table, keep-alive connections. Front `own`: the framework's own TLS server; `caddy`: Caddy terminates TLS and proxies HTTP/1.1 on loopback (its CPU and memory are included). CPU and memory cover the server's whole process tree. Busy memory per connection is the median peak during the runs above the median of the same server freshly started and at rest, divided by the connections; the table shows it at 256 connections, and the position table gives the 16-connection figure, which is not the bar (the collector's heap swings there are larger than 16 connections' share, and one peer's figure is negative). It depends on run order: a variant's process serves the cells in a rotating order, so a 256-connection peak includes whatever earlier runs left in the heap. Idle memory per connection is at 1,000 held TLS connections. Amber has two rows: `amber-generated`, the app `amber new --tls` generates (the row of record for the bar, a full stack like each peer's), and `amber`, Amber core: the benchmark server (`benchmarks/schema_contract_http_server.cr`), router and schema path with no pipes and a raw P0 handler. GC heap allocation per request is measured for the Crystal workload server only (amber rows); n/a elsewhere.
 
 ## P0: GET on a filler route (AC1's P0)
 
 | Framework | Front | Conns | Runs kept (pairs) | Excluded for client timeouts only | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | Busy KiB/conn (peak) | Peak MiB | Idle KiB/conn (1,000) | Wire in/out B/req | GC alloc B/req |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| amber | own | 16 | 95 (21) |  | 33,659 | 24,459-45,327 | 0.422 | 2.175 | 28.2 | n/a | 13.5 | 61.3 | 229/182 | 1,522 |
-| amber | own | 256 | 102 (21) |  | 24,100 | 18,802-34,003 | 9.491 | 24.575 | 38.0 | 95.5 | 32.9 | 61.3 | 229/182 | 1,538 |
-| amber | caddy | 16 | 15 (3) |  | 4,720 | 3,555-6,449 | 2.945 | 10.871 | 203.3 | n/a | 63.4 | n/a | 229/211 | 1,992 |
-| amber | caddy | 256 | 15 (3) |  | 2,255 | 1,928-3,128 | 103.374 | 300.049 | 387.0 | 332.0 | 136.0 | n/a | 233/279 | 47,440 |
-| amber-generated | own | 16 | 13 (3) |  | 27,103 | 20,990-35,051 | 0.499 | 2.117 | 34.2 | n/a | 28.0 | 58.1 | 229/382 | n/a |
-| amber-generated | own | 256 | 13 (3) |  | 20,308 | 15,855-24,382 | 10.849 | 31.832 | 44.9 | 110.8 | 45.2 | 58.1 | 229/383 | n/a |
-| amber-generated | caddy | 16 | 15 (3) |  | 3,672 | 2,456-4,939 | 3.709 | 14.524 | 255.7 | n/a | 77.0 | n/a | 229/411 | n/a |
-| amber-generated | caddy | 256 | 14 (3) |  | 1,883 | 1,531-2,395 | 123.942 | 354.572 | 457.2 | 379.2 | 155.9 | n/a | 234/480 | n/a |
+| Amber, as generated (`amber new --tls`) | own | 16 | 13 (3) |  | 27,103 | 20,990-35,051 | 0.499 | 2.117 | 34.2 | n/a | 28.0 | 58.1 | 229/382 | n/a |
+| Amber, as generated (`amber new --tls`) | own | 256 | 13 (3) |  | 20,308 | 15,855-24,382 | 10.849 | 31.832 | 44.9 | 110.8 | 45.2 | 58.1 | 229/383 | n/a |
+| Amber, as generated (`amber new --tls`) | caddy | 16 | 15 (3) |  | 3,672 | 2,456-4,939 | 3.709 | 14.524 | 255.7 | n/a | 77.0 | n/a | 229/411 | n/a |
+| Amber, as generated (`amber new --tls`) | caddy | 256 | 14 (3) |  | 1,883 | 1,531-2,395 | 123.942 | 354.572 | 457.2 | 379.2 | 155.9 | n/a | 234/480 | n/a |
+| Amber core (benchmark server, no pipes) | own | 16 | 95 (21) |  | 33,659 | 24,459-45,327 | 0.422 | 2.175 | 28.2 | n/a | 13.5 | 61.3 | 229/182 | 1,522 |
+| Amber core (benchmark server, no pipes) | own | 256 | 102 (21) |  | 24,100 | 18,802-34,003 | 9.491 | 24.575 | 38.0 | 95.5 | 32.9 | 61.3 | 229/182 | 1,538 |
+| Amber core (benchmark server, no pipes) | caddy | 16 | 15 (3) |  | 4,720 | 3,555-6,449 | 2.945 | 10.871 | 203.3 | n/a | 63.4 | n/a | 229/211 | 1,992 |
+| Amber core (benchmark server, no pipes) | caddy | 256 | 15 (3) |  | 2,255 | 1,928-3,128 | 103.374 | 300.049 | 387.0 | 332.0 | 136.0 | n/a | 233/279 | 47,440 |
 | go-nethttp | own | 16 | 14 (3) |  | 21,577 | 18,933-23,585 | 0.669 | 2.420 | 44.5 | n/a | 12.7 | 31.4 | 229/195 | n/a |
 | go-nethttp | own | 256 | 15 (3) |  | 19,233 | 17,830-21,029 | 12.699 | 29.160 | 50.8 | 60.0 | 22.7 | 31.4 | 229/195 | n/a |
 | go-nethttp | caddy | 16 | 15 (3) |  | 3,628 | 3,263-4,230 | 3.778 | 13.641 | 263.9 | n/a | 63.2 | n/a | 229/211 | n/a |
@@ -45,14 +45,14 @@ Every row is TLS 1.3 on the 1 vCPU, 512 MB droplet (`s-1vcpu-512mb-10gb`, nyc1),
 
 | Framework | Front | Conns | Runs kept (pairs) | Excluded for client timeouts only | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | Busy KiB/conn (peak) | Peak MiB | Idle KiB/conn (1,000) | Wire in/out B/req | GC alloc B/req |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| amber | own | 16 | 95 (21) |  | 13,785 | 8,887-20,474 | 1.001 | 4.427 | 69.0 | n/a | 30.6 | 61.3 | 552/320 | 16,581 |
-| amber | own | 256 | 102 (21) |  | 10,601 | 7,709-15,263 | 21.510 | 62.039 | 85.2 | 143.7 | 44.9 | 61.3 | 553/326 | 16,618 |
-| amber | caddy | 16 | 15 (3) |  | 2,905 | 2,141-4,120 | 4.632 | 17.728 | 324.9 | n/a | 93.3 | n/a | 552/349 | 17,293 |
-| amber | caddy | 256 | 15 (3) |  | 1,730 | 1,358-2,409 | 138.545 | 353.006 | 504.7 | 371.0 | 145.8 | n/a | 557/419 | 63,646 |
-| amber-generated | own | 16 | 15 (3) |  | 12,223 | 9,293-15,590 | 1.030 | 6.743 | 73.4 | n/a | 56.2 | 58.1 | 552/520 | n/a |
-| amber-generated | own | 256 | 14 (3) |  | 9,689 | 7,469-12,690 | 21.737 | 72.149 | 91.7 | 181.6 | 62.9 | 58.1 | 553/528 | n/a |
-| amber-generated | caddy | 16 | 15 (3) |  | 2,450 | 1,874-3,093 | 5.339 | 22.602 | 377.1 | n/a | 118.7 | n/a | 552/549 | n/a |
-| amber-generated | caddy | 256 | 15 (3) |  | 1,491 | 1,150-1,867 | 157.538 | 428.918 | 571.4 | 422.7 | 166.8 | n/a | 558/619 | n/a |
+| Amber, as generated (`amber new --tls`) | own | 16 | 15 (3) |  | 12,223 | 9,293-15,590 | 1.030 | 6.743 | 73.4 | n/a | 56.2 | 58.1 | 552/520 | n/a |
+| Amber, as generated (`amber new --tls`) | own | 256 | 14 (3) |  | 9,689 | 7,469-12,690 | 21.737 | 72.149 | 91.7 | 181.6 | 62.9 | 58.1 | 553/528 | n/a |
+| Amber, as generated (`amber new --tls`) | caddy | 16 | 15 (3) |  | 2,450 | 1,874-3,093 | 5.339 | 22.602 | 377.1 | n/a | 118.7 | n/a | 552/549 | n/a |
+| Amber, as generated (`amber new --tls`) | caddy | 256 | 15 (3) |  | 1,491 | 1,150-1,867 | 157.538 | 428.918 | 571.4 | 422.7 | 166.8 | n/a | 558/619 | n/a |
+| Amber core (benchmark server, no pipes) | own | 16 | 95 (21) |  | 13,785 | 8,887-20,474 | 1.001 | 4.427 | 69.0 | n/a | 30.6 | 61.3 | 552/320 | 16,581 |
+| Amber core (benchmark server, no pipes) | own | 256 | 102 (21) |  | 10,601 | 7,709-15,263 | 21.510 | 62.039 | 85.2 | 143.7 | 44.9 | 61.3 | 553/326 | 16,618 |
+| Amber core (benchmark server, no pipes) | caddy | 16 | 15 (3) |  | 2,905 | 2,141-4,120 | 4.632 | 17.728 | 324.9 | n/a | 93.3 | n/a | 552/349 | 17,293 |
+| Amber core (benchmark server, no pipes) | caddy | 256 | 15 (3) |  | 1,730 | 1,358-2,409 | 138.545 | 353.006 | 504.7 | 371.0 | 145.8 | n/a | 557/419 | 63,646 |
 | go-nethttp | own | 16 | 14 (3) |  | 14,629 | 13,010-16,685 | 0.992 | 3.651 | 66.3 | n/a | 13.6 | 31.4 | 552/333 | n/a |
 | go-nethttp | own | 256 | 15 (3) |  | 13,101 | 12,110-14,220 | 18.827 | 44.981 | 74.7 | 60.0 | 22.7 | 31.4 | 553/336 | n/a |
 | go-nethttp | caddy | 16 | 15 (3) |  | 2,715 | 2,341-3,144 | 5.024 | 18.203 | 351.1 | n/a | 69.6 | n/a | 552/349 | n/a |
@@ -80,38 +80,48 @@ Every row is TLS 1.3 on the 1 vCPU, 512 MB droplet (`s-1vcpu-512mb-10gb`, nyc1),
 
 ## Amber against the median of the five peers
 
-Percent is (Amber - peer median) / peer median: negative means Amber uses less. The bar (PLAN section 8) is CPU µs per request and memory per connection at T1, at 16 and 256 connections.
+Percent is (Amber - peer median) / peer median: negative means Amber uses less. The bar (PLAN section 8) is CPU µs per request and memory per connection at T1, at 16 and 256 connections; busy memory counts at 256 connections. The second median also counts Phoenix at 256 connections on its own server by its runs, all of which the harness excluded for client timeouts; the verdict takes the stricter of the two percentages. Client timeouts are excluded under the harness's client-error rule, which PLAN 4 does not list; their cause is not investigated.
 
-| Row | Front | Measure | Amber | Peer median (peers counted) | Amber vs median |
-|---|---|---|---:|---:|---:|
-| amber | own | P0-C16 CPU per request | 28.2 µs | 78.0 µs (5) | -63.9% |
-| amber | own | P0-C256 CPU per request | 38.0 µs | 72.5 µs (4) | -47.6% |
-| amber | own | P0-C256 busy memory per connection | 95.5 KiB | 124.0 KiB (4) | -23.0% |
-| amber | own | P1-C16 CPU per request | 69.0 µs | 149.7 µs (5) | -53.9% |
-| amber | own | P1-C256 CPU per request | 85.2 µs | 121.0 µs (4) | -29.6% |
-| amber | own | P1-C256 busy memory per connection | 143.7 KiB | 177.8 KiB (4) | -19.2% |
-| amber | own | idle_1000 idle memory per connection | 61.3 KiB | 39.9 KiB (5) | +53.9% |
-| amber-generated | own | P0-C16 CPU per request | 34.2 µs | 78.0 µs (5) | -56.2% |
-| amber-generated | own | P0-C256 CPU per request | 44.9 µs | 72.5 µs (4) | -38.1% |
-| amber-generated | own | P0-C256 busy memory per connection | 110.8 KiB | 124.0 KiB (4) | -10.7% |
-| amber-generated | own | P1-C16 CPU per request | 73.4 µs | 149.7 µs (5) | -51.0% |
-| amber-generated | own | P1-C256 CPU per request | 91.7 µs | 121.0 µs (4) | -24.2% |
-| amber-generated | own | P1-C256 busy memory per connection | 181.6 KiB | 177.8 KiB (4) | +2.1% |
-| amber-generated | own | idle_1000 idle memory per connection | 58.1 KiB | 39.9 KiB (5) | +45.7% |
-| amber | caddy | P0-C16 CPU per request | 203.3 µs | 320.1 µs (5) | -36.5% |
-| amber | caddy | P0-C256 CPU per request | 387.0 µs | 524.9 µs (5) | -26.3% |
-| amber | caddy | P0-C256 busy memory per connection | 332.0 KiB | 250.5 KiB (5) | +32.6% |
-| amber | caddy | P1-C16 CPU per request | 324.9 µs | 451.0 µs (5) | -27.9% |
-| amber | caddy | P1-C256 CPU per request | 504.7 µs | 643.6 µs (5) | -21.6% |
-| amber | caddy | P1-C256 busy memory per connection | 371.0 KiB | 257.7 KiB (5) | +43.9% |
-| amber-generated | caddy | P0-C16 CPU per request | 255.7 µs | 320.1 µs (5) | -20.1% |
-| amber-generated | caddy | P0-C256 CPU per request | 457.2 µs | 524.9 µs (5) | -12.9% |
-| amber-generated | caddy | P0-C256 busy memory per connection | 379.2 KiB | 250.5 KiB (5) | +51.4% |
-| amber-generated | caddy | P1-C16 CPU per request | 377.1 µs | 451.0 µs (5) | -16.4% |
-| amber-generated | caddy | P1-C256 CPU per request | 571.4 µs | 643.6 µs (5) | -11.2% |
-| amber-generated | caddy | P1-C256 busy memory per connection | 422.7 KiB | 257.7 KiB (5) | +64.0% |
+| Row | Front | Measure | Amber | Peer median (peers) | Amber vs median | Peer median with Phoenix's timeout runs (peers) | Amber vs that median | Verdict |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| Amber, as generated (`amber new --tls`) | own | P0-C16 CPU per request | 34.2 µs | 78.0 µs (5) | -56.2% | 78.0 µs (5) | -56.2% | pass |
+| Amber, as generated (`amber new --tls`) | own | P0-C16 busy memory per connection | 670.8 KiB | 347.1 KiB (5) | +93.3% | 347.1 KiB (5) | +93.3% | not the bar |
+| Amber, as generated (`amber new --tls`) | own | P0-C256 CPU per request | 44.9 µs | 72.5 µs (4) | -38.1% | 94.2 µs (5) | -52.3% | pass |
+| Amber, as generated (`amber new --tls`) | own | P0-C256 busy memory per connection | 110.8 KiB | 124.0 KiB (4) | -10.7% | 139.4 KiB (5) | -20.5% | pass |
+| Amber, as generated (`amber new --tls`) | own | P1-C16 CPU per request | 73.4 µs | 149.7 µs (5) | -51.0% | 149.7 µs (5) | -51.0% | pass |
+| Amber, as generated (`amber new --tls`) | own | P1-C16 busy memory per connection | 2473.3 KiB | 1430.4 KiB (5) | +72.9% | 1430.4 KiB (5) | +72.9% | not the bar |
+| Amber, as generated (`amber new --tls`) | own | P1-C256 CPU per request | 91.7 µs | 121.0 µs (4) | -24.2% | 162.5 µs (5) | -43.6% | pass |
+| Amber, as generated (`amber new --tls`) | own | P1-C256 busy memory per connection | 181.6 KiB | 177.8 KiB (4) | +2.1% | 140.5 KiB (5) | +29.2% | miss |
+| Amber, as generated (`amber new --tls`) | own | idle_1000 idle memory per connection | 58.1 KiB | 39.9 KiB (5) | +45.7% | same | same | miss |
+| Amber core (benchmark server, no pipes) | own | P0-C16 CPU per request | 28.2 µs | 78.0 µs (5) | -63.9% | 78.0 µs (5) | -63.9% | pass |
+| Amber core (benchmark server, no pipes) | own | P0-C16 busy memory per connection | 288.8 KiB | 347.1 KiB (5) | -16.8% | 347.1 KiB (5) | -16.8% | not the bar |
+| Amber core (benchmark server, no pipes) | own | P0-C256 CPU per request | 38.0 µs | 72.5 µs (4) | -47.6% | 94.2 µs (5) | -59.7% | pass |
+| Amber core (benchmark server, no pipes) | own | P0-C256 busy memory per connection | 95.5 KiB | 124.0 KiB (4) | -23.0% | 139.4 KiB (5) | -31.5% | pass |
+| Amber core (benchmark server, no pipes) | own | P1-C16 CPU per request | 69.0 µs | 149.7 µs (5) | -53.9% | 149.7 µs (5) | -53.9% | pass |
+| Amber core (benchmark server, no pipes) | own | P1-C16 busy memory per connection | 1379.6 KiB | 1430.4 KiB (5) | -3.6% | 1430.4 KiB (5) | -3.6% | not the bar |
+| Amber core (benchmark server, no pipes) | own | P1-C256 CPU per request | 85.2 µs | 121.0 µs (4) | -29.6% | 162.5 µs (5) | -47.6% | pass |
+| Amber core (benchmark server, no pipes) | own | P1-C256 busy memory per connection | 143.7 KiB | 177.8 KiB (4) | -19.2% | 140.5 KiB (5) | +2.3% | miss |
+| Amber core (benchmark server, no pipes) | own | idle_1000 idle memory per connection | 61.3 KiB | 39.9 KiB (5) | +53.9% | same | same | miss |
+| Amber, as generated (`amber new --tls`) | caddy | P0-C16 CPU per request | 255.7 µs | 320.1 µs (5) | -20.1% | 320.1 µs (5) | -20.1% | pass |
+| Amber, as generated (`amber new --tls`) | caddy | P0-C16 busy memory per connection | 1016.9 KiB | 821.8 KiB (5) | +23.8% | 821.8 KiB (5) | +23.8% | not the bar |
+| Amber, as generated (`amber new --tls`) | caddy | P0-C256 CPU per request | 457.2 µs | 524.9 µs (5) | -12.9% | 524.9 µs (5) | -12.9% | pass |
+| Amber, as generated (`amber new --tls`) | caddy | P0-C256 busy memory per connection | 379.2 KiB | 250.5 KiB (5) | +51.4% | 250.5 KiB (5) | +51.4% | miss |
+| Amber, as generated (`amber new --tls`) | caddy | P1-C16 CPU per request | 377.1 µs | 451.0 µs (5) | -16.4% | 451.0 µs (5) | -16.4% | pass |
+| Amber, as generated (`amber new --tls`) | caddy | P1-C16 busy memory per connection | 3687.7 KiB | 1389.8 KiB (5) | +165.3% | 1389.8 KiB (5) | +165.3% | not the bar |
+| Amber, as generated (`amber new --tls`) | caddy | P1-C256 CPU per request | 571.4 µs | 643.6 µs (5) | -11.2% | 643.6 µs (5) | -11.2% | pass |
+| Amber, as generated (`amber new --tls`) | caddy | P1-C256 busy memory per connection | 422.7 KiB | 257.7 KiB (5) | +64.0% | 257.7 KiB (5) | +64.0% | miss |
+| Amber core (benchmark server, no pipes) | caddy | P0-C16 CPU per request | 203.3 µs | 320.1 µs (5) | -36.5% | 320.1 µs (5) | -36.5% | pass |
+| Amber core (benchmark server, no pipes) | caddy | P0-C16 busy memory per connection | 663.6 KiB | 821.8 KiB (5) | -19.3% | 821.8 KiB (5) | -19.3% | not the bar |
+| Amber core (benchmark server, no pipes) | caddy | P0-C256 CPU per request | 387.0 µs | 524.9 µs (5) | -26.3% | 524.9 µs (5) | -26.3% | pass |
+| Amber core (benchmark server, no pipes) | caddy | P0-C256 busy memory per connection | 332.0 KiB | 250.5 KiB (5) | +32.6% | 250.5 KiB (5) | +32.6% | miss |
+| Amber core (benchmark server, no pipes) | caddy | P1-C16 CPU per request | 324.9 µs | 451.0 µs (5) | -27.9% | 451.0 µs (5) | -27.9% | pass |
+| Amber core (benchmark server, no pipes) | caddy | P1-C16 busy memory per connection | 2579.2 KiB | 1389.8 KiB (5) | +85.6% | 1389.8 KiB (5) | +85.6% | not the bar |
+| Amber core (benchmark server, no pipes) | caddy | P1-C256 CPU per request | 504.7 µs | 643.6 µs (5) | -21.6% | 643.6 µs (5) | -21.6% | pass |
+| Amber core (benchmark server, no pipes) | caddy | P1-C256 busy memory per connection | 371.0 KiB | 257.7 KiB (5) | +43.9% | 257.7 KiB (5) | +43.9% | miss |
 
-## Same droplets: Amber's reference cells against each peer in that peer's session (CPU µs per request, own front)
+## Same droplets: Amber core's reference cells against each peer in that peer's session (CPU µs per request, own front)
+
+Amber core (the benchmark server) ran beside every peer; the generated app ran in its own session only, where it is the peer.
 
 | Peer (session) | Cell | Amber | Peer | Amber vs peer |
 |---|---|---:|---:|---:|
@@ -139,6 +149,36 @@ Percent is (Amber - peer median) / peer median: negative means Amber uses less. 
 | rails-puma (ac6-202612040815) | P0-C256 | 38.6 | 770.1 | -95.0% |
 | rails-puma (ac6-202612040815) | P1-C16 | 68.7 | 977.8 | -93.0% |
 | rails-puma (ac6-202612040815) | P1-C256 | 86.8 | 1049.5 | -91.7% |
+
+## Load-generator calibration (PLAN 11a.3c)
+
+Per pair: the load generator's best requests per second against a 4-vCPU static responder (16 or 64 connections, plain HTTP), over the highest kept requests per second the $4 target reached on that pair. PLAN 11a.3c asks for at least 3.
+
+| Session | Pair | Responder req/s | Target best req/s | Ratio | At least 3x |
+|---|---|---:|---:|---:|---|
+| `ac6-202612040626` | pair1 | 111,187 | 37,731 | 2.95 | no |
+| `ac6-202612040626` | pair2 | 111,368 | 37,338 | 2.98 | no |
+| `ac6-202612040626` | pair3 | 110,782 | 45,327 | 2.44 | no |
+| `ac6-202612040634` | pair1 | 90,433 | 33,304 | 2.72 | no |
+| `ac6-202612040634` | pair2 | 91,214 | 37,416 | 2.44 | no |
+| `ac6-202612040634` | pair3 | 94,312 | 36,760 | 2.57 | no |
+| `ac6-202612040730` | pair1 | 94,825 | 30,428 | 3.12 | yes |
+| `ac6-202612040730` | pair2 | 105,987 | 29,786 | 3.56 | yes |
+| `ac6-202612040730` | pair3 | 100,098 | 28,979 | 3.45 | yes |
+| `ac6-202612040740` | pair1 | 100,385 | 35,656 | 2.82 | no |
+| `ac6-202612040740` | pair2 | 109,652 | 38,703 | 2.83 | no |
+| `ac6-202612040740` | pair3 | 105,540 | 32,163 | 3.28 | yes |
+| `ac6-202612040815` | pair1 | 111,471 | 35,843 | 3.11 | yes |
+| `ac6-202612040815` | pair2 | 103,796 | 35,701 | 2.91 | no |
+| `ac6-202612040815` | pair3 | 105,027 | 31,792 | 3.30 | yes |
+| `ac6-202612040917` | pair1 | 111,974 | 40,281 | 2.78 | no |
+| `ac6-202612040917` | pair2 | 109,976 | 34,891 | 3.15 | yes |
+| `ac6-202612040917` | pair3 | 103,981 | 37,625 | 2.76 | no |
+| `ac6-202612040925` | pair1 | 102,722 | 37,305 | 2.75 | no |
+| `ac6-202612040925` | pair2 | 112,346 | 33,994 | 3.30 | yes |
+| `ac6-202612040925` | pair3 | 107,388 | 29,736 | 3.61 | yes |
+
+12 of 21 pairs are under 3x.
 
 ## Sessions
 

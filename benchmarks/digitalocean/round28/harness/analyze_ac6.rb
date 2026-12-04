@@ -16,7 +16,13 @@ ROUND28 = File.expand_path("..", __dir__)
 AC6 = File.join(ROUND28, "AC6")
 PEERS = %w[go-nethttp node-fastify rails-puma phoenix-bandit kemal].freeze
 AMBER = "amber"
-ORDER = ["amber", "amber-generated"] + PEERS
+# The row of record for the PLAN 8 bar is the app `amber new --tls` generates: a full Amber stack, like
+# each peer's. The benchmark server (router and schema path, no pipes, a raw P0 handler) is a secondary row.
+AMBER_ROWS = ["amber-generated", "amber"].freeze
+ORDER = AMBER_ROWS + PEERS
+LABELS = {"amber-generated" => "Amber, as generated (`amber new --tls`)",
+          "amber" => "Amber core (benchmark server, no pipes)"}.freeze
+label = ->(framework) { LABELS.fetch(framework, framework) }
 PAYLOADS = %w[P0 P1].freeze
 CONNECTIONS = [16, 256].freeze
 
@@ -50,6 +56,7 @@ timeout_only = Hash.new { |h, k| h[k] = [] }
 idle = Hash.new { |h, k| h[k] = [] } # [framework, front] => [pair records]
 excluded = Hash.new { |h, k| h[k] = [] }
 session_records = []
+calibration = [] # PLAN 11a.3c per pair: responder req/s over the target's highest kept req/s
 reference = Hash.new { |h, k| h[k] = {} } # session => {[framework, front, payload, connections] => cell summary}
 at_rest = Hash.new { |h, k| h[k] = [] } # [framework, front] => process tree Pss (kB) of each fresh server start, before any load
 sessions.each do |dir|
@@ -73,6 +80,9 @@ sessions.each do |dir|
     "cleanup_listing_rows_after_header" => owned.size > 1 ? owned.drop(1).map(&:strip) : [],
     "cleanup_verified" => session["cleanup_error"].nil? && owned.size <= 1 && cleanup_text.include?("this session's VPC remaining: none"),
   }
+  (summary["calibration"] || {}).each do |pair, c|
+    calibration << {"session" => id, "pair" => pair}.merge(c)
+  end
   Dir[File.join(dir, "server_starts-pair*.jsonl")].each do |file|
     File.readlines(file).each do |line|
       start = JSON.parse(line)
@@ -86,7 +96,10 @@ sessions.each do |dir|
     next unless framework_front
     key = [framework_front[1], framework_front[2], framework_front[3], framework_front[4].to_i]
     c["runs"].each do |r|
-      if r["excluded"] && r["exclusion_reasons"].to_a.all? { |reason| reason.start_with?("client errors: {\"timeout\"=>") } && r["requests_per_second"]
+      # analyze.rb records each exclusion as a code with its detail; a run excluded only for oha
+      # client timeouts keeps a labeled figure of its own.
+      timeouts_only = r["exclusions"].to_a.any? && r["exclusions"].all? { |e| e["code"] == "client_errors" && e["detail"].keys == ["timeout"] }
+      if r["excluded"] && timeouts_only && r["requests_per_second"]
         timeout_only[key] << r.merge("session" => id, "pair" => "#{id}/#{r["run"][/pair\d+/]}")
         excluded[key] << {"session" => id, "run" => r["run"], "reasons" => r["exclusion_reasons"]}
       elsif r["excluded"]
@@ -135,7 +148,8 @@ rows = {}
       "client_timeouts_per_run" => timeout_only[[framework, front, payload, connections]].map { |r| r.dig("errors", "timeout") },
       "with_timeout_runs" => (all = list + timeout_only[[framework, front, payload, connections]]) && {
         "runs" => all.size, "requests_per_second" => metric.(all, "requests_per_second"), "p99_ms" => metric.(all, "p99_ms"),
-        "cpu_us_per_request" => metric.(all, "tree_cpu_us_per_request"), "peak_tree_pss_kb" => metric.(all, "peak_tree_pss_kb")},
+        "cpu_us_per_request" => metric.(all, "tree_cpu_us_per_request"), "peak_tree_pss_kb" => metric.(all, "peak_tree_pss_kb"),
+        "tree_pss_bytes_per_busy_connection_peak" => (peak_all = median(all.map { |r| r["peak_tree_pss_kb"] })) && (rest_all = median(at_rest[[framework, front]])) ? {"median" => ((peak_all - rest_all) * 1024.0 / connections).round} : nil},
     }
   end
   idle_rows = idle[[framework, front]]
@@ -173,30 +187,50 @@ position = {}
     key = "#{payload}-C#{connections}"
     peer_median[front][key] = COLUMNS.to_h do |column, read|
       values = PEERS.to_h { |p| [p, read.(rows.dig("#{p}/#{front}", "cells", key))] }.compact
-      [column, {"median" => median(values.values), "peers" => values, "n" => values.size}]
+      # The same median with a peer that has no kept run in the cell counted by its runs excluded
+      # only for client timeouts (Phoenix at 256 connections on its own server).
+      with_timeouts = PEERS.to_h do |p|
+        cell = rows.dig("#{p}/#{front}", "cells", key)
+        with = cell && cell["runs_kept"].to_i.zero? && cell["runs_excluded_only_for_client_timeouts"].to_i > 0 ? read.(cell["with_timeout_runs"]) : nil
+        [p, with || read.(cell)]
+      end.compact
+      [column, {"median" => median(values.values), "peers" => values, "n" => values.size,
+                "with_timeout_runs" => {"median" => median(with_timeouts.values), "peers" => with_timeouts, "n" => with_timeouts.size}}]
     end
   end
   idle_values = PEERS.to_h { |p| [p, rows.dig("#{p}/#{front}", "idle_1000", "tree_pss_bytes_per_connection", "median")] }.compact
   peer_median[front]["idle_1000"] = {"tree_pss_bytes_per_connection" => {"median" => median(idle_values.values), "peers" => idle_values, "n" => idle_values.size}}
   position[front] = {}
-  (["amber", "amber-generated"]).each do |amber_row|
+  AMBER_ROWS.each do |amber_row|
     next unless rows["#{amber_row}/#{front}"]
     pct = ->(mine, theirs) { mine && theirs && theirs != 0 ? (100.0 * (mine - theirs) / theirs).round(1) : nil }
     entry = {}
     PAYLOADS.product(CONNECTIONS).each do |payload, connections|
       key = "#{payload}-C#{connections}"
       cell = rows.dig("#{amber_row}/#{front}", "cells", key)
-      (connections == 256 ? %w[cpu_us_per_request tree_pss_bytes_per_busy_connection_peak] : %w[cpu_us_per_request]).each do |column|
-        entry["#{key} #{column}"] = {"amber" => COLUMNS[column].(cell), "peer_median" => peer_median[front][key][column]["median"],
-                                     "peers_counted" => peer_median[front][key][column]["n"],
-                                     "percent_vs_peer_median" => pct.(COLUMNS[column].(cell), peer_median[front][key][column]["median"])}
+      %w[cpu_us_per_request tree_pss_bytes_per_busy_connection_peak].each do |column|
+        pm = peer_median[front][key][column]
+        mine = COLUMNS[column].(cell)
+        without = pct.(mine, pm["median"])
+        with = pct.(mine, pm["with_timeout_runs"]["median"])
+        # The verdict takes the stricter (higher) of the two percentages. Busy memory at 16
+        # connections is reported but is not the bar: the collector's heap swings there are larger
+        # than 16 connections' share (one peer's figure is negative).
+        bar = column == "cpu_us_per_request" || connections == 256
+        stricter = [without, with].compact.max
+        entry["#{key} #{column}"] = {"amber" => mine, "peer_median" => pm["median"], "peers_counted" => pm["n"],
+                                     "percent_vs_peer_median" => without,
+                                     "peer_median_with_timeout_runs" => pm["with_timeout_runs"]["median"], "peers_counted_with_timeout_runs" => pm["with_timeout_runs"]["n"],
+                                     "percent_vs_peer_median_with_timeout_runs" => with,
+                                     "bar" => bar, "verdict" => bar && stricter ? (stricter < 0 ? "pass" : "miss") : nil}
       end
     end
     mine = rows.dig("#{amber_row}/#{front}", "idle_1000", "tree_pss_bytes_per_connection", "median")
     theirs = peer_median[front]["idle_1000"]["tree_pss_bytes_per_connection"]["median"]
     # Idle cells run against the own front only.
     entry["idle_1000 tree_pss_bytes_per_connection"] = {"amber" => mine, "peer_median" => theirs, "peers_counted" => peer_median[front]["idle_1000"]["tree_pss_bytes_per_connection"]["n"],
-                                                        "percent_vs_peer_median" => pct.(mine, theirs)} if front == "own"
+                                                        "percent_vs_peer_median" => pct.(mine, theirs), "bar" => true,
+                                                        "verdict" => mine && theirs ? (mine < theirs ? "pass" : "miss") : nil} if front == "own"
     position[front][amber_row] = entry
   end
 end
@@ -223,7 +257,7 @@ end
 combined = {"generated_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "method" => "Kept runs pooled per row (framework x front) and cell over every session and pair; median and range. CPU per request: cgroup usage_usec of every unit of the server (the framework, plus Caddy in the Caddy row) summed, over completed requests. Memory: Pss summed over every process of those units; busy-connection memory is (median peak during the runs - median Pss of the same server freshly started, before load) / connections, reported at 256 connections; idle memory is (at 1,000 held connections - at 0) / connections held, process tree Pss. Allocation per request only for the Crystal workload server (amber rows), n/a elsewhere. Peer median: the median of the five peers' medians (go-nethttp, node-fastify, rails-puma, phoenix-bandit, kemal); a column with fewer than five peers says how many it counts. Percent vs peer median: (Amber - median) / median; negative means Amber uses less.",
             "sessions" => session_records, "total_estimated_cost_usd" => session_records.sum { |s| s["estimated_cost_usd"].to_f }.round(2),
-            "rows" => rows, "peer_median" => peer_median, "amber_position_vs_peer_median" => position, "amber_vs_peer_same_droplets" => same_droplets}
+            "rows" => rows, "row_labels" => LABELS, "calibration" => calibration, "peer_median" => peer_median, "amber_position_vs_peer_median" => position, "amber_vs_peer_same_droplets" => same_droplets}
 File.write(File.join(AC6, "combined.json"), JSON.pretty_generate(combined) + "\n")
 
 fmt = ->(value, digits = 0) do
@@ -242,7 +276,7 @@ lines << "# AC6 cross-framework table"
 lines << ""
 lines << "Generated #{combined["generated_at"]} by `harness/analyze_ac6.rb` from #{session_records.size} session(s): #{session_records.map { |s| "`#{s["session"]}`" }.join(", ")}. Raw figures and per-unit breakdowns: `combined.json`."
 lines << ""
-lines << "Every row is TLS 1.3 on the 1 vCPU, 512 MB droplet (`s-1vcpu-512mb-10gb`, nyc1), the 1,002-route table, keep-alive connections. Front `own`: the framework's own TLS server; `caddy`: Caddy terminates TLS and proxies HTTP/1.1 on loopback (its CPU and memory are included). CPU and memory cover the server's whole process tree. Busy memory per connection (256 connections only) is the median peak during the runs above the median of the same server freshly started and at rest, divided by 256 (at 16 connections the collector's heap swings are larger than the connections' share); idle memory per connection is at 1,000 held TLS connections. GC heap allocation per request is measured for the Crystal workload server only (amber rows); n/a elsewhere."
+lines << "Every row is TLS 1.3 on the 1 vCPU, 512 MB droplet (`s-1vcpu-512mb-10gb`, nyc1), the 1,002-route table, keep-alive connections. Front `own`: the framework's own TLS server; `caddy`: Caddy terminates TLS and proxies HTTP/1.1 on loopback (its CPU and memory are included). CPU and memory cover the server's whole process tree. Busy memory per connection is the median peak during the runs above the median of the same server freshly started and at rest, divided by the connections; the table shows it at 256 connections, and the position table gives the 16-connection figure, which is not the bar (the collector's heap swings there are larger than 16 connections' share, and one peer's figure is negative). It depends on run order: a variant's process serves the cells in a rotating order, so a 256-connection peak includes whatever earlier runs left in the heap. Idle memory per connection is at 1,000 held TLS connections. Amber has two rows: `amber-generated`, the app `amber new --tls` generates (the row of record for the bar, a full stack like each peer's), and `amber`, Amber core: the benchmark server (`benchmarks/schema_contract_http_server.cr`), router and schema path with no pipes and a raw P0 handler. GC heap allocation per request is measured for the Crystal workload server only (amber rows); n/a elsewhere."
 lines << ""
 PAYLOADS.each do |payload|
   lines << "## #{payload == "P0" ? "P0: GET on a filler route (AC1's P0)" : "P1: schema JSON POST (typed decode and validation)"}"
@@ -256,7 +290,7 @@ PAYLOADS.each do |payload|
       next unless c
       rps = c["requests_per_second"] || {}
       idle_kib = connections == 256 || connections == 16 ? kib.(row.dig("idle_1000", "tree_pss_bytes_per_connection", "median")) : "n/a"
-      lines << "| #{row["framework"]} | #{row["front"]} | #{connections} | #{c["runs_kept"]} (#{c["pairs"]}) | #{c["runs_excluded_only_for_client_timeouts"].zero? ? "" : "#{c["runs_excluded_only_for_client_timeouts"]} (#{c["client_timeouts_per_run"].join(", ")} timeouts)"} | #{fmt.(rps["median"])} | #{fmt.(rps["min"])}-#{fmt.(rps["max"])} | " \
+      lines << "| #{label.(row["framework"])} | #{row["front"]} | #{connections} | #{c["runs_kept"]} (#{c["pairs"]}) | #{c["runs_excluded_only_for_client_timeouts"].zero? ? "" : "#{c["runs_excluded_only_for_client_timeouts"]} (#{c["client_timeouts_per_run"].join(", ")} timeouts)"} | #{fmt.(rps["median"])} | #{fmt.(rps["min"])}-#{fmt.(rps["max"])} | " \
                "#{fmt.(c.dig("p50_ms", "median"), 3)} | #{fmt.(c.dig("p99_ms", "median"), 3)} | #{fmt.(c.dig("cpu_us_per_request", "median"), 1)} | " \
                "#{connections == 256 ? kib.(c.dig("tree_pss_bytes_per_busy_connection_peak", "median")) : "n/a"} | #{mib.(c.dig("peak_tree_pss_kb", "median"))} | #{row["front"] == "own" ? idle_kib : "n/a"} | " \
                "#{fmt.(c.dig("wire_rx_bytes_per_request", "median"))}/#{fmt.(c.dig("wire_tx_bytes_per_request", "median"))} | #{c["alloc_bytes_per_request"] ? fmt.(c.dig("alloc_bytes_per_request", "median")) : "n/a"} |"
@@ -278,29 +312,46 @@ end
 
 lines << "## Amber against the median of the five peers"
 lines << ""
-lines << "Percent is (Amber - peer median) / peer median: negative means Amber uses less. The bar (PLAN section 8) is CPU µs per request and memory per connection at T1, at 16 and 256 connections."
+lines << "Percent is (Amber - peer median) / peer median: negative means Amber uses less. The bar (PLAN section 8) is CPU µs per request and memory per connection at T1, at 16 and 256 connections; busy memory counts at 256 connections. The second median also counts Phoenix at 256 connections on its own server by its runs, all of which the harness excluded for client timeouts; the verdict takes the stricter of the two percentages. Client timeouts are excluded under the harness's client-error rule, which PLAN 4 does not list; their cause is not investigated."
 lines << ""
-lines << "| Row | Front | Measure | Amber | Peer median (peers counted) | Amber vs median |"
-lines << "|---|---|---|---:|---:|---:|"
+lines << "| Row | Front | Measure | Amber | Peer median (peers) | Amber vs median | Peer median with Phoenix's timeout runs (peers) | Amber vs that median | Verdict |"
+lines << "|---|---|---|---:|---:|---:|---:|---:|---|"
 position.each do |front, by_row|
   by_row.each do |amber_row, entries|
     entries.each do |measure, e|
       bytes = measure.include?("pss_bytes")
       value = ->(v) { bytes ? "#{kib.(v)} KiB" : "#{fmt.(v, 1)} µs" }
-      lines << "| #{amber_row} | #{front} | #{measure.sub("tree_pss_bytes_per_busy_connection_peak", "busy memory per connection").sub("tree_pss_bytes_per_connection", "idle memory per connection").sub("cpu_us_per_request", "CPU per request")} | " \
-               "#{value.(e["amber"])} | #{value.(e["peer_median"])} (#{e["peers_counted"]}) | #{signed.(e["percent_vs_peer_median"])} |"
+      with = e.key?("peer_median_with_timeout_runs") ? "#{value.(e["peer_median_with_timeout_runs"])} (#{e["peers_counted_with_timeout_runs"]}) | #{signed.(e["percent_vs_peer_median_with_timeout_runs"])}" : "same | same"
+      lines << "| #{label.(amber_row)} | #{front} | #{measure.sub("tree_pss_bytes_per_busy_connection_peak", "busy memory per connection").sub("tree_pss_bytes_per_connection", "idle memory per connection").sub("cpu_us_per_request", "CPU per request")} | " \
+               "#{value.(e["amber"])} | #{value.(e["peer_median"])} (#{e["peers_counted"]}) | #{signed.(e["percent_vs_peer_median"])} | #{with} | #{e["bar"] ? e["verdict"] : "not the bar"} |"
     end
   end
 end
 lines << ""
 unless same_droplets.empty?
-  lines << "## Same droplets: Amber's reference cells against each peer in that peer's session (CPU µs per request, own front)"
+  lines << "## Same droplets: Amber core's reference cells against each peer in that peer's session (CPU µs per request, own front)"
+  lines << ""
+  lines << "Amber core (the benchmark server) ran beside every peer; the generated app ran in its own session only, where it is the peer."
   lines << ""
   lines << "| Peer (session) | Cell | Amber | Peer | Amber vs peer |"
   lines << "|---|---|---:|---:|---:|"
   same_droplets.sort.each do |peer, cells|
     cells.each { |cell, e| lines << "| #{peer} | #{cell} | #{fmt.(e["amber_cpu_us_per_request"], 1)} | #{fmt.(e["peer_cpu_us_per_request"], 1)} | #{signed.(e["amber_percent_vs_peer"])} |" }
   end
+  lines << ""
+end
+unless calibration.empty?
+  lines << "## Load-generator calibration (PLAN 11a.3c)"
+  lines << ""
+  lines << "Per pair: the load generator's best requests per second against a 4-vCPU static responder (16 or 64 connections, plain HTTP), over the highest kept requests per second the $4 target reached on that pair. PLAN 11a.3c asks for at least 3."
+  lines << ""
+  lines << "| Session | Pair | Responder req/s | Target best req/s | Ratio | At least 3x |"
+  lines << "|---|---|---:|---:|---:|---|"
+  calibration.each do |c|
+    lines << "| `#{c["session"]}` | #{c["pair"]} | #{fmt.(c["responder_requests_per_second"].values.compact.max)} | #{fmt.(c["highest_kept_target_requests_per_second"])} | #{fmt.(c["ratio"], 2)} | #{c["meets_three_times"] ? "yes" : "no"} |"
+  end
+  lines << ""
+  lines << "#{calibration.count { |c| c["meets_three_times"] == false }} of #{calibration.size} pairs are under 3x."
   lines << ""
 end
 lines << "## Sessions"

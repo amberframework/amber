@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-04T11:17:21Z",
+  "generated_at": "2026-12-04T11:55:59Z",
   "method": "Kept runs pooled per row (framework x front) and cell over every session and pair; median and range. CPU per request: cgroup usage_usec of every unit of the server (the framework, plus Caddy in the Caddy row) summed, over completed requests. Memory: Pss summed over every process of those units; busy-connection memory is (median peak during the runs - median Pss of the same server freshly started, before load) / connections, reported at 256 connections; idle memory is (at 1,000 held connections - at 0) / connections held, process tree Pss. Allocation per request only for the Crystal workload server (amber rows), n/a elsewhere. Peer median: the median of the five peers' medians (go-nethttp, node-fastify, rails-puma, phoenix-bandit, kemal); a column with fewer than five peers says how many it counts. Percent vs peer median: (Amber - median) / median; negative means Amber uses less.",
   "sessions": [
     {
@@ -608,6 +608,9 @@
               "min": 64030,
               "max": 67299,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 679488
             }
           }
         },
@@ -747,6 +750,9 @@
               "min": 136862,
               "max": 150534,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 339996
             }
           }
         },
@@ -886,6 +892,9 @@
               "min": 76297,
               "max": 107280,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 2641088
             }
           }
         },
@@ -1025,6 +1034,9 @@
               "min": 125889,
               "max": 151686,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 379904
             }
           }
         }
@@ -1251,6 +1263,9 @@
               "min": 13322,
               "max": 14593,
               "n": 95
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 295744
             }
           }
         },
@@ -1422,6 +1437,9 @@
               "min": 32032,
               "max": 43277,
               "n": 102
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 97760
             }
           }
         },
@@ -1642,6 +1660,9 @@
               "min": 17142,
               "max": 42195,
               "n": 95
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 1412736
             }
           }
         },
@@ -1813,6 +1834,9 @@
               "min": 41915,
               "max": 60075,
               "n": 102
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 147194
             }
           }
         }
@@ -1999,6 +2023,9 @@
               "min": 63644,
               "max": 65352,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 841472
             }
           }
         },
@@ -2133,6 +2160,9 @@
               "min": 114868,
               "max": 117416,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 256480
             }
           }
         },
@@ -2267,6 +2297,9 @@
               "min": 69444,
               "max": 71832,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 1256704
             }
           }
         },
@@ -2401,6 +2434,9 @@
               "min": 114128,
               "max": 118828,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 257984
             }
           }
         }
@@ -2535,6 +2571,9 @@
               "min": 12740,
               "max": 13372,
               "n": 14
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 328704
             }
           }
         },
@@ -2657,6 +2696,9 @@
               "min": 22872,
               "max": 23500,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 61424
             }
           }
         },
@@ -2785,6 +2827,9 @@
               "min": 13452,
               "max": 14148,
               "n": 14
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 385792
             }
           }
         },
@@ -2907,6 +2952,9 @@
               "min": 21804,
               "max": 23944,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 61472
             }
           }
         }
@@ -3093,6 +3141,9 @@
               "min": 157479,
               "max": 162974,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 1065600
             }
           }
         },
@@ -3227,6 +3278,9 @@
               "min": 186994,
               "max": 206927,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 244712
             }
           }
         },
@@ -3361,6 +3415,9 @@
               "min": 117013,
               "max": 171337,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 1550784
             }
           }
         },
@@ -3495,6 +3552,9 @@
               "min": 160497,
               "max": 213828,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 258840
             }
           }
         }
@@ -3623,6 +3683,9 @@
               "min": 106462,
               "max": 113083,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 664864
             }
           }
         },
@@ -3718,7 +3781,7 @@
               "session": "ac6-202612040730",
               "run": "pair1-run2",
               "reasons": [
-                "client errors: {\"timeout\"=>14}",
+                "client errors: timeout 14",
                 "target steal above 10.0% for 9 s"
               ]
             }
@@ -3752,6 +3815,9 @@
               "min": 112997,
               "max": 124957,
               "n": 14
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 75240
             }
           }
         },
@@ -3874,6 +3940,9 @@
               "min": 111582,
               "max": 131056,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 1464736
             }
           }
         },
@@ -3969,35 +4038,35 @@
               "session": "ac6-202612040730",
               "run": "pair1-run3",
               "reasons": [
-                "client errors: {\"timeout\"=>12}"
+                "client errors: timeout 12"
               ]
             },
             {
               "session": "ac6-202612040730",
               "run": "pair2-run3",
               "reasons": [
-                "client errors: {\"timeout\"=>29}"
+                "client errors: timeout 29"
               ]
             },
             {
               "session": "ac6-202612040730",
               "run": "pair2-run4",
               "reasons": [
-                "client errors: {\"timeout\"=>41}"
+                "client errors: timeout 41"
               ]
             },
             {
               "session": "ac6-202612040730",
               "run": "pair3-run3",
               "reasons": [
-                "client errors: {\"timeout\"=>20}"
+                "client errors: timeout 20"
               ]
             },
             {
               "session": "ac6-202612040730",
               "run": "pair3-run5",
               "reasons": [
-                "client errors: {\"timeout\"=>5}"
+                "client errors: timeout 5"
               ]
             }
           ],
@@ -4034,6 +4103,9 @@
               "min": 105116,
               "max": 142800,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 139818
             }
           }
         }
@@ -4226,6 +4298,9 @@
               "min": 60760,
               "max": 62195,
               "n": 14
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 698528
             }
           }
         },
@@ -4360,6 +4435,9 @@
               "min": 107482,
               "max": 135622,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 326644
             }
           }
         },
@@ -4507,6 +4585,9 @@
               "min": 46230,
               "max": 93127,
               "n": 13
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 1346304
             }
           }
         },
@@ -4641,6 +4722,9 @@
               "min": 107918,
               "max": 137306,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 334016
             }
           }
         }
@@ -4782,6 +4866,9 @@
               "min": 15035,
               "max": 15827,
               "n": 13
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 355424
             }
           }
         },
@@ -4924,6 +5011,9 @@
               "min": 51305,
               "max": 84516,
               "n": 12
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 178658
             }
           }
         },
@@ -5059,6 +5149,9 @@
               "min": 24637,
               "max": 96739,
               "n": 13
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 2758688
             }
           }
         },
@@ -5194,6 +5287,9 @@
               "min": 51667,
               "max": 83227,
               "n": 13
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 220322
             }
           }
         }
@@ -5380,6 +5476,9 @@
               "min": 151660,
               "max": 155610,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 2011392
             }
           }
         },
@@ -5514,6 +5613,9 @@
               "min": 202546,
               "max": 226501,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 339232
             }
           }
         },
@@ -5648,6 +5750,9 @@
               "min": 159177,
               "max": 185245,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 3284160
             }
           }
         },
@@ -5782,6 +5887,9 @@
               "min": 198117,
               "max": 213237,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 340924
             }
           }
         }
@@ -5910,6 +6018,9 @@
               "min": 101488,
               "max": 109347,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 1760576
             }
           }
         },
@@ -6032,6 +6143,9 @@
               "min": 133743,
               "max": 159056,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 253848
             }
           }
         },
@@ -6154,6 +6268,9 @@
               "min": 131058,
               "max": 147186,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 3790144
             }
           }
         },
@@ -6276,6 +6393,9 @@
               "min": 141586,
               "max": 158133,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 280896
             }
           }
         }
@@ -6462,6 +6582,9 @@
               "min": 179935,
               "max": 181923,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 360448
             }
           }
         },
@@ -6596,6 +6719,9 @@
               "min": 227121,
               "max": 244956,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 241952
             }
           }
         },
@@ -6730,6 +6856,9 @@
               "min": 146416,
               "max": 203725,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 1423104
             }
           }
         },
@@ -6864,6 +6993,9 @@
               "min": 214200,
               "max": 251030,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 263920
             }
           }
         }
@@ -6992,6 +7124,9 @@
               "min": 132773,
               "max": 135124,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": -224896
             }
           }
         },
@@ -7025,105 +7160,105 @@
               "session": "ac6-202612040917",
               "run": "pair1-run1",
               "reasons": [
-                "client errors: {\"timeout\"=>136}"
+                "client errors: timeout 136"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair1-run2",
               "reasons": [
-                "client errors: {\"timeout\"=>212}"
+                "client errors: timeout 212"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair1-run3",
               "reasons": [
-                "client errors: {\"timeout\"=>102}"
+                "client errors: timeout 102"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair1-run4",
               "reasons": [
-                "client errors: {\"timeout\"=>133}"
+                "client errors: timeout 133"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair1-run5",
               "reasons": [
-                "client errors: {\"timeout\"=>160}"
+                "client errors: timeout 160"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair2-run1",
               "reasons": [
-                "client errors: {\"timeout\"=>103}"
+                "client errors: timeout 103"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair2-run2",
               "reasons": [
-                "client errors: {\"timeout\"=>263}"
+                "client errors: timeout 263"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair2-run3",
               "reasons": [
-                "client errors: {\"timeout\"=>347}"
+                "client errors: timeout 347"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair2-run4",
               "reasons": [
-                "client errors: {\"timeout\"=>226}"
+                "client errors: timeout 226"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair2-run5",
               "reasons": [
-                "client errors: {\"timeout\"=>378}"
+                "client errors: timeout 378"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair3-run1",
               "reasons": [
-                "client errors: {\"timeout\"=>198}"
+                "client errors: timeout 198"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair3-run2",
               "reasons": [
-                "client errors: {\"timeout\"=>172}"
+                "client errors: timeout 172"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair3-run3",
               "reasons": [
-                "client errors: {\"timeout\"=>512}"
+                "client errors: timeout 512"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair3-run4",
               "reasons": [
-                "client errors: {\"timeout\"=>252}"
+                "client errors: timeout 252"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair3-run5",
               "reasons": [
-                "client errors: {\"timeout\"=>513}"
+                "client errors: timeout 513"
               ]
             }
           ],
@@ -7170,6 +7305,9 @@
               "min": 165397,
               "max": 189864,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 142716
             }
           }
         },
@@ -7292,6 +7430,9 @@
               "min": 136427,
               "max": 188450,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 722112
             }
           }
         },
@@ -7325,105 +7466,105 @@
               "session": "ac6-202612040917",
               "run": "pair1-run1",
               "reasons": [
-                "client errors: {\"timeout\"=>1080}"
+                "client errors: timeout 1080"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair1-run2",
               "reasons": [
-                "client errors: {\"timeout\"=>1152}"
+                "client errors: timeout 1152"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair1-run3",
               "reasons": [
-                "client errors: {\"timeout\"=>1176}"
+                "client errors: timeout 1176"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair1-run4",
               "reasons": [
-                "client errors: {\"timeout\"=>1176}"
+                "client errors: timeout 1176"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair1-run5",
               "reasons": [
-                "client errors: {\"timeout\"=>1248}"
+                "client errors: timeout 1248"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair2-run1",
               "reasons": [
-                "client errors: {\"timeout\"=>1320}"
+                "client errors: timeout 1320"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair2-run2",
               "reasons": [
-                "client errors: {\"timeout\"=>1284}"
+                "client errors: timeout 1284"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair2-run3",
               "reasons": [
-                "client errors: {\"timeout\"=>1320}"
+                "client errors: timeout 1320"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair2-run4",
               "reasons": [
-                "client errors: {\"timeout\"=>1308}"
+                "client errors: timeout 1308"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair2-run5",
               "reasons": [
-                "client errors: {\"timeout\"=>1332}"
+                "client errors: timeout 1332"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair3-run1",
               "reasons": [
-                "client errors: {\"timeout\"=>1356}"
+                "client errors: timeout 1356"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair3-run2",
               "reasons": [
-                "client errors: {\"timeout\"=>1308}"
+                "client errors: timeout 1308"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair3-run3",
               "reasons": [
-                "client errors: {\"timeout\"=>1368}"
+                "client errors: timeout 1368"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair3-run4",
               "reasons": [
-                "client errors: {\"timeout\"=>1284}"
+                "client errors: timeout 1284"
               ]
             },
             {
               "session": "ac6-202612040917",
               "run": "pair3-run5",
               "reasons": [
-                "client errors: {\"timeout\"=>1452}"
+                "client errors: timeout 1452"
               ]
             }
           ],
@@ -7470,6 +7611,9 @@
               "min": 158579,
               "max": 191229,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 114236
             }
           }
         }
@@ -7656,6 +7800,9 @@
               "min": 77954,
               "max": 80973,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 1041344
             }
           }
         },
@@ -7763,7 +7910,7 @@
               "session": "ac6-202612040925",
               "run": "pair3-run2",
               "reasons": [
-                "non-2xx responses: {\"502\"=>31}"
+                "non-2xx responses: 502 31"
               ]
             }
           ],
@@ -7796,6 +7943,9 @@
               "min": 150405,
               "max": 169231,
               "n": 14
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 388332
             }
           }
         },
@@ -7930,6 +8080,9 @@
               "min": 93136,
               "max": 132015,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 3776192
             }
           }
         },
@@ -8064,6 +8217,9 @@
               "min": 142496,
               "max": 194368,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 432824
             }
           }
         }
@@ -8205,6 +8361,9 @@
               "min": 25177,
               "max": 29131,
               "n": 13
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 686912
             }
           }
         },
@@ -8340,6 +8499,9 @@
               "min": 45645,
               "max": 57545,
               "n": 13
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 113412
             }
           }
         },
@@ -8462,6 +8624,9 @@
               "min": 29039,
               "max": 70925,
               "n": 15
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 2532672
             }
           }
         },
@@ -8590,6 +8755,9 @@
               "min": 45603,
               "max": 68882,
               "n": 14
+            },
+            "tree_pss_bytes_per_busy_connection_peak": {
+              "median": 185910
             }
           }
         }
@@ -8642,6 +8810,243 @@
       }
     }
   },
+  "row_labels": {
+    "amber-generated": "Amber, as generated (`amber new --tls`)",
+    "amber": "Amber core (benchmark server, no pipes)"
+  },
+  "calibration": [
+    {
+      "session": "ac6-202612040626",
+      "pair": "pair1",
+      "responder_requests_per_second": {
+        "c16": 60240.805302040535,
+        "c64": 111186.94817257508
+      },
+      "highest_kept_target_requests_per_second": 37730.8868621439,
+      "ratio": 2.95,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040626",
+      "pair": "pair2",
+      "responder_requests_per_second": {
+        "c16": 58107.86579888786,
+        "c64": 111367.71090664419
+      },
+      "highest_kept_target_requests_per_second": 37337.80241880937,
+      "ratio": 2.98,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040626",
+      "pair": "pair3",
+      "responder_requests_per_second": {
+        "c16": 56287.01882284381,
+        "c64": 110781.9871177329
+      },
+      "highest_kept_target_requests_per_second": 45327.12740575577,
+      "ratio": 2.44,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040634",
+      "pair": "pair1",
+      "responder_requests_per_second": {
+        "c16": 41639.32054907941,
+        "c64": 90433.32019922286
+      },
+      "highest_kept_target_requests_per_second": 33304.17869421393,
+      "ratio": 2.72,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040634",
+      "pair": "pair2",
+      "responder_requests_per_second": {
+        "c16": 41296.80593903951,
+        "c64": 91214.2138763081
+      },
+      "highest_kept_target_requests_per_second": 37416.47276406651,
+      "ratio": 2.44,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040634",
+      "pair": "pair3",
+      "responder_requests_per_second": {
+        "c16": 48712.321816487274,
+        "c64": 94311.75881218692
+      },
+      "highest_kept_target_requests_per_second": 36760.08242461711,
+      "ratio": 2.57,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040730",
+      "pair": "pair1",
+      "responder_requests_per_second": {
+        "c16": 45196.16342630769,
+        "c64": 94824.62885536582
+      },
+      "highest_kept_target_requests_per_second": 30428.06261446118,
+      "ratio": 3.12,
+      "meets_three_times": true
+    },
+    {
+      "session": "ac6-202612040730",
+      "pair": "pair2",
+      "responder_requests_per_second": {
+        "c16": 63216.84081879827,
+        "c64": 105986.85468340451
+      },
+      "highest_kept_target_requests_per_second": 29786.182771529417,
+      "ratio": 3.56,
+      "meets_three_times": true
+    },
+    {
+      "session": "ac6-202612040730",
+      "pair": "pair3",
+      "responder_requests_per_second": {
+        "c16": 45986.21575828854,
+        "c64": 100097.50136908115
+      },
+      "highest_kept_target_requests_per_second": 28979.473969955205,
+      "ratio": 3.45,
+      "meets_three_times": true
+    },
+    {
+      "session": "ac6-202612040740",
+      "pair": "pair1",
+      "responder_requests_per_second": {
+        "c16": 46310.319763690764,
+        "c64": 100385.0076449367
+      },
+      "highest_kept_target_requests_per_second": 35656.31435126342,
+      "ratio": 2.82,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040740",
+      "pair": "pair2",
+      "responder_requests_per_second": {
+        "c16": 56601.461381024266,
+        "c64": 109652.0703368367
+      },
+      "highest_kept_target_requests_per_second": 38703.37786105401,
+      "ratio": 2.83,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040740",
+      "pair": "pair3",
+      "responder_requests_per_second": {
+        "c16": 48100.56751031715,
+        "c64": 105540.49371310115
+      },
+      "highest_kept_target_requests_per_second": 32163.119254205598,
+      "ratio": 3.28,
+      "meets_three_times": true
+    },
+    {
+      "session": "ac6-202612040815",
+      "pair": "pair1",
+      "responder_requests_per_second": {
+        "c16": 71889.09215596764,
+        "c64": 111471.08239678026
+      },
+      "highest_kept_target_requests_per_second": 35843.11155081295,
+      "ratio": 3.11,
+      "meets_three_times": true
+    },
+    {
+      "session": "ac6-202612040815",
+      "pair": "pair2",
+      "responder_requests_per_second": {
+        "c16": 49825.57507264074,
+        "c64": 103795.93497438011
+      },
+      "highest_kept_target_requests_per_second": 35700.72538674749,
+      "ratio": 2.91,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040815",
+      "pair": "pair3",
+      "responder_requests_per_second": {
+        "c16": 47277.526020701946,
+        "c64": 105026.90070667418
+      },
+      "highest_kept_target_requests_per_second": 31791.68696189739,
+      "ratio": 3.3,
+      "meets_three_times": true
+    },
+    {
+      "session": "ac6-202612040917",
+      "pair": "pair1",
+      "responder_requests_per_second": {
+        "c16": 58555.32388930562,
+        "c64": 111973.62017850432
+      },
+      "highest_kept_target_requests_per_second": 40280.7495451247,
+      "ratio": 2.78,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040917",
+      "pair": "pair2",
+      "responder_requests_per_second": {
+        "c16": 50466.19948169416,
+        "c64": 109976.03514288836
+      },
+      "highest_kept_target_requests_per_second": 34891.27108449181,
+      "ratio": 3.15,
+      "meets_three_times": true
+    },
+    {
+      "session": "ac6-202612040917",
+      "pair": "pair3",
+      "responder_requests_per_second": {
+        "c16": 50501.89342039729,
+        "c64": 103981.36101048622
+      },
+      "highest_kept_target_requests_per_second": 37624.68040104515,
+      "ratio": 2.76,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040925",
+      "pair": "pair1",
+      "responder_requests_per_second": {
+        "c16": 47809.277153871524,
+        "c64": 102721.53179592978
+      },
+      "highest_kept_target_requests_per_second": 37304.95777446068,
+      "ratio": 2.75,
+      "meets_three_times": false
+    },
+    {
+      "session": "ac6-202612040925",
+      "pair": "pair2",
+      "responder_requests_per_second": {
+        "c16": 56954.77639765217,
+        "c64": 112346.27100753211
+      },
+      "highest_kept_target_requests_per_second": 33993.5526955792,
+      "ratio": 3.3,
+      "meets_three_times": true
+    },
+    {
+      "session": "ac6-202612040925",
+      "pair": "pair3",
+      "responder_requests_per_second": {
+        "c16": 59438.78563716796,
+        "c64": 107387.85910036296
+      },
+      "highest_kept_target_requests_per_second": 29736.252266706157,
+      "ratio": 3.61,
+      "meets_three_times": true
+    }
+  ],
   "peer_median": {
     "own": {
       "P0-C16": {
@@ -8654,7 +9059,18 @@
             "phoenix-bandit": 183.08,
             "kemal": 34.09
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 78.017,
+            "peers": {
+              "go-nethttp": 44.53,
+              "node-fastify": 78.017,
+              "rails-puma": 764.346,
+              "phoenix-bandit": 183.08,
+              "kemal": 34.09
+            },
+            "n": 5
+          }
         },
         "tree_pss_bytes_per_busy_connection_peak": {
           "median": 355424,
@@ -8665,7 +9081,18 @@
             "phoenix-bandit": -224896,
             "kemal": 355424
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 355424,
+            "peers": {
+              "go-nethttp": 328704,
+              "node-fastify": 664864,
+              "rails-puma": 1760576,
+              "phoenix-bandit": -224896,
+              "kemal": 355424
+            },
+            "n": 5
+          }
         },
         "peak_tree_pss_kb": {
           "median": 106396,
@@ -8676,7 +9103,18 @@
             "phoenix-bandit": 134238,
             "kemal": 15328
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 106396,
+            "peers": {
+              "go-nethttp": 13028.0,
+              "node-fastify": 109602,
+              "rails-puma": 106396,
+              "phoenix-bandit": 134238,
+              "kemal": 15328
+            },
+            "n": 5
+          }
         },
         "requests_per_second": {
           "median": 11135.466038659079,
@@ -8687,7 +9125,18 @@
             "phoenix-bandit": 4783.743135416843,
             "kemal": 27547.591951382034
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 11135.466038659079,
+            "peers": {
+              "go-nethttp": 21577.15138769542,
+              "node-fastify": 11135.466038659079,
+              "rails-puma": 1168.9550826493592,
+              "phoenix-bandit": 4783.743135416843,
+              "kemal": 27547.591951382034
+            },
+            "n": 5
+          }
         },
         "p50_ms": {
           "median": 1.149932,
@@ -8698,7 +9147,18 @@
             "phoenix-bandit": 2.848388,
             "kemal": 0.51317
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 1.149932,
+            "peers": {
+              "go-nethttp": 0.6686185,
+              "node-fastify": 1.149932,
+              "rails-puma": 11.770441,
+              "phoenix-bandit": 2.848388,
+              "kemal": 0.51317
+            },
+            "n": 5
+          }
         },
         "p99_ms": {
           "median": 4.418861,
@@ -8709,7 +9169,18 @@
             "phoenix-bandit": 9.850185,
             "kemal": 1.804328
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 4.418861,
+            "peers": {
+              "go-nethttp": 2.4199485000000003,
+              "node-fastify": 4.418861,
+              "rails-puma": 42.465359,
+              "phoenix-bandit": 9.850185,
+              "kemal": 1.804328
+            },
+            "n": 5
+          }
         },
         "wire_rx_bytes_per_request": {
           "median": 229.07,
@@ -8720,7 +9191,18 @@
             "phoenix-bandit": 229.16,
             "kemal": 229.03
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 229.07,
+            "peers": {
+              "go-nethttp": 229.04,
+              "node-fastify": 229.07,
+              "rails-puma": 230.73,
+              "phoenix-bandit": 229.16,
+              "kemal": 229.03
+            },
+            "n": 5
+          }
         },
         "wire_tx_bytes_per_request": {
           "median": 244.06,
@@ -8731,7 +9213,18 @@
             "phoenix-bandit": 351.11,
             "kemal": 219.03
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 244.06,
+            "peers": {
+              "go-nethttp": 195.03,
+              "node-fastify": 244.06,
+              "rails-puma": 599.87,
+              "phoenix-bandit": 351.11,
+              "kemal": 219.03
+            },
+            "n": 5
+          }
         }
       },
       "P0-C256": {
@@ -8743,7 +9236,18 @@
             "rails-puma": 770.055,
             "kemal": 47.992999999999995
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 94.2435,
+            "peers": {
+              "go-nethttp": 50.842,
+              "node-fastify": 94.2435,
+              "rails-puma": 770.055,
+              "phoenix-bandit": 251.162,
+              "kemal": 47.992999999999995
+            },
+            "n": 5
+          }
         },
         "tree_pss_bytes_per_busy_connection_peak": {
           "median": 126949.0,
@@ -8753,7 +9257,18 @@
             "rails-puma": 253848,
             "kemal": 178658
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 142716,
+            "peers": {
+              "go-nethttp": 61424,
+              "node-fastify": 75240,
+              "rails-puma": 253848,
+              "phoenix-bandit": 142716,
+              "kemal": 178658
+            },
+            "n": 5
+          }
         },
         "peak_tree_pss_kb": {
           "median": 86231.25,
@@ -8763,7 +9278,18 @@
             "rails-puma": 142349,
             "kemal": 54439.0
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 118023.5,
+            "peers": {
+              "go-nethttp": 23248,
+              "node-fastify": 118023.5,
+              "rails-puma": 142349,
+              "phoenix-bandit": 173431,
+              "kemal": 54439.0
+            },
+            "n": 5
+          }
         },
         "requests_per_second": {
           "median": 14128.295310316327,
@@ -8773,7 +9299,18 @@
             "rails-puma": 1148.4119587546468,
             "kemal": 18901.696118368087
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 9354.894502264568,
+            "peers": {
+              "go-nethttp": 19233.12838827928,
+              "node-fastify": 9354.894502264568,
+              "rails-puma": 1148.4119587546468,
+              "phoenix-bandit": 3474.5686592839234,
+              "kemal": 18901.696118368087
+            },
+            "n": 5
+          }
         },
         "p50_ms": {
           "median": 18.049158,
@@ -8783,7 +9320,17 @@
             "rails-puma": 196.233404,
             "kemal": 11.82384
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 18.049158,
+            "peers": {
+              "go-nethttp": 12.699144,
+              "node-fastify": 23.399172,
+              "rails-puma": 196.233404,
+              "kemal": 11.82384
+            },
+            "n": 4
+          }
         },
         "p99_ms": {
           "median": 50.548942999999994,
@@ -8793,7 +9340,18 @@
             "rails-puma": 440.834738,
             "kemal": 33.5803435
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 67.51754249999999,
+            "peers": {
+              "go-nethttp": 29.160156,
+              "node-fastify": 67.51754249999999,
+              "rails-puma": 440.834738,
+              "phoenix-bandit": 167.16853700000001,
+              "kemal": 33.5803435
+            },
+            "n": 5
+          }
         },
         "wire_rx_bytes_per_request": {
           "median": 229.7175,
@@ -8803,7 +9361,17 @@
             "rails-puma": 236.25,
             "kemal": 229.485
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 229.7175,
+            "peers": {
+              "go-nethttp": 229.46,
+              "node-fastify": 229.95,
+              "rails-puma": 236.25,
+              "kemal": 229.485
+            },
+            "n": 4
+          }
         },
         "wire_tx_bytes_per_request": {
           "median": 236.365,
@@ -8813,7 +9381,17 @@
             "rails-puma": 669.43,
             "kemal": 219.74
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 236.365,
+            "peers": {
+              "go-nethttp": 195.46,
+              "node-fastify": 252.99,
+              "rails-puma": 669.43,
+              "kemal": 219.74
+            },
+            "n": 4
+          }
         }
       },
       "P1-C16": {
@@ -8826,7 +9404,18 @@
             "phoenix-bandit": 291.107,
             "kemal": 67.226
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 149.651,
+            "peers": {
+              "go-nethttp": 66.3005,
+              "node-fastify": 149.651,
+              "rails-puma": 977.822,
+              "phoenix-bandit": 291.107,
+              "kemal": 67.226
+            },
+            "n": 5
+          }
         },
         "tree_pss_bytes_per_busy_connection_peak": {
           "median": 1464736,
@@ -8837,7 +9426,18 @@
             "phoenix-bandit": 722112,
             "kemal": 2758688
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 1464736,
+            "peers": {
+              "go-nethttp": 385792,
+              "node-fastify": 1464736,
+              "rails-puma": 3790144,
+              "phoenix-bandit": 722112,
+              "kemal": 2758688
+            },
+            "n": 5
+          }
         },
         "peak_tree_pss_kb": {
           "median": 122100,
@@ -8848,7 +9448,18 @@
             "phoenix-bandit": 149035,
             "kemal": 52879
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 122100,
+            "peers": {
+              "go-nethttp": 13920.0,
+              "node-fastify": 122100,
+              "rails-puma": 138108,
+              "phoenix-bandit": 149035,
+              "kemal": 52879
+            },
+            "n": 5
+          }
         },
         "requests_per_second": {
           "median": 5773.714129102521,
@@ -8859,7 +9470,18 @@
             "phoenix-bandit": 2996.8681253229097,
             "kemal": 14029.935885501593
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 5773.714129102521,
+            "peers": {
+              "go-nethttp": 14628.835591046347,
+              "node-fastify": 5773.714129102521,
+              "rails-puma": 917.7960084860947,
+              "phoenix-bandit": 2996.8681253229097,
+              "kemal": 14029.935885501593
+            },
+            "n": 5
+          }
         },
         "p50_ms": {
           "median": 2.2148049999999997,
@@ -8870,7 +9492,18 @@
             "phoenix-bandit": 4.508813,
             "kemal": 0.964881
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 2.2148049999999997,
+            "peers": {
+              "go-nethttp": 0.992229,
+              "node-fastify": 2.2148049999999997,
+              "rails-puma": 14.492075,
+              "phoenix-bandit": 4.508813,
+              "kemal": 0.964881
+            },
+            "n": 5
+          }
         },
         "p99_ms": {
           "median": 8.628226,
@@ -8881,7 +9514,18 @@
             "phoenix-bandit": 15.646131,
             "kemal": 3.486181
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 8.628226,
+            "peers": {
+              "go-nethttp": 3.6505165,
+              "node-fastify": 8.628226,
+              "rails-puma": 51.956569,
+              "phoenix-bandit": 15.646131,
+              "kemal": 3.486181
+            },
+            "n": 5
+          }
         },
         "wire_rx_bytes_per_request": {
           "median": 552.14,
@@ -8892,7 +9536,18 @@
             "phoenix-bandit": 552.27,
             "kemal": 552.06
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 552.14,
+            "peers": {
+              "go-nethttp": 552.06,
+              "node-fastify": 552.14,
+              "rails-puma": 554.09,
+              "phoenix-bandit": 552.27,
+              "kemal": 552.06
+            },
+            "n": 5
+          }
         },
         "wire_tx_bytes_per_request": {
           "median": 382.13,
@@ -8903,7 +9558,18 @@
             "phoenix-bandit": 489.18,
             "kemal": 357.05
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 382.13,
+            "peers": {
+              "go-nethttp": 333.04,
+              "node-fastify": 382.13,
+              "rails-puma": 740.6,
+              "phoenix-bandit": 489.18,
+              "kemal": 357.05
+            },
+            "n": 5
+          }
         }
       },
       "P1-C256": {
@@ -8915,7 +9581,18 @@
             "rails-puma": 1049.475,
             "kemal": 79.552
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 162.5025,
+            "peers": {
+              "go-nethttp": 74.661,
+              "node-fastify": 162.5025,
+              "rails-puma": 1049.475,
+              "phoenix-bandit": 383.847,
+              "kemal": 79.552
+            },
+            "n": 5
+          }
         },
         "tree_pss_bytes_per_busy_connection_peak": {
           "median": 182093.0,
@@ -8925,7 +9602,18 @@
             "rails-puma": 280896,
             "kemal": 220322
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 143864,
+            "peers": {
+              "go-nethttp": 61472,
+              "node-fastify": 143864,
+              "rails-puma": 280896,
+              "phoenix-bandit": 114236,
+              "kemal": 220322
+            },
+            "n": 5
+          }
         },
         "peak_tree_pss_kb": {
           "median": 100017.25,
@@ -8935,7 +9623,18 @@
             "rails-puma": 149111,
             "kemal": 64855
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 135179.5,
+            "peers": {
+              "go-nethttp": 23260,
+              "node-fastify": 135179.5,
+              "rails-puma": 149111,
+              "phoenix-bandit": 166311,
+              "kemal": 64855
+            },
+            "n": 5
+          }
         },
         "requests_per_second": {
           "median": 8365.196695477396,
@@ -8945,7 +9644,18 @@
             "rails-puma": 842.1698266215794,
             "kemal": 11347.410959670104
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 5382.9824312846895,
+            "peers": {
+              "go-nethttp": 13100.727159917757,
+              "node-fastify": 5382.9824312846895,
+              "rails-puma": 842.1698266215794,
+              "phoenix-bandit": 2300.615050517832,
+              "kemal": 11347.410959670104
+            },
+            "n": 5
+          }
         },
         "p50_ms": {
           "median": 30.226312750000005,
@@ -8955,7 +9665,17 @@
             "rails-puma": 266.71736400000003,
             "kemal": 19.712776
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 30.226312750000005,
+            "peers": {
+              "go-nethttp": 18.827078,
+              "node-fastify": 40.739849500000005,
+              "rails-puma": 266.71736400000003,
+              "kemal": 19.712776
+            },
+            "n": 4
+          }
         },
         "p99_ms": {
           "median": 84.69215675,
@@ -8965,7 +9685,18 @@
             "rails-puma": 543.5076770000001,
             "kemal": 57.984294999999996
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 111.4000185,
+            "peers": {
+              "go-nethttp": 44.980754,
+              "node-fastify": 111.4000185,
+              "rails-puma": 543.5076770000001,
+              "phoenix-bandit": 155.74607200000003,
+              "kemal": 57.984294999999996
+            },
+            "n": 5
+          }
         },
         "wire_rx_bytes_per_request": {
           "median": 553.225,
@@ -8975,7 +9706,17 @@
             "rails-puma": 562.31,
             "kemal": 552.84
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 553.225,
+            "peers": {
+              "go-nethttp": 552.67,
+              "node-fastify": 553.61,
+              "rails-puma": 562.31,
+              "kemal": 552.84
+            },
+            "n": 4
+          }
         },
         "wire_tx_bytes_per_request": {
           "median": 391.885,
@@ -8985,7 +9726,17 @@
             "rails-puma": 809.73,
             "kemal": 362.67
           },
-          "n": 4
+          "n": 4,
+          "with_timeout_runs": {
+            "median": 391.885,
+            "peers": {
+              "go-nethttp": 335.59,
+              "node-fastify": 421.1,
+              "rails-puma": 809.73,
+              "kemal": 362.67
+            },
+            "n": 4
+          }
         }
       },
       "idle_1000": {
@@ -9013,7 +9764,18 @@
             "phoenix-bandit": 503.796,
             "kemal": 250.9595
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 320.097,
+            "peers": {
+              "go-nethttp": 263.944,
+              "node-fastify": 320.097,
+              "rails-puma": 1172.878,
+              "phoenix-bandit": 503.796,
+              "kemal": 250.9595
+            },
+            "n": 5
+          }
         },
         "tree_pss_bytes_per_busy_connection_peak": {
           "median": 841472,
@@ -9024,7 +9786,18 @@
             "phoenix-bandit": 360448,
             "kemal": 698528
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 841472,
+            "peers": {
+              "go-nethttp": 841472,
+              "node-fastify": 1065600,
+              "rails-puma": 2011392,
+              "phoenix-bandit": 360448,
+              "kemal": 698528
+            },
+            "n": 5
+          }
         },
         "peak_tree_pss_kb": {
           "median": 153661,
@@ -9035,7 +9808,18 @@
             "phoenix-bandit": 180904,
             "kemal": 61630.5
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 153661,
+            "peers": {
+              "go-nethttp": 64752,
+              "node-fastify": 160224,
+              "rails-puma": 153661,
+              "phoenix-bandit": 180904,
+              "kemal": 61630.5
+            },
+            "n": 5
+          }
         },
         "requests_per_second": {
           "median": 2729.9446595932723,
@@ -9046,7 +9830,18 @@
             "phoenix-bandit": 1702.6769559857719,
             "kemal": 3797.066369326538
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 2729.9446595932723,
+            "peers": {
+              "go-nethttp": 3627.7284267988784,
+              "node-fastify": 2729.9446595932723,
+              "rails-puma": 750.5865882673523,
+              "phoenix-bandit": 1702.6769559857719,
+              "kemal": 3797.066369326538
+            },
+            "n": 5
+          }
         },
         "p50_ms": {
           "median": 4.658767999999999,
@@ -9057,7 +9852,18 @@
             "phoenix-bandit": 7.576427,
             "kemal": 3.637024
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 4.658767999999999,
+            "peers": {
+              "go-nethttp": 3.778237,
+              "node-fastify": 4.658767999999999,
+              "rails-puma": 18.198057,
+              "phoenix-bandit": 7.576427,
+              "kemal": 3.637024
+            },
+            "n": 5
+          }
         },
         "p99_ms": {
           "median": 20.517118,
@@ -9068,7 +9874,18 @@
             "phoenix-bandit": 32.362453,
             "kemal": 13.627634
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 20.517118,
+            "peers": {
+              "go-nethttp": 13.641489,
+              "node-fastify": 20.517118,
+              "rails-puma": 66.98199000000001,
+              "phoenix-bandit": 32.362453,
+              "kemal": 13.627634
+            },
+            "n": 5
+          }
         },
         "wire_rx_bytes_per_request": {
           "median": 229.29,
@@ -9079,7 +9896,18 @@
             "phoenix-bandit": 229.48,
             "kemal": 229.20499999999998
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 229.29,
+            "peers": {
+              "go-nethttp": 229.21,
+              "node-fastify": 229.29,
+              "rails-puma": 230.08,
+              "phoenix-bandit": 229.48,
+              "kemal": 229.20499999999998
+            },
+            "n": 5
+          }
         },
         "wire_tx_bytes_per_request": {
           "median": 211.23,
@@ -9090,7 +9918,18 @@
             "phoenix-bandit": 367.69,
             "kemal": 211.155
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 211.23,
+            "peers": {
+              "go-nethttp": 211.16,
+              "node-fastify": 211.23,
+              "rails-puma": 657.62,
+              "phoenix-bandit": 367.69,
+              "kemal": 211.155
+            },
+            "n": 5
+          }
         }
       },
       "P0-C256": {
@@ -9103,7 +9942,18 @@
             "phoenix-bandit": 632.604,
             "kemal": 503.602
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 524.939,
+            "peers": {
+              "go-nethttp": 447.459,
+              "node-fastify": 524.939,
+              "rails-puma": 1292.94,
+              "phoenix-bandit": 632.604,
+              "kemal": 503.602
+            },
+            "n": 5
+          }
         },
         "tree_pss_bytes_per_busy_connection_peak": {
           "median": 256480,
@@ -9114,7 +9964,18 @@
             "phoenix-bandit": 241952,
             "kemal": 326644
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 256480,
+            "peers": {
+              "go-nethttp": 256480,
+              "node-fastify": 244712,
+              "rails-puma": 339232,
+              "phoenix-bandit": 241952,
+              "kemal": 326644
+            },
+            "n": 5
+          }
         },
         "peak_tree_pss_kb": {
           "median": 204752,
@@ -9125,7 +9986,18 @@
             "phoenix-bandit": 235760,
             "kemal": 132377
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 204752,
+            "peers": {
+              "go-nethttp": 115724,
+              "node-fastify": 204752,
+              "rails-puma": 207041,
+              "phoenix-bandit": 235760,
+              "kemal": 132377
+            },
+            "n": 5
+          }
         },
         "requests_per_second": {
           "median": 1625.1218312940966,
@@ -9136,7 +10008,18 @@
             "phoenix-bandit": 1342.818257774482,
             "kemal": 1719.9280123389453
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 1625.1218312940966,
+            "peers": {
+              "go-nethttp": 2084.5805812583994,
+              "node-fastify": 1625.1218312940966,
+              "rails-puma": 669.6300996395677,
+              "phoenix-bandit": 1342.818257774482,
+              "kemal": 1719.9280123389453
+            },
+            "n": 5
+          }
         },
         "p50_ms": {
           "median": 142.807075,
@@ -9147,7 +10030,18 @@
             "phoenix-bandit": 163.990905,
             "kemal": 137.083878
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 142.807075,
+            "peers": {
+              "go-nethttp": 117.730846,
+              "node-fastify": 142.807075,
+              "rails-puma": 346.476125,
+              "phoenix-bandit": 163.990905,
+              "kemal": 137.083878
+            },
+            "n": 5
+          }
         },
         "p99_ms": {
           "median": 416.825993,
@@ -9158,7 +10052,18 @@
             "phoenix-bandit": 498.874496,
             "kemal": 370.024377
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 416.825993,
+            "peers": {
+              "go-nethttp": 257.87629899999996,
+              "node-fastify": 416.825993,
+              "rails-puma": 693.792583,
+              "phoenix-bandit": 498.874496,
+              "kemal": 370.024377
+            },
+            "n": 5
+          }
         },
         "wire_rx_bytes_per_request": {
           "median": 234.55,
@@ -9169,7 +10074,18 @@
             "phoenix-bandit": 235.41,
             "kemal": 233.77
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 234.55,
+            "peers": {
+              "go-nethttp": 233.3,
+              "node-fastify": 234.55,
+              "rails-puma": 241.87,
+              "phoenix-bandit": 235.41,
+              "kemal": 233.77
+            },
+            "n": 5
+          }
         },
         "wire_tx_bytes_per_request": {
           "median": 280.79,
@@ -9180,7 +10096,18 @@
             "phoenix-bandit": 437.67,
             "kemal": 280.52
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 280.79,
+            "peers": {
+              "go-nethttp": 279.71,
+              "node-fastify": 280.79,
+              "rails-puma": 725.07,
+              "phoenix-bandit": 437.67,
+              "kemal": 280.52
+            },
+            "n": 5
+          }
         }
       },
       "P1-C16": {
@@ -9193,7 +10120,18 @@
             "phoenix-bandit": 739.911,
             "kemal": 348.215
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 450.959,
+            "peers": {
+              "go-nethttp": 351.137,
+              "node-fastify": 450.959,
+              "rails-puma": 1606.179,
+              "phoenix-bandit": 739.911,
+              "kemal": 348.215
+            },
+            "n": 5
+          }
         },
         "tree_pss_bytes_per_busy_connection_peak": {
           "median": 1423104,
@@ -9204,7 +10142,18 @@
             "phoenix-bandit": 1423104,
             "kemal": 1346304
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 1423104,
+            "peers": {
+              "go-nethttp": 1256704,
+              "node-fastify": 1550784,
+              "rails-puma": 3284160,
+              "phoenix-bandit": 1423104,
+              "kemal": 1346304
+            },
+            "n": 5
+          }
         },
         "peak_tree_pss_kb": {
           "median": 167805,
@@ -9215,7 +10164,18 @@
             "phoenix-bandit": 197508,
             "kemal": 71752
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 167805,
+            "peers": {
+              "go-nethttp": 71240,
+              "node-fastify": 167805,
+              "rails-puma": 173548,
+              "phoenix-bandit": 197508,
+              "kemal": 71752
+            },
+            "n": 5
+          }
         },
         "requests_per_second": {
           "median": 1964.0884297126156,
@@ -9226,7 +10186,18 @@
             "phoenix-bandit": 1160.3090877581692,
             "kemal": 2683.891491710206
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 1964.0884297126156,
+            "peers": {
+              "go-nethttp": 2715.283285475093,
+              "node-fastify": 1964.0884297126156,
+              "rails-puma": 540.2255626212014,
+              "phoenix-bandit": 1160.3090877581692,
+              "kemal": 2683.891491710206
+            },
+            "n": 5
+          }
         },
         "p50_ms": {
           "median": 6.69611,
@@ -9237,7 +10208,18 @@
             "phoenix-bandit": 11.012436000000001,
             "kemal": 5.012456
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 6.69611,
+            "peers": {
+              "go-nethttp": 5.024189,
+              "node-fastify": 6.69611,
+              "rails-puma": 24.909396,
+              "phoenix-bandit": 11.012436000000001,
+              "kemal": 5.012456
+            },
+            "n": 5
+          }
         },
         "p99_ms": {
           "median": 30.35813,
@@ -9248,7 +10230,18 @@
             "phoenix-bandit": 45.134788,
             "kemal": 19.327509
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 30.35813,
+            "peers": {
+              "go-nethttp": 18.203059,
+              "node-fastify": 30.35813,
+              "rails-puma": 87.472275,
+              "phoenix-bandit": 45.134788,
+              "kemal": 19.327509
+            },
+            "n": 5
+          }
         },
         "wire_rx_bytes_per_request": {
           "median": 552.44,
@@ -9259,7 +10252,18 @@
             "phoenix-bandit": 552.77,
             "kemal": 552.32
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 552.44,
+            "peers": {
+              "go-nethttp": 552.31,
+              "node-fastify": 552.44,
+              "rails-puma": 553.64,
+              "phoenix-bandit": 552.77,
+              "kemal": 552.32
+            },
+            "n": 5
+          }
         },
         "wire_tx_bytes_per_request": {
           "median": 349.59,
@@ -9270,7 +10274,18 @@
             "phoenix-bandit": 507.39,
             "kemal": 349.25
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 349.59,
+            "peers": {
+              "go-nethttp": 349.23,
+              "node-fastify": 349.59,
+              "rails-puma": 800.56,
+              "phoenix-bandit": 507.39,
+              "kemal": 349.25
+            },
+            "n": 5
+          }
         }
       },
       "P1-C256": {
@@ -9283,7 +10298,18 @@
             "phoenix-bandit": 752.02,
             "kemal": 572.151
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 643.603,
+            "peers": {
+              "go-nethttp": 543.967,
+              "node-fastify": 643.603,
+              "rails-puma": 1631.612,
+              "phoenix-bandit": 752.02,
+              "kemal": 572.151
+            },
+            "n": 5
+          }
         },
         "tree_pss_bytes_per_busy_connection_peak": {
           "median": 263920,
@@ -9294,7 +10320,18 @@
             "phoenix-bandit": 263920,
             "kemal": 334016
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 263920,
+            "peers": {
+              "go-nethttp": 257984,
+              "node-fastify": 258840,
+              "rails-puma": 340924,
+              "phoenix-bandit": 263920,
+              "kemal": 334016
+            },
+            "n": 5
+          }
         },
         "peak_tree_pss_kb": {
           "median": 207464,
@@ -9305,7 +10342,18 @@
             "phoenix-bandit": 241252,
             "kemal": 134220
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 207464,
+            "peers": {
+              "go-nethttp": 116100,
+              "node-fastify": 208284,
+              "rails-puma": 207464,
+              "phoenix-bandit": 241252,
+              "kemal": 134220
+            },
+            "n": 5
+          }
         },
         "requests_per_second": {
           "median": 1325.646835614662,
@@ -9316,7 +10364,18 @@
             "phoenix-bandit": 1125.231208762437,
             "kemal": 1515.6787206602557
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 1325.646835614662,
+            "peers": {
+              "go-nethttp": 1717.6109018638679,
+              "node-fastify": 1325.646835614662,
+              "rails-puma": 526.9829959232596,
+              "phoenix-bandit": 1125.231208762437,
+              "kemal": 1515.6787206602557
+            },
+            "n": 5
+          }
         },
         "p50_ms": {
           "median": 176.011375,
@@ -9327,7 +10386,18 @@
             "phoenix-bandit": 181.33276,
             "kemal": 159.10432
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 176.011375,
+            "peers": {
+              "go-nethttp": 145.519611,
+              "node-fastify": 176.011375,
+              "rails-puma": 446.42606,
+              "phoenix-bandit": 181.33276,
+              "kemal": 159.10432
+            },
+            "n": 5
+          }
         },
         "p99_ms": {
           "median": 468.11519699999997,
@@ -9338,7 +10408,18 @@
             "phoenix-bandit": 750.965071,
             "kemal": 405.115198
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 468.11519699999997,
+            "peers": {
+              "go-nethttp": 297.743037,
+              "node-fastify": 468.11519699999997,
+              "rails-puma": 838.280698,
+              "phoenix-bandit": 750.965071,
+              "kemal": 405.115198
+            },
+            "n": 5
+          }
         },
         "wire_rx_bytes_per_request": {
           "median": 558.31,
@@ -9349,7 +10430,18 @@
             "phoenix-bandit": 559.9,
             "kemal": 557.96
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 558.31,
+            "peers": {
+              "go-nethttp": 557.33,
+              "node-fastify": 558.31,
+              "rails-puma": 568.81,
+              "phoenix-bandit": 559.9,
+              "kemal": 557.96
+            },
+            "n": 5
+          }
         },
         "wire_tx_bytes_per_request": {
           "median": 419.62,
@@ -9360,7 +10452,18 @@
             "phoenix-bandit": 576.46,
             "kemal": 419.04
           },
-          "n": 5
+          "n": 5,
+          "with_timeout_runs": {
+            "median": 419.62,
+            "peers": {
+              "go-nethttp": 418.48,
+              "node-fastify": 419.62,
+              "rails-puma": 865.42,
+              "phoenix-bandit": 576.46,
+              "kemal": 419.04
+            },
+            "n": 5
+          }
         }
       },
       "idle_1000": {
@@ -9375,170 +10478,382 @@
   },
   "amber_position_vs_peer_median": {
     "own": {
-      "amber": {
-        "P0-C16 cpu_us_per_request": {
-          "amber": 28.181,
-          "peer_median": 78.017,
-          "peers_counted": 5,
-          "percent_vs_peer_median": -63.9
-        },
-        "P0-C256 cpu_us_per_request": {
-          "amber": 38.0005,
-          "peer_median": 72.54275,
-          "peers_counted": 4,
-          "percent_vs_peer_median": -47.6
-        },
-        "P0-C256 tree_pss_bytes_per_busy_connection_peak": {
-          "amber": 97760,
-          "peer_median": 126949.0,
-          "peers_counted": 4,
-          "percent_vs_peer_median": -23.0
-        },
-        "P1-C16 cpu_us_per_request": {
-          "amber": 69.015,
-          "peer_median": 149.651,
-          "peers_counted": 5,
-          "percent_vs_peer_median": -53.9
-        },
-        "P1-C256 cpu_us_per_request": {
-          "amber": 85.1785,
-          "peer_median": 121.02725000000001,
-          "peers_counted": 4,
-          "percent_vs_peer_median": -29.6
-        },
-        "P1-C256 tree_pss_bytes_per_busy_connection_peak": {
-          "amber": 147194,
-          "peer_median": 182093.0,
-          "peers_counted": 4,
-          "percent_vs_peer_median": -19.2
-        },
-        "idle_1000 tree_pss_bytes_per_connection": {
-          "amber": 62822,
-          "peer_median": 40821,
-          "peers_counted": 5,
-          "percent_vs_peer_median": 53.9
-        }
-      },
       "amber-generated": {
         "P0-C16 cpu_us_per_request": {
           "amber": 34.161,
           "peer_median": 78.017,
           "peers_counted": 5,
-          "percent_vs_peer_median": -56.2
+          "percent_vs_peer_median": -56.2,
+          "peer_median_with_timeout_runs": 78.017,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -56.2,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P0-C16 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 686912,
+          "peer_median": 355424,
+          "peers_counted": 5,
+          "percent_vs_peer_median": 93.3,
+          "peer_median_with_timeout_runs": 355424,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 93.3,
+          "bar": false,
+          "verdict": null
         },
         "P0-C256 cpu_us_per_request": {
           "amber": 44.924,
           "peer_median": 72.54275,
           "peers_counted": 4,
-          "percent_vs_peer_median": -38.1
+          "percent_vs_peer_median": -38.1,
+          "peer_median_with_timeout_runs": 94.2435,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -52.3,
+          "bar": true,
+          "verdict": "pass"
         },
         "P0-C256 tree_pss_bytes_per_busy_connection_peak": {
           "amber": 113412,
           "peer_median": 126949.0,
           "peers_counted": 4,
-          "percent_vs_peer_median": -10.7
+          "percent_vs_peer_median": -10.7,
+          "peer_median_with_timeout_runs": 142716,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -20.5,
+          "bar": true,
+          "verdict": "pass"
         },
         "P1-C16 cpu_us_per_request": {
           "amber": 73.376,
           "peer_median": 149.651,
           "peers_counted": 5,
-          "percent_vs_peer_median": -51.0
+          "percent_vs_peer_median": -51.0,
+          "peer_median_with_timeout_runs": 149.651,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -51.0,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P1-C16 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 2532672,
+          "peer_median": 1464736,
+          "peers_counted": 5,
+          "percent_vs_peer_median": 72.9,
+          "peer_median_with_timeout_runs": 1464736,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 72.9,
+          "bar": false,
+          "verdict": null
         },
         "P1-C256 cpu_us_per_request": {
           "amber": 91.709,
           "peer_median": 121.02725000000001,
           "peers_counted": 4,
-          "percent_vs_peer_median": -24.2
+          "percent_vs_peer_median": -24.2,
+          "peer_median_with_timeout_runs": 162.5025,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -43.6,
+          "bar": true,
+          "verdict": "pass"
         },
         "P1-C256 tree_pss_bytes_per_busy_connection_peak": {
           "amber": 185910,
           "peer_median": 182093.0,
           "peers_counted": 4,
-          "percent_vs_peer_median": 2.1
+          "percent_vs_peer_median": 2.1,
+          "peer_median_with_timeout_runs": 143864,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 29.2,
+          "bar": true,
+          "verdict": "miss"
         },
         "idle_1000 tree_pss_bytes_per_connection": {
           "amber": 59477,
           "peer_median": 40821,
           "peers_counted": 5,
-          "percent_vs_peer_median": 45.7
+          "percent_vs_peer_median": 45.7,
+          "bar": true,
+          "verdict": "miss"
+        }
+      },
+      "amber": {
+        "P0-C16 cpu_us_per_request": {
+          "amber": 28.181,
+          "peer_median": 78.017,
+          "peers_counted": 5,
+          "percent_vs_peer_median": -63.9,
+          "peer_median_with_timeout_runs": 78.017,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -63.9,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P0-C16 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 295744,
+          "peer_median": 355424,
+          "peers_counted": 5,
+          "percent_vs_peer_median": -16.8,
+          "peer_median_with_timeout_runs": 355424,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -16.8,
+          "bar": false,
+          "verdict": null
+        },
+        "P0-C256 cpu_us_per_request": {
+          "amber": 38.0005,
+          "peer_median": 72.54275,
+          "peers_counted": 4,
+          "percent_vs_peer_median": -47.6,
+          "peer_median_with_timeout_runs": 94.2435,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -59.7,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P0-C256 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 97760,
+          "peer_median": 126949.0,
+          "peers_counted": 4,
+          "percent_vs_peer_median": -23.0,
+          "peer_median_with_timeout_runs": 142716,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -31.5,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P1-C16 cpu_us_per_request": {
+          "amber": 69.015,
+          "peer_median": 149.651,
+          "peers_counted": 5,
+          "percent_vs_peer_median": -53.9,
+          "peer_median_with_timeout_runs": 149.651,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -53.9,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P1-C16 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 1412736,
+          "peer_median": 1464736,
+          "peers_counted": 5,
+          "percent_vs_peer_median": -3.6,
+          "peer_median_with_timeout_runs": 1464736,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -3.6,
+          "bar": false,
+          "verdict": null
+        },
+        "P1-C256 cpu_us_per_request": {
+          "amber": 85.1785,
+          "peer_median": 121.02725000000001,
+          "peers_counted": 4,
+          "percent_vs_peer_median": -29.6,
+          "peer_median_with_timeout_runs": 162.5025,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -47.6,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P1-C256 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 147194,
+          "peer_median": 182093.0,
+          "peers_counted": 4,
+          "percent_vs_peer_median": -19.2,
+          "peer_median_with_timeout_runs": 143864,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 2.3,
+          "bar": true,
+          "verdict": "miss"
+        },
+        "idle_1000 tree_pss_bytes_per_connection": {
+          "amber": 62822,
+          "peer_median": 40821,
+          "peers_counted": 5,
+          "percent_vs_peer_median": 53.9,
+          "bar": true,
+          "verdict": "miss"
         }
       }
     },
     "caddy": {
-      "amber": {
-        "P0-C16 cpu_us_per_request": {
-          "amber": 203.345,
-          "peer_median": 320.097,
-          "peers_counted": 5,
-          "percent_vs_peer_median": -36.5
-        },
-        "P0-C256 cpu_us_per_request": {
-          "amber": 386.969,
-          "peer_median": 524.939,
-          "peers_counted": 5,
-          "percent_vs_peer_median": -26.3
-        },
-        "P0-C256 tree_pss_bytes_per_busy_connection_peak": {
-          "amber": 339996,
-          "peer_median": 256480,
-          "peers_counted": 5,
-          "percent_vs_peer_median": 32.6
-        },
-        "P1-C16 cpu_us_per_request": {
-          "amber": 324.941,
-          "peer_median": 450.959,
-          "peers_counted": 5,
-          "percent_vs_peer_median": -27.9
-        },
-        "P1-C256 cpu_us_per_request": {
-          "amber": 504.736,
-          "peer_median": 643.603,
-          "peers_counted": 5,
-          "percent_vs_peer_median": -21.6
-        },
-        "P1-C256 tree_pss_bytes_per_busy_connection_peak": {
-          "amber": 379904,
-          "peer_median": 263920,
-          "peers_counted": 5,
-          "percent_vs_peer_median": 43.9
-        }
-      },
       "amber-generated": {
         "P0-C16 cpu_us_per_request": {
           "amber": 255.662,
           "peer_median": 320.097,
           "peers_counted": 5,
-          "percent_vs_peer_median": -20.1
+          "percent_vs_peer_median": -20.1,
+          "peer_median_with_timeout_runs": 320.097,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -20.1,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P0-C16 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 1041344,
+          "peer_median": 841472,
+          "peers_counted": 5,
+          "percent_vs_peer_median": 23.8,
+          "peer_median_with_timeout_runs": 841472,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 23.8,
+          "bar": false,
+          "verdict": null
         },
         "P0-C256 cpu_us_per_request": {
           "amber": 457.204,
           "peer_median": 524.939,
           "peers_counted": 5,
-          "percent_vs_peer_median": -12.9
+          "percent_vs_peer_median": -12.9,
+          "peer_median_with_timeout_runs": 524.939,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -12.9,
+          "bar": true,
+          "verdict": "pass"
         },
         "P0-C256 tree_pss_bytes_per_busy_connection_peak": {
           "amber": 388332,
           "peer_median": 256480,
           "peers_counted": 5,
-          "percent_vs_peer_median": 51.4
+          "percent_vs_peer_median": 51.4,
+          "peer_median_with_timeout_runs": 256480,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 51.4,
+          "bar": true,
+          "verdict": "miss"
         },
         "P1-C16 cpu_us_per_request": {
           "amber": 377.099,
           "peer_median": 450.959,
           "peers_counted": 5,
-          "percent_vs_peer_median": -16.4
+          "percent_vs_peer_median": -16.4,
+          "peer_median_with_timeout_runs": 450.959,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -16.4,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P1-C16 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 3776192,
+          "peer_median": 1423104,
+          "peers_counted": 5,
+          "percent_vs_peer_median": 165.3,
+          "peer_median_with_timeout_runs": 1423104,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 165.3,
+          "bar": false,
+          "verdict": null
         },
         "P1-C256 cpu_us_per_request": {
           "amber": 571.409,
           "peer_median": 643.603,
           "peers_counted": 5,
-          "percent_vs_peer_median": -11.2
+          "percent_vs_peer_median": -11.2,
+          "peer_median_with_timeout_runs": 643.603,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -11.2,
+          "bar": true,
+          "verdict": "pass"
         },
         "P1-C256 tree_pss_bytes_per_busy_connection_peak": {
           "amber": 432824,
           "peer_median": 263920,
           "peers_counted": 5,
-          "percent_vs_peer_median": 64.0
+          "percent_vs_peer_median": 64.0,
+          "peer_median_with_timeout_runs": 263920,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 64.0,
+          "bar": true,
+          "verdict": "miss"
+        }
+      },
+      "amber": {
+        "P0-C16 cpu_us_per_request": {
+          "amber": 203.345,
+          "peer_median": 320.097,
+          "peers_counted": 5,
+          "percent_vs_peer_median": -36.5,
+          "peer_median_with_timeout_runs": 320.097,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -36.5,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P0-C16 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 679488,
+          "peer_median": 841472,
+          "peers_counted": 5,
+          "percent_vs_peer_median": -19.3,
+          "peer_median_with_timeout_runs": 841472,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -19.3,
+          "bar": false,
+          "verdict": null
+        },
+        "P0-C256 cpu_us_per_request": {
+          "amber": 386.969,
+          "peer_median": 524.939,
+          "peers_counted": 5,
+          "percent_vs_peer_median": -26.3,
+          "peer_median_with_timeout_runs": 524.939,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -26.3,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P0-C256 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 339996,
+          "peer_median": 256480,
+          "peers_counted": 5,
+          "percent_vs_peer_median": 32.6,
+          "peer_median_with_timeout_runs": 256480,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 32.6,
+          "bar": true,
+          "verdict": "miss"
+        },
+        "P1-C16 cpu_us_per_request": {
+          "amber": 324.941,
+          "peer_median": 450.959,
+          "peers_counted": 5,
+          "percent_vs_peer_median": -27.9,
+          "peer_median_with_timeout_runs": 450.959,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -27.9,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P1-C16 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 2641088,
+          "peer_median": 1423104,
+          "peers_counted": 5,
+          "percent_vs_peer_median": 85.6,
+          "peer_median_with_timeout_runs": 1423104,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 85.6,
+          "bar": false,
+          "verdict": null
+        },
+        "P1-C256 cpu_us_per_request": {
+          "amber": 504.736,
+          "peer_median": 643.603,
+          "peers_counted": 5,
+          "percent_vs_peer_median": -21.6,
+          "peer_median_with_timeout_runs": 643.603,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": -21.6,
+          "bar": true,
+          "verdict": "pass"
+        },
+        "P1-C256 tree_pss_bytes_per_busy_connection_peak": {
+          "amber": 379904,
+          "peer_median": 263920,
+          "peers_counted": 5,
+          "percent_vs_peer_median": 43.9,
+          "peer_median_with_timeout_runs": 263920,
+          "peers_counted_with_timeout_runs": 5,
+          "percent_vs_peer_median_with_timeout_runs": 43.9,
+          "bar": true,
+          "verdict": "miss"
         }
       }
     }

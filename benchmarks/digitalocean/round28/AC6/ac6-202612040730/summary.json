@@ -1,6 +1,6 @@
 {
-  "card_dir": "/Users/crimsonknight/.claude/jobs/8ad4dd80/tmp/b/benchmarks/digitalocean/round28/AC6/ac6-202612040730",
-  "generated_at": "2026-12-04T09:17:17Z",
+  "card_dir": "AC6/ac6-202612040730",
+  "generated_at": "2026-12-04T11:55:44Z",
   "cells": {
     "T1-amber-own-P0-C16-R1002": {
       "runs": [
@@ -45,6 +45,9 @@
           "loadgen_cpu_max_percent": 20.8,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1592.8171710668494,
@@ -112,6 +115,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1697.9993898745317,
           "new_connection_cpu_us_per_request": 576.798,
           "new_connection_errors": {
@@ -160,6 +166,9 @@
           "loadgen_cpu_max_percent": 19.0,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1629.2651083312835,
@@ -212,6 +221,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1571.4886966917431,
           "new_connection_cpu_us_per_request": 618.796,
           "new_connection_errors": {
@@ -262,6 +274,14 @@
           "exclusion_reasons": [
             "target steal above 10.0% for 8 s"
           ],
+          "exclusions": [
+            {
+              "code": "steal",
+              "detail": {
+                "seconds_above_limit": 8
+              }
+            }
+          ],
           "new_connection_requests_per_second": 1364.4658946997963,
           "new_connection_cpu_us_per_request": 712.681,
           "new_connection_errors": {
@@ -310,6 +330,9 @@
           "loadgen_cpu_max_percent": 17.3,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1345.9763276241586,
@@ -377,6 +400,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1512.125391099857,
           "new_connection_cpu_us_per_request": 647.773,
           "new_connection_errors": {
@@ -425,6 +451,9 @@
           "loadgen_cpu_max_percent": 16.8,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1643.0788743830628,
@@ -477,6 +506,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1213.5637340078636,
           "new_connection_cpu_us_per_request": 742.986,
           "new_connection_errors": {
@@ -527,6 +559,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1578.2687048331481,
           "new_connection_cpu_us_per_request": 618.43,
           "new_connection_errors": {
@@ -575,6 +610,9 @@
           "loadgen_cpu_max_percent": 20.8,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1519.0930947445786,
@@ -643,6 +681,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1551.163526867331,
           "new_connection_cpu_us_per_request": 629.536,
           "new_connection_errors": {
@@ -691,6 +732,9 @@
           "loadgen_cpu_max_percent": 18.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1561.0166683564012,
@@ -743,6 +787,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1544.6166979431134,
           "new_connection_cpu_us_per_request": 635.692,
           "new_connection_errors": {
@@ -792,6 +839,14 @@
           "excluded": true,
           "exclusion_reasons": [
             "target steal above 10.0% for 16 s"
+          ],
+          "exclusions": [
+            {
+              "code": "steal",
+              "detail": {
+                "seconds_above_limit": 16
+              }
+            }
           ],
           "new_connection_requests_per_second": 1313.1866255080413,
           "new_connection_cpu_us_per_request": 741.515,
@@ -1047,6 +1102,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1503.1292949463666,
           "new_connection_cpu_us_per_request": 646.387,
           "new_connection_errors": {
@@ -1095,6 +1153,9 @@
           "loadgen_cpu_max_percent": 16.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1097.805193951719,
@@ -1147,6 +1208,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1579.9656191786564,
           "new_connection_cpu_us_per_request": 617.542,
           "new_connection_errors": {
@@ -1195,6 +1259,9 @@
           "loadgen_cpu_max_percent": 16.4,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1424.7846521965225,
@@ -1247,6 +1314,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1546.2787712230465,
           "new_connection_cpu_us_per_request": 636.256,
           "new_connection_errors": {
@@ -1295,6 +1365,9 @@
           "loadgen_cpu_max_percent": 14.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1481.2056573152738,
@@ -1347,6 +1420,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1562.4994081070288,
           "new_connection_cpu_us_per_request": 624.708,
           "new_connection_errors": {
@@ -1395,6 +1471,9 @@
           "loadgen_cpu_max_percent": 14.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1396.0005788362255,
@@ -1447,6 +1526,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1287.6425851226306,
           "new_connection_cpu_us_per_request": 758.558,
           "new_connection_errors": {
@@ -1495,6 +1577,9 @@
           "loadgen_cpu_max_percent": 14.3,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1551.0864978678094,
@@ -1547,6 +1632,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1355.7087350026109,
           "new_connection_cpu_us_per_request": 722.346,
           "new_connection_errors": {
@@ -1595,6 +1683,9 @@
           "loadgen_cpu_max_percent": 16.4,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1512.5299744301074,
@@ -1647,6 +1738,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1415.45960596946,
           "new_connection_cpu_us_per_request": 686.445,
           "new_connection_errors": {
@@ -1697,6 +1791,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1420.3213502024043,
           "new_connection_cpu_us_per_request": 690.165,
           "new_connection_errors": {
@@ -1745,6 +1842,9 @@
           "loadgen_cpu_max_percent": 13.2,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1283.3974143222467,
@@ -1988,6 +2088,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1443.9768504094698,
           "new_connection_cpu_us_per_request": 676.935,
           "new_connection_errors": {
@@ -2034,6 +2137,9 @@
           "loadgen_cpu_max_percent": 10.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1445.8475086961691,
@@ -2084,6 +2190,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1407.4697419918616,
           "new_connection_cpu_us_per_request": 694.945,
           "new_connection_errors": {
@@ -2130,6 +2239,9 @@
           "loadgen_cpu_max_percent": 8.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1337.2222911171593,
@@ -2180,6 +2292,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1513.156522747325,
           "new_connection_cpu_us_per_request": 647.652,
           "new_connection_errors": {
@@ -2226,6 +2341,9 @@
           "loadgen_cpu_max_percent": 9.0,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1504.515511275828,
@@ -2276,6 +2394,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1471.6604677933772,
           "new_connection_cpu_us_per_request": 666.381,
           "new_connection_errors": {
@@ -2322,6 +2443,9 @@
           "loadgen_cpu_max_percent": 8.9,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1537.8119651254976,
@@ -2372,6 +2496,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1377.9804012457653,
           "new_connection_cpu_us_per_request": 696.069,
           "new_connection_errors": {
@@ -2418,6 +2545,9 @@
           "loadgen_cpu_max_percent": 8.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1408.913269535244,
@@ -2468,6 +2598,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1572.1953973304146,
           "new_connection_cpu_us_per_request": 622.774,
           "new_connection_errors": {
@@ -2514,6 +2647,9 @@
           "loadgen_cpu_max_percent": 8.7,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1385.71721660072,
@@ -2564,6 +2700,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1254.7500721550439,
           "new_connection_cpu_us_per_request": 773.951,
           "new_connection_errors": {
@@ -2612,6 +2751,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1425.4290093817256,
           "new_connection_cpu_us_per_request": 687.957,
           "new_connection_errors": {
@@ -2658,6 +2800,9 @@
           "loadgen_cpu_max_percent": 8.2,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1358.0431780575389,
@@ -2889,6 +3034,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1329.9013061394965,
           "new_connection_cpu_us_per_request": 734.834,
           "new_connection_errors": {
@@ -2935,6 +3083,9 @@
           "loadgen_cpu_max_percent": 9.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1219.700296537423,
@@ -2985,6 +3136,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1103.8730175928,
           "new_connection_cpu_us_per_request": 878.214,
           "new_connection_errors": {
@@ -3031,6 +3185,9 @@
           "loadgen_cpu_max_percent": 8.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1325.9644555937696,
@@ -3081,6 +3238,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1267.180788457867,
           "new_connection_cpu_us_per_request": 770.64,
           "new_connection_errors": {
@@ -3127,6 +3287,9 @@
           "loadgen_cpu_max_percent": 8.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1288.6335657177233,
@@ -3177,6 +3340,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1188.1197085561469,
           "new_connection_cpu_us_per_request": 823.781,
           "new_connection_errors": {
@@ -3223,6 +3389,9 @@
           "loadgen_cpu_max_percent": 7.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1229.382858135902,
@@ -3273,6 +3442,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1349.7540873630899,
           "new_connection_cpu_us_per_request": 727.668,
           "new_connection_errors": {
@@ -3319,6 +3491,9 @@
           "loadgen_cpu_max_percent": 8.7,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1281.0627097733466,
@@ -3369,6 +3544,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1340.716638182041,
           "new_connection_cpu_us_per_request": 734.548,
           "new_connection_errors": {
@@ -3415,6 +3593,9 @@
           "loadgen_cpu_max_percent": 7.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1151.4734002496298,
@@ -3465,6 +3646,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1234.686139687059,
           "new_connection_cpu_us_per_request": 791.387,
           "new_connection_errors": {
@@ -3513,6 +3697,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1108.6888774395763,
           "new_connection_cpu_us_per_request": 875.93,
           "new_connection_errors": {
@@ -3559,6 +3746,9 @@
           "loadgen_cpu_max_percent": 6.7,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 983.7205980227388,
@@ -3793,6 +3983,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1056.1363685357944,
           "new_connection_cpu_us_per_request": 932.263,
           "new_connection_errors": {
@@ -3862,6 +4055,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 878.5032748747824,
           "new_connection_cpu_us_per_request": 1118.979,
           "new_connection_errors": {
@@ -3913,6 +4109,9 @@
           "loadgen_cpu_max_percent": 2.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 855.2977587506348,
@@ -3968,6 +4167,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 985.4849634571829,
           "new_connection_cpu_us_per_request": 995.337,
           "new_connection_errors": {
@@ -4021,6 +4223,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 864.7477829398731,
           "new_connection_cpu_us_per_request": 1133.654,
           "new_connection_errors": {
@@ -4072,6 +4277,9 @@
           "loadgen_cpu_max_percent": 3.0,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1002.6190195864854,
@@ -4143,6 +4351,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 926.341375190152,
           "new_connection_cpu_us_per_request": 1061.177,
           "new_connection_errors": {
@@ -4194,6 +4405,9 @@
           "loadgen_cpu_max_percent": 2.3,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 914.7387528383765,
@@ -4249,6 +4463,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 845.5871652128486,
           "new_connection_cpu_us_per_request": 1162.561,
           "new_connection_errors": {
@@ -4302,6 +4519,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 889.8301578270924,
           "new_connection_cpu_us_per_request": 1105.44,
           "new_connection_errors": {
@@ -4353,6 +4573,9 @@
           "loadgen_cpu_max_percent": 2.9,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 933.7755934045022,
@@ -4424,6 +4647,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 839.3407682512734,
           "new_connection_cpu_us_per_request": 1169.567,
           "new_connection_errors": {
@@ -4475,6 +4701,9 @@
           "loadgen_cpu_max_percent": 2.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 862.5816340635332,
@@ -4530,6 +4759,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 884.734260039408,
           "new_connection_cpu_us_per_request": 1109.799,
           "new_connection_errors": {
@@ -4581,6 +4813,9 @@
           "loadgen_cpu_max_percent": 2.3,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 860.2695161115066,
@@ -4850,6 +5085,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 767.0023860918767,
           "new_connection_cpu_us_per_request": 1271.712,
           "new_connection_errors": {
@@ -4901,6 +5139,9 @@
           "loadgen_cpu_max_percent": 2.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 733.3275055214838,
@@ -4956,6 +5197,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 824.0548411383186,
           "new_connection_cpu_us_per_request": 1192.992,
           "new_connection_errors": {
@@ -5007,6 +5251,9 @@
           "loadgen_cpu_max_percent": 2.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 804.9847523495646,
@@ -5062,6 +5309,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 675.1632836328462,
           "new_connection_cpu_us_per_request": 1434.431,
           "new_connection_errors": {
@@ -5115,6 +5365,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 764.7554698001944,
           "new_connection_cpu_us_per_request": 1267.821,
           "new_connection_errors": {
@@ -5166,6 +5419,9 @@
           "loadgen_cpu_max_percent": 3.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 8.953965274438149,
@@ -5222,6 +5478,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 761.4535138997594,
           "new_connection_cpu_us_per_request": 1291.117,
           "new_connection_errors": {
@@ -5273,6 +5532,9 @@
           "loadgen_cpu_max_percent": 2.3,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 827.8417096786657,
@@ -5328,6 +5590,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 745.9680035411417,
           "new_connection_cpu_us_per_request": 1318.869,
           "new_connection_errors": {
@@ -5379,6 +5644,9 @@
           "loadgen_cpu_max_percent": 3.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 690.3254592798163,
@@ -5434,6 +5702,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 768.1277413188673,
           "new_connection_cpu_us_per_request": 1279.288,
           "new_connection_errors": {
@@ -5485,6 +5756,9 @@
           "loadgen_cpu_max_percent": 2.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 759.698859097579,
@@ -5540,6 +5814,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 805.9911647234755,
           "new_connection_cpu_us_per_request": 1211.658,
           "new_connection_errors": {
@@ -5591,6 +5868,9 @@
           "loadgen_cpu_max_percent": 2.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 705.4409683688041,
@@ -5847,6 +6127,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 803.333472255713,
           "new_connection_cpu_us_per_request": 1221.041,
           "new_connection_errors": {
@@ -5896,6 +6179,9 @@
           "loadgen_cpu_max_percent": 2.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 794.998707215208,
@@ -5949,6 +6235,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 763.627408420314,
           "new_connection_cpu_us_per_request": 1287.138,
           "new_connection_errors": {
@@ -5998,6 +6287,9 @@
           "loadgen_cpu_max_percent": 4.8,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 800.0789579277966,
@@ -6051,6 +6343,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 871.8863868968298,
           "new_connection_cpu_us_per_request": 1128.957,
           "new_connection_errors": {
@@ -6100,6 +6395,9 @@
           "loadgen_cpu_max_percent": 2.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 779.8012904805018,
@@ -6153,6 +6451,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 810.3278407074422,
           "new_connection_cpu_us_per_request": 1214.818,
           "new_connection_errors": {
@@ -6202,6 +6503,9 @@
           "loadgen_cpu_max_percent": 2.4,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 764.0119601692882,
@@ -6255,6 +6559,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 783.0715345556304,
           "new_connection_cpu_us_per_request": 1254.321,
           "new_connection_errors": {
@@ -6304,6 +6611,9 @@
           "loadgen_cpu_max_percent": 2.2,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 707.4426267093959,
@@ -6357,6 +6667,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 853.7746620689563,
           "new_connection_cpu_us_per_request": 1153.12,
           "new_connection_errors": {
@@ -6406,6 +6719,9 @@
           "loadgen_cpu_max_percent": 2.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 797.6840701500003,
@@ -6459,6 +6775,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 760.5281405026465,
           "new_connection_cpu_us_per_request": 1294.171,
           "new_connection_errors": {
@@ -6510,6 +6829,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 713.7364835371766,
           "new_connection_cpu_us_per_request": 1376.009,
           "new_connection_errors": {
@@ -6559,6 +6881,9 @@
           "loadgen_cpu_max_percent": 1.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 742.9502687663346,
@@ -6803,6 +7128,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 821.2753578548635,
           "new_connection_cpu_us_per_request": 1197.429,
           "new_connection_errors": {
@@ -6852,6 +7180,9 @@
           "loadgen_cpu_max_percent": 2.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 633.0202313496607,
@@ -6905,6 +7236,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 650.1285381776618,
           "new_connection_cpu_us_per_request": 1493.937,
           "new_connection_errors": {
@@ -6954,6 +7288,9 @@
           "loadgen_cpu_max_percent": 2.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 748.3378325713442,
@@ -7007,6 +7344,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 740.1689569986265,
           "new_connection_cpu_us_per_request": 1314.019,
           "new_connection_errors": {
@@ -7056,6 +7396,9 @@
           "loadgen_cpu_max_percent": 2.4,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 795.074351270303,
@@ -7109,6 +7452,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 625.4775661549098,
           "new_connection_cpu_us_per_request": 1555.148,
           "new_connection_errors": {
@@ -7158,6 +7504,9 @@
           "loadgen_cpu_max_percent": 2.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 714.6420838666874,
@@ -7211,6 +7560,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 700.1952675186386,
           "new_connection_cpu_us_per_request": 1392.075,
           "new_connection_errors": {
@@ -7260,6 +7612,9 @@
           "loadgen_cpu_max_percent": 2.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 686.2536726931118,
@@ -7313,6 +7668,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 730.3501221200073,
           "new_connection_cpu_us_per_request": 1328.827,
           "new_connection_errors": {
@@ -7362,6 +7720,9 @@
           "loadgen_cpu_max_percent": 2.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 541.2159013909866,
@@ -7415,6 +7776,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 658.5367939839368,
           "new_connection_cpu_us_per_request": 1493.318,
           "new_connection_errors": {
@@ -7466,6 +7830,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 615.2011767470813,
           "new_connection_cpu_us_per_request": 1582.564,
           "new_connection_errors": {
@@ -7515,6 +7882,9 @@
           "loadgen_cpu_max_percent": 2.3,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 611.6414777690034,
@@ -7756,6 +8126,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 836.9269937478495,
           "new_connection_cpu_us_per_request": 1172.989,
           "new_connection_errors": {
@@ -7822,6 +8195,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 814.5340767990043,
           "new_connection_cpu_us_per_request": 1204.285,
           "new_connection_errors": {
@@ -7870,6 +8246,9 @@
           "loadgen_cpu_max_percent": 9.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 811.6281450121826,
@@ -7922,6 +8301,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 780.5003089916272,
           "new_connection_cpu_us_per_request": 1250.113,
           "new_connection_errors": {
@@ -7972,6 +8354,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 815.0598720012731,
           "new_connection_cpu_us_per_request": 1195.599,
           "new_connection_errors": {
@@ -8020,6 +8405,9 @@
           "loadgen_cpu_max_percent": 8.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 733.272595287362,
@@ -8088,6 +8476,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 829.0977464839132,
           "new_connection_cpu_us_per_request": 1183.699,
           "new_connection_errors": {
@@ -8136,6 +8527,9 @@
           "loadgen_cpu_max_percent": 8.8,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 804.3875817497659,
@@ -8188,6 +8582,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 755.6137654254819,
           "new_connection_cpu_us_per_request": 1291.694,
           "new_connection_errors": {
@@ -8238,6 +8635,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 840.8684514114544,
           "new_connection_cpu_us_per_request": 1166.263,
           "new_connection_errors": {
@@ -8286,6 +8686,9 @@
           "loadgen_cpu_max_percent": 8.9,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 797.8848777129414,
@@ -8354,6 +8757,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 760.6937594388579,
           "new_connection_cpu_us_per_request": 1289.744,
           "new_connection_errors": {
@@ -8402,6 +8808,9 @@
           "loadgen_cpu_max_percent": 8.4,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 842.5663374147571,
@@ -8454,6 +8863,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 654.3387409039152,
           "new_connection_cpu_us_per_request": 1488.812,
           "new_connection_errors": {
@@ -8502,6 +8914,9 @@
           "loadgen_cpu_max_percent": 7.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 636.8116510705363,
@@ -8753,6 +9168,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 784.3112841500695,
           "new_connection_cpu_us_per_request": 1229.358,
           "new_connection_errors": {
@@ -8802,8 +9220,22 @@
           "loadgen_cpu_max_percent": 5.4,
           "excluded": true,
           "exclusion_reasons": [
-            "client errors: {\"timeout\"=>14}",
+            "client errors: timeout 14",
             "target steal above 10.0% for 9 s"
+          ],
+          "exclusions": [
+            {
+              "code": "client_errors",
+              "detail": {
+                "timeout": 14
+              }
+            },
+            {
+              "code": "steal",
+              "detail": {
+                "seconds_above_limit": 9
+              }
+            }
           ],
           "new_connection_requests_per_second": 635.3302667129188,
           "new_connection_cpu_us_per_request": 1530.756,
@@ -8853,6 +9285,9 @@
           "loadgen_cpu_max_percent": 18.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 614.2401868723922,
@@ -8905,6 +9340,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 717.5961159017875,
           "new_connection_cpu_us_per_request": 1359.63,
           "new_connection_errors": {
@@ -8953,6 +9391,9 @@
           "loadgen_cpu_max_percent": 8.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 825.7736048314366,
@@ -9005,6 +9446,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 838.392276376533,
           "new_connection_cpu_us_per_request": 1163.139,
           "new_connection_errors": {
@@ -9053,6 +9497,9 @@
           "loadgen_cpu_max_percent": 5.7,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 659.6510941692659,
@@ -9105,6 +9552,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 720.446859136702,
           "new_connection_cpu_us_per_request": 1354.03,
           "new_connection_errors": {
@@ -9153,6 +9603,9 @@
           "loadgen_cpu_max_percent": 7.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 776.0434187328406,
@@ -9205,6 +9658,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 824.1798007251979,
           "new_connection_cpu_us_per_request": 1186.364,
           "new_connection_errors": {
@@ -9253,6 +9709,9 @@
           "loadgen_cpu_max_percent": 7.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 641.9830069468223,
@@ -9305,6 +9764,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 702.1177044881298,
           "new_connection_cpu_us_per_request": 1386.823,
           "new_connection_errors": {
@@ -9353,6 +9815,9 @@
           "loadgen_cpu_max_percent": 7.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 663.5706517269633,
@@ -9405,6 +9870,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 589.3475236247564,
           "new_connection_cpu_us_per_request": 1647.324,
           "new_connection_errors": {
@@ -9453,6 +9921,9 @@
           "loadgen_cpu_max_percent": 5.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 576.8149884091636,
@@ -9691,6 +10162,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 759.5849373529672,
           "new_connection_cpu_us_per_request": 1293.849,
           "new_connection_errors": {
@@ -9737,6 +10211,9 @@
           "loadgen_cpu_max_percent": 4.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 601.4063773476229,
@@ -9787,6 +10264,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 757.0596418941803,
           "new_connection_cpu_us_per_request": 1294.519,
           "new_connection_errors": {
@@ -9833,6 +10313,9 @@
           "loadgen_cpu_max_percent": 5.4,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 785.8290674303454,
@@ -9883,6 +10366,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 743.7793952614188,
           "new_connection_cpu_us_per_request": 1321.632,
           "new_connection_errors": {
@@ -9929,6 +10415,9 @@
           "loadgen_cpu_max_percent": 5.2,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 709.5594671701602,
@@ -9979,6 +10468,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 780.9779516821199,
           "new_connection_cpu_us_per_request": 1256.529,
           "new_connection_errors": {
@@ -10025,6 +10517,9 @@
           "loadgen_cpu_max_percent": 5.2,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 551.1318738015657,
@@ -10075,6 +10570,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 654.2088780561459,
           "new_connection_cpu_us_per_request": 1501.886,
           "new_connection_errors": {
@@ -10121,6 +10619,9 @@
           "loadgen_cpu_max_percent": 4.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 694.2950257173776,
@@ -10171,6 +10672,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 692.0188558261212,
           "new_connection_cpu_us_per_request": 1411.699,
           "new_connection_errors": {
@@ -10217,6 +10721,9 @@
           "loadgen_cpu_max_percent": 5.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 669.3795335076471,
@@ -10267,6 +10774,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 640.901220371345,
           "new_connection_cpu_us_per_request": 1529.319,
           "new_connection_errors": {
@@ -10315,6 +10825,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 657.5358306202902,
           "new_connection_cpu_us_per_request": 1492.402,
           "new_connection_errors": {
@@ -10361,6 +10874,9 @@
           "loadgen_cpu_max_percent": 4.3,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 555.817100761015,
@@ -10587,6 +11103,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 737.5576825400688,
           "new_connection_cpu_us_per_request": 1321.959,
           "new_connection_errors": {
@@ -10633,6 +11152,9 @@
           "loadgen_cpu_max_percent": 5.3,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 616.7372012990032,
@@ -10682,7 +11204,15 @@
           "loadgen_cpu_max_percent": 4.6,
           "excluded": true,
           "exclusion_reasons": [
-            "client errors: {\"timeout\"=>12}"
+            "client errors: timeout 12"
+          ],
+          "exclusions": [
+            {
+              "code": "client_errors",
+              "detail": {
+                "timeout": 12
+              }
+            }
           ],
           "new_connection_requests_per_second": 662.2298789703447,
           "new_connection_cpu_us_per_request": 1470.076,
@@ -10730,6 +11260,9 @@
           "loadgen_cpu_max_percent": 5.0,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 673.2457764500219,
@@ -10780,6 +11313,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 721.4035666221308,
           "new_connection_cpu_us_per_request": 1354.245,
           "new_connection_errors": {
@@ -10826,6 +11362,9 @@
           "loadgen_cpu_max_percent": 4.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 702.3950521144772,
@@ -10876,6 +11415,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 669.0265818288784,
           "new_connection_cpu_us_per_request": 1458.292,
           "new_connection_errors": {
@@ -10923,7 +11465,15 @@
           "loadgen_cpu_max_percent": 5.1,
           "excluded": true,
           "exclusion_reasons": [
-            "client errors: {\"timeout\"=>29}"
+            "client errors: timeout 29"
+          ],
+          "exclusions": [
+            {
+              "code": "client_errors",
+              "detail": {
+                "timeout": 29
+              }
+            }
           ],
           "new_connection_requests_per_second": 686.6359349094698,
           "new_connection_cpu_us_per_request": 1417.533,
@@ -10972,7 +11522,15 @@
           "loadgen_cpu_max_percent": 4.0,
           "excluded": true,
           "exclusion_reasons": [
-            "client errors: {\"timeout\"=>41}"
+            "client errors: timeout 41"
+          ],
+          "exclusions": [
+            {
+              "code": "client_errors",
+              "detail": {
+                "timeout": 41
+              }
+            }
           ],
           "new_connection_requests_per_second": 712.0516534880902,
           "new_connection_cpu_us_per_request": 1371.915,
@@ -11020,6 +11578,9 @@
           "loadgen_cpu_max_percent": 4.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 616.2637518009383,
@@ -11070,6 +11631,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 658.7847193876718,
           "new_connection_cpu_us_per_request": 1483.443,
           "new_connection_errors": {
@@ -11116,6 +11680,9 @@
           "loadgen_cpu_max_percent": 5.4,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 667.6112000427777,
@@ -11165,7 +11732,15 @@
           "loadgen_cpu_max_percent": 4.5,
           "excluded": true,
           "exclusion_reasons": [
-            "client errors: {\"timeout\"=>20}"
+            "client errors: timeout 20"
+          ],
+          "exclusions": [
+            {
+              "code": "client_errors",
+              "detail": {
+                "timeout": 20
+              }
+            }
           ],
           "new_connection_requests_per_second": 584.7523654425895,
           "new_connection_cpu_us_per_request": 1666.28,
@@ -11215,6 +11790,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 690.5267158772123,
           "new_connection_cpu_us_per_request": 1413.777,
           "new_connection_errors": {
@@ -11262,7 +11840,15 @@
           "loadgen_cpu_max_percent": 3.9,
           "excluded": true,
           "exclusion_reasons": [
-            "client errors: {\"timeout\"=>5}"
+            "client errors: timeout 5"
+          ],
+          "exclusions": [
+            {
+              "code": "client_errors",
+              "detail": {
+                "timeout": 5
+              }
+            }
           ],
           "new_connection_requests_per_second": 622.4142057090703,
           "new_connection_cpu_us_per_request": 1565.835,
@@ -12242,6 +12828,35 @@
       },
       "memory_stops": {
       }
+    }
+  },
+  "calibration": {
+    "pair1": {
+      "responder_requests_per_second": {
+        "c16": 45196.16342630769,
+        "c64": 94824.62885536582
+      },
+      "highest_kept_target_requests_per_second": 30428.06261446118,
+      "ratio": 3.12,
+      "meets_three_times": true
+    },
+    "pair2": {
+      "responder_requests_per_second": {
+        "c16": 63216.84081879827,
+        "c64": 105986.85468340451
+      },
+      "highest_kept_target_requests_per_second": 29786.182771529417,
+      "ratio": 3.56,
+      "meets_three_times": true
+    },
+    "pair3": {
+      "responder_requests_per_second": {
+        "c16": 45986.21575828854,
+        "c64": 100097.50136908115
+      },
+      "highest_kept_target_requests_per_second": 28979.473969955205,
+      "ratio": 3.45,
+      "meets_three_times": true
     }
   },
   "server_starts": {

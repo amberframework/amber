@@ -1,6 +1,6 @@
 {
-  "card_dir": "/Users/crimsonknight/.claude/jobs/8ad4dd80/tmp/b/benchmarks/digitalocean/round28/AC6/ac6-202612040653",
-  "generated_at": "2026-12-04T07:30:14Z",
+  "card_dir": "AC6/ac6-202612040653",
+  "generated_at": "2026-12-04T11:55:44Z",
   "cells": {
     "T1-kemal-caddy-P0-C16-R1002": {
       "runs": [
@@ -48,6 +48,9 @@
           "loadgen_cpu_max_percent": 3.1,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1101.081748841315,
@@ -330,6 +333,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 966.4546964518863,
           "new_connection_cpu_us_per_request": 1009.203,
           "new_connection_errors": {
@@ -580,6 +586,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1015.6058392156405,
           "new_connection_cpu_us_per_request": 965.188,
           "new_connection_errors": {
@@ -818,6 +827,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 867.1406620681371,
           "new_connection_cpu_us_per_request": 1127.233,
           "new_connection_errors": {
@@ -1051,6 +1063,9 @@
           "loadgen_cpu_max_percent": 17.3,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1338.8972700269146,
@@ -1310,6 +1325,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1298.179512474089,
           "new_connection_cpu_us_per_request": 714.759,
           "new_connection_errors": {
@@ -1542,6 +1560,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 1176.820365679874,
           "new_connection_cpu_us_per_request": 830.418,
           "new_connection_errors": {
@@ -1760,6 +1781,9 @@
           "loadgen_cpu_max_percent": 9.7,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 1148.6742241500133,
@@ -1986,6 +2010,9 @@
           "loadgen_cpu_max_percent": 2.4,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 815.4361493381441,
@@ -2265,6 +2292,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 711.1191475618049,
           "new_connection_cpu_us_per_request": 1372.216,
           "new_connection_errors": {
@@ -2515,6 +2545,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 573.3767715169632,
           "new_connection_cpu_us_per_request": 1065.105,
           "new_connection_errors": {
@@ -2712,6 +2745,12 @@
           "excluded": true,
           "exclusion_reasons": [
             "run failed: TypeError: nil can't be coerced into Float"
+          ],
+          "exclusions": [
+            {
+              "code": "run_failed",
+              "detail": "TypeError: nil can't be coerced into Float"
+            }
           ]
         }
       ],
@@ -2800,6 +2839,9 @@
           "loadgen_cpu_max_percent": 4.6,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 371.9877747457789,
@@ -3058,7 +3100,15 @@
           "loadgen_cpu_max_percent": 8.0,
           "excluded": true,
           "exclusion_reasons": [
-            "client errors: {\"timeout\"=>82}"
+            "client errors: timeout 82"
+          ],
+          "exclusions": [
+            {
+              "code": "client_errors",
+              "detail": {
+                "timeout": 82
+              }
+            }
           ],
           "new_connection_requests_per_second": 402.0317451000364,
           "new_connection_cpu_us_per_request": 2462.81,
@@ -3153,6 +3203,9 @@
           "loadgen_cpu_max_percent": 2.9,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 324.77053078430333,
@@ -3374,7 +3427,15 @@
           "loadgen_cpu_max_percent": 2.8,
           "excluded": true,
           "exclusion_reasons": [
-            "client errors: {\"timeout\"=>282}"
+            "client errors: timeout 282"
+          ],
+          "exclusions": [
+            {
+              "code": "client_errors",
+              "detail": {
+                "timeout": 282
+              }
+            }
           ],
           "new_connection_requests_per_second": 308.78822105945505,
           "new_connection_cpu_us_per_request": 3207.837,
@@ -3473,6 +3534,9 @@
           "loadgen_cpu_max_percent": 1.4,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 581.2046386180109,
@@ -3752,6 +3816,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 532.1749188098673,
           "new_connection_cpu_us_per_request": 1840.357,
           "new_connection_errors": {
@@ -4002,6 +4069,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 363.03088850784195,
           "new_connection_cpu_us_per_request": 2695.846,
           "new_connection_errors": {
@@ -4240,6 +4310,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 394.0432573288022,
           "new_connection_cpu_us_per_request": 2491.808,
           "new_connection_errors": {
@@ -4473,6 +4546,9 @@
           "loadgen_cpu_max_percent": 2.2,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 580.3334228156851,
@@ -4732,6 +4808,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 669.1865334785443,
           "new_connection_cpu_us_per_request": 1466.93,
           "new_connection_errors": {
@@ -4964,6 +5043,9 @@
           "exclusion_reasons": [
 
           ],
+          "exclusions": [
+
+          ],
           "new_connection_requests_per_second": 480.57388880406944,
           "new_connection_cpu_us_per_request": 2042.564,
           "new_connection_errors": {
@@ -5182,6 +5264,9 @@
           "loadgen_cpu_max_percent": 2.5,
           "excluded": false,
           "exclusion_reasons": [
+
+          ],
+          "exclusions": [
 
           ],
           "new_connection_requests_per_second": 577.7374077160946,
@@ -6458,6 +6543,17 @@
       },
       "memory_stops": {
       }
+    }
+  },
+  "calibration": {
+    "pair1": {
+      "responder_requests_per_second": {
+        "c16": 60631.6717560308,
+        "c64": 103629.9536887892
+      },
+      "highest_kept_target_requests_per_second": 30886.739825337547,
+      "ratio": 3.36,
+      "meets_three_times": true
     }
   },
   "server_starts": {

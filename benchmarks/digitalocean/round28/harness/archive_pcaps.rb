@@ -18,5 +18,7 @@ Dir[File.join(card_dir, "**", "sample.pcap")].sort.each do |pcap|
   lines << "#{sha}  #{relative}\n"
   File.delete(pcap)
 end
-File.write(manifest, "# sha256 of each original sample.pcap; gzipped copies live in #{dest}\n" + lines.reject { |l| l.start_with?("#") }.uniq.join)
+# The manifest names the archive from "reports/" on (the evidence vault folder), never a local path.
+archive_name = dest[%r{(reports/.*)\z}, 1] || File.basename(dest)
+File.write(manifest, "# sha256 of each original sample.pcap; gzipped copies live in the evidence vault at #{archive_name}\n" + lines.reject { |l| l.start_with?("#") }.uniq.join)
 puts "archived #{lines.size} captures to #{dest}"
