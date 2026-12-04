@@ -145,7 +145,13 @@ AC6 (Amber against other frameworks, TLS 1.3 on every row) adds framework cells:
   `smoke/` (a failing smoke is recorded and the cells still run).
 - **Idle cells** hold 1,000 TLS connections against the own front. A server that closes idle
   keep-alive connections on its own timeout shows it as `established_on_target` below
-  `held_by_client`; `idle.json` gives memory per connection both ways.
+  `held_by_client`; `idle.json` gives memory per connection both ways. Each reading also records
+  `seconds_since_holder_started` (an upper bound on how long the oldest connection had been held),
+  and `idle.json` the whole hold time, so a reading taken under a server's keep-alive timeout
+  measures open idle connections. A cell's `server_env` adds to run.sh's environment (for example
+  an `AMBER_SERVER_*` override) and is recorded in `idle.json` and `environment.json`.
+- **Superseded sessions.** `analyze_ac6.rb`'s `SUPERSEDED` names a session's rows that a later
+  session measured again; they stay in the session folder and the Sessions table but leave every figure.
 - **Sessions.** One framework per session, with the amber row's own-front cells beside it on
   the same droplets as a reference; `make_ac6_cells.rb` refuses a cells file whose estimate
   passes 3 hours per droplet.
