@@ -264,7 +264,9 @@ module Amber::HTTP2
         credit = body.take_acknowledgement
         if credit > 0 && !@is_over
           @core.acknowledge_received_data(stream.id, credit)
-          has_outbound_bytes = true
+          # The core sends WINDOW_UPDATE only once half a window is
+          # consumed; a smaller credit queues nothing to wake the writer for.
+          has_outbound_bytes ||= @core.outbound_bytes > 0
         end
       end
       wake_writer if has_outbound_bytes
@@ -288,6 +290,7 @@ module Amber::HTTP2
     # it left unread; when the client is still sending one, the rest is
     # credited and dropped as it arrives, up to `DISCARD_LIMIT_BYTESIZE`.
     protected def release_stream(stream : Stream) : Nil
+      has_outbound_bytes = false
       @lock.synchronize do
         if body = stream.request_body
           unread_bytesize = body.discard
@@ -300,8 +303,11 @@ module Amber::HTTP2
         end
         forget_stream(stream)
         close_when_idle
+        # A stream whose handler wrote its own frames leaves nothing queued;
+        # waking the writer for it would only cost a fiber switch.
+        has_outbound_bytes = @core.outbound_bytes > 0 || @is_closing
       end
-      wake_writer
+      wake_writer if has_outbound_bytes
     end
 
     private def check_stream_open(stream : Stream) : Nil
