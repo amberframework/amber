@@ -4,7 +4,9 @@
 # three clients: one that picks h2 and sends a GET and a POST as HTTP/2
 # frames, one that offers only http/1.1, and one that offers no ALPN.
 # A fourth picks h2, asks for a large body and stops reading; the time the
-# server takes to close that connection is printed.
+# server takes to close that connection is printed. A fifth reads a 1 MiB
+# body slowly during a drain while it keeps sending PINGs; what it received
+# is printed.
 #
 # Only the files these need are required, so the build stays small. Each
 # result is printed as `key=value`.
@@ -45,6 +47,16 @@ private class StalledReaderSpecHandler
     huge_started.add(1)
     chunk = Bytes.new(16_384, 'a'.ord.to_u8)
     4096.times { context.response.write(chunk) }
+  end
+end
+
+# Answers every request with 1 MiB, for the slow-drain client.
+private class MebibyteSpecHandler
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context)
+    chunk = Bytes.new(16_384, 'a'.ord.to_u8)
+    64.times { context.response.write(chunk) }
   end
 end
 
@@ -121,5 +133,81 @@ STDOUT.puts "stalled_connection_count=#{stalled_server.http2_connection_count}"
 STDOUT.puts "stalled_closed_after_ms=#{(Time.instant - stalled_since).total_milliseconds.to_i}"
 stalled_server.close
 stalled_socket.close rescue IO::Error
+
+# A client that reads a 1 MiB body at about 320 KB/s while the server
+# drains, sending a PING every 20 ms as browsers send WINDOW_UPDATEs: the
+# server's close must not turn into a reset that discards the body's end.
+drain_server = Amber::HTTP2::DualProtocolServer.new(MebibyteSpecHandler.new, Amber::Configuration::HTTP2Config.new)
+drain_address = Amber::TLS::Backend.bind_listener(drain_server, "127.0.0.1", 0, key_file, chain_file, false)
+drain_listen_returned = Channel(Nil).new(1)
+spawn(name: "tls http2 fixture drain server") do
+  drain_server.listen
+  drain_listen_returned.send(nil)
+end
+drain_socket = tls_client(drain_address.port, ca_file, ["h2"], recv_buffer_size: 16_384)
+drain_write_lock = Mutex.new
+drain_send = ->(bytes : Bytes) { drain_write_lock.synchronize { drain_socket.write(bytes); drain_socket.flush } }
+list_of_drain_settings = [Amber::Mica::HTTP2::Setting.new(Amber::Mica::HTTP2::SettingId::InitialWindowSize, 16_777_216_u32)]
+drain_send.call(Amber::Mica::HTTP2::PREFACE)
+drain_send.call(Amber::Mica::HTTP2::SettingsFrame.new(list_of_drain_settings).to_slice(max_frame_size: 16_384))
+drain_send.call(Amber::Mica::HTTP2::WindowUpdateFrame.new(0_u32, 16_777_216_u32).to_slice(max_frame_size: 16_384))
+list_of_drain_headers = [Amber::Mica::HPACK::Header.new(":method", "GET"), Amber::Mica::HPACK::Header.new(":scheme", "https"),
+                         Amber::Mica::HPACK::Header.new(":authority", "localhost"), Amber::Mica::HPACK::Header.new(":path", "/mebibyte")]
+drain_block = Amber::Mica::HPACK::Encoder.new.encode(list_of_drain_headers)
+drain_send.call(Amber::Mica::HTTP2::HeadersFrame.new(1_u32, drain_block, end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+drain_received_bytesize = 0
+drain_has_ended = false
+drain_read_error = "none"
+drain_reader_done = Channel(Nil).new(1)
+drain_pinger_stop = Channel(Nil).new(1)
+spawn(name: "tls http2 fixture pinger") do
+  loop do
+    drain_send.call(Amber::Mica::HTTP2::PingFrame.new(42_u64).to_slice(max_frame_size: 16_384))
+    select
+    when drain_pinger_stop.receive
+      break
+    when timeout(20.milliseconds)
+    end
+  end
+rescue IO::Error
+  # The server has closed; the reader reports what arrived.
+end
+spawn(name: "tls http2 fixture slow reader") do
+  parser = Amber::Mica::HTTP2::FrameParser.new(limits: Amber::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
+  buffer = Bytes.new(16_384)
+  loop do
+    count = drain_socket.read(buffer)
+    break if count == 0
+    parser.feed(buffer[0, count]) do |frame|
+      if frame.is_a?(Amber::Mica::HTTP2::DataFrame) && frame.stream_id == 1
+        drain_received_bytesize += frame.data.size
+        drain_has_ended = true if frame.end_stream?
+      elsif frame.is_a?(Amber::Mica::HTTP2::PingFrame) && !frame.ack?
+        begin
+          drain_send.call(Amber::Mica::HTTP2::PingFrame.new(frame.opaque_data, ack: true).to_slice(max_frame_size: 16_384))
+        rescue IO::Error
+          # The server has closed its side; reading goes on to the end.
+        end
+      end
+    end
+    sleep 50.milliseconds
+  end
+rescue error : IO::Error
+  drain_read_error = "#{error.class}: #{error.message}"
+ensure
+  drain_reader_done.send(nil)
+end
+sleep 200.milliseconds
+drain_server.close
+select
+when drain_reader_done.receive
+when timeout(30.seconds)
+  drain_read_error = "the client did not see the connection end within 30 s"
+end
+drain_pinger_stop.send(nil) rescue Channel::ClosedError
+drain_socket.close rescue IO::Error
+STDOUT.puts "tls_drain_received=#{drain_received_bytesize}"
+STDOUT.puts "tls_drain_ended=#{drain_has_ended}"
+STDOUT.puts "tls_drain_read_error=#{drain_read_error}"
 
 server.close

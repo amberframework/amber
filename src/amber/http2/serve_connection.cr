@@ -603,8 +603,9 @@ module Amber::HTTP2
       end
     end
 
-    # Half-closes a socket, so the client reads every frame and then the
-    # end, waits for the reader to see the client close (or for the linger
+    # Half-closes the connection (a TCP or UNIX socket shuts down its write
+    # side; a TLS socket sends close_notify, then does the same), so the
+    # client reads every frame and then the end, waits for the reader to see the client close (or for the linger
     # bound: the write timeout after a close in good order, `LINGER_PERIOD`
     # after a forced one), then closes. Closing while frames still wait in
     # the kernel's send buffer, with a late client frame unread, would make
@@ -617,7 +618,7 @@ module Amber::HTTP2
         has_shut_down_socket = @has_shut_down_socket
         linger_bound = LINGER_PERIOD if @forced_close_started_at
       end
-      if socket.is_a?(::Socket) && !has_shut_down_socket
+      if socket.responds_to?(:close_write) && !has_shut_down_socket
         begin
           socket.close_write
           select

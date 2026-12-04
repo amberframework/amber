@@ -93,6 +93,13 @@ describe "HTTP/2 over TLS" do
     closed_after.should be <= limit
   end
 
+  it "sends the whole body to a client that reads slowly and keeps sending during a drain" do
+    outcome = TLSHTTP2AppProbe.outcome
+    outcome.value_for("tls_drain_read_error").should eq("none"), outcome.output
+    outcome.value_for("tls_drain_received").should eq("1048576"), outcome.output
+    outcome.value_for("tls_drain_ended").should eq("true"), outcome.output
+  end
+
   it "serves HTTP/1.1 to a client that offers no ALPN" do
     outcome = TLSHTTP2AppProbe.outcome
     outcome.value_for("no_alpn_alpn").should eq "none"
