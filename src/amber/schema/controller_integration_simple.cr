@@ -5,6 +5,8 @@ module Amber::Schema
     # The content types `respond_with` can write when no response schema narrows them.
     SCHEMA_RESPONSE_CONTENT_TYPES = ["application/json", "application/cbor", "application/cose"]
 
+    private WILDCARD_MEDIA_RANGE = "*/*".to_slice
+
     SCHEMA_FORMAT_BY_CONTENT_TYPE = {
       "application/json" => :json,
       "application/cbor" => :cbor,
@@ -404,22 +406,21 @@ module Amber::Schema
       accept = request.headers["Accept"]?
       return :json unless accept
 
-      list_of_media_ranges = parse_accept_media_ranges(accept)
-      most_acceptable_format(list_of_media_ranges, list_of_offered_content_types) ||
-        most_acceptable_format(list_of_media_ranges, SCHEMA_RESPONSE_CONTENT_TYPES) ||
+      most_acceptable_format(accept, list_of_offered_content_types) ||
+        most_acceptable_format(accept, SCHEMA_RESPONSE_CONTENT_TYPES) ||
         :json
     end
 
     # The format among *list_of_content_types* the client accepts most, or nil
     # when it accepts none of them.
-    private def most_acceptable_format(list_of_media_ranges : Array(Tuple(String, Float64)), list_of_content_types : Array(String)) : Symbol?
+    private def most_acceptable_format(accept : String, list_of_content_types : Array(String)) : Symbol?
       best_format = nil
       best_score = 0
       list_of_content_types.each do |content_type|
         format = SCHEMA_FORMAT_BY_CONTENT_TYPE[content_type]?
         next unless format
 
-        quality, specificity = accepted_quality(list_of_media_ranges, content_type)
+        quality, specificity = accepted_quality(accept, content_type)
         next unless quality > 0.0
 
         # Quality counts most (RFC 9110 allows three decimals), then whether
@@ -439,39 +440,22 @@ module Amber::Schema
       best_format
     end
 
-    # Splits an Accept header into `{media_range, quality}` pairs, lowercased.
-    private def parse_accept_media_ranges(accept : String) : Array(Tuple(String, Float64))
-      list_of_media_ranges = [] of Tuple(String, Float64)
-      accept.split(',') do |segment|
-        parts = segment.split(';')
-        media_range = parts.first.strip.downcase
-        next if media_range.empty?
-
-        quality = 1.0
-        parts[1..].each do |parameter|
-          name, _, value = parameter.partition('=')
-          next unless name.strip.downcase == "q"
-          parsed_quality = value.strip.to_f?
-          quality = parsed_quality ? parsed_quality.clamp(0.0, 1.0) : 0.0
-        end
-        list_of_media_ranges << {media_range, quality}
-      end
-      list_of_media_ranges
-    end
-
-    # The quality the client gives *content_type*, and how specific the
-    # matching range was: 2 for an exact type, 1 for `type/*`, 0 for `*/*`,
-    # -1 when no range matches.
-    private def accepted_quality(list_of_media_ranges : Array(Tuple(String, Float64)), content_type : String) : Tuple(Float64, Int32)
-      main_type = content_type.partition('/').first
+    # The quality the client gives *content_type* (a lowercase media type),
+    # and how specific the matching range of the *accept* header was: 2 for
+    # an exact type, 1 for `type/*`, 0 for `*/*`, -1 when no range matches.
+    # Media ranges compare without regard to case.
+    private def accepted_quality(accept : String, content_type : String) : Tuple(Float64, Int32)
+      offered = content_type.to_slice
+      slash_index = offered.index('/'.ord.to_u8) || offered.size
       best_specificity = -1
       best_quality = 0.0
-      list_of_media_ranges.each do |media_range, quality|
-        specificity = if media_range == content_type
+      each_accept_media_range(accept) do |media_range, quality|
+        specificity = if same_ascii_text?(media_range, offered)
                         2
-                      elsif media_range == "#{main_type}/*"
+                      elsif media_range.size == slash_index + 2 && media_range[slash_index] === '/' &&
+                            media_range[slash_index + 1] === '*' && same_ascii_text?(media_range[0, slash_index], offered[0, slash_index])
                         1
-                      elsif media_range == "*/*"
+                      elsif media_range == WILDCARD_MEDIA_RANGE
                         0
                       else
                         -1
@@ -482,6 +466,69 @@ module Amber::Schema
         best_quality = quality
       end
       {best_quality, best_specificity}
+    end
+
+    # Yields each media range of an Accept header, as the header's own bytes
+    # without surrounding whitespace, with its quality (`q`, clamped to 0.0
+    # through 1.0; 1.0 when absent, 0.0 when unreadable). Empty ranges are
+    # skipped. The header is read in place, so only a `q` value allocates.
+    private def each_accept_media_range(accept : String, & : Bytes, Float64 ->) : Nil
+      header = accept.to_slice
+      segment_start = 0
+      while segment_start <= header.size
+        segment_end = header.index(','.ord.to_u8, segment_start) || header.size
+        segment = header[segment_start, segment_end - segment_start]
+        segment_start = segment_end + 1
+
+        parameters_index = segment.index(';'.ord.to_u8)
+        media_range = trim_ascii_whitespace(parameters_index ? segment[0, parameters_index] : segment)
+        next if media_range.empty?
+
+        quality = parameters_index ? accept_parameters_quality(segment[parameters_index + 1..]) : 1.0
+        yield media_range, quality
+      end
+    end
+
+    # The quality named by the `q` parameter among *parameters* (the text
+    # after a media range's first `;`). The last `q` counts, as before.
+    private def accept_parameters_quality(parameters : Bytes) : Float64
+      quality = 1.0
+      parameter_start = 0
+      while parameter_start <= parameters.size
+        parameter_end = parameters.index(';'.ord.to_u8, parameter_start) || parameters.size
+        parameter = parameters[parameter_start, parameter_end - parameter_start]
+        parameter_start = parameter_end + 1
+
+        equals_index = parameter.index('='.ord.to_u8)
+        name = trim_ascii_whitespace(equals_index ? parameter[0, equals_index] : parameter)
+        next unless name.size == 1 && (name[0] === 'q' || name[0] === 'Q')
+
+        value = equals_index ? trim_ascii_whitespace(parameter[equals_index + 1..]) : Bytes.empty
+        parsed_quality = String.new(value).to_f?
+        quality = parsed_quality ? parsed_quality.clamp(0.0, 1.0) : 0.0
+      end
+      quality
+    end
+
+    private def trim_ascii_whitespace(bytes : Bytes) : Bytes
+      first = 0
+      last = bytes.size
+      while first < last && bytes[first].unsafe_chr.ascii_whitespace?
+        first += 1
+      end
+      while last > first && bytes[last - 1].unsafe_chr.ascii_whitespace?
+        last -= 1
+      end
+      bytes[first, last - first]
+    end
+
+    # Whether *text* equals *lowercase*, ignoring the case of ASCII letters.
+    private def same_ascii_text?(text : Bytes, lowercase : Bytes) : Bool
+      return false unless text.size == lowercase.size
+      text.size.times do |index|
+        return false unless text[index].unsafe_chr.downcase == lowercase[index].unsafe_chr
+      end
+      true
     end
 
     private def schema_content_type(format : Symbol) : String

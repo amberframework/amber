@@ -16,6 +16,11 @@ class NegotiationOpenController < Amber::Controller::Base
   def show
     respond_with({title: "latest"})
   end
+
+  # Runs the format negotiation alone, for the allocation spec.
+  def negotiation_probe : Symbol
+    negotiate_schema_format(:auto, SCHEMA_RESPONSE_CONTENT_TYPES)
+  end
 end
 
 private def negotiated_content_type(controller_class, accept : String?) : {Int32, String?}
@@ -60,6 +65,46 @@ describe Amber::Schema::ControllerIntegration do
       it "lets an exact q=0 override a wildcard" do
         negotiated_content_type(NegotiationOpenController, "application/cbor;q=0, */*")
           .should eq({200, "application/json"})
+      end
+
+      it "reads media ranges without regard to case or surrounding whitespace" do
+        negotiated_content_type(NegotiationOpenController, "  Application/CBOR  ").should eq({200, "application/cbor"})
+        negotiated_content_type(NegotiationOpenController, "application/json ;  Q = 0.2 , application/cbor ; q=0.9")
+          .should eq({200, "application/cbor"})
+      end
+
+      it "skips empty ranges and reads the last q when a range names several" do
+        negotiated_content_type(NegotiationOpenController, ", ,application/cbor;q=1;q=0, application/json")
+          .should eq({200, "application/json"})
+      end
+
+      it "treats an unreadable or missing q value as 0 and clamps q above 1" do
+        negotiated_content_type(NegotiationOpenController, "application/cbor;q=high, application/json;q=0.1")
+          .should eq({200, "application/json"})
+        negotiated_content_type(NegotiationOpenController, "application/cbor;q, application/json;q=0.1")
+          .should eq({200, "application/json"})
+        negotiated_content_type(NegotiationOpenController, "application/cbor;q=7, application/json")
+          .should eq({200, "application/cbor"})
+      end
+
+      it "matches a type wildcard only on the same main type" do
+        negotiated_content_type(NegotiationOpenController, "text/*, application/cbor;q=0.5")
+          .should eq({200, "application/cbor"})
+        negotiated_content_type(NegotiationOpenController, "APPLICATION/*;q=0.9, application/json;q=0")
+          .should eq({200, "application/cbor"})
+      end
+
+      it "negotiates without allocating for an Accept header with no parameters" do
+        headers = HTTP::Headers{"Content-Type" => "application/json", "Accept" => "application/cbor, application/json"}
+        request = HTTP::Request.new("GET", "/notes/latest", headers)
+        context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
+        controller = NegotiationOpenController.new(context)
+        controller.negotiation_probe # load the code path once before measuring
+
+        allocated = bytes_allocated_by { 64.times { controller.negotiation_probe } }
+        # Splitting, lowercasing and listing the ranges cost about 450 bytes
+        # per response; the in-place scan costs none.
+        allocated.should be < 4_096_u64
       end
     end
 
