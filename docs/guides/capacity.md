@@ -51,11 +51,19 @@ Where Amber is not ahead:
 
 Behind Caddy (Caddy terminating TLS and proxying to the framework on loopback), Amber still uses less CPU than the median, but more memory per busy connection (32.6% and 43.9% above). Both rows are in `benchmarks/digitalocean/round28/AC6/cross_framework_table.md`.
 
-**Premium**: measured equal to open source today; premium margin is future work.
+**Premium**: AC6 measured no premium build; premium figures are future work.
 
 ## What `amber new` sets for this droplet
 
-Generated apps start with the settings these measurements call for, in `config/environments/*.yml`: at most 3,000 connections per process (`server.max_connections`, with the open-file limit raised to fit), a listen backlog of 4,096 (`server.listen_backlog`), and with `--tls`, TLS 1.3 only, AES-128-GCM and X25519 first, and one session ticket per handshake (`server.ssl`). The configuration guide documents each setting; `AC6/RESULTS.md` gives the measurement behind each value.
+Amber's own server defaults place no limit on connections (`server.max_connections: 0`); the tuning for this droplet lives in the app `amber new` generates, written into its `config/environments/*.yml` where you can see and resize it:
+
+- at most 3,000 connections per process (`server.max_connections`; with a limit set, the server raises its open-file limit to fit), below the 3,900-4,300 idle TLS connections that fit in 512 MB;
+- a listen backlog of 4,096 (`server.listen_backlog`), so a burst of new clients waits instead of being dropped;
+- a 60-second keep-alive idle timeout, so an idle connection, and the 61 KiB it holds, is closed after a minute;
+- a request-head read timeout, so a client that sends its request slowly cannot hold a connection open;
+- with `--tls`: TLS 1.3 only, AES-128-GCM and X25519 first, and one session ticket per handshake (`server.ssl`).
+
+These settings arrive with the Amber beta that contains amberframework/amber#1506 and the amber_cli release that follows amberframework/amber_cli#96. The generated app measured above was built before review added the two timeouts; they do not touch its throughput cells, where every connection is busy. The configuration guide documents each setting; `benchmarks/digitalocean/round28/AC6/RESULTS.md` gives the measurement behind each value.
 
 ## Rerun a cell yourself
 
