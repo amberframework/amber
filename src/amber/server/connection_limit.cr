@@ -106,35 +106,58 @@ module Amber
       end
     end
 
+    # The TCP socket under the IO a listener accepted: the IO itself for a
+    # plaintext connection. `amber/tls` adds the overload that looks under a
+    # Beryl TLS socket, so closing what this returns ends an HTTPS
+    # connection's reads and writes without going through its TLS layer.
+    module TCPSocketUnder
+      def self.find(io : IO) : IO
+        io
+      end
+    end
+
     # The server Amber runs (an `Amber::HTTP2::DualProtocolServer`) when
     # `server.max_connections`, `server.keep_alive_timeout_seconds`,
-    # `server.request_head_timeout_seconds` or `server.write_timeout_seconds`
+    # `server.request_head_timeout_seconds`,
+    # `server.request_body_timeout_seconds` or `server.write_timeout_seconds`
     # is above 0.
     #
     # With a *connection_limit*, every listener bound to it takes a slot
     # before it accepts (`ListenerWithConnectionLimit`), and the slot comes
     # back when the connection's fiber ends: after a normal close, a handler
-    # that raised, a failed TLS handshake, or a timeout. With read
-    # *timeouts*, HTTP/1.1 connections are read through
-    # `RequestProcessorWithDeadlines` (a deadline for each request head, the
-    # keep-alive wait, body reads); until the protocol is known, each read
-    # waits at most the request head timeout. With a write timeout, every
-    # write on the socket must finish within it. Once a connection turns out
-    # to be HTTP/2, it drops these timeouts and `server.http2`'s own apply.
+    # that raised, a failed TLS handshake, or a deadline.
+    #
+    # With *timeouts*, each accepted connection gets a `ConnectionDeadline`
+    # and one `ConnectionReaper` fiber per server closes the TCP socket of
+    # any connection past its deadline. The first request head, the TLS
+    # handshake and protocol detection included, must arrive within the head
+    # deadline from accept. HTTP/1.1 connections then run through
+    # `RequestProcessorWithDeadlines`, which moves the deadline as each
+    # request is read, handled and answered. A connection upgraded to a
+    # WebSocket, or found to be HTTP/2, has no deadline from this layer;
+    # `server.http2`'s own timeouts apply to HTTP/2.
     #
     # ```
     # server = Amber::Server::HTTPServerWithConnectionLimits.new(handler, Amber.settings.server.http2,
     #   Amber::Server::ConnectionLimit.new(3_000),
-    #   Amber::Server::ConnectionTimeouts.new(keep_alive: 60.seconds, request_head: 10.seconds, write: 30.seconds))
+    #   Amber::Server::ConnectionTimeouts.new(keep_alive: 60.seconds, request_head: 10.seconds,
+    #     request_body: 30.seconds, write: 30.seconds))
     # ```
     class HTTPServerWithConnectionLimits < Amber::HTTP2::DualProtocolServer
       getter connection_limit : ConnectionLimit?
       getter timeouts : ConnectionTimeouts
+      # The reaper, when any timeout is set.
+      getter reaper : ConnectionReaper?
 
       def initialize(handler : HTTP::Handler, http2_settings : Amber::Configuration::HTTP2Config,
-                     @connection_limit : ConnectionLimit?, @timeouts : ConnectionTimeouts = ConnectionTimeouts.new)
+                     @connection_limit : ConnectionLimit?, @timeouts : ConnectionTimeouts = ConnectionTimeouts.new,
+                     reaper_interval : Time::Span = ConnectionReaper::DEFAULT_INTERVAL)
         super(handler, http2_settings)
-        @processor = RequestProcessorWithDeadlines.new(handler, @timeouts) if @timeouts.any?
+        if @timeouts.any?
+          reaper = ConnectionReaper.new(@timeouts, reaper_interval)
+          @reaper = reaper
+          @processor = RequestProcessorWithDeadlines.new(handler, reaper)
+        end
       end
 
       # Binds *socket*, through `ListenerWithConnectionLimit` when there is a
@@ -147,43 +170,48 @@ module Amber
         end
       end
 
-      # Stops accepting and releases a listener waiting for a slot, then
-      # closes as `HTTP::Server#close` does.
+      # Starts the reaper, then listens as `HTTP::Server#listen` does.
+      def listen : Nil
+        if reaper = @reaper
+          reaper.start
+        end
+        super
+      end
+
+      # Stops accepting and releases a listener waiting for a slot, stops
+      # the reaper, then closes as `HTTP::Server#close` does.
       def close : Nil
         if limit = @connection_limit
           limit.stop
+        end
+        if reaper = @reaper
+          reaper.stop
         end
         super
       end
 
       protected def dispatch(io)
         limit = @connection_limit
+        reaper = @reaper
+        reaper.register(io, TCPSocketUnder.find(io)) if reaper
         spawn do
-          serve_connection(io)
+          handle_client(io)
         ensure
+          reaper.unregister(io) if reaper
           limit.give_back_slot if limit
         end
       end
 
-      private def serve_connection(io : IO) : Nil
-        apply_socket_timeouts(io, @timeouts.request_head, @timeouts.write) if @timeouts.any?
-        handle_client(io)
-      end
-
       # An HTTP/2 connection runs under `server.http2`'s own idle, header and
-      # write timeouts, and its requests run in stream fibers, so the
-      # HTTP/1.1 timeouts come off its socket.
+      # write timeouts, and its requests run in stream fibers, so it has no
+      # deadline from this layer.
       private def serve_http2(io : IO, list_of_early_bytes : Bytes) : Nil
-        apply_socket_timeouts(io, nil, nil) if @timeouts.any?
+        if reaper = @reaper
+          if deadline = reaper.deadline_for(io)
+            deadline.hand_off
+          end
+        end
         super
-      end
-
-      private def apply_socket_timeouts(io : IO, read_timeout : Time::Span?, write_timeout : Time::Span?) : Nil
-        io.read_timeout = read_timeout if io.responds_to?(:read_timeout=)
-        io.write_timeout = write_timeout if io.responds_to?(:write_timeout=)
-      rescue ::Socket::Error
-        # A connection the peer has already reset can refuse the option; its
-        # next read reports that.
       end
     end
   end

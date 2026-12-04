@@ -1,67 +1,44 @@
-require "./connection_timeouts"
+require "./connection_deadline"
 
 module Amber
   class Server
-    # The IO an HTTP/1.1 connection is read through when it has read
-    # timeouts (`ConnectionTimeouts`). Before each read it sets the socket's
-    # read timeout to what the connection's phase allows, so the client
-    # cannot stretch a request head by sending it a byte at a time: the head
-    # has one deadline, and each read waits at most the time left before it.
-    #
-    # `RequestProcessorWithDeadlines` moves it between phases as requests
-    # are handled; writes, flushes and addresses go straight to the socket.
+    # The IO the HTTP/1.1 processor uses for a connection with deadlines. It
+    # sets no socket timeouts: it tells the connection's `ConnectionDeadline`
+    # when the first byte of a request arrives and when the response is
+    # being written, and the server's `ConnectionReaper` enforces the rest.
     class ConnectionWithDeadlines < IO
-      enum Phase
-        # Reading a request head, under one deadline for the whole head.
-        ReadingHead
-        # The app is handling a request: each read of its body waits at most
-        # the request head timeout.
-        HandlingRequest
-        # Waiting for the first byte of the next request, at most the
-        # keep-alive timeout.
-        AwaitingNextRequest
-        # Upgraded to another protocol (a WebSocket): no read timeout.
-        Upgraded
-      end
+      getter deadline : ConnectionDeadline
 
-      getter phase : Phase = Phase::ReadingHead
-
-      @head_deadline : Time::Instant? = nil
-
-      def initialize(@io : IO, @timeouts : ConnectionTimeouts)
-        start_head_deadline
+      def initialize(@io : IO, @deadline : ConnectionDeadline)
       end
 
       def read(slice : Bytes) : Int32
         return 0 if slice.empty?
 
-        apply_read_timeout
         count = @io.read(slice)
-        note_bytes_arrived if count > 0
+        @deadline.note_bytes_arrived if count > 0
         count
       end
 
       def peek : Bytes?
-        apply_read_timeout
         bytes = @io.peek
-        note_bytes_arrived if bytes && !bytes.empty?
+        @deadline.note_bytes_arrived if bytes && !bytes.empty?
         bytes
       end
 
       def skip(bytes_count : Int) : Nil
         return if bytes_count <= 0
 
-        apply_read_timeout
         @io.skip(bytes_count)
-        note_bytes_arrived
+        @deadline.note_bytes_arrived
       end
 
       def write(slice : Bytes) : Nil
-        @io.write(slice)
+        @deadline.writing_response { @io.write(slice) }
       end
 
       def flush : Nil
-        @io.flush
+        @deadline.writing_response { @io.flush }
       end
 
       def close : Nil
@@ -81,59 +58,39 @@ module Amber
         io = @io
         io.local_address if io.responds_to?(:local_address)
       end
+    end
 
-      # The request head has been read and the app handles the request.
-      def start_handling_request : Nil
-        @phase = Phase::HandlingRequest
-        @head_deadline = nil
+    # A request body read under the request's body deadline
+    # (`server.request_body_timeout_seconds`).
+    class RequestBodyWithDeadline < IO
+      # The body as the server read it.
+      getter body : IO
+
+      def initialize(@body : IO, @deadline : ConnectionDeadline)
       end
 
-      # The response is done; the next read waits for the next request.
-      def await_next_request : Nil
-        @phase = Phase::AwaitingNextRequest
-        @head_deadline = nil
+      def read(slice : Bytes) : Int32
+        @deadline.reading_body { @body.read(slice) }
       end
 
-      # The connection was upgraded: reads have no timeout from now on.
-      def stop_read_timeouts : Nil
-        @phase = Phase::Upgraded
-        @head_deadline = nil
-        apply_socket_read_timeout(nil)
+      def peek : Bytes?
+        @deadline.reading_body { @body.peek }
       end
 
-      private def start_head_deadline : Nil
-        @phase = Phase::ReadingHead
-        @head_deadline = @timeouts.request_head.try { |timeout| Time.instant + timeout }
+      def skip(bytes_count : Int) : Nil
+        @deadline.reading_body { @body.skip(bytes_count) }
       end
 
-      # The first byte of the next request starts its head's deadline.
-      private def note_bytes_arrived : Nil
-        start_head_deadline if @phase.awaiting_next_request?
+      def write(slice : Bytes) : NoReturn
+        raise IO::Error.new("Can't write to a request body")
       end
 
-      private def apply_read_timeout : Nil
-        timeout = case @phase
-                  in .reading_head?          then time_left_for_head
-                  in .handling_request?      then @timeouts.request_head
-                  in .awaiting_next_request? then @timeouts.wait_for_next_request
-                  in .upgraded?              then nil
-                  end
-        apply_socket_read_timeout(timeout)
+      def close : Nil
+        @body.close
       end
 
-      # Raises `IO::TimeoutError` once the head's deadline has passed.
-      private def time_left_for_head : Time::Span?
-        deadline = @head_deadline
-        return nil unless deadline
-
-        time_left = deadline - Time.instant
-        raise IO::TimeoutError.new("Request head not received within #{@timeouts.request_head}") unless time_left.positive?
-        time_left
-      end
-
-      private def apply_socket_read_timeout(timeout : Time::Span?) : Nil
-        io = @io
-        io.read_timeout = timeout if io.responds_to?(:read_timeout=)
+      def closed? : Bool
+        @body.closed?
       end
     end
   end

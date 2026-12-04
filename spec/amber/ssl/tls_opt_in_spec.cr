@@ -183,6 +183,15 @@ describe "TLS as an opt-in" do
       HTTPSAppProbe.outcome.value_for("after_failed_handshake").should eq("served after a failed handshake")
     end
 
+    it "closes a client that trickles its TLS request record a byte at a time at the head deadline, and frees its slot" do
+      outcome = HTTPSAppProbe.outcome
+
+      outcome.value_for("tls_slow_head").should eq("closed"), outcome.output
+      (outcome.value_for("tls_slow_head_seconds") || "unreported").to_f?.should_not be_nil
+      (outcome.value_for("tls_slow_head_seconds") || "99").to_f.should be < 2.5
+      outcome.value_for("after_tls_slow_head").should eq("served after a slow head")
+    end
+
     it "listens with the backlog it is given" do
       backlog = HTTPSAppProbe.outcome.value_for("listen_backlog")
       backlog.should eq("77")

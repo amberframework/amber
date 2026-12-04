@@ -3,6 +3,9 @@ module Amber::HTTP2
   # reads the connection; writes go straight to it. It gives the HTTP/1.1
   # processor back the bytes `PrefaceDetection` read while deciding.
   class ReplayedIO < IO
+    # The connection under the replayed bytes.
+    getter io : IO
+
     def initialize(@list_of_early_bytes : Bytes, @io : IO)
     end
 
@@ -31,18 +34,6 @@ module Amber::HTTP2
 
     def closed? : Bool
       @io.closed?
-    end
-
-    # The connection's read timeout, so the HTTP/1.1 processor can time
-    # reads through this IO as it would on the socket itself.
-    def read_timeout=(timeout : Time::Span?) : Nil
-      io = @io
-      io.read_timeout = timeout if io.responds_to?(:read_timeout=)
-    end
-
-    def write_timeout=(timeout : Time::Span?) : Nil
-      io = @io
-      io.write_timeout = timeout if io.responds_to?(:write_timeout=)
     end
 
     def remote_address : Socket::Address?

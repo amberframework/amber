@@ -135,14 +135,16 @@ module Amber
     # Returns the `Amber::HTTP2::DualProtocolServer` for this process. With
     # `server.max_connections` above 0 it holds at most that many connections
     # open, after raising the open file limit to fit them; with a keep-alive,
-    # request head or write timeout above 0 it closes HTTP/1.1 connections
-    # that wait on their client longer. With all four at 0 it is the plain
+    # request head, request body or write timeout above 0, a reaper closes
+    # each HTTP/1.1 connection that is past its deadline
+    # (`ConnectionDeadline`). With all five at 0 it is the plain
     # `DualProtocolServer`, as before these settings.
     def build_http_server(server_settings : Configuration::ServerConfig) : Amber::HTTP2::DualProtocolServer
       max_connections = effective_max_connections(server_settings.max_connections)
       timeouts = ConnectionTimeouts.from_seconds(
         server_settings.keep_alive_timeout_seconds,
         server_settings.request_head_timeout_seconds,
+        server_settings.request_body_timeout_seconds,
         server_settings.write_timeout_seconds
       )
       Log.info { describe_connection_settings(max_connections, server_settings.listen_backlog, timeouts) }
@@ -185,8 +187,9 @@ module Amber
       limit = max_connections > 0 ? max_connections.to_s : "none"
       keep_alive = timeouts.keep_alive.try { |span| "#{span.total_seconds.to_i}s" } || "none"
       request_head = timeouts.request_head.try { |span| "#{span.total_seconds.to_i}s" } || "none"
+      request_body = timeouts.request_body.try { |span| "#{span.total_seconds.to_i}s" } || "none"
       write = timeouts.write.try { |span| "#{span.total_seconds.to_i}s" } || "none"
-      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive}, request head deadline #{request_head}, write timeout #{write}"
+      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive}, request head deadline #{request_head}, request body deadline #{request_body}, response write deadline #{write}"
     end
 
     def host_url

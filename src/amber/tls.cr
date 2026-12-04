@@ -18,6 +18,7 @@ require "http/server"
 require "beryl"
 require "./server/ssl"
 require "./configuration/server_config"
+require "./server/connection_limit"
 
 module Amber
   module TLS
@@ -88,6 +89,19 @@ module Amber
 
     # The backend the HTTPS listener and the mailer use.
     Backend = BerylBackend
+  end
+end
+
+module Amber
+  class Server
+    module TCPSocketUnder
+      # The socket under a Beryl TLS connection. The reaper closes it rather
+      # than the TLS socket, whose close would first send close_notify and
+      # could wait behind a write the client is not reading.
+      def self.find(io : Beryl::TLS::Socket) : IO
+        find(io.@io)
+      end
+    end
   end
 end
 

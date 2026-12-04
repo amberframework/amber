@@ -127,6 +127,90 @@ end
 next_socket.close
 limited_server.close
 
+# A client that finishes its handshake and then sends its one request record
+# a byte every 250 ms: the head deadline (1 s) is wall-clock, so the reaper
+# closes the TCP socket under the TLS layer at about 1 s, however the record
+# layer reads, and the only slot comes back.
+class AnswerSlowHead
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.print "served after a slow head"
+  end
+end
+
+# Writes through to *io*; once `slow?` is set, a byte at a time with a pause.
+class TrickleIO < IO
+  property? slow = false
+
+  def initialize(@io : IO, @interval : Time::Span)
+  end
+
+  def read(slice : Bytes) : Int32
+    @io.read(slice)
+  end
+
+  def write(slice : Bytes) : Nil
+    unless slow?
+      @io.write(slice)
+      return
+    end
+    slice.each do |byte|
+      @io.write_byte(byte)
+      @io.flush
+      sleep @interval
+    end
+  end
+
+  def flush : Nil
+    @io.flush
+  end
+
+  def close : Nil
+    @io.close
+  end
+
+  def closed? : Bool
+    @io.closed?
+  end
+end
+
+deadline_server = Amber::Server::HTTPServerWithConnectionLimits.new(AnswerSlowHead.new,
+  Amber::Configuration::HTTP2Config.new, Amber::Server::ConnectionLimit.new(1),
+  Amber::Server::ConnectionTimeouts.new(keep_alive: 3.seconds, request_head: 1.second))
+deadline_address = Amber::TLS::Backend.bind_listener(deadline_server, "127.0.0.1", 0, key_file, chain_file, false)
+spawn(name: "tls deadline server") { deadline_server.listen }
+trickle = TrickleIO.new(TCPSocket.new("127.0.0.1", deadline_address.port), 250.milliseconds)
+slow_client = BerylTLS::Socket::Client.new(trickle, client_context, sync_close: true, hostname: "localhost")
+slow_client.tls_version # finishes the handshake at full speed
+trickle.slow = true
+slow_started_at = Time.instant
+slow_outcome = begin
+  slow_client << "GET / HTTP/1.1\r\nHost: localhost\r\nX-Pad: #{"a" * 40}\r\n\r\n"
+  slow_client.flush
+  trickle.slow = false
+  slow_client.gets ? "answered" : "closed"
+rescue IO::Error
+  "closed"
+end
+STDOUT.puts "tls_slow_head=#{slow_outcome}"
+STDOUT.puts "tls_slow_head_seconds=#{(Time.instant - slow_started_at).total_seconds.round(1)}"
+begin
+  slow_client.close
+rescue IO::Error
+end
+after_slow_socket = BerylTLS::Socket::Client.new(TCPSocket.new("127.0.0.1", deadline_address.port), client_context, sync_close: true, hostname: "localhost")
+after_slow_socket.read_timeout = 5.seconds
+after_slow_socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+after_slow_socket.flush
+begin
+  STDOUT.puts "after_tls_slow_head=#{HTTP::Client::Response.from_io(after_slow_socket).body}"
+rescue error : IO::Error
+  STDOUT.puts "after_tls_slow_head=#{error.class}"
+end
+after_slow_socket.close
+deadline_server.close
+
 # A mail server on Beryl's TLS 1.3 server with the spec chain. With
 # *is_implicit* TLS starts at once; otherwise after STARTTLS. Returns its
 # port and a channel that receives the message data.

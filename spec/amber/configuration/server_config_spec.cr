@@ -20,6 +20,7 @@ module Amber::Configuration
         config.max_connections.should eq 0
         config.keep_alive_timeout_seconds.should eq 0
         config.request_head_timeout_seconds.should eq 0
+        config.request_body_timeout_seconds.should eq 0
         config.write_timeout_seconds.should eq 0
         config.gc_free_space_divisor.should eq 0
       end
@@ -243,20 +244,22 @@ module Amber::Configuration
         end
       end
 
-      it "reads keep_alive_timeout_seconds, request_head_timeout_seconds and write_timeout_seconds from YAML" do
+      it "reads the keep-alive, request head, request body and write timeouts from YAML" do
         config = ServerConfig.from_yaml(<<-YAML)
         keep_alive_timeout_seconds: 60
         request_head_timeout_seconds: 10
+        request_body_timeout_seconds: 30
         write_timeout_seconds: 30
         YAML
 
         config.keep_alive_timeout_seconds.should eq 60
         config.request_head_timeout_seconds.should eq 10
+        config.request_body_timeout_seconds.should eq 30
         config.write_timeout_seconds.should eq 30
         config.validate!
       end
 
-      it "rejects a negative keep_alive_timeout_seconds or request_head_timeout_seconds" do
+      it "rejects a negative connection timeout" do
         config = ServerConfig.new
         config.keep_alive_timeout_seconds = -1
         expect_raises(Amber::Exceptions::ConfigurationError, /keep_alive_timeout_seconds must be 0/) do
@@ -272,6 +275,12 @@ module Amber::Configuration
         config = ServerConfig.new
         config.write_timeout_seconds = -1
         expect_raises(Amber::Exceptions::ConfigurationError, /write_timeout_seconds must be 0/) do
+          config.validate!
+        end
+
+        config = ServerConfig.new
+        config.request_body_timeout_seconds = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /request_body_timeout_seconds must be 0/) do
           config.validate!
         end
       end

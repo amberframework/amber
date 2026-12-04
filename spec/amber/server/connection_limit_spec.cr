@@ -119,7 +119,8 @@ private def echoing_web_socket : HTTP::Handler
   end
 end
 
-# Answers with 32 MiB, more than the socket buffers hold.
+# Answers /large with 32 MiB, more than the socket buffers hold, and
+# anything else with "ok".
 private class AnsweringWithLargeBody
   include HTTP::Handler
 
@@ -127,8 +128,40 @@ private class AnsweringWithLargeBody
 
   def call(context : HTTP::Server::Context) : Nil
     context.response.content_type = "text/plain"
-    context.response.write(BODY)
+    if context.request.path == "/large"
+      context.response.write(BODY)
+    else
+      context.response.print "ok"
+    end
   end
+end
+
+# Reads the whole request body, then answers with its size.
+private class ReadingWholeBody
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
+    body = context.request.body
+    size = body ? body.gets_to_end.bytesize : 0
+    context.response.print "read #{size}"
+  end
+end
+
+# Sends a request on a new connection to *port* and returns its body, or
+# fails when no answer comes within five seconds.
+private def answer_on_new_connection(port : Int32) : String
+  socket = TCPSocket.new("127.0.0.1", port)
+  socket.read_timeout = 5.seconds
+  socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+  socket.flush
+  HTTP::Client::Response.from_io(socket).body
+ensure
+  socket.try &.close
+end
+
+# All four timeouts at *span*.
+private def every_timeout(span : Time::Span) : Amber::Server::ConnectionTimeouts
+  Amber::Server::ConnectionTimeouts.new(keep_alive: span, request_head: span, request_body: span, write: span)
 end
 
 describe Amber::Server::ConnectionLimit do
@@ -350,8 +383,8 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
-  it "leaves a WebSocket open past the timeouts once the connection is upgraded" do
-    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 300.milliseconds, request_head: 300.milliseconds)
+  it "leaves a WebSocket open past every deadline once the connection is upgraded" do
+    timeouts = every_timeout(300.milliseconds)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(echoing_web_socket, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
     port = listen_on_loopback(server)
     web_socket = HTTP::WebSocket.new("127.0.0.1", "/", port)
@@ -373,33 +406,100 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
-  it "closes a client that stops reading its response at the write timeout, and frees its slot" do
+  it "closes a client that stops reading its response at the response write deadline, and frees its slot" do
     limit = Amber::Server::ConnectionLimit.new(1)
-    timeouts = Amber::Server::ConnectionTimeouts.new(write: 300.milliseconds)
+    timeouts = Amber::Server::ConnectionTimeouts.new(write: 500.milliseconds)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringWithLargeBody.new, http2_settings, limit, timeouts)
     port = listen_on_loopback(server)
     stalled_socket = TCPSocket.new("127.0.0.1", port)
     begin
-      stalled_socket << "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
+      stalled_socket << "GET /large HTTP/1.1\r\nHost: localhost\r\n\r\n"
       stalled_socket.flush
       # It never reads; the server's write stalls once the buffers are full.
 
-      next_socket = TCPSocket.new("127.0.0.1", port)
-      next_socket.read_timeout = 5.seconds
-      next_socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
-      next_socket.flush
-      response = HTTP::Client::Response.from_io(next_socket)
-      response.status_code.should eq 200
-      response.body.bytesize.should eq AnsweringWithLargeBody::BODY.size
-      next_socket.close
+      answer_on_new_connection(port).should eq "ok"
     ensure
       stalled_socket.close
       server.close
     end
   end
 
-  it "leaves an HTTP/2 connection to server.http2's timeouts" do
-    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 300.milliseconds, request_head: 300.milliseconds)
+  it "closes a client that reads a large response slowly at the response write deadline, and frees its slot" do
+    limit = Amber::Server::ConnectionLimit.new(1)
+    timeouts = Amber::Server::ConnectionTimeouts.new(write: 500.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringWithLargeBody.new, http2_settings, limit, timeouts)
+    port = listen_on_loopback(server)
+    slow_socket = TCPSocket.new("127.0.0.1", port)
+    stop_reading = Channel(Nil).new(1)
+    begin
+      slow_socket << "GET /large HTTP/1.1\r\nHost: localhost\r\n\r\n"
+      slow_socket.flush
+      # It reads 4 KiB every 20 ms, so the server's writes keep moving, but
+      # the whole response would take minutes.
+      spawn do
+        buffer = Bytes.new(4096)
+        loop do
+          select
+          when stop_reading.receive
+            break
+          when timeout(20.milliseconds)
+          end
+          break if slow_socket.read(buffer) == 0
+        end
+      rescue IO::Error
+      end
+
+      answer_on_new_connection(port).should eq "ok"
+    ensure
+      stop_reading.send(nil)
+      slow_socket.close
+      server.close
+    end
+  end
+
+  it "closes a client that sends its request body a byte at a time at the body deadline, and frees its slot" do
+    limit = Amber::Server::ConnectionLimit.new(1)
+    timeouts = Amber::Server::ConnectionTimeouts.new(request_head: 5.seconds, request_body: 500.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(ReadingWholeBody.new, http2_settings, limit, timeouts)
+    port = listen_on_loopback(server)
+    slow_socket = TCPSocket.new("127.0.0.1", port)
+    begin
+      body = "x" * 40
+      slow_socket << "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: #{body.bytesize}\r\n\r\n"
+      slow_socket.flush
+      # Each byte comes every 100 ms; the whole body would take 4 s.
+      closed_after = trickle_until_closed(slow_socket, body, 100.milliseconds)
+      closed_after.should_not be_nil
+      (closed_after || 99.seconds).should be < 1500.milliseconds
+
+      answer_on_new_connection(port).should eq "read 0"
+    ensure
+      slow_socket.close
+      server.close
+    end
+  end
+
+  it "reads a request body that arrives within the body deadline" do
+    timeouts = Amber::Server::ConnectionTimeouts.new(request_head: 5.seconds, request_body: 2.seconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(ReadingWholeBody.new, http2_settings, nil, timeouts)
+    port = listen_on_loopback(server)
+    socket = TCPSocket.new("127.0.0.1", port)
+    begin
+      socket.read_timeout = 5.seconds
+      socket << "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nab"
+      socket.flush
+      sleep 300.milliseconds
+      socket << "cde"
+      socket.flush
+      HTTP::Client::Response.from_io(socket).body.should eq "read 5"
+    ensure
+      socket.close
+      server.close
+    end
+  end
+
+  it "leaves an HTTP/2 connection to server.http2's timeouts, past every deadline" do
+    timeouts = every_timeout(300.milliseconds)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
     port = listen_on_loopback(server)
     client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true)
@@ -445,6 +545,85 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
   end
 end
 
+describe Amber::Server::ConnectionReaper do
+  it "closes the socket of a connection past its deadline and leaves one with no deadline" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 200.milliseconds))
+    reading_head = IO::Memory.new
+    handling_request = IO::Memory.new
+    reading_head_deadline = reaper.register(reading_head, reading_head)
+    reaper.register(handling_request, handling_request).start_handling_request
+
+    reaper.close_connections_past_deadline(Time.instant + 100.milliseconds)
+    reading_head.closed?.should be_false
+
+    reaper.close_connections_past_deadline(Time.instant + 300.milliseconds)
+    reading_head.closed?.should be_true
+    reading_head_deadline.expired?.should be_true
+    handling_request.closed?.should be_false
+
+    reaper.unregister(reading_head)
+    reaper.unregister(handling_request)
+    reaper.connection_count.should eq 0
+  end
+
+  it "never closes a connection that has been handed off" do
+    reaper = Amber::Server::ConnectionReaper.new(every_timeout(1.millisecond))
+    io = IO::Memory.new
+    deadline = reaper.register(io, io)
+    deadline.hand_off
+    reaper.close_connections_past_deadline(Time.instant + 1.hour)
+    io.closed?.should be_false
+    deadline.state.should eq Amber::Server::ConnectionDeadline::State::HandedOff
+  end
+
+  it "starts the head deadline of a later request at its first byte" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, request_head: 200.milliseconds))
+    io = IO::Memory.new
+    deadline = reaper.register(io, io)
+    deadline.start_handling_request
+    deadline.await_next_request
+    deadline.past_deadline?(Time.instant + 1.second).should be_false
+    deadline.note_bytes_arrived
+    deadline.state.should eq Amber::Server::ConnectionDeadline::State::ReadingHead
+    deadline.past_deadline?(Time.instant + 1.second).should be_true
+  end
+end
+
+describe Amber::Server::RequestProcessorWithDeadlines do
+  # Crystal 1.20 and 1.21 call `process(io, io)`; Crystal 1.22 calls `process(io)`.
+  {% for arity in [1, 2] %}
+    it "moves the connection's deadline through each request when called with {{arity}} IO argument(s)" do
+      reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, request_head: 1.hour))
+      processor = Amber::Server::RequestProcessorWithDeadlines.new(answering_ok, reaper)
+      listener = TCPServer.new("127.0.0.1", 0)
+      client = TCPSocket.new("127.0.0.1", listener.local_address.port)
+      accepted = listener.accept? || raise "no connection accepted"
+      deadline = reaper.register(accepted, accepted)
+      done = Channel(Nil).new(1)
+      spawn do
+        {% if arity == 1 %}
+          processor.process(accepted)
+        {% else %}
+          processor.process(accepted, accepted)
+        {% end %}
+      ensure
+        done.send(nil)
+      end
+      begin
+        client.read_timeout = 5.seconds
+        keep_alive_request(client).body.should eq "ok"
+        deadline.state.should eq Amber::Server::ConnectionDeadline::State::AwaitingNextRequest
+        reaper.connection_count.should eq 1
+      ensure
+        client.close
+        done.receive
+        accepted.close
+        listener.close
+      end
+    end
+  {% end %}
+end
+
 describe Amber::Server do
   describe "#build_http_server" do
     it "builds the plain DualProtocolServer with the framework defaults, as before these settings" do
@@ -456,12 +635,15 @@ describe Amber::Server do
       server_settings.max_connections = 3_000
       server_settings.keep_alive_timeout_seconds = 60
       server_settings.request_head_timeout_seconds = 10
+      server_settings.request_body_timeout_seconds = 30
       server_settings.write_timeout_seconds = 30
       server = Amber::Server.instance.build_http_server(server_settings).as(Amber::Server::HTTPServerWithConnectionLimits)
       server.connection_limit.not_nil!.max_connections.should eq 3_000
       server.timeouts.keep_alive.should eq 60.seconds
       server.timeouts.request_head.should eq 10.seconds
+      server.timeouts.request_body.should eq 30.seconds
       server.timeouts.write.should eq 30.seconds
+      server.reaper.should_not be_nil
     end
 
     it "applies timeouts with no connection limit" do
@@ -471,6 +653,13 @@ describe Amber::Server do
       server.connection_limit.should be_nil
       server.timeouts.keep_alive.should eq 60.seconds
       server.timeouts.request_head.should be_nil
+    end
+
+    it "applies a request body deadline alone" do
+      server_settings = Amber::Configuration::ServerConfig.new
+      server_settings.request_body_timeout_seconds = 30
+      server = Amber::Server.instance.build_http_server(server_settings).as(Amber::Server::HTTPServerWithConnectionLimits)
+      server.timeouts.request_body.should eq 30.seconds
     end
   end
 
