@@ -60,6 +60,12 @@ module Amber::HTTP2
           @session.close
           raise ConnectionLostError.new("The HTTP/1.1 connection ended #{raw_body.read_remaining} bytes before the end of the response body")
         end
+        # A body that runs to the end of input (no length, not chunked)
+        # looks complete when `Client#close` shut the connection down; it
+        # was cut off.
+        if count == 0 && !@session.usable?
+          raise ConnectionLostError.new("The HTTP/1.1 client was closed while the response body was read")
+        end
         count
       rescue error : IO::Error
         @session.close

@@ -182,7 +182,7 @@ module Amber::HTTP2
     # `max_http1_connections`.
     @http1_dial_count = 0
     # Requests waiting for an HTTP/1.1 connection to free up.
-    @list_of_http1_waiters = [] of Channel(Nil)
+    @list_of_http1_waiters = Deque(Channel(HTTP1Session?)).new
     @pending_dial : PendingDial? = nil
     @protocol : Protocol? = nil
     # Counts `close` calls; connections opened before the latest one are
@@ -284,7 +284,7 @@ module Amber::HTTP2
         list_of_busy_sessions.concat(@list_of_busy_sessions)
         @list_of_idle_sessions.clear
         @list_of_busy_sessions.clear
-        wake_http1_waiters
+        grant_free_http1_places
       end
       connection.try &.close
       list_of_idle_sessions.each(&.close)
@@ -413,9 +413,11 @@ module Amber::HTTP2
     # connection while it takes streams, an idle HTTP/1.1 connection, or a
     # new one. A connection being opened is shared while the protocol is
     # unknown or HTTP/2. Over HTTP/1.1, a request that finds
-    # `max_http1_connections` busy waits for one, as long as *clock* allows.
-    # The connection lock is never held while a connection opens.
+    # `max_http1_connections` in use waits in line for one, until one
+    # deadline set when it first asks (see `RequestClock#next_wait`). The
+    # connection lock is never held while a connection opens.
     private def take_transport(settings : SettingsSnapshot, clock : RequestClock) : Connection | HTTP1Session
+      deadline = Time.instant + clock.next_wait
       loop do
         pending = nil
         dial = nil
@@ -435,18 +437,18 @@ module Amber::HTTP2
           pending = @pending_dial
           unless pending
             is_http1 = @protocol.try(&.http1_1?) || false
-            if is_http1 && http1_connection_count >= settings.max_http1_connections
-              waiter = Channel(Nil).new(1)
+            if is_http1 && (!@list_of_http1_waiters.empty? || http1_connection_count >= settings.max_http1_connections)
+              waiter = Channel(HTTP1Session?).new(1)
               @list_of_http1_waiters << waiter
+            elsif is_http1
+              # An HTTP/1.1 connection serves one request at a time, so
+              # requests do not wait on another's dial; each dial counts
+              # toward the cap while it runs.
+              @http1_dial_count += 1
+              dial = PendingDial.new(@generation, is_counted_toward_http1_cap: true)
             else
-              dial = PendingDial.new(@generation)
-              if is_http1
-                # An HTTP/1.1 connection serves one request at a time, so
-                # requests do not wait on another's dial.
-                @http1_dial_count += 1
-              else
-                @pending_dial = dial
-              end
+              dial = PendingDial.new(@generation, is_counted_toward_http1_cap: false)
+              @pending_dial = dial
             end
           end
         end
@@ -456,7 +458,11 @@ module Amber::HTTP2
             raise error_for_waiter(failure)
           end
         elsif http1_waiter = waiter
-          wait_for_http1_connection(http1_waiter, clock)
+          if session = wait_for_http1_connection(http1_waiter, deadline, clock)
+            return session
+          end
+          # A free place under the cap, already counted for this request.
+          return dial_transport(PendingDial.new(@connection_lock.synchronize { @generation }, is_counted_toward_http1_cap: true), settings)
         elsif new_dial = dial
           return dial_transport(new_dial, settings)
         end
@@ -469,27 +475,42 @@ module Amber::HTTP2
       @list_of_busy_sessions.size + @list_of_idle_sessions.size + @http1_dial_count
     end
 
-    # Waits until an HTTP/1.1 connection frees up, as long as *clock*
-    # allows.
-    private def wait_for_http1_connection(waiter : Channel(Nil), clock : RequestClock) : Nil
+    # Waits in line until *deadline* for an HTTP/1.1 connection: returns a
+    # session handed over by the request that finished with it, or nil
+    # when a place under the cap freed up and was counted for this request,
+    # which then opens a connection. Raises `TimeoutError` at the deadline.
+    private def wait_for_http1_connection(waiter : Channel(HTTP1Session?), deadline : Time::Instant, clock : RequestClock) : HTTP1Session?
       select
-      when waiter.receive
-      when timeout(clock.next_wait)
-        @connection_lock.synchronize { @list_of_http1_waiters.delete(waiter) }
-        raise clock.timeout_error("No HTTP/1.1 connection became free")
+      when grant = waiter.receive
+        grant
+      when timeout(Math.max(deadline - Time.instant, Time::Span.zero))
+        is_still_waiting = @connection_lock.synchronize { !@list_of_http1_waiters.delete(waiter).nil? }
+        raise clock.timeout_error("No HTTP/1.1 connection became free") if is_still_waiting
+        # Granted as the wait ran out: the grant is in the channel.
+        waiter.receive
       end
     end
 
-    # Wakes every request waiting for an HTTP/1.1 connection; each checks
-    # again. Runs under the connection lock.
-    private def wake_http1_waiters : Nil
-      @list_of_http1_waiters.each do |waiter|
-        select
-        when waiter.send(nil)
-        else
-        end
+    # Hands *session*, which a request finished with, to the request that
+    # has waited longest; returns false when none waits. Runs under the
+    # connection lock.
+    private def hand_over_http1_session(session : HTTP1Session) : Bool
+      waiter = @list_of_http1_waiters.shift?
+      return false unless waiter
+      waiter.send(session)
+      true
+    end
+
+    # Gives each free place under the cap to the request that has waited
+    # longest, counting it as a dial of that request. Runs under the
+    # connection lock.
+    private def grant_free_http1_places : Nil
+      while http1_connection_count < @max_http1_connections
+        waiter = @list_of_http1_waiters.shift?
+        break unless waiter
+        @http1_dial_count += 1
+        waiter.send(nil)
       end
-      @list_of_http1_waiters.clear
     end
 
     # Returns the error a request that waited on another's dial raises: a
@@ -510,21 +531,20 @@ module Amber::HTTP2
     # records it: an HTTP/2 connection becomes the shared one, an HTTP/1.1
     # connection belongs to the request that opened it.
     private def dial_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
-      is_shared = @connection_lock.synchronize { @pending_dial.same?(dial) }
       transport = begin
         open_transport(dial.generation, settings)
       rescue error
         @connection_lock.synchronize do
           @pending_dial = nil if @pending_dial.same?(dial)
-          finish_http1_dial unless is_shared
+          finish_http1_dial(dial)
         end
         dial.finish(error)
         raise error
       end
       is_current = @connection_lock.synchronize do
         @pending_dial = nil if @pending_dial.same?(dial)
-        finish_http1_dial unless is_shared
-        if dial.generation == @generation
+        is_kept = dial.generation == @generation
+        if is_kept
           if transport.is_a?(Connection)
             @connection = transport
             @protocol = Protocol::HTTP2
@@ -532,10 +552,9 @@ module Amber::HTTP2
             @list_of_busy_sessions << transport
             @protocol = Protocol::HTTP1_1
           end
-          true
-        else
-          false
         end
+        finish_http1_dial(dial)
+        is_kept
       end
       unless is_current
         transport.close
@@ -547,11 +566,12 @@ module Amber::HTTP2
       transport
     end
 
-    # Counts an HTTP/1.1 dial as done, and wakes the requests waiting for a
-    # connection. Runs under the connection lock.
-    private def finish_http1_dial : Nil
-      @http1_dial_count -= 1
-      wake_http1_waiters
+    # Takes a finished dial off the HTTP/1.1 count, when it counted toward
+    # the cap, and gives a place freed meanwhile to a waiting request. Runs
+    # under the connection lock.
+    private def finish_http1_dial(dial : PendingDial) : Nil
+      @http1_dial_count -= 1 if dial.is_counted_toward_http1_cap?
+      grant_free_http1_places
     end
 
     # Opens a connection and picks its protocol.
@@ -685,11 +705,17 @@ module Amber::HTTP2
     # no `close` overtook it, and there is room; closed otherwise.
     private def release_session(session : HTTP1Session) : Nil
       is_kept = @connection_lock.synchronize do
-        @list_of_busy_sessions.delete(session)
-        keeps = session.usable? && session.generation == @generation && @list_of_idle_sessions.size < MAX_IDLE_HTTP1_SESSIONS
-        @list_of_idle_sessions << session if keeps
-        wake_http1_waiters
-        keeps
+        is_reusable = session.usable? && session.generation == @generation
+        # The request that has waited longest takes the session as it is.
+        if is_reusable && hand_over_http1_session(session)
+          true
+        else
+          @list_of_busy_sessions.delete(session)
+          keeps = is_reusable && @list_of_idle_sessions.size < MAX_IDLE_HTTP1_SESSIONS
+          @list_of_idle_sessions << session if keeps
+          grant_free_http1_places
+          keeps
+        end
       end
       session.close unless is_kept
     end

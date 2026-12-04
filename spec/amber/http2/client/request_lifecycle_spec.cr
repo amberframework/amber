@@ -11,6 +11,24 @@ class Amber::HTTP2::Client
   end
 end
 
+# Lets a spec land a `close` between creating a dial and opening it, and
+# read the count of HTTP/1.1 dials in flight.
+class Amber::HTTP2::Client
+  property? spec_closes_before_dial = false
+
+  def spec_http1_dial_count : Int32
+    @connection_lock.synchronize { @http1_dial_count }
+  end
+
+  private def dial_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
+    if spec_closes_before_dial?
+      self.spec_closes_before_dial = false
+      close
+    end
+    previous_def
+  end
+end
+
 # Lets a spec move a connection's stream ids near their end, as about a
 # billion earlier requests would.
 class Amber::HTTP2::Client::Connection
@@ -415,6 +433,67 @@ describe "Amber::HTTP2::Client request lifecycle" do
       list_of_errors.size.should eq 20
       list_of_errors.all?(Amber::HTTP2::Client::Error).should be_true
       list_of_errors.map(&.object_id).uniq.size.should eq 20
+    end
+  end
+
+  describe "round 3" do
+    it "fails a request whose body runs to the end of input when close cuts it off" do
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        socket << "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\npart-one;"
+        socket.flush
+        sleep 3.seconds
+        socket << "part-two"
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port)
+      spawn do
+        sleep 300.milliseconds
+        client.close
+      end
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.get("/stream") }
+      server.close
+    end
+
+    it "serves a request waiting for the only HTTP/1.1 connection in turn, within its read timeout" do
+      handler = ->(context : HTTP::Server::Context) do
+        sleep 20.milliseconds
+        context.response.print "ok"
+      end
+      serving_http1(handler) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, read_timeout: 1.second, max_http1_connections: 1)
+        client.get("/warm").body.should eq "ok"
+        busy_until = Time.instant + 3.seconds
+        spawn do
+          while Time.instant < busy_until
+            begin
+              client.get("/busy")
+            rescue Amber::HTTP2::Client::Error
+              break
+            end
+          end
+        end
+        Fiber.yield
+        started_at = Time.instant
+        begin
+          client.get("/waiter").body.should eq "ok"
+        rescue error : Amber::HTTP2::Client::TimeoutError
+          # Failing is allowed only at the read timeout.
+        end
+        (Time.instant - started_at).should be < 1.5.seconds
+        client.close
+      end
+    end
+
+    it "keeps the HTTP/1.1 dial count at zero when close lands between creating a dial and opening it" do
+      serving_http1(->(context : HTTP::Server::Context) { context.response.print "ok" }) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port)
+        client.spec_closes_before_dial = true
+        expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.get("/") }
+        client.spec_http1_dial_count.should eq 0
+        client.get("/").body.should eq "ok"
+        client.spec_http1_dial_count.should eq 0
+        client.close
+      end
     end
   end
 
