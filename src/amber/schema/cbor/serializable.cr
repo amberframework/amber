@@ -18,7 +18,7 @@ module Amber::Schema::CBOR
   #   getter tick_number : Int64
   # end
   #
-  # update = GameUpdate.from_cbor(request.body.not_nil!)
+  # update = GameUpdate.from_cbor(cbor_bytes) # or from_cbor(io)
   # update.to_cbor # => Bytes
   # ```
   #
