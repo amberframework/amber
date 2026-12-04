@@ -5,7 +5,7 @@
 #
 # RUN_DIR holds *.jsonl files written by cbor_json_codec_bench.cr (or the browser worker):
 # a droplet session's codec/pair<k>/ folders, or run_codec_on_mac.rb's --out folder. A droplet
-# pass with a `<name>-proc_stat.txt` beside it is excluded when CPU steal over the pass was
+# pass with a `<name>-proc_stat.txt` beside it is excluded when CPU steal, averaged over the whole pass, was
 # above 10%, and the exclusion is listed. Writes OUT_DIR/codec_summary.json and codec_tables.md.
 #
 # Per place, message and operation: the median of the per-pass medians, the range of every
