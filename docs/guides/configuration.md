@@ -73,6 +73,9 @@ server:
   write_timeout_seconds: 0         # Progress deadline for each response write (default: 0 = none; Amber CLI after 2.0.21 writes 30)
   keep_alive_timeout_seconds: 0    # Wait for the next request's first byte on a keep-alive connection (default: 0 = none; Amber CLI after 2.0.21 writes 60)
   gc_free_space_divisor: 0     # Garbage collector's free space divisor (default: 0 = the collector's own, 3)
+  gc_max_heap_mib: 0           # Ceiling on the garbage collector's heap in MiB (default: 0 = no ceiling)
+  gc_incremental: false        # Incremental, generational collection on Linux (default: false; ignored on macOS)
+  gc_pause_target_ms: 0        # With gc_incremental, the length of one collection step (default: 0 = whole collections)
 ```
 
 #### Serving HTTPS from the app: `require "amber/tls"`
@@ -248,13 +251,16 @@ Validation rules:
   checked by `validate!` and again when the server starts
 - `gc_initial_heap_mib` must be 0 or more
 - `gc_free_space_divisor` must be 0 or more
+- `gc_max_heap_mib` must be 0 (no ceiling) or more, and at least
+  `gc_initial_heap_mib` when both are set
+- `gc_pause_target_ms` must be 0 or more
 - `listen_backlog` must be between 1 and 65535
 - `max_connections` must be 0 (no limit) or more
 - `keep_alive_timeout_seconds`, `request_head_timeout_seconds`,
   `request_body_timeout_seconds` and `write_timeout_seconds` must be 0
   (none) or more
-- these connection settings, `gc_free_space_divisor`, `listen_backlog` and the
-  `ssl` lists are checked by `validate!` and again when the server starts, so
+- these connection settings, `gc_free_space_divisor`, `gc_max_heap_mib`,
+  `gc_pause_target_ms`, `listen_backlog` and the `ssl` lists are checked by `validate!` and again when the server starts, so
   a value changed in `config/settings.cr` is checked too
 - `ssl.cipher_suites` and `ssl.key_exchange_groups` must each name at least
   one entry, all from the lists above; `ssl.session_ticket_count` must be
@@ -366,6 +372,27 @@ about heap size / divisor; 1 lets the heap grow to about twice the live data
 first. On a game relay in Round 28 (AC5), 1 cut collections by 60% and p99
 delivery latency by 19% to 61%, for 12 to 25 MiB more memory. 0 leaves the
 collector's own divisor, 3, or what `GC_FREE_SPACE_DIVISOR` set.
+
+`gc_max_heap_mib` caps the collector's heap. Once the heap is at the cap and
+a collection frees too little, the next allocation fails and the process
+stops with an out of memory error, so its supervisor restarts it; without a
+cap the heap keeps growing until the kernel's out of memory killer picks a
+process, which on a small machine may be the database. Set it well above the
+heap the app needs at its busiest. 0 sets no cap (or leaves what
+`GC_MAXIMUM_HEAP_SIZE` set).
+
+`gc_incremental` turns on Boehm GC's incremental, generational mode, so most
+collections mark only the objects that changed since the last one.
+`gc_pause_target_ms` then splits each collection into steps of about that
+many milliseconds; 0 keeps whole collections. On macOS the setting is
+ignored with a warning: there the collector learns of page writes through
+Mach exceptions, and a program in this mode spun in its first collection.
+It is off by default; measure before turning it on.
+
+Every `gc_*` setting is applied by `Amber::Server#start`, in each server
+process, before the first request. A program that binds its own listeners
+instead of calling `start` applies them with
+`Amber::Server::ApplyCollectorSettings.new(Amber.settings.server).perform`.
 
 `ssl.cipher_suites` and `ssl.key_exchange_groups` set the HTTPS listener's
 preferences within TLS 1.3: the server picks the first entry of its own list
@@ -696,6 +723,9 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS` | `server.request_body_timeout_seconds` |
 | `AMBER_SERVER_WRITE_TIMEOUT_SECONDS` | `server.write_timeout_seconds` |
 | `AMBER_SERVER_GC_FREE_SPACE_DIVISOR` | `server.gc_free_space_divisor` |
+| `AMBER_SERVER_GC_MAX_HEAP_MIB` | `server.gc_max_heap_mib` |
+| `AMBER_SERVER_GC_INCREMENTAL` | `server.gc_incremental` |
+| `AMBER_SERVER_GC_PAUSE_TARGET_MS` | `server.gc_pause_target_ms` |
 | `AMBER_SERVER_SSL_CIPHER_SUITES` | `server.ssl.cipher_suites` (comma-separated) |
 | `AMBER_SERVER_SSL_KEY_EXCHANGE_GROUPS` | `server.ssl.key_exchange_groups` (comma-separated) |
 | `AMBER_SERVER_SSL_SESSION_TICKET_COUNT` | `server.ssl.session_ticket_count` |

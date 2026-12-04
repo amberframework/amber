@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **WebSocket text messages as reused bytes (Round 28, AC11).** Every
+  socket connection is now an `Amber::WebSockets::Connection`, Crystal's
+  `HTTP::WebSocket` with a text path that allocates nothing per message:
+  `Connection#on_text_bytes` hands over each text message as a view of the
+  connection's reused message buffer, and `Connection#send_text` sends bytes
+  as one text frame, so one encoded message goes to every recipient as the
+  same bytes. `ClientSocket#on_text_bytes` receives those bytes; its default
+  makes a String and calls `on_message` as before, so existing sockets
+  behave as they did. A game relay built on it allocated 0.7 bytes per
+  relayed message, from 5,238.
+- **Collector ceiling and incremental collection (Round 28, AC11).**
+  `server.gc_max_heap_mib` (`AMBER_SERVER_GC_MAX_HEAP_MIB`) caps the garbage
+  collector's heap, so a process past it stops and is restarted instead of
+  growing until the kernel kills something; 0, the default, sets no cap.
+  `server.gc_incremental` (`AMBER_SERVER_GC_INCREMENTAL`) turns on Boehm
+  GC's incremental, generational mode on Linux (ignored with a warning on
+  macOS), and `server.gc_pause_target_ms`
+  (`AMBER_SERVER_GC_PAUSE_TARGET_MS`) splits each collection into steps of
+  about that length. Both are off by default.
+  `Amber::Server::ApplyCollectorSettings` applies every `server.gc_*`
+  setting; `Server#start` runs it, and a program that binds its own
+  listeners runs it too.
+
 - **HTTP/2 HPACK table size (Round 28, AC3).** `server.http2.header_table_size`
   (or `AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE`) sets the HPACK dynamic table,
   in bytes, that the server keeps for each connection's request headers and

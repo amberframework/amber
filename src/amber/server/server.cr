@@ -87,13 +87,10 @@ module Amber
     def start
       check_listener_settings!
       time = Time.local
-      # Each process grows its own heap: a worker started by `run` reaches
+      # Each process applies its own collector settings: a worker started by `run` reaches
       # this method too.
       server_settings = settings.server
-      GrowHeapToStartingSize.new(server_settings.gc_initial_heap_mib).perform
-      SetCollectorFreeSpaceDivisor.new(server_settings.gc_free_space_divisor).perform
-      CapCollectorHeap.new(server_settings.gc_max_heap_mib).perform
-      EnableIncrementalCollection.new(server_settings.gc_pause_target_ms).perform if server_settings.gc_incremental?
+      ApplyCollectorSettings.new(server_settings).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
       handler.prepare_pipelines
       server = build_http_server(server_settings)
