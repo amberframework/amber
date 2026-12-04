@@ -236,7 +236,8 @@
       "routes": "R1002",
       "kind": "throughput",
       "payload": "P0",
-      "connections": 16
+      "connections": 16,
+      "profile": true
     },
     {
       "framework": "kemal",
