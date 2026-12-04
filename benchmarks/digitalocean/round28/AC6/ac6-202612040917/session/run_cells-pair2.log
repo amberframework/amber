@@ -1,0 +1,86 @@
+2026-12-04T09:30:56Z pair2 smoke phoenix-bandit/own/T1/R1002: exit 0
+2026-12-04T09:30:56Z pair2 serving phoenix-bandit/own/T1/R1002 (pid 4410); warmup T1-phoenix-bandit-own-P0-C16-R1002
+2026-12-04T09:32:39Z pair2 T1-phoenix-bandit-own-P0-C16-R1002 pair2-run1 rps=5067 requests=304041 statuses={"200"=>304041} errors={}
+2026-12-04T09:34:07Z pair2 T1-phoenix-bandit-own-P0-C256-R1002 pair2-run1 rps=3836 requests=230336 statuses={"200"=>230336} errors={"timeout"=>103}
+2026-12-04T09:35:23Z pair2 T1-phoenix-bandit-own-P1-C16-R1002 pair2-run1 rps=2871 requests=172276 statuses={"200"=>172276} errors={}
+2026-12-04T09:36:40Z pair2 T1-phoenix-bandit-own-P1-C256-R1002 pair2-run1 rps=2230 requests=132650 statuses={"200"=>132650} errors={"timeout"=>1320}
+2026-12-04T09:36:46Z pair2 smoke phoenix-bandit/caddy/T1/R1002: exit 0
+2026-12-04T09:36:46Z pair2 serving phoenix-bandit/caddy/T1/R1002 (pid 8279); warmup T1-phoenix-bandit-caddy-P0-C16-R1002
+2026-12-04T09:38:29Z pair2 T1-phoenix-bandit-caddy-P0-C16-R1002 pair2-run1 rps=1700 requests=102056 statuses={"200"=>102056} errors={}
+2026-12-04T09:39:57Z pair2 T1-phoenix-bandit-caddy-P0-C256-R1002 pair2-run1 rps=1299 requests=78149 statuses={"200"=>78149} errors={}
+2026-12-04T09:41:13Z pair2 T1-phoenix-bandit-caddy-P1-C16-R1002 pair2-run1 rps=1076 requests=64586 statuses={"200"=>64586} errors={}
+2026-12-04T09:42:29Z pair2 T1-phoenix-bandit-caddy-P1-C256-R1002 pair2-run1 rps=1126 requests=67827 statuses={"200"=>67827} errors={}
+2026-12-04T09:42:33Z pair2 smoke amber/own/dnew/T1/R1002: exit 0
+2026-12-04T09:42:33Z pair2 serving amber/own/dnew/T1/R1002 (pid 12502); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T09:44:19Z pair2 T1-amber-own-P0-C16-R1002 pair2-run1 rps=33891 requests=2033757 statuses={"200"=>2033757} errors={}
+2026-12-04T09:45:48Z pair2 T1-amber-own-P0-C256-R1002 pair2-run1 rps=24724 requests=1483821 statuses={"200"=>1483821} errors={}
+2026-12-04T09:47:06Z pair2 T1-amber-own-P1-C16-R1002 pair2-run1 rps=14908 requests=894571 statuses={"200"=>894571} errors={}
+2026-12-04T09:48:25Z pair2 T1-amber-own-P1-C256-R1002 pair2-run1 rps=11116 requests=667263 statuses={"200"=>667263} errors={}
+2026-12-04T09:48:30Z pair2 serving phoenix-bandit/own/T1/R1002 (pid 16658); warmup T1-phoenix-bandit-own-P0-C256-R1002
+2026-12-04T09:50:13Z pair2 T1-phoenix-bandit-own-P0-C256-R1002 pair2-run2 rps=3465 requests=207935 statuses={"200"=>207935} errors={"timeout"=>263}
+2026-12-04T09:51:29Z pair2 T1-phoenix-bandit-own-P1-C16-R1002 pair2-run2 rps=2997 requests=179829 statuses={"200"=>179829} errors={}
+2026-12-04T09:52:45Z pair2 T1-phoenix-bandit-own-P1-C256-R1002 pair2-run2 rps=2218 requests=132047 statuses={"200"=>132047} errors={"timeout"=>1284}
+2026-12-04T09:52:51Z pair2 serving phoenix-bandit/caddy/T1/R1002 (pid 19664); warmup T1-phoenix-bandit-caddy-P0-C16-R1002
+2026-12-04T09:54:33Z pair2 T1-phoenix-bandit-caddy-P0-C16-R1002 pair2-run2 rps=1754 requests=105262 statuses={"200"=>105262} errors={}
+2026-12-04T09:56:01Z pair2 T1-phoenix-bandit-caddy-P0-C256-R1002 pair2-run2 rps=1304 requests=78677 statuses={"200"=>78677} errors={}
+2026-12-04T09:57:17Z pair2 T1-phoenix-bandit-caddy-P1-C16-R1002 pair2-run2 rps=1143 requests=68593 statuses={"200"=>68593} errors={}
+2026-12-04T09:58:33Z pair2 T1-phoenix-bandit-caddy-P1-C256-R1002 pair2-run2 rps=1072 requests=64447 statuses={"200"=>64447} errors={}
+2026-12-04T09:58:37Z pair2 serving amber/own/dnew/T1/R1002 (pid 23912); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T10:00:23Z pair2 T1-amber-own-P0-C16-R1002 pair2-run2 rps=34142 requests=2048799 statuses={"200"=>2048799} errors={}
+2026-12-04T10:01:53Z pair2 T1-amber-own-P0-C256-R1002 pair2-run2 rps=22589 requests=1355707 statuses={"200"=>1355707} errors={}
+2026-12-04T10:03:12Z pair2 T1-amber-own-P1-C16-R1002 pair2-run2 rps=11717 requests=703099 statuses={"200"=>703099} errors={}
+2026-12-04T10:04:30Z pair2 T1-amber-own-P1-C256-R1002 pair2-run2 rps=10040 requests=602658 statuses={"200"=>602658} errors={}
+2026-12-04T10:04:35Z pair2 serving phoenix-bandit/own/T1/R1002 (pid 28100); warmup T1-phoenix-bandit-own-P0-C16-R1002
+2026-12-04T10:06:18Z pair2 T1-phoenix-bandit-own-P0-C16-R1002 pair2-run2 rps=4048 requests=242888 statuses={"200"=>242888} errors={}
+2026-12-04T10:07:34Z pair2 T1-phoenix-bandit-own-P1-C16-R1002 pair2-run3 rps=2867 requests=172058 statuses={"200"=>172058} errors={}
+2026-12-04T10:08:51Z pair2 T1-phoenix-bandit-own-P1-C256-R1002 pair2-run3 rps=2266 requests=134752 statuses={"200"=>134752} errors={"timeout"=>1320}
+2026-12-04T10:08:56Z pair2 serving phoenix-bandit/caddy/T1/R1002 (pid 31162); warmup T1-phoenix-bandit-caddy-P0-C16-R1002
+2026-12-04T10:10:39Z pair2 T1-phoenix-bandit-caddy-P0-C16-R1002 pair2-run3 rps=1663 requests=99804 statuses={"200"=>99804} errors={}
+2026-12-04T10:12:08Z pair2 T1-phoenix-bandit-caddy-P0-C256-R1002 pair2-run3 rps=1152 requests=69344 statuses={"200"=>69344} errors={}
+2026-12-04T10:13:24Z pair2 T1-phoenix-bandit-caddy-P1-C16-R1002 pair2-run3 rps=1062 requests=63739 statuses={"200"=>63739} errors={}
+2026-12-04T10:14:40Z pair2 T1-phoenix-bandit-caddy-P1-C256-R1002 pair2-run3 rps=1026 requests=61761 statuses={"200"=>61761} errors={}
+2026-12-04T10:14:43Z pair2 serving amber/own/dnew/T1/R1002 (pid 35472); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T10:16:30Z pair2 T1-amber-own-P0-C16-R1002 pair2-run3 rps=29102 requests=1746366 statuses={"200"=>1746366} errors={}
+2026-12-04T10:18:02Z pair2 T1-amber-own-P0-C256-R1002 pair2-run3 rps=23498 requests=1410218 statuses={"200"=>1410218} errors={}
+2026-12-04T10:19:20Z pair2 T1-amber-own-P1-C16-R1002 pair2-run3 rps=13415 requests=805046 statuses={"200"=>805046} errors={}
+2026-12-04T10:20:38Z pair2 T1-amber-own-P1-C256-R1002 pair2-run3 rps=10364 requests=622387 statuses={"200"=>622387} errors={}
+2026-12-04T10:20:44Z pair2 serving phoenix-bandit/own/T1/R1002 (pid 39672); warmup T1-phoenix-bandit-own-P0-C16-R1002
+2026-12-04T10:22:27Z pair2 T1-phoenix-bandit-own-P0-C16-R1002 pair2-run3 rps=4473 requests=268382 statuses={"200"=>268382} errors={}
+2026-12-04T10:23:55Z pair2 T1-phoenix-bandit-own-P0-C256-R1002 pair2-run3 rps=3499 requests=210244 statuses={"200"=>210244} errors={"timeout"=>347}
+2026-12-04T10:25:12Z pair2 T1-phoenix-bandit-own-P1-C256-R1002 pair2-run4 rps=2323 requests=138213 statuses={"200"=>138213} errors={"timeout"=>1308}
+2026-12-04T10:25:18Z pair2 serving phoenix-bandit/caddy/T1/R1002 (pid 42889); warmup T1-phoenix-bandit-caddy-P0-C16-R1002
+2026-12-04T10:27:00Z pair2 T1-phoenix-bandit-caddy-P0-C16-R1002 pair2-run4 rps=1717 requests=103082 statuses={"200"=>103082} errors={}
+2026-12-04T10:28:28Z pair2 T1-phoenix-bandit-caddy-P0-C256-R1002 pair2-run4 rps=1294 requests=78099 statuses={"200"=>78099} errors={}
+2026-12-04T10:29:44Z pair2 T1-phoenix-bandit-caddy-P1-C16-R1002 pair2-run4 rps=1204 requests=72265 statuses={"200"=>72265} errors={}
+2026-12-04T10:31:01Z pair2 T1-phoenix-bandit-caddy-P1-C256-R1002 pair2-run4 rps=939 requests=56579 statuses={"200"=>56579} errors={}
+2026-12-04T10:31:04Z pair2 serving amber/own/dnew/T1/R1002 (pid 47179); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T10:32:50Z pair2 T1-amber-own-P0-C16-R1002 pair2-run4 rps=30724 requests=1843717 statuses={"200"=>1843717} errors={}
+2026-12-04T10:34:21Z pair2 T1-amber-own-P0-C256-R1002 pair2-run4 rps=24529 requests=1472118 statuses={"200"=>1472118} errors={}
+2026-12-04T10:35:39Z pair2 T1-amber-own-P1-C16-R1002 pair2-run4 rps=14505 requests=870389 statuses={"200"=>870389} errors={}
+2026-12-04T10:36:58Z pair2 T1-amber-own-P1-C256-R1002 pair2-run4 rps=11321 requests=679555 statuses={"200"=>679555} errors={}
+2026-12-04T10:37:03Z pair2 serving phoenix-bandit/own/T1/R1002 (pid 51256); warmup T1-phoenix-bandit-own-P0-C16-R1002
+2026-12-04T10:38:45Z pair2 T1-phoenix-bandit-own-P0-C16-R1002 pair2-run4 rps=4694 requests=281650 statuses={"200"=>281650} errors={}
+2026-12-04T10:40:14Z pair2 T1-phoenix-bandit-own-P0-C256-R1002 pair2-run4 rps=3448 requests=207265 statuses={"200"=>207265} errors={"timeout"=>226}
+2026-12-04T10:41:30Z pair2 T1-phoenix-bandit-own-P1-C16-R1002 pair2-run4 rps=2824 requests=169457 statuses={"200"=>169457} errors={}
+2026-12-04T10:41:36Z pair2 serving phoenix-bandit/caddy/T1/R1002 (pid 54515); warmup T1-phoenix-bandit-caddy-P0-C16-R1002
+2026-12-04T10:43:18Z pair2 T1-phoenix-bandit-caddy-P0-C16-R1002 pair2-run5 rps=1678 requests=100726 statuses={"200"=>100726} errors={}
+2026-12-04T10:44:46Z pair2 T1-phoenix-bandit-caddy-P0-C256-R1002 pair2-run5 rps=1231 requests=74044 statuses={"200"=>74044} errors={}
+2026-12-04T10:46:02Z pair2 T1-phoenix-bandit-caddy-P1-C16-R1002 pair2-run5 rps=1114 requests=66832 statuses={"200"=>66832} errors={}
+2026-12-04T10:47:18Z pair2 T1-phoenix-bandit-caddy-P1-C256-R1002 pair2-run5 rps=1125 requests=67715 statuses={"200"=>67715} errors={}
+2026-12-04T10:47:21Z pair2 serving amber/own/dnew/T1/R1002 (pid 58811); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T10:49:07Z pair2 T1-amber-own-P0-C16-R1002 pair2-run5 rps=34891 requests=2093804 statuses={"200"=>2093804} errors={}
+2026-12-04T10:50:37Z pair2 T1-amber-own-P0-C256-R1002 pair2-run5 rps=24471 requests=1468600 statuses={"200"=>1468600} errors={}
+2026-12-04T10:51:55Z pair2 T1-amber-own-P1-C16-R1002 pair2-run5 rps=13556 requests=813498 statuses={"200"=>813498} errors={}
+2026-12-04T10:53:14Z pair2 T1-amber-own-P1-C256-R1002 pair2-run5 rps=10469 requests=628547 statuses={"200"=>628547} errors={}
+2026-12-04T10:53:20Z pair2 serving phoenix-bandit/own/T1/R1002 (pid 62944); warmup T1-phoenix-bandit-own-P0-C16-R1002
+2026-12-04T10:55:02Z pair2 T1-phoenix-bandit-own-P0-C16-R1002 pair2-run5 rps=4368 requests=262124 statuses={"200"=>262124} errors={}
+2026-12-04T10:56:31Z pair2 T1-phoenix-bandit-own-P0-C256-R1002 pair2-run5 rps=3394 requests=203840 statuses={"200"=>203840} errors={"timeout"=>378}
+2026-12-04T10:57:47Z pair2 T1-phoenix-bandit-own-P1-C16-R1002 pair2-run5 rps=3050 requests=183005 statuses={"200"=>183005} errors={}
+2026-12-04T10:59:04Z pair2 T1-phoenix-bandit-own-P1-C256-R1002 pair2-run5 rps=2249 requests=133892 statuses={"200"=>133892} errors={"timeout"=>1332}
+2026-12-04T10:59:08Z pair2 serving phoenix-bandit/own/T1/R1002 (pid 66982); warmup T1-phoenix-bandit-own-idle-R1002
+2026-12-04T10:59:56Z pair2 T1-phoenix-bandit-own-idle-R1002 AT 1000 1000: target established=1000 rss=245632 kB available=98640 kB
+2026-12-04T11:00:24Z pair2 T1-phoenix-bandit-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T11:00:29Z pair2 serving phoenix-bandit/own/T1/R1002 (pid 68075); warmup T1-phoenix-bandit-own-P1-C256-R1002
+2026-12-04T11:00:46Z pair2 profiling phoenix-bandit/own/T1/R1002, pids 68075,68115
+2026-12-04T11:01:35Z pair2 T1-phoenix-bandit-own-P1-C256-R1002 profile written
+2026-12-04T11:01:35Z pair2 all cells done
