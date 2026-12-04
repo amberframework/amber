@@ -814,30 +814,38 @@ describe Amber::Server::ConnectionReaper do
   end
 
   it "does not extend the response deadline for writes that add up to less than 64 KiB" do
-    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(write: 150.milliseconds))
+    write_timeout = 10.seconds
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(write: write_timeout))
     io = IO::Memory.new
     deadline = reaper.register(io, io)
     deadline.start_handling_request
-    # 6 KiB over about 240 ms: each write is accepted, but far less than 64 KiB.
-    6.times do
+    # 6 KiB over at least 50 ms: each write is accepted, but far less than
+    # 64 KiB, so the deadline stays the first write's plus the write timeout.
+    6.times do |index|
+      sleep 10.milliseconds unless index == 0
       deadline.writing_response(1024) { }
-      sleep 40.milliseconds
     end
-    deadline.writing_response(1) { deadline.past_deadline?(Time.instant).should be_true }
+    deadline.writing_response(0) do
+      deadline.past_deadline?(Time.instant + write_timeout - 25.milliseconds).should be_true
+    end
   end
 
   it "extends the response deadline by the write timeout each time the client accepts 64 KiB" do
-    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(write: 150.milliseconds))
+    write_timeout = 10.seconds
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(write: write_timeout))
     io = IO::Memory.new
     deadline = reaper.register(io, io)
     deadline.start_handling_request
+    first_write_at = Time.instant
     deadline.writing_response(1) { }
-    sleep 100.milliseconds
+    sleep 50.milliseconds
     deadline.writing_response(64 * 1024) { }
-    sleep 100.milliseconds
-    deadline.writing_response(1) { deadline.past_deadline?(Time.instant).should be_false }
-    sleep 200.milliseconds
-    deadline.writing_response(1) { deadline.past_deadline?(Time.instant).should be_true }
+    deadline.writing_response(0) do
+      # Moved past the first write's deadline, to the write timeout after the
+      # 64 KiB was accepted, and no further.
+      deadline.past_deadline?(first_write_at + write_timeout + 25.milliseconds).should be_false
+      deadline.past_deadline?(Time.instant + write_timeout + 1.millisecond).should be_true
+    end
   end
 
   it "starts the head deadline of a later request at its first byte" do
