@@ -10,21 +10,27 @@ private alias H2 = ::Mica::HTTP2
 # What the echo socket saw close, by the close code the client sent.
 private H2WS_CLOSE_EVENTS = Channel(String).new(16)
 
-# Echoes text and binary messages. "close-me" makes the server close the
-# WebSocket itself.
-private H2WS_ECHO = Amber::WebSockets::Server::Handler.new("/h2ws/echo") do |socket, context|
-  socket.on_message do |message|
-    if message == "close-me"
-      socket.close(HTTP::WebSocket::CloseCode::GoingAway, "server closes")
-    else
-      socket.send("#{context.request.method} #{message}")
+# Registers, on the live router, the socket route that echoes text and binary
+# messages; "close-me" makes the server close the WebSocket itself. It is
+# registered per router, not held in a constant: a spec that calls
+# `Amber::Server.reset_instance` replaces the router, and under Crystal 1.20
+# the constant was built on the router that reset discarded (404 here).
+private def register_h2ws_echo_socket : Nil
+  return if Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/echo" }
+  Amber::WebSockets::Server::Handler.new("/h2ws/echo") do |socket, context|
+    socket.on_message do |message|
+      if message == "close-me"
+        socket.close(HTTP::WebSocket::CloseCode::GoingAway, "server closes")
+      else
+        socket.send("#{context.request.method} #{message}")
+      end
     end
-  end
-  socket.on_binary { |bytes| socket.send(bytes) }
-  socket.on_close do |code, _message|
-    select
-    when H2WS_CLOSE_EVENTS.send(code.to_s)
-    else
+    socket.on_binary { |bytes| socket.send(bytes) }
+    socket.on_close do |code, _message|
+      select
+      when H2WS_CLOSE_EVENTS.send(code.to_s)
+      else
+      end
     end
   end
 end
@@ -39,8 +45,7 @@ end
 # The pipeline every spec here serves: a GET route next to the socket
 # routes (the echo socket above, and `UserSocket` with its channel).
 private def h2ws_pipeline : Amber::Pipe::Pipeline
-  # A constant is built on first use: this registers the echo socket route.
-  H2WS_ECHO
+  register_h2ws_echo_socket
   Amber::Server.router.draw :h2ws_spec do
     get "/h2ws/hello/:id", H2WSHelloController, :show
     websocket "/h2ws/user", UserSocket
