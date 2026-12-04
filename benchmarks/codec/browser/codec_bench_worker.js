@@ -148,6 +148,7 @@ self.onmessage = async (event) => {
     emit({ line: "done", place: jsPlace, checksum });
     self.postMessage({ kind: "finished" });
   } catch (error) {
-    self.postMessage({ kind: "failed", error: String(error && error.stack || error) });
+    const description = error instanceof ProcessExit ? `the wasm program exited with code ${error.code}` : String(error && error.stack || error);
+    self.postMessage({ kind: "failed", error: description });
   }
 };

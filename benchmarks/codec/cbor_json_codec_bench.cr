@@ -50,14 +50,26 @@ module Amber::Benchmarks::Codec
     def perform : OperationMeasurement
       iterations = calibrated_iterations
       list_of_ns = Array(Float64).new(@sample_count)
-      allocated_before = GC.stats.total_bytes
+      allocated_bytes = 0.0
       @sample_count.times do
+        allocated_before = GC.stats.total_bytes
         started = Time.instant
         iterations.times { @checksum &+= @operation.call }
         list_of_ns << (Time.instant - started).total_nanoseconds / iterations
+        allocated_bytes += bytes_allocated_between(allocated_before, GC.stats.total_bytes)
       end
-      allocated = GC.stats.total_bytes - allocated_before
-      OperationMeasurement.new(list_of_ns, allocated.to_f64 / (iterations.to_i64 * @sample_count), iterations)
+      OperationMeasurement.new(list_of_ns, allocated_bytes / (iterations.to_i64 * @sample_count), iterations)
+    end
+
+    # The collector's running byte count is a machine word: on wasm32 it wraps
+    # past 4 GiB, so one sample's growth is taken modulo the word size. A
+    # single sample allocates far less than 4 GiB.
+    private def bytes_allocated_between(before : UInt64, after : UInt64) : Float64
+      {% if flag?(:bits32) %}
+        (after.to_u32! &- before.to_u32!).to_f64
+      {% else %}
+        (after &- before).to_f64
+      {% end %}
     end
 
     private def calibrated_iterations : Int32

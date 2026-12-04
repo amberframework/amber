@@ -5,6 +5,7 @@
 # headless (plus the browser's own JSON on the same texts).
 #
 #   /usr/bin/ruby benchmarks/codec/run_codec_on_mac.rb --kit DIR --kit-commit SHA --out DIR [--runs 3]
+#     [--native-runs N] [--browser-runs N]   (each defaults to --runs)
 #
 # --kit is a checkout (or `git archive`) of amberframework/amber_game_kit at --kit-commit;
 # its tooling/ supplies the toolchain check, the wasm build environment and the Chrome
@@ -27,6 +28,8 @@ kit_dir = File.expand_path(options.fetch("kit"))
 kit_commit = options.fetch("kit-commit")
 out_dir = File.expand_path(options.fetch("out"))
 run_count = Integer(options["runs"])
+native_run_count = Integer(options["native-runs"] || run_count)
+browser_run_count = Integer(options["browser-runs"] || run_count)
 FileUtils.mkdir_p(File.join(out_dir, "build"))
 
 require File.join(kit_dir, "tooling", "kit_tooling")
@@ -104,7 +107,7 @@ environment = {
 File.write(File.join(out_dir, "environment.json"), JSON.pretty_generate(environment) + "\n")
 
 # 4. Native runs.
-run_count.times do |index|
+native_run_count.times do |index|
   output = run_logged!({}, [native_bin, "--place=macos-arm64-native"], File.join(build_dir, "native-run#{index + 1}.log"))
   File.write(File.join(out_dir, "native-run#{index + 1}.jsonl"), output.lines.grep(/\A\{/).join)
 end
@@ -116,16 +119,16 @@ server = WEBrick::HTTPServer.new(BindAddress: "127.0.0.1", Port: 0, DocumentRoot
 port = server.config[:Port]
 server_thread = Thread.new { server.start }
 begin
-  run_count.times do |index|
+  browser_run_count.times do |index|
     chrome = ChromePipe.new(width: 800, height: 900, scale: 1, mobile: false, label: "codec")
     begin
       chrome.navigate("http://127.0.0.1:#{port}/index.html?place=chrome-wasm32")
       chrome.wait_for("window.codecResult && window.codecResult.isDone", timeout: 900)
       result = JSON.parse(chrome.eval("JSON.stringify(window.codecResult)"))
-      raise "browser run #{index + 1} failed: #{result["error"]}" if result["isFailed"]
-      File.write(File.join(out_dir, "browser-run#{index + 1}.jsonl"), result["listOfLines"].map { |line| JSON.generate(line) + "\n" }.join)
       File.write(File.join(build_dir, "browser-run#{index + 1}-stderr.txt"), result["listOfStderr"].join)
       File.write(File.join(build_dir, "browser-run#{index + 1}-console.txt"), chrome.console_lines.join("\n"))
+      raise "browser run #{index + 1} failed: #{result["error"]}\n#{result["listOfStderr"].join[-3000..] || result["listOfStderr"].join}" if result["isFailed"]
+      File.write(File.join(out_dir, "browser-run#{index + 1}.jsonl"), result["listOfLines"].map { |line| JSON.generate(line) + "\n" }.join)
     ensure
       chrome.close
     end
