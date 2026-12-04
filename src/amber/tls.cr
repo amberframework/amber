@@ -18,6 +18,7 @@ require "http/server"
 require "beryl"
 require "./server/ssl"
 require "./configuration/server_config"
+require "./server/connection_limit"
 
 module Amber
   module TLS
@@ -35,10 +36,12 @@ module Amber
       # files, offering *list_of_alpn_protocols*, with the cipher suites, key
       # exchange groups and session ticket count of *ssl_settings*
       # (`server.ssl`). By default that is AES-128-GCM and X25519 preferred
-      # and one session ticket per full handshake.
+      # and one session ticket per full handshake. The default ALPN list
+      # offers `h2` first: a listener bound to a plain `HTTP::Server`, which
+      # speaks HTTP/1.1 only, passes `LIST_OF_HTTP1_ALPN_PROTOCOLS`.
       def self.server_context(key_file : String, cert_file : String,
-                              ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new,
-                              list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS) : ::Beryl::TLS::Context::Server
+                              list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS, *,
+                              ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : ::Beryl::TLS::Context::Server
         context = ::Beryl::TLS::Context::Server.new
         context.certificate_chain = cert_file
         context.private_key = key_file
@@ -58,10 +61,10 @@ module Amber
       # server accepts them.
       def self.bind_listener(server : HTTP::Server, host : String, port : Int32, key_file : String, cert_file : String, reuse_port : Bool,
                              tcp_nodelay : Bool = true,
-                             list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS,
+                             list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS, *,
                              listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG,
                              ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : Socket::IPAddress
-        context = server_context(key_file, cert_file, ssl_settings, list_of_alpn_protocols)
+        context = server_context(key_file, cert_file, list_of_alpn_protocols, ssl_settings: ssl_settings)
         tcp_server = TCPServer.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
         tls_server = ::Beryl::TLS::Server.new(tcp_server, context)
         tls_server.tcp_nodelay = tcp_nodelay
@@ -86,6 +89,21 @@ module Amber
 
     # The backend the HTTPS listener and the mailer use.
     Backend = BerylBackend
+  end
+end
+
+module Amber
+  class Server
+    module TCPSocketUnder
+      # The socket under a Beryl TLS connection. The reaper shuts it down
+      # rather than closing the TLS socket, whose close would first send
+      # close_notify and could wait behind a write the client is not reading.
+      # Beryl has no public accessor for it yet, so this reads its `@io`;
+      # https://github.com/amberframework/beryl/issues/62 asks for one.
+      def self.find(io : Beryl::TLS::Socket) : IO
+        find(io.@io)
+      end
+    end
   end
 end
 

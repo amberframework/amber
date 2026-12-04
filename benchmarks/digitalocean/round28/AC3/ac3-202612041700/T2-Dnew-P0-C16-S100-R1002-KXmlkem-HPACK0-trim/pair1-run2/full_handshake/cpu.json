@@ -1,0 +1,16 @@
+{
+  "method": "server utime+stime delta divided by full TLS 1.3 handshakes (each with one GET), from 16 concurrent `/opt/amber-bench/h2tools/bin/run_full_handshakes --host=10.160.0.5 --port=41019 --path=/bench/filler/0/1 --seconds=10 --groups='*X25519MLKEM768:*X25519:P-256'`",
+  "clk_tck": 100,
+  "utime_ticks": 746,
+  "stime_ticks": 239,
+  "cpu_seconds": 9.85,
+  "wall_seconds": 11.246981382369995,
+  "completed_requests": 12407,
+  "cpu_microseconds_per_request": 793.907,
+  "connections_per_second": 1209.0,
+  "clients_wall_seconds": 10.26,
+  "clients": 16,
+  "client_failures": 0,
+  "command": "/opt/amber-bench/h2tools/bin/run_full_handshakes --host=10.160.0.5 --port=41019 --path=/bench/filler/0/1 --seconds=10 --groups='*X25519MLKEM768:*X25519:P-256'",
+  "transport": "T2"
+}

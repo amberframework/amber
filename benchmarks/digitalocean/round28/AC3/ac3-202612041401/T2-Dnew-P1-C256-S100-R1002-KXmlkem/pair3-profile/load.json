@@ -1,0 +1,36 @@
+{
+  "source": "h2load (load.json written by run_cells.rb from h2load.txt and the per-request log)",
+  "summary": {
+    "requestsPerSec": 0.0,
+    "total": 30.07,
+    "successRate": null,
+    "average": null
+  },
+  "latencyPercentiles": {
+    "p50": null,
+    "p90": null,
+    "p99": null,
+    "p99.9": null
+  },
+  "statusCodeDistribution": {
+  },
+  "errorDistribution": {
+  },
+  "requests": {
+    "total": 0,
+    "started": 0,
+    "done": 0,
+    "succeeded": 0
+  },
+  "tls": {
+    "protocol": null,
+    "cipher": null,
+    "negotiated_group": null,
+    "server_temp_key": null,
+    "alpn": null
+  },
+  "traffic": "traffic: 0B (0) total, 0B (0) headers (space savings 0.00%), 0B (0) data",
+  "header_space_savings_percent": 0.0,
+  "latency_histogram_microseconds": {
+  }
+}

@@ -2,6 +2,11 @@
   lib LibAmberResource
     # `setrlimit(2)`; Crystal's `LibC` binds only `getrlimit`.
     fun setrlimit(resource : LibC::Int, rlim : LibC::Rlimit*) : LibC::Int
+
+    {% if flag?(:darwin) %}
+      # `sysctlbyname(3)`, to read `kern.maxfilesperproc`.
+      fun sysctlbyname(name : LibC::Char*, oldp : Void*, oldlenp : LibC::SizeT*, newp : Void*, newlen : LibC::SizeT) : LibC::Int
+    {% end %}
   end
 {% end %}
 
@@ -32,7 +37,11 @@ module Amber
 
       # Returns the soft limit afterward, or -1 where the platform has no
       # such limit. When the hard limit is below *needed_file_count*, the
-      # soft limit rises to the hard limit and a warning names the shortfall.
+      # soft limit rises to the hard limit (on macOS, to
+      # `kern.maxfilesperproc` when the system refuses more; when every
+      # attempt fails, it stays as it was), and the result is below
+      # *needed_file_count*: the caller decides what to do about the shortfall
+      # (`Amber::Server#effective_max_connections` logs it once).
       def perform : Int64
         {% if flag?(:unix) %}
           limits = LibC::Rlimit.new
@@ -47,17 +56,35 @@ module Amber
           return soft_limit if soft_limit >= needed_file_count
 
           wanted_limit = {needed_file_count, hard_limit}.min
-          limits.rlim_cur = typeof(limits.rlim_cur).new(wanted_limit)
-          unless LibAmberResource.setrlimit(LibC::RLIMIT_NOFILE, pointerof(limits)) == 0
-            Log.warn { "Could not raise the open file limit from #{soft_limit} to #{wanted_limit} for server.max_connections: #{Errno.value.message}" }
-            return soft_limit
+          return wanted_limit if raise_soft_limit_to?(limits, wanted_limit)
+
+          # macOS reports an unlimited hard limit but refuses a soft limit
+          # above kern.maxfilesperproc; try that ceiling before giving up.
+          if (ceiling = largest_open_file_count_per_process) && ceiling > soft_limit && ceiling < wanted_limit
+            return ceiling if raise_soft_limit_to?(limits, ceiling)
           end
-          if wanted_limit < needed_file_count
-            Log.warn { "The open file limit is #{wanted_limit}, below the #{needed_file_count} server.max_connections needs; raise LimitNOFILE" }
-          end
-          wanted_limit
+          soft_limit
         {% else %}
           -1_i64
+        {% end %}
+      end
+
+      {% if flag?(:unix) %}
+        private def raise_soft_limit_to?(limits : LibC::Rlimit, soft_limit : Int64) : Bool
+          limits.rlim_cur = typeof(limits.rlim_cur).new(soft_limit)
+          LibAmberResource.setrlimit(LibC::RLIMIT_NOFILE, pointerof(limits)) == 0
+        end
+      {% end %}
+
+      # `kern.maxfilesperproc` on macOS; nil elsewhere or when unreadable.
+      private def largest_open_file_count_per_process : Int64?
+        {% if flag?(:darwin) %}
+          value = 0_i32
+          size = LibC::SizeT.new(sizeof(Int32))
+          return nil unless LibAmberResource.sysctlbyname("kern.maxfilesperproc", pointerof(value).as(Void*), pointerof(size), Pointer(Void).null, 0) == 0
+          value.to_i64
+        {% else %}
+          nil
         {% end %}
       end
     end

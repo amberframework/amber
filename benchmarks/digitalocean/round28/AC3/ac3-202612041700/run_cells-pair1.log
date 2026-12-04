@@ -1,0 +1,82 @@
+2026-12-04T17:17:04Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --http2 --max-concurrent-streams=256 (pid 4012); warmup T2c-Dnew-P0-C16-S1-R1002
+2026-12-04T17:18:29Z pair1 T2c-Dnew-P0-C16-S1-R1002 pair1-run1 rps=22277 requests=1336626 statuses={"200"=>1336626} errors={}
+2026-12-04T17:19:38Z pair1 T2c-Dnew-P0-C256-S1-R1002 pair1-run1 rps=23619 requests=1417110 statuses={"200"=>1417110} errors={}
+2026-12-04T17:21:03Z pair1 T2c-Dnew-P0-C16-S100-R1002 pair1-run1 rps=110734 requests=6644023 statuses={"200"=>6644023} errors={}
+2026-12-04T17:22:20Z pair1 T2c-Dnew-P0-C256-S100-R1002 pair1-run1 rps=69820 requests=4189222 statuses={"200"=>4189222} errors={}
+2026-12-04T17:23:29Z pair1 T2c-Dnew-P1-C16-S1-R1002 pair1-run1 rps=13051 requests=783060 statuses={"200"=>783060} errors={}
+2026-12-04T17:24:40Z pair1 T2c-Dnew-P1-C256-S1-R1002 pair1-run1 rps=12402 requests=744130 statuses={"200"=>744130} errors={}
+2026-12-04T17:25:57Z pair1 T2c-Dnew-P1-C16-S100-R1002 pair1-run1 rps=24981 requests=1498865 statuses={"200"=>1498865} errors={}
+2026-12-04T17:27:02Z pair1 T2c-Dnew-P1-C256-S100-R1002 pair1-run1 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.160.0.5 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T17:27:05Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=4096 --trim-response-headers (pid 8438); warmup T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK4096-trim
+2026-12-04T17:29:13Z pair1 T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK4096-trim pair1-run1 rps=104656 requests=6279389 statuses={"200"=>6279389} errors={}
+2026-12-04T17:29:16Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=0 --trim-response-headers (pid 9391); warmup T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK0-trim
+2026-12-04T17:31:53Z pair1 T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK0-trim pair1-run1 rps=95643 requests=5738579 statuses={"200"=>5738579} errors={}
+2026-12-04T17:31:56Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --http2 --max-concurrent-streams=256 (pid 10332); warmup T2c-Dnew-P0-C256-S1-R1002
+2026-12-04T17:33:30Z pair1 T2c-Dnew-P0-C256-S1-R1002 pair1-run2 rps=23564 requests=1413828 statuses={"200"=>1413828} errors={}
+2026-12-04T17:35:23Z pair1 T2c-Dnew-P0-C16-S100-R1002 pair1-run2 rps=109881 requests=6592873 statuses={"200"=>6592873} errors={}
+2026-12-04T17:36:57Z pair1 T2c-Dnew-P0-C256-S100-R1002 pair1-run2 rps=61431 requests=3685862 statuses={"200"=>3685862} errors={}
+2026-12-04T17:38:11Z pair1 T2c-Dnew-P1-C16-S1-R1002 pair1-run2 rps=13503 requests=810153 statuses={"200"=>810153} errors={}
+2026-12-04T17:39:25Z pair1 T2c-Dnew-P1-C256-S1-R1002 pair1-run2 rps=11132 requests=667938 statuses={"200"=>667938} errors={}
+2026-12-04T17:40:49Z pair1 T2c-Dnew-P1-C16-S100-R1002 pair1-run2 rps=24542 requests=1472499 statuses={"200"=>1472499} errors={}
+2026-12-04T17:49:23Z pair1 T2c-Dnew-P1-C256-S100-R1002 pair1-run2 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.160.0.5 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T17:49:26Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=4096 --trim-response-headers (pid 14123); warmup T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK4096-trim
+2026-12-04T17:51:40Z pair1 T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK4096-trim pair1-run2 rps=108214 requests=6492839 statuses={"200"=>6492839} errors={}
+2026-12-04T17:51:43Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=0 --trim-response-headers (pid 15142); warmup T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK0-trim
+2026-12-04T17:53:42Z pair1 T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK0-trim pair1-run2 rps=99188 requests=5951293 statuses={"200"=>5951293} errors={}
+2026-12-04T17:53:45Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --http2 --max-concurrent-streams=256 (pid 16090); warmup T2c-Dnew-P0-C16-S1-R1002
+2026-12-04T17:55:24Z pair1 T2c-Dnew-P0-C16-S1-R1002 pair1-run2 rps=28278 requests=1696687 statuses={"200"=>1696687} errors={}
+2026-12-04T17:56:57Z pair1 T2c-Dnew-P0-C16-S100-R1002 pair1-run3 rps=90836 requests=5450144 statuses={"200"=>5450144} errors={}
+2026-12-04T17:58:32Z pair1 T2c-Dnew-P0-C256-S100-R1002 pair1-run3 rps=78090 requests=4685410 statuses={"200"=>4685410} errors={}
+2026-12-04T17:59:45Z pair1 T2c-Dnew-P1-C16-S1-R1002 pair1-run3 rps=15828 requests=949707 statuses={"200"=>949707} errors={}
+2026-12-04T18:00:56Z pair1 T2c-Dnew-P1-C256-S1-R1002 pair1-run3 rps=11316 requests=678970 statuses={"200"=>678970} errors={}
+2026-12-04T18:02:15Z pair1 T2c-Dnew-P1-C16-S100-R1002 pair1-run3 rps=22622 requests=1357339 statuses={"200"=>1357339} errors={}
+2026-12-04T18:05:43Z pair1 T2c-Dnew-P1-C256-S100-R1002 pair1-run3 FAILED failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.160.0.5 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymo
+2026-12-04T18:05:45Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=4096 --trim-response-headers (pid 20025); warmup T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK4096-trim
+2026-12-04T18:08:05Z pair1 T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK4096-trim pair1-run3 rps=105519 requests=6331155 statuses={"200"=>6331155} errors={}
+2026-12-04T18:08:08Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=0 --trim-response-headers (pid 21065); warmup T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK0-trim
+2026-12-04T18:10:31Z pair1 T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK0-trim pair1-run3 rps=97574 requests=5854412 statuses={"200"=>5854412} errors={}
+2026-12-04T18:10:34Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --http2 --max-concurrent-streams=256 (pid 22051); warmup T2c-Dnew-P0-C16-S1-R1002
+2026-12-04T18:12:00Z pair1 T2c-Dnew-P0-C16-S1-R1002 pair1-run3 rps=30472 requests=1828342 statuses={"200"=>1828342} errors={}
+2026-12-04T18:13:11Z pair1 T2c-Dnew-P0-C256-S1-R1002 pair1-run3 rps=22828 requests=1369709 statuses={"200"=>1369709} errors={}
+2026-12-04T18:14:37Z pair1 T2c-Dnew-P0-C256-S100-R1002 pair1-run4 rps=74244 requests=4454646 statuses={"200"=>4454646} errors={}
+2026-12-04T18:15:50Z pair1 T2c-Dnew-P1-C16-S1-R1002 pair1-run4 rps=13650 requests=818983 statuses={"200"=>818983} errors={}
+2026-12-04T18:17:02Z pair1 T2c-Dnew-P1-C256-S1-R1002 pair1-run4 rps=11719 requests=703122 statuses={"200"=>703122} errors={}
+2026-12-04T18:18:19Z pair1 T2c-Dnew-P1-C16-S100-R1002 pair1-run4 rps=22408 requests=1344480 statuses={"200"=>1344480} errors={}
+2026-12-04T18:19:27Z pair1 T2c-Dnew-P1-C256-S100-R1002 pair1-run4 rps=2275 requests=136475 statuses={"200"=>136475} errors={}
+2026-12-04T18:19:30Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=4096 --trim-response-headers (pid 26177); warmup T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK4096-trim
+2026-12-04T18:21:47Z pair1 T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK4096-trim pair1-run4 rps=105987 requests=6359206 statuses={"200"=>6359206} errors={}
+2026-12-04T18:21:50Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=0 --trim-response-headers (pid 27149); warmup T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK0-trim
+2026-12-04T18:24:19Z pair1 T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK0-trim pair1-run4 rps=98993 requests=5939588 statuses={"200"=>5939588} errors={}
+2026-12-04T18:24:22Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --http2 --max-concurrent-streams=256 (pid 28103); warmup T2c-Dnew-P0-C16-S1-R1002
+2026-12-04T18:25:48Z pair1 T2c-Dnew-P0-C16-S1-R1002 pair1-run4 rps=27754 requests=1665268 statuses={"200"=>1665268} errors={}
+2026-12-04T18:26:58Z pair1 T2c-Dnew-P0-C256-S1-R1002 pair1-run4 rps=22714 requests=1362812 statuses={"200"=>1362812} errors={}
+2026-12-04T18:28:33Z pair1 T2c-Dnew-P0-C16-S100-R1002 pair1-run4 rps=111437 requests=6686242 statuses={"200"=>6686242} errors={}
+2026-12-04T18:29:41Z pair1 T2c-Dnew-P1-C16-S1-R1002 pair1-run5 rps=15713 requests=942751 statuses={"200"=>942751} errors={}
+2026-12-04T18:30:48Z pair1 T2c-Dnew-P1-C256-S1-R1002 pair1-run5 rps=11475 requests=688498 statuses={"200"=>688498} errors={}
+2026-12-04T18:31:57Z pair1 T2c-Dnew-P1-C16-S100-R1002 pair1-run5 rps=24659 requests=1479564 statuses={"200"=>1479564} errors={}
+2026-12-04T18:33:05Z pair1 T2c-Dnew-P1-C256-S100-R1002 pair1-run5 rps=3197 requests=191847 statuses={"200"=>191847} errors={}
+2026-12-04T18:33:08Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=4096 --trim-response-headers (pid 32298); warmup T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK4096-trim
+2026-12-04T18:35:23Z pair1 T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK4096-trim pair1-run5 rps=103062 requests=6183726 statuses={"200"=>6183726} errors={}
+2026-12-04T18:35:25Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=0 --trim-response-headers (pid 33278); warmup T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK0-trim
+2026-12-04T18:37:20Z pair1 T2-Dnew-P0-C16-S100-R1002-KXmlkem-HPACK0-trim pair1-run5 rps=86409 requests=5184542 statuses={"200"=>5184542} errors={}
+2026-12-04T18:37:23Z pair1 serving dnew --host=10.160.0.5 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --http2 --max-concurrent-streams=256 (pid 34718); warmup T2c-Dnew-P0-C16-S1-R1002
+2026-12-04T18:39:00Z pair1 T2c-Dnew-P0-C16-S1-R1002 pair1-run5 rps=27419 requests=1645130 statuses={"200"=>1645130} errors={}
+2026-12-04T18:40:17Z pair1 T2c-Dnew-P0-C256-S1-R1002 pair1-run5 rps=23194 requests=1391666 statuses={"200"=>1391666} errors={}
+2026-12-04T18:41:53Z pair1 T2c-Dnew-P0-C16-S100-R1002 pair1-run5 rps=114208 requests=6852491 statuses={"200"=>6852491} errors={}
+2026-12-04T18:43:25Z pair1 T2c-Dnew-P0-C256-S100-R1002 pair1-run5 rps=61741 requests=3704467 statuses={"200"=>3704467} errors={}
+2026-12-04T18:43:25Z pair1 all cells done

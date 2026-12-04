@@ -1,0 +1,40 @@
+starting benchmark...
+spawning thread #0: 4 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #1: 4 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #2: 4 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #3: 4 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+Warm-up started for thread #Warm-up started for thread #Warm-up started for thread #302..
+
+.
+Warm-up started for thread #1.
+progress: 25% of clients started
+progress: 50% of clients started
+progress: 75% of clients started
+progress: 100% of clients started
+Warm-up phase is over for thread #2.
+Main benchmark duration is started for thread #2.
+Warm-up phase is over for thread #3.
+Warm-up phase is over for thread #0Main benchmark duration is started for thread #3.
+.
+Main benchmark duration is started for thread #0.
+Warm-up phase is over for thread #1.
+Main benchmark duration is started for thread #1.
+Application protocol: h2c
+Main benchmark duration is over for thread #1. Stopping all clients.
+Stopped all clients for thread #1
+Main benchmark duration is over for thread #3. Stopping all clients.
+Stopped all clients for thread #3
+Main benchmark duration is over for thread #0. Stopping all clients.
+Stopped all clients for thread #0
+Main benchmark duration is over for thread #2. Stopping all clients.
+Stopped all clients for thread #2
+
+finished in 60.00s, 22950.53 req/s, 3.44MB/s
+requests: 1377032 total, 1378632 started, 1377032 done, 1377032 succeeded, 0 failed, 0 errored, 0 timeout
+status codes: 1377032 2xx, 0 3xx, 0 4xx, 0 5xx
+traffic: 206.19MB (216203691) total, 3.94MB (4131352) headers (space savings 94.55%), 178.60MB (187276352) data
+                 min         max         median     p95        p99        mean         sd        +/- sd
+request     :     3.38ms    267.68ms     62.79ms   127.90ms   181.39ms    69.04ms     31.85ms    73.34%
+connect     :     1.90ms      3.40ms      2.80ms     3.40ms     3.40ms     2.67ms       529us    62.50%
+TTFB        :    17.89ms    234.08ms     82.85ms   234.08ms   234.08ms   120.79ms     83.64ms    56.25%
+req/s       :    1427.93     1440.44     1433.11    1440.44    1440.44    1434.39        4.19    56.25%

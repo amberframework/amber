@@ -1,0 +1,28 @@
+connect failed: read (#<TCPSocket:0x7313039fe780>): Connection reset by peer
+connect failed: read (#<TCPSocket:0x7313039fe8c0>): Connection reset by peer
+connect failed: read (#<TCPSocket:0x7313039fea00>): Connection reset by peer
+connect failed: read (#<TCPSocket:0x7313039feb40>): Connection reset by peer
+connect failed: read (#<TCPSocket:0x7313039fec80>): Connection reset by peer
+connect failed: read (#<TCPSocket:0x7313039fedc0>): Connection reset by peer
+connect failed: read (#<TCPSocket:0x7313039fb140>): Connection reset by peer
+connect failed: read (#<TCPSocket:0x7313039fb000>): Connection reset by peer
+connect failed: read (#<TCPSocket:0x7313039fb280>): Connection reset by peer
+connect failed: read (#<TCPSocket:0x7313039fb3c0>): Connection reset by peer
+connect failed: read (#<TCPSocket:0x7313039fb500>): Connection reset by peer
+connect failed: SSL_connect: Unexpected EOF while reading
+connect failed: End of file reached
+connect failed: End of file reached
+connect failed: End of file reached
+connect failed: write (#<TCPSocket:0x7313039fbb40>): Broken pipe
+connect failed: write (#<TCPSocket:0x7313039fbdc0>): Broken pipe
+connect failed: write (#<TCPSocket:0x7313039fbc80>): Broken pipe
+connect failed: write (#<TCPSocket:0x7313059ff000>): Broken pipe
+connect failed: write (#<TCPSocket:0x7313059ff140>): Broken pipe
+Unhandled exception: write (#<TCPSocket:0x731302e29000>): Broken pipe (IO::Error)
+  from ?? in 'close'
+  from /opt/amber-bench/toolchains/D-old/share/crystal/src/io/buffered.cr:260:5 in '__crystal_main'
+  from /opt/amber-bench/toolchains/D-old/share/crystal/src/crystal/main.cr:174:5 in 'main'
+  from /opt/amber-bench/toolchains/D-old/share/crystal/src/crystal/system/unix/main.cr:9:12 in 'main'
+  from /lib/x86_64-linux-gnu/libc.so.6 in '??'
+  from /lib/x86_64-linux-gnu/libc.so.6 in '__libc_start_main'
+  from /opt/amber-bench/h2tools/bin/hold_idle_connections in '_start'

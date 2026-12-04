@@ -23,6 +23,14 @@ ORDER = AMBER_ROWS + PEERS
 LABELS = {"amber-generated" => "Amber, as generated (`amber new --tls`)",
           "amber" => "Amber core (benchmark server, no pipes)"}.freeze
 label = ->(framework) { LABELS.fetch(framework, framework) }
+# Sessions whose rows were measured again: SESSION => {rows superseded, the session of record, why}.
+# A superseded row is kept in the session folder and listed in the Sessions table, but left out of
+# every figure; the session's other cells (the amber reference cells) still count.
+SUPERSEDED = {
+  "ac6-202612040925" => {"rows" => ["amber-generated"], "by" => "AMBER_GENERATED_SESSION_OF_RECORD",
+                         "why" => "built from amber_cli c01ca63 and Amber 6f49f147 (session build.json), before the generated defaults were final (no keep-alive or request deadlines); re-measured with amber_cli main 1fb6bb49 (amber_cli#96) and Amber v2.0.0-beta.18"},
+}.freeze
+superseded = ->(id, framework) { SUPERSEDED.fetch(id, {}).fetch("rows", []).include?(framework) }
 PAYLOADS = %w[P0 P1].freeze
 CONNECTIONS = [16, 256].freeze
 
@@ -74,6 +82,7 @@ sessions.each do |dir|
     "frameworks_built" => (session["frameworks"] || {}).to_h { |name, f| [name, {"tarball_sha256" => f["tarball_sha256"], "build_seconds" => f["build_seconds"], "run_dir" => f["run_dir"]}] },
     "frameworks_failed" => session["frameworks_failed"] || {},
     "binaries" => (session["binaries"] || {}).to_h { |label, b| [label, {"compiler" => b["compiler"], "build_flags" => b["build_flags"]}] },
+    "superseded" => SUPERSEDED[id],
     "wall_hours" => session["wall_hours"], "droplet_hours" => session["droplet_hours"], "estimated_cost_usd" => session["estimated_cost_usd"],
     "prices" => session["prices"], "error" => session["error"], "cleanup_error" => session["cleanup_error"],
     "server_deaths" => (summary["server_deaths"] || []).map { |d| {"variant" => d["variant"], "pair" => d["pair"], "noticed_before" => d["noticed_before"], "at" => d["at"], "out_of_memory" => d["journal"].to_s.match?(/oom/i)} },
@@ -88,12 +97,14 @@ sessions.each do |dir|
       start = JSON.parse(line)
       next unless start["unit"] == "amber-bench" && start.dig("tree_at_rest", "pss_kb")
       framework, front = start["variant"].to_s.split("/")
+      next if superseded.(id, framework)
       at_rest[[framework, front]] << start.dig("tree_at_rest", "pss_kb")
     end
   end
   summary.fetch("cells").each do |cell, c|
     framework_front = cell.match(/\AT1-(.+)-(own|caddy)-(P\d)-C(\d+)-R1002\z/)
     next unless framework_front
+    next if superseded.(id, framework_front[1])
     key = [framework_front[1], framework_front[2], framework_front[3], framework_front[4].to_i]
     c["runs"].each do |r|
       # analyze.rb records each exclusion as a code with its detail; a run excluded only for oha
@@ -113,6 +124,7 @@ sessions.each do |dir|
   summary.fetch("idle_cells").each do |cell, c|
     m = cell.match(/\AT1-(.+)-(own|caddy)-idle-R1002\z/)
     next unless m
+    next if superseded.(id, m[1])
     c["pairs"].each do |pair, p|
       row = (p["rows"] || []).find { |r| r["label"].start_with?("AT 1000") } || (p["rows"] || []).find { |r| r["label"].start_with?("STOPPED") }
       idle[[m[1], m[2]]] << {"session" => id, "pair" => pair, "error" => p["error"], "outcome" => p["outcome"], "row" => row}.compact
@@ -160,6 +172,9 @@ rows = {}
       "tree_pss_bytes_per_connection" => by.(%w[per_connection_bytes process_tree_pss]),
       "tree_pss_bytes_per_established_connection" => by.(%w[per_connection_bytes_by_established process_tree_pss]),
       "kernel_slab_bytes_per_connection" => by.(%w[per_connection_bytes kernel_slab]),
+      # Seconds the oldest held connection had been open at the reading (from the holder start); a
+      # server with a keep-alive timeout closes connections held longer, so this stays below it.
+      "seconds_since_holder_started_at_reading" => by.(%w[seconds_since_holder_started]),
       "kernel_tcp_buffer_bytes_per_connection" => by.(%w[per_connection_bytes kernel_tcp_buffers]),
       "whole_machine_bytes_per_connection" => by.(%w[per_connection_bytes whole_machine_mem_available_drop]),
       "errors" => idle_rows.map { |p| p["error"] }.compact,
@@ -356,10 +371,12 @@ unless calibration.empty?
 end
 lines << "## Sessions"
 lines << ""
-lines << "| Session | Cells file | Frameworks built | Failed | Droplet cost | Cleanup verified (doctl listing empty) |"
-lines << "|---|---|---|---|---:|---|"
+lines << "| Session | Cells file | Frameworks built | Failed | Droplet cost | Cleanup verified (doctl listing empty) | Superseded |"
+lines << "|---|---|---|---|---:|---|---|"
 session_records.each do |s|
-  lines << "| `#{s["session"]}` | #{s["cells_file"]} | #{s["frameworks_built"].keys.join(", ")} | #{s["frameworks_failed"].keys.join(", ")} | $#{format("%.2f", s["estimated_cost_usd"].to_f)} | #{s["cleanup_verified"] ? "yes" : "NO"} |"
+  sup = s["superseded"]
+  sup_text = sup ? "#{sup["rows"].join(", ")} row, by `#{sup["by"]}`: #{sup["why"]}" : ""
+  lines << "| `#{s["session"]}` | #{s["cells_file"]} | #{s["frameworks_built"].keys.join(", ")} | #{s["frameworks_failed"].keys.join(", ")} | $#{format("%.2f", s["estimated_cost_usd"].to_f)} | #{s["cleanup_verified"] ? "yes" : "NO"} | #{sup_text} |"
 end
 lines << ""
 lines << "Total estimated droplet cost: $#{format("%.2f", combined["total_estimated_cost_usd"])}."

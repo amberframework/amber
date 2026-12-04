@@ -1,0 +1,522 @@
+[
+  {
+    "cell": "T0-Dold-P0-C16-R1002",
+    "kept_runs": {
+      "ac9": 15,
+      "base": 15,
+      "r27": 15
+    },
+    "cpu_us_per_pair": {
+      "pair1": {
+        "ac9": 27.788,
+        "base": 27.441,
+        "r27": 27.785
+      },
+      "pair2": {
+        "ac9": 29.293,
+        "base": 29.065,
+        "r27": 29.981
+      },
+      "pair3": {
+        "ac9": 25.287,
+        "base": 25.552,
+        "r27": 26.345
+      }
+    },
+    "ac9_vs_r27": {
+      "per_pair": [
+        1.0,
+        0.977,
+        0.96
+      ],
+      "median_of_pairs": 0.977,
+      "median_run_by_run": 0.999
+    },
+    "base_vs_r27": {
+      "per_pair": [
+        0.988,
+        0.969,
+        0.97
+      ],
+      "median_of_pairs": 0.97,
+      "median_run_by_run": 0.989
+    },
+    "alloc_b_per_request": {
+      "ac9": 1495,
+      "base": 1527,
+      "r27": 1463
+    },
+    "alloc_ac9_minus_r27": 32,
+    "target_busy_range": {
+      "ac9": [
+        19.0,
+        74.2
+      ],
+      "base": [
+        20.5,
+        57.6
+      ],
+      "r27": [
+        19.6,
+        79.7
+      ]
+    },
+    "cpu_pass": true,
+    "alloc_pass": true
+  },
+  {
+    "cell": "T0-Dold-P0-C256-R1002",
+    "kept_runs": {
+      "ac9": 15,
+      "base": 15,
+      "r27": 15
+    },
+    "cpu_us_per_pair": {
+      "pair1": {
+        "ac9": 29.457,
+        "base": 29.429,
+        "r27": 28.774
+      },
+      "pair2": {
+        "ac9": 26.393,
+        "base": 26.374,
+        "r27": 25.47
+      },
+      "pair3": {
+        "ac9": 26.016,
+        "base": 25.389,
+        "r27": 25.04
+      }
+    },
+    "ac9_vs_r27": {
+      "per_pair": [
+        1.024,
+        1.036,
+        1.039
+      ],
+      "median_of_pairs": 1.036,
+      "median_run_by_run": 1.025
+    },
+    "base_vs_r27": {
+      "per_pair": [
+        1.023,
+        1.035,
+        1.014
+      ],
+      "median_of_pairs": 1.023,
+      "median_run_by_run": 1.028
+    },
+    "alloc_b_per_request": {
+      "ac9": 1521,
+      "base": 1553,
+      "r27": 1488
+    },
+    "alloc_ac9_minus_r27": 33,
+    "target_busy_range": {
+      "ac9": [
+        57.1,
+        92.7
+      ],
+      "base": [
+        62.9,
+        92.9
+      ],
+      "r27": [
+        61.0,
+        94.4
+      ]
+    },
+    "cpu_pass": false,
+    "alloc_pass": true
+  },
+  {
+    "cell": "T0-Dold-P1-C16-R1002",
+    "kept_runs": {
+      "ac9": 15,
+      "base": 15,
+      "r27": 15
+    },
+    "cpu_us_per_pair": {
+      "pair1": {
+        "ac9": 63.363,
+        "base": 78.239,
+        "r27": 65.896
+      },
+      "pair2": {
+        "ac9": 61.994,
+        "base": 71.169,
+        "r27": 65.205
+      },
+      "pair3": {
+        "ac9": 55.317,
+        "base": 67.815,
+        "r27": 56.171
+      }
+    },
+    "ac9_vs_r27": {
+      "per_pair": [
+        0.962,
+        0.951,
+        0.985
+      ],
+      "median_of_pairs": 0.962,
+      "median_run_by_run": 0.973
+    },
+    "base_vs_r27": {
+      "per_pair": [
+        1.187,
+        1.091,
+        1.207
+      ],
+      "median_of_pairs": 1.187,
+      "median_run_by_run": 1.178
+    },
+    "alloc_b_per_request": {
+      "ac9": 9945,
+      "base": 16587,
+      "r27": 10474
+    },
+    "alloc_ac9_minus_r27": -529,
+    "target_busy_range": {
+      "ac9": [
+        36.3,
+        91.9
+      ],
+      "base": [
+        41.7,
+        92.2
+      ],
+      "r27": [
+        32.9,
+        82.2
+      ]
+    },
+    "cpu_pass": true,
+    "alloc_pass": true
+  },
+  {
+    "cell": "T0-Dold-P1-C256-R1002",
+    "kept_runs": {
+      "ac9": 15,
+      "base": 15,
+      "r27": 15
+    },
+    "cpu_us_per_pair": {
+      "pair1": {
+        "ac9": 63.933,
+        "base": 76.865,
+        "r27": 62.428
+      },
+      "pair2": {
+        "ac9": 55.62,
+        "base": 65.773,
+        "r27": 52.486
+      },
+      "pair3": {
+        "ac9": 52.373,
+        "base": 61.663,
+        "r27": 53.253
+      }
+    },
+    "ac9_vs_r27": {
+      "per_pair": [
+        1.024,
+        1.06,
+        0.983
+      ],
+      "median_of_pairs": 1.024,
+      "median_run_by_run": 1.022
+    },
+    "base_vs_r27": {
+      "per_pair": [
+        1.231,
+        1.253,
+        1.158
+      ],
+      "median_of_pairs": 1.231,
+      "median_run_by_run": 1.194
+    },
+    "alloc_b_per_request": {
+      "ac9": 9990,
+      "base": 16640,
+      "r27": 10517
+    },
+    "alloc_ac9_minus_r27": -527,
+    "target_busy_range": {
+      "ac9": [
+        88.1,
+        96.6
+      ],
+      "base": [
+        89.2,
+        97.5
+      ],
+      "r27": [
+        86.5,
+        96.2
+      ]
+    },
+    "cpu_pass": true,
+    "alloc_pass": true
+  },
+  {
+    "cell": "T1-Dold-P0-C16-R1002",
+    "kept_runs": {
+      "ac9": 15,
+      "base": 15,
+      "r27": 15
+    },
+    "cpu_us_per_pair": {
+      "pair1": {
+        "ac9": 32.28,
+        "base": 33.977,
+        "r27": 33.768
+      },
+      "pair2": {
+        "ac9": 27.974,
+        "base": 27.538,
+        "r27": 26.058
+      },
+      "pair3": {
+        "ac9": 35.558,
+        "base": 37.233,
+        "r27": 36.617
+      }
+    },
+    "ac9_vs_r27": {
+      "per_pair": [
+        0.956,
+        1.074,
+        0.971
+      ],
+      "median_of_pairs": 0.971,
+      "median_run_by_run": 0.993
+    },
+    "base_vs_r27": {
+      "per_pair": [
+        1.006,
+        1.057,
+        1.017
+      ],
+      "median_of_pairs": 1.017,
+      "median_run_by_run": 1.017
+    },
+    "alloc_b_per_request": {
+      "ac9": 1493,
+      "base": 1525,
+      "r27": 1463
+    },
+    "alloc_ac9_minus_r27": 30,
+    "target_busy_range": {
+      "ac9": [
+        22.7,
+        96.5
+      ],
+      "base": [
+        21.7,
+        96.2
+      ],
+      "r27": [
+        20.6,
+        95.8
+      ]
+    },
+    "cpu_pass": true,
+    "alloc_pass": true
+  },
+  {
+    "cell": "T1-Dold-P0-C256-R1002",
+    "kept_runs": {
+      "ac9": 15,
+      "base": 15,
+      "r27": 15
+    },
+    "cpu_us_per_pair": {
+      "pair1": {
+        "ac9": 36.656,
+        "base": 37.122,
+        "r27": 36.814
+      },
+      "pair2": {
+        "ac9": 34.729,
+        "base": 35.596,
+        "r27": 35.161
+      },
+      "pair3": {
+        "ac9": 40.626,
+        "base": 40.412,
+        "r27": 41.242
+      }
+    },
+    "ac9_vs_r27": {
+      "per_pair": [
+        0.996,
+        0.988,
+        0.985
+      ],
+      "median_of_pairs": 0.988,
+      "median_run_by_run": 0.991
+    },
+    "base_vs_r27": {
+      "per_pair": [
+        1.008,
+        1.012,
+        0.98
+      ],
+      "median_of_pairs": 1.008,
+      "median_run_by_run": 0.999
+    },
+    "alloc_b_per_request": {
+      "ac9": 1535,
+      "base": 1567,
+      "r27": 1503
+    },
+    "alloc_ac9_minus_r27": 32,
+    "target_busy_range": {
+      "ac9": [
+        66.2,
+        97.4
+      ],
+      "base": [
+        64.8,
+        96.7
+      ],
+      "r27": [
+        66.9,
+        97.4
+      ]
+    },
+    "cpu_pass": true,
+    "alloc_pass": true
+  },
+  {
+    "cell": "T1-Dold-P1-C16-R1002",
+    "kept_runs": {
+      "ac9": 15,
+      "base": 15,
+      "r27": 15
+    },
+    "cpu_us_per_pair": {
+      "pair1": {
+        "ac9": 67.766,
+        "base": 73.731,
+        "r27": 63.654
+      },
+      "pair2": {
+        "ac9": 57.964,
+        "base": 61.384,
+        "r27": 54.583
+      },
+      "pair3": {
+        "ac9": 74.885,
+        "base": 82.633,
+        "r27": 70.298
+      }
+    },
+    "ac9_vs_r27": {
+      "per_pair": [
+        1.065,
+        1.062,
+        1.065
+      ],
+      "median_of_pairs": 1.065,
+      "median_run_by_run": 1.065
+    },
+    "base_vs_r27": {
+      "per_pair": [
+        1.158,
+        1.125,
+        1.175
+      ],
+      "median_of_pairs": 1.158,
+      "median_run_by_run": 1.153
+    },
+    "alloc_b_per_request": {
+      "ac9": 9946,
+      "base": 16586,
+      "r27": 10473
+    },
+    "alloc_ac9_minus_r27": -527,
+    "target_busy_range": {
+      "ac9": [
+        34.8,
+        98.2
+      ],
+      "base": [
+        35.2,
+        98.1
+      ],
+      "r27": [
+        32.7,
+        99.5
+      ]
+    },
+    "cpu_pass": false,
+    "alloc_pass": true
+  },
+  {
+    "cell": "T1-Dold-P1-C256-R1002",
+    "kept_runs": {
+      "ac9": 15,
+      "base": 15,
+      "r27": 15
+    },
+    "cpu_us_per_pair": {
+      "pair1": {
+        "ac9": 70.001,
+        "base": 79.356,
+        "r27": 68.457
+      },
+      "pair2": {
+        "ac9": 66.563,
+        "base": 71.561,
+        "r27": 62.404
+      },
+      "pair3": {
+        "ac9": 74.419,
+        "base": 85.712,
+        "r27": 76.764
+      }
+    },
+    "ac9_vs_r27": {
+      "per_pair": [
+        1.023,
+        1.067,
+        0.969
+      ],
+      "median_of_pairs": 1.023,
+      "median_run_by_run": 1.004
+    },
+    "base_vs_r27": {
+      "per_pair": [
+        1.159,
+        1.147,
+        1.117
+      ],
+      "median_of_pairs": 1.147,
+      "median_run_by_run": 1.129
+    },
+    "alloc_b_per_request": {
+      "ac9": 10023,
+      "base": 16675,
+      "r27": 10550
+    },
+    "alloc_ac9_minus_r27": -527,
+    "target_busy_range": {
+      "ac9": [
+        86.7,
+        98.8
+      ],
+      "base": [
+        89.1,
+        99.3
+      ],
+      "r27": [
+        86.7,
+        99.2
+      ]
+    },
+    "cpu_pass": true,
+    "alloc_pass": true
+  }
+]

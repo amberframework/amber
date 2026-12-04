@@ -8,28 +8,30 @@
   },
   "framework": {
     "name": "amber",
-    "version": "2.0.0-beta.17+git.commit.6f49f14768f9cacfcda6b529979f91530da63386"
+    "version": "2.0.0-beta.18 (7e99952cc5c3643c0c40e947824df8856bb6ec1a)"
   },
   "server": {
     "name": "Amber::Server (HTTP::Server, Beryl TLS 1.3 through amber/tls)",
-    "version": "6f49f14768f9cacfcda6b529979f91530da63386"
+    "version": "7e99952cc5c3643c0c40e947824df8856bb6ec1a"
   },
   "generator": {
     "name": "amber_cli",
-    "commit": "c01ca63efd16b3a8fc49fc9ae4345584e23ce997",
-    "branch": "ac6-generated-defaults",
+    "commit": "1fb6bb49a916a183c0ff5112b491ad04c1d5d2b1",
+    "branch": "main",
+    "note": "the merge commit of amberframework/amber_cli#96 on main",
     "command": "amber new amber_generated --tls --no-deps --skip-agent-setup"
   },
   "app": {
     "name": "amber_generated",
-    "amber_commit": "6f49f14768f9cacfcda6b529979f91530da63386",
-    "amber_branch": "bench/round28-ac6-defaults",
+    "amber_commit": "7e99952cc5c3643c0c40e947824df8856bb6ec1a",
     "lockfile": "app/shard.lock",
     "drop_in": [
       "drop_in/src/controllers/bench_controller.cr",
       "drop_in/src/schemas/bench_request_schema.cr",
       "drop_in/config/bench_routes.cr"
-    ]
+    ],
+    "amber_release": "v2.0.0-beta.18",
+    "amber_pin_note": "The generated shard.yml pins this commit itself (amber_cli AmberRelease); build.sh checks it and changes nothing. app/shard.lock records the checksums amber_cli pins (AmberRelease and pinned_releases.cr), checked against them on 2026-12-04."
   },
   "pins": {
     "homebrew": {
@@ -47,9 +49,9 @@
     },
     "downloads": {
       "amber_cli": {
-        "version": "c01ca63efd16b3a8fc49fc9ae4345584e23ce997",
-        "url": "https://codeload.github.com/amberframework/amber_cli/tar.gz/c01ca63efd16b3a8fc49fc9ae4345584e23ce997",
-        "sha256": "1399dba256af12d0ad031fd8660647fdf3226d6a97300312298c89ab6fd2c831"
+        "version": "1fb6bb49a916a183c0ff5112b491ad04c1d5d2b1",
+        "url": "https://codeload.github.com/amberframework/amber_cli/tar.gz/1fb6bb49a916a183c0ff5112b491ad04c1d5d2b1",
+        "sha256": "aff28e758ca57770262ccfbcfe84cc4792e4c53ad649e2a73bb37264f9350e84"
       }
     },
     "shards": {
@@ -61,8 +63,8 @@
   "production_guides": [
     {
       "title": "Amber V2 configuration guide (server, TLS, connection limit, listen backlog)",
-      "url": "https://github.com/amberframework/amber/blob/6f49f14768f9cacfcda6b529979f91530da63386/docs/guides/configuration.md",
-      "what_we_applied": "Nothing beyond what amber new writes: AMBER_ENV=production, server.max_connections 3000, server.listen_backlog 4096, server.gc_free_space_divisor 0, server.gc_initial_heap_mib 8, server.ssl with AES-128-GCM and X25519 first and one session ticket, TLS 1.3 only on Beryl (require \"amber/tls\"), no request logger in production. run.sh sets only the environment the generated README names: the port, host, secret key base and certificate files."
+      "url": "https://github.com/amberframework/amber/blob/7e99952cc5c3643c0c40e947824df8856bb6ec1a/docs/guides/configuration.md",
+      "what_we_applied": "Nothing beyond what amber new writes: AMBER_ENV=production, server.max_connections 3000, server.listen_backlog 4096, server.keep_alive_timeout_seconds 60, server.request_head_timeout_seconds 10, server.request_body_timeout_seconds 30, server.write_timeout_seconds 30, server.gc_free_space_divisor 0, server.gc_initial_heap_mib 8, server.ssl with AES-128-GCM and X25519 first and one session ticket, TLS 1.3 only on Beryl (require \"amber/tls\"), no request logger in production. run.sh sets only the environment the generated README names: the port, host, secret key base and certificate files."
     },
     {
       "title": "Crystal reference: crystal build (release)",

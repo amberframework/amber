@@ -170,6 +170,7 @@ describe "TLS as an opt-in" do
       outcome.value_for("configured_cipher_suites").should eq "TLS_CHACHA20_POLY1305_SHA256"
       outcome.value_for("configured_groups").should eq "Secp256r1"
       outcome.value_for("configured_session_ticket_count").should eq "0"
+      outcome.value_for("positional_alpn").should eq "http/1.1"
     end
 
     it "refuses a client that offers only TLS 1.2" do
@@ -178,9 +179,26 @@ describe "TLS as an opt-in" do
       outcome.value_for("tls_1_2_client").should eq("alert"), outcome.output
     end
 
+    it "gives a connection slot back when a handshake fails" do
+      HTTPSAppProbe.outcome.value_for("after_failed_handshake").should eq("served after a failed handshake")
+    end
+
+    it "closes a client that trickles its TLS request record a byte at a time at the head deadline, and frees its slot" do
+      outcome = HTTPSAppProbe.outcome
+
+      outcome.value_for("tls_slow_head").should eq("closed"), outcome.output
+      (outcome.value_for("tls_slow_head_seconds") || "unreported").to_f?.should_not be_nil
+      (outcome.value_for("tls_slow_head_seconds") || "99").to_f.should be < 2.5
+      outcome.value_for("after_tls_slow_head").should eq("served after a slow head")
+    end
+
+    it "raises in the app, never handing it a truncated body, when the body deadline ends a TLS read" do
+      HTTPSAppProbe.outcome.value_for("tls_truncated_body").should eq("raised HTTP::Server::ClientError")
+    end
+
     it "listens with the backlog it is given" do
       backlog = HTTPSAppProbe.outcome.value_for("listen_backlog")
-      backlog.should eq("77") unless backlog == "unreported"
+      backlog.should eq("77")
     end
 
     it "delivers mail over STARTTLS and implicit TLS, verifying the server's chain and name" do

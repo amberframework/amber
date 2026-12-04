@@ -1,0 +1,2317 @@
+{
+  "card_dir": "/Users/crimsonknight/.claude/jobs/5cab92b7/tmp/amber-ac3/benchmarks/digitalocean/round28/AC3/ac3-202612041306",
+  "generated_at": "2026-12-04T13:37:39Z",
+  "cells": {
+    "T1-Dnew-P0-C16-R1002-KXmlkem": {
+      "runs": [
+        {
+          "run": "pair1-run1",
+          "requests_per_second": 17820.598512341752,
+          "p50_ms": 0.621555,
+          "p99_ms": 4.563558,
+          "completed_requests": 356638,
+          "statuses": {
+            "200": 356638
+          },
+          "errors": {
+          },
+          "client_tls": null,
+          "header_space_savings_percent": null,
+          "steady_anonymous_kb": 9760.0,
+          "peak_anonymous_kb": 10528.0,
+          "wire_tx_bytes_per_request_with_ethernet_framing": 206.2,
+          "cpu_us_per_request": 28.797,
+          "alloc_bytes_per_request": 1527.6,
+          "wire_rx_bytes_per_request": 229.14,
+          "wire_tx_bytes_per_request": 182.16,
+          "wire_rx_packets_per_request": 1.0,
+          "wire_tx_packets_per_request": 1.0,
+          "peak_rss_kb": 18248.0,
+          "process_bytes_per_active_connection": -13312,
+          "kernel_bytes_per_active_connection": 0,
+          "target_steal_mean_percent": 0.09,
+          "target_busy_mean_percent": 51.6,
+          "target_busy_during_load_percent": 51.6,
+          "generators": null,
+          "generators_cpu_max_percent": null,
+          "loadgen_cpu_mean_percent": 26.2,
+          "loadgen_cpu_max_percent": 30.3,
+          "excluded": false,
+          "exclusion_reasons": [
+
+          ],
+          "new_connection_requests_per_second": 1265.1280993530304,
+          "new_connection_cpu_us_per_request": 725.781,
+          "new_connection_errors": {
+          },
+          "full_handshake_cpu_us_per_connection": 801.162,
+          "full_handshake_client_failures": 0,
+          "full_handshakes_per_second": 1076.9,
+          "full_handshake_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / full handshake": 13,
+            "server segments per connection (median)": 9.0,
+            "server payload bytes per connection (median)": 2085.0,
+            "server segments holding only a record header, per connection (median)": 1.0,
+            "complete connections": 10,
+            "handshake X25519MLKEM768 full: client_hello_bytes (median)": 1524,
+            "handshake X25519MLKEM768 full: client_handshake_tls_bytes (median)": 1588,
+            "handshake X25519MLKEM768 full: server_handshake_tls_bytes (median)": 1832,
+            "handshake X25519MLKEM768 full: client_handshake_wire_bytes (median)": 2322,
+            "handshake X25519MLKEM768 full: server_handshake_wire_bytes (median)": 2438,
+            "handshake X25519MLKEM768 full: client_handshake_frames (median)": 11,
+            "handshake X25519MLKEM768 full: server_handshake_frames (median)": 9,
+            "handshake X25519MLKEM768 full: connections measured": 5
+          },
+          "tls_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / resumed (pre_shared_key)": 15,
+            "server segments per connection (median)": 8.0,
+            "server payload bytes per connection (median)": 1566.0,
+            "server segments holding only a record header, per connection (median)": 1.0,
+            "complete connections": 10,
+            "handshake X25519MLKEM768 resumed: client_hello_bytes (median)": 1582.0,
+            "handshake X25519MLKEM768 resumed: client_handshake_tls_bytes (median)": 1646.0,
+            "handshake X25519MLKEM768 resumed: server_handshake_tls_bytes (median)": 1313.0,
+            "handshake X25519MLKEM768 resumed: client_handshake_wire_bytes (median)": 2244.0,
+            "handshake X25519MLKEM768 resumed: server_handshake_wire_bytes (median)": 1824.0,
+            "handshake X25519MLKEM768 resumed: client_handshake_frames (median)": 9.0,
+            "handshake X25519MLKEM768 resumed: server_handshake_frames (median)": 7.5,
+            "handshake X25519MLKEM768 resumed: connections measured": 4
+          },
+          "connection_setup_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / full handshake": 16,
+            "complete connections": 0,
+            "handshake X25519MLKEM768 full: client_hello_bytes (median)": 1442,
+            "handshake X25519MLKEM768 full: client_handshake_tls_bytes (median)": 1506,
+            "handshake X25519MLKEM768 full: server_handshake_tls_bytes (median)": 1832,
+            "handshake X25519MLKEM768 full: client_handshake_wire_bytes (median)": 2240,
+            "handshake X25519MLKEM768 full: server_handshake_wire_bytes (median)": 2434,
+            "handshake X25519MLKEM768 full: client_handshake_frames (median)": 11,
+            "handshake X25519MLKEM768 full: server_handshake_frames (median)": 9,
+            "handshake X25519MLKEM768 full: connections measured": 15
+          },
+          "kx": "mlkem",
+          "tls_probe_refuses_tls_1_2": true
+        }
+      ],
+      "runs_total": 1,
+      "runs_kept": 1,
+      "profiles_missing_files": {
+      },
+      "profile_cpu_share_percent": {
+      },
+      "per_pair_median_requests_per_second": {
+        "pair1": 17820.598512341752
+      },
+      "per_pair_median_cpu_us_per_request": {
+        "pair1": 28.797
+      },
+      "tls_server_hellos": {
+        "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / resumed (pre_shared_key)": 15,
+        "oha new connections: complete connections": 10,
+        "oha new connections: handshake X25519MLKEM768 resumed: connections measured": 4,
+        "openssl s_time -new: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / full handshake": 13,
+        "openssl s_time -new: complete connections": 10,
+        "openssl s_time -new: handshake X25519MLKEM768 full: connections measured": 5,
+        "measured run connection setup: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / full handshake": 16,
+        "measured run connection setup: complete connections": 0,
+        "measured run connection setup: handshake X25519MLKEM768 full: connections measured": 15,
+        "oha new connections: server segments per connection (median of runs)": 8.0,
+        "oha new connections: server payload bytes per connection (median of runs)": 1566.0,
+        "oha new connections: server segments holding only a record header, per connection (median of runs)": 1.0,
+        "oha new connections: handshake X25519MLKEM768 resumed: client_hello_bytes (median of runs)": 1582.0,
+        "oha new connections: handshake X25519MLKEM768 resumed: client_handshake_tls_bytes (median of runs)": 1646.0,
+        "oha new connections: handshake X25519MLKEM768 resumed: server_handshake_tls_bytes (median of runs)": 1313.0,
+        "oha new connections: handshake X25519MLKEM768 resumed: client_handshake_wire_bytes (median of runs)": 2244.0,
+        "oha new connections: handshake X25519MLKEM768 resumed: server_handshake_wire_bytes (median of runs)": 1824.0,
+        "oha new connections: handshake X25519MLKEM768 resumed: client_handshake_frames (median of runs)": 9.0,
+        "oha new connections: handshake X25519MLKEM768 resumed: server_handshake_frames (median of runs)": 7.5,
+        "openssl s_time -new: server segments per connection (median of runs)": 9.0,
+        "openssl s_time -new: server payload bytes per connection (median of runs)": 2085.0,
+        "openssl s_time -new: server segments holding only a record header, per connection (median of runs)": 1.0,
+        "openssl s_time -new: handshake X25519MLKEM768 full: client_hello_bytes (median of runs)": 1524,
+        "openssl s_time -new: handshake X25519MLKEM768 full: client_handshake_tls_bytes (median of runs)": 1588,
+        "openssl s_time -new: handshake X25519MLKEM768 full: server_handshake_tls_bytes (median of runs)": 1832,
+        "openssl s_time -new: handshake X25519MLKEM768 full: client_handshake_wire_bytes (median of runs)": 2322,
+        "openssl s_time -new: handshake X25519MLKEM768 full: server_handshake_wire_bytes (median of runs)": 2438,
+        "openssl s_time -new: handshake X25519MLKEM768 full: client_handshake_frames (median of runs)": 11,
+        "openssl s_time -new: handshake X25519MLKEM768 full: server_handshake_frames (median of runs)": 9,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_hello_bytes (median of runs)": 1442,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_handshake_tls_bytes (median of runs)": 1506,
+        "measured run connection setup: handshake X25519MLKEM768 full: server_handshake_tls_bytes (median of runs)": 1832,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_handshake_wire_bytes (median of runs)": 2240,
+        "measured run connection setup: handshake X25519MLKEM768 full: server_handshake_wire_bytes (median of runs)": 2434,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_handshake_frames (median of runs)": 11,
+        "measured run connection setup: handshake X25519MLKEM768 full: server_handshake_frames (median of runs)": 9
+      },
+      "tls_probes_refusing_tls_1_2": [
+        true
+      ],
+      "h2load_client_tls": [
+
+      ],
+      "http2_probes": [
+
+      ],
+      "group_check": {
+        "expected": "X25519MLKEM768",
+        "seen": [
+          "X25519MLKEM768"
+        ],
+        "valid": true,
+        "reason": null
+      },
+      "invalid": false,
+      "requests_per_second": {
+        "median": 17820.598512341752,
+        "min": 17820.598512341752,
+        "max": 17820.598512341752,
+        "n": 1
+      },
+      "p50_ms": {
+        "median": 0.621555,
+        "min": 0.621555,
+        "max": 0.621555,
+        "n": 1
+      },
+      "p99_ms": {
+        "median": 4.563558,
+        "min": 4.563558,
+        "max": 4.563558,
+        "n": 1
+      },
+      "cpu_us_per_request": {
+        "median": 28.797,
+        "min": 28.797,
+        "max": 28.797,
+        "n": 1
+      },
+      "alloc_bytes_per_request": {
+        "median": 1527.6,
+        "min": 1527.6,
+        "max": 1527.6,
+        "n": 1
+      },
+      "wire_rx_bytes_per_request": {
+        "median": 229.14,
+        "min": 229.14,
+        "max": 229.14,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request": {
+        "median": 182.16,
+        "min": 182.16,
+        "max": 182.16,
+        "n": 1
+      },
+      "wire_rx_packets_per_request": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "n": 1
+      },
+      "wire_tx_packets_per_request": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "n": 1
+      },
+      "peak_rss_kb": {
+        "median": 18248.0,
+        "min": 18248.0,
+        "max": 18248.0,
+        "n": 1
+      },
+      "process_bytes_per_active_connection": {
+        "median": -13312,
+        "min": -13312,
+        "max": -13312,
+        "n": 1
+      },
+      "kernel_bytes_per_active_connection": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "new_connection_requests_per_second": {
+        "median": 1265.1280993530304,
+        "min": 1265.1280993530304,
+        "max": 1265.1280993530304,
+        "n": 1
+      },
+      "new_connection_cpu_us_per_request": {
+        "median": 725.781,
+        "min": 725.781,
+        "max": 725.781,
+        "n": 1
+      },
+      "full_handshake_cpu_us_per_connection": {
+        "median": 801.162,
+        "min": 801.162,
+        "max": 801.162,
+        "n": 1
+      },
+      "full_handshakes_per_second": {
+        "median": 1076.9,
+        "min": 1076.9,
+        "max": 1076.9,
+        "n": 1
+      },
+      "loadgen_cpu_max_percent": {
+        "median": 30.3,
+        "min": 30.3,
+        "max": 30.3,
+        "n": 1
+      },
+      "target_steal_mean_percent": {
+        "median": 0.09,
+        "min": 0.09,
+        "max": 0.09,
+        "n": 1
+      },
+      "target_busy_mean_percent": {
+        "median": 51.6,
+        "min": 51.6,
+        "max": 51.6,
+        "n": 1
+      },
+      "loadgen_cpu_mean_percent": {
+        "median": 26.2,
+        "min": 26.2,
+        "max": 26.2,
+        "n": 1
+      },
+      "target_busy_during_load_percent": {
+        "median": 51.6,
+        "min": 51.6,
+        "max": 51.6,
+        "n": 1
+      },
+      "generators_cpu_max_percent": null,
+      "steady_anonymous_kb": {
+        "median": 9760.0,
+        "min": 9760.0,
+        "max": 9760.0,
+        "n": 1
+      },
+      "peak_anonymous_kb": {
+        "median": 10528.0,
+        "min": 10528.0,
+        "max": 10528.0,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request_with_ethernet_framing": {
+        "median": 206.2,
+        "min": 206.2,
+        "max": 206.2,
+        "n": 1
+      },
+      "header_space_savings_percent": null,
+      "round27_requests_per_second": null
+    },
+    "T1-Dnew-P0-C16-R1002-KXx25519": {
+      "runs": [
+        {
+          "run": "pair1-run1",
+          "requests_per_second": 14291.716033284414,
+          "p50_ms": 0.798986,
+          "p99_ms": 5.332293,
+          "completed_requests": 285985,
+          "statuses": {
+            "200": 285985
+          },
+          "errors": {
+          },
+          "client_tls": null,
+          "header_space_savings_percent": null,
+          "steady_anonymous_kb": 10424.0,
+          "peak_anonymous_kb": 10792.0,
+          "wire_tx_bytes_per_request_with_ethernet_framing": 206.1,
+          "cpu_us_per_request": 29.967,
+          "alloc_bytes_per_request": 1528.4,
+          "wire_rx_bytes_per_request": 229.16,
+          "wire_tx_bytes_per_request": 182.14,
+          "wire_rx_packets_per_request": 1.0,
+          "wire_tx_packets_per_request": 1.0,
+          "peak_rss_kb": 18472.0,
+          "process_bytes_per_active_connection": 26624,
+          "kernel_bytes_per_active_connection": 0,
+          "target_steal_mean_percent": 0.09,
+          "target_busy_mean_percent": 42.0,
+          "target_busy_during_load_percent": 42.0,
+          "generators": null,
+          "generators_cpu_max_percent": null,
+          "loadgen_cpu_mean_percent": 29.2,
+          "loadgen_cpu_max_percent": 31.7,
+          "excluded": false,
+          "exclusion_reasons": [
+
+          ],
+          "new_connection_requests_per_second": 1240.907940202745,
+          "new_connection_cpu_us_per_request": 553.144,
+          "new_connection_errors": {
+          },
+          "full_handshake_cpu_us_per_connection": 663.458,
+          "full_handshake_client_failures": 0,
+          "full_handshakes_per_second": 926.0,
+          "full_handshake_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 14,
+            "server segments per connection (median)": 10,
+            "server payload bytes per connection (median)": 997,
+            "server segments holding only a record header, per connection (median)": 1,
+            "complete connections": 7,
+            "handshake X25519 full: client_hello_bytes (median)": 1524,
+            "handshake X25519 full: client_handshake_tls_bytes (median)": 1588,
+            "handshake X25519 full: server_handshake_tls_bytes (median)": 744,
+            "handshake X25519 full: client_handshake_wire_bytes (median)": 2322,
+            "handshake X25519 full: server_handshake_wire_bytes (median)": 1346,
+            "handshake X25519 full: client_handshake_frames (median)": 11,
+            "handshake X25519 full: server_handshake_frames (median)": 9,
+            "handshake X25519 full: connections measured": 7
+          },
+          "tls_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 10,
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 2,
+            "server segments per connection (median)": 8.0,
+            "server payload bytes per connection (median)": 478.0,
+            "server segments holding only a record header, per connection (median)": 1.0,
+            "complete connections": 8,
+            "handshake X25519 resumed: client_hello_bytes (median)": 362,
+            "handshake X25519 resumed: client_handshake_tls_bytes (median)": 426,
+            "handshake X25519 resumed: server_handshake_tls_bytes (median)": 225,
+            "handshake X25519 resumed: client_handshake_wire_bytes (median)": 1028,
+            "handshake X25519 resumed: server_handshake_wire_bytes (median)": 695,
+            "handshake X25519 resumed: client_handshake_frames (median)": 9,
+            "handshake X25519 resumed: server_handshake_frames (median)": 7,
+            "handshake X25519 resumed: connections measured": 5
+          },
+          "connection_setup_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 16,
+            "complete connections": 0,
+            "handshake X25519 full: client_hello_bytes (median)": 1442.0,
+            "handshake X25519 full: client_handshake_tls_bytes (median)": 1506.0,
+            "handshake X25519 full: server_handshake_tls_bytes (median)": 744.0,
+            "handshake X25519 full: client_handshake_wire_bytes (median)": 2240.0,
+            "handshake X25519 full: server_handshake_wire_bytes (median)": 1346.0,
+            "handshake X25519 full: client_handshake_frames (median)": 11.0,
+            "handshake X25519 full: server_handshake_frames (median)": 9.0,
+            "handshake X25519 full: connections measured": 16
+          },
+          "kx": "x25519",
+          "tls_probe_refuses_tls_1_2": true
+        }
+      ],
+      "runs_total": 1,
+      "runs_kept": 1,
+      "profiles_missing_files": {
+      },
+      "profile_cpu_share_percent": {
+      },
+      "per_pair_median_requests_per_second": {
+        "pair1": 14291.716033284414
+      },
+      "per_pair_median_cpu_us_per_request": {
+        "pair1": 29.967
+      },
+      "tls_server_hellos": {
+        "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 10,
+        "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 2,
+        "oha new connections: complete connections": 8,
+        "oha new connections: handshake X25519 resumed: connections measured": 5,
+        "openssl s_time -new: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 14,
+        "openssl s_time -new: complete connections": 7,
+        "openssl s_time -new: handshake X25519 full: connections measured": 7,
+        "measured run connection setup: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 16,
+        "measured run connection setup: complete connections": 0,
+        "measured run connection setup: handshake X25519 full: connections measured": 16,
+        "oha new connections: server segments per connection (median of runs)": 8.0,
+        "oha new connections: server payload bytes per connection (median of runs)": 478.0,
+        "oha new connections: server segments holding only a record header, per connection (median of runs)": 1.0,
+        "oha new connections: handshake X25519 resumed: client_hello_bytes (median of runs)": 362,
+        "oha new connections: handshake X25519 resumed: client_handshake_tls_bytes (median of runs)": 426,
+        "oha new connections: handshake X25519 resumed: server_handshake_tls_bytes (median of runs)": 225,
+        "oha new connections: handshake X25519 resumed: client_handshake_wire_bytes (median of runs)": 1028,
+        "oha new connections: handshake X25519 resumed: server_handshake_wire_bytes (median of runs)": 695,
+        "oha new connections: handshake X25519 resumed: client_handshake_frames (median of runs)": 9,
+        "oha new connections: handshake X25519 resumed: server_handshake_frames (median of runs)": 7,
+        "openssl s_time -new: server segments per connection (median of runs)": 10,
+        "openssl s_time -new: server payload bytes per connection (median of runs)": 997,
+        "openssl s_time -new: server segments holding only a record header, per connection (median of runs)": 1,
+        "openssl s_time -new: handshake X25519 full: client_hello_bytes (median of runs)": 1524,
+        "openssl s_time -new: handshake X25519 full: client_handshake_tls_bytes (median of runs)": 1588,
+        "openssl s_time -new: handshake X25519 full: server_handshake_tls_bytes (median of runs)": 744,
+        "openssl s_time -new: handshake X25519 full: client_handshake_wire_bytes (median of runs)": 2322,
+        "openssl s_time -new: handshake X25519 full: server_handshake_wire_bytes (median of runs)": 1346,
+        "openssl s_time -new: handshake X25519 full: client_handshake_frames (median of runs)": 11,
+        "openssl s_time -new: handshake X25519 full: server_handshake_frames (median of runs)": 9,
+        "measured run connection setup: handshake X25519 full: client_hello_bytes (median of runs)": 1442.0,
+        "measured run connection setup: handshake X25519 full: client_handshake_tls_bytes (median of runs)": 1506.0,
+        "measured run connection setup: handshake X25519 full: server_handshake_tls_bytes (median of runs)": 744.0,
+        "measured run connection setup: handshake X25519 full: client_handshake_wire_bytes (median of runs)": 2240.0,
+        "measured run connection setup: handshake X25519 full: server_handshake_wire_bytes (median of runs)": 1346.0,
+        "measured run connection setup: handshake X25519 full: client_handshake_frames (median of runs)": 11.0,
+        "measured run connection setup: handshake X25519 full: server_handshake_frames (median of runs)": 9.0
+      },
+      "tls_probes_refusing_tls_1_2": [
+        true
+      ],
+      "h2load_client_tls": [
+
+      ],
+      "http2_probes": [
+
+      ],
+      "group_check": {
+        "expected": "X25519",
+        "seen": [
+          "X25519"
+        ],
+        "valid": true,
+        "reason": null
+      },
+      "invalid": false,
+      "requests_per_second": {
+        "median": 14291.716033284414,
+        "min": 14291.716033284414,
+        "max": 14291.716033284414,
+        "n": 1
+      },
+      "p50_ms": {
+        "median": 0.798986,
+        "min": 0.798986,
+        "max": 0.798986,
+        "n": 1
+      },
+      "p99_ms": {
+        "median": 5.332293,
+        "min": 5.332293,
+        "max": 5.332293,
+        "n": 1
+      },
+      "cpu_us_per_request": {
+        "median": 29.967,
+        "min": 29.967,
+        "max": 29.967,
+        "n": 1
+      },
+      "alloc_bytes_per_request": {
+        "median": 1528.4,
+        "min": 1528.4,
+        "max": 1528.4,
+        "n": 1
+      },
+      "wire_rx_bytes_per_request": {
+        "median": 229.16,
+        "min": 229.16,
+        "max": 229.16,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request": {
+        "median": 182.14,
+        "min": 182.14,
+        "max": 182.14,
+        "n": 1
+      },
+      "wire_rx_packets_per_request": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "n": 1
+      },
+      "wire_tx_packets_per_request": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "n": 1
+      },
+      "peak_rss_kb": {
+        "median": 18472.0,
+        "min": 18472.0,
+        "max": 18472.0,
+        "n": 1
+      },
+      "process_bytes_per_active_connection": {
+        "median": 26624,
+        "min": 26624,
+        "max": 26624,
+        "n": 1
+      },
+      "kernel_bytes_per_active_connection": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "new_connection_requests_per_second": {
+        "median": 1240.907940202745,
+        "min": 1240.907940202745,
+        "max": 1240.907940202745,
+        "n": 1
+      },
+      "new_connection_cpu_us_per_request": {
+        "median": 553.144,
+        "min": 553.144,
+        "max": 553.144,
+        "n": 1
+      },
+      "full_handshake_cpu_us_per_connection": {
+        "median": 663.458,
+        "min": 663.458,
+        "max": 663.458,
+        "n": 1
+      },
+      "full_handshakes_per_second": {
+        "median": 926.0,
+        "min": 926.0,
+        "max": 926.0,
+        "n": 1
+      },
+      "loadgen_cpu_max_percent": {
+        "median": 31.7,
+        "min": 31.7,
+        "max": 31.7,
+        "n": 1
+      },
+      "target_steal_mean_percent": {
+        "median": 0.09,
+        "min": 0.09,
+        "max": 0.09,
+        "n": 1
+      },
+      "target_busy_mean_percent": {
+        "median": 42.0,
+        "min": 42.0,
+        "max": 42.0,
+        "n": 1
+      },
+      "loadgen_cpu_mean_percent": {
+        "median": 29.2,
+        "min": 29.2,
+        "max": 29.2,
+        "n": 1
+      },
+      "target_busy_during_load_percent": {
+        "median": 42.0,
+        "min": 42.0,
+        "max": 42.0,
+        "n": 1
+      },
+      "generators_cpu_max_percent": null,
+      "steady_anonymous_kb": {
+        "median": 10424.0,
+        "min": 10424.0,
+        "max": 10424.0,
+        "n": 1
+      },
+      "peak_anonymous_kb": {
+        "median": 10792.0,
+        "min": 10792.0,
+        "max": 10792.0,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request_with_ethernet_framing": {
+        "median": 206.1,
+        "min": 206.1,
+        "max": 206.1,
+        "n": 1
+      },
+      "header_space_savings_percent": null,
+      "round27_requests_per_second": null
+    },
+    "T1-Dold-P0-C16-R1002-KXx25519": {
+      "runs": [
+        {
+          "run": "pair1-run1",
+          "requests_per_second": 19793.996361289534,
+          "p50_ms": 0.558082,
+          "p99_ms": 4.252943,
+          "completed_requests": 396247,
+          "statuses": {
+            "200": 396247
+          },
+          "errors": {
+          },
+          "client_tls": null,
+          "header_space_savings_percent": null,
+          "steady_anonymous_kb": 13548.0,
+          "peak_anonymous_kb": 13568.0,
+          "wire_tx_bytes_per_request_with_ethernet_framing": 206.1,
+          "cpu_us_per_request": 34.221,
+          "alloc_bytes_per_request": 1527.5,
+          "wire_rx_bytes_per_request": 229.12,
+          "wire_tx_bytes_per_request": 182.09,
+          "wire_rx_packets_per_request": 1.0,
+          "wire_tx_packets_per_request": 1.0,
+          "peak_rss_kb": 24524.0,
+          "process_bytes_per_active_connection": 61184,
+          "kernel_bytes_per_active_connection": 0,
+          "target_steal_mean_percent": 0.09,
+          "target_busy_mean_percent": 66.4,
+          "target_busy_during_load_percent": 66.4,
+          "generators": null,
+          "generators_cpu_max_percent": null,
+          "loadgen_cpu_mean_percent": 24.7,
+          "loadgen_cpu_max_percent": 28.5,
+          "excluded": false,
+          "exclusion_reasons": [
+
+          ],
+          "new_connection_requests_per_second": 1157.2234191077262,
+          "new_connection_cpu_us_per_request": 830.462,
+          "new_connection_errors": {
+          },
+          "full_handshake_cpu_us_per_connection": 1084.337,
+          "full_handshake_client_failures": 0,
+          "full_handshakes_per_second": 877.3,
+          "full_handshake_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 27,
+            "server segments per connection (median)": 4.0,
+            "server payload bytes per connection (median)": 1099.5,
+            "server segments holding only a record header, per connection (median)": 0.0,
+            "complete connections": 16,
+            "handshake X25519 full: client_hello_bytes (median)": 1524.0,
+            "handshake X25519 full: client_handshake_tls_bytes (median)": 1588.0,
+            "handshake X25519 full: server_handshake_tls_bytes (median)": 744.0,
+            "handshake X25519 full: client_handshake_wire_bytes (median)": 1926.0,
+            "handshake X25519 full: server_handshake_wire_bytes (median)": 1022.0,
+            "handshake X25519 full: client_handshake_frames (median)": 5.0,
+            "handshake X25519 full: server_handshake_frames (median)": 4.0,
+            "handshake X25519 full: connections measured": 14
+          },
+          "tls_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 18,
+            "server segments per connection (median)": 4.0,
+            "server payload bytes per connection (median)": 580.0,
+            "server segments holding only a record header, per connection (median)": 0.0,
+            "complete connections": 12,
+            "handshake X25519 resumed: client_hello_bytes (median)": 457.0,
+            "handshake X25519 resumed: client_handshake_tls_bytes (median)": 521.0,
+            "handshake X25519 resumed: server_handshake_tls_bytes (median)": 225.0,
+            "handshake X25519 resumed: client_handshake_wire_bytes (median)": 859.0,
+            "handshake X25519 resumed: server_handshake_wire_bytes (median)": 431.0,
+            "handshake X25519 resumed: client_handshake_frames (median)": 5.0,
+            "handshake X25519 resumed: server_handshake_frames (median)": 3.0,
+            "handshake X25519 resumed: connections measured": 12
+          },
+          "connection_setup_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 16,
+            "complete connections": 0,
+            "handshake X25519 full: client_hello_bytes (median)": 1442.0,
+            "handshake X25519 full: client_handshake_tls_bytes (median)": 1506.0,
+            "handshake X25519 full: server_handshake_tls_bytes (median)": 744.0,
+            "handshake X25519 full: client_handshake_wire_bytes (median)": 1844.0,
+            "handshake X25519 full: server_handshake_wire_bytes (median)": 950.0,
+            "handshake X25519 full: client_handshake_frames (median)": 5.0,
+            "handshake X25519 full: server_handshake_frames (median)": 3.0,
+            "handshake X25519 full: connections measured": 16
+          },
+          "kx": "x25519",
+          "tls_probe_refuses_tls_1_2": true
+        }
+      ],
+      "runs_total": 1,
+      "runs_kept": 1,
+      "profiles_missing_files": {
+      },
+      "profile_cpu_share_percent": {
+      },
+      "per_pair_median_requests_per_second": {
+        "pair1": 19793.996361289534
+      },
+      "per_pair_median_cpu_us_per_request": {
+        "pair1": 34.221
+      },
+      "tls_server_hellos": {
+        "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)": 18,
+        "oha new connections: complete connections": 12,
+        "oha new connections: handshake X25519 resumed: connections measured": 12,
+        "openssl s_time -new: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 27,
+        "openssl s_time -new: complete connections": 16,
+        "openssl s_time -new: handshake X25519 full: connections measured": 14,
+        "measured run connection setup: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 16,
+        "measured run connection setup: complete connections": 0,
+        "measured run connection setup: handshake X25519 full: connections measured": 16,
+        "oha new connections: server segments per connection (median of runs)": 4.0,
+        "oha new connections: server payload bytes per connection (median of runs)": 580.0,
+        "oha new connections: server segments holding only a record header, per connection (median of runs)": 0.0,
+        "oha new connections: handshake X25519 resumed: client_hello_bytes (median of runs)": 457.0,
+        "oha new connections: handshake X25519 resumed: client_handshake_tls_bytes (median of runs)": 521.0,
+        "oha new connections: handshake X25519 resumed: server_handshake_tls_bytes (median of runs)": 225.0,
+        "oha new connections: handshake X25519 resumed: client_handshake_wire_bytes (median of runs)": 859.0,
+        "oha new connections: handshake X25519 resumed: server_handshake_wire_bytes (median of runs)": 431.0,
+        "oha new connections: handshake X25519 resumed: client_handshake_frames (median of runs)": 5.0,
+        "oha new connections: handshake X25519 resumed: server_handshake_frames (median of runs)": 3.0,
+        "openssl s_time -new: server segments per connection (median of runs)": 4.0,
+        "openssl s_time -new: server payload bytes per connection (median of runs)": 1099.5,
+        "openssl s_time -new: server segments holding only a record header, per connection (median of runs)": 0.0,
+        "openssl s_time -new: handshake X25519 full: client_hello_bytes (median of runs)": 1524.0,
+        "openssl s_time -new: handshake X25519 full: client_handshake_tls_bytes (median of runs)": 1588.0,
+        "openssl s_time -new: handshake X25519 full: server_handshake_tls_bytes (median of runs)": 744.0,
+        "openssl s_time -new: handshake X25519 full: client_handshake_wire_bytes (median of runs)": 1926.0,
+        "openssl s_time -new: handshake X25519 full: server_handshake_wire_bytes (median of runs)": 1022.0,
+        "openssl s_time -new: handshake X25519 full: client_handshake_frames (median of runs)": 5.0,
+        "openssl s_time -new: handshake X25519 full: server_handshake_frames (median of runs)": 4.0,
+        "measured run connection setup: handshake X25519 full: client_hello_bytes (median of runs)": 1442.0,
+        "measured run connection setup: handshake X25519 full: client_handshake_tls_bytes (median of runs)": 1506.0,
+        "measured run connection setup: handshake X25519 full: server_handshake_tls_bytes (median of runs)": 744.0,
+        "measured run connection setup: handshake X25519 full: client_handshake_wire_bytes (median of runs)": 1844.0,
+        "measured run connection setup: handshake X25519 full: server_handshake_wire_bytes (median of runs)": 950.0,
+        "measured run connection setup: handshake X25519 full: client_handshake_frames (median of runs)": 5.0,
+        "measured run connection setup: handshake X25519 full: server_handshake_frames (median of runs)": 3.0
+      },
+      "tls_probes_refusing_tls_1_2": [
+        true
+      ],
+      "h2load_client_tls": [
+
+      ],
+      "http2_probes": [
+
+      ],
+      "group_check": {
+        "expected": "X25519",
+        "seen": [
+          "X25519"
+        ],
+        "valid": true,
+        "reason": null
+      },
+      "invalid": false,
+      "requests_per_second": {
+        "median": 19793.996361289534,
+        "min": 19793.996361289534,
+        "max": 19793.996361289534,
+        "n": 1
+      },
+      "p50_ms": {
+        "median": 0.558082,
+        "min": 0.558082,
+        "max": 0.558082,
+        "n": 1
+      },
+      "p99_ms": {
+        "median": 4.252943,
+        "min": 4.252943,
+        "max": 4.252943,
+        "n": 1
+      },
+      "cpu_us_per_request": {
+        "median": 34.221,
+        "min": 34.221,
+        "max": 34.221,
+        "n": 1
+      },
+      "alloc_bytes_per_request": {
+        "median": 1527.5,
+        "min": 1527.5,
+        "max": 1527.5,
+        "n": 1
+      },
+      "wire_rx_bytes_per_request": {
+        "median": 229.12,
+        "min": 229.12,
+        "max": 229.12,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request": {
+        "median": 182.09,
+        "min": 182.09,
+        "max": 182.09,
+        "n": 1
+      },
+      "wire_rx_packets_per_request": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "n": 1
+      },
+      "wire_tx_packets_per_request": {
+        "median": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "n": 1
+      },
+      "peak_rss_kb": {
+        "median": 24524.0,
+        "min": 24524.0,
+        "max": 24524.0,
+        "n": 1
+      },
+      "process_bytes_per_active_connection": {
+        "median": 61184,
+        "min": 61184,
+        "max": 61184,
+        "n": 1
+      },
+      "kernel_bytes_per_active_connection": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "new_connection_requests_per_second": {
+        "median": 1157.2234191077262,
+        "min": 1157.2234191077262,
+        "max": 1157.2234191077262,
+        "n": 1
+      },
+      "new_connection_cpu_us_per_request": {
+        "median": 830.462,
+        "min": 830.462,
+        "max": 830.462,
+        "n": 1
+      },
+      "full_handshake_cpu_us_per_connection": {
+        "median": 1084.337,
+        "min": 1084.337,
+        "max": 1084.337,
+        "n": 1
+      },
+      "full_handshakes_per_second": {
+        "median": 877.3,
+        "min": 877.3,
+        "max": 877.3,
+        "n": 1
+      },
+      "loadgen_cpu_max_percent": {
+        "median": 28.5,
+        "min": 28.5,
+        "max": 28.5,
+        "n": 1
+      },
+      "target_steal_mean_percent": {
+        "median": 0.09,
+        "min": 0.09,
+        "max": 0.09,
+        "n": 1
+      },
+      "target_busy_mean_percent": {
+        "median": 66.4,
+        "min": 66.4,
+        "max": 66.4,
+        "n": 1
+      },
+      "loadgen_cpu_mean_percent": {
+        "median": 24.7,
+        "min": 24.7,
+        "max": 24.7,
+        "n": 1
+      },
+      "target_busy_during_load_percent": {
+        "median": 66.4,
+        "min": 66.4,
+        "max": 66.4,
+        "n": 1
+      },
+      "generators_cpu_max_percent": null,
+      "steady_anonymous_kb": {
+        "median": 13548.0,
+        "min": 13548.0,
+        "max": 13548.0,
+        "n": 1
+      },
+      "peak_anonymous_kb": {
+        "median": 13568.0,
+        "min": 13568.0,
+        "max": 13568.0,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request_with_ethernet_framing": {
+        "median": 206.1,
+        "min": 206.1,
+        "max": 206.1,
+        "n": 1
+      },
+      "header_space_savings_percent": null,
+      "round27_requests_per_second": null
+    },
+    "T2-Dnew-P0-C16-S10-R1002-KXmlkem-HPACK0": {
+      "runs": [
+        {
+          "run": "pair1-run1",
+          "requests_per_second": 59778.5,
+          "p50_ms": 1.845,
+          "p99_ms": 8.059999999999999,
+          "completed_requests": 1195570,
+          "statuses": {
+            "200": 1195570
+          },
+          "errors": {
+          },
+          "client_tls": {
+            "protocol": "TLSv1.3",
+            "cipher": "TLS_AES_128_GCM_SHA256",
+            "negotiated_group": "X25519MLKEM768",
+            "server_temp_key": null,
+            "alpn": "h2"
+          },
+          "header_space_savings_percent": 68.09,
+          "steady_anonymous_kb": 17664.0,
+          "peak_anonymous_kb": 17688.0,
+          "wire_tx_bytes_per_request_with_ethernet_framing": 50.3,
+          "cpu_us_per_request": 13.274,
+          "alloc_bytes_per_request": 4100.5,
+          "wire_rx_bytes_per_request": 65.85,
+          "wire_tx_bytes_per_request": 47.85,
+          "wire_rx_packets_per_request": 0.1,
+          "wire_tx_packets_per_request": 0.1,
+          "peak_rss_kb": 25300.0,
+          "process_bytes_per_active_connection": -6144,
+          "kernel_bytes_per_active_connection": 0,
+          "target_steal_mean_percent": 0.07,
+          "target_busy_mean_percent": 61.0,
+          "target_busy_during_load_percent": 61.0,
+          "generators": null,
+          "generators_cpu_max_percent": null,
+          "loadgen_cpu_mean_percent": 17.5,
+          "loadgen_cpu_max_percent": 20.9,
+          "excluded": false,
+          "exclusion_reasons": [
+
+          ],
+          "full_handshake_cpu_us_per_connection": 938.226,
+          "full_handshake_client_failures": 0,
+          "full_handshakes_per_second": 784.1,
+          "full_handshake_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / full handshake": 11,
+            "server segments per connection (median)": 9,
+            "server payload bytes per connection (median)": 2135,
+            "server segments holding only a record header, per connection (median)": 1,
+            "complete connections": 1,
+            "handshake X25519MLKEM768 full: client_hello_bytes (median)": 1455.0,
+            "handshake X25519MLKEM768 full: client_handshake_tls_bytes (median)": 1519.0,
+            "handshake X25519MLKEM768 full: server_handshake_tls_bytes (median)": 1841.0,
+            "handshake X25519MLKEM768 full: client_handshake_wire_bytes (median)": 2253.0,
+            "handshake X25519MLKEM768 full: server_handshake_wire_bytes (median)": 2442.5,
+            "handshake X25519MLKEM768 full: client_handshake_frames (median)": 11.0,
+            "handshake X25519MLKEM768 full: server_handshake_frames (median)": 9.0,
+            "handshake X25519MLKEM768 full: connections measured": 4
+          },
+          "connection_setup_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / full handshake": 16,
+            "complete connections": 0,
+            "handshake X25519MLKEM768 full: client_hello_bytes (median)": 1496.0,
+            "handshake X25519MLKEM768 full: client_handshake_tls_bytes (median)": 1560.0,
+            "handshake X25519MLKEM768 full: server_handshake_tls_bytes (median)": 1841.0,
+            "handshake X25519MLKEM768 full: client_handshake_wire_bytes (median)": 2294.0,
+            "handshake X25519MLKEM768 full: server_handshake_wire_bytes (median)": 2520.0,
+            "handshake X25519MLKEM768 full: client_handshake_frames (median)": 11.0,
+            "handshake X25519MLKEM768 full: server_handshake_frames (median)": 10.0,
+            "handshake X25519MLKEM768 full: connections measured": 16
+          },
+          "http2_probe": {
+            "server_settings": {
+              "SETTINGS_HEADER_TABLE_SIZE": 0,
+              "SETTINGS_MAX_CONCURRENT_STREAMS": 256,
+              "SETTINGS_MAX_HEADER_LIST_SIZE": 16384
+            },
+            "reply_headers": [
+              ":status: 200",
+              "content-type: text/plain",
+              "content-length: 6"
+            ]
+          },
+          "kx": "mlkem",
+          "tls_probe_refuses_tls_1_2": true
+        }
+      ],
+      "runs_total": 1,
+      "runs_kept": 1,
+      "profiles_missing_files": {
+      },
+      "profile_cpu_share_percent": {
+      },
+      "per_pair_median_requests_per_second": {
+        "pair1": 59778.5
+      },
+      "per_pair_median_cpu_us_per_request": {
+        "pair1": 13.274
+      },
+      "tls_server_hellos": {
+        "run_full_handshakes (ALPN h2): TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / full handshake": 11,
+        "run_full_handshakes (ALPN h2): complete connections": 1,
+        "run_full_handshakes (ALPN h2): handshake X25519MLKEM768 full: connections measured": 4,
+        "measured run connection setup: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / full handshake": 16,
+        "measured run connection setup: complete connections": 0,
+        "measured run connection setup: handshake X25519MLKEM768 full: connections measured": 16,
+        "run_full_handshakes (ALPN h2): server segments per connection (median of runs)": 9,
+        "run_full_handshakes (ALPN h2): server payload bytes per connection (median of runs)": 2135,
+        "run_full_handshakes (ALPN h2): server segments holding only a record header, per connection (median of runs)": 1,
+        "run_full_handshakes (ALPN h2): handshake X25519MLKEM768 full: client_hello_bytes (median of runs)": 1455.0,
+        "run_full_handshakes (ALPN h2): handshake X25519MLKEM768 full: client_handshake_tls_bytes (median of runs)": 1519.0,
+        "run_full_handshakes (ALPN h2): handshake X25519MLKEM768 full: server_handshake_tls_bytes (median of runs)": 1841.0,
+        "run_full_handshakes (ALPN h2): handshake X25519MLKEM768 full: client_handshake_wire_bytes (median of runs)": 2253.0,
+        "run_full_handshakes (ALPN h2): handshake X25519MLKEM768 full: server_handshake_wire_bytes (median of runs)": 2442.5,
+        "run_full_handshakes (ALPN h2): handshake X25519MLKEM768 full: client_handshake_frames (median of runs)": 11.0,
+        "run_full_handshakes (ALPN h2): handshake X25519MLKEM768 full: server_handshake_frames (median of runs)": 9.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_hello_bytes (median of runs)": 1496.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_handshake_tls_bytes (median of runs)": 1560.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: server_handshake_tls_bytes (median of runs)": 1841.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_handshake_wire_bytes (median of runs)": 2294.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: server_handshake_wire_bytes (median of runs)": 2520.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_handshake_frames (median of runs)": 11.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: server_handshake_frames (median of runs)": 10.0
+      },
+      "tls_probes_refusing_tls_1_2": [
+        true
+      ],
+      "h2load_client_tls": [
+        {
+          "protocol": "TLSv1.3",
+          "cipher": "TLS_AES_128_GCM_SHA256",
+          "negotiated_group": "X25519MLKEM768",
+          "server_temp_key": null,
+          "alpn": "h2"
+        }
+      ],
+      "http2_probes": [
+        {
+          "server_settings": {
+            "SETTINGS_HEADER_TABLE_SIZE": 0,
+            "SETTINGS_MAX_CONCURRENT_STREAMS": 256,
+            "SETTINGS_MAX_HEADER_LIST_SIZE": 16384
+          },
+          "reply_headers": [
+            ":status: 200",
+            "content-type: text/plain",
+            "content-length: 6"
+          ]
+        }
+      ],
+      "group_check": {
+        "expected": "X25519MLKEM768",
+        "seen": [
+          "X25519MLKEM768"
+        ],
+        "valid": true,
+        "reason": null
+      },
+      "invalid": false,
+      "requests_per_second": {
+        "median": 59778.5,
+        "min": 59778.5,
+        "max": 59778.5,
+        "n": 1
+      },
+      "p50_ms": {
+        "median": 1.845,
+        "min": 1.845,
+        "max": 1.845,
+        "n": 1
+      },
+      "p99_ms": {
+        "median": 8.059999999999999,
+        "min": 8.059999999999999,
+        "max": 8.059999999999999,
+        "n": 1
+      },
+      "cpu_us_per_request": {
+        "median": 13.274,
+        "min": 13.274,
+        "max": 13.274,
+        "n": 1
+      },
+      "alloc_bytes_per_request": {
+        "median": 4100.5,
+        "min": 4100.5,
+        "max": 4100.5,
+        "n": 1
+      },
+      "wire_rx_bytes_per_request": {
+        "median": 65.85,
+        "min": 65.85,
+        "max": 65.85,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request": {
+        "median": 47.85,
+        "min": 47.85,
+        "max": 47.85,
+        "n": 1
+      },
+      "wire_rx_packets_per_request": {
+        "median": 0.1,
+        "min": 0.1,
+        "max": 0.1,
+        "n": 1
+      },
+      "wire_tx_packets_per_request": {
+        "median": 0.1,
+        "min": 0.1,
+        "max": 0.1,
+        "n": 1
+      },
+      "peak_rss_kb": {
+        "median": 25300.0,
+        "min": 25300.0,
+        "max": 25300.0,
+        "n": 1
+      },
+      "process_bytes_per_active_connection": {
+        "median": -6144,
+        "min": -6144,
+        "max": -6144,
+        "n": 1
+      },
+      "kernel_bytes_per_active_connection": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "new_connection_requests_per_second": null,
+      "new_connection_cpu_us_per_request": null,
+      "full_handshake_cpu_us_per_connection": {
+        "median": 938.226,
+        "min": 938.226,
+        "max": 938.226,
+        "n": 1
+      },
+      "full_handshakes_per_second": {
+        "median": 784.1,
+        "min": 784.1,
+        "max": 784.1,
+        "n": 1
+      },
+      "loadgen_cpu_max_percent": {
+        "median": 20.9,
+        "min": 20.9,
+        "max": 20.9,
+        "n": 1
+      },
+      "target_steal_mean_percent": {
+        "median": 0.07,
+        "min": 0.07,
+        "max": 0.07,
+        "n": 1
+      },
+      "target_busy_mean_percent": {
+        "median": 61.0,
+        "min": 61.0,
+        "max": 61.0,
+        "n": 1
+      },
+      "loadgen_cpu_mean_percent": {
+        "median": 17.5,
+        "min": 17.5,
+        "max": 17.5,
+        "n": 1
+      },
+      "target_busy_during_load_percent": {
+        "median": 61.0,
+        "min": 61.0,
+        "max": 61.0,
+        "n": 1
+      },
+      "generators_cpu_max_percent": null,
+      "steady_anonymous_kb": {
+        "median": 17664.0,
+        "min": 17664.0,
+        "max": 17664.0,
+        "n": 1
+      },
+      "peak_anonymous_kb": {
+        "median": 17688.0,
+        "min": 17688.0,
+        "max": 17688.0,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request_with_ethernet_framing": {
+        "median": 50.3,
+        "min": 50.3,
+        "max": 50.3,
+        "n": 1
+      },
+      "header_space_savings_percent": {
+        "median": 68.09,
+        "min": 68.09,
+        "max": 68.09,
+        "n": 1
+      },
+      "round27_requests_per_second": null
+    },
+    "T2-Dnew-P1-C16-S10-R1002-KXmlkem": {
+      "runs": [
+        {
+          "run": "pair1-run1",
+          "requests_per_second": 17677.5,
+          "p50_ms": 8.996,
+          "p99_ms": 19.786,
+          "completed_requests": 353550,
+          "statuses": {
+            "200": 353550
+          },
+          "errors": {
+          },
+          "client_tls": {
+            "protocol": "TLSv1.3",
+            "cipher": "TLS_AES_128_GCM_SHA256",
+            "negotiated_group": "X25519MLKEM768",
+            "server_temp_key": null,
+            "alpn": "h2"
+          },
+          "header_space_savings_percent": 94.54,
+          "steady_anonymous_kb": 22056.0,
+          "peak_anonymous_kb": 22352.0,
+          "wire_tx_bytes_per_request_with_ethernet_framing": 184.9,
+          "cpu_us_per_request": 54.533,
+          "alloc_bytes_per_request": 20748.4,
+          "wire_rx_bytes_per_request": 327.26,
+          "wire_tx_bytes_per_request": 178.7,
+          "wire_rx_packets_per_request": 0.33,
+          "wire_tx_packets_per_request": 0.26,
+          "peak_rss_kb": 30328.0,
+          "process_bytes_per_active_connection": 193024,
+          "kernel_bytes_per_active_connection": 0,
+          "target_steal_mean_percent": 0.04,
+          "target_busy_mean_percent": 89.9,
+          "target_busy_during_load_percent": 89.9,
+          "generators": null,
+          "generators_cpu_max_percent": null,
+          "loadgen_cpu_mean_percent": 11.2,
+          "loadgen_cpu_max_percent": 13.1,
+          "excluded": false,
+          "exclusion_reasons": [
+
+          ],
+          "connection_setup_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / full handshake": 16,
+            "complete connections": 0,
+            "handshake X25519MLKEM768 full: client_hello_bytes (median)": 1496.0,
+            "handshake X25519MLKEM768 full: client_handshake_tls_bytes (median)": 1560.0,
+            "handshake X25519MLKEM768 full: server_handshake_tls_bytes (median)": 1841.0,
+            "handshake X25519MLKEM768 full: client_handshake_wire_bytes (median)": 2294.0,
+            "handshake X25519MLKEM768 full: server_handshake_wire_bytes (median)": 2521.0,
+            "handshake X25519MLKEM768 full: client_handshake_frames (median)": 11.0,
+            "handshake X25519MLKEM768 full: server_handshake_frames (median)": 10.0,
+            "handshake X25519MLKEM768 full: connections measured": 16
+          },
+          "http2_probe": {
+            "server_settings": {
+              "SETTINGS_MAX_CONCURRENT_STREAMS": 256,
+              "SETTINGS_MAX_HEADER_LIST_SIZE": 16384
+            },
+            "reply_headers": [
+              ":status: 200",
+              "content-type: application/json",
+              "content-length: 136"
+            ]
+          },
+          "kx": "mlkem",
+          "tls_probe_refuses_tls_1_2": true
+        }
+      ],
+      "runs_total": 1,
+      "runs_kept": 1,
+      "profiles_missing_files": {
+        "pair1-profile": [
+
+        ]
+      },
+      "profile_cpu_share_percent": {
+        "pair1-profile": {
+          "JSON, CBOR and schema": 27.0,
+          "garbage collection": 24.1,
+          "fibers and event loop": 11.2,
+          "kernel network and syscalls": 9.3,
+          "allocation": 8.8,
+          "HTTP/2 framing and streams": 8.3,
+          "other": 4.4,
+          "HTTP/1.1 parse and serialize": 2.5,
+          "HPACK": 1.6,
+          "TLS handshake and state (other)": 1.5,
+          "routing": 1.2,
+          "samples": 9959595860
+        }
+      },
+      "per_pair_median_requests_per_second": {
+        "pair1": 17677.5
+      },
+      "per_pair_median_cpu_us_per_request": {
+        "pair1": 54.533
+      },
+      "tls_server_hellos": {
+        "measured run connection setup: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519MLKEM768 / full handshake": 16,
+        "measured run connection setup: complete connections": 0,
+        "measured run connection setup: handshake X25519MLKEM768 full: connections measured": 16,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_hello_bytes (median of runs)": 1496.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_handshake_tls_bytes (median of runs)": 1560.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: server_handshake_tls_bytes (median of runs)": 1841.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_handshake_wire_bytes (median of runs)": 2294.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: server_handshake_wire_bytes (median of runs)": 2521.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: client_handshake_frames (median of runs)": 11.0,
+        "measured run connection setup: handshake X25519MLKEM768 full: server_handshake_frames (median of runs)": 10.0
+      },
+      "tls_probes_refusing_tls_1_2": [
+        true
+      ],
+      "h2load_client_tls": [
+        {
+          "protocol": "TLSv1.3",
+          "cipher": "TLS_AES_128_GCM_SHA256",
+          "negotiated_group": "X25519MLKEM768",
+          "server_temp_key": null,
+          "alpn": "h2"
+        }
+      ],
+      "http2_probes": [
+        {
+          "server_settings": {
+            "SETTINGS_MAX_CONCURRENT_STREAMS": 256,
+            "SETTINGS_MAX_HEADER_LIST_SIZE": 16384
+          },
+          "reply_headers": [
+            ":status: 200",
+            "content-type: application/json",
+            "content-length: 136"
+          ]
+        }
+      ],
+      "group_check": {
+        "expected": "X25519MLKEM768",
+        "seen": [
+          "X25519MLKEM768"
+        ],
+        "valid": true,
+        "reason": null
+      },
+      "invalid": false,
+      "requests_per_second": {
+        "median": 17677.5,
+        "min": 17677.5,
+        "max": 17677.5,
+        "n": 1
+      },
+      "p50_ms": {
+        "median": 8.996,
+        "min": 8.996,
+        "max": 8.996,
+        "n": 1
+      },
+      "p99_ms": {
+        "median": 19.786,
+        "min": 19.786,
+        "max": 19.786,
+        "n": 1
+      },
+      "cpu_us_per_request": {
+        "median": 54.533,
+        "min": 54.533,
+        "max": 54.533,
+        "n": 1
+      },
+      "alloc_bytes_per_request": {
+        "median": 20748.4,
+        "min": 20748.4,
+        "max": 20748.4,
+        "n": 1
+      },
+      "wire_rx_bytes_per_request": {
+        "median": 327.26,
+        "min": 327.26,
+        "max": 327.26,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request": {
+        "median": 178.7,
+        "min": 178.7,
+        "max": 178.7,
+        "n": 1
+      },
+      "wire_rx_packets_per_request": {
+        "median": 0.33,
+        "min": 0.33,
+        "max": 0.33,
+        "n": 1
+      },
+      "wire_tx_packets_per_request": {
+        "median": 0.26,
+        "min": 0.26,
+        "max": 0.26,
+        "n": 1
+      },
+      "peak_rss_kb": {
+        "median": 30328.0,
+        "min": 30328.0,
+        "max": 30328.0,
+        "n": 1
+      },
+      "process_bytes_per_active_connection": {
+        "median": 193024,
+        "min": 193024,
+        "max": 193024,
+        "n": 1
+      },
+      "kernel_bytes_per_active_connection": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "new_connection_requests_per_second": null,
+      "new_connection_cpu_us_per_request": null,
+      "full_handshake_cpu_us_per_connection": null,
+      "full_handshakes_per_second": null,
+      "loadgen_cpu_max_percent": {
+        "median": 13.1,
+        "min": 13.1,
+        "max": 13.1,
+        "n": 1
+      },
+      "target_steal_mean_percent": {
+        "median": 0.04,
+        "min": 0.04,
+        "max": 0.04,
+        "n": 1
+      },
+      "target_busy_mean_percent": {
+        "median": 89.9,
+        "min": 89.9,
+        "max": 89.9,
+        "n": 1
+      },
+      "loadgen_cpu_mean_percent": {
+        "median": 11.2,
+        "min": 11.2,
+        "max": 11.2,
+        "n": 1
+      },
+      "target_busy_during_load_percent": {
+        "median": 89.9,
+        "min": 89.9,
+        "max": 89.9,
+        "n": 1
+      },
+      "generators_cpu_max_percent": null,
+      "steady_anonymous_kb": {
+        "median": 22056.0,
+        "min": 22056.0,
+        "max": 22056.0,
+        "n": 1
+      },
+      "peak_anonymous_kb": {
+        "median": 22352.0,
+        "min": 22352.0,
+        "max": 22352.0,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request_with_ethernet_framing": {
+        "median": 184.9,
+        "min": 184.9,
+        "max": 184.9,
+        "n": 1
+      },
+      "header_space_savings_percent": {
+        "median": 94.54,
+        "min": 94.54,
+        "max": 94.54,
+        "n": 1
+      },
+      "round27_requests_per_second": null
+    },
+    "T2-Dnew-P1-C16-S10-R1002-KXx25519": {
+      "runs": [
+        {
+          "run": "pair1-run1",
+          "requests_per_second": 17352.5,
+          "p50_ms": 9.086,
+          "p99_ms": 19.687,
+          "completed_requests": 347050,
+          "statuses": {
+            "200": 347050
+          },
+          "errors": {
+          },
+          "client_tls": {
+            "protocol": "TLSv1.3",
+            "cipher": "TLS_AES_128_GCM_SHA256",
+            "negotiated_group": "x25519",
+            "server_temp_key": "X25519 253 bits",
+            "alpn": "h2"
+          },
+          "header_space_savings_percent": 94.54,
+          "steady_anonymous_kb": 20784.0,
+          "peak_anonymous_kb": 21072.0,
+          "wire_tx_bytes_per_request_with_ethernet_framing": 186.1,
+          "cpu_us_per_request": 55.525,
+          "alloc_bytes_per_request": 20744.4,
+          "wire_rx_bytes_per_request": 328.77,
+          "wire_tx_bytes_per_request": 179.58,
+          "wire_rx_packets_per_request": 0.35,
+          "wire_tx_packets_per_request": 0.27,
+          "peak_rss_kb": 28816.0,
+          "process_bytes_per_active_connection": 114176,
+          "kernel_bytes_per_active_connection": 0,
+          "target_steal_mean_percent": 0.08,
+          "target_busy_mean_percent": 86.4,
+          "target_busy_during_load_percent": 86.4,
+          "generators": null,
+          "generators_cpu_max_percent": null,
+          "loadgen_cpu_mean_percent": 11.9,
+          "loadgen_cpu_max_percent": 13.5,
+          "excluded": false,
+          "exclusion_reasons": [
+
+          ],
+          "connection_setup_server_hellos": {
+            "TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 16,
+            "complete connections": 0,
+            "handshake X25519 full: client_hello_bytes (median)": 1496.0,
+            "handshake X25519 full: client_handshake_tls_bytes (median)": 1560.0,
+            "handshake X25519 full: server_handshake_tls_bytes (median)": 753.0,
+            "handshake X25519 full: client_handshake_wire_bytes (median)": 2294.0,
+            "handshake X25519 full: server_handshake_wire_bytes (median)": 1356.0,
+            "handshake X25519 full: client_handshake_frames (median)": 11.0,
+            "handshake X25519 full: server_handshake_frames (median)": 9.0,
+            "handshake X25519 full: connections measured": 16
+          },
+          "http2_probe": {
+            "server_settings": {
+              "SETTINGS_MAX_CONCURRENT_STREAMS": 256,
+              "SETTINGS_MAX_HEADER_LIST_SIZE": 16384
+            },
+            "reply_headers": [
+              ":status: 200",
+              "content-type: application/json",
+              "content-length: 136"
+            ]
+          },
+          "kx": "x25519",
+          "tls_probe_refuses_tls_1_2": true
+        }
+      ],
+      "runs_total": 1,
+      "runs_kept": 1,
+      "profiles_missing_files": {
+      },
+      "profile_cpu_share_percent": {
+      },
+      "per_pair_median_requests_per_second": {
+        "pair1": 17352.5
+      },
+      "per_pair_median_cpu_us_per_request": {
+        "pair1": 55.525
+      },
+      "tls_server_hellos": {
+        "measured run connection setup: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake": 16,
+        "measured run connection setup: complete connections": 0,
+        "measured run connection setup: handshake X25519 full: connections measured": 16,
+        "measured run connection setup: handshake X25519 full: client_hello_bytes (median of runs)": 1496.0,
+        "measured run connection setup: handshake X25519 full: client_handshake_tls_bytes (median of runs)": 1560.0,
+        "measured run connection setup: handshake X25519 full: server_handshake_tls_bytes (median of runs)": 753.0,
+        "measured run connection setup: handshake X25519 full: client_handshake_wire_bytes (median of runs)": 2294.0,
+        "measured run connection setup: handshake X25519 full: server_handshake_wire_bytes (median of runs)": 1356.0,
+        "measured run connection setup: handshake X25519 full: client_handshake_frames (median of runs)": 11.0,
+        "measured run connection setup: handshake X25519 full: server_handshake_frames (median of runs)": 9.0
+      },
+      "tls_probes_refusing_tls_1_2": [
+        true
+      ],
+      "h2load_client_tls": [
+        {
+          "protocol": "TLSv1.3",
+          "cipher": "TLS_AES_128_GCM_SHA256",
+          "negotiated_group": "x25519",
+          "server_temp_key": "X25519 253 bits",
+          "alpn": "h2"
+        }
+      ],
+      "http2_probes": [
+        {
+          "server_settings": {
+            "SETTINGS_MAX_CONCURRENT_STREAMS": 256,
+            "SETTINGS_MAX_HEADER_LIST_SIZE": 16384
+          },
+          "reply_headers": [
+            ":status: 200",
+            "content-type: application/json",
+            "content-length: 136"
+          ]
+        }
+      ],
+      "group_check": {
+        "expected": "X25519",
+        "seen": [
+          "X25519"
+        ],
+        "valid": true,
+        "reason": null
+      },
+      "invalid": false,
+      "requests_per_second": {
+        "median": 17352.5,
+        "min": 17352.5,
+        "max": 17352.5,
+        "n": 1
+      },
+      "p50_ms": {
+        "median": 9.086,
+        "min": 9.086,
+        "max": 9.086,
+        "n": 1
+      },
+      "p99_ms": {
+        "median": 19.687,
+        "min": 19.687,
+        "max": 19.687,
+        "n": 1
+      },
+      "cpu_us_per_request": {
+        "median": 55.525,
+        "min": 55.525,
+        "max": 55.525,
+        "n": 1
+      },
+      "alloc_bytes_per_request": {
+        "median": 20744.4,
+        "min": 20744.4,
+        "max": 20744.4,
+        "n": 1
+      },
+      "wire_rx_bytes_per_request": {
+        "median": 328.77,
+        "min": 328.77,
+        "max": 328.77,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request": {
+        "median": 179.58,
+        "min": 179.58,
+        "max": 179.58,
+        "n": 1
+      },
+      "wire_rx_packets_per_request": {
+        "median": 0.35,
+        "min": 0.35,
+        "max": 0.35,
+        "n": 1
+      },
+      "wire_tx_packets_per_request": {
+        "median": 0.27,
+        "min": 0.27,
+        "max": 0.27,
+        "n": 1
+      },
+      "peak_rss_kb": {
+        "median": 28816.0,
+        "min": 28816.0,
+        "max": 28816.0,
+        "n": 1
+      },
+      "process_bytes_per_active_connection": {
+        "median": 114176,
+        "min": 114176,
+        "max": 114176,
+        "n": 1
+      },
+      "kernel_bytes_per_active_connection": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "new_connection_requests_per_second": null,
+      "new_connection_cpu_us_per_request": null,
+      "full_handshake_cpu_us_per_connection": null,
+      "full_handshakes_per_second": null,
+      "loadgen_cpu_max_percent": {
+        "median": 13.5,
+        "min": 13.5,
+        "max": 13.5,
+        "n": 1
+      },
+      "target_steal_mean_percent": {
+        "median": 0.08,
+        "min": 0.08,
+        "max": 0.08,
+        "n": 1
+      },
+      "target_busy_mean_percent": {
+        "median": 86.4,
+        "min": 86.4,
+        "max": 86.4,
+        "n": 1
+      },
+      "loadgen_cpu_mean_percent": {
+        "median": 11.9,
+        "min": 11.9,
+        "max": 11.9,
+        "n": 1
+      },
+      "target_busy_during_load_percent": {
+        "median": 86.4,
+        "min": 86.4,
+        "max": 86.4,
+        "n": 1
+      },
+      "generators_cpu_max_percent": null,
+      "steady_anonymous_kb": {
+        "median": 20784.0,
+        "min": 20784.0,
+        "max": 20784.0,
+        "n": 1
+      },
+      "peak_anonymous_kb": {
+        "median": 21072.0,
+        "min": 21072.0,
+        "max": 21072.0,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request_with_ethernet_framing": {
+        "median": 186.1,
+        "min": 186.1,
+        "max": 186.1,
+        "n": 1
+      },
+      "header_space_savings_percent": {
+        "median": 94.54,
+        "min": 94.54,
+        "max": 94.54,
+        "n": 1
+      },
+      "round27_requests_per_second": null
+    },
+    "T2c-Dnew-P0-C16-S10-R1002-trim": {
+      "runs": [
+        {
+          "run": "pair1-run1",
+          "requests_per_second": 78854.5,
+          "p50_ms": 1.418,
+          "p99_ms": 6.688000000000001,
+          "completed_requests": 1577090,
+          "statuses": {
+            "200": 1577090
+          },
+          "errors": {
+          },
+          "client_tls": {
+            "protocol": null,
+            "cipher": null,
+            "negotiated_group": null,
+            "server_temp_key": null,
+            "alpn": "h2c"
+          },
+          "header_space_savings_percent": 92.0,
+          "steady_anonymous_kb": 20708.0,
+          "peak_anonymous_kb": 20732.0,
+          "wire_tx_bytes_per_request_with_ethernet_framing": 20.0,
+          "cpu_us_per_request": 10.253,
+          "alloc_bytes_per_request": 3668.8,
+          "wire_rx_bytes_per_request": 33.62,
+          "wire_tx_bytes_per_request": 17.61,
+          "wire_rx_packets_per_request": 0.1,
+          "wire_tx_packets_per_request": 0.1,
+          "peak_rss_kb": 28212.0,
+          "process_bytes_per_active_connection": 266496,
+          "kernel_bytes_per_active_connection": 0,
+          "target_steal_mean_percent": 0.08,
+          "target_busy_mean_percent": 65.0,
+          "target_busy_during_load_percent": 65.0,
+          "generators": null,
+          "generators_cpu_max_percent": null,
+          "loadgen_cpu_mean_percent": 16.0,
+          "loadgen_cpu_max_percent": 23.7,
+          "excluded": false,
+          "exclusion_reasons": [
+
+          ],
+          "http2_probe": {
+            "server_settings": {
+              "SETTINGS_MAX_CONCURRENT_STREAMS": 256,
+              "SETTINGS_MAX_HEADER_LIST_SIZE": 16384
+            },
+            "reply_headers": [
+              ":status: 200",
+              "content-length: 0"
+            ]
+          },
+          "kx": null
+        }
+      ],
+      "runs_total": 1,
+      "runs_kept": 1,
+      "profiles_missing_files": {
+      },
+      "profile_cpu_share_percent": {
+      },
+      "per_pair_median_requests_per_second": {
+        "pair1": 78854.5
+      },
+      "per_pair_median_cpu_us_per_request": {
+        "pair1": 10.253
+      },
+      "tls_server_hellos": {
+      },
+      "tls_probes_refusing_tls_1_2": [
+
+      ],
+      "h2load_client_tls": [
+        {
+          "protocol": null,
+          "cipher": null,
+          "negotiated_group": null,
+          "server_temp_key": null,
+          "alpn": "h2c"
+        }
+      ],
+      "http2_probes": [
+        {
+          "server_settings": {
+            "SETTINGS_MAX_CONCURRENT_STREAMS": 256,
+            "SETTINGS_MAX_HEADER_LIST_SIZE": 16384
+          },
+          "reply_headers": [
+            ":status: 200",
+            "content-length: 0"
+          ]
+        }
+      ],
+      "requests_per_second": {
+        "median": 78854.5,
+        "min": 78854.5,
+        "max": 78854.5,
+        "n": 1
+      },
+      "p50_ms": {
+        "median": 1.418,
+        "min": 1.418,
+        "max": 1.418,
+        "n": 1
+      },
+      "p99_ms": {
+        "median": 6.688000000000001,
+        "min": 6.688000000000001,
+        "max": 6.688000000000001,
+        "n": 1
+      },
+      "cpu_us_per_request": {
+        "median": 10.253,
+        "min": 10.253,
+        "max": 10.253,
+        "n": 1
+      },
+      "alloc_bytes_per_request": {
+        "median": 3668.8,
+        "min": 3668.8,
+        "max": 3668.8,
+        "n": 1
+      },
+      "wire_rx_bytes_per_request": {
+        "median": 33.62,
+        "min": 33.62,
+        "max": 33.62,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request": {
+        "median": 17.61,
+        "min": 17.61,
+        "max": 17.61,
+        "n": 1
+      },
+      "wire_rx_packets_per_request": {
+        "median": 0.1,
+        "min": 0.1,
+        "max": 0.1,
+        "n": 1
+      },
+      "wire_tx_packets_per_request": {
+        "median": 0.1,
+        "min": 0.1,
+        "max": 0.1,
+        "n": 1
+      },
+      "peak_rss_kb": {
+        "median": 28212.0,
+        "min": 28212.0,
+        "max": 28212.0,
+        "n": 1
+      },
+      "process_bytes_per_active_connection": {
+        "median": 266496,
+        "min": 266496,
+        "max": 266496,
+        "n": 1
+      },
+      "kernel_bytes_per_active_connection": {
+        "median": 0,
+        "min": 0,
+        "max": 0,
+        "n": 1
+      },
+      "new_connection_requests_per_second": null,
+      "new_connection_cpu_us_per_request": null,
+      "full_handshake_cpu_us_per_connection": null,
+      "full_handshakes_per_second": null,
+      "loadgen_cpu_max_percent": {
+        "median": 23.7,
+        "min": 23.7,
+        "max": 23.7,
+        "n": 1
+      },
+      "target_steal_mean_percent": {
+        "median": 0.08,
+        "min": 0.08,
+        "max": 0.08,
+        "n": 1
+      },
+      "target_busy_mean_percent": {
+        "median": 65.0,
+        "min": 65.0,
+        "max": 65.0,
+        "n": 1
+      },
+      "loadgen_cpu_mean_percent": {
+        "median": 16.0,
+        "min": 16.0,
+        "max": 16.0,
+        "n": 1
+      },
+      "target_busy_during_load_percent": {
+        "median": 65.0,
+        "min": 65.0,
+        "max": 65.0,
+        "n": 1
+      },
+      "generators_cpu_max_percent": null,
+      "steady_anonymous_kb": {
+        "median": 20708.0,
+        "min": 20708.0,
+        "max": 20708.0,
+        "n": 1
+      },
+      "peak_anonymous_kb": {
+        "median": 20732.0,
+        "min": 20732.0,
+        "max": 20732.0,
+        "n": 1
+      },
+      "wire_tx_bytes_per_request_with_ethernet_framing": {
+        "median": 20.0,
+        "min": 20.0,
+        "max": 20.0,
+        "n": 1
+      },
+      "header_space_savings_percent": {
+        "median": 92.0,
+        "min": 92.0,
+        "max": 92.0,
+        "n": 1
+      },
+      "round27_requests_per_second": null
+    }
+  },
+  "idle_cells": {
+    "T2-Dnew-idle-R1002-KXmlkem": {
+      "kind": "idle",
+      "pairs": {
+        "pair1-idle": {
+          "method": "fresh server, warmed with 15 s of P0 at 16 connections, settled 10 s; the holder opens keep-alive connections in batches of 250, each completes its handshake and one GET, then idles; the harness approves each next batch only while the server is the same process and the target's MemAvailable is above the floor; at each level the target is read after half the pause (at most 15 s); per-connection bytes are (value at the level - value at level 0) / connections held",
+          "levels": [
+            1000
+          ],
+          "pause_seconds": 10,
+          "batch": 250,
+          "memory_floor_kb": 32768,
+          "outcome": "complete",
+          "rows": [
+            {
+              "label": "level 0",
+              "held_by_client": 0,
+              "established_on_target": 0,
+              "process_rss_kb": 21096,
+              "process_anonymous_kb": 13096,
+              "kernel_tcp_mem_pages": 0,
+              "tcp_inuse": 5,
+              "meminfo_kb": {
+                "MemTotal": 469220,
+                "MemFree": 45148,
+                "MemAvailable": 302300,
+                "Slab": 76188,
+                "SReclaimable": 34788,
+                "SUnreclaim": 41400,
+                "KernelStack": 2048,
+                "PageTables": 2456
+              },
+              "gc": {
+                "unix_ms": 1796391192178,
+                "heap_size": 11378688,
+                "free_bytes": 749568,
+                "unmapped_bytes": 0,
+                "bytes_since_gc": 4308240,
+                "total_bytes": 421890464,
+                "gc_no": 102
+              },
+              "per_connection_bytes": {
+                "process_rss": null,
+                "process_anonymous": null,
+                "kernel_tcp_buffers": null,
+                "kernel_slab": null,
+                "whole_machine_mem_available_drop": null
+              }
+            },
+            {
+              "label": "AT 1000",
+              "held_by_client": 1000,
+              "established_on_target": 1000,
+              "process_rss_kb": 183436,
+              "process_anonymous_kb": 175436,
+              "kernel_tcp_mem_pages": 0,
+              "tcp_inuse": 1005,
+              "meminfo_kb": {
+                "MemTotal": 469220,
+                "MemFree": 16664,
+                "MemAvailable": 122572,
+                "Slab": 79096,
+                "SReclaimable": 32888,
+                "SUnreclaim": 46208,
+                "KernelStack": 2080,
+                "PageTables": 14788
+              },
+              "gc": {
+                "unix_ms": 1796391201704,
+                "heap_size": 132571136,
+                "free_bytes": 15015936,
+                "unmapped_bytes": 0,
+                "bytes_since_gc": 12690880,
+                "total_bytes": 595598036,
+                "gc_no": 113
+              },
+              "per_connection_bytes": {
+                "process_rss": 166236,
+                "process_anonymous": 166236,
+                "kernel_tcp_buffers": 0,
+                "kernel_slab": 2978,
+                "whole_machine_mem_available_drop": 184041
+              }
+            },
+            {
+              "label": "after close",
+              "held_by_client": 0,
+              "established_on_target": 0,
+              "process_rss_kb": 144268,
+              "process_anonymous_kb": 136268,
+              "kernel_tcp_mem_pages": 0,
+              "tcp_inuse": 5,
+              "meminfo_kb": {
+                "MemTotal": 469220,
+                "MemFree": 69088,
+                "MemAvailable": 174436,
+                "Slab": 74612,
+                "SReclaimable": 31996,
+                "SUnreclaim": 42616,
+                "KernelStack": 2080,
+                "PageTables": 5788
+              },
+              "gc": {
+                "unix_ms": 1796391217757,
+                "heap_size": 132571136,
+                "free_bytes": 13324288,
+                "unmapped_bytes": 0,
+                "bytes_since_gc": 14501376,
+                "total_bytes": 597408532,
+                "gc_no": 113
+              },
+              "per_connection_bytes": {
+                "process_rss": null,
+                "process_anonymous": null,
+                "kernel_tcp_buffers": null,
+                "kernel_slab": null,
+                "whole_machine_mem_available_drop": null
+              }
+            }
+          ],
+          "missing_files": [
+
+          ]
+        }
+      },
+      "by_level": {
+        "level 0": {
+          "pairs": 1,
+          "held_by_client": [
+            0
+          ],
+          "established_on_target": [
+            0
+          ],
+          "process_rss_kb": [
+            21096
+          ],
+          "mem_available_kb": [
+            302300
+          ],
+          "per_connection_bytes_median": {
+            "process_rss": null,
+            "process_anonymous": null,
+            "kernel_tcp_buffers": null,
+            "kernel_slab": null,
+            "whole_machine_mem_available_drop": null
+          },
+          "per_connection_bytes_range": {
+            "process_rss": null,
+            "process_anonymous": null,
+            "kernel_tcp_buffers": null,
+            "kernel_slab": null,
+            "whole_machine_mem_available_drop": null
+          }
+        },
+        "AT 1000": {
+          "pairs": 1,
+          "held_by_client": [
+            1000
+          ],
+          "established_on_target": [
+            1000
+          ],
+          "process_rss_kb": [
+            183436
+          ],
+          "mem_available_kb": [
+            122572
+          ],
+          "per_connection_bytes_median": {
+            "process_rss": 166236,
+            "process_anonymous": 166236,
+            "kernel_tcp_buffers": 0,
+            "kernel_slab": 2978,
+            "whole_machine_mem_available_drop": 184041
+          },
+          "per_connection_bytes_range": {
+            "process_rss": [
+              166236,
+              166236
+            ],
+            "process_anonymous": [
+              166236,
+              166236
+            ],
+            "kernel_tcp_buffers": [
+              0,
+              0
+            ],
+            "kernel_slab": [
+              2978,
+              2978
+            ],
+            "whole_machine_mem_available_drop": [
+              184041,
+              184041
+            ]
+          }
+        },
+        "after close": {
+          "pairs": 1,
+          "held_by_client": [
+            0
+          ],
+          "established_on_target": [
+            0
+          ],
+          "process_rss_kb": [
+            144268
+          ],
+          "mem_available_kb": [
+            174436
+          ],
+          "per_connection_bytes_median": {
+            "process_rss": null,
+            "process_anonymous": null,
+            "kernel_tcp_buffers": null,
+            "kernel_slab": null,
+            "whole_machine_mem_available_drop": null
+          },
+          "per_connection_bytes_range": {
+            "process_rss": null,
+            "process_anonymous": null,
+            "kernel_tcp_buffers": null,
+            "kernel_slab": null,
+            "whole_machine_mem_available_drop": null
+          }
+        }
+      },
+      "memory_stops": {
+      }
+    }
+  },
+  "server_starts": {
+    "amber-bench dold --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem": {
+      "starts": 1,
+      "seconds_until_listening_including_ssh_median": 0.67,
+      "rss_kb_at_rest_median": 16800,
+      "anonymous_kb_at_rest_median": 6500
+    },
+    "amber-bench dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519": {
+      "starts": 3,
+      "seconds_until_listening_including_ssh_median": 0.69,
+      "rss_kb_at_rest_median": 12972,
+      "anonymous_kb_at_rest_median": 5504
+    },
+    "amber-bench dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519": {
+      "starts": 2,
+      "seconds_until_listening_including_ssh_median": 0.7,
+      "rss_kb_at_rest_median": 12614.0,
+      "anonymous_kb_at_rest_median": 5510.0
+    },
+    "amber-bench dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --http2 --max-concurrent-streams=256 --trim-response-headers": {
+      "starts": 1,
+      "seconds_until_listening_including_ssh_median": 0.69,
+      "rss_kb_at_rest_median": 12788,
+      "anonymous_kb_at_rest_median": 5500
+    },
+    "amber-bench dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 --hpack-table-size=0": {
+      "starts": 1,
+      "seconds_until_listening_including_ssh_median": 0.71,
+      "rss_kb_at_rest_median": 12680,
+      "anonymous_kb_at_rest_median": 5516
+    },
+    "amber-bench-profile dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519": {
+      "starts": 1,
+      "seconds_until_listening_including_ssh_median": 0.73,
+      "rss_kb_at_rest_median": 12316,
+      "anonymous_kb_at_rest_median": 5244
+    }
+  },
+  "link_proof": {
+    "dnew": {
+      "pcre2_": 0,
+      "SSL_": 0,
+      "OPENSSL_": 0,
+      "EVP_": 0,
+      "yaml_": 0,
+      "GC_": 0,
+      "xml": 0,
+      "inflate": 0,
+      "iconv": 0,
+      "needed": [
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "runpath": null
+    },
+    "dold": {
+      "pcre2_": 13,
+      "SSL_": 40,
+      "OPENSSL_": 40,
+      "EVP_": 0,
+      "yaml_": 21,
+      "GC_": 0,
+      "xml": 0,
+      "inflate": 4,
+      "iconv": 3,
+      "needed": [
+        "libyaml-0.so.2",
+        "libssl.so.3",
+        "libcrypto.so.3",
+        "libz.so.1",
+        "libpcre2-8.so.0",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "runpath": null
+    }
+  }
+}

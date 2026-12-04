@@ -1,0 +1,82 @@
+{
+  "card": "AC9",
+  "pairs": 1,
+  "runs_per_cell": 7,
+  "warmup_seconds": 15,
+  "measured_seconds": 30,
+  "handshake_seconds": 5,
+  "profile_seconds": 20,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0 and AC1: no dedicated-CPU size in nyc1, so the load generator is the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "binaries": {
+    "r27": {
+      "commit": "36bbceac51ee641082c1955c547caa941b93ff28",
+      "compiler": "D-old",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_openssl"
+      ],
+      "overlay": [
+        "benchmarks/schema_contract_http_server.cr"
+      ],
+      "tls_library": "OpenSSL (Ubuntu libssl3)",
+      "note": "Round 27 source with today's benchmark server file (it adds the diagnostics hook and the OpenSSL listener, which stock Crystal provides)"
+    },
+    "ac9": {
+      "commit": "HEAD",
+      "compiler": "D-old",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_openssl"
+      ],
+      "tls_library": "OpenSSL (Ubuntu libssl3)",
+      "note": "v2-dev with AC9's request-path change"
+    }
+  },
+  "purpose": "AC9 recheck: the two cells that missed 3% in sessions ac9-202612041337/38 (T1 P1 C16 and T0 P0 C256), Round 27 against AC9 after review-1, each profiled; same droplets, alternating runs. One pair (the account had 4 free droplet slots); 7 runs per cell.",
+  "cells": [
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "r27",
+      "profile": true
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-old",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "ac9",
+      "profile": true
+    },
+    {
+      "transport": "T0",
+      "dependency_chain": "D-old",
+      "payload": "P0",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "r27",
+      "profile": true
+    },
+    {
+      "transport": "T0",
+      "dependency_chain": "D-old",
+      "payload": "P0",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "ac9",
+      "profile": true
+    }
+  ]
+}

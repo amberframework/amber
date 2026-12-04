@@ -14,10 +14,14 @@ module Amber::Configuration
         config.tcp_nodelay?.should be_true
       end
 
-      it "is tuned for a 1 vCPU, 512 MB host: a 4,096 backlog and at most 3,000 connections" do
+      it "has a 4,096 backlog and, as before these settings, no connection limit or idle timeouts" do
         config = ServerConfig.new
         config.listen_backlog.should eq 4_096
-        config.max_connections.should eq 3_000
+        config.max_connections.should eq 0
+        config.keep_alive_timeout_seconds.should eq 0
+        config.request_head_timeout_seconds.should eq 0
+        config.request_body_timeout_seconds.should eq 0
+        config.write_timeout_seconds.should eq 0
         config.gc_free_space_divisor.should eq 0
       end
 
@@ -237,6 +241,56 @@ module Amber::Configuration
           expect_raises(Amber::Exceptions::ConfigurationError, /listen_backlog must be between 1 and 65535/) do
             config.validate!
           end
+        end
+      end
+
+      it "reads the keep-alive, request head, request body and write timeouts from YAML" do
+        config = ServerConfig.from_yaml(<<-YAML)
+        keep_alive_timeout_seconds: 60
+        request_head_timeout_seconds: 10
+        request_body_timeout_seconds: 30
+        write_timeout_seconds: 30
+        YAML
+
+        config.keep_alive_timeout_seconds.should eq 60
+        config.request_head_timeout_seconds.should eq 10
+        config.request_body_timeout_seconds.should eq 30
+        config.write_timeout_seconds.should eq 30
+        config.validate!
+      end
+
+      it "rejects a negative connection timeout" do
+        config = ServerConfig.new
+        config.keep_alive_timeout_seconds = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /keep_alive_timeout_seconds must be 0/) do
+          config.validate!
+        end
+
+        config = ServerConfig.new
+        config.request_head_timeout_seconds = -5
+        expect_raises(Amber::Exceptions::ConfigurationError, /request_head_timeout_seconds must be 0/) do
+          config.validate!
+        end
+
+        config = ServerConfig.new
+        config.write_timeout_seconds = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /write_timeout_seconds must be 0/) do
+          config.validate!
+        end
+
+        config = ServerConfig.new
+        config.request_body_timeout_seconds = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /request_body_timeout_seconds must be 0/) do
+          config.validate!
+        end
+      end
+
+      it "checks connection settings changed after loading, through check_connection_settings!" do
+        config = ServerConfig.new
+        config.validate!
+        config.max_connections = -3
+        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be 0/) do
+          config.check_connection_settings!
         end
       end
 

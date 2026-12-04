@@ -1,0 +1,1 @@
+Session ac9-202612041313 failed while building: v2-dev now depends on Mica and Beryl, and the harness built from git archive without installing shards (AC1 predates those dependencies). Droplets were destroyed (cleanup/doctl-after.txt); cost $0.13. Fixed by install_shards in round28.rb.

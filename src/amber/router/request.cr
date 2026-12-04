@@ -70,13 +70,17 @@ class HTTP::Request
 
   # Checks the raw query string pair by pair against `param_budget` before
   # Crystal parses it. A rejected query raises on every access, so a caught
-  # error never exposes an unchecked parse.
+  # error never exposes an unchecked parse. A request with no query string
+  # has no pairs to check, so it skips the scan and allocates nothing for it.
   def query_params : URI::Params
     if parsed = @query_params
       return parsed
     end
 
-    param_budget.each_form_pair(raw_query_io) { }
+    raw_query = raw_query_bytes
+    # Read-only, passed positionally: Crystal 1.20 names the parameter
+    # `writeable` and 1.21 `writable`.
+    param_budget.each_form_pair(IO::Memory.new(raw_query, false)) { } unless raw_query.empty?
     previous_def
   end
 
@@ -148,21 +152,18 @@ class HTTP::Request
     router.socket_route_defined?(self)
   end
 
-  # The raw query as an IO. Before the URI is parsed this reads the request
-  # target in place, so a rejected query is never copied.
-  private def raw_query_io : IO
-    if @uri
-      return IO::Memory.new(query || "")
-    end
+  # The raw query's bytes, read in place: from the parsed URI once there is
+  # one, otherwise from the request target, so a rejected query is never
+  # copied.
+  private def raw_query_bytes : Bytes
+    return (query || "").to_slice if @uri
 
     target = @resource.to_slice
     query_start = target.index(QUERY_START)
-    return IO::Memory.new(Bytes.empty) unless query_start
+    return Bytes.empty unless query_start
 
     query_end = target.index(FRAGMENT_START, query_start + 1) || target.size
-    # Read-only, passed positionally: Crystal 1.20 names the parameter
-    # `writeable` and 1.21 `writable`.
-    IO::Memory.new(target[query_start + 1, query_end - query_start - 1], false)
+    target[query_start + 1, query_end - query_start - 1]
   end
 
   # Closes and removes the tempfiles of this request's uploads. Amber calls

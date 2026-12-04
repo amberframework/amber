@@ -24,14 +24,15 @@ module Amber::HTTP2
     end
 
     # Returns the connection limits of *config*: its preset, with the
-    # stream counts, windows and header list size it sets.
+    # stream counts, windows, header table size and header list size it
+    # sets.
     def self.limits_for(config : Amber::Configuration::HTTP2Config) : ::Mica::HTTP2::ConnectionLimits
       preset = config.uses_internal_server_limits? ? ::Mica::HTTP2::ConnectionLimits::INTERNAL_SERVER : ::Mica::HTTP2::ConnectionLimits::PUBLIC_SERVER
       max_header_list_bytes = config.max_header_list_bytes || preset.max_header_list_bytes
       hpack_limits = ::Mica::HPACK::DecodeLimits.custom(
         max_header_list_bytes: Math.max(max_header_list_bytes, preset.hpack_limits.max_header_list_bytes),
         max_header_block_bytes: preset.hpack_limits.max_header_block_bytes,
-        max_table_bytes: preset.hpack_limits.max_table_bytes,
+        max_table_bytes: config.header_table_size || preset.hpack_limits.max_table_bytes,
         work_per_unit: preset.hpack_limits.work_per_unit,
         base_work: preset.hpack_limits.base_work,
         work_ceiling: preset.hpack_limits.work_ceiling,

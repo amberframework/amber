@@ -1,0 +1,3 @@
+host amber-capacity-ac3-202612041831-p1-gen1-loadgen-exp202612042131 vcpus 2
+start 1796410510
+/usr/local/bin/oha -z 60s --wait-ongoing-requests-after-deadline -c 86 -m POST --no-tui --output-format json -o /tmp/split-T1-Dnew-P1-C256-R1002-KXmlkem-LG3xs-2vcpu-4gb-pair1-run3/load.json -D /opt/amber-bench/payloads/request.json -T application/json -A application/json --insecure https://10.161.0.4:41019/bench/validated 

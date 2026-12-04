@@ -1,0 +1,3 @@
+host amber-capacity-ac3-202612041831-p1-gen1-loadgen-exp202612042131 vcpus 2
+start 1796409888
+/opt/amber-bench/h2tools/bin/h2load -D 60 -c 86 -m 10 -t 2 --groups=\*X25519MLKEM768:\*X25519:P-256 -d /opt/amber-bench/payloads/request.json -H content-type:\ application/json -H accept:\ application/json https://10.161.0.4:41019/bench/validated 

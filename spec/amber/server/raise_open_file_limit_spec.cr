@@ -30,9 +30,24 @@ describe Amber::Server::RaiseOpenFileLimit do
         limits.rlim_cur = typeof(limits.rlim_cur).new(256)
         LibAmberResource.setrlimit(LibC::RLIMIT_NOFILE, pointerof(limits)).should eq 0
 
-        needed_file_count = Amber::Configuration::ServerConfig::DEFAULT_MAX_CONNECTIONS + Amber::Server::RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS
+        # What a generated app's 3,000 connections need.
+        needed_file_count = 3_000 + Amber::Server::RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS
         Amber::Server::RaiseOpenFileLimit.new(needed_file_count).perform.should eq needed_file_count
         open_file_limits[0].should eq needed_file_count
+      end
+    end
+
+    it "raises the soft limit as far as the system allows when the need is beyond it" do
+      keeping_the_open_file_limit do
+        limits = LibC::Rlimit.new
+        LibC.getrlimit(LibC::RLIMIT_NOFILE, pointerof(limits))
+        limits.rlim_cur = typeof(limits.rlim_cur).new(256)
+        LibAmberResource.setrlimit(LibC::RLIMIT_NOFILE, pointerof(limits)).should eq 0
+
+        # Above any real hard limit or kern.maxfilesperproc.
+        result = Amber::Server::RaiseOpenFileLimit.new(1_000_000_000).perform
+        result.should be > 256
+        open_file_limits[0].should eq result
       end
     end
 

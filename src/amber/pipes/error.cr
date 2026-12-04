@@ -11,9 +11,18 @@ module Amber
       # headers went to the client is raised again instead: the page can no
       # longer replace them, and the HTTP server logs it and closes the
       # connection.
+      #
+      # `HTTP::Server::ClientError` is raised again too: the client is gone
+      # (its connection failed, or a connection deadline ended a body read),
+      # no page or 400 can reach it, and the server's request loop ends it
+      # quietly. This is the one rule for that error on a request's path; the
+      # schema body parsers (CBOR, COSE, registered parsers and the
+      # standalone fallback) follow it and point here.
       def call(context : HTTP::Server::Context)
         raise Amber::Exceptions::RouteNotFound.new(context.request) unless context.valid_route?
         call_next(context)
+      rescue ex : HTTP::Server::ClientError
+        raise ex
       rescue ex : Exception
         raise ex if context.response.headers_sent?
 

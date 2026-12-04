@@ -21,12 +21,15 @@ module Amber::Support
     # `anything@anything.anything`: one `@`, no whitespace, and a dot with text on
     # both sides somewhere after the `@`.
     def self.loose_email?(text : String) : Bool
-      local_part, separator, domain = text.partition('@')
-      return false if separator.empty? || local_part.empty? || domain.empty?
-      return false if domain.includes?('@') || text.each_char.any? { |char| whitespace?(char) }
+      at_index = text.byte_index('@'.ord)
+      return false unless at_index && at_index > 0
+      domain_start = at_index + 1
+      return false if domain_start == text.bytesize
+      return false if text.byte_index('@'.ord, domain_start)
+      text.each_char { |char| return false if whitespace?(char) }
 
-      dot_index = domain.byte_index('.', 1)
-      !!dot_index && dot_index + 1 < domain.bytesize
+      dot_index = text.byte_index('.'.ord, domain_start + 1)
+      !!dot_index && dot_index + 1 < text.bytesize
     end
 
     # The relaxed web address shape: an optional `http://` or `https://`, then letters,

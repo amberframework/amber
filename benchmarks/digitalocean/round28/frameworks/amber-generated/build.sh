@@ -7,9 +7,9 @@
 # 3. amber_cli at the commit framework.json pins, from its source tarball (sha256 checked), its shards
 #    installed with `minecart install --frozen` (each checked against amber_cli's shard.lock).
 # 4. `amber new amber_generated --tls --no-deps --skip-agent-setup`: every generated file stays as
-#    generated. The one change: shard.yml's amber dependency moves from the amber_cli release pin to the
-#    Amber commit framework.json names (the branch with the server defaults), and app/shard.lock, which
-#    records that commit's checksum, is installed with `minecart install --frozen`.
+#    generated. shard.yml must already pin the Amber commit framework.json names (the release amber_cli
+#    writes); the build stops if it does not. app/shard.lock, which records the checksums amber_cli pins,
+#    is installed with `minecart install --frozen`.
 # 5. drop_in/ adds three files the generated app does not have: the controller with P0 and P1, the P1
 #    request schema, and config/bench_routes.cr with Round 27's 1,000 filler routes and P1's route.
 #    The build stops if a drop-in file would replace a generated one.
@@ -63,7 +63,7 @@ tar -xzf "$ROOT/downloads/amber_cli.tar.gz" -C "$ROOT/amber_cli" --strip-compone
   "$CRYSTAL" build src/amber_cli.cr -Dwithout_openssl -o "$ROOT/toolchain/amber"
 )
 
-# 4. amber new, then the Amber commit with the server defaults.
+# 4. amber new; the generated Amber pin is checked, never changed.
 cd "$ROOT/work"
 "$ROOT/toolchain/amber" new "$APP" --tls --no-deps --skip-agent-setup
 cd "$ROOT/work/$APP"
@@ -74,7 +74,8 @@ ruby -e '
   manifest = File.read(path)
   pattern = /^(  amber:\n    github: amberframework\/amber\n    commit: )[0-9a-f]{40}.*$/
   abort "shard.yml has no amberframework/amber dependency pinned by commit" unless manifest.match?(pattern)
-  File.write(path, manifest.sub(pattern, "\\1#{commit} # Round 28 AC6: the Amber commit with the server defaults"))
+  pinned = manifest[pattern, 0][/[0-9a-f]{40}/]
+  abort "the generated shard.yml pins Amber #{pinned}, not #{commit} (framework.json app.amber_commit)" unless pinned == commit
 ' shard.yml "$AMBER_COMMIT"
 cp "$HERE/app/shard.lock" shard.lock
 grep -q "git.commit.$AMBER_COMMIT" shard.lock

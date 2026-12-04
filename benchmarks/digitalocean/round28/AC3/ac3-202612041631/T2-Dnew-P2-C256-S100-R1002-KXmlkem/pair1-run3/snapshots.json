@@ -1,0 +1,91 @@
+{
+  "before": {
+    "raw": "@pid 13331\n@time 1796403964.519794772\n@clk 100\n@stat 13331 (schema_contract) S 1 13331 13331 0 -1 4194560 36379 0 12 0 10703 2165 0 0 20 0 2 0 187473 4126572544 10698 18446744073709551615 95061526130688 95061531209133 140727637046704 0 0 0 0 4096 545343042 0 0 0 17 0 0 0 0 0 0 95061533162576 95061533242392 95061870186496 140727637048647 140727637048964 140727637048964 140727637049282 0\n@smaps Rss: 42752\n@smaps Pss: 40504\n@smaps Anonymous: 35128\n@net rx_bytes 7226149754\n@net tx_bytes 2854656885\n@net rx_packets 8542986\n@net tx_packets 8363253\n@sockstat 5 0 0 6 217\n@meminfo MemTotal: 469220\n@meminfo MemFree: 237324\n@meminfo MemAvailable: 279976\n@meminfo Slab: 50044\n@meminfo SReclaimable: 9188\n@meminfo SUnreclaim: 40856\n@meminfo KernelStack: 2032\n@meminfo PageTables: 4324\n@established 0\n@gc 1796403964541\t25513984\t8929280\t1540096\t7112560\t43768803920\t9427\n",
+    "smaps_kb": {
+      "rss": 42752,
+      "pss": 40504,
+      "anonymous": 35128
+    },
+    "net": {
+      "rx_bytes": 7226149754,
+      "tx_bytes": 2854656885,
+      "rx_packets": 8542986,
+      "tx_packets": 8363253
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 237324,
+      "MemAvailable": 279976,
+      "Slab": 50044,
+      "SReclaimable": 9188,
+      "SUnreclaim": 40856,
+      "KernelStack": 2032,
+      "PageTables": 4324
+    },
+    "pid": 13331,
+    "time": 1796403964.5197947,
+    "clk_tck": 100,
+    "utime_ticks": 10703,
+    "stime_ticks": 2165,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 6,
+      "mem_pages": 217
+    },
+    "established": 0,
+    "gc": {
+      "unix_ms": 1796403964541,
+      "heap_size": 25513984,
+      "free_bytes": 8929280,
+      "unmapped_bytes": 1540096,
+      "bytes_since_gc": 7112560,
+      "total_bytes": 43768803920,
+      "gc_no": 9427
+    }
+  },
+  "after": {
+    "raw": "Failed to get properties: Transport endpoint is not connected\n@pid \n@time 1796404265.457939554\n@clk 100\n@stat cpu  77751 501 65918 78628 3635 0 6332 37 0 0\ncpu0 77751 501 65918 78628 3635 0 6332 37 0 0\nintr 17540511 97 9 0 0 2176 0 0 0 0 0 0 0 15 0 0 0 0 0 0 0 0 0 0 0 0 1004216 0 117 0 0 0 256 0 9691 10943 0 7021429 7770446 0 13539 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nctxt 2338502\nbtime 1796401935\nprocesses 14921\nprocs_running 3\nprocs_blocked 4\nsoftirq 14896853 1 265099 1 14332909 0 0 3366 0 446 295031\nawk: fatal: cannot open file `/proc//smaps_rollup' for reading: No such file or directory\n@net rx_bytes 7274348986\n@net tx_bytes 2877670539\n@net rx_packets 8570822\n@net tx_packets 8387637\n@sockstat 261 0 0 262 1976\n@meminfo MemTotal: 469220\n@meminfo MemFree: 4096\n@meminfo MemAvailable: 5148\n@meminfo Slab: 54072\n@meminfo SReclaimable: 9168\n@meminfo SUnreclaim: 44904\n@meminfo KernelStack: 1984\n@meminfo PageTables: 26740\n@established 0\nkill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]\n@gc 1796403986218\t115089408\t15052800\t0\t30576\t45893731026\t9540\n",
+    "smaps_kb": {
+    },
+    "net": {
+      "rx_bytes": 7274348986,
+      "tx_bytes": 2877670539,
+      "rx_packets": 8570822,
+      "tx_packets": 8387637
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 4096,
+      "MemAvailable": 5148,
+      "Slab": 54072,
+      "SReclaimable": 9168,
+      "SUnreclaim": 44904,
+      "KernelStack": 1984,
+      "PageTables": 26740
+    },
+    "pid": 0,
+    "time": 1796404265.4579396,
+    "clk_tck": 100,
+    "utime_ticks": 0,
+    "stime_ticks": 0,
+    "sockstat": {
+      "inuse": 261,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 262,
+      "mem_pages": 1976
+    },
+    "established": 0,
+    "gc": {
+      "unix_ms": 1796403986218,
+      "heap_size": 115089408,
+      "free_bytes": 15052800,
+      "unmapped_bytes": 0,
+      "bytes_since_gc": 30576,
+      "total_bytes": 45893731026,
+      "gc_no": 9540
+    }
+  }
+}

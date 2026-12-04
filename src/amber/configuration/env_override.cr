@@ -288,6 +288,18 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_GC_FREE_SPACE_DIVISOR"]?
         config.gc_free_space_divisor = v.to_i
       end
+      if v = ENV["AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS"]?
+        config.keep_alive_timeout_seconds = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS"]?
+        config.request_head_timeout_seconds = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS"]?
+        config.request_body_timeout_seconds = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_WRITE_TIMEOUT_SECONDS"]?
+        config.write_timeout_seconds = v.to_i
+      end
     end
 
     private def self.apply_server_ssl(config : SSLConfig) : Nil
@@ -330,6 +342,9 @@ module Amber::Configuration
       end
       if v = ENV["AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION"]?
         config.max_streams_per_connection = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE"]?
+        config.header_table_size = v.to_i
       end
       if v = ENV["AMBER_SERVER_HTTP2_MAX_HEADER_LIST_BYTES"]?
         config.max_header_list_bytes = v.to_i

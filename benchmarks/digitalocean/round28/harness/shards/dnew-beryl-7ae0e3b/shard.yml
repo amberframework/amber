@@ -1,0 +1,15 @@
+# AC3 benchmark build only: Amber's runtime dependencies with Beryl moved to main at
+# 7ae0e3b93e1d15bb7630d90341044ee85892a7ca (X25519MLKEM768 first, amberframework/beryl#57 and #58;
+# no release tag yet). Amber's own shard.yml keeps Beryl 0.2.6; round28.rb installs this lock
+# with `minecart install --frozen` and ships its lib/ to the builder for the dnew binaries. Mica
+# is pinned by the commit of its 0.4.0 release, the one Amber's shard.lock records.
+name: amber_round28_ac3_dnew
+version: 0.0.0
+
+dependencies:
+  mica:
+    github: amberframework/mica
+    commit: 36badd67f0ef3ebad632b0a5e53262af9ffe3deb
+  beryl:
+    github: amberframework/beryl
+    commit: 7ae0e3b93e1d15bb7630d90341044ee85892a7ca
