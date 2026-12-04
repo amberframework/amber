@@ -5,11 +5,11 @@ Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md`, section 7
 ## Result
 
 1. **Per message, CBOR decodes 13-38% faster than JSON on the server, and encodes 28-47% faster**, comparing Amber's two request paths tree to tree (`JSON.parse` against `Amber::Schema::CBOR.decode_object`, both into `Hash(String, JSON::Any)`). On the $4 droplet with crystal-alpha: 2.73 against 3.60 µs for a 202-byte game update, 18.1 against 27.7 µs for a 2 KB record, 645 against 739 µs for a 50 KB list.
-2. **CBOR's lead shrinks as messages grow; it does not grow.** CBOR decode leads JSON by 24%, 35% and 13% at the three sizes on the droplet (D-new), and by 31%, 22% and 1% on the Mac.
+2. **CBOR's decode lead is largest at 2 KB and smallest at 50 KB; on the Mac it falls at each step.** CBOR decode leads JSON by 24%, 35% and 13% at the three sizes on the droplet (D-new), 30%, 38% and 25% on D-old, 36%, 38% and 25% in the browser's wasm build, and 31%, 22% and 1% on the Mac.
 3. **Amber's CBOR codec allocates more than its JSON path, not less.** Decoding the 50 KB list allocates 455 KB against 347 KB for JSON; encoding it, 283 KB against 132 KB. Cause, from the source: the reader copies each text string twice (`read_blob` into Bytes, then `String.new`), and `encode` grows an `IO::Memory` and then copies it (`to_slice.dup`). Follow-up F1.
-4. **Decoding JSON straight into a `JSON::Serializable` struct (the house rule) matches CBOR's speed and allocates a third as much.** On the droplet: 19.5 against 18.1 µs at 2 KB, 563 against 645 µs at 50 KB, with 139 KB allocated against 455 KB.
+4. **Decoding JSON straight into a `JSON::Serializable` struct (the house rule) closes most of the gap to CBOR on the D-new droplet, and allocates less at every size.** On D-new it is 11% slower than CBOR at 200 B (3.02 against 2.73 µs) and 8% slower at 2 KB (19.5 against 18.1 µs), and 13% faster at 50 KB (563 against 645 µs). It allocates 82%, 51% and 30% of CBOR's bytes at the three sizes (139 KB against 455 KB at 50 KB). Elsewhere typed JSON stays well behind CBOR at 200 B and 2 KB: 25-27% slower on the Mac, 37-55% on D-old, 61-66% in the browser's wasm build.
 5. **End to end with TLS 1.3, on the same droplets, CBOR saves 3-4% of CPU per request**: 61.4 against 63.5 µs at 16 connections, 70.3 against 73.5 µs at 256. It also sends 34 bytes less in and 18 bytes less out per request, and allocates 11% less (14.8 against 16.6 KB). The profiles show why the gap is small: decoding and encoding the body take 7-10% of a request's CPU on either format, while TLS, HTTP parsing, routing and the controller take the rest.
-6. **In the browser, the engine's own JSON is 10-20 times faster than any Crystal codec built to wasm.** Chrome's `JSON.parse` reads the 50 KB list in 36 µs; the game kit's wasm32 build takes 503 µs with CBOR and 669 µs with JSON. A web page should speak JSON.
+6. **In the browser, the engine's own JSON is 9-20 times faster than any Crystal codec built to wasm.** Chrome's `JSON.parse` reads the 50 KB list in 36 µs; the game kit's wasm32 build takes 503 µs with CBOR and 669 µs with JSON. A web page should speak JSON.
 7. **The chains match on allocation byte for byte; D-new decodes JSON faster.** At 50 KB, D-new decodes JSON 21% faster than D-old (739 against 940 µs) and typed JSON 31% faster (563 against 818 µs). Encoding is within run-to-run noise.
 
 **Amber's default format stays JSON.** The schema guide now says when to choose CBOR and carries these numbers (`docs/guides/schema-api.md`, "Choosing JSON or CBOR"). No code default changes:
@@ -45,7 +45,7 @@ It then times six operations:
 | `json_encode_typed` | `T#to_json` | A Serializable response |
 | `cbor_encode_tree` | `Amber::Schema::CBOR.encode(hash)` | `respond_with` answering CBOR |
 
-Amber has no typed CBOR decoder, so CBOR has no "typed" row.
+Amber has no typed CBOR decoder, so CBOR has no "typed" row. The typed decode also hashes the decoded struct, so the work cannot be discarded; a probe put that hash at about 2% of the row's time.
 
 **Timing.** Each operation runs in batches. The batch grows until one batch takes at least 0.25 s, then 7 batches of that size are timed. One pass records the median and every sample, in ns per message.
 
@@ -54,7 +54,7 @@ Allocation is the collector's byte count over the 7 timed batches, divided by th
 Each table cell gives the median of the pass medians, the range of every sample from every kept pass, and the pass count.
 
 **Places.**
-- **$4 droplet:** `s-1vcpu-512mb-10gb`, nyc1, Ubuntu, x86_64. Built by the Round 28 harness with each chain's compiler: `--release --mcpu=x86-64-v2` plus the session's `-D` flags, which the codec program ignores. D-new is crystal-alpha 1.22.3-incremental-8_2 and D-old is stock Crystal 1.22.3 (`build/*/codec-build-command.txt`). The program runs on each target before its cells, with nothing else running; `codec/pair*/target-processes.txt` shows the process list. Three passes per chain alternate which chain goes first. `/proc/stat` before and after each pass records steal; any pass above 10% would be excluded, and none was.
+- **$4 droplet:** `s-1vcpu-512mb-10gb`, nyc1, Ubuntu, x86_64. Built by the Round 28 harness with each chain's compiler: `--release --mcpu=x86-64-v2` plus the session's `-D` flags, which the codec program ignores. D-new is crystal-alpha 1.22.3-incremental-8_2 and D-old is stock Crystal 1.22.3 (`build/*/codec-build-command.txt`). The program runs on each target before its cells, with nothing else running; `codec/pair*/target-processes.txt` shows the process list. Three passes per chain alternate which chain goes first. `/proc/stat` before and after each pass records steal; the summarizer excludes a pass whose steal averaged above 10% over the pass. That is looser than the plan's "above 10% for more than 5 s", but every pass stayed under 0.8%, so neither rule removes any.
 - **macOS arm64:** m4-mini-02 (Apple M4, 16 GB, macOS), crystal-alpha `--release`, through `cluster-pool dispatch` with 2 cores reserved. Load average at start: 1.56 / 2.08 / 1.76. An 8-core pool job on the same Mac (`tap-latency`) was running during part of this window, so the Mac rows carry that noise. Their ranges are still the narrowest of any place.
 - **Browser:** the same program built with the Amber game kit's wasm recipe at kit commit `b53f95db`: crystal-alpha `--target wasm32-wasi -Dwithout_iconv -Dwithout_openssl -Dwithout_mt --release`, the kit's pinned WASI SDK, wasm32 libraries and binaryen, and the kit's `--spill-pointers` guard. The kit's `verify_toolchain.rb` passed first (`build/verify_toolchain.log`). It runs in a Web Worker in the kit's pinned Chrome for Testing 158.0.8127.88, headless, at a desktop size, with no CPU throttling. The same worker then times the browser's own `JSON.parse` and `JSON.stringify` on the same texts; the browser has no allocation counter.
 
@@ -162,14 +162,14 @@ Excluded run, kept in `summary.json` with its reason: `T1-Dnew-P2-C256-R1002-dne
 
 | Prediction | Result |
 |---|---|
-| H4a: CBOR keeps its Round 27 lead over JSON (about 11%) with encryption on | **Partly holds.** CBOR still leads, but by 4.3-4.4% in requests per second and 3.3-4.4% in CPU per request. TLS adds the same cost to each request whatever the body, so the codec's share of the total falls. |
+| H4a: CBOR keeps its Round 27 lead over JSON (about 11%) with encryption on | **Fails as stated.** CBOR still leads, but by 4.3-4.4% in requests per second and 3.3-4.4% in CPU per request. TLS adds the same cost to each request whatever the body, so the codec's share of the total falls. Follow-up: F1, whose allocation fix is the codec gain left to take. |
 | H4b: CBOR allocates less per request | **Holds end to end** (14.8 against 16.6 KB per request), **fails at the codec**. CBOR decode allocates more than JSON tree decode at 2 KB and 50 KB, and CBOR encode allocates more at every size. This card does not attribute where the end-to-end saving comes from. Candidates: the JSON path reads the whole body into a String first, and the JSON request is 34 bytes larger. |
-| H4c: the gap grows with message size | **Fails.** CBOR's decode lead is largest at 2 KB (droplet) or 200 B (Mac) and smallest at 50 KB: 13% on the droplet, 1% on the Mac. |
+| H4c: the gap grows with message size | **Fails.** CBOR's decode lead is largest at 2 KB (droplet) or 200 B (Mac) and smallest at 50 KB: 13% on the droplet, 1% on the Mac. Follow-up: F1 and F2 (the large-message cost is allocation and tree building). |
 
 ## Findings and follow-ups
 
 - **F1 (follow-up card): CBOR codec allocation.** Read each text string once (`String.new(size) { |buffer| ... }` straight from the IO, then check UTF-8). Encode into a buffer sized from the message, with no `dup`. Sort map keys without the tuple array. Done-test: this card's `cbor_decode_tree` and `cbor_encode_tree` allocate no more than `json_decode_tree` and `json_encode_tree` at all three sizes, on the same program, while every CBOR spec stays green.
-- **F2 (only if F1 leaves a gap): typed CBOR decode.** A CBOR reader that fills a struct as `JSON::Serializable` does. That would join CBOR's speed with typed JSON's allocation; today the typed JSON row allocates a third of the CBOR tree row.
+- **F2 (only if F1 leaves a gap): typed CBOR decode.** A CBOR reader that fills a struct as `JSON::Serializable` does. That would join CBOR's speed with typed JSON's allocation; today typed JSON allocates 30-82% of the CBOR tree's bytes, depending on size.
 - **Browser clients:** a page should send and accept JSON. No CBOR decoder written in JavaScript was measured. The browser's own `JSON.parse` sets the bar: 0.24 µs, 1.1 µs and 36 µs at the three sizes, against 2.3 µs, 14 µs and 503 µs for CBOR in wasm.
 - **The game kit:** its wasm rules talk to the page in JSON, which stays right: crossing into wasm and back costs more than the JSON parse.
 
@@ -182,7 +182,7 @@ cd benchmarks/digitalocean/round28/harness
 /usr/bin/ruby analyze.rb ../AC4/<session id>
 
 # Client side, on a Mac with the game kit's toolchain (fetch_wasm_toolchain.rb --chrome), about 6 minutes
-git -C <amber_game_kit> archive b53f95db67127fe255205dbe0e5c7be7b7c32bf8 | tar -x -C kit
+mkdir -p kit && git -C <amber_game_kit> archive b53f95db67127fe255205dbe0e5c7be7b7c32bf8 | tar -x -C kit
 /usr/bin/ruby benchmarks/codec/run_codec_on_mac.rb --kit kit --kit-commit b53f95db67127fe255205dbe0e5c7be7b7c32bf8 --out out --runs 3
 
 # Tables

@@ -322,9 +322,9 @@ Measured on 2026-12-04 (Round 28, card AC4; method and raw data in `benchmarks/d
 | Chrome, the browser's own `JSON.parse` | 0.24 µs | 1.1 µs | 36 µs |
 | Chrome, Crystal compiled to wasm, CBOR | 2.3 µs | 14.2 µs | 503 µs |
 
-- **On the server,** CBOR decodes 13-35% faster than JSON and encodes 28-47% faster, per message. With TLS 1.3 the whole request costs only about 4% less CPU, because the body codec is under a tenth of a request's work.
-- **JSON parsed into a `JSON::Serializable` struct** is about as fast as CBOR and allocates a third as much memory at 50 KB. Today CBOR allocates more than JSON: it builds a `JSON::Any` tree and copies each string twice.
-- **In a browser,** the engine's own `JSON.parse` is 10-20 times faster than any Crystal decoder compiled to WebAssembly, so a web page should speak JSON.
+- **On the server,** CBOR decodes 13-35% faster than JSON and encodes 28-47% faster, per message. With TLS 1.3 the whole request costs only about 4% less CPU, because the body codec is about a tenth of a request's work.
+- **JSON parsed into a `JSON::Serializable` struct** is about as fast as CBOR and allocates a third as much memory at 50 KB. On the server, typed JSON is 8-11% slower than CBOR at 200 B and 2 KB. Today CBOR allocates more than JSON at 2 KB and 50 KB: it builds a `JSON::Any` tree and copies each string twice.
+- **In a browser,** the engine's own `JSON.parse` is 9-20 times faster than any Crystal decoder compiled to WebAssembly, so a web page should speak JSON.
 - **On the wire,** CBOR is 9-18% smaller before compression: 176, 1,841 and 41,007 bytes against 202, 2,032 and 49,993.
 
 CBOR decoding is bounded to a 1 MiB document, 32 levels of nesting, and 16,384 collection items. It rejects indefinite lengths, duplicate map keys, invalid UTF-8, trailing bytes, byte strings where a JSON-compatible value is required, and non-finite numbers.
