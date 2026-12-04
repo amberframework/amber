@@ -481,8 +481,9 @@ def systemd_run(unit, run_dir, environment, command)
     "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 --property=WorkingDirectory=#{run_dir} #{setenv} #{command} >/dev/null"
 end
 
-def wait_listening(port, seconds)
-  "for i in $(seq 1 #{seconds * 4}); do ss -Hltn '( sport = :#{port} )' | grep -q . && break; sleep 0.25; done; ss -Hltn '( sport = :#{port} )' | grep -q ."
+# Waits until PORT listens; gives up early once UNIT is no longer active (a server that died at start).
+def wait_listening(port, seconds, unit = SERVER_UNIT)
+  "for i in $(seq 1 #{seconds * 4}); do ss -Hltn '( sport = :#{port} )' | grep -q . && break; systemctl is-active -q #{unit} || [ $i -lt 8 ] || break; sleep 0.25; done; ss -Hltn '( sport = :#{port} )' | grep -q ."
 end
 
 # Runs one labeled server binary as the transient unit UNIT on the target (stopping whatever
@@ -499,19 +500,19 @@ def start_server(unit, binary_file, cell)
     command = "/opt/amber-bench/bin/#{binary_file} #{arguments}"
     on_target("#{stop_front}systemctl stop #{unit} 2>/dev/null; systemctl reset-failed #{unit} 2>/dev/null; rm -f #{GC_FILE}; " \
               "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 #{command} >/dev/null; " \
-              "#{wait_listening(listen_port, 60)} || true")
+              "#{wait_listening(listen_port, 60, unit)} || true")
   else
     framework = CONFIG.fetch("frameworks").fetch(cell["framework"])
     environment = framework_environment(cell)
     command = "/bin/bash #{framework["run_dir"]}/run.sh"
     arguments = environment.map { |k, v| "#{k}=#{v}" }.join(" ")
-    on_target("#{stop_front}#{systemd_run(unit, framework["run_dir"], environment, command)}; #{wait_listening(listen_port, 120)} || " \
+    on_target("#{stop_front}#{systemd_run(unit, framework["run_dir"], environment, command)}; #{wait_listening(listen_port, 120, unit)} || " \
               "{ journalctl -u #{unit} --no-pager -o cat | tail -40 >&2; exit 1; }")
   end
   if caddy_front?(cell)
     caddy = CONFIG.fetch("frameworks").fetch("caddy")
     front_env = {"PORT" => PORT, "UPSTREAM_PORT" => UPSTREAM_PORT, "TLS_CERT" => TLS_CERT, "TLS_KEY" => TLS_KEY, "BIND" => TARGET}
-    on_target("#{systemd_run(FRONT_UNIT, caddy["run_dir"], front_env, "/bin/bash #{caddy["run_dir"]}/run.sh")}; #{wait_listening(PORT, 60)} || " \
+    on_target("#{systemd_run(FRONT_UNIT, caddy["run_dir"], front_env, "/bin/bash #{caddy["run_dir"]}/run.sh")}; #{wait_listening(PORT, 60, FRONT_UNIT)} || " \
               "{ journalctl -u #{FRONT_UNIT} --no-pager -o cat | tail -40 >&2; exit 1; }")
     arguments += " | front: caddy #{front_env.map { |k, v| "#{k}=#{v}" }.join(" ")}"
   end
