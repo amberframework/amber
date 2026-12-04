@@ -64,6 +64,17 @@ module Amber::HTTP2
       @stream || raise StreamClosedError.new("This HTTP/2 response is finished")
     end
 
+    # Clears the status, headers, cookies and body as stdlib does (as
+    # `#respond_with_status` does), then puts back the request's
+    # `OutputHandle`: stdlib would set `#output` to the pooled output
+    # itself, which a handler could keep past the request.
+    def reset : Nil
+      super
+      if handle = @output_handle
+        @output = handle
+      end
+    end
+
     # Returns `true` once the status and headers are decided (they leave
     # with the first body bytes or at `close`).
     def headers_sent? : Bool

@@ -66,6 +66,23 @@ module Amber::HTTP2
         taken.closed?.should be_false
       end
 
+      it "keeps the request's own output after a reset" do
+        pool = ResponsePool.new
+        finished = pool.take(new_stream(1))
+        handle = finished.output
+        # respond_with_status resets the response; nothing is written, as
+        # the stream has no client here.
+        finished.reset
+        kept_output = finished.output
+        kept_output.should be(handle)
+        pool.give_back(finished)
+
+        taken = pool.take(new_stream(3))
+        expect_raises(IO::Error) { kept_output.print "SECRET-OF-A;" }
+        taken.output.should_not be(kept_output)
+        taken.closed?.should be_false
+      end
+
       it "takes an output back only once" do
         pool = ResponsePool.new
         response = pool.take(new_stream(1))

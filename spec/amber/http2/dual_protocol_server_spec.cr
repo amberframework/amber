@@ -102,6 +102,11 @@ private class HTTP2SpecHandler
       # An application bug: the output outlives its request.
       self.kept_output = response.output
       response.print "a"
+    when "/status_then_keep_output"
+      # respond_with_status resets the response; the output kept afterward
+      # is still this request's own.
+      response.respond_with_status(:bad_request)
+      self.kept_output = response.output
     when "/counted"
       counted_calls.add(1)
       response.print "counted"
@@ -751,6 +756,23 @@ describe Amber::HTTP2::DualProtocolServer do
       serving_http2(handler) do |_server, port|
         first_client = h2c_client(port)
         first_client.response(first_client.send_request("GET", "/keep_output")).body_text.should eq "a"
+        kept_output = handler.kept_output.should_not be_nil
+
+        other_client = h2c_client(port)
+        stream_id = other_client.send_request("GET", "/slow")
+        eventually { handler.slow_started.get == 1 }.should be_true
+        expect_raises(IO::Error) { kept_output.print "SECRET-OF-A;" }
+        other_client.response(stream_id).body_text.should eq "slow done"
+        first_client.close
+        other_client.close
+      end
+    end
+
+    it "lets an output kept after respond_with_status write into no later request" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        first_client = h2c_client(port)
+        first_client.response(first_client.send_request("GET", "/status_then_keep_output")).status.should eq 400
         kept_output = handler.kept_output.should_not be_nil
 
         other_client = h2c_client(port)
