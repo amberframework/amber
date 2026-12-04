@@ -5,7 +5,7 @@
 # headless (plus the browser's own JSON on the same texts).
 #
 #   /usr/bin/ruby benchmarks/codec/run_codec_on_mac.rb --kit DIR --kit-commit SHA --out DIR [--runs 3]
-#     [--native-runs N] [--browser-runs N]   (each defaults to --runs)
+#     [--native-runs N] [--browser-runs N]   (each defaults to --runs) [--card AC7]   (default AC4)
 #
 # --kit is a checkout (or `git archive`) of amberframework/amber_game_kit at --kit-commit;
 # its tooling/ supplies the toolchain check, the wasm build environment and the Chrome
@@ -80,7 +80,7 @@ sha256_by_file = { "codec_bench-macos-arm64" => Digest::SHA256.file(native_bin).
 File.write(File.join(build_dir, "binaries.sha256"), sha256_by_file.map { |name, sha| "#{sha}  #{name}\n" }.join)
 
 environment = {
-  "card" => "AC4",
+  "card" => options.fetch("card", "AC4"),
   "recorded_at" => Time.now.utc.iso8601,
   "amber_commit" => first_line("git", "-C", AMBER_ROOT, "rev-parse", "HEAD").then { |sha| sha.match?(/\A\h{40}\z/) ? sha : File.read(File.join(AMBER_ROOT, "AMBER_COMMIT")).strip },
   "kit_commit" => kit_commit,
