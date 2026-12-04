@@ -48,6 +48,8 @@ module Amber::HTTP2
       @is_closing = false
       @is_over = false
       @liveness_ping_sent_at : Time::Instant? = nil
+      # Set once the server's first SETTINGS frame has arrived.
+      @has_received_settings = false
 
       # *tcp_socket* is the TCP connection under *socket* (the same object
       # in plaintext); closing shuts it down first, which wakes the reader.
@@ -120,6 +122,29 @@ module Amber::HTTP2
           when timeout(Math.max(left, Time::Span.zero))
             @lock.synchronize { @list_of_slot_waiters.delete(waiter) }
             raise clock.timeout_error("No HTTP/2 stream became free")
+          end
+        end
+      end
+
+      # Waits, as long as *clock* allows, for the server's first SETTINGS
+      # frame, and returns whether it allows extended CONNECT
+      # (SETTINGS_ENABLE_CONNECT_PROTOCOL 1, RFC 8441 section 3).
+      def allows_extended_connect?(clock : RequestClock) : Bool
+        deadline = Time.instant + clock.next_wait
+        loop do
+          waiter = Channel(Nil).new(1)
+          @lock.synchronize do
+            return @core.peer_enable_connect_protocol? if @has_received_settings
+            raise ConnectionLostError.new("The HTTP/2 connection closed before the server's SETTINGS arrived") unless accepts_streams_now?
+            # Every read the reader fiber takes wakes the slot waiters.
+            @list_of_slot_waiters << waiter
+          end
+          left = deadline - Time.instant
+          select
+          when waiter.receive
+          when timeout(Math.max(left, Time::Span.zero))
+            @lock.synchronize { @list_of_slot_waiters.delete(waiter) }
+            raise clock.timeout_error("The server's HTTP/2 SETTINGS did not arrive")
           end
         end
       end
@@ -381,6 +406,7 @@ module Amber::HTTP2
             stream.wake
           end
         elsif event.is_a?(H2::SettingsChanged)
+          @has_received_settings = true
           wake_streams_waiting_to_send
         elsif event.is_a?(H2::ConnectionTerminated)
           end_connection(event)

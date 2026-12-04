@@ -52,37 +52,51 @@ module Amber
       # Upgrades socket routes like `HTTP::WebSocketHandler`, but reads every
       # connection through a `BoundedProtocol`, so each message is capped at
       # `Amber.settings.params.max_websocket_message_bytes` while it arrives.
+      #
+      # It also accepts a WebSocket over HTTP/2 (RFC 8441): an extended
+      # CONNECT with `:protocol websocket` is answered 200, with no
+      # `Sec-WebSocket-Accept`, and the WebSocket frames then travel in the
+      # stream's DATA frames. The socket route, the `ClientSocket` and its
+      # channels are the same for both.
       class Handler < HTTP::WebSocketHandler
         def initialize(@path : String, &@proc : HTTP::WebSocket, HTTP::Server::Context -> Void)
           Amber::Server.router.add_socket_route(@path, self)
         end
 
         def call(context) : Nil
-          return call_next(context) unless websocket_upgrade_request?(context.request)
+          request = context.request
+          is_over_http2 = request.opens_websocket_over_http2?
+          return call_next(context) unless is_over_http2 || websocket_upgrade_request?(request)
 
           response = context.response
-          version = context.request.headers["Sec-WebSocket-Version"]?
+          version = request.headers["Sec-WebSocket-Version"]?
           unless version == HTTP::WebSocket::Protocol::VERSION
             response.status = :upgrade_required
             response.headers["Sec-WebSocket-Version"] = HTTP::WebSocket::Protocol::VERSION
             return
           end
 
-          key = context.request.headers["Sec-WebSocket-Key"]?
-          unless key
+          key = request.headers["Sec-WebSocket-Key"]?
+          unless key || is_over_http2
             response.respond_with_status(:bad_request)
             return
           end
 
           # Check the query before switching protocols, so an oversized query
-          # is answered with 400 rather than after the 101 response.
-          context.request.query_params
+          # is answered with 400 rather than after the 101 (or 200) response.
+          request.query_params
 
-          response.status = :switching_protocols
-          response.headers["Upgrade"] = "websocket"
-          response.headers["Connection"] = "Upgrade"
-          response.headers["Sec-WebSocket-Accept"] = HTTP::WebSocket::Protocol.key_challenge(key)
-          if protocol = sec_websocket_protocol(context.request)
+          if is_over_http2
+            # RFC 8441 section 5: a 2xx answers the extended CONNECT, and the
+            # stream carries the WebSocket from then on.
+            response.status = :ok
+          elsif key
+            response.status = :switching_protocols
+            response.headers["Upgrade"] = "websocket"
+            response.headers["Connection"] = "Upgrade"
+            response.headers["Sec-WebSocket-Accept"] = HTTP::WebSocket::Protocol.key_challenge(key)
+          end
+          if protocol = sec_websocket_protocol(request)
             response.headers["Sec-WebSocket-Protocol"] = protocol
           end
 

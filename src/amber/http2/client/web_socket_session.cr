@@ -1,0 +1,194 @@
+module Amber::HTTP2
+  class Client
+    # One WebSocket carried by a stream of an HTTP/2 connection (RFC 8441),
+    # opened with `Client#open_websocket`. Many sessions, and ordinary
+    # requests, share the connection; each session is one stream.
+    #
+    # ```
+    # client = Amber::HTTP2::Client.new("game.example", tls: true)
+    # session = client.open_websocket("/socket")
+    # session.send(%({"event":"join","topic":"room:1"}))
+    # while message = session.receive?
+    #   # a String for a text message, Bytes for a binary one
+    # end
+    # session.close
+    # ```
+    #
+    # The frames are RFC 6455's, masked as a client masks them. Receive from
+    # one fiber at a time; it answers the server's pings with pongs. Any
+    # fiber may send: sends are serialized, so one message's frame header
+    # and payload always leave together.
+    #
+    # `close` sends a close frame and ends the client's side of the stream;
+    # keep calling `receive?` until it returns nil to read the server's
+    # close frame and the end of its side, which releases the stream.
+    # `abort` resets the stream at once instead.
+    class WebSocketSession
+      alias Opcode = ::HTTP::WebSocket::Protocol::Opcode
+      alias CloseCode = ::HTTP::WebSocket::CloseCode
+
+      # Bytes read from the stream at once.
+      RECEIVE_BUFFER_BYTESIZE = 4_096
+
+      # The server's response to the extended CONNECT, such as the
+      # `Sec-WebSocket-Protocol` it chose.
+      getter response_headers : ::HTTP::Headers
+      # The largest message `receive?` assembles; a larger one closes the
+      # WebSocket with 1009 (message too big).
+      getter max_message_bytesize : Int64
+
+      @protocol : ::HTTP::WebSocket::Protocol
+      @receive_buffer = Bytes.new(RECEIVE_BUFFER_BYTESIZE)
+      @message = IO::Memory.new
+      # The opcode of the message being assembled from fragments.
+      @message_opcode : Opcode? = nil
+      @send_lock = Mutex.new
+      @has_sent_close = false
+      @has_received_close = false
+
+      def initialize(@tunnel : StreamTunnel, @response_headers : ::HTTP::Headers, @max_message_bytesize : Int64)
+        # Closing the protocol (after the close frame) closes the tunnel,
+        # which ends the client's side of the stream.
+        @protocol = ::HTTP::WebSocket::Protocol.new(@tunnel, masked: true, sync_close: true)
+      end
+
+      # The id of the HTTP/2 stream this session runs on.
+      def stream_id : Int32
+        @tunnel.stream_id
+      end
+
+      # The subprotocol the server chose from the `Sec-WebSocket-Protocol`
+      # the client offered, or nil.
+      def subprotocol : String?
+        @response_headers["Sec-WebSocket-Protocol"]?
+      end
+
+      # Sends a text message (a `String`) or a binary one (`Bytes`). Raises
+      # `IO::Error` once the WebSocket is closed.
+      def send(message : String | Bytes) : Nil
+        @send_lock.synchronize do
+          check_open
+          @protocol.send(message)
+        end
+      end
+
+      # Sends a PING; the server's PONG is read (and dropped) by `receive?`.
+      def ping(message : String? = nil) : Nil
+        @send_lock.synchronize do
+          check_open
+          @protocol.ping(message)
+        end
+      end
+
+      # Returns the next message: a `String` for text, `Bytes` for binary.
+      # Raises `IO::Error` once the WebSocket has closed.
+      def receive : String | Bytes
+        receive? || raise IO::Error.new("The WebSocket is closed")
+      end
+
+      # Returns the next message, or nil once the WebSocket has closed: the
+      # server's close frame (answered with one, unless the client sent its
+      # own first), the end of the server's side of the stream, or a reset.
+      def receive? : String | Bytes | Nil
+        return nil if @has_received_close
+        loop do
+          frame_info = begin
+            @protocol.receive(@receive_buffer)
+          rescue error : IO::Error
+            Log.debug { "HTTP/2 WebSocket on stream #{stream_id} ended: #{error.message}" }
+            finish_receiving
+            return nil
+          end
+          chunk = @receive_buffer[0, frame_info.size]
+          opcode = frame_info.opcode
+          if opcode.ping?
+            answer_ping(chunk)
+          elsif opcode.close?
+            @message.write(chunk)
+            next unless frame_info.final
+            answer_close
+            return nil
+          elsif opcode.text? || opcode.binary? || opcode.continuation?
+            @message_opcode ||= opcode unless opcode.continuation?
+            if @message.bytesize + chunk.size > @max_message_bytesize
+              close(CloseCode::MessageTooBig)
+              finish_receiving
+              return nil
+            end
+            @message.write(chunk)
+            if frame_info.final
+              return take_message
+            end
+          end
+          # A PONG needs no answer.
+        end
+      end
+
+      # Sends a close frame with *code* and *message* (once) and ends the
+      # client's side of the stream.
+      def close(code : CloseCode = CloseCode::NormalClosure, message : String? = nil) : Nil
+        @send_lock.synchronize do
+          next if @has_sent_close
+          @has_sent_close = true
+          @protocol.close(code, message)
+        end
+      ensure
+        # Ends the client's side even when the close frame could not be sent.
+        @tunnel.close
+      end
+
+      # Returns true once either side sent its close frame, or the stream
+      # ended.
+      def closed? : Bool
+        @send_lock.synchronize { @has_sent_close } || @has_received_close
+      end
+
+      # Resets the stream (RST_STREAM CANCEL) without a close handshake.
+      def abort : Nil
+        @has_received_close = true
+        @tunnel.abort
+      end
+
+      private def check_open : Nil
+        raise IO::Error.new("The WebSocket is closed") if @has_sent_close || @has_received_close
+      end
+
+      private def answer_ping(payload : Bytes) : Nil
+        @send_lock.synchronize do
+          @protocol.pong(String.new(payload)) unless @has_sent_close
+        end
+      rescue error : IO::Error
+        Log.debug { "HTTP/2 WebSocket on stream #{stream_id}: the pong could not be sent: #{error.message}" }
+      end
+
+      # Echoes the server's close code (RFC 6455 section 5.5.1), unless the
+      # client already sent its close frame.
+      private def answer_close : Nil
+        payload = @message.to_slice
+        code = payload.size >= 2 ? CloseCode.new(IO::ByteFormat::NetworkEndian.decode(UInt16, payload).to_i) : CloseCode::NormalClosure
+        @message.clear
+        begin
+          close(code)
+        rescue error : IO::Error
+          Log.debug { "HTTP/2 WebSocket on stream #{stream_id}: the close frame could not be sent: #{error.message}" }
+        end
+        finish_receiving
+      end
+
+      private def finish_receiving : Nil
+        @has_received_close = true
+        @tunnel.close
+      end
+
+      # Returns the assembled message and starts the next one.
+      private def take_message : String | Bytes
+        opcode = @message_opcode
+        @message_opcode = nil
+        bytes = @message.to_slice
+        message = opcode && opcode.binary? ? bytes.dup : String.new(bytes)
+        @message.clear
+        message
+      end
+    end
+  end
+end

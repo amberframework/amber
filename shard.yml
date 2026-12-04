@@ -12,7 +12,9 @@ license: MIT
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.4.0"
+    # RFC 8441 extended CONNECT (amberframework/mica#56), ahead of the next
+    # Mica release; move back to a version pin once it ships.
+    commit: b70c23f7ae50beefa4052bffce5bc11964ecfd4d
   beryl:
     github: amberframework/beryl
     version: "0.2.6"

@@ -49,6 +49,9 @@ module Amber::HTTP2
       context = ::HTTP::Server::Context.new(request, response)
       begin
         handler.call(context)
+        if (upgrade_handler = response.upgrade_handler) && request.extended_connect_protocol && response.status.success?
+          serve_tunnel(upgrade_handler)
+        end
       rescue error : ::HTTP::Server::ClientError
         Log.debug(exception: error.cause) { error.message }
       rescue error : StreamClosedError
@@ -68,6 +71,27 @@ module Amber::HTTP2
       end
       finish_response(response)
       response
+    end
+
+    # Runs the protocol an extended CONNECT request (RFC 8441) opened, such
+    # as a WebSocket, once its handler accepted it with a 2xx and
+    # `response.upgrade`: the response's HEADERS go out at once, then
+    # *upgrade_handler* reads and writes the stream through a
+    # `StreamTunnel` until it returns, and the server's side of the stream
+    # ends.
+    private def serve_tunnel(upgrade_handler : IO ->) : Nil
+      # A CONNECT that ended its side with its HEADERS sends nothing to
+      # carry; its response ends as any other.
+      body = @request_body
+      return unless body
+      tunnel = StreamTunnel.new(self, body)
+      begin
+        # The client waits for the 2xx before it sends a byte.
+        send_response_body(Bytes.empty, false)
+        upgrade_handler.call(tunnel)
+      ensure
+        tunnel.close
+      end
     end
 
     # Ends the response if the handler left it open. A response the core
@@ -167,6 +191,7 @@ module Amber::HTTP2
       method = nil
       path = nil
       authority = nil
+      extended_connect_protocol = nil
       list_of_fields = @list_of_request_headers
       # The core checked that pseudo-header fields come first.
       first_regular_index = list_of_fields.size
@@ -180,6 +205,7 @@ module Amber::HTTP2
         when ":method"    then method = field.value
         when ":path"      then path = field.value
         when ":authority" then authority = field.value
+        when ":protocol"  then extended_connect_protocol = field.value
         end
       end
       return nil unless method
@@ -209,6 +235,7 @@ module Amber::HTTP2
       if (body = @request_body) && self.class.expects_continue?(headers)
         body.expects_continue = true
       end
+      request.extended_connect_protocol = extended_connect_protocol
       request.remote_address = @connection.remote_address
       request.local_address = @connection.local_address
       request

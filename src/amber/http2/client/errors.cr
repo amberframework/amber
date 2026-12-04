@@ -68,6 +68,24 @@ module Amber::HTTP2
     class ResponseTooLargeError < Error
     end
 
+    # A WebSocket over HTTP/2 could not open because the server does not
+    # offer it: the connection is HTTP/1.1 (no `h2` in ALPN, or a plaintext
+    # client without `h2c`), or the server's SETTINGS did not carry
+    # SETTINGS_ENABLE_CONNECT_PROTOCOL 1 (RFC 8441 section 3).
+    class ExtendedConnectUnavailableError < Error
+    end
+
+    # The server answered a WebSocket's extended CONNECT with a status other
+    # than 2xx; `status` is that status (a 404 for a path with no socket
+    # route, 426 for an unsupported `sec-websocket-version`).
+    class WebSocketRefusedError < Error
+      getter status : ::HTTP::Status
+
+      def initialize(@status : ::HTTP::Status)
+        super("The server refused the WebSocket with #{@status.code}")
+      end
+    end
+
     # Raised inside the client when a connection no longer takes new
     # streams (it is going away, closing, or an HTTP/1.1 connection the
     # server closed). The request had not been sent, so the client opens a

@@ -1,4 +1,5 @@
 require "http/client"
+require "http/web_socket/protocol"
 require "socket"
 require "uri"
 require "mica/http2"
@@ -322,6 +323,47 @@ module Amber::HTTP2
       tcp_socket.close_write unless tcp_socket.closed?
     rescue error : Socket::Error
       Log.debug { "HTTP/2 client shutdown: #{error.message}" }
+    end
+
+    # Opens a WebSocket on *path* as one stream of the client's HTTP/2
+    # connection (RFC 8441 extended CONNECT: `:protocol websocket`,
+    # `sec-websocket-version: 13`) and returns it once the server has
+    # answered 2xx. *headers* join the request (`Origin`, `Cookie`, or
+    # `Sec-WebSocket-Protocol` to offer subprotocols); `Host` becomes
+    # `:authority`.
+    #
+    # Opening waits for the server's SETTINGS, and raises
+    # `ExtendedConnectUnavailableError` when the connection is HTTP/1.1 or
+    # the server does not offer extended CONNECT, and
+    # `WebSocketRefusedError` when it answers with another status. A stream
+    # the server refused unprocessed is opened again, up to `max_retries`
+    # times, as a request is.
+    #
+    # ```
+    # client = Amber::HTTP2::Client.new("127.0.0.1", 3000, h2c: true)
+    # session = client.open_websocket("/socket")
+    # session.send("hello")
+    # session.receive # => "hello" from an echo socket
+    # session.close
+    # ```
+    def open_websocket(path : String, headers : ::HTTP::Headers? = nil) : WebSocketSession
+      settings = take_settings
+      clock = RequestClock.new(settings.read_timeout, settings.request_timeout)
+      attempt = 0
+      loop do
+        begin
+          transport = take_transport(settings, clock)
+          unless transport.is_a?(Connection)
+            release_session(transport)
+            raise ExtendedConnectUnavailableError.new("#{@host}:#{@port} speaks HTTP/1.1 to this client; a WebSocket over HTTP/2 needs h2 (TLS ALPN, or h2c: true)")
+          end
+          return open_websocket_on(transport, path, headers, settings, clock)
+        rescue error : StreamRefusedError | UnusableConnectionError
+          attempt += 1
+          raise error if attempt > settings.max_retries
+          Log.debug { "HTTP/2 client opens the WebSocket #{path} again (#{attempt}): #{error.message}" }
+        end
+      end
     end
 
     # Reads the client's settings for one request, under the connection
@@ -747,6 +789,48 @@ module Amber::HTTP2
       list_of_fields
     end
 
+    # Opens the extended CONNECT stream of a WebSocket on *connection* and
+    # waits for the server's answer.
+    private def open_websocket_on(connection : Connection, path : String, headers : ::HTTP::Headers?,
+                                  settings : SettingsSnapshot, clock : RequestClock) : WebSocketSession
+      unless connection.allows_extended_connect?(clock)
+        raise ExtendedConnectUnavailableError.new("#{@host}:#{@port} did not send SETTINGS_ENABLE_CONNECT_PROTOCOL 1")
+      end
+      stream = connection.open_stream(websocket_fields(path, headers), false, clock)
+      begin
+        list_of_response_headers = connection.wait_for_response(stream, clock)
+        status = ::HTTP::Status.new(list_of_response_headers.first.value.to_i)
+        raise WebSocketRefusedError.new(status) unless status.success?
+        response_headers = ::HTTP::Headers.new
+        Client.add_fields(response_headers, list_of_response_headers)
+        WebSocketSession.new(StreamTunnel.new(connection, stream, settings.read_timeout), response_headers,
+          settings.max_response_body_bytesize)
+      rescue error
+        connection.release(stream)
+        raise error
+      end
+    end
+
+    # Returns the header block of a WebSocket's extended CONNECT (RFC 8441
+    # section 5): the five pseudo-header fields, `sec-websocket-version`,
+    # then *headers* with lowercase names, less the ones HTTP/2 leaves out
+    # and the HTTP/1.1 handshake's `sec-websocket-key`.
+    private def websocket_fields(path : String, headers : ::HTTP::Headers?) : Array(HPACK::Header)
+      authority = headers.try(&.["Host"]?) || origin_authority
+      list_of_fields = [HPACK::Header.new(":method", "CONNECT"), HPACK::Header.new(":protocol", "websocket"),
+                        HPACK::Header.new(":scheme", uses_tls? ? "https" : "http"),
+                        HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path.presence || "/")]
+      has_version = false
+      headers.try &.each do |name, values|
+        field_name = name.downcase
+        next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name) || field_name == "sec-websocket-key"
+        has_version = true if field_name == "sec-websocket-version"
+        values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
+      end
+      list_of_fields << HPACK::Header.new("sec-websocket-version", ::HTTP::WebSocket::Protocol::VERSION) unless has_version
+      list_of_fields
+    end
+
     # Sends *body* on *stream*: *body_bytes* when the body is buffered,
     # otherwise chunks read from the `IO`. Stops early when the server has
     # answered and sending should stop (see `Connection#send_data`).
@@ -804,3 +888,5 @@ require "./client/http1_session"
 require "./client/clocked_io"
 require "./client/http1_body"
 require "./client/exchange"
+require "./client/stream_tunnel"
+require "./client/web_socket_session"
