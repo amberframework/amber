@@ -444,6 +444,18 @@ handshake is answered `200` instead of `101`, and the WebSocket frames
 travel in DATA frames under HTTP/2 flow control. Closing the WebSocket
 ends the stream; the connection's other requests and WebSockets go on.
 
+The route lookup treats the handshake as the `GET` an HTTP/1.1 handshake
+is, so a socket path is held to the constraint of an HTTP route on the
+same path over both transports. `context.request.method` still reads
+`CONNECT` over HTTP/2 (and `GET` over HTTP/1.1); test
+`context.websocket?` rather than the method. A send to a WebSocket whose
+client takes no bytes (its stream window stays shut) waits at most
+`ping_timeout_seconds`; then the stream is reset and the send raises
+`IO::Error`, which a broadcast skips, so the topic's other subscribers
+still receive it. When the server shuts down, each WebSocket on an
+HTTP/2 connection is closed with 1001 (Going Away) at once, and its
+stream ends when the client answers, well before `drain_timeout_seconds`.
+
 A request with `Expect: 100-continue` gets a `100` response when the
 handler first reads its body, unless the final response has already
 begun.
