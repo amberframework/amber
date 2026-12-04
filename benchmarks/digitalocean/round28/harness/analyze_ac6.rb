@@ -46,6 +46,7 @@ idle = Hash.new { |h, k| h[k] = [] } # [framework, front] => [pair records]
 excluded = Hash.new { |h, k| h[k] = [] }
 session_records = []
 reference = Hash.new { |h, k| h[k] = {} } # session => {[framework, front, payload, connections] => cell summary}
+at_rest = Hash.new { |h, k| h[k] = [] } # [framework, front] => process tree Pss (kB) of each fresh server start, before any load
 sessions.each do |dir|
   summary_path = File.join(dir, "summary.json")
   abort "#{dir}: no summary.json; run analyze.rb on it first" unless File.exist?(summary_path)
@@ -66,6 +67,14 @@ sessions.each do |dir|
     "cleanup_listing_rows_after_header" => owned.size > 1 ? owned.drop(1).map(&:strip) : [],
     "cleanup_verified" => session["cleanup_error"].nil? && owned.size <= 1 && cleanup_text.include?("this session's VPC remaining: none"),
   }
+  Dir[File.join(dir, "server_starts-pair*.jsonl")].each do |file|
+    File.readlines(file).each do |line|
+      start = JSON.parse(line)
+      next unless start["unit"] == "amber-bench" && start.dig("tree_at_rest", "pss_kb")
+      framework, front = start["variant"].to_s.split("/")
+      at_rest[[framework, front]] << start.dig("tree_at_rest", "pss_kb")
+    end
+  end
   summary.fetch("cells").each do |cell, c|
     framework_front = cell.match(/\AT1-(.+)-(own|caddy)-(P\d)-C(\d+)-R1002\z/)
     next unless framework_front
@@ -105,7 +114,10 @@ runs.keys.map { |f, front, _, _| [f, front] }.uniq.each do |framework, front|
       "cpu_us_per_request_by_unit" => list.flat_map { |r| (r["unit_cpu_us_per_request"] || {}).keys }.uniq.to_h { |u| [u, stats(list.map { |r| (r["unit_cpu_us_per_request"] || {})[u] })] },
       "peak_tree_pss_kb" => metric.(list, "peak_tree_pss_kb"), "tree_pss_kb_at_rest" => metric.(list, "tree_pss_kb_at_rest"),
       "peak_pss_kb_by_unit" => list.flat_map { |r| (r["unit_peak_pss_kb"] || {}).keys }.uniq.to_h { |u| [u, stats(list.map { |r| (r["unit_peak_pss_kb"] || {})[u] })] },
-      "tree_pss_bytes_per_busy_connection_peak" => metric.(list, "tree_pss_bytes_per_active_connection_peak"),
+      "tree_pss_bytes_per_busy_connection_peak_vs_previous_run" => metric.(list, "tree_pss_bytes_per_active_connection_peak"),
+      # (median peak tree Pss during the runs - median tree Pss of a fresh server at rest) / connections.
+      "tree_pss_kb_fresh_start_median" => median(at_rest[[framework, front]]),
+      "tree_pss_bytes_per_busy_connection_peak" => (peak = median(list.map { |r| r["peak_tree_pss_kb"] })) && (rest = median(at_rest[[framework, front]])) ? {"median" => ((peak - rest) * 1024.0 / connections).round} : nil,
       "wire_rx_bytes_per_request" => metric.(list, "wire_rx_bytes_per_request"), "wire_tx_bytes_per_request" => metric.(list, "wire_tx_bytes_per_request"),
       "alloc_bytes_per_request" => framework.start_with?("amber") && !framework.end_with?("generated") ? metric.(list, "alloc_bytes_per_request") : nil,
       "per_pair_median_cpu_us_per_request" => list.group_by { |r| r["pair"] }.to_h { |pair, rs| [pair, median(rs.map { |r| r["tree_cpu_us_per_request"] })] },
@@ -160,7 +172,7 @@ position = {}
     PAYLOADS.product(CONNECTIONS).each do |payload, connections|
       key = "#{payload}-C#{connections}"
       cell = rows.dig("#{amber_row}/#{front}", "cells", key)
-      %w[cpu_us_per_request tree_pss_bytes_per_busy_connection_peak].each do |column|
+      (connections == 256 ? %w[cpu_us_per_request tree_pss_bytes_per_busy_connection_peak] : %w[cpu_us_per_request]).each do |column|
         entry["#{key} #{column}"] = {"amber" => COLUMNS[column].(cell), "peer_median" => peer_median[front][key][column]["median"],
                                      "peers_counted" => peer_median[front][key][column]["n"],
                                      "percent_vs_peer_median" => pct.(COLUMNS[column].(cell), peer_median[front][key][column]["median"])}
@@ -168,8 +180,9 @@ position = {}
     end
     mine = rows.dig("#{amber_row}/#{front}", "idle_1000", "tree_pss_bytes_per_connection", "median")
     theirs = peer_median[front]["idle_1000"]["tree_pss_bytes_per_connection"]["median"]
+    # Idle cells run against the own front only.
     entry["idle_1000 tree_pss_bytes_per_connection"] = {"amber" => mine, "peer_median" => theirs, "peers_counted" => peer_median[front]["idle_1000"]["tree_pss_bytes_per_connection"]["n"],
-                                                        "percent_vs_peer_median" => pct.(mine, theirs)}
+                                                        "percent_vs_peer_median" => pct.(mine, theirs)} if front == "own"
     position[front][amber_row] = entry
   end
 end
@@ -194,7 +207,7 @@ reference.each do |session, cells|
 end
 
 combined = {"generated_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "method" => "Kept runs pooled per row (framework x front) and cell over every session and pair; median and range. CPU per request: cgroup usage_usec of every unit of the server (the framework, plus Caddy in the Caddy row) summed, over completed requests. Memory: Pss summed over every process of those units; busy-connection memory is (peak during the run - at rest just before it) / connections; idle memory is (at 1,000 held connections - at 0) / connections held, process tree Pss. Allocation per request only for the Crystal workload server (amber rows), n/a elsewhere. Peer median: the median of the five peers' medians (go-nethttp, node-fastify, rails-puma, phoenix-bandit, kemal); a column with fewer than five peers says how many it counts. Percent vs peer median: (Amber - median) / median; negative means Amber uses less.",
+            "method" => "Kept runs pooled per row (framework x front) and cell over every session and pair; median and range. CPU per request: cgroup usage_usec of every unit of the server (the framework, plus Caddy in the Caddy row) summed, over completed requests. Memory: Pss summed over every process of those units; busy-connection memory is (median peak during the runs - median Pss of the same server freshly started, before load) / connections, reported at 256 connections; idle memory is (at 1,000 held connections - at 0) / connections held, process tree Pss. Allocation per request only for the Crystal workload server (amber rows), n/a elsewhere. Peer median: the median of the five peers' medians (go-nethttp, node-fastify, rails-puma, phoenix-bandit, kemal); a column with fewer than five peers says how many it counts. Percent vs peer median: (Amber - median) / median; negative means Amber uses less.",
             "sessions" => session_records, "total_estimated_cost_usd" => session_records.sum { |s| s["estimated_cost_usd"].to_f }.round(2),
             "rows" => rows, "peer_median" => peer_median, "amber_position_vs_peer_median" => position, "amber_vs_peer_same_droplets" => same_droplets}
 File.write(File.join(AC6, "combined.json"), JSON.pretty_generate(combined) + "\n")
@@ -215,7 +228,7 @@ lines << "# AC6 cross-framework table"
 lines << ""
 lines << "Generated #{combined["generated_at"]} by `harness/analyze_ac6.rb` from #{session_records.size} session(s): #{session_records.map { |s| "`#{s["session"]}`" }.join(", ")}. Raw figures and per-unit breakdowns: `combined.json`."
 lines << ""
-lines << "Every row is TLS 1.3 on the 1 vCPU, 512 MB droplet (`s-1vcpu-512mb-10gb`, nyc1), the 1,002-route table, keep-alive connections. Front `own`: the framework's own TLS server; `caddy`: Caddy terminates TLS and proxies HTTP/1.1 on loopback (its CPU and memory are included). CPU and memory cover the server's whole process tree. Busy memory per connection is the peak during the run above the server's memory at rest, divided by the connections; idle memory per connection is at 1,000 held TLS connections. GC heap allocation per request is measured for the Crystal workload server only (amber rows); n/a elsewhere."
+lines << "Every row is TLS 1.3 on the 1 vCPU, 512 MB droplet (`s-1vcpu-512mb-10gb`, nyc1), the 1,002-route table, keep-alive connections. Front `own`: the framework's own TLS server; `caddy`: Caddy terminates TLS and proxies HTTP/1.1 on loopback (its CPU and memory are included). CPU and memory cover the server's whole process tree. Busy memory per connection (256 connections only) is the median peak during the runs above the median of the same server freshly started and at rest, divided by 256 (at 16 connections the collector's heap swings are larger than the connections' share); idle memory per connection is at 1,000 held TLS connections. GC heap allocation per request is measured for the Crystal workload server only (amber rows); n/a elsewhere."
 lines << ""
 PAYLOADS.each do |payload|
   lines << "## #{payload == "P0" ? "P0: GET on a filler route (AC1's P0)" : "P1: schema JSON POST (typed decode and validation)"}"
@@ -231,7 +244,7 @@ PAYLOADS.each do |payload|
       idle_kib = connections == 256 || connections == 16 ? kib.(row.dig("idle_1000", "tree_pss_bytes_per_connection", "median")) : "n/a"
       lines << "| #{row["framework"]} | #{row["front"]} | #{connections} | #{c["runs_kept"]} (#{c["pairs"]}) | #{fmt.(rps["median"])} | #{fmt.(rps["min"])}-#{fmt.(rps["max"])} | " \
                "#{fmt.(c.dig("p50_ms", "median"), 3)} | #{fmt.(c.dig("p99_ms", "median"), 3)} | #{fmt.(c.dig("cpu_us_per_request", "median"), 1)} | " \
-               "#{kib.(c.dig("tree_pss_bytes_per_busy_connection_peak", "median"))} | #{mib.(c.dig("peak_tree_pss_kb", "median"))} | #{row["front"] == "own" ? idle_kib : "n/a"} | " \
+               "#{connections == 256 ? kib.(c.dig("tree_pss_bytes_per_busy_connection_peak", "median")) : "n/a"} | #{mib.(c.dig("peak_tree_pss_kb", "median"))} | #{row["front"] == "own" ? idle_kib : "n/a"} | " \
                "#{fmt.(c.dig("wire_rx_bytes_per_request", "median"))}/#{fmt.(c.dig("wire_tx_bytes_per_request", "median"))} | #{c["alloc_bytes_per_request"] ? fmt.(c.dig("alloc_bytes_per_request", "median")) : "n/a"} |"
     end
   end
@@ -242,7 +255,7 @@ PAYLOADS.each do |payload|
       idle_pm = peer_median.dig(front, "idle_1000", "tree_pss_bytes_per_connection")
       lines << "| **median of the peers** (#{pm["cpu_us_per_request"]["n"]} of 5) | #{front} | #{connections} |  | #{fmt.(pm["requests_per_second"]["median"])} |  | " \
                "#{fmt.(pm["p50_ms"]["median"], 3)} | #{fmt.(pm["p99_ms"]["median"], 3)} | #{fmt.(pm["cpu_us_per_request"]["median"], 1)} | " \
-               "#{kib.(pm["tree_pss_bytes_per_busy_connection_peak"]["median"])} | #{mib.(pm["peak_tree_pss_kb"]["median"])} | #{front == "own" ? kib.(idle_pm["median"]) : "n/a"} | " \
+               "#{connections == 256 ? kib.(pm["tree_pss_bytes_per_busy_connection_peak"]["median"]) : "n/a"} | #{mib.(pm["peak_tree_pss_kb"]["median"])} | #{front == "own" ? kib.(idle_pm["median"]) : "n/a"} | " \
                "#{fmt.(pm["wire_rx_bytes_per_request"]["median"])}/#{fmt.(pm["wire_tx_bytes_per_request"]["median"])} | n/a |"
     end
   end

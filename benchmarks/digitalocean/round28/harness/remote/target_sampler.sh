@@ -28,7 +28,7 @@ while kill -0 "$PID" 2>/dev/null; do
   for spec in "${UNITS[@]}"; do
     name=${spec%%=*}; cg=${spec#*=}
     urss=0; upss=0; uanon=0; un=0
-    if [ -r "$cg/cgroup.procs" ]; then
+    if [ "$cg" != "/sys/fs/cgroup" ] && [ -r "$cg/cgroup.procs" ]; then # an empty ControlGroup (unit not running) would name the root
       while read -r p; do
         [ -r /proc/$p/smaps_rollup ] || continue
         while read -r key value _; do

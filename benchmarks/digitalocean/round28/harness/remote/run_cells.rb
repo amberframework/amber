@@ -493,7 +493,9 @@ end
 # unit amber-bench-front, terminates TLS on PORT in front of it.
 def start_server(unit, binary_file, cell)
   started = Time.now
-  stop_front = unit == SERVER_UNIT ? "systemctl stop #{FRONT_UNIT} 2>/dev/null; systemctl reset-failed #{FRONT_UNIT} 2>/dev/null; " : ""
+  # Every other server unit stops first, so nothing else holds PORT (the profiling unit included).
+  others = [SERVER_UNIT, FRONT_UNIT, "amber-bench-profile"] - [unit]
+  stop_front = others.map { |other| "systemctl stop #{other} 2>/dev/null; systemctl reset-failed #{other} 2>/dev/null; " }.join
   listen_port = caddy_front?(cell) ? UPSTREAM_PORT : PORT
   if workload_binary?(cell)
     arguments = server_arguments(cell).join(" ")
@@ -807,7 +809,9 @@ if $PROGRAM_NAME == __FILE__
       else
         # A framework's own build, every process of its units (perf -p takes a comma list).
         serve(variant_cells.first)
-        profile_pid = on_target(server_units(variant_cells.first).map { |unit| "cat /sys/fs/cgroup$(systemctl show -p ControlGroup --value #{unit})/cgroup.procs" }.join("; ")).split.join(",")
+        profile_pid = on_target(server_units(variant_cells.first).map do |unit|
+        "cg=$(systemctl show -p ControlGroup --value #{unit}); [ -n \"$cg\" ] || { echo '#{unit} has no cgroup (not running)' >&2; exit 1; }; cat /sys/fs/cgroup$cg/cgroup.procs"
+      end.join("; ")).split.join(",")
         log "profiling #{variant(variant_cells.first)}, pids #{profile_pid}"
       end
     rescue => e
