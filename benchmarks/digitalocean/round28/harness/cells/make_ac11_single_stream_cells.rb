@@ -14,8 +14,10 @@ require "json"
 # binary's label goes into each cell name through "env_tag", since AC3's names carry no binary.
 # Profiles: T1 P1 and T2 S1 P1 of every binary.
 #
-# Labels and commits default to "before" (a601c95f) and "after" (perf/h2-single-stream); name
-# others on the command line, e.g. after2=<sha>, to add a binary.
+# Labels and commits default to "before" (a601c95f) and "after" (5c1dde60, the reader serving a lone request); name
+# others on the command line as label=commit, or label=commit:shards to build with another
+# tools.lock.json benchmark_shards entry (default dnew-beryl-7ae0e3b), e.g.
+#   after2=57d2c094:dnew-beryl-7ae0e3b-mica-5882861
 COMMON = {
   "card" => "AC11",
   "pairs" => 2,
@@ -37,19 +39,23 @@ COMMON = {
 }
 FLAGS = ["--release", "--mcpu=x86-64-v2", "-Dbenchmark_diagnostics", "-Dbenchmark_tls_beryl"]
 
+DEFAULT_SHARDS = "dnew-beryl-7ae0e3b"
 list_of_commits = {"before" => `git rev-parse a601c95f`.strip}
-list_of_commits["after"] = `git rev-parse perf/h2-single-stream`.strip
+list_of_commits["after"] = `git rev-parse 5c1dde60`.strip
+list_of_shards = Hash.new(DEFAULT_SHARDS)
 ARGV.each do |argument|
-  label, commit = argument.split("=", 2)
+  label, target = argument.split("=", 2)
+  commit, shards = target.split(":", 2)
   list_of_commits[label] = `git rev-parse #{commit}`.strip
+  list_of_shards[label] = shards if shards
 end
 abort "a commit did not resolve: #{list_of_commits.inspect}" if list_of_commits.values.any? { |sha| sha !~ /\A\h{40}\z/ }
 
 binaries = list_of_commits.to_h do |label, commit|
-  [label, {"commit" => commit, "compiler" => "D-new", "build_flags" => FLAGS, "shards" => "dnew-beryl-7ae0e3b",
+  [label, {"commit" => commit, "compiler" => "D-new", "build_flags" => FLAGS, "shards" => list_of_shards[label],
            "overlay" => ["benchmarks/schema_contract_http_server.cr"],
            "tls_library" => "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca (X25519MLKEM768 first), amber/tls",
-           "note" => "AC11 #{label}: Amber at #{commit[0, 12]}, crystal-alpha 1.22.3-incremental-8_2, served by Amber::HTTP2::DualProtocolServer (--http2)."}]
+           "note" => "AC11 #{label}: Amber at #{commit[0, 12]}, crystal-alpha 1.22.3-incremental-8_2, shards #{list_of_shards[label]}, served by Amber::HTTP2::DualProtocolServer (--http2)."}]
 end
 
 def cell(transport, label, payload, streams: nil, profile: false)

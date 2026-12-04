@@ -1,0 +1,14 @@
+# AC11 single-stream benchmark build only: AC3's D-new dependencies (Beryl main 7ae0e3b) with Mica
+# moved to 5882861459ae7a045c87a59103d4a330ea34f657, branch perf/http2-reuse-buffers (block forms
+# of receive_data and data_to_send that reuse the core's buffers; no release tag yet). round28.rb
+# installs this lock with `minecart install --frozen` for the binaries that name it.
+name: amber_round28_ac11_dnew_mica_reuse
+version: 0.0.0
+
+dependencies:
+  mica:
+    github: amberframework/mica
+    commit: 5882861459ae7a045c87a59103d4a330ea34f657
+  beryl:
+    github: amberframework/beryl
+    commit: 7ae0e3b93e1d15bb7630d90341044ee85892a7ca

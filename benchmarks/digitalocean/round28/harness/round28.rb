@@ -415,7 +415,18 @@ def session(cells_path, alongside)
       compiler = binary_compiler(plan, spec)
       flags = binary_flags(plan, spec)
       log "building #{label} at #{commit[0, 12]} with #{compiler} #{flags.join(" ")}"
-      ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
+      begin
+        ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
+      rescue error
+        # build_server.sh writes the compiler's output to its log files only; bring their ends
+        # into the error, so a failed build says why.
+        tails = begin
+          ssh!(builder["public_ip"], "tail -n 40 /opt/amber-bench/results/build/#{label}/*.log")
+        rescue
+          "(no build logs)"
+        end
+        raise "#{error.message}\n#{label} build logs:\n#{tails}"
+      end
       $mutex.synchronize { record["binaries"][label] = {"commit" => commit, "overlay" => spec.fetch("overlay", []), "from" => spec["commit"],
                                    "compiler" => compiler, "compiler_lock" => LOCK.dig("compilers", compiler), "build_flags" => flags,
                                    "tls_library" => spec["tls_library"], "note" => spec["note"], "shards" => shards} }
