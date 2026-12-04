@@ -1,0 +1,82 @@
+== before
+ Active / Total Objects (% used)    : 204146 / 220932 (92.4%)
+ Active / Total Slabs (% used)      : 7642 / 7642 (100.0%)
+ Active / Total Caches (% used)     : 316 / 381 (82.9%)
+ Active / Total Size (% used)       : 50231.43K / 52910.37K (94.9%)
+ Minimum / Average / Maximum Object : 0.01K / 0.24K / 10.25K
+
+  OBJS ACTIVE  USE OBJ SIZE  SLABS OBJ/SLAB CACHE SIZE NAME                   
+ 10192  10192 100%    1.16K    784       13     12544K ext4_inode_cache       
+  6552   6549  99%    0.62K    546       12      4368K inode_cache            
+ 28840  28793  99%    0.14K   1030       28      4120K kernfs_node_cache      
+ 21609  21558  99%    0.19K   1029       21      4116K dentry                 
+  5432   5428  99%    0.57K    388       14      3104K radix_tree_node        
+ 28275  18402  65%    0.10K    725       39      2900K buffer_head            
+   156    131  83%   10.25K     52        3      1664K task_struct            
+  1958   1827  93%    0.70K    178       11      1424K proc_inode_cache       
+   288    288 100%    4.00K     36        8      1152K kmalloc-rnd-13-4k      
+  1290   1285  99%    0.77K    129       10      1032K shmem_inode_cache      
+ 20740  20506  98%    0.05K    244       85       976K shared_policy_node     
+  4368   3647  83%    0.19K    208       21       832K cred_jar               
+    96     96 100%    8.00K     24        4       768K kmalloc-rnd-06-8k      
+   696    696 100%    1.00K     87        8       696K kmalloc-rnd-13-1k      
+   296    296 100%    2.00K     37        8       592K kmalloc-rnd-13-2k      
+   288    269  93%    2.00K     36        8       576K kmalloc-cg-2k          
+  1104    893  80%    0.50K    138        8       552K kmalloc-512            
+   136    136 100%    4.00K     17        8       544K kmalloc-4k             
+   120    120 100%    4.00K     15        8       480K kmalloc-rnd-11-4k      
+   104     74  71%    4.00K     13        8       416K biovec-max             
+   165    111  67%    2.06K     11       15       352K sighand_cache          
+  8058   7894  97%    0.04K     79      102       316K extent_status          
+   117     55  47%    2.38K      9       13       288K TCP                    
+  5256   5256 100%    0.05K     72       73       288K ftrace_event_field     
+  1088   1038  95%    0.25K     68       16       272K filp                   
+  1008    725  71%    0.25K     63       16       252K maple_node             
+  1281   1224  95%    0.19K     61       21       244K kmalloc-192            
+   228    217  95%    0.81K     12       19       192K sock_inode_cache       
+  2016   2016 100%    0.09K     48       42       192K kmalloc-rnd-10-96      
+   192    192 100%    1.00K     24        8       192K kmalloc-rnd-07-1k      
+    48     48 100%    4.00K      6        8       192K kmalloc-rnd-01-4k      
+  4590   3532  76%    0.04K     45      102       180K vma_lock               
+  1890   1890 100%    0.09K     45       42       180K trace_event_file       
+== after
+ Active / Total Objects (% used)    : 204787 / 221024 (92.7%)
+ Active / Total Slabs (% used)      : 7648 / 7648 (100.0%)
+ Active / Total Caches (% used)     : 316 / 381 (82.9%)
+ Active / Total Size (% used)       : 50261.41K / 52923.18K (95.0%)
+ Minimum / Average / Maximum Object : 0.01K / 0.24K / 10.25K
+
+  OBJS ACTIVE  USE OBJ SIZE  SLABS OBJ/SLAB CACHE SIZE NAME                   
+ 10192  10192 100%    1.16K    784       13     12544K ext4_inode_cache       
+  6564   6564 100%    0.62K    547       12      4376K inode_cache            
+ 28840  28840 100%    0.14K   1030       28      4120K kernfs_node_cache      
+ 21609  21568  99%    0.19K   1029       21      4116K dentry                 
+  5432   5428  99%    0.57K    388       14      3104K radix_tree_node        
+ 28275  18402  65%    0.10K    725       39      2900K buffer_head            
+   156    130  83%   10.25K     52        3      1664K task_struct            
+  1958   1838  93%    0.70K    178       11      1424K proc_inode_cache       
+   288    283  98%    4.00K     36        8      1152K kmalloc-rnd-13-4k      
+  1290   1290 100%    0.77K    129       10      1032K shmem_inode_cache      
+ 20740  20518  98%    0.05K    244       85       976K shared_policy_node     
+  4368   3946  90%    0.19K    208       21       832K cred_jar               
+    96     96 100%    8.00K     24        4       768K kmalloc-rnd-06-8k      
+   696    696 100%    1.00K     87        8       696K kmalloc-rnd-13-1k      
+   296    296 100%    2.00K     37        8       592K kmalloc-rnd-13-2k      
+   288    269  93%    2.00K     36        8       576K kmalloc-cg-2k          
+  1104    893  80%    0.50K    138        8       552K kmalloc-512            
+   136    136 100%    4.00K     17        8       544K kmalloc-4k             
+   120    117  97%    4.00K     15        8       480K kmalloc-rnd-11-4k      
+   104     74  71%    4.00K     13        8       416K biovec-max             
+   165    111  67%    2.06K     11       15       352K sighand_cache          
+  8058   7894  97%    0.04K     79      102       316K extent_status          
+  5256   5256 100%    0.05K     72       73       288K ftrace_event_field     
+  1088   1060  97%    0.25K     68       16       272K filp                   
+   104     56  53%    2.38K      8       13       256K TCP                    
+  1008    787  78%    0.25K     63       16       252K maple_node             
+  1281   1224  95%    0.19K     61       21       244K kmalloc-192            
+   266    206  77%    0.81K     14       19       224K sock_inode_cache       
+  2016   2016 100%    0.09K     48       42       192K kmalloc-rnd-10-96      
+   192    192 100%    1.00K     24        8       192K kmalloc-rnd-07-1k      
+    48     48 100%    4.00K      6        8       192K kmalloc-rnd-01-4k      
+  4590   3777  82%    0.04K     45      102       180K vma_lock               
+  1890   1890 100%    0.09K     45       42       180K trace_event_file       

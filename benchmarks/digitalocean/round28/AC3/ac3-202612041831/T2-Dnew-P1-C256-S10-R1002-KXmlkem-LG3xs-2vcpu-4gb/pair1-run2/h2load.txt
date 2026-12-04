@@ -1,0 +1,122 @@
+== gen1
+starting benchmark...
+spawning thread #0: 43 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #1: 43 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+Warm-up started for thread #0.
+Warm-up started for thread #1.
+progress: 9% of clients started
+progress: 18% of clients started
+progress: 27% of clients started
+progress: 37% of clients started
+progress: 46% of clients started
+progress: 55% of clients started
+progress: 65% of clients started
+progress: 74% of clients started
+progress: 83% of clients started
+Warm-up phase is over for thread #1.
+Main benchmark duration is started for thread #1.
+progress: 93% of clients started
+Warm-up phase is over for thread #0.
+Main benchmark duration is started for thread #0.
+TLS Protocol: TLSv1.3
+Cipher: TLS_AES_128_GCM_SHA256
+Certificate: ECDSA prime256v1 256 bits
+Negotiated Group: X25519MLKEM768
+Resumption: no
+Application protocol: h2
+Main benchmark duration is over for thread #1. Stopping all clients.
+Stopped all clients for thread #1
+Main benchmark duration is over for thread #0. Stopping all clients.
+Stopped all clients for thread #0
+
+finished in 60.01s, 7087.33 req/s, 1.06MB/s
+requests: 425240 total, 426050 started, 425240 done, 425240 succeeded, 0 failed, 0 errored, 0 timeout
+status codes: 425240 2xx, 0 3xx, 0 4xx, 0 5xx
+traffic: 63.68MB (66769565) total, 1.22MB (1277016) headers (space savings 94.54%), 55.15MB (57832640) data
+                 min         max         median     p95        p99        mean         sd        +/- sd
+request     :    41.32ms    352.00ms    100.86ms   193.46ms   237.63ms   113.94ms     33.31ms    85.35%
+connect     :    37.03ms    328.06ms     70.88ms    89.57ms   328.06ms    74.98ms     42.75ms    97.53%
+TTFB        :   143.09ms    430.23ms    184.62ms   246.93ms   430.23ms   194.02ms     44.24ms    83.95%
+req/s       :       0.00       88.00       87.49      87.83      88.00      82.41       20.60    94.19%
+
+== gen2
+starting benchmark...
+spawning thread #0: 43 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #1: 42 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+Warm-up started for thread #1.
+Warm-up started for thread #0.
+progress: 9% of clients started
+progress: 18% of clients started
+progress: 27% of clients started
+progress: 37% of clients started
+progress: 46% of clients started
+progress: 55% of clients started
+Warm-up phase is over for thread #1.
+Main benchmark duration is started for thread #1.
+progress: 65% of clients started
+progress: 74% of clients started
+progress: 83% of clients started
+progress: 93% of clients started
+Warm-up phase is over for thread #0.
+Main benchmark duration is started for thread #0.
+TLS Protocol: TLSv1.3
+Cipher: TLS_AES_128_GCM_SHA256
+Certificate: ECDSA prime256v1 256 bits
+Negotiated Group: X25519MLKEM768
+Resumption: no
+Application protocol: h2
+Main benchmark duration is over for thread #1. Stopping all clients.
+Stopped all clients for thread #1
+Main benchmark duration is over for thread #0. Stopping all clients.
+Stopped all clients for thread #0
+
+finished in 60.01s, 7426.98 req/s, 1.11MB/s
+requests: 445619 total, 446469 started, 445619 done, 445619 succeeded, 0 failed, 0 errored, 0 timeout
+status codes: 445619 2xx, 0 3xx, 0 4xx, 0 5xx
+traffic: 66.73MB (69969408) total, 1.28MB (1338217) headers (space savings 94.54%), 57.80MB (60604184) data
+                 min         max         median     p95        p99        mean         sd        +/- sd
+request     :    39.57ms    351.82ms    101.08ms   194.28ms   239.37ms   114.11ms     33.36ms    85.45%
+connect     :    15.50ms    118.81ms     41.28ms   115.52ms   118.81ms    63.72ms     37.79ms    52.94%
+TTFB        :   121.23ms    297.50ms    160.21ms   242.81ms   297.50ms   179.79ms     49.30ms    45.88%
+req/s       :      86.83       87.83       87.33      87.83      87.83      87.37        0.22    75.29%
+
+== gen3
+starting benchmark...
+spawning thread #0: 43 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #1: 42 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+Warm-up started for thread #1.
+Warm-up started for thread #0.
+progress: 9% of clients started
+progress: 18% of clients started
+progress: 27% of clients started
+progress: 37% of clients started
+progress: 46% of clients started
+progress: 55% of clients started
+progress: 65% of clients started
+progress: 74% of clients started
+progress: 83% of clients started
+Warm-up phase is over for thread #1.
+Main benchmark duration is started for thread #1.
+progress: 93% of clients started
+Warm-up phase is over for thread #0.
+Main benchmark duration is started for thread #0.
+TLS Protocol: TLSv1.3
+Cipher: TLS_AES_128_GCM_SHA256
+Certificate: ECDSA prime256v1 256 bits
+Negotiated Group: X25519MLKEM768
+Resumption: no
+Application protocol: h2
+Main benchmark duration is over for thread #1. Stopping all clients.
+Stopped all clients for thread #1
+Main benchmark duration is over for thread #0. Stopping all clients.
+Stopped all clients for thread #0
+
+finished in 60.01s, 7434.75 req/s, 1.11MB/s
+requests: 446085 total, 446935 started, 446085 done, 446085 succeeded, 0 failed, 0 errored, 0 timeout
+status codes: 446085 2xx, 0 3xx, 0 4xx, 0 5xx
+traffic: 66.80MB (70042570) total, 1.28MB (1339615) headers (space savings 94.54%), 57.86MB (60667560) data
+                 min         max         median     p95        p99        mean         sd        +/- sd
+request     :    41.07ms    351.33ms    100.68ms   194.42ms   238.59ms   113.89ms     33.43ms    85.48%
+connect     :    35.53ms    361.34ms     59.72ms   360.25ms   361.34ms   145.51ms    136.82ms    70.59%
+TTFB        :   130.53ms    523.97ms    175.43ms   493.13ms   523.97ms   262.25ms    146.21ms    70.59%
+req/s       :      86.83       88.16       87.50      87.83      88.16      87.46        0.32    68.24%

@@ -1,0 +1,30 @@
+checked_at 2026-12-04T15:04:40Z
+
+$ doctl compute droplet list --tag-name amber-capacity-ac3-202612041503
+ID    Name    Status
+
+this session's VPC remaining: none
+
+for reference, every droplet tagged amber-capacity (other running sessions' included):
+$ doctl compute droplet list --tag-name amber-capacity
+ID           Name                                                            Status    Tags
+626392054    amber-capacity-ac10-202612041503-p1-target-exp202612041803      active    amber-capacity,amber-capacity-ac10-202612041503
+626392053    amber-capacity-ac10-202612041503-calibration-exp202612041803    active    amber-capacity,amber-capacity-ac10-202612041503
+626392047    amber-capacity-ac10-202612041503-p3-target-exp202612041803      active    amber-capacity,amber-capacity-ac10-202612041503
+626392046    amber-capacity-ac10-202612041503-p3-loadgen-exp202612041803     active    amber-capacity,amber-capacity-ac10-202612041503
+626392048    amber-capacity-ac10-202612041503-p2-target-exp202612041803      active    amber-capacity,amber-capacity-ac10-202612041503
+626392044    amber-capacity-ac10-202612041503-p2-loadgen-exp202612041803     active    amber-capacity,amber-capacity-ac10-202612041503
+626392042    amber-capacity-ac10-202612041503-p1-loadgen-exp202612041803     active    amber-capacity,amber-capacity-ac10-202612041503
+626370328    amber-capacity-ac3-202612041401-p1-loadgen-exp202612041701      active    amber-capacity,amber-capacity-ac3-202612041401
+626370322    amber-capacity-ac3-202612041401-p3-target-exp202612041701       active    amber-capacity,amber-capacity-ac3-202612041401
+626370317    amber-capacity-ac3-202612041401-p3-loadgen-exp202612041701      active    amber-capacity,amber-capacity-ac3-202612041401
+626370321    amber-capacity-ac3-202612041401-p2-loadgen-exp202612041701      active    amber-capacity,amber-capacity-ac3-202612041401
+626370315    amber-capacity-ac3-202612041401-p1-target-exp202612041701       active    amber-capacity,amber-capacity-ac3-202612041401
+626370311    amber-capacity-ac3-202612041401-p2-target-exp202612041701       active    amber-capacity,amber-capacity-ac3-202612041401
+626362511    amber-capacity-ac9-202612041337-p2-target-exp202612041637       active    amber-capacity,amber-capacity-ac9-202612041337
+626362513    amber-capacity-ac9-202612041337-p3-target-exp202612041637       active    amber-capacity,amber-capacity-ac9-202612041337
+626362510    amber-capacity-ac9-202612041337-p2-loadgen-exp202612041637      active    amber-capacity,amber-capacity-ac9-202612041337
+626362509    amber-capacity-ac9-202612041337-p1-target-exp202612041637       active    amber-capacity,amber-capacity-ac9-202612041337
+626362507    amber-capacity-ac9-202612041337-p3-loadgen-exp202612041637      active    amber-capacity,amber-capacity-ac9-202612041337
+626362506    amber-capacity-ac9-202612041337-p1-loadgen-exp202612041637      active    amber-capacity,amber-capacity-ac9-202612041337
+

@@ -1,0 +1,36 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number:
+            33:48:fe:92:35:22:4e:18:fc:ad:12:dc:8b:15:7f:37:67:95:c9:0b
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: CN = amber-bench
+        Validity
+            Not Before: Dec  4 14:11:46 2026 GMT
+            Not After : Dec  7 14:11:46 2026 GMT
+        Subject: CN = amber-bench
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit)
+                pub:
+                    04:06:ca:e4:85:01:c9:ff:2f:83:8d:29:93:64:d3:
+                    4e:84:ad:8b:2c:a7:8a:1e:c2:12:15:da:49:c3:db:
+                    d7:f9:d1:4b:b0:76:a4:f4:42:f5:cd:d4:de:35:6f:
+                    90:70:28:9a:8a:ba:eb:dd:e2:91:92:d8:4a:b6:68:
+                    43:aa:5d:72:81
+                ASN1 OID: prime256v1
+                NIST CURVE: P-256
+        X509v3 extensions:
+            X509v3 Subject Key Identifier: 
+                BD:90:E6:21:DD:7C:31:2A:65:19:A5:61:48:A0:6D:C6:12:42:DD:93
+            X509v3 Authority Key Identifier: 
+                BD:90:E6:21:DD:7C:31:2A:65:19:A5:61:48:A0:6D:C6:12:42:DD:93
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:45:02:20:77:2d:f6:9e:2a:b1:ad:1c:a3:96:25:b0:75:d6:
+        36:5f:a2:99:99:c1:d5:5b:9e:2f:10:f0:eb:ec:07:ac:7c:cd:
+        02:21:00:c7:e3:de:d2:4a:62:32:e8:c9:66:f2:e7:a2:8d:b6:
+        21:9a:09:3e:7d:d8:b3:ea:6e:11:a1:40:b3:02:5d:92:18
+33079a3237ef9df6d75cb783fdc6d1f73b9394908aaa375088f9e648dc72610d  /opt/amber-bench/tls/cert.pem

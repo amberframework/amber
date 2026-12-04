@@ -1,0 +1,39 @@
+RuntimeError: failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.161.0.3 pid=$(systemctl show -p MainPID --value amber-bench)
+echo "@pid $pid"
+echo "@time $(date +%s.%N)"
+echo "@clk $(getconf CLK_TCK)"
+echo "@stat $(cat /proc/$pid/stat)"
+awk '/^(Rss|Pss|Anonymous):/ {print "@smaps " $1 " " $2}' /proc/$pid/smaps_rollup
+for f in rx_bytes tx_bytes rx_packets tx_packets; do echo "@net $f $(cat /sys/class/net/eth1/statistics/$f)"; done
+awk '$1 == "TCP:" {print "@sockstat " $3 " " $5 " " $7 " " $9 " " $11}' /proc/net/sockstat
+awk '/^(MemTotal|MemFree|MemAvailable|Slab|SReclaimable|SUnreclaim|KernelStack|PageTables):/ {print "@meminfo " $1 " " $2}' /proc/meminfo
+echo "@established $(ss -Htn state established '( sport = :41019 )' | wc -l)"
+kill -USR1 $pid; sleep 0.3
+echo "@gc $(tail -1 /var/lib/amber-bench/gc.tsv)"
+
+@pid 0
+@time 1796396425.197790558
+@clk 100
+cat: /proc/0/stat: No such file or directory
+@stat 
+awk: fatal: cannot open file `/proc/0/smaps_rollup' for reading: No such file or directory
+@net rx_bytes 9471151078
+@net tx_bytes 4033784511
+@net rx_packets 10064509
+@net tx_packets 9449573
+@sockstat 4 0 1 5 50
+@meminfo MemTotal: 469220
+@meminfo MemFree: 262464
+@meminfo MemAvailable: 298492
+@meminfo Slab: 49864
+@meminfo SReclaimable: 9228
+@meminfo SUnreclaim: 40636
+@meminfo KernelStack: 2000
+@meminfo PageTables: 2356
+@established 0
+
+/opt/amber-bench/harness/remote/run_cells.rb:65:in `run!'
+/opt/amber-bench/harness/remote/run_cells.rb:70:in `on_target'
+/opt/amber-bench/harness/remote/run_cells.rb:107:in `target_snapshot'
+/opt/amber-bench/harness/remote/run_cells.rb:426:in `measured_run'
+/opt/amber-bench/harness/remote/run_cells.rb:728:in `block (2 levels) in <main>'

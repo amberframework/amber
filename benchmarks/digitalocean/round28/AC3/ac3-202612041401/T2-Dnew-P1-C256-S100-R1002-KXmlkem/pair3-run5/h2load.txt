@@ -1,0 +1,51 @@
+starting benchmark...
+spawning thread #0: 64 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #1: 64 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #2: 64 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #3: 64 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+Warm-up started for thread #0.
+Warm-up started for thread #1.
+Warm-up started for thread #2.
+Warm-up started for thread #3.
+progress: 9% of clients started
+progress: 18% of clients started
+progress: 28% of clients started
+progress: 37% of clients started
+progress: 46% of clients started
+Warm-up phase is over for thread #1.
+Main benchmark duration is started for thread #1.
+progress: 56% of clients started
+Warm-up phase is over for thread #2.
+Main benchmark duration is started for thread #2.
+progress: 65% of clients started
+progress: 75% of clients started
+progress: 84% of clients started
+progress: 93% of clients started
+Warm-up phase is over for thread #3.
+Main benchmark duration is started for thread #3.
+Warm-up phase is over for thread #0.
+Main benchmark duration is started for thread #0.
+TLS Protocol: TLSv1.3
+Cipher: TLS_AES_128_GCM_SHA256
+Certificate: ECDSA prime256v1 256 bits
+Negotiated Group: X25519MLKEM768
+Resumption: no
+Application protocol: h2
+Main benchmark duration is over for thread #3. Stopping all clients.
+Stopped all clients for thread #3
+Main benchmark duration is over for thread #2. Stopping all clients.
+Stopped all clients for thread #2
+Main benchmark duration is over for thread #1. Stopping all clients.
+Stopped all clients for thread #1
+Main benchmark duration is over for thread #0. Stopping all clients.
+Stopped all clients for thread #0
+
+finished in 60.10s, 780.62 req/s, 119.93KB/s
+requests: 46837 total, 72437 started, 46837 done, 46837 succeeded, 0 failed, 0 errored, 0 timeout
+status codes: 46837 2xx, 0 3xx, 0 4xx, 0 5xx
+traffic: 7.03MB (7368513) total, 141.22KB (144607) headers (space savings 94.39%), 6.07MB (6369832) data
+                 min         max         median     p95        p99        mean         sd        +/- sd
+request     :    64.27ms      20.02s       2.47s      8.51s      8.77s      3.50s       2.76s    64.06%
+connect     :    35.07ms    367.61ms    124.76ms   272.43ms   364.66ms   135.33ms     68.41ms    71.88%
+TTFB        :   183.60ms       5.37s       1.47s      4.47s      5.33s      1.67s       1.19s    73.05%
+req/s       :       1.66        5.00        3.33       5.00       5.00       3.05        0.87    69.14%
