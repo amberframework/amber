@@ -69,6 +69,9 @@ module Amber::Schema::CBOR
       def initialize(*, __cbor_reader reader : ::Amber::Schema::CBOR::Reader, initial : UInt8, depth : Int32)
         {% verbatim do %}
           {% begin %}
+            {% if @type < ::JSON::Serializable::Unmapped %}
+              {% raise "Amber::Schema::CBOR::Serializable does not support JSON::Serializable::Unmapped ()" %}
+            {% end %}
             {% properties = {} of Nil => Nil %}
             {% for ivar in @type.instance_vars %}
               {% ann = ivar.annotation(::Amber::Schema::CBOR::Field) %}
@@ -135,6 +138,9 @@ module Amber::Schema::CBOR
               {% end %}
               else
                 %unknown_key = %long_key || reader.text_from(%key)
+                {% if @type < ::JSON::Serializable::Strict || @type < ::Amber::Schema::CBOR::Serializable::Strict %}
+                  raise ::Amber::Schema::CBOR::DecodeError.new("unknown key '#{%unknown_key}'")
+                {% end %}
                 %unknown_keys = (%set_of_unknown_keys ||= Set(String).new)
                 unless %unknown_keys.add?(%unknown_key)
                   raise ::Amber::Schema::CBOR::DecodeError.new("duplicate map key '#{%unknown_key}'")
@@ -154,7 +160,19 @@ module Amber::Schema::CBOR
             {% end %}
           {% end %}
         {% end %}
+        after_initialize
       end
+    end
+
+    # Rejects any key the type does not declare, as
+    # `JSON::Serializable::Strict` does for JSON (a type that includes that
+    # module is strict in CBOR too).
+    module Strict
+    end
+
+    # Runs after every field is read, as `JSON::Serializable#after_initialize`
+    # does; a type overrides it to check the decoded value.
+    protected def after_initialize
     end
 
     # Writes this value's CBOR to *io*.

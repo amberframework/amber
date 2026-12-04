@@ -112,3 +112,56 @@ describe "Amber::Schema::COSE wire compatibility and stack buffers" do
     end
   end
 end
+
+# Seals *plaintext* in an Encrypt0 envelope whose protected header is
+# *protected_bytes* exactly, authenticated as written.
+private def seal_with_protected_header(protected_bytes : Bytes, plaintext : Bytes, key : Bytes, key_id : String) : Bytes
+  nonce = Bytes.new(12) { |index| (index + 40).to_u8 }
+  structure = IO::Memory.new
+  Amber::Schema::CBOR.write_head(structure, 4_u8, 3_u64)
+  Amber::Schema::CBOR.write_text(structure, "Encrypt0")
+  Amber::Schema::CBOR.write_bytes(structure, protected_bytes)
+  Amber::Schema::CBOR.write_bytes(structure, Bytes.empty)
+  ciphertext = Amber::Schema::COSE::ChaCha20Poly1305.seal(key, nonce, plaintext, structure.to_slice)
+  message = IO::Memory.new
+  Amber::Schema::CBOR.write_head(message, 6_u8, 16_u64)
+  Amber::Schema::CBOR.write_head(message, 4_u8, 3_u64)
+  Amber::Schema::CBOR.write_bytes(message, protected_bytes)
+  Amber::Schema::CBOR.write_head(message, 5_u8, 2_u64)
+  Amber::Schema::CBOR.write_int(message, 4_i64)
+  Amber::Schema::CBOR.write_bytes(message, key_id.to_slice)
+  Amber::Schema::CBOR.write_int(message, 5_i64)
+  Amber::Schema::CBOR.write_bytes(message, nonce)
+  Amber::Schema::CBOR.write_bytes(message, ciphertext)
+  message.to_slice
+end
+
+describe "Amber::Schema::COSE protected headers" do
+  key = Bytes.new(32) { |index| (index * 3 + 5).to_u8 }
+  provider = Amber::Schema::COSE::KeyProvider.new(key, "header-check")
+  data = {"note" => JSON::Any.new("long form header")}
+  plaintext = Amber::Schema::CBOR.encode(data)
+
+  it "opens authentic messages whose protected header is a longer valid encoding of {1: 24}" do
+    [Bytes[0xb8, 0x01, 0x01, 0x18, 0x18], Bytes[0xa1, 0x18, 0x01, 0x18, 0x18], Bytes[0xa1, 0x01, 0x19, 0x00, 0x18]].each do |protected_bytes|
+      message = seal_with_protected_header(protected_bytes, plaintext, key, "header-check")
+      Amber::Schema::COSE.decrypt_object(IO::Memory.new(message), provider).should eq(data)
+      Amber::Schema::CBOR.decode_object(Amber::Schema::COSE.decrypt0(IO::Memory.new(message), provider)).should eq(data)
+    end
+  end
+
+  it "rejects a protected header naming another algorithm or carrying more" do
+    [Bytes[0xa1, 0x01, 0x03], Bytes[0xa2, 0x01, 0x18, 0x18, 0x04, 0x41, 0x00], Bytes[0xa1, 0x01, 0x18, 0x18, 0x00]].each do |protected_bytes|
+      message = seal_with_protected_header(protected_bytes, plaintext, key, "header-check")
+      expect_raises(Amber::Schema::COSE::Error) { Amber::Schema::COSE.decrypt_object(IO::Memory.new(message), provider) }
+    end
+  end
+
+  it "hands back a nonce that outlives the message value" do
+    nonce = Amber::Schema::COSE.seal0(plaintext, provider).nonce
+    sealed = Amber::Schema::COSE.seal0(plaintext, provider)
+    copied = sealed.nonce
+    copied.should eq(sealed.nonce)
+    nonce.size.should eq(12)
+  end
+end

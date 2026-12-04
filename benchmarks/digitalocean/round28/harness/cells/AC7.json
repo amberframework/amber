@@ -8,9 +8,9 @@
   "profile_seconds": 20,
   "codec_runs": 3,
   "target_size": "s-1vcpu-512mb-10gb",
-  "loadgen_size": "s-8vcpu-16gb-intel",
-  "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom.",
-  "calibration_size": "s-4vcpu-8gb-intel",
+  "loadgen_size": "s-8vcpu-16gb-amd",
+  "loadgen_size_note": "AC4 used s-8vcpu-16gb-intel; on 2026-12-04 at 04:20Z and 04:29Z DigitalOcean answered 422 \"Size is not available in this region\" for it in nyc1 (the Intel 4-vCPU calibration size was not offered either), so AC7 uses the 8-vCPU Premium AMD shared size and its 4-vCPU sibling for calibration. The target is unchanged; calibration and per-run load-generator CPU prove the generator headroom.",
+  "calibration_size": "s-4vcpu-8gb-amd",
   "region": "nyc1",
   "purpose": "AC7 (CBOR with one copy per value, and typed CBOR): on each $4 target, first the codec benchmark (benchmarks/codec/cbor_json_codec_bench.cr, now with cbor_decode_typed and cbor_encode_typed rows; both chains, three passes each), then P2 (schema CBOR) and P3 (COSE) end to end at T1 on D-new at 16 connections on the 1,002-route table, the cells whose allocation per request AC4 measured at 14.8 KB for P2.",
   "binaries": {

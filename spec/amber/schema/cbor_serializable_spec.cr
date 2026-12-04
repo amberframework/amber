@@ -87,6 +87,21 @@ module CBORSerializableSpec
     end
   end
 
+  struct Payment
+    include JSON::Serializable
+    include JSON::Serializable::Strict
+    include Amber::Schema::CBOR::Serializable
+
+    getter amount_cents : Int64
+
+    def initialize(@amount_cents)
+    end
+
+    protected def after_initialize
+      raise Amber::Schema::CBOR::DecodeError.new("amount_cents must be positive") unless amount_cents > 0
+    end
+  end
+
   struct Counter
     include Amber::Schema::CBOR::Serializable
 
@@ -314,6 +329,16 @@ describe "Amber::Schema::CBOR::Serializable and JSON::Field options" do
   it "keeps an ignore_deserialize field at its default whatever the body says" do
     body = {"email" => JSON::Any.new("a@example.com"), "role" => JSON::Any.new("admin")}
     CBORSerializableSpec::Account.from_cbor(Amber::Schema::CBOR.encode(body)).role.should eq("member")
+  end
+
+  it "runs after_initialize and rejects unknown keys for a Strict type, as JSON does" do
+    expect_raises(Amber::Schema::CBOR::DecodeError, /unknown key 'is_admin'/) do
+      CBORSerializableSpec::Payment.from_cbor(Amber::Schema::CBOR.encode({"amount_cents" => JSON::Any.new(500_i64), "is_admin" => JSON::Any.new(true)}))
+    end
+    expect_raises(Amber::Schema::CBOR::DecodeError, /must be positive/) do
+      CBORSerializableSpec::Payment.from_cbor(Amber::Schema::CBOR.encode({"amount_cents" => JSON::Any.new(-500_i64)}))
+    end
+    CBORSerializableSpec::Payment.from_cbor(Amber::Schema::CBOR.encode({"amount_cents" => JSON::Any.new(500_i64)})).amount_cents.should eq(500)
   end
 
   it "round-trips a UInt64 past Int64's maximum" do

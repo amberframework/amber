@@ -147,6 +147,7 @@ module Amber::Schema::CBOR
     end
   end
 
+  # :nodoc:
   # Nine bytes for a float, checked here so that a NaN or infinity raises
   # while the output is sized, before any byte is written to a response.
   def float_size(value : Float) : Int32
@@ -154,6 +155,7 @@ module Amber::Schema::CBOR
     9
   end
 
+  # :nodoc:
   def head_size(value : UInt64) : Int32
     if value < 24_u64
       1
@@ -168,6 +170,7 @@ module Amber::Schema::CBOR
     end
   end
 
+  # :nodoc:
   def text_size(value : String) : Int32
     head_size(value.bytesize.to_u64) + value.bytesize
   end
@@ -196,6 +199,7 @@ module Amber::Schema::CBOR
     end
   end
 
+  # :nodoc:
   def compare_canonically(left : String, right : String) : Int32
     by_size = left.bytesize <=> right.bytesize
     by_size == 0 ? (left <=> right) : by_size
@@ -212,6 +216,7 @@ module Amber::Schema::CBOR
     true
   end
 
+  # :nodoc:
   def write_float(io : IO, value : Float) : Nil
     raise ArgumentError.new("CBOR cannot encode non-finite JSON numbers") unless value.finite?
     io.write_byte(0xfb_u8)
@@ -389,9 +394,9 @@ module Amber::Schema::CBOR
       read_argument(initial & 0x1f)
     end
 
+    # :nodoc:
     # Reads a number as Float64: a finite float, or an integer, as
     # `JSON::Serializable` accepts an integer for a Float64 field.
-    # :nodoc:
     def read_float_after(initial : UInt8) : Float64
       case initial
       when 0xfa_u8
@@ -446,13 +451,14 @@ module Amber::Schema::CBOR
       read_text_after(read_byte)
     end
 
-    # Reads a text string straight into its `String`, once.
     # :nodoc:
+    # Reads a text string straight into its `String`, once.
     def read_text_after(initial : UInt8) : String
       raise DecodeError.new("expected text string") unless initial >> 5 == 3
       read_text_body(text_length(read_argument(initial & 0x1f)))
     end
 
+    # :nodoc:
     # Reads a map key. Past the document's first 16 keys, a key of up to
     # 64 bytes comes from the reader's key pool, so a key repeated across a
     # list is one String, while a small document skips the pool's cost.
