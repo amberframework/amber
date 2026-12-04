@@ -41,10 +41,12 @@ module Round28
     getter path : String
     getter? uses_tls : Bool
     getter? uses_http2 : Bool
-    getter groups : String
+    # The OpenSSL groups list to offer, or nil to offer the OpenSSL build's own defaults (AC1's
+    # idle cells build against Ubuntu's OpenSSL 3.0, which knows no X25519MLKEM768).
+    getter groups : String?
 
     def initialize(@host : String, @port : Int32, @path : String, @uses_tls : Bool, @uses_http2 : Bool,
-                   @groups : String = DEFAULT_CLIENT_GROUPS)
+                   @groups : String? = nil)
     end
 
     # The TLS context every connection shares: TLS 1.3 only, no session kept for resumption
@@ -53,8 +55,10 @@ module Round28
     getter tls_context : OpenSSL::SSL::Context::Client do
       context = OpenSSL::SSL::Context::Client.insecure
       context.add_options(OpenSSL::SSL::Options::NO_TLS_V1_2)
-      if LibSSL.ssl_ctx_ctrl(context, SSL_CTRL_SET_GROUPS_LIST, 0, groups.to_unsafe.as(Void*)) != 1
-        raise OpenSSL::Error.new("SSL_CTX_set1_groups_list(#{groups})")
+      if list_of_groups = groups
+        if LibSSL.ssl_ctx_ctrl(context, SSL_CTRL_SET_GROUPS_LIST, 0, list_of_groups.to_unsafe.as(Void*)) != 1
+          raise OpenSSL::Error.new("SSL_CTX_set1_groups_list(#{list_of_groups})")
+        end
       end
       context.alpn_protocol = "h2" if uses_http2?
       context

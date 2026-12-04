@@ -134,7 +134,7 @@ batch_size = 250
 status_path = "idle.status"
 uses_tls = false
 uses_http2 = false
-groups = Round28::DEFAULT_CLIENT_GROUPS
+groups = nil.as(String?) # the OpenSSL build's own defaults unless --groups names a list
 concurrency = 32
 
 OptionParser.parse do |parser|
@@ -148,7 +148,7 @@ OptionParser.parse do |parser|
   parser.on("--concurrency=N", "Connections opened at once") { |value| concurrency = value.to_i }
   parser.on("--tls", "Connect over TLS 1.3") { uses_tls = true }
   parser.on("--http2", "Speak HTTP/2 (ALPN h2 over TLS, prior knowledge without)") { uses_http2 = true }
-  parser.on("--groups=LIST", "OpenSSL groups list the client offers (default: #{groups})") { |value| groups = value }
+  parser.on("--groups=LIST", "OpenSSL groups list the client offers (default: the OpenSSL build's own)") { |value| groups = value }
 end
 
 client = Round28::TLSH2Client.new(host, port, path, uses_tls, uses_http2, groups)

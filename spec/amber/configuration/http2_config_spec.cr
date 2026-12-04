@@ -49,6 +49,27 @@ module Amber::Configuration
         error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
         error.message.to_s.should contain "server.http2.header_table_size"
       end
+
+      it "refuses a negative size" do
+        config = HTTP2Config.new
+        config.header_table_size = -1
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+        error.message.to_s.should contain "server.http2.header_table_size"
+      end
+
+      it "keeps the preset's 4,096 when unset" do
+        Amber::HTTP2::ConnectionPolicy.limits_for(HTTP2Config.new).hpack_limits.max_table_bytes.should eq 4_096
+      end
+
+      it "reads header_table_size from the server.http2 section" do
+        yaml = <<-YAML
+          http2:
+            header_table_size: 0
+          YAML
+        config = ServerConfig.from_yaml(yaml).http2
+        config.header_table_size.should eq 0
+        Amber::HTTP2::ConnectionPolicy.limits_for(config).hpack_limits.max_table_bytes.should eq 0
+      end
     end
 
     describe ".from_yaml" do
