@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AC4 codec benchmark (browser)</title>
+</head>
+<body>
+<pre id="status">starting</pre>
+<script>
+// Query: ?place=chrome-wasm32&sample_seconds=0.25&samples=7
+// window.codecResult = { isDone, isFailed, listOfLines, error, listOfStderr }
+const parameters = new URLSearchParams(location.search);
+window.codecResult = { isDone: false, isFailed: false, listOfLines: [], listOfStderr: [], error: null };
+const worker = new Worker("codec_bench_worker.js");
+worker.onmessage = (event) => {
+  const data = event.data;
+  if (data.kind === "line") {
+    window.codecResult.listOfLines.push(data.line);
+    document.getElementById("status").textContent = `${window.codecResult.listOfLines.length} lines`;
+  } else if (data.kind === "stderr") {
+    window.codecResult.listOfStderr.push(data.text);
+  } else if (data.kind === "finished") {
+    window.codecResult.isDone = true;
+  } else if (data.kind === "failed") {
+    window.codecResult.error = data.error;
+    window.codecResult.isFailed = true;
+    window.codecResult.isDone = true;
+  }
+};
+worker.onerror = (event) => {
+  window.codecResult.error = event.message;
+  window.codecResult.isFailed = true;
+  window.codecResult.isDone = true;
+};
+worker.postMessage({
+  wasmUrl: "codec_bench.wasm",
+  place: parameters.get("place") || "chrome-wasm32",
+  sampleSeconds: Number(parameters.get("sample_seconds") || 0.25),
+  sampleCount: Number(parameters.get("samples") || 7),
+});
+</script>
+</body>
+</html>

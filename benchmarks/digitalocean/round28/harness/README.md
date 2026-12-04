@@ -50,6 +50,15 @@ What AC1 adds:
 - `analyze.rb` adds, for each T1 cell, the change against the T0 cell with the same chain,
   payload, connections, routes and binary.
 
+AC4 (CBOR against JSON) adds one key:
+- **`"codec_runs": N`** builds `benchmarks/codec/cbor_json_codec_bench.cr` with each binary's
+  compiler and flags (`codec_bench-<label>`, hashed and checked like the servers) and runs it N
+  times per chain on every target before its cells, alternating which chain goes first. Each pass
+  writes `codec/pair<k>/<label>-run<n>.jsonl` and the `/proc/stat` lines around it
+  (`-proc_stat.txt`); `benchmarks/codec/summarize_codec_runs.rb` builds the tables and excludes a
+  pass whose steal passed 10%. The client-side places (macOS arm64, the game kit's wasm build in
+  Chrome) run from `benchmarks/codec/run_codec_on_mac.rb`. See `../AC4/RESULTS.md`.
+
 `round28.rb resolve cells/AC0.json` refreshes the apt pins in `tools.lock.json` (Ubuntu's
 archive drops superseded versions, so pins age); commit the diff before the next session.
 `round28.rb cleanup` destroys every droplet tagged `amber-capacity` and the harness's VPCs.

@@ -1,0 +1,20 @@
+$ /usr/bin/ruby /Users/agentc/build/pool.noindex/ac4-mac-62dc0248-20261204T004313-12b633/amber_game_kit/tooling/verify_toolchain.rb --game-root /Users/agentc/build/pool.noindex/ac4-mac-62dc0248-20261204T004313-12b633/amber_game_kit/sample_game
+PASS  crystal-alpha 1.22.3-incremental-8 (/opt/homebrew/Cellar/agent-crystal/1.22.3-incremental-8_2/bin/crystal-alpha)
+PASS  minecart 2025.11.25.10 (/opt/homebrew/Cellar/minecart/2025.11.25.10_5/bin/minecart)
+PASS  lz4 1.11.1 (/opt/homebrew/Cellar/lz4/1.11.1)
+PASS  xz 5.8.4 (/opt/homebrew/Cellar/xz/5.8.4)
+PASS  zstd 1.6.0 (/opt/homebrew/Cellar/zstd/1.6.0)
+PASS  pkgconf 3.0.11 (/opt/homebrew/Cellar/pkgconf/3.0.11)
+PASS  llvm@21 21.1.8_1 (/opt/homebrew/Cellar/llvm@21/21.1.8_1)
+PASS  wasm-opt version 126 (version_126) (/Users/agentc/.amber_game_kit/toolchain/wasi-33.0m-crystal-1.22.3-incremental-8/binaryen/bin/wasm-opt)
+PASS  wasm-ld (/Users/agentc/.amber_game_kit/toolchain/wasi-33.0m-crystal-1.22.3-incremental-8/wasi-sdk/bin/lld)
+PASS  wasi_sdk 33.0+m sha256 e9536ae17a3d..., tree f5d5bcad971a...
+PASS  wasm32_libraries crystal-1.22.3-incremental-8 sha256 75f267590100..., tree 90a52c257e5a...
+PASS  binaryen 126 sha256 3f1e13798949..., tree bd1834c69a32...
+PASS  chrome_for_testing 158.0.8127.88 sha256 6caf16b007aa..., tree 7467fa307757...
+PASS  Google Chrome for Testing 158.0.8127.88
+PASS  ruby 2.6.10p210 (2022-04-12 revision 67958) [universal.arm64e-darwin26]
+PASS  Amber c49aa6549c95b77b591a9f373312ddafd1daf961
+NOTE  crimson-knight/agent-crystal/agent-crystal: this arm64_golden_gate Mac runs the arm64_tahoe bottle (the newest the formula publishes)
+NOTE  amberframework/amber_cli/minecart: this arm64_golden_gate Mac runs the arm64_tahoe bottle (the newest the formula publishes)
+toolchain verified (/Users/agentc/.amber_game_kit/toolchain/wasi-33.0m-crystal-1.22.3-incremental-8)

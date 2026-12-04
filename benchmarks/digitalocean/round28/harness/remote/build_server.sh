@@ -24,6 +24,12 @@ echo "$(( $(date +%s) - start ))" > $OUT/build-seconds.txt
 # stacks cheaply; measured runs use the binary above, unchanged.
 env CRYSTAL_CACHE_DIR=/tmp/cc-$LABEL-profile "$CRYSTAL" build benchmarks/schema_contract_http_server.cr $FLAGS --frame-pointers always -o $ROOT/bin/$BIN-profile > $OUT/profile-build.log 2>&1
 names="$BIN $BIN-profile"
+# AC4: the codec benchmark, built with this chain's compiler and flags, when the tree has it.
+if [ -f benchmarks/codec/cbor_json_codec_bench.cr ]; then
+  echo "$CRYSTAL build benchmarks/codec/cbor_json_codec_bench.cr $FLAGS -o $ROOT/bin/codec_bench-$LABEL" > $OUT/codec-build-command.txt
+  env CRYSTAL_CACHE_DIR=/tmp/cc-$LABEL-codec "$CRYSTAL" build benchmarks/codec/cbor_json_codec_bench.cr $FLAGS -o $ROOT/bin/codec_bench-$LABEL > $OUT/codec-build.log 2>&1
+  names="$names codec_bench-$LABEL"
+fi
 if [ "$PRIMARY" = "yes" ]; then
   TOOLS_CRYSTAL=$ROOT/toolchains/D-old/bin/crystal
   env CRYSTAL_CACHE_DIR=/tmp/cc-cal "$TOOLS_CRYSTAL" build $ROOT/harness/calibration_responder.cr --release -o $ROOT/bin/calibration_responder > $OUT/calibration-build.log 2>&1
