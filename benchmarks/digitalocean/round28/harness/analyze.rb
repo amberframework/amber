@@ -155,6 +155,8 @@ def server_hellos(path, server_port = SERVER_PORT)
     ip = case link_type
          when 1 then frame[12, 2] == "\x08\x00".b ? frame[14..-1] : nil
          when 113 then frame[14, 2] == "\x08\x00".b ? frame[16..-1] : nil
+         # LINUX_SLL2 ("tcpdump -i any" on newer libpcap): 20-byte header, protocol type first.
+         when 276 then frame[0, 2] == "\x08\x00".b ? frame[20..-1] : nil
          end
     next if ip.nil? || ip.bytesize < 20
     tcp = ip[(ip.getbyte(0) & 0x0f) * 4..-1] || ""
