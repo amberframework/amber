@@ -98,6 +98,7 @@ describe "HTTP/2 over TLS" do
     outcome.value_for("tls_drain_read_error").should eq("none"), outcome.output
     outcome.value_for("tls_drain_received").should eq("1048576"), outcome.output
     outcome.value_for("tls_drain_ended").should eq("true"), outcome.output
+    outcome.value_for("tls_drain_client_seen_end").should eq("true"), outcome.output
   end
 
   it "serves HTTP/1.1 to a client that offers no ALPN" do
