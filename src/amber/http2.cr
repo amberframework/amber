@@ -14,6 +14,10 @@
 # timeouts and the graceful drain. See `ServeConnection`.
 #
 # Settings live in `server.http2` (`Amber::Configuration::HTTP2Config`).
+#
+# `Amber::HTTP2::Client` is the other side: an HTTP client for one origin,
+# shaped like stdlib `HTTP::Client`, that speaks HTTP/2 over TLS (ALPN
+# `h2`, with `require "amber/tls"`) or h2c, and HTTP/1.1 otherwise.
 require "http/server"
 require "./vendor/mica/http2"
 require "./http2/connection_policy"
@@ -26,6 +30,7 @@ require "./http2/serve_connection"
 require "./http2/preface_detection"
 require "./http2/replayed_io"
 require "./http2/dual_protocol_server"
+require "./http2/client"
 
 module Amber::HTTP2
   Log = ::Log.for(self)

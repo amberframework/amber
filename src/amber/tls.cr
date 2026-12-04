@@ -72,3 +72,5 @@ module Amber
     Backend = BerylBackend
   end
 end
+
+require "./http2/client/tls"
