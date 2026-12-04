@@ -18,6 +18,9 @@ module Amber::HTTP2
     getter? was_reset = false
     getter? has_sent_headers = false
     getter? has_ended_response = false
+    # The byte stream an extended CONNECT opened, once its handler accepted
+    # it; the connection tells it when it starts draining.
+    getter tunnel : StreamTunnel? = nil
 
     @wakeup = Channel(Nil).new(1)
     @list_of_staged_headers : Array(::Mica::HPACK::Header)? = nil
@@ -84,7 +87,8 @@ module Amber::HTTP2
       # carry; its response ends as any other.
       body = @request_body
       return unless body
-      tunnel = StreamTunnel.new(self, body)
+      tunnel = StreamTunnel.new(self, body, @connection.policy.write_timeout)
+      @connection.register_tunnel(self, tunnel)
       begin
         # The client waits for the 2xx before it sends a byte.
         send_response_body(Bytes.empty, false)
@@ -141,9 +145,10 @@ module Amber::HTTP2
     end
 
     # Sends body bytes, waiting while flow control or the outbound queue
-    # holds them back.
-    def send_response_body(slice : Bytes, ends_stream : Bool) : Nil
-      @connection.send_response(self, slice, ends_stream)
+    # holds them back; with *stall_timeout*, at most that long without a
+    # byte leaving (see `ServeConnection#send_response`).
+    def send_response_body(slice : Bytes, ends_stream : Bool, stall_timeout : Time::Span? = nil) : Nil
+      @connection.send_response(self, slice, ends_stream, stall_timeout)
     end
 
     # Ends the response stream, sending the staged headers first when no
@@ -156,6 +161,17 @@ module Amber::HTTP2
     # Waits until the connection wakes this stream.
     def wait_for_wakeup : Nil
       @wakeup.receive
+    end
+
+    # Waits until the connection wakes this stream, or *timeout* passes;
+    # returns whether it was woken.
+    def wait_for_wakeup(timeout : Time::Span) : Bool
+      select
+      when @wakeup.receive
+        true
+      when timeout(timeout)
+        false
+      end
     end
 
     # Wakes the stream's handler fiber, or leaves a token for its next wait.
@@ -171,6 +187,9 @@ module Amber::HTTP2
       @list_of_staged_headers = nil
       @has_sent_headers = true
       list_of_fields
+    end
+
+    protected def tunnel=(@tunnel : StreamTunnel?) : StreamTunnel?
     end
 
     protected def mark_response_ended : Nil

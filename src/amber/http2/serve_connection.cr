@@ -78,6 +78,8 @@ module Amber::HTTP2
 
     # Where the streams of this connection take their responses.
     getter response_pool : ResponsePool
+    # The limits and timeouts this connection runs under.
+    getter policy : ConnectionPolicy
 
     @lock = Mutex.new
     @streams = {} of Int32 => Stream
@@ -101,6 +103,8 @@ module Amber::HTTP2
     @incomplete_input_since : Time::Instant? = nil
     @liveness_ping_sent_at : Time::Instant? = nil
     @is_draining = false
+    # Set when the server starts a drain, which open tunnels are told of.
+    @has_told_tunnels_of_drain = false
     @has_sent_final_goaway = false
     @drain_started_at : Time::Instant? = nil
     @is_closing = false
@@ -158,10 +162,17 @@ module Amber::HTTP2
     # when the last one does. A connection that is already closing, or
     # whose core has ended, has nothing to drain.
     def start_drain : Nil
+      list_of_tunnels = [] of StreamTunnel
       @lock.synchronize do
         return if @is_draining || @is_over || @is_closing || @core.closed?
         @is_draining = true
+        @has_told_tunnels_of_drain = true
         @drain_started_at = Time.instant
+        @streams.each_value do |stream|
+          if tunnel = stream.tunnel
+            list_of_tunnels << tunnel
+          end
+        end
         begin
           @core.close
           @core.ping(DRAIN_PING_OPAQUE)
@@ -173,6 +184,19 @@ module Amber::HTTP2
         wake_watchdog
       end
       wake_writer
+      # A WebSocket ends its stream at once (close 1001) rather than at the
+      # drain timeout.
+      list_of_tunnels.each(&.notify_drain)
+    end
+
+    # Records *tunnel* as *stream*'s, and tells it of the drain at once
+    # when the server started one before the tunnel opened.
+    protected def register_tunnel(stream : Stream, tunnel : StreamTunnel) : Nil
+      has_drain_started = @lock.synchronize do
+        stream.tunnel = tunnel
+        @has_told_tunnels_of_drain
+      end
+      tunnel.notify_drain if has_drain_started
     end
 
     # Ends the connection now: open streams are reset and the socket closes
@@ -195,8 +219,15 @@ module Amber::HTTP2
     # sending the stream's staged headers first. Waits while flow control or
     # the outbound queue holds the bytes back. Raises `StreamClosedError`
     # when the stream was reset or the connection closed.
-    protected def send_response(stream : Stream, slice : Bytes, ends_stream : Bool) : Nil
+    #
+    # With *stall_timeout*, a wait in which no byte can leave lasts at most
+    # that long; then the stream is reset with CANCEL and `StreamClosedError`
+    # is raised. A tunnel (a WebSocket, say) passes the write timeout: its
+    # writer is often another stream's fiber (a broadcast), which a client
+    # that never opens the stream window would otherwise hold forever.
+    protected def send_response(stream : Stream, slice : Bytes, ends_stream : Bool, stall_timeout : Time::Span? = nil) : Nil
       remaining = slice
+      stalls_until : Time::Instant? = nil
       loop do
         sent_bytesize = 0
         must_wait = false
@@ -241,6 +272,18 @@ module Amber::HTTP2
         writes_inline ? write_outbound : wake_writer
         remaining += sent_bytesize
         return unless must_wait
+        if stall_timeout
+          # The clock restarts only when bytes leave, so wakeups that bring
+          # no window (a connection WINDOW_UPDATE, say) do not extend it.
+          now = Time.instant
+          deadline = stalls_until
+          deadline = now + stall_timeout if deadline.nil? || sent_bytesize > 0
+          stalls_until = deadline
+          time_left = deadline - now
+          next if time_left.positive? && stream.wait_for_wakeup(time_left)
+          reset_stream(stream, ::Mica::HTTP2::ErrorCode::Cancel)
+          raise StreamClosedError.new("HTTP/2 stream #{stream.id} took no bytes for #{stall_timeout}")
+        end
         stream.wait_for_wakeup
       end
     rescue error : ::Mica::HTTP2::ConnectionStateError

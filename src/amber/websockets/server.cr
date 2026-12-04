@@ -104,6 +104,12 @@ module Amber
           response.upgrade do |io|
             protocol_reader = BoundedProtocol.new(io, max_message_bytes, sync_close: false)
             ws_session = HTTP::WebSocket.new(protocol_reader)
+            if io.is_a?(Amber::HTTP2::StreamTunnel)
+              # A server drain closes the WebSocket with 1001 (Going Away)
+              # at once; the client answers, `run` returns and the stream
+              # ends, rather than waiting out the drain timeout.
+              io.on_drain { ws_session.close(HTTP::WebSocket::CloseCode::GoingAway, "The server is shutting down") }
+            end
             @proc.call(ws_session, context)
             ws_session.run
           end

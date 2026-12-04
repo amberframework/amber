@@ -14,6 +14,15 @@ module Amber::HTTP2
   # `close` sends what is buffered with END_STREAM, ending the server's side
   # of the stream; the client's side ends with its own END_STREAM, which a
   # read sees as the end of the stream.
+  #
+  # A write that waits for flow control gives up after *write_timeout* with
+  # no byte leaving: the stream is reset and the write raises
+  # `StreamClosedError`, so a client that never opens its stream window
+  # holds no writer (a broadcast's fiber, a heartbeat) for longer.
+  #
+  # When the server drains the connection, the block given to `on_drain`
+  # runs, so the protocol on the stream can end it at once (a WebSocket
+  # sends close 1001, Going Away) instead of at the drain timeout.
   class StreamTunnel < IO
     # Buffered bytes past which a write sends them without waiting for
     # `flush`: one DATA frame at the default SETTINGS_MAX_FRAME_SIZE.
@@ -23,8 +32,40 @@ module Amber::HTTP2
     # Serializes writers, so the bytes of one flush leave together.
     @write_lock = Mutex.new
     @is_closed = false
+    @drain_lock = Mutex.new
+    @has_drain_started = false
+    @drain_handler : Proc(Nil)? = nil
 
-    def initialize(@stream : Stream, @request_body : RequestBody)
+    def initialize(@stream : Stream, @request_body : RequestBody, @write_timeout : Time::Span)
+    end
+
+    # Sets the block that runs, in its own fiber, once the server starts
+    # draining the connection; at once when the drain started first. It runs
+    # at most once.
+    def on_drain(&drain_handler : ->) : Nil
+      has_drain_started = @drain_lock.synchronize do
+        @drain_handler = drain_handler
+        @has_drain_started
+      end
+      run_drain_handler(drain_handler) if has_drain_started
+    end
+
+    # Called by the connection once, when it starts draining.
+    protected def notify_drain : Nil
+      drain_handler = @drain_lock.synchronize do
+        @has_drain_started = true
+        @drain_handler
+      end
+      run_drain_handler(drain_handler) if drain_handler
+    end
+
+    private def run_drain_handler(drain_handler : ->) : Nil
+      stream_id = @stream.id
+      spawn(name: "amber.http2.tunnel_drain") do
+        drain_handler.call
+      rescue error : IO::Error
+        Log.debug { "HTTP/2 stream #{stream_id}: the tunnel could not be told of the drain: #{error.message}" }
+      end
     end
 
     # Reads what the client sent; returns 0 once the client ended its side.
@@ -74,7 +115,7 @@ module Amber::HTTP2
     private def send_buffered(ends_stream : Bool) : Nil
       bytes = @write_buffer.to_slice
       return if bytes.empty? && !ends_stream
-      @stream.send_response_body(bytes, ends_stream)
+      @stream.send_response_body(bytes, ends_stream, @write_timeout)
       @write_buffer.clear
     end
   end

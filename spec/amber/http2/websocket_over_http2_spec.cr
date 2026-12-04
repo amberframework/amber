@@ -503,4 +503,113 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
   end
+
+  describe "a client that never opens its stream window" do
+    it "ends a server send within the write timeout and resets the stream" do
+      config = Amber::Configuration::HTTP2Config.new
+      config.ping_timeout_seconds = 1.0
+      serving_h2ws(config) do |_server, port|
+        forget_flood_events
+        raw_client = stalled_h2c_client(port)
+        stream_id = raw_client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
+        next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError"
+        eventually { raw_client.stream(stream_id).reset_code == H2::ErrorCode::Cancel.value }.should be_true
+        raw_client.close
+      end
+    end
+
+    it "keeps broadcasting to the other subscribers of the topic" do
+      config = Amber::Configuration::HTTP2Config.new
+      config.ping_timeout_seconds = 1.0
+      topic = "user_room:stalled_window"
+      join = {event: "join", topic: topic}.to_json
+      serving_h2ws(config) do |_server, port|
+        raw_client = stalled_h2c_client(port)
+        stream_id = raw_client.send_request("CONNECT", "/h2ws/user", websocket_connect_fields, sends_body_later: true)
+        send_websocket_text(raw_client, stream_id, join)
+        eventually { Amber::WebSockets::ClientSockets.get_subscribers_for_topic(topic).size == 1 }.should be_true
+
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/user")
+        session.send(join)
+        eventually { Amber::WebSockets::ClientSockets.get_subscribers_for_topic(topic).size == 2 }.should be_true
+
+        # More than the stalled client's 64 KiB stream window.
+        payload = "x" * 100_000
+        broadcast_done = Channel(Nil).new(1)
+        spawn(name: "h2ws stalled broadcast") do
+          UserSocket.broadcast("message", topic, "msg:new", {"message" => payload})
+          broadcast_done.send(nil)
+        end
+        has_returned = select
+        when broadcast_done.receive
+          true
+        when timeout(6.seconds)
+          false
+        end
+        has_returned.should be_true
+
+        received = ""
+        eventually(6.seconds) do
+          text = receive_within(session, 6.seconds)
+          received = text
+          text.includes?("msg:new") || text == "closed" || text == "timed out"
+        end
+        received.should contain "msg:new"
+        session.close
+        client.close
+        raw_client.close
+      end
+    end
+
+    it "lets the heartbeat disconnect it" do
+      config = Amber::Configuration::HTTP2Config.new
+      config.ping_timeout_seconds = 1.0
+      serving_h2ws(config) do |_server, port|
+        list_of_known_ids = Amber::WebSockets::ClientSockets.client_sockets.keys
+        # A stream window of 0: not one byte of DATA reaches the client.
+        raw_client = stalled_h2c_client(port, initial_window_size: 0)
+        raw_client.send_request("CONNECT", "/h2ws/user", websocket_connect_fields, sends_body_later: true)
+        eventually { (Amber::WebSockets::ClientSockets.client_sockets.keys - list_of_known_ids).size == 1 }.should be_true
+        socket_id = (Amber::WebSockets::ClientSockets.client_sockets.keys - list_of_known_ids).first
+        client_socket = Amber::WebSockets::ClientSockets.client_sockets[socket_id]
+
+        beat_done = Channel(Nil).new(1)
+        spawn(name: "h2ws stalled heartbeat") do
+          Amber::WebSockets.spec_beat(client_socket)
+          beat_done.send(nil)
+        end
+        has_returned = select
+        when beat_done.receive
+          true
+        when timeout(6.seconds)
+          false
+        end
+        has_returned.should be_true
+        Amber::WebSockets::ClientSockets.client_sockets.has_key?(socket_id).should be_false
+        raw_client.close
+      ensure
+        Amber::WebSockets::ClientSockets.clear_disconnected_connections
+      end
+    end
+  end
+
+  describe "a graceful drain" do
+    it "sends each open WebSocket a 1001 close at once, then ends its stream" do
+      serving_h2ws do |server, port|
+        client = h2c_websocket_client(port)
+        forget_close_events
+        session = client.open_websocket("/h2ws/echo")
+        session.send("before the drain")
+        session.receive.should eq "CONNECT before the drain"
+
+        server.close
+        # drain_timeout is 30 s; the close arrives long before it.
+        receive_within(session, 5.seconds).should eq "closed"
+        next_close_event.should eq "GoingAway"
+        settled_stream_count(client).should eq 0
+        client.close
+      end
+    end
+  end
 end
