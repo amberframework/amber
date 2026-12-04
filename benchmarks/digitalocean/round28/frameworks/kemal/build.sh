@@ -42,6 +42,7 @@ for shard in $(cat "$ROOT/shards.txt"); do
 done
 
 CRYSTAL="$ROOT/toolchain/bin/crystal"
+export PATH="$ROOT/toolchain/bin:$PATH" # exception_page runs `shards version` at compile time
 COMMAND="KEMAL_ENV=production crystal build --release --no-debug src/kemal_server.cr -o bin/kemal_server"
 cd "$ROOT/src"
 "$CRYSTAL" --version

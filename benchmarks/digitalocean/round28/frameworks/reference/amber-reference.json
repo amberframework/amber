@@ -1,7 +1,14 @@
 {
-  "comment": "PREDICTED from benchmarks/schema_contract_http_server.cr source; replaced by smoke.rb --capture against the built reference server.",
-  "captured_at": null,
-  "captured_from": "predicted",
+  "comment": "Amber's reference replies for the AC6 workload, captured by smoke.rb --capture from upstream v2-dev benchmarks/schema_contract_http_server.cr. Check mode compares status, Content-Type and body bytes.",
+  "captured_at": "2026-12-04T05:53:02Z",
+  "captured_from": "https://127.0.0.1:41021 (amber-reference)",
+  "reference_server": {
+    "source": "amberframework/amber v2-dev 43f72a37, benchmarks/schema_contract_http_server.cr",
+    "compiler": "stock Crystal 1.22.3 (harness/tools.lock.json crystal-stock-1.22.3)",
+    "build_command": "crystal build benchmarks/schema_contract_http_server.cr --release -Dbenchmark_tls_openssl",
+    "binary_sha256": "dc0119c7f296b122f671e6ca6116290da279c9c63403aa47254f9fe452d516d8",
+    "host": "DigitalOcean s-4vcpu-8gb, Ubuntu 24.04 image 255376831, kernel 6.8.0-149-generic"
+  },
   "request_body_sha256": "1648ff84e9b6a88ee5ae337204e8d00274863f849f1a9756e5e09280da5835f6",
   "request_body_bytes": 257,
   "replies": {
