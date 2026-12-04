@@ -21,7 +21,9 @@ module Amber::HTTP2
     #
     # `close` sends a close frame and ends the client's side of the stream;
     # keep calling `receive?` until it returns nil to read the server's
-    # close frame and the end of its side, which releases the stream.
+    # close frame and the end of its side, which releases the stream (a
+    # server that does not end its side within the read timeout has the
+    # stream reset instead).
     # `abort` resets the stream at once instead.
     class WebSocketSession
       alias Opcode = ::HTTP::WebSocket::Protocol::Opcode
@@ -40,6 +42,10 @@ module Amber::HTTP2
       @protocol : ::HTTP::WebSocket::Protocol
       @receive_buffer = Bytes.new(RECEIVE_BUFFER_BYTESIZE)
       @message = IO::Memory.new
+      # The payload of a close frame, apart from the data message being
+      # assembled: a control frame may arrive between its fragments
+      # (RFC 6455 section 5.4).
+      @close_payload = IO::Memory.new
       # The opcode of the message being assembled from fragments.
       @message_opcode : Opcode? = nil
       @send_lock = Mutex.new
@@ -104,7 +110,7 @@ module Amber::HTTP2
           if opcode.ping?
             answer_ping(chunk)
           elsif opcode.close?
-            @message.write(chunk)
+            @close_payload.write(chunk)
             next unless frame_info.final
             answer_close
             return nil
@@ -162,11 +168,16 @@ module Amber::HTTP2
       end
 
       # Echoes the server's close code (RFC 6455 section 5.5.1), unless the
-      # client already sent its close frame.
+      # client already sent its close frame. A code outside 0..4999 is
+      # answered with 1002 (protocol error).
       private def answer_close : Nil
-        payload = @message.to_slice
-        code = payload.size >= 2 ? CloseCode.new(IO::ByteFormat::NetworkEndian.decode(UInt16, payload).to_i) : CloseCode::NormalClosure
-        @message.clear
+        payload = @close_payload.to_slice
+        code = CloseCode::NormalClosure
+        if payload.size >= 2
+          code_value = IO::ByteFormat::NetworkEndian.decode(UInt16, payload).to_i
+          code = code_value <= 4999 ? CloseCode.new(code_value) : CloseCode::ProtocolError
+        end
+        @close_payload.clear
         begin
           close(code)
         rescue error : IO::Error
@@ -175,9 +186,12 @@ module Amber::HTTP2
         finish_receiving
       end
 
+      # Ends the client's side of the stream, then reads the server's side
+      # to its end, which releases the stream.
       private def finish_receiving : Nil
         @has_received_close = true
         @tunnel.close
+        @tunnel.read_to_end
       end
 
       # Returns the assembled message and starts the next one.

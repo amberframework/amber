@@ -612,4 +612,60 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
   end
+
+  describe "the client" do
+    it "releases the stream after a client-initiated close, and the connection goes idle" do
+      serving_h2ws do |_server, port|
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/echo")
+        session.send("hi")
+        session.receive.should eq "CONNECT hi"
+        session.close
+        session.receive?.should be_nil
+        settled_stream_count(client).should eq 0
+        client.close
+      end
+    end
+
+    it "releases the stream after a server-initiated close" do
+      serving_h2ws do |_server, port|
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/echo")
+        session.send("close-me")
+        session.receive?.should be_nil
+        settled_stream_count(client).should eq 0
+        client.close
+      end
+    end
+
+    it "releases the stream when close is called again after the close handshake" do
+      serving_h2ws do |_server, port|
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/echo")
+        session.close
+        session.close
+        session.receive?.should be_nil
+        session.close
+        settled_stream_count(client).should eq 0
+        client.close
+      end
+    end
+
+    it "decodes a close frame that arrives between the fragments of a message on its own" do
+      handler = H2WSInterleavedCloseHandler.new
+      serving_h2ws(handler: handler) do |_server, port|
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/interleaved")
+        session.receive?.should be_nil
+        echoed_code = select
+        when code = handler.echoed_close_codes.receive
+          code
+        when timeout(5.seconds)
+          0
+        end
+        echoed_code.should eq 1001
+        client.close
+      end
+    end
+  end
 end

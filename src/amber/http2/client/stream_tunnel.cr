@@ -22,6 +22,9 @@ module Amber::HTTP2
       # `flush`.
       WRITE_BUFFER_BYTESIZE = 16_384
 
+      # Bytes `read_to_end` reads at once.
+      READ_TO_END_BUFFER_BYTESIZE = 512
+
       # How long one wait of a read lasts before it checks the stream again.
       READ_RECHECK_PERIOD = 30.seconds
 
@@ -77,16 +80,46 @@ module Amber::HTTP2
       # ended as well.
       def close : Nil
         @write_lock.synchronize do
-          return if @is_closed
-          @is_closed = true
-          begin
-            send_buffered(ends_stream: true)
-          rescue error : Client::Error
-            Log.debug { "HTTP/2 client stream #{@stream_id}: the tunnel could not end: #{error.message}" }
-            @connection.release(@stream)
+          unless @is_closed
+            @is_closed = true
+            begin
+              send_buffered(ends_stream: true)
+            rescue error : Client::Error
+              Log.debug { "HTTP/2 client stream #{@stream_id}: the tunnel could not end: #{error.message}" }
+              @connection.release(@stream)
+            end
           end
         end
+        # Checked on every call, so a close after the read end releases too.
         @connection.release(@stream) if @has_read_end.get
+      end
+
+      # Reads and drops what the server still sends until it ends its side
+      # of the stream; the stream is then released once the client's side
+      # has ended too. A server that does not end its side within the read
+      # timeout has the stream reset instead.
+      def read_to_end : Nil
+        deadline = Time.instant + @write_timeout
+        discarded = Bytes.new(READ_TO_END_BUFFER_BYTESIZE)
+        until @has_read_end.get
+          count = begin
+            @connection.read_body(@stream, discarded)
+          rescue error : Client::Error
+            Log.debug { "HTTP/2 client stream #{@stream_id} ended: #{error.message}" }
+            mark_read_end
+            return
+          end
+          if count
+            mark_read_end if count == 0
+            next
+          end
+          time_left = deadline - Time.instant
+          unless time_left.positive?
+            abort
+            return
+          end
+          @stream.wait_for_wakeup(time_left)
+        end
       end
 
       def closed? : Bool
