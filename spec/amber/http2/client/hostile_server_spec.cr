@@ -1,8 +1,8 @@
 require "../../../spec_helper"
 require "../../../support/http2_hostile_server"
 
-private alias H2 = Amber::Mica::HTTP2
-private alias HPACK = Amber::Mica::HPACK
+private alias H2 = ::Mica::HTTP2
+private alias HPACK = ::Mica::HPACK
 
 # Answers every request on *peer* with its path, until the client closes.
 private def answer_every_request(peer : HTTP2HostileServer::Peer) : Nil

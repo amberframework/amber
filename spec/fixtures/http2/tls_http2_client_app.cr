@@ -49,18 +49,18 @@ private class TLSClientSpecHandler
       response.status_code = 204
     when "/gzip"
       response.headers["Content-Encoding"] = "gzip"
-      response.write(Amber::Mica::Gzip.encode(PLAIN_TEXT.to_slice))
+      response.write(::Mica::Gzip.encode(PLAIN_TEXT.to_slice))
     when "/br"
       response.headers["Content-Encoding"] = "br"
-      response.write(Amber::Mica::Brotli.encode(PLAIN_TEXT.to_slice))
+      response.write(::Mica::Brotli.encode(PLAIN_TEXT.to_slice))
     else
       response.status_code = 404
     end
   end
 end
 
-def client_context(ca_file : String) : Amber::Beryl::TLS::Context::Client
-  context = Amber::Beryl::TLS::Context::Client.new
+def client_context(ca_file : String) : ::Beryl::TLS::Context::Client
+  context = ::Beryl::TLS::Context::Client.new
   context.ca_certificates = ca_file
   context
 end

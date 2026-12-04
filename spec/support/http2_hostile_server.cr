@@ -1,5 +1,5 @@
 require "socket"
-require "../../src/amber/vendor/mica/http2"
+require "mica/http2"
 
 # A small HTTP/2 server for the client specs, written frame by frame on the
 # vendored Mica frame codec and HPACK, so a spec controls exactly what the
@@ -19,8 +19,8 @@ require "../../src/amber/vendor/mica/http2"
 # Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true).get("/").body # => "hello"
 # ```
 class HTTP2HostileServer
-  alias H2 = Amber::Mica::HTTP2
-  alias HPACK = Amber::Mica::HPACK
+  alias H2 = ::Mica::HTTP2
+  alias HPACK = ::Mica::HPACK
 
   # A request the peer read: its stream, fields and body.
   record Request, stream_id : Int32, list_of_headers : Array(HPACK::Header), body : Bytes do

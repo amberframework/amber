@@ -31,7 +31,7 @@ module Amber::Benchmarks::HTTP2ClientReuseBench
   end
 
   def self.build_client(uri : URI, ca_file : String?, list_of_alpn_protocols : Array(String)) : Amber::HTTP2::Client
-    context = Amber::Beryl::TLS::Context::Client.new
+    context = ::Beryl::TLS::Context::Client.new
     context.ca_certificates = ca_file if ca_file
     context.list_of_alpn_protocols = list_of_alpn_protocols
     Amber::HTTP2::Client.new(uri, context)

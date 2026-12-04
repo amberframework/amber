@@ -1,4 +1,4 @@
-require "../../vendor/beryl"
+require "beryl"
 
 # Only reopens the client: an app that requires "amber/tls" without
 # "amber/http2" (the TLS listener or the mailer alone) builds none of
@@ -10,7 +10,7 @@ module Amber::HTTP2
   # `Amber::Exceptions::TLSNotCompiledIn` when it connects.
   class Client
     # :nodoc:
-    alias BerylTLS = ::Amber::Beryl::TLS
+    alias BerylTLS = ::Beryl::TLS
 
     # The TLS settings of new connections: the trust store and any client
     # certificate. Nil uses a context that checks the server against the

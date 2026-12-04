@@ -1,8 +1,8 @@
 require "../../../spec_helper"
 require "../../../support/http2_hostile_server"
 
-private alias H2 = Amber::Mica::HTTP2
-private alias HPACK = Amber::Mica::HPACK
+private alias H2 = ::Mica::HTTP2
+private alias HPACK = ::Mica::HPACK
 
 # Lets a spec read the client's HTTP/2 connection.
 class Amber::HTTP2::Client
@@ -42,7 +42,7 @@ class Amber::HTTP2::Client::Connection
   end
 end
 
-class Amber::Mica::HTTP2::Connection
+class ::Mica::HTTP2::Connection
   def spec_use_stream_ids_up_to(stream_id : Int32) : Nil
     @highest_local_stream_id = stream_id
   end
@@ -159,7 +159,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
         peer.send_settings
         while request = peer.next_request
           if request.path == "/gzip"
-            coded = String.new(Amber::Mica::Gzip.encode(large_text.to_slice))
+            coded = String.new(::Mica::Gzip.encode(large_text.to_slice))
             peer.respond(request.stream_id, body: coded, list_of_fields: [{"content-encoding", "gzip"}])
           else
             peer.respond(request.stream_id, body: large_text)
@@ -607,7 +607,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       server = HTTP2HostileServer.new do |peer, _index|
         peer.send_settings
         while request = peer.next_request
-          coded = String.new(Amber::Mica::Zlib.encode("short".to_slice)) + ("j" * 5_000)
+          coded = String.new(::Mica::Zlib.encode("short".to_slice)) + ("j" * 5_000)
           peer.respond(request.stream_id, body: coded, list_of_fields: [{"content-encoding", "deflate"}])
         end
       end
@@ -625,11 +625,11 @@ describe "Amber::HTTP2::Client request lifecycle" do
       server = HTTP2HostileServer.new do |peer, _index|
         peer.send_settings
         while request = peer.next_request
-          coded = String.new(Amber::Mica::Gzip.encode(("q" * 8_000).to_slice))
+          coded = String.new(::Mica::Gzip.encode(("q" * 8_000).to_slice))
           peer.respond(request.stream_id, body: coded, list_of_fields: [{"content-encoding", "gzip"}])
         end
       end
-      limits = Amber::Mica::Deflate::DecodeLimits.custom(max_output_bytes: 1_000_i64)
+      limits = ::Mica::Deflate::DecodeLimits.custom(max_output_bytes: 1_000_i64)
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, deflate_decode_limits: limits)
       client.deflate_decode_limits.max_output_bytes.should eq 1_000
       expect_raises(Amber::HTTP2::Client::DecodingError) { client.get("/gzip") }

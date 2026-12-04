@@ -1,9 +1,9 @@
 require "http/client"
 require "socket"
 require "uri"
-require "../vendor/mica/http2"
-require "../vendor/mica/deflate"
-require "../vendor/mica/brotli"
+require "mica/http2"
+require "mica/deflate"
+require "mica/brotli"
 require "../exceptions/exceptions"
 require "../server/ssl"
 
@@ -57,23 +57,23 @@ module Amber::HTTP2
   # starts, and a connection takes the ones in force when it opens.
   class Client
     # :nodoc:
-    alias H2 = ::Amber::Mica::HTTP2
+    alias H2 = ::Mica::HTTP2
     # :nodoc:
-    alias HPACK = ::Amber::Mica::HPACK
+    alias HPACK = ::Mica::HPACK
     # :nodoc:
-    alias ErrorCode = ::Amber::Mica::HTTP2::ErrorCode
+    alias ErrorCode = ::Mica::HTTP2::ErrorCode
     # :nodoc:
-    alias MicaError = ::Amber::Mica::Error
+    alias MicaError = ::Mica::Error
     # :nodoc:
-    alias Gzip = ::Amber::Mica::Gzip
+    alias Gzip = ::Mica::Gzip
     # :nodoc:
-    alias Zlib = ::Amber::Mica::Zlib
+    alias Zlib = ::Mica::Zlib
     # :nodoc:
-    alias Brotli = ::Amber::Mica::Brotli
+    alias Brotli = ::Mica::Brotli
     # :nodoc:
-    alias DeflateLimits = ::Amber::Mica::Deflate::DecodeLimits
+    alias DeflateLimits = ::Mica::Deflate::DecodeLimits
     # :nodoc:
-    alias BrotliLimits = ::Amber::Mica::Brotli::DecodeLimits
+    alias BrotliLimits = ::Mica::Brotli::DecodeLimits
 
     # The ALPN protocols offered over TLS, in order of preference.
     LIST_OF_ALPN_PROTOCOLS = ["h2", "http/1.1"]

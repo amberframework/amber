@@ -36,7 +36,7 @@ module Amber::Benchmarks::HTTP2ClientInterop
 
   def self.build_client(uri : URI, ca_file : String?) : Amber::HTTP2::Client
     if uri.scheme == "https"
-      context = Amber::Beryl::TLS::Context::Client.new
+      context = ::Beryl::TLS::Context::Client.new
       context.ca_certificates = ca_file if ca_file
       Amber::HTTP2::Client.new(uri, context)
     else

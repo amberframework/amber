@@ -43,13 +43,13 @@ private class ClientSpecHandler
       response.headers["ETag"] = %("v1")
     when "/gzip"
       response.headers["Content-Encoding"] = "gzip"
-      response.write(Amber::Mica::Gzip.encode(PLAIN_TEXT.to_slice))
+      response.write(::Mica::Gzip.encode(PLAIN_TEXT.to_slice))
     when "/deflate"
       response.headers["Content-Encoding"] = "deflate"
-      response.write(Amber::Mica::Zlib.encode(PLAIN_TEXT.to_slice))
+      response.write(::Mica::Zlib.encode(PLAIN_TEXT.to_slice))
     when "/br"
       response.headers["Content-Encoding"] = "br"
-      response.write(Amber::Mica::Brotli.encode(PLAIN_TEXT.to_slice))
+      response.write(::Mica::Brotli.encode(PLAIN_TEXT.to_slice))
     when "/counted"
       now_running = running.add(1) + 1
       loop do
@@ -270,7 +270,7 @@ describe Amber::HTTP2::Client do
         client = h2c_client(port)
         response = client.get("/gzip", headers: HTTP::Headers{"Accept-Encoding" => "gzip"})
         response.headers["Content-Encoding"].should eq "gzip"
-        response.body.to_slice.should eq Amber::Mica::Gzip.encode(ClientSpecHandler::PLAIN_TEXT.to_slice)
+        response.body.to_slice.should eq ::Mica::Gzip.encode(ClientSpecHandler::PLAIN_TEXT.to_slice)
         client.close
       end
     end
