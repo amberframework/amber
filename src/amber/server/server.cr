@@ -134,15 +134,16 @@ module Amber
 
     # Returns the `Amber::HTTP2::DualProtocolServer` for this process. With
     # `server.max_connections` above 0 it holds at most that many connections
-    # open, after raising the open file limit to fit them; with a keep-alive
-    # or request head timeout above 0 it closes HTTP/1.1 connections that wait
-    # on their client longer. With all three at 0 it is the plain
+    # open, after raising the open file limit to fit them; with a keep-alive,
+    # request head or write timeout above 0 it closes HTTP/1.1 connections
+    # that wait on their client longer. With all four at 0 it is the plain
     # `DualProtocolServer`, as before these settings.
     def build_http_server(server_settings : Configuration::ServerConfig) : Amber::HTTP2::DualProtocolServer
       max_connections = effective_max_connections(server_settings.max_connections)
       timeouts = ConnectionTimeouts.from_seconds(
         server_settings.keep_alive_timeout_seconds,
-        server_settings.request_head_timeout_seconds
+        server_settings.request_head_timeout_seconds,
+        server_settings.write_timeout_seconds
       )
       Log.info { describe_connection_settings(max_connections, server_settings.listen_backlog, timeouts) }
       return Amber::HTTP2::DualProtocolServer.new(handler, server_settings.http2) unless max_connections > 0 || timeouts.any?
@@ -168,21 +169,24 @@ module Amber
     end
 
     # The most of *max_connections* that fit in *open_file_limit* open files,
-    # leaving `RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS` for the rest of
-    # the server, and at least 1. A negative *open_file_limit* means the
-    # platform has no such limit.
+    # leaving `RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS` (or a quarter of
+    # a smaller limit) for the rest of the server, so a low limit still
+    # leaves most of its files to connections instead of collapsing to one.
+    # A negative *open_file_limit* means the platform has no such limit.
     def self.connections_fitting(max_connections : Int32, open_file_limit : Int64) : Int32
       return max_connections if open_file_limit < 0
 
-      room = open_file_limit - RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS
-      {max_connections.to_i64, {room, 1_i64}.max}.min.to_i32
+      files_besides = {RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS.to_i64, open_file_limit // 4}.min
+      room = {open_file_limit - files_besides, 1_i64}.max
+      {max_connections.to_i64, room}.min.to_i32
     end
 
     private def describe_connection_settings(max_connections : Int32, listen_backlog : Int32, timeouts : ConnectionTimeouts) : String
       limit = max_connections > 0 ? max_connections.to_s : "none"
       keep_alive = timeouts.keep_alive.try { |span| "#{span.total_seconds.to_i}s" } || "none"
       request_head = timeouts.request_head.try { |span| "#{span.total_seconds.to_i}s" } || "none"
-      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive}, request head timeout #{request_head}"
+      write = timeouts.write.try { |span| "#{span.total_seconds.to_i}s" } || "none"
+      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive}, request head deadline #{request_head}, write timeout #{write}"
     end
 
     def host_url

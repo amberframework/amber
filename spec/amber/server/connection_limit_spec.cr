@@ -77,6 +77,60 @@ private def listen_on_loopback(server : HTTP::Server) : Int32
   address.port
 end
 
+# Sends *text* one byte every *interval*, as a slowloris client does, until
+# the server closes the connection. Returns the time from the first byte to
+# the close, or nil when the whole text was sent and answered.
+private def trickle_until_closed(socket : TCPSocket, text : String, interval : Time::Span) : Time::Span?
+  closed_after = Channel(Time::Span?).new(1)
+  started_at = Time.instant
+  spawn do
+    socket.read_timeout = 10.seconds
+    line = begin
+      socket.gets
+    rescue IO::Error
+      nil
+    end
+    closed_after.send(line ? nil : Time.instant - started_at)
+  end
+  text.each_byte do |byte|
+    select
+    when result = closed_after.receive
+      return result
+    else
+    end
+    begin
+      socket.write_byte(byte)
+      socket.flush
+    rescue IO::Error
+      break
+    end
+    sleep interval
+  end
+  closed_after.receive
+end
+
+# A request head of about 80 bytes; sent a byte every 50 ms it takes 4 s.
+SLOW_REQUEST_HEAD = "GET / HTTP/1.1\r\nHost: localhost\r\nX-Slow: #{"a" * 40}\r\n\r\n"
+
+# Upgrades every request to a WebSocket that echoes each message.
+private def echoing_web_socket : HTTP::Handler
+  HTTP::WebSocketHandler.new do |socket, _context|
+    socket.on_message { |message| socket.send(message) }
+  end
+end
+
+# Answers with 32 MiB, more than the socket buffers hold.
+private class AnsweringWithLargeBody
+  include HTTP::Handler
+
+  BODY = Bytes.new(32 * 1024 * 1024, 'a'.ord.to_u8)
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.content_type = "text/plain"
+    context.response.write(BODY)
+  end
+end
+
 describe Amber::Server::ConnectionLimit do
   it "counts the slots taken and given back" do
     limit = Amber::Server::ConnectionLimit.new(2)
@@ -255,6 +309,95 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
+  it "closes a client that sends its first request head a byte at a time at the head deadline, and frees its slot" do
+    limit = Amber::Server::ConnectionLimit.new(1)
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 3.seconds, request_head: 500.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit, timeouts)
+    port = listen_on_loopback(server)
+    slow_socket = TCPSocket.new("127.0.0.1", port)
+    begin
+      # Each byte comes well within the deadline; the head as a whole does not.
+      closed_after = trickle_until_closed(slow_socket, SLOW_REQUEST_HEAD, 50.milliseconds)
+      closed_after.should_not be_nil
+      closed_after.not_nil!.should be < 1500.milliseconds
+
+      next_socket = TCPSocket.new("127.0.0.1", port)
+      next_socket.read_timeout = 5.seconds
+      keep_alive_request(next_socket).body.should eq "ok"
+      next_socket.close
+    ensure
+      slow_socket.close
+      server.close
+    end
+  end
+
+  it "gives a later request on a keep-alive connection the same head deadline, from its first byte" do
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 3.seconds, request_head: 500.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
+    port = listen_on_loopback(server)
+    socket = TCPSocket.new("127.0.0.1", port)
+    begin
+      socket.read_timeout = 5.seconds
+      keep_alive_request(socket).body.should eq "ok"
+      sleep 1.second # longer than the head deadline, within the keep-alive wait
+
+      closed_after = trickle_until_closed(socket, SLOW_REQUEST_HEAD, 50.milliseconds)
+      closed_after.should_not be_nil
+      closed_after.not_nil!.should be < 1500.milliseconds
+    ensure
+      socket.close
+      server.close
+    end
+  end
+
+  it "leaves a WebSocket open past the timeouts once the connection is upgraded" do
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 300.milliseconds, request_head: 300.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(echoing_web_socket, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
+    port = listen_on_loopback(server)
+    web_socket = HTTP::WebSocket.new("127.0.0.1", "/", port)
+    echoed = Channel(String).new(1)
+    web_socket.on_message { |message| echoed.send(message) }
+    spawn { web_socket.run }
+    begin
+      sleep 900.milliseconds
+      web_socket.send("still here")
+      select
+      when message = echoed.receive
+        message.should eq "still here"
+      when timeout(5.seconds)
+        fail "the upgraded connection was closed by the HTTP/1.1 timeouts"
+      end
+    ensure
+      web_socket.close
+      server.close
+    end
+  end
+
+  it "closes a client that stops reading its response at the write timeout, and frees its slot" do
+    limit = Amber::Server::ConnectionLimit.new(1)
+    timeouts = Amber::Server::ConnectionTimeouts.new(write: 300.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringWithLargeBody.new, http2_settings, limit, timeouts)
+    port = listen_on_loopback(server)
+    stalled_socket = TCPSocket.new("127.0.0.1", port)
+    begin
+      stalled_socket << "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
+      stalled_socket.flush
+      # It never reads; the server's write stalls once the buffers are full.
+
+      next_socket = TCPSocket.new("127.0.0.1", port)
+      next_socket.read_timeout = 5.seconds
+      next_socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+      next_socket.flush
+      response = HTTP::Client::Response.from_io(next_socket)
+      response.status_code.should eq 200
+      response.body.bytesize.should eq AnsweringWithLargeBody::BODY.size
+      next_socket.close
+    ensure
+      stalled_socket.close
+      server.close
+    end
+  end
+
   it "leaves an HTTP/2 connection to server.http2's timeouts" do
     timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 300.milliseconds, request_head: 300.milliseconds)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
@@ -313,10 +456,12 @@ describe Amber::Server do
       server_settings.max_connections = 3_000
       server_settings.keep_alive_timeout_seconds = 60
       server_settings.request_head_timeout_seconds = 10
+      server_settings.write_timeout_seconds = 30
       server = Amber::Server.instance.build_http_server(server_settings).as(Amber::Server::HTTPServerWithConnectionLimits)
       server.connection_limit.not_nil!.max_connections.should eq 3_000
       server.timeouts.keep_alive.should eq 60.seconds
       server.timeouts.request_head.should eq 10.seconds
+      server.timeouts.write.should eq 30.seconds
     end
 
     it "applies timeouts with no connection limit" do
@@ -326,6 +471,32 @@ describe Amber::Server do
       server.connection_limit.should be_nil
       server.timeouts.keep_alive.should eq 60.seconds
       server.timeouts.request_head.should be_nil
+    end
+  end
+
+  describe "#start" do
+    it "checks the connection settings again, so a value changed after loading stops it" do
+      server_settings = Amber.settings.server
+      original_max_connections = server_settings.max_connections
+      server_settings.max_connections = -1
+      outcome = Channel(Exception?).new(1)
+      begin
+        spawn do
+          Amber::Server.instance.start
+          outcome.send(nil)
+        rescue error
+          outcome.send(error)
+        end
+        select
+        when error = outcome.receive
+          error.should be_a Amber::Exceptions::ConfigurationError
+          error.not_nil!.message.to_s.should contain "max_connections"
+        when timeout(5.seconds)
+          fail "start did not check server.max_connections"
+        end
+      ensure
+        server_settings.max_connections = original_max_connections
+      end
     end
   end
 
@@ -342,7 +513,8 @@ describe Amber::Server do
 
     it "lowers the limit to fit an open file limit the hard limit kept low" do
       Amber::Server.connections_fitting(3_000, 1_024_i64).should eq 768
-      Amber::Server.connections_fitting(3_000, 100_i64).should eq 1
+      Amber::Server.connections_fitting(3_000, 256_i64).should eq 192
+      Amber::Server.connections_fitting(3_000, 100_i64).should eq 75
     end
   end
 end

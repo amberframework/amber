@@ -170,6 +170,7 @@ describe "TLS as an opt-in" do
       outcome.value_for("configured_cipher_suites").should eq "TLS_CHACHA20_POLY1305_SHA256"
       outcome.value_for("configured_groups").should eq "Secp256r1"
       outcome.value_for("configured_session_ticket_count").should eq "0"
+      outcome.value_for("positional_alpn").should eq "http/1.1"
     end
 
     it "refuses a client that offers only TLS 1.2" do

@@ -49,7 +49,10 @@ ssl_settings = Amber::Configuration::SSLConfig.new
 ssl_settings.list_of_cipher_suites = ["TLS_CHACHA20_POLY1305_SHA256"]
 ssl_settings.list_of_key_exchange_groups = ["secp256r1"]
 ssl_settings.session_ticket_count = 0
-configured_context = Amber::TLS::Backend.server_context(key_file, chain_file, ssl_settings)
+configured_context = Amber::TLS::Backend.server_context(key_file, chain_file, ssl_settings: ssl_settings)
+# The earlier positional call, ALPN third, still compiles and still sets ALPN.
+positional_alpn_context = Amber::TLS::Backend.server_context(key_file, chain_file, ["http/1.1"])
+STDOUT.puts "positional_alpn=#{positional_alpn_context.list_of_alpn_protocols.join(",")}"
 STDOUT.puts "configured_cipher_suites=#{configured_context.list_of_cipher_suites.join(",")}"
 STDOUT.puts "configured_groups=#{configured_context.list_of_groups.join(",")}"
 STDOUT.puts "configured_session_ticket_count=#{configured_context.session_ticket_count}"

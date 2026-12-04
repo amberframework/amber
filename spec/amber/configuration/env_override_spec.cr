@@ -306,11 +306,12 @@ module Amber::Configuration
       end
 
       it "overrides the idle timeouts from AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS and AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS" do
-        with_env({"AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS" => "45", "AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS" => "8"}) do
+        with_env({"AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS" => "45", "AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS" => "8", "AMBER_SERVER_WRITE_TIMEOUT_SECONDS" => "25"}) do
           config = AppConfig.new
           EnvOverride.apply_all(config)
           config.server.keep_alive_timeout_seconds.should eq 45
           config.server.request_head_timeout_seconds.should eq 8
+          config.server.write_timeout_seconds.should eq 25
         end
       end
 

@@ -33,6 +33,18 @@ module Amber::HTTP2
       @io.closed?
     end
 
+    # The connection's read timeout, so the HTTP/1.1 processor can time
+    # reads through this IO as it would on the socket itself.
+    def read_timeout=(timeout : Time::Span?) : Nil
+      io = @io
+      io.read_timeout = timeout if io.responds_to?(:read_timeout=)
+    end
+
+    def write_timeout=(timeout : Time::Span?) : Nil
+      io = @io
+      io.write_timeout = timeout if io.responds_to?(:write_timeout=)
+    end
+
     def remote_address : Socket::Address?
       io = @io
       io.remote_address if io.responds_to?(:remote_address)

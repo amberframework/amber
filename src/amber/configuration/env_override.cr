@@ -294,6 +294,9 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS"]?
         config.request_head_timeout_seconds = v.to_i
       end
+      if v = ENV["AMBER_SERVER_WRITE_TIMEOUT_SECONDS"]?
+        config.write_timeout_seconds = v.to_i
+      end
     end
 
     private def self.apply_server_ssl(config : SSLConfig) : Nil
