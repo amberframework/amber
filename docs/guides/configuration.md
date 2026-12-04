@@ -56,6 +56,9 @@ server:
   ssl:                         # Needs require "amber/tls" (see below)
     key_file: "config/ssl/key.pem"   # SSL private key path
     cert_file: "config/ssl/cert.pem" # SSL certificate path
+    cipher_suites: ["TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256", "TLS_AES_256_GCM_SHA384"]  # Most preferred first
+    key_exchange_groups: ["x25519", "secp256r1"]  # Most preferred first
+    session_ticket_count: 1    # Session tickets per full handshake, 0 to 16 (default: 1)
   trusted_proxies:             # Proxies allowed to report the client's scheme
     - "127.0.0.0/8"            # and address (default: loopback only)
     - "::1"
@@ -63,6 +66,9 @@ server:
   unix_socket: null            # Listen on this UNIX socket path instead of host/port
   gc_initial_heap_mib: 0       # Starting garbage-collector heap in MiB (default: 0 = the collector's own)
   tcp_nodelay: true            # TCP_NODELAY on each accepted connection, plain HTTP and TLS (default: true)
+  listen_backlog: 4096         # Connections the kernel queues before the server accepts them (default: 4096)
+  max_connections: 3000        # Most connections held open at once per process; 0 = no limit (default: 3000)
+  gc_free_space_divisor: 0     # Garbage collector's free space divisor (default: 0 = the collector's own, 3)
 ```
 
 #### Serving HTTPS from the app: `require "amber/tls"`
@@ -237,6 +243,12 @@ Validation rules:
 - `unix_socket` cannot be combined with `ssl` or a `process_count` above 1,
   checked by `validate!` and again when the server starts
 - `gc_initial_heap_mib` must be 0 or more
+- `gc_free_space_divisor` must be 0 or more
+- `listen_backlog` must be between 1 and 65535
+- `max_connections` must be 0 (no limit) or more
+- `ssl.cipher_suites` and `ssl.key_exchange_groups` must each name at least
+  one entry, all from the lists above; `ssl.session_ticket_count` must be
+  between 0 and 16
 
 `gc_initial_heap_mib` is the size the server grows the garbage collector's heap
 to before it takes requests, in every server process. Boehm GC starts with a
@@ -255,6 +267,43 @@ Linux that writes about 34 small messages a second per socket measured
 about 35 ms more p95 latency per message with it off. Turn it off only for
 a server that sends few, large responses. It has no effect on
 `unix_socket`.
+
+`max_connections` caps the connections one server process holds open at
+once, over plain HTTP, TLS and `unix_socket` together. At the limit the
+server stops accepting: new clients wait in the kernel's listen backlog,
+where each costs a few hundred bytes of kernel memory, until an open
+connection closes. The default, 3,000, fits the smallest DigitalOcean
+droplet (1 vCPU, 512 MB) serving TLS: in Round 28 (AC1) an idle TLS
+connection on Beryl cost the process about 61 KiB (37 KiB of it is plain
+HTTP's), the droplet had room for about 3,900 to 4,300 of them, and a server
+holding 4,500 was killed for running out of memory a few minutes later.
+Raise it on a bigger machine; 0 removes the limit. When it is above 0, the
+server raises its soft open file limit to `max_connections` + 256 at start
+(systemd starts services with a soft limit of 1,024), up to the hard limit,
+and logs a warning when the hard limit is lower.
+
+`listen_backlog` is the listen backlog of the TCP, TLS and `unix_socket`
+listeners. Crystal's own default is 128; a burst of new clients overflows
+it, and Linux then drops their connection attempts, which retry a second or
+more later. Linux caps the value at `net.core.somaxconn` (4,096 since kernel
+5.4) and macOS at `kern.ipc.somaxconn` (128 by default).
+
+`gc_free_space_divisor` sets Boehm GC's free space divisor before the server
+takes requests. The collector runs again once the program has allocated
+about heap size / divisor; 1 lets the heap grow to about twice the live data
+first. On a game relay in Round 28 (AC5), 1 cut collections by 60% and p99
+delivery latency by 19% to 61%, for 12 to 25 MiB more memory. 0 leaves the
+collector's own divisor, 3, or what `GC_FREE_SPACE_DIVISOR` set.
+
+`ssl.cipher_suites` and `ssl.key_exchange_groups` set the HTTPS listener's
+preferences within TLS 1.3: the server picks the first entry of its own list
+that the client offers. AES-128-GCM and X25519 come first by default, the
+cheapest cipher per record and key exchange per handshake on x86_64 and
+arm64 servers. `ssl.session_ticket_count` is how many session tickets the
+server sends after a full handshake, so a returning client can resume
+without one; one is enough for a browser, and each extra ticket is another
+record on every new connection. The listener also offers ALPN `http/1.1`
+and sets `TCP_NODELAY` (`tcp_nodelay`).
 
 ### SessionConfig
 
@@ -496,6 +545,12 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_SERVER_UNIX_SOCKET` | `server.unix_socket` |
 | `AMBER_SERVER_GC_INITIAL_HEAP_MIB` | `server.gc_initial_heap_mib` |
 | `AMBER_SERVER_TCP_NODELAY` | `server.tcp_nodelay` |
+| `AMBER_SERVER_LISTEN_BACKLOG` | `server.listen_backlog` |
+| `AMBER_SERVER_MAX_CONNECTIONS` | `server.max_connections` |
+| `AMBER_SERVER_GC_FREE_SPACE_DIVISOR` | `server.gc_free_space_divisor` |
+| `AMBER_SERVER_SSL_CIPHER_SUITES` | `server.ssl.cipher_suites` (comma-separated) |
+| `AMBER_SERVER_SSL_KEY_EXCHANGE_GROUPS` | `server.ssl.key_exchange_groups` (comma-separated) |
+| `AMBER_SERVER_SSL_SESSION_TICKET_COUNT` | `server.ssl.session_ticket_count` |
 | `AMBER_DATABASE_URL` or `DATABASE_URL` | `database.url` |
 | `AMBER_SESSION_KEY` | `session.key` |
 | `AMBER_SESSION_STORE` | `session.store` |
