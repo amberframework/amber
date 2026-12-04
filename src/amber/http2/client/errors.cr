@@ -61,6 +61,13 @@ module Amber::HTTP2
     class DecodingError < Error
     end
 
+    # A response body was larger than the client's
+    # `max_response_body_bytesize`, which bounds the bodies the non-block
+    # forms (`get`, `exec` and the others without a block) read into
+    # memory. Stream a larger body with the block form instead.
+    class ResponseTooLargeError < Error
+    end
+
     # Raised inside the client when a connection no longer takes new
     # streams (it is going away, closing, or an HTTP/1.1 connection the
     # server closed). The request had not been sent, so the client opens a

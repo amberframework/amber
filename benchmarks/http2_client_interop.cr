@@ -138,7 +138,7 @@ end
 
 url = ""
 check = ""
-ca_file = nil.as(String?)
+ca_file : String? = nil
 OptionParser.parse do |parser|
   parser.on("--url URL", "Target URL") { |value| url = value }
   parser.on("--check NAME", "Check name") { |value| check = value }

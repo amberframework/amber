@@ -49,7 +49,9 @@ module Amber::HTTP2
       @is_over = false
       @liveness_ping_sent_at : Time::Instant? = nil
 
-      def initialize(@socket : IO, limits : H2::ConnectionLimits, @idle_timeout : Time::Span, @ping_timeout : Time::Span)
+      # *tcp_socket* is the TCP connection under *socket* (the same object
+      # in plaintext); closing shuts it down first, which wakes the reader.
+      def initialize(@socket : IO, @tcp_socket : TCPSocket, limits : H2::ConnectionLimits, @idle_timeout : Time::Span, @ping_timeout : Time::Span)
         @core = H2::Connection.new(:client, limits)
         @started_at = Time.instant
         @last_received_at = @started_at
@@ -81,16 +83,27 @@ module Amber::HTTP2
       end
 
       # Opens a stream for a request with *list_of_headers* (with
-      # END_STREAM when *ends_stream*, a request without a body), waiting up
-      # to *timeout* for a free slot. Raises `UnusableConnectionError` when
-      # the connection stops taking streams first.
-      def open_stream(list_of_headers : Array(HPACK::Header), ends_stream : Bool, timeout : Time::Span) : Stream
-        deadline = Time.instant + timeout
+      # END_STREAM when *ends_stream*, a request without a body), waiting
+      # for a free slot as long as *clock* allows. Raises
+      # `UnusableConnectionError` when the connection stops taking streams
+      # first, or has used its last stream id.
+      def open_stream(list_of_headers : Array(HPACK::Header), ends_stream : Bool, clock : RequestClock) : Stream
+        deadline = Time.instant + clock.next_wait
         loop do
           stream = nil
           waiter = Channel(Nil).new(1)
+          has_outbound_bytes = false
           @lock.synchronize do
-            raise UnusableConnectionError.new("The HTTP/2 connection takes no new streams") unless accepts_streams_now?
+            if has_used_every_stream_id?
+              # RFC 9113 section 5.1.1: a client out of stream ids opens a
+              # new connection. This one finishes its open streams.
+              go_away("stream ids used up")
+              has_outbound_bytes = true
+            end
+            unless accepts_streams_now?
+              wake_writer if has_outbound_bytes
+              raise UnusableConnectionError.new("The HTTP/2 connection takes no new streams")
+            end
             if has_free_slot?
               stream = open_stream_now(list_of_headers, ends_stream)
             else
@@ -106,18 +119,20 @@ module Amber::HTTP2
           when waiter.receive
           when timeout(Math.max(left, Time::Span.zero))
             @lock.synchronize { @list_of_slot_waiters.delete(waiter) }
-            raise TimeoutError.new("No HTTP/2 stream became free within #{timeout}")
+            raise clock.timeout_error("No HTTP/2 stream became free")
           end
         end
       end
 
       # Sends *slice* as DATA on *stream* (with END_STREAM when
-      # *ends_stream*), waiting up to *timeout* each time the stream or
-      # connection window is spent. Returns false when the server finished
-      # its response and asked the client to stop sending (RST_STREAM
-      # NO_ERROR, RFC 9113 section 8.1); raises when the stream was reset
-      # otherwise or the connection failed.
-      def send_data(stream : Stream, slice : Bytes, ends_stream : Bool, timeout : Time::Span) : Bool
+      # *ends_stream*), waiting as long as *clock* allows each time the
+      # stream or connection window is spent. Returns false when sending
+      # should stop and the response that arrived be read instead: the
+      # server finished its response and asked the client to stop
+      # (RST_STREAM NO_ERROR, RFC 9113 section 8.1), or finished it and the
+      # connection is closing. Raises when the stream was reset otherwise or
+      # the connection failed.
+      def send_data(stream : Stream, slice : Bytes, ends_stream : Bool, clock : RequestClock) : Bool
         remaining = slice
         loop do
           must_wait = false
@@ -132,8 +147,8 @@ module Amber::HTTP2
           end
           wake_writer
           return true unless must_wait
-          unless stream.wait_for_wakeup(timeout)
-            raise TimeoutError.new("The server opened no flow-control window on stream #{stream.id} within #{timeout}")
+          unless stream.wait_for_wakeup(clock.next_wait)
+            raise clock.timeout_error("The server opened no flow-control window on stream #{stream.id}")
           end
         end
       rescue error : H2::ConnectionStateError
@@ -141,9 +156,10 @@ module Amber::HTTP2
         raise ConnectionLostError.new("HTTP/2 stream #{stream.id} closed while its request body was sent: #{error.message}")
       end
 
-      # Waits up to *timeout* for the response's header block on *stream*.
-      def wait_for_response(stream : Stream, timeout : Time::Span) : Array(HPACK::Header)
-        deadline = Time.instant + timeout
+      # Waits for the response's header block on *stream*, as long as
+      # *clock* allows.
+      def wait_for_response(stream : Stream, clock : RequestClock) : Array(HPACK::Header)
+        deadline = Time.instant + clock.next_wait
         loop do
           @lock.synchronize do
             if list_of_headers = stream.list_of_response_headers
@@ -153,7 +169,7 @@ module Amber::HTTP2
           end
           left = deadline - Time.instant
           if left <= Time::Span.zero || !stream.wait_for_wakeup(left)
-            raise TimeoutError.new("No HTTP/2 response arrived on stream #{stream.id} within #{timeout}")
+            raise clock.timeout_error("No HTTP/2 response arrived on stream #{stream.id}")
           end
         end
       end
@@ -226,6 +242,22 @@ module Amber::HTTP2
         !(@is_going_away || @is_closing || @is_over || @core.closed?)
       end
 
+      # Whether the last stream id a client may use (2^31-1) is taken.
+      private def has_used_every_stream_id? : Bool
+        @core.highest_local_stream_id >= Int32::MAX - 1
+      end
+
+      # Takes no new streams, sends GOAWAY, and closes once the open
+      # streams finish. Runs under the lock.
+      private def go_away(reason : String) : Nil
+        return if @is_going_away
+        Log.debug { "HTTP/2 client connection going away: #{reason}" }
+        send_goaway
+        @is_going_away = true
+        wake_slot_waiters
+        close_when_done
+      end
+
       private def has_free_slot? : Bool
         allowed = @core.peer_max_concurrent_streams || ASSUMED_MAX_CONCURRENT_STREAMS
         @core.open_stream_count < allowed
@@ -242,6 +274,8 @@ module Amber::HTTP2
         was_idle = @streams.empty?
         @streams[stream.id] = stream
         @last_active_at = Time.instant
+        # The last stream id is taken: later requests go to a new connection.
+        go_away("stream ids used up") if has_used_every_stream_id?
         # The watchdog sleeps toward the idle deadline; with a stream open
         # the PING deadline applies instead.
         wake_watchdog if was_idle
@@ -254,6 +288,9 @@ module Amber::HTTP2
       private def check_sendable(stream : Stream) : Bool
         reset_code = stream.reset_code
         return false if reset_code && reset_code.no_error? && stream.list_of_response_headers
+        # The response is complete and the connection is ending: the rest of
+        # the body could never be sent, and the response stands.
+        return false if stream.has_ended? && (@is_over || @is_closing || @core.closed?)
         raise_stream_failure(stream)
         true
       end
@@ -265,7 +302,12 @@ module Amber::HTTP2
         # (and so safe to send again) when the connection closes after.
         if reset_code = stream.reset_code
           if reset_code.refused_stream?
-            raise StreamRefusedError.new(stream.id, reset_code, stream.reset_code_value)
+            # Unprocessed, and so safe to send again, only while no part of
+            # the response has arrived.
+            unless stream.list_of_response_headers
+              raise StreamRefusedError.new(stream.id, reset_code, stream.reset_code_value)
+            end
+            raise ConnectionLostError.new("The server went away after its response on stream #{stream.id} began")
           end
           raise StreamResetError.new(stream.id, reset_code, stream.reset_code_value)
         end
@@ -365,12 +407,9 @@ module Amber::HTTP2
           # Streams above the last stream id were reset as REFUSED_STREAM
           # by the core; the ones below go on. New requests go elsewhere.
           Log.debug { "HTTP/2 client connection: GOAWAY #{event.error_code}, last stream #{event.last_stream_id}" }
+          # Even with an error code, the streams at or below the last stream
+          # id go on until the server closes (RFC 9113 section 6.8).
           @is_going_away = true
-          unless event.error_code.no_error?
-            error = ProtocolError.new("The server ended the HTTP/2 connection with #{event.error_code}", event.error_code)
-            @streams.each_value { |stream| stream.fail(error) unless stream.has_ended? || stream.was_reset? }
-            @streams.each_value(&.wake)
-          end
           wake_slot_waiters
           close_when_done
         else
@@ -485,6 +524,7 @@ module Amber::HTTP2
       end
 
       private def close_socket : Nil
+        Client.shut_down_reading(@tcp_socket)
         @socket.close
       rescue error : IO::Error
         Log.debug { "HTTP/2 client connection close: #{error.message}" }

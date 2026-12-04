@@ -214,15 +214,20 @@ class HTTP2HostileServer
 
   private def accept_connections : Nil
     while socket = @server.accept?
-      index = connection_count.add(1)
-      peer = Peer.new(socket)
-      script = @script
-      spawn(name: "http2 hostile server connection") do
-        script.call(peer, index)
-      ensure
-        peer.close
-      end
+      run_script(Peer.new(socket), connection_count.add(1))
     end
   rescue IO::Error
+  end
+
+  # Runs the script for one connection in its own fiber. A method of its
+  # own, so each fiber captures its own *peer*: a variable of the accept
+  # loop would be shared by every fiber the loop spawns.
+  private def run_script(peer : Peer, index : Int32) : Nil
+    script = @script
+    spawn(name: "http2 hostile server connection") do
+      script.call(peer, index)
+    ensure
+      peer.close
+    end
   end
 end

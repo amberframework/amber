@@ -79,7 +79,7 @@ url = ""
 mode = "h2"
 request_count = 100
 concurrency = 100
-ca_file = nil.as(String?)
+ca_file : String? = nil
 OptionParser.parse do |parser|
   parser.on("--url URL", "Target URL") { |value| url = value }
   parser.on("--mode MODE", "h2 or http1") { |value| mode = value }

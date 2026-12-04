@@ -1,0 +1,373 @@
+require "../../../spec_helper"
+require "../../../support/http2_hostile_server"
+
+private alias H2 = Amber::Mica::HTTP2
+private alias HPACK = Amber::Mica::HPACK
+
+# Lets a spec read the client's HTTP/2 connection.
+class Amber::HTTP2::Client
+  def spec_connection : Connection?
+    @connection_lock.synchronize { @connection }
+  end
+end
+
+# Lets a spec move a connection's stream ids near their end, as about a
+# billion earlier requests would.
+class Amber::HTTP2::Client::Connection
+  def spec_use_stream_ids_up_to(stream_id : Int32) : Nil
+    @lock.synchronize { @core.spec_use_stream_ids_up_to(stream_id) }
+  end
+end
+
+class Amber::Mica::HTTP2::Connection
+  def spec_use_stream_ids_up_to(stream_id : Int32) : Nil
+    @highest_local_stream_id = stream_id
+  end
+end
+
+private def h2c_client(port : Int32) : Amber::HTTP2::Client
+  Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true)
+end
+
+# Answers every request on *peer* with *body*, until the client closes.
+private def answer_every_request(peer : HTTP2HostileServer::Peer, body : String = "ok") : Nil
+  while request = peer.next_request
+    peer.respond(request.stream_id, body: body)
+  end
+end
+
+# Serves *handler* over plaintext HTTP/1.1 with stdlib's server for the
+# block, which gets the port.
+private def serving_http1(handler : HTTP::Handler | HTTP::Handler::HandlerProc, &)
+  server = HTTP::Server.new(handler)
+  address = server.bind_tcp("127.0.0.1", 0)
+  spawn(name: "http1 client spec server") { server.listen }
+  begin
+    yield address.port
+  ensure
+    server.close
+  end
+end
+
+# A raw TCP server whose one connection *script* drives byte by byte.
+private def serving_raw_http1(&script : TCPSocket -> Nil)
+  server = TCPServer.new("127.0.0.1", 0)
+  spawn(name: "raw http1 client spec server") do
+    while socket = server.accept?
+      spawn_raw_script(socket, script)
+    end
+  rescue IO::Error
+    # The spec closed the server.
+  end
+  server
+end
+
+private def spawn_raw_script(socket : TCPSocket, script : TCPSocket -> Nil) : Nil
+  spawn(name: "raw http1 client spec connection") do
+    script.call(socket)
+  rescue IO::Error
+  ensure
+    socket.close
+  end
+end
+
+# Reads one request head from *socket*.
+private def read_request_head(socket : TCPSocket) : Nil
+  while line = socket.gets
+    break if line.chomp.empty?
+  end
+end
+
+describe "Amber::HTTP2::Client request lifecycle" do
+  describe "#exec retries" do
+    it "runs the block once when a GOAWAY cuts off a response that has begun" do
+      server = HTTP2HostileServer.new do |peer, index|
+        peer.send_settings
+        while request = peer.next_request
+          if index == 0
+            block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
+            peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: false, end_headers: true))
+            peer.write_frame(H2::DataFrame.new(request.stream_id.to_u32, "first-".to_slice, end_stream: false))
+            sleep 100.milliseconds
+            peer.send_goaway(0)
+          else
+            peer.respond(request.stream_id, body: "second")
+          end
+        end
+      end
+      client = h2c_client(server.port)
+      block_runs = 0
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError) do
+        client.post("/charge", body: "amount=100") do |response|
+          block_runs += 1
+          response.body_io.gets_to_end
+        end
+      end
+      block_runs.should eq 1
+      server.connection_count.get.should eq 1
+      client.close
+      server.close
+    end
+
+    it "opens a new connection once the stream ids of the old one are used up" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        answer_every_request(peer)
+      end
+      client = h2c_client(server.port)
+      client.get("/").body.should eq "ok"
+      connection = client.spec_connection
+      connection.should_not be_nil
+      connection.try &.spec_use_stream_ids_up_to(Int32::MAX - 2)
+      # Stream 2^31-1, the last one.
+      client.get("/").body.should eq "ok"
+      connection.try(&.accepting_streams?).should be_false
+      3.times { client.get("/").body.should eq "ok" }
+      server.connection_count.get.should eq 2
+      client.close
+      server.close
+    end
+  end
+
+  describe "#max_response_body_bytesize" do
+    it "bounds the bodies the non-block forms read, plain and decoded, over HTTP/2" do
+      large_text = "z" * 5_000
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          if request.path == "/gzip"
+            coded = String.new(Amber::Mica::Gzip.encode(large_text.to_slice))
+            peer.respond(request.stream_id, body: coded, list_of_fields: [{"content-encoding", "gzip"}])
+          else
+            peer.respond(request.stream_id, body: large_text)
+          end
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, max_response_body_bytesize: 1_000_i64)
+      expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/plain") }
+      expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/gzip") }
+      # The block form streams, so the bound does not apply.
+      client.get("/plain") { |response| response.body_io.gets_to_end.bytesize }.should eq 5_000
+      client.max_response_body_bytesize = 10_000_i64
+      client.get("/gzip").body.should eq large_text
+      client.close
+      server.close
+    end
+
+    it "bounds the bodies the non-block forms read over HTTP/1.1" do
+      serving_http1(->(context : HTTP::Server::Context) { context.response.print "y" * 5_000 }) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, max_response_body_bytesize: 1_000_i64)
+        expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/") }
+        client.close
+      end
+    end
+  end
+
+  describe "#post with a body" do
+    it "returns the response that arrived when the server answers early and closes" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while frame = peer.next_frame
+          peer.take_request(frame)
+          if frame.is_a?(H2::HeadersFrame)
+            peer.respond(frame.stream_id.to_i, status: 413, body: "")
+            sleep 200.milliseconds
+            peer.close
+            break
+          end
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 3.seconds)
+      started_at = Time.instant
+      response = client.post("/upload", body: "x" * 1_000_000)
+      response.status_code.should eq 413
+      (Time.instant - started_at).should be < 2.seconds
+      client.close
+      server.close
+    end
+
+    it "sends an IO::Memory body from its position over HTTP/1.1" do
+      echo = ->(context : HTTP::Server::Context) { context.response.print(context.request.body.try(&.gets_to_end)) }
+      serving_http1(echo) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port)
+        body = IO::Memory.new("skipXYZ")
+        body.pos = 4
+        client.post("/", body: body).body.should eq "XYZ"
+        client.close
+      end
+    end
+  end
+
+  describe "HTTP/1.1 connections" do
+    it "serves a request made inside another request's block" do
+      handler = ->(context : HTTP::Server::Context) { context.response.print "hi #{context.request.path}" }
+      serving_http1(handler) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port)
+        inner_body = client.get("/outer") do |response|
+          response.body_io.gets_to_end.should eq "hi /outer"
+          client.get("/inner").body
+        end
+        inner_body.should eq "hi /inner"
+        client.close
+      end
+    end
+
+    it "lets an error from the caller's block through unchanged" do
+      serving_http1(->(context : HTTP::Server::Context) { context.response.print "hi" }) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port)
+        error = expect_raises(IO::Error, "the caller's own disk write failed") do
+          client.get("/") { raise IO::Error.new("the caller's own disk write failed") }
+        end
+        error.class.should eq IO::Error
+        client.get("/").body.should eq "hi"
+        client.close
+      end
+    end
+
+    it "raises TimeoutError when the body stalls past the read timeout" do
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        socket << "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial"
+        socket.flush
+        sleep 2.seconds
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 300.milliseconds)
+      expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/") }
+      client.close
+      server.close
+    end
+
+    it "closes without waiting for a request in flight, which then fails" do
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        socket << "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial"
+        socket.flush
+        sleep 2.seconds
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port)
+      outcome = Channel(String).new(1)
+      spawn do
+        begin
+          client.get("/") { |response| response.body_io.gets_to_end }
+          outcome.send("finished")
+        rescue error : Amber::HTTP2::Client::Error
+          outcome.send(error.class.name)
+        end
+      end
+      sleep 200.milliseconds
+      started_at = Time.instant
+      client.close
+      # The server holds the body for 2 s: a close that waited would take
+      # about that long.
+      (Time.instant - started_at).should be < 500.milliseconds
+      select
+      when result = outcome.receive
+        result.should eq "Amber::HTTP2::Client::ConnectionLostError"
+      when timeout(1.second)
+        fail "the request in flight did not end after close"
+      end
+      server.close
+    end
+  end
+
+  describe "GOAWAY with an error code" do
+    it "lets the streams at or below its last stream id finish" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        if request = peer.next_request
+          peer.send_goaway(request.stream_id, H2::ErrorCode::InternalError)
+          sleep 50.milliseconds
+          peer.respond(request.stream_id, body: "finished anyway")
+          sleep 100.milliseconds
+        end
+      end
+      client = h2c_client(server.port)
+      client.get("/").body.should eq "finished anyway"
+      client.close
+      server.close
+    end
+  end
+
+  describe "#request_timeout" do
+    it "bounds the whole request while each read stays within the read timeout" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        if request = peer.next_request
+          block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
+          peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: false, end_headers: true))
+          20.times do
+            sleep 100.milliseconds
+            peer.write_frame(H2::DataFrame.new(request.stream_id.to_u32, "tick".to_slice, end_stream: false))
+          end
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 1.second,
+        request_timeout: 500.milliseconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /request timeout/) { client.get("/trickle") }
+      (Time.instant - started_at).should be < 1.second
+      client.close
+      server.close
+    end
+  end
+
+  describe "settings" do
+    it "reads them once, when a request starts" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        if request = peer.next_request
+          block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
+          peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: false, end_headers: true))
+          sleep 400.milliseconds
+          peer.write_frame(H2::DataFrame.new(request.stream_id.to_u32, "late".to_slice, end_stream: true))
+          sleep 100.milliseconds
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 2.seconds)
+      body = client.get("/") do |response|
+        # A change made while the request runs applies to later requests.
+        client.read_timeout = 100.milliseconds
+        response.body_io.gets_to_end
+      end
+      body.should eq "late"
+      client.close
+      server.close
+    end
+  end
+
+  describe "a decoded body" do
+    it "cuts off coded bytes that follow the end of the coded stream past the body limit" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          coded = String.new(Amber::Mica::Zlib.encode("short".to_slice)) + ("j" * 5_000)
+          peer.respond(request.stream_id, body: coded, list_of_fields: [{"content-encoding", "deflate"}])
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, max_response_body_bytesize: 1_000_i64)
+      expect_raises(Amber::HTTP2::Client::DecodingError) do
+        client.get("/") { |response| response.body_io.gets_to_end }
+      end
+      client.close
+      server.close
+    end
+  end
+
+  describe "#deflate_decode_limits" do
+    it "decodes under the limits given to the constructor" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          coded = String.new(Amber::Mica::Gzip.encode(("q" * 8_000).to_slice))
+          peer.respond(request.stream_id, body: coded, list_of_fields: [{"content-encoding", "gzip"}])
+        end
+      end
+      limits = Amber::Mica::Deflate::DecodeLimits.custom(max_output_bytes: 1_000_i64)
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, deflate_decode_limits: limits)
+      client.deflate_decode_limits.max_output_bytes.should eq 1_000
+      expect_raises(Amber::HTTP2::Client::DecodingError) { client.get("/gzip") }
+      client.close
+      server.close
+    end
+  end
+end
