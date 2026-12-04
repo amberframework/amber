@@ -87,6 +87,42 @@ def render_generated(dir)
   LOCK.fetch("apt_wanted").each { |role, names| File.write(File.join(dir, "apt-wanted-#{role}.txt"), names.join("\n") + "\n") }
   File.write(File.join(dir, "downloads.tsv"), LOCK.fetch("downloads").map { |name, d| "#{name}\t#{d["url"]}\t#{d["sha256"]}\n" }.join)
   File.write(File.join(dir, "compilers.tsv"), LOCK.fetch("compilers").map { |chain, c| compiler_line(chain, c) }.join)
+  File.write(File.join(dir, "h2tools-sources.txt"), LOCK.fetch("h2tools", {}).fetch("sources", []).join("\n") + "\n")
+end
+
+# The shard.yml and shard.lock a binary builds with: the benchmark override named by the binary's
+# "shards" key (tools.lock.json benchmark_shards, e.g. AC3's Beryl 7ae0e3b), or the repository's own
+# at the binary's commit. Returns {"shard.yml" => text, "shard.lock" => text, "source" => description}.
+def shard_files(spec, commit)
+  if (name = spec["shards"])
+    entry = LOCK.fetch("benchmark_shards").fetch(name)
+    dir = File.join(HARNESS, entry.fetch("dir"))
+    {"shard.yml" => File.read(File.join(dir, "shard.yml")), "shard.lock" => File.read(File.join(dir, "shard.lock")),
+     "source" => "harness/#{entry["dir"]} (tools.lock.json benchmark_shards #{name})"}
+  else
+    {"shard.yml" => run!("git", "-C", REPO, "show", "#{commit}:shard.yml"), "shard.lock" => run!("git", "-C", REPO, "show", "#{commit}:shard.lock"),
+     "source" => "the repository's shard.yml and shard.lock at #{commit}"}
+  end
+end
+
+# Installs a binary's shards on this machine with `minecart install --frozen` (each dependency at
+# its locked commit, its sha256-v2 checksum checked; a mismatch fails) and streams lib/ into the
+# builder's source tree. Returns what was installed, for session.json.
+def install_shards(spec, commit, builder_ip, src)
+  files = shard_files(spec, commit)
+  dir = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-shards-#{Process.pid}-#{File.basename(src)}")
+  FileUtils.rm_rf(dir)
+  FileUtils.mkdir_p(dir)
+  File.write(File.join(dir, "shard.yml"), files["shard.yml"])
+  File.write(File.join(dir, "shard.lock"), files["shard.lock"])
+  output = run!("bash", "-c", "cd #{dir} && minecart install --frozen --without-development 2>&1")
+  run!("bash", "-o", "pipefail", "-c", "tar -C #{dir} -cf - lib | ssh #{SSH_OPTS.join(" ")} root@#{builder_ip} 'tar -x -C #{src}'")
+  installed = Dir[File.join(dir, "lib", "*")].sort.map do |lib|
+    head = File.exist?(File.join(lib, ".git")) ? run!("git", "-C", lib, "rev-parse", "HEAD").strip : nil
+    [File.basename(lib), head || "installed without .git; see shard.lock"]
+  end.to_h
+  FileUtils.rm_rf(dir)
+  files.merge("minecart_version" => run!("minecart", "--version").strip, "minecart_output" => output, "installed" => installed)
 end
 
 def user_data
@@ -232,6 +268,25 @@ def prices(sizes)
   doctl_json("compute", "size", "list").select { |s| sizes.include?(s["slug"]) }.to_h { |s| [s["slug"], {"hourly_usd" => s["price_hourly"], "monthly_usd" => s["price_monthly"]}] }
 end
 
+# A cell's directory name (PLAN section 3). AC0 and AC1: transport, chain, payload, connections,
+# routes, binary label. AC3 cells add streams per connection (HTTP/2) and name the key-exchange
+# setting instead of the binary (one binary per chain), plus the HPACK table and header trim when
+# set: T2-Dnew-P1-C256-S10-R1002-KXmlkem, T2-Dnew-P0-C16-S10-R1002-KXmlkem-HPACK0, T2c-Dnew-P0-C16-S1-R1002.
+def cell_name(cell, binary, kind)
+  ac3 = cell.key?("kx") || cell.key?("streams")
+  parts = [cell["transport"], cell["dependency_chain"].delete("-"), kind == "idle" ? "idle" : cell["payload"]]
+  parts << "C#{cell["connections"]}" unless kind == "idle"
+  parts << "S#{cell["streams"]}" if cell["streams"] && kind != "idle"
+  parts << cell["routes"]
+  parts << binary unless ac3
+  parts << "KX#{cell["kx"]}" if cell["kx"]
+  parts << "HPACK#{cell["hpack_table_size"]}" if cell["hpack_table_size"]
+  parts << "trim" if cell["trim_response_headers"]
+  name = parts.join("-")
+  name += "-soak#{cell["measured_seconds"]}s" if kind == "soak"
+  name
+end
+
 def in_threads(work_items)
   errors = []
   threads = work_items.map do |work_item|
@@ -296,7 +351,16 @@ def session(cells_path, alongside)
     binaries = plan.fetch("binaries", {"head" => {"commit" => "HEAD"}})
     record["binaries"] = {}
     # Each binary builds in its own thread: a release build is one LLVM module, one core each.
-    in_threads(binaries.each_with_index.to_a) do |(label, spec), index|
+    # AC3 cells files ("h2tools": true) also build the HTTP/2 load tools in a thread beside them.
+    builds = binaries.each_with_index.map { |(label, spec), index| ["binary", label, spec, index] }
+    builds << ["h2tools"] if plan["h2tools"]
+    in_threads(builds) do |kind, label, spec, index|
+      if kind == "h2tools"
+        log "building the HTTP/2 load tools (OpenSSL, libev, c-ares, nghttp2, client tools) on the builder"
+        ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_h2tools.sh")
+        log "HTTP/2 load tools built"
+        next
+      end
       commit = spec["commit"] == "HEAD" ? amber_commit : run!("git", "-C", REPO, "rev-parse", spec.fetch("commit")).strip
       src = "/opt/amber-bench/src-#{label}"
       ssh!(builder["public_ip"], "rm -rf #{src}; mkdir -p #{src}")
@@ -304,13 +368,15 @@ def session(cells_path, alongside)
       spec.fetch("overlay", []).each do |path|
         run!("bash", "-o", "pipefail", "-c", "git -C #{REPO} show #{amber_commit}:#{path} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'cat > #{src}/#{path}'")
       end
+      shards = install_shards(spec, commit, builder["public_ip"], src)
+      log "#{label} shards: #{shards["installed"].map { |name, head| "#{name} #{head[0, 12]}" }.join(", ")} (#{shards["source"]})"
       compiler = binary_compiler(plan, spec)
       flags = binary_flags(plan, spec)
       log "building #{label} at #{commit[0, 12]} with #{compiler} #{flags.join(" ")}"
       ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
       $mutex.synchronize { record["binaries"][label] = {"commit" => commit, "overlay" => spec.fetch("overlay", []), "from" => spec["commit"],
                                    "compiler" => compiler, "compiler_lock" => LOCK.dig("compilers", compiler), "build_flags" => flags,
-                                   "tls_library" => spec["tls_library"], "note" => spec["note"]} }
+                                   "tls_library" => spec["tls_library"], "note" => spec["note"], "shards" => shards} }
     end
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/", "#{build_dir}/")
     local_bin = File.join(generated, "bin")
@@ -319,7 +385,8 @@ def session(cells_path, alongside)
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/bin/", "#{local_bin}/")
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/payloads/", "#{generated}/payloads/")
     rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/tls/", "#{generated}/tls/")
-    binary_sha = binaries.keys.map { |label| File.read(File.join(build_dir, label, "binaries.sha256")) }.join.lines.to_h { |l| l.split.reverse }
+    build_labels = binaries.keys + (plan["h2tools"] ? ["h2tools"] : [])
+    binary_sha = build_labels.map { |label| File.read(File.join(build_dir, label, "binaries.sha256")) }.join.lines.to_h { |l| l.split.reverse }
     log "built: #{binary_sha}"
 
     in_threads(droplets.keys) do |role|
@@ -329,6 +396,8 @@ def session(cells_path, alongside)
       rsync!("#{generated}/tls/", "root@#{droplet["public_ip"]}:/opt/amber-bench/tls/")
       sums = ssh!(droplet["public_ip"], "cd /opt/amber-bench/bin && sha256sum #{binary_sha.keys.join(" ")}")
       sums.lines.each { |l| sha, name = l.split; raise "binary hash mismatch on #{role}" unless binary_sha[name] == sha }
+      # The HTTP/2 load tools, checked by hash above, unpack to the prefix they were built for.
+      ssh!(droplet["public_ip"], "tar -xzf /opt/amber-bench/bin/h2tools.tar.gz -C /opt/amber-bench") if plan["h2tools"] && role.end_with?("loadgen")
     end
 
     # Targets: the workload server as a systemd service bound to the private address only.
@@ -409,7 +478,9 @@ def session(cells_path, alongside)
                              "link_nm_undefined_file" => "build/#{label}/link-nm-undefined.txt")]
         end,
         "binary_sha256" => binary_sha, "tls_certificate_file" => "build/#{binaries.keys.first}/tls-certificate.txt",
-        "tools" => LOCK["downloads"].select { |name, _| name == "oha" || name.start_with?("flamegraph") },
+        "tools" => LOCK["downloads"].select { |name, _| name == "oha" || name.start_with?("flamegraph") || LOCK.fetch("h2tools", {}).fetch("sources", []).include?(name) },
+        "h2tools" => plan["h2tools"] ? LOCK["h2tools"].merge("versions" => File.read(File.join(build_dir, "h2tools", "versions.txt")), "archive_sha256" => binary_sha["h2tools.tar.gz"]) : nil,
+        "benchmark_shards" => LOCK["benchmark_shards"],
         "apt_lock" => LOCK["apt"], "image" => LOCK["image"], "prices" => record["prices"],
         "target_host" => File.read(File.join(out_dir, "pairs", "pair#{k}", "target-host.txt")),
         "loadgen_host" => File.read(File.join(out_dir, "pairs", "pair#{k}", "loadgen-host.txt")),
@@ -422,9 +493,10 @@ def session(cells_path, alongside)
           raise "cell names unknown binary #{binary}" unless binaries.key?(binary)
           raise "cell chain #{c["dependency_chain"]} differs from binary #{binary}'s compiler" unless binary_compiler(plan, binaries[binary]) == c["dependency_chain"]
           kind = c.fetch("kind", "throughput")
-          name = [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"], binary].join("-")
-          name = [c["transport"], c["dependency_chain"].delete("-"), "idle", c["routes"], binary].join("-") if kind == "idle"
-          name += "-soak#{c["measured_seconds"]}s" if kind == "soak"
+          name = cell_name(c, binary, kind)
+          # AC3: the cell's key-exchange setting becomes the server's --tls-groups list.
+          # D-old cells keep AC1's OpenSSL groups (X25519, P-256): "keeps_library_groups".
+          c = c.merge("tls_groups" => plan.fetch("kx_groups").fetch(c["kx"])) if c["kx"] && !c["keeps_library_groups"]
           c.merge("binary" => binary, "kind" => kind, "name" => name)
         end,
         "runs_per_cell" => plan["runs_per_cell"], "warmup_seconds" => plan["warmup_seconds"], "measured_seconds" => plan["measured_seconds"],
@@ -433,6 +505,8 @@ def session(cells_path, alongside)
         "server_arguments" => ["--host=#{target["vpc_ip"]}", "--port=#{PORT}", "--gc-stats=/var/lib/amber-bench/gc.tsv"],
         "tls_arguments" => ["--tls-key=/opt/amber-bench/tls/key.pem", "--tls-cert=/opt/amber-bench/tls/cert.pem"],
         "idle_levels" => plan.fetch("idle_levels", [1_000, 10_000, 50_000]), "idle_pause_seconds" => plan.fetch("idle_pause_seconds", 30), "idle_batch" => plan.fetch("idle_batch", 250),
+        "h2tools" => plan["h2tools"] ? true : false, "h2load_groups" => LOCK.dig("h2tools", "h2load_groups"), "h2load_threads" => plan.fetch("h2load_threads", 4),
+        "max_concurrent_streams" => plan.fetch("max_concurrent_streams", 256), "full_handshake_clients" => plan.fetch("full_handshake_clients", 16),
       }
       ssh!(loadgen["public_ip"], "cat > /opt/amber-bench/run_config.json <<'EOF'\n#{JSON.pretty_generate(config)}\nEOF")
       log "pair#{k} cells starting"

@@ -1,0 +1,156 @@
+{
+  "card": "AC3",
+  "pairs": 3,
+  "runs_per_cell": 5,
+  "warmup_seconds": 15,
+  "measured_seconds": 60,
+  "handshake_seconds": 10,
+  "profile_seconds": 20,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom. h2load runs 4 threads (-t 4, at most half the load generator's vCPUs), so it stays under the 70% exclusion line.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "h2tools": true,
+  "h2load_threads": 4,
+  "max_concurrent_streams": 256,
+  "full_handshake_clients": 16,
+  "kx_groups": {
+    "mlkem": [
+      "X25519MLKEM768",
+      "X25519"
+    ],
+    "x25519": [
+      "X25519"
+    ]
+  },
+  "purpose": "AC3 T2c (prior-knowledge HTTP/2 cleartext, diagnostic; no key exchange) P0 and P1 x 1 and 100 streams x C16 and C256, plus the smallest-reply cells: T2 P0 trimmed headers (HEADERS.md), 100 streams, C16, HPACK table 4,096 and 0.",
+  "binaries": {
+    "dnew": {
+      "commit": "HEAD",
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "shards": "dnew-beryl-7ae0e3b",
+      "tls_library": "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca (X25519MLKEM768 first), amber/tls",
+      "note": "D-new: crystal-alpha 1.22.3-incremental-8_2 (Mica, Beryl); TLS through Amber's Beryl listener with the cell's --tls-groups; HTTP/1.1 and HTTP/2 through Amber::HTTP2::DualProtocolServer (--http2)."
+    }
+  },
+  "cells": [
+    {
+      "transport": "T2c",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 1,
+      "http2_server": true
+    },
+    {
+      "transport": "T2c",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 1,
+      "http2_server": true
+    },
+    {
+      "transport": "T2c",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 100,
+      "http2_server": true
+    },
+    {
+      "transport": "T2c",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 100,
+      "http2_server": true
+    },
+    {
+      "transport": "T2c",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 1,
+      "http2_server": true
+    },
+    {
+      "transport": "T2c",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 1,
+      "http2_server": true
+    },
+    {
+      "transport": "T2c",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 100,
+      "http2_server": true
+    },
+    {
+      "transport": "T2c",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 100,
+      "http2_server": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 100,
+      "kx": "mlkem",
+      "http2_server": true,
+      "hpack_table_size": 4096,
+      "trim_response_headers": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "dnew",
+      "streams": 100,
+      "kx": "mlkem",
+      "http2_server": true,
+      "hpack_table_size": 0,
+      "trim_response_headers": true
+    }
+  ],
+  "estimate": {
+    "wall_hours": 1.47,
+    "droplet_hours": 8.99,
+    "dollars": 1.15
+  }
+}

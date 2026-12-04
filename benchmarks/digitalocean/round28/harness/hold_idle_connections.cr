@@ -1,24 +1,25 @@
-# Round 28 idle-connection holder (card AC1, PLAN section 4 "memory per connection").
+# Round 28 idle-connection holder (cards AC1 and AC3, PLAN section 4 "memory per connection").
 # Runs on the load generator. Opens keep-alive connections to the target, sends one GET on
 # each so every connection has finished its handshake and served a request, then holds them
+# (with --http2, each connection negotiates h2 by ALPN, sends the preface, exchanges SETTINGS and
+# reads one GET on stream 1 to its end: tls_h2_client.cr),
 # open and idle. It opens in batches: after each batch it writes `BATCH <count>` and waits for
 # the harness, which reads the target's free memory first, to answer SIGUSR2 (open the next
 # batch) or SIGUSR1 (stop opening). So the target can pass its memory floor by one batch at most.
 # It pauses at each level so the harness can read the target's memory.
 #
 #   hold_idle_connections --host=10.x --port=41019 --path=/bench/filler/0/1 --levels=1000,10000,50000 \
-#     --pause=30 --batch=250 --status=/tmp/idle.status [--tls]
+#     --pause=30 --batch=250 --status=/tmp/idle.status [--tls] [--http2] [--groups=*X25519MLKEM768:*X25519:P-256]
 #
 # Status lines (appended): `BATCH <count>` after each batch, `AT <level> <count>` when a level
 # is reached, `STOPPED <count>` after SIGUSR1, `HELD <count>` when it is done opening; it then
 # holds until SIGTERM and writes `CLOSED <count>`. SIGTERM at any point closes everything and exits.
-require "http/client"
-require "openssl"
 require "option_parser"
+require "./tls_h2_client"
 
 module Round28
   class HoldIdleConnections
-    getter list_of_clients = [] of HTTP::Client
+    getter list_of_clients = [] of IO
     getter failure_count = 0
     @in_flight = 0
     @stop_requested = false
@@ -26,8 +27,8 @@ module Round28
     @next_batch = Channel(Nil).new(1)
 
     def initialize(@host : String, @port : Int32, @path : String, @list_of_levels : Array(Int32),
-                   @pause_seconds : Int32, @batch_size : Int32, @status_path : String, @uses_tls : Bool,
-                   @concurrency : Int32)
+                   @pause_seconds : Int32, @batch_size : Int32, @status_path : String, @concurrency : Int32,
+                   @client : TLSH2Client)
     end
 
     def perform : Nil
@@ -106,34 +107,14 @@ module Round28
       @concurrency.times { done.receive }
     end
 
-    # One connection: TCP (and TLS 1.3), one GET answered 200, then left open by the client.
-    private def open_one : HTTP::Client?
-      client = HTTP::Client.new(@host, @port, tls: tls_context)
-      client.connect_timeout = 10.seconds
-      client.read_timeout = 30.seconds
-      response = client.get(@path, headers: HTTP::Headers{"Connection" => "keep-alive"})
-      if response.status_code == 200
-        client
-      else
-        @failure_count += 1
-        client.close
-        nil
-      end
-    rescue error : IO::Error | Socket::Error | OpenSSL::Error
+    # One connection: TCP (and TLS 1.3), one GET answered 200 (over HTTP/2 with --http2), then
+    # left open by the client.
+    private def open_one : IO?
+      @client.open
+    rescue error : IO::Error | Socket::Error | OpenSSL::Error | ClientConnectionError
       @failure_count += 1
       STDERR.puts "connect failed: #{error.message}" if @failure_count <= 20
       nil
-    end
-
-    @tls_context : OpenSSL::SSL::Context::Client?
-
-    private def tls_context : OpenSSL::SSL::Context::Client?
-      return nil unless @uses_tls
-      @tls_context ||= begin
-        context = OpenSSL::SSL::Context::Client.insecure # self-signed benchmark certificate
-        context.add_options(OpenSSL::SSL::Options::NO_TLS_V1_2)
-        context
-      end
     end
 
     private def write_status(line : String) : Nil
@@ -152,6 +133,8 @@ pause_seconds = 30
 batch_size = 250
 status_path = "idle.status"
 uses_tls = false
+uses_http2 = false
+groups = Round28::DEFAULT_CLIENT_GROUPS
 concurrency = 32
 
 OptionParser.parse do |parser|
@@ -164,6 +147,9 @@ OptionParser.parse do |parser|
   parser.on("--status=PATH", "Status file the harness polls") { |value| status_path = value }
   parser.on("--concurrency=N", "Connections opened at once") { |value| concurrency = value.to_i }
   parser.on("--tls", "Connect over TLS 1.3") { uses_tls = true }
+  parser.on("--http2", "Speak HTTP/2 (ALPN h2 over TLS, prior knowledge without)") { uses_http2 = true }
+  parser.on("--groups=LIST", "OpenSSL groups list the client offers (default: #{groups})") { |value| groups = value }
 end
 
-Round28::HoldIdleConnections.new(host, port, path, list_of_levels, pause_seconds, batch_size, status_path, uses_tls, concurrency).perform
+client = Round28::TLSH2Client.new(host, port, path, uses_tls, uses_http2, groups)
+Round28::HoldIdleConnections.new(host, port, path, list_of_levels, pause_seconds, batch_size, status_path, concurrency, client).perform
