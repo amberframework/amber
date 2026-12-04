@@ -340,6 +340,12 @@ module Amber::HTTP2
       wake_writer if has_outbound_bytes
     end
 
+    # Runs the block under the connection's lock, for a stream's own state
+    # that the connection also touches (its wakeup).
+    protected def synchronize(&)
+      @lock.synchronize { yield }
+    end
+
     private def check_stream_open(stream : Stream) : Nil
       if @is_over || stream.was_reset? || @core.closed?
         raise StreamClosedError.new("HTTP/2 stream #{stream.id} is closed")

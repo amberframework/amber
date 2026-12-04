@@ -19,7 +19,10 @@ module Amber::HTTP2
     getter? has_sent_headers = false
     getter? has_ended_response = false
 
-    @wakeup = Channel(Nil).new(1)
+    # Made at the first wait: most streams never wait, and a wakeup sent
+    # before then is kept as `@has_wakeup_token`.
+    @wakeup : Channel(Nil)? = nil
+    @has_wakeup_token = false
     @list_of_staged_headers : Array(::Mica::HPACK::Header)? = nil
 
     def initialize(@connection : ServeConnection, @id : Int32, @list_of_request_headers : Array(::Mica::HPACK::Header), has_body : Bool)
@@ -131,14 +134,27 @@ module Amber::HTTP2
 
     # Waits until the connection wakes this stream.
     def wait_for_wakeup : Nil
-      @wakeup.receive
+      wakeup = @connection.synchronize do
+        if @has_wakeup_token
+          @has_wakeup_token = false
+          nil
+        else
+          @wakeup ||= Channel(Nil).new(1)
+        end
+      end
+      wakeup.receive if wakeup
     end
 
     # Wakes the stream's handler fiber, or leaves a token for its next wait.
+    # Called under the connection's lock.
     protected def wake : Nil
-      select
-      when @wakeup.send(nil)
+      if wakeup = @wakeup
+        select
+        when wakeup.send(nil)
+        else
+        end
       else
+        @has_wakeup_token = true
       end
     end
 
