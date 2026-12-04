@@ -188,6 +188,7 @@ def ac5_session(cells_path, kit_repo, alongside = [])
         "hold_warmup_seconds" => plan.fetch("hold_warmup_seconds"), "hold_attempts" => plan.fetch("hold_attempts"),
         "p99_limit_ms" => plan.fetch("p99_limit_ms"), "memory_floor_kb" => plan.fetch("memory_floor_kb"),
         "settle_seconds" => plan.fetch("settle_seconds"), "environment" => environment,
+        "diagnostic_phases" => plan["diagnostic_phases"],
       }
       ssh!(loadgen["public_ip"], "cat > /opt/amber-bench/game_config.json <<'EOF'\n#{JSON.pretty_generate(config)}\nEOF")
       log "pair#{k} game cells starting"

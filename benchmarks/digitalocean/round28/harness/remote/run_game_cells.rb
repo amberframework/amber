@@ -73,10 +73,10 @@ end
 # Starts the relay as a transient unit in its home (config/environments/production.yml written
 # by the driver: the kit's production settings with the caps lifted and the TLS listener on the
 # private address), waits for its TLS health route, and returns its pid.
-def start_relay(dir)
+def start_relay(dir, extra_environment = {})
   on_target("systemctl stop #{UNIT} 2>/dev/null; systemctl reset-failed #{UNIT} 2>/dev/null; true")
   started = Time.now
-  env = CONFIG.fetch("relay_environment").map { |k, v| "--setenv=#{k}=#{v}" }.join(" ")
+  env = CONFIG.fetch("relay_environment").merge(extra_environment).map { |k, v| "--setenv=#{k}=#{v}" }.join(" ")
   # The relay's secret_key_base (seat and reopen tokens) is made on the target for each start
   # and never leaves it.
   on_target("systemd-run --unit=#{UNIT} --property=LimitNOFILE=200000 --working-directory=#{RELAY_HOME} #{env} " \
@@ -169,10 +169,11 @@ def record_clocks(dir)
 end
 
 # One relay, one generator run over LIST_OF_STEPS, everything sampled; returns the phase record.
-def phase(name, list_of_steps, step_seconds, warmup_seconds)
+def phase(name, list_of_steps, step_seconds, warmup_seconds, relay_environment: {}, generator_environment: {})
   dir = File.join(OUT, name)
   FileUtils.mkdir_p(dir)
-  pid = start_relay(dir)
+  pid = start_relay(dir, relay_environment)
+  File.write(File.join(dir, "phase_environment.json"), JSON.pretty_generate({"relay" => relay_environment, "generator" => generator_environment}))
   tls_proof(dir) if name == "ramp"
   log "#{name}: relay pid #{pid}; settling #{CONFIG.fetch("settle_seconds")} s, then #{list_of_steps.join(",")} games"
   start_sampler(pid)
@@ -185,7 +186,7 @@ def phase(name, list_of_steps, step_seconds, warmup_seconds)
   report = File.join(dir, "relay_load.jsonl")
   command = generator_command(list_of_steps, step_seconds, warmup_seconds, report)
   File.write(File.join(dir, "generator_command.txt"), command.join(" ") + "\n")
-  generator_pid = Process.spawn(*command, out: [File.join(dir, "generator.out"), "w"], err: [:child, :out],
+  generator_pid = Process.spawn(generator_environment, *command, out: [File.join(dir, "generator.out"), "w"], err: [:child, :out],
                                 rlimit_nofile: [GENERATOR_OPEN_FILES, GENERATOR_OPEN_FILES])
   File.write(File.join(dir, "generator_limits.txt"), File.read("/proc/#{generator_pid}/limits")) rescue nil
   memory_thread = watch_memory(generator_pid, stop, verdict)
@@ -325,6 +326,15 @@ FileUtils.mkdir_p(OUT)
 File.write(File.join(OUT, "environment-pair#{CONFIG["pair"]}.json"), JSON.pretty_generate(CONFIG.fetch("environment").merge("run_config" => CONFIG.reject { |k, _| %w[environment target_private].include?(k) })))
 summary = {"pair" => CONFIG["pair"], "p99_limit_ms" => CONFIG["p99_limit_ms"], "memory_floor_kb" => MEMORY_FLOOR_KB}
 begin
+  # Diagnostic sessions name their phases (each a fresh relay, its own steps and environment
+  # variables for the relay and the generator) instead of the ramp and hold.
+  if (list_of_diagnostics = CONFIG["diagnostic_phases"])
+    summary["diagnostics"] = list_of_diagnostics.map do |spec|
+      phase(spec.fetch("name"), spec.fetch("steps"), spec.fetch("step_seconds"), spec.fetch("warmup_seconds"),
+            relay_environment: spec.fetch("relay_environment", {}), generator_environment: spec.fetch("generator_environment", {}))
+    end
+    raise StopIteration
+  end
   ramp = phase("ramp", CONFIG.fetch("ramp_steps"), CONFIG.fetch("step_seconds"), CONFIG.fetch("warmup_seconds"))
   ramp["wire"] = wire_figures(File.join(OUT, "ramp"), ramp)
   summary["ramp"] = ramp
@@ -344,6 +354,7 @@ begin
       break
     end
   end
+rescue StopIteration
 rescue => e
   summary["error"] = "#{e.class}: #{e.message}"
   log "ERROR #{summary["error"][0, 2000]}"
