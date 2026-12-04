@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **HTTP/2 (H2.4).** The server speaks HTTP/2 (RFC 9113) next to HTTP/1.1
+  on the same listeners, on by default: over TLS the HTTPS listener offers
+  `h2` and `http/1.1` in ALPN (`Amber::TLS::LIST_OF_ALPN_PROTOCOLS`), and
+  a plaintext or `unix_socket` connection that opens with the HTTP/2
+  preface is served as prior-knowledge h2c. `Amber::Server` now starts an
+  `Amber::HTTP2::DualProtocolServer` (an `HTTP::Server`); every HTTP/2
+  request reaches the pipeline as an ordinary `HTTP::Server::Context`.
+  The protocol core is Mica's `Mica::HTTP2::Connection`, vendored with
+  HPACK as `Amber::Mica` (component `http2`, which includes the
+  compression component). Per connection: one reader, one writer and one
+  watchdog fiber, one handler fiber per request; flow control becomes
+  backpressure on handler writes; the preface, header, idle and PING
+  timeouts are enforced; shutdown drains with two GOAWAYs and loses no
+  accepted request. Settings live in `server.http2`
+  (`Amber::Configuration::HTTP2Config`) with `AMBER_SERVER_HTTP2_*`
+  overrides. `DualProtocolServer#bind_http2_only_tcp` binds a listener
+  that speaks only HTTP/2. `benchmarks/http2_hello_server.cr` serves a
+  fixed page for h2load and h2spec runs. CI's format check skips
+  `src/amber/vendor`, whose files are pinned by sha256.
 - **Route audit.** `Amber::Router::RouteAudit::AuditRouteTable` reads the
   router's real tree and reports, each with the file and line that drew the
   route: duplicate, shadowed and never-matching routes, including a route

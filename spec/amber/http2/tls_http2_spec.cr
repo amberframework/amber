@@ -1,0 +1,92 @@
+require "file_utils"
+require "../../spec_helper"
+
+# Compiles spec/fixtures/http2/tls_http2_app.cr, which requires "amber/tls",
+# and runs it: it serves HTTP/2 and HTTP/1.1 on one TLS 1.3 listener and
+# reaches it with ALPN h2, ALPN http/1.1 and no ALPN.
+module TLSHTTP2AppProbe
+  FIXTURE_DIRECTORY = File.expand_path("../../fixtures/http2", __DIR__)
+  CHAIN_SCRIPT      = File.expand_path("../../fixtures/tls/make_spec_chain.sh", __DIR__)
+
+  record Outcome, status : Process::Status, output : String do
+    def value_for(key : String) : String?
+      output.each_line do |line|
+        line_key, separator, value = line.partition('=')
+        return value if separator == "=" && line_key == key
+      end
+    end
+  end
+
+  @@outcome : Outcome? = nil
+
+  def self.outcome : Outcome
+    @@outcome ||= build_and_run
+  end
+
+  private def self.build_and_run : Outcome
+    work_directory = File.tempname("amber-tls-http2-app")
+    Dir.mkdir_p(work_directory)
+    binary = File.join(work_directory, "tls_http2_app")
+    source = File.join(FIXTURE_DIRECTORY, "tls_http2_app.cr")
+
+    build_output = IO::Memory.new
+    build = Process.run(FixtureCompiler.executable, ["build", "--no-debug", source, "-o", binary], output: build_output, error: build_output)
+    raise "#{source} did not compile:\n#{build_output}" unless build.success?
+
+    # A fresh chain for each run, so no private key is committed.
+    chain_directory = File.join(work_directory, "chain")
+    Dir.mkdir_p(chain_directory)
+    chain_output = IO::Memory.new
+    made = Process.run("/bin/bash", [CHAIN_SCRIPT, chain_directory], output: chain_output, error: chain_output)
+    raise "make_spec_chain.sh failed:\n#{chain_output}" unless made.success?
+
+    run_output = IO::Memory.new
+    status = Process.run(binary, [chain_directory], env: {"AMBER_ENV" => nil}, chdir: work_directory,
+      output: run_output, error: run_output)
+    Outcome.new(status, run_output.to_s)
+  ensure
+    FileUtils.rm_rf(work_directory) if work_directory
+  end
+end
+
+describe "HTTP/2 over TLS" do
+  it "runs the fixture to completion" do
+    outcome = TLSHTTP2AppProbe.outcome
+    outcome.status.success?.should be_true, outcome.output
+  end
+
+  it "serves a client that picks h2 in ALPN, over TLS 1.3" do
+    outcome = TLSHTTP2AppProbe.outcome
+    outcome.value_for("h2_alpn").should eq "h2"
+    outcome.value_for("h2_tls_version").should eq "TLSv1.3"
+  end
+
+  it "serves a GET over HTTP/2 through the handler" do
+    outcome = TLSHTTP2AppProbe.outcome
+    outcome.value_for("h2_get_status").should eq "200"
+    outcome.value_for("h2_get_body").should eq "GET /hello"
+    outcome.value_for("h2_get_handled").should eq "yes"
+  end
+
+  it "serves a POST with a 100,000-byte body over HTTP/2" do
+    outcome = TLSHTTP2AppProbe.outcome
+    outcome.value_for("h2_post_status").should eq "200"
+    outcome.value_for("h2_post_body_bytes").should eq (("POST /echo ").bytesize + 100_000).to_s
+    outcome.value_for("h2_post_body_start").should eq "POST /echo p"
+  end
+
+  it "serves HTTP/1.1 on the same listener to a client that offers only http/1.1" do
+    outcome = TLSHTTP2AppProbe.outcome
+    outcome.value_for("http1_alpn").should eq "http/1.1"
+    outcome.value_for("http1_version").should eq "HTTP/1.1"
+    outcome.value_for("http1_status").should eq "200"
+    outcome.value_for("http1_body").should eq "GET /plain"
+  end
+
+  it "serves HTTP/1.1 to a client that offers no ALPN" do
+    outcome = TLSHTTP2AppProbe.outcome
+    outcome.value_for("no_alpn_alpn").should eq "none"
+    outcome.value_for("no_alpn_status").should eq "200"
+    outcome.value_for("no_alpn_body").should eq "GET /plain"
+  end
+end

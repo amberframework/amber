@@ -1,7 +1,7 @@
 {
   "source": "https://github.com/amberframework/mica",
-  "commit": "84812fd1b23eb150f30b55d05b9fd5437ae70edb",
-  "component": "compression",
+  "commit": "df68730a7ae6e84a32cfe5e803d9a4c5daa8a3a4",
+  "component": "http2",
   "namespace": "Amber::Mica",
   "made_by": "scripts/vendor_into.rb",
   "note": "A pinned copy. Change Mica in its own repository, then run the script again; edits made here fail the check.",
@@ -18,8 +18,8 @@
     },
     {
       "path": "mica/brotli/bit_writer.cr",
-      "sha256": "1c6556e6f3320f080733c18cff720fd62b871804e6a3f9aaa4ac180022252ba4",
-      "source_sha256": "e5f661a5f33f69cbd5faec675e652351c196ce125fcea3032a27980e4abc660a"
+      "sha256": "31179af29787d8269e7a207f872125a539d69a381c17d53f24958b6496ba5184",
+      "source_sha256": "a0069ea689cb8dc4bc325fce930d433c0639515e78a83052a344cce662e00bd1"
     },
     {
       "path": "mica/brotli/block_splitter.cr",
@@ -28,8 +28,8 @@
     },
     {
       "path": "mica/brotli/classic_encoder.cr",
-      "sha256": "624a8c47dbcb20ad7a530c44b7070b933d6acdd69bf79da956599b895b51a9e6",
-      "source_sha256": "447560af29b8593fd1f3408c9197a99c7365048213ea81ec7a43f28c2c578697"
+      "sha256": "5bdadbeb4a73e759e84d10af2f8e9bdd6a3b84df725957b6192ea2208abdf99f",
+      "source_sha256": "6a9f237f4e92c681140c628952d3f441882a64b1e956bd156ad2c602c372a08e"
     },
     {
       "path": "mica/brotli/decode_limits.cr",
@@ -38,8 +38,8 @@
     },
     {
       "path": "mica/brotli/decoder.cr",
-      "sha256": "37ff974c86e140e8fc80e29cce65474f7ec13f1f8571e74a8ccb36f26683fb18",
-      "source_sha256": "be7acdad60ccb5cd33eebe68109ca39c1c544f315aa4a73b7dda739029a758b1"
+      "sha256": "01db8c8fad8412449413aed23c4cca7fd8d94b65513477f7fc4f8d27864b58fd",
+      "source_sha256": "59dd65b4694aa8d67089583413bf73a107b78034745f3d1ed0010ac63c6a8ebd"
     },
     {
       "path": "mica/brotli/dictionary.bin",
@@ -63,8 +63,8 @@
     },
     {
       "path": "mica/brotli/encode/arena.cr",
-      "sha256": "6b641e0d34c54e0d68992ff98d3ec4ebccacc35a219e7beb4176a082c47f42ea",
-      "source_sha256": "0bf223a00b99e6993c3ae0fd30fe95de25fa96fd76a31b4a46ea0d8ab0e86fe7"
+      "sha256": "b3b39797c66bbc66360d4c77ffc577bfd3b9ee8644429ff37bfa21908ace06ca",
+      "source_sha256": "ee84aeefae73822c3411983f2d80129074cf93a4b0385754f46eefd02b8b444a"
     },
     {
       "path": "mica/brotli/encode/backward_references.cr",
@@ -73,48 +73,48 @@
     },
     {
       "path": "mica/brotli/encode/block_splitter.cr",
-      "sha256": "39bbab2b5a02f7df24906a76f11dc5d0f033efc0e849b3a1d884549ffa20c8a1",
-      "source_sha256": "5e63f7e603968b1f79f1bb5e915eceb49b26532d63482c78045594a77df34452"
+      "sha256": "f3f938291e8a855833544231b3f5b67cfaeefaf760d2cac66cac02b93254b165",
+      "source_sha256": "9cbfac136877501245c4fefd64dad8ea277b2bc51274956a4ad9193c242771b9"
     },
     {
       "path": "mica/brotli/encode/cluster.cr",
-      "sha256": "dad69db80b7df0646de17bf8c403bb1b8233093b0a23a3b30c559dccc96920ef",
-      "source_sha256": "82fbb5bb48954b399c762e2d003dd9c9219ac49c98aa4390a6934513bf88f292"
+      "sha256": "a35823a3f6920b3d229a2ff32bffc2b1164091670cfd68284b9e8c64912948bb",
+      "source_sha256": "b371b853d94a23eef7f025a38b0d64937b2eef05b6422bed687355459fe65a88"
     },
     {
       "path": "mica/brotli/encode/common.cr",
-      "sha256": "f86deaea7a6bc90c95e97bac60d2489f093989b70f3b83b1bfdcb80bf43cc789",
-      "source_sha256": "a5e698eb25e2939f6e21dfcc5ac85485026f79da7d6583c94f4fd89f8d7bb31f"
+      "sha256": "26a906da521ed28d9118470ba8d46f2f3ab8000ace4d2cd2ae9cdd6f206c94be",
+      "source_sha256": "ceb375c3de43f76f4c5bb9fb65479772852dfc64269a41d50bdd3738cc72cb83"
     },
     {
       "path": "mica/brotli/encode/entropy_encode.cr",
-      "sha256": "ce23d076a36e2adc9bc6986cd60c81486d1fe17ad4102649207666a9c2c916e1",
-      "source_sha256": "7afd2ceb770a16b0ab144687fe24553e4a7af37d5673c0bd1f5719a7e7b79505"
+      "sha256": "54526ab4bac2abb100c3f546be7fc6c3fb2b1f454d87e5a496756c9653bdd617",
+      "source_sha256": "e2ccdc20fae6975a005d7ddef8bf26746261a2edef8f42aa4540ac970e4e112c"
     },
     {
       "path": "mica/brotli/encode/hasher.cr",
-      "sha256": "5fda2d0754cb7095fac232812068e4df2c0bde0c24810e48d87313e3290fe8ed",
-      "source_sha256": "95e7881d179d733ddb5d165ef38f2cef76e38f9e31fc011fb037cf02a06cfe9d"
+      "sha256": "e7f9aedbcb665a32a2dcf17d03c8c16ca91f1ad198d524a4394d7b61b672fb07",
+      "source_sha256": "57b7d7de7f262c60c0b411823c7c3ceeea36a38be929ce3a617c91a5521558ed"
     },
     {
       "path": "mica/brotli/encode/literal_cost.cr",
-      "sha256": "04f795e4d8b4f62fc7a7cec8276f0022e579d76ef450d0a01d0ae985f62cd11e",
-      "source_sha256": "983cf8800713977cc3b15f419cf7bbfb57c8b72f7b016baf3a02397c25df2320"
+      "sha256": "9c9ddce3b44c30d03ba4b268d2ff3e30734a59e7b7c920e091c13ea6a61d61b8",
+      "source_sha256": "383d8d8fc319560a44f9cf5cd080f062d944dbd3b36c449c5254e7b8d74eb1e1"
     },
     {
       "path": "mica/brotli/encode/longest_match_hasher.cr",
-      "sha256": "936fa7ebf8d6e367e13809c03079467b52cb394c7474f83037dc8b46c7674448",
-      "source_sha256": "c639c783c1e8baa98ac8ee0aaad9eac0e9a63dd8ffa0cfb5df4bb857a8c67acc"
+      "sha256": "7cadb30a268e36025f5df20559ded973efe985a11300918b627b6555c94eb1e8",
+      "source_sha256": "a65a63f77419f2990ce08aa81bf776a446762389d710a54e13fbd676909e1a26"
     },
     {
       "path": "mica/brotli/encode/metablock.cr",
-      "sha256": "f36ac3c1e9960bb43a75c859bbc3af5d4c1664ae0141a84df20af6d54eee691d",
-      "source_sha256": "9ad5a9852cfb63615f44b1cb8fc88fb9ce3f66309319868d14c0fbaa8f13d3b1"
+      "sha256": "ff112869e10392cf5f478f5ee2c8f397a9a79e15e826ffb148f486398c17519f",
+      "source_sha256": "f6f9bd278f9ed52dcb440ca7940f3b9c57d23c74941b39d28454bad528ce090b"
     },
     {
       "path": "mica/brotli/encode/metablock_store.cr",
-      "sha256": "8fd8effc277b69da6ef8174b4b05c49aa1353ab9f582e0bc5ba16efbfacb5263",
-      "source_sha256": "000f1092752898e0e1fc8de0664264b7b7197fc869d033bcfa0a97fc122e79b1"
+      "sha256": "848e63a03c0a03eb91e6f5ca387f2498cb46f77dde9b0be9ca5c3bbdadfae735",
+      "source_sha256": "7b950e3f210cdb3e6e875dfcfa997f846f91a8ac9749bc89f899a3be0a27364f"
     },
     {
       "path": "mica/brotli/encode/static_dictionary.cr",
@@ -123,13 +123,13 @@
     },
     {
       "path": "mica/brotli/encode/zopfli.cr",
-      "sha256": "c530e6f50bce6a24243a684083f80ad6325bf894f313e354a8354bdde82667e9",
-      "source_sha256": "90606a5af89a587fa3a8a51727fbbf0fc87a3747b89035d3cdaf6c11c4826b3f"
+      "sha256": "7debf3d3666f944cf3ae4ec50eb4678f7b459b73188fe09dffb2e2917c13fbcf",
+      "source_sha256": "e9d212d7fbbbc9a9c2da9aae99f21d40925d8149e6a8d9b995c174d5bef7c9e1"
     },
     {
       "path": "mica/brotli/encoder.cr",
-      "sha256": "5f05f9af197ba5713d46bf081f674847d93c7c3ed4c611441070fa2fe7e06851",
-      "source_sha256": "3083f80d3ec74f2f571e374bd27a2e4412952b2c8636994f40a03f5de60b5e5a"
+      "sha256": "3e6c30205bcbca840a1d65068e597a81e3b66624bb69ab2da314eb1282405add",
+      "source_sha256": "0b0071202989a7641311cd6a63f0fcabeb0a2cdd2d62069526833c26273e705b"
     },
     {
       "path": "mica/brotli/encoder_codes.cr",
@@ -163,8 +163,8 @@
     },
     {
       "path": "mica/brotli/prefix_code.cr",
-      "sha256": "7998e810b9a890132f0f69456bab639b3b77d299e47b305fb35aca64fbb1993d",
-      "source_sha256": "20c8823a9185f703380cd56d85fe8259baad602a8752edf63d39fbb8a541ef9b"
+      "sha256": "4c685ab3970b6c25e4bb71026fbc3232012545da65422334d03f0e26f6e94f2e",
+      "source_sha256": "4358db1fdb08b74c263f474b2c10d05576b5ce88368864a97e53ff49c396bf65"
     },
     {
       "path": "mica/brotli/reader.cr",
@@ -183,8 +183,8 @@
     },
     {
       "path": "mica/core.cr",
-      "sha256": "bbd61999cc15d618530a85551429dc813312c7ad1471c8a7450cf77d36a65160",
-      "source_sha256": "ccc2e52138ee345ff4ed3ed2ae6e129bbee0f5bc75011cf5340902f46899f297"
+      "sha256": "fd147b5c2f30c0bebc67f541ad8bdfbb51f5f4799eff66c00ca7705c01345097",
+      "source_sha256": "04bdfb47775f1ad3472c3ee68d34c5b037ccdd468f52116a5d0560fa70e18461"
     },
     {
       "path": "mica/core/byte_input.cr",
@@ -227,6 +227,11 @@
       "source_sha256": "2a8e97b4d473934a1e4883bbf236da32ea5bbec1f4e57f3b6293a55f9c70b1ea"
     },
     {
+      "path": "mica/core/processor_kernels.cr",
+      "sha256": "4223ef533231fa5621a28b60fa2b50c9b0fc88b1bb9d20c7fa7509a335ca4ad8",
+      "source_sha256": "3bc086297c1f6dd4bf9969b6160cde107b115ee4bfb92f8d7d281ed2e5536565"
+    },
+    {
       "path": "mica/core/text_input.cr",
       "sha256": "4db0526796a11842c19f36da7874ac8a3c96b50d63505d5f15fc047a06d91d10",
       "source_sha256": "5b2cc776239f256d687ae9473d24fd9d848c2367440f15e6f89fc15fe21ff3cf"
@@ -258,8 +263,8 @@
     },
     {
       "path": "mica/deflate/checksum.cr",
-      "sha256": "1c05f553aa84128fe1e108e0af15dfdf4d1763d88abe4f3f4e100db02385c822",
-      "source_sha256": "7399fd551b50b489023ee5aa7aec95a58f85028c81e429843e52646a7f9ae47e"
+      "sha256": "b76e63dabed4fca09637114155f3ceea63a4c1ac71a4f9b7603d9a400266d9d1",
+      "source_sha256": "b45f6bae11d46483c4ba6acc18c07a9c6227006bb93fce32fe67df8b79bd8e00"
     },
     {
       "path": "mica/deflate/decode_limits.cr",
@@ -305,6 +310,121 @@
       "path": "mica/gzip.cr",
       "sha256": "699b565c1a45e2eb08b37ffbae54b8853dfe54497d1e94afc268f91fb0b5a236",
       "source_sha256": "432b5af8e3e1dbbcf13cac079ddc3beca926d93db5715e7c38e01897ce008d20"
+    },
+    {
+      "path": "mica/hpack.cr",
+      "sha256": "91a85712bd29a63304d6cc209a26595eb638bc88737baf44a7009b659c242523",
+      "source_sha256": "8f4e9ee5258fdc11cd1199e1815e07218cded38ea93433bdf55359ecfbb80417"
+    },
+    {
+      "path": "mica/hpack/decode_limits.cr",
+      "sha256": "43ee4be612638c6561a339069f271c46a66a7aa1fae905a4b45f7f7b56fd1ba4",
+      "source_sha256": "0c0006a171ae721f1ac9913ce6df8d5168f3afc6b18bb0d59775f135e1346006"
+    },
+    {
+      "path": "mica/hpack/decoder.cr",
+      "sha256": "620a83293935b68ebb340dd93a4ef0d4696d29de8aa157cc0fdc537206f58cfd",
+      "source_sha256": "e8d2ea7c526e8db85247d51db8afdbecfd879fa6a52d3eb1bc3829bdb138f122"
+    },
+    {
+      "path": "mica/hpack/dynamic_table.cr",
+      "sha256": "31ba929542fcc77485f42c4827efcb29da33cf69e7f9fa66b2d6f07f50225f51",
+      "source_sha256": "5e2acb7d207d4c7922adeab3480e164b09eeb175993c97354d606b7d15d2cdc3"
+    },
+    {
+      "path": "mica/hpack/encoder.cr",
+      "sha256": "873be75f9964dc3cab350bf78f345489ef44380e7696116e0a477642e5b5e822",
+      "source_sha256": "569a787d9cabb3bb3313772c1f5255f8f34ab7d84fdd09c085701a993d63ccaf"
+    },
+    {
+      "path": "mica/hpack/errors.cr",
+      "sha256": "6993e864193464264ba793bb09e03c2caea0322ea06de5091de26bb15878bd63",
+      "source_sha256": "bee6a4f7551fe3b0f9cc5bfb6bfb60131f14d8a1abc3cfc7317482fc357e8da3"
+    },
+    {
+      "path": "mica/hpack/header.cr",
+      "sha256": "a9f7874260f414e93a2a5acb83f8b40ec8b88156d815d5df9601c8bf6d55d879",
+      "source_sha256": "2ec83a1d6ccf9b68996cd3ce8d5c07945c27712f95026c8aa22017e9c9c596be"
+    },
+    {
+      "path": "mica/hpack/huffman.cr",
+      "sha256": "a9ded8166109b9b5aca6894c031b57e76ace250a616c993ba0b95ca742b5d134",
+      "source_sha256": "f73c61de30fb6acbef0b6e160cc99854e82b856d4b1823ee36d0e4b9f83d434d"
+    },
+    {
+      "path": "mica/hpack/prefix_integer.cr",
+      "sha256": "893d11689ac161acfafbc9e8fa69b4bbc116d9e2df5183a503fa096c4957404e",
+      "source_sha256": "afe27791334c29145a7e7a990e602036cb9ef0b1a663ca7f3f82f00e81499422"
+    },
+    {
+      "path": "mica/hpack/static_table.cr",
+      "sha256": "7959c2036e3d628ea6324bb6f2cac842b18d9356e9b6336ab00a9d5202b88ee6",
+      "source_sha256": "5b69be7fb1b82027fd60a7a0e9f314bbd5bb45cb2fe8ca6bb72195abad9f3ab8"
+    },
+    {
+      "path": "mica/http2.cr",
+      "sha256": "2a67a0e7b28b5b1b91ffa8bf7886a9c3bdafccb2f5c1b695c990251033539c6a",
+      "source_sha256": "35f76799979d55cd7d16f8c7516b6a1e6300179606c5ecb4ed69faa54eca200c"
+    },
+    {
+      "path": "mica/http2/connection.cr",
+      "sha256": "f2d06a55d97b6ee7527511c864aa6c9c5093410b19cd92f21ac7d78da56dbe31",
+      "source_sha256": "1191cb0dc4f3a94f848f928427a4e169b6cada676c9ee1c09b36752004842980"
+    },
+    {
+      "path": "mica/http2/connection_limits.cr",
+      "sha256": "d522fee8790ed365ae843541a51b971200695997429de2987eee2a60d13ecef3",
+      "source_sha256": "3425ca9829addfa9438b6d9fd7c9e5555e0502c3f48e201050eb53a1e30e3c4e"
+    },
+    {
+      "path": "mica/http2/error_code.cr",
+      "sha256": "5f32e7a69a353891bd48e474e8455cf4e1055394ed2f21f26b0204a76e6659f8",
+      "source_sha256": "3ba300bb928d2f7a0269980c63f0e8b0e46601ea6549f22f7982119ca74589f7"
+    },
+    {
+      "path": "mica/http2/errors.cr",
+      "sha256": "ced3e9de21c2f1c665afe5292e5a8cabd58dacabf4a7e75358e4560c51fde256",
+      "source_sha256": "abdc273d3375acbce1c0cb262ad92997cd62c738843cbdcae62f7c437e63d509"
+    },
+    {
+      "path": "mica/http2/event.cr",
+      "sha256": "25836284e3f3172630ba04ac667a7dfced2f20b0471e1d79baf124c4d5d9e6d3",
+      "source_sha256": "0fd206cf09e7d97c39b36f1cf287c8d44c17043e5c9fbe3a88fa411ef14c11dc"
+    },
+    {
+      "path": "mica/http2/field_rules.cr",
+      "sha256": "a941ad3b5804084a1cd03deece1cf1c5ba6857050859efce92e9833fafb40146",
+      "source_sha256": "cee4ac9f8670cc8718fdc3b23b9e2b601b833813f1895c9a8d86a1bac76e34a6"
+    },
+    {
+      "path": "mica/http2/frame.cr",
+      "sha256": "9f73ab4477282ca66319ddc4619cbc20d8159eaaf462fbb8178a2a3da3ede0e0",
+      "source_sha256": "8efc9c731891aed97945911a93d6adedc889b97dc76badf975605ade3c905ccd"
+    },
+    {
+      "path": "mica/http2/frame_limits.cr",
+      "sha256": "a37931069ae8645ba20fdb79ead2dca4889927073fbb1021ae96d13889138f55",
+      "source_sha256": "18cb7672052e37829a58d34be5c31f9966765bbe75272c9edb09e5f9d64da54f"
+    },
+    {
+      "path": "mica/http2/frame_parser.cr",
+      "sha256": "916d9b650a7bb06ae6674fd3150b5c7cbd7430d2c5a8b3a3111ad090b8d4225d",
+      "source_sha256": "7bbeb67d6c233d73fa93de7ce09927e6806d36f1c4b93ebddfcb04c364e27ff8"
+    },
+    {
+      "path": "mica/http2/role.cr",
+      "sha256": "3bb452e4776ff03c4a060b059aafb4186770542851bf34b032c2c77f1cdce79b",
+      "source_sha256": "9c22b81a867cd605bf457b9241c4bc03fce39fed6ce697390005a26bbf4f4cb0"
+    },
+    {
+      "path": "mica/http2/setting.cr",
+      "sha256": "b68a5341063ded88202209236e1beb66abd66e114ea00a3449831e1a743127c5",
+      "source_sha256": "437feda61df60674b8b17eee1fad36e7eccad1234a88101eb092a6a3478c988e"
+    },
+    {
+      "path": "mica/http2/stream.cr",
+      "sha256": "ea005a02518b3b2197f3a4d2ba58ff709044b8c62e365c3a4861b24474614da1",
+      "source_sha256": "e43ec9bb9610b768cf560f395e21b5e29c2e4f2076b857d4813e15c4dc78a7d6"
     },
     {
       "path": "mica/zlib.cr",

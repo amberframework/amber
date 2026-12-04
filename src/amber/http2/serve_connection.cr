@@ -1,0 +1,621 @@
+module Amber::HTTP2
+  # Serves one HTTP/2 connection until the client leaves, an error ends it,
+  # it goes idle, or the server drains it.
+  #
+  # The protocol state lives in one `Mica::HTTP2::Connection`, which does no
+  # I/O. Around it run:
+  #
+  # - the reader (the fiber that calls `#perform`): reads the socket, feeds
+  #   the core and acts on the events it returns, starting one handler fiber
+  #   per request (`Stream#serve`);
+  # - the writer fiber: whenever woken, takes every byte the core has queued
+  #   and writes it with one flush, so the frames of many streams leave
+  #   together;
+  # - the watchdog fiber: enforces the preface, idle, header and PING
+  #   timeouts, and moves a drain to its second GOAWAY.
+  #
+  # Every touch of the core, the stream table and the request bodies happens
+  # under one lock per connection. Handler fibers take it only to queue
+  # their frames or read their body, never across I/O, and wait outside it.
+  #
+  # Flow control becomes backpressure: a handler whose stream or connection
+  # window is spent, or whose frames would push the outbound queue past
+  # `OUTBOUND_HIGH_WATER_BYTESIZE`, waits until the client opens the window
+  # or the writer drains the queue.
+  class ServeConnection
+    # Bytes read from the socket at once.
+    READ_BUFFER_BYTESIZE = 65_536
+
+    # Response bytes queued in the core, not yet taken by the writer, past
+    # which handlers wait: it bounds the memory a client that reads slowly
+    # can hold on the server.
+    OUTBOUND_HIGH_WATER_BYTESIZE = 262_144
+
+    # The opaque data of the PING that times the drain's round trip.
+    DRAIN_PING_OPAQUE = "amberGOA".to_slice
+
+    # The opaque data of the PING that checks a silent client is still there.
+    LIVENESS_PING_OPAQUE = "amberLIV".to_slice
+
+    # Request body bytes the server takes in and drops, after the response
+    # is complete, before it asks the client to stop with RST_STREAM
+    # NO_ERROR (RFC 9113 section 8.1).
+    DISCARD_LIMIT_BYTESIZE = 1_048_576
+
+    # The shortest pause of the watchdog between two checks.
+    SHORTEST_WATCHDOG_PAUSE = 50.milliseconds
+
+    getter remote_address : Socket::Address?
+    getter local_address : Socket::Address?
+
+    # Where the streams of this connection take their responses.
+    getter response_pool : ResponsePool
+
+    @lock = Mutex.new
+    @streams = {} of Int32 => Stream
+    @list_of_new_streams = [] of Stream
+    # Bytes dropped so far on each stream whose handler finished before its
+    # request body did.
+    @discarded_bytesize_by_stream_id = {} of Int32 => Int64
+    @list_of_streams_waiting_for_window = Set(Stream).new
+    @list_of_streams_waiting_for_queue = Set(Stream).new
+    @queued_bytesize = 0
+    @outbound_copy = Bytes.empty
+    @writer_wakeup = Channel(Nil).new(1)
+    @writer_stopped = Channel(Nil).new(1)
+    @watchdog_stop = Channel(Nil).new(1)
+    @highest_stream_id = 0
+    @has_received_settings = false
+    @incomplete_input_since : Time::Instant? = nil
+    @liveness_ping_sent_at : Time::Instant? = nil
+    @is_draining = false
+    @has_sent_final_goaway = false
+    @drain_started_at : Time::Instant? = nil
+    @is_closing = false
+    @is_over = false
+    # Whether a fiber holds the right to write to the socket (see
+    # `#write_outbound`).
+    @is_writing = false
+
+    def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
+                   @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty)
+      @core = Mica::HTTP2::Connection.new(:server, @policy.limits)
+      @started_at = Time.instant
+      @last_received_at = @started_at
+      @remote_address = self.class.remote_address_of(@socket)
+      @local_address = self.class.local_address_of(@socket)
+    end
+
+    # Returns the peer address of *socket*, or nil when it has none (or lost
+    # it: a peer that already reset the connection).
+    def self.remote_address_of(socket : IO) : Socket::Address?
+      socket.remote_address if socket.responds_to?(:remote_address)
+    rescue error : Socket::Error
+      Log.debug { "HTTP/2 connection has no peer address: #{error.message}" }
+      nil
+    end
+
+    # Returns the local address of *socket*, or nil when it has none.
+    def self.local_address_of(socket : IO) : Socket::Address?
+      socket.local_address if socket.responds_to?(:local_address)
+    rescue error : Socket::Error
+      Log.debug { "HTTP/2 connection has no local address: #{error.message}" }
+      nil
+    end
+
+    # Serves the connection; returns once it is closed.
+    def perform : Nil
+      spawn(name: "amber.http2.writer") { run_writer }
+      spawn(name: "amber.http2.watchdog") { run_watchdog }
+      wake_writer
+      run_reader
+    ensure
+      shut_down
+    end
+
+    # Starts a graceful drain (RFC 9113 section 6.8): GOAWAY with the largest
+    # stream id and a PING, then, once the PING returns, GOAWAY with the last
+    # stream the server accepted. Open streams finish; the connection closes
+    # when the last one does.
+    def start_drain : Nil
+      @lock.synchronize do
+        return if @is_draining || @is_over
+        @is_draining = true
+        @drain_started_at = Time.instant
+        @core.close
+        @core.ping(DRAIN_PING_OPAQUE)
+        close_when_idle
+      end
+      wake_writer
+    end
+
+    # Ends the connection now: open streams are reset and the socket closes
+    # after a final GOAWAY.
+    def abort : Nil
+      @lock.synchronize do
+        return if @is_over
+        abort_streams_with_goaway
+      end
+      wake_writer
+    end
+
+    # Returns `true` once the connection has stopped serving.
+    def over? : Bool
+      @lock.synchronize { @is_over }
+    end
+
+    # Queues *slice* as DATA on *stream* (with END_STREAM when *ends_stream*),
+    # sending the stream's staged headers first. Waits while flow control or
+    # the outbound queue holds the bytes back. Raises `StreamClosedError`
+    # when the stream was reset or the connection closed.
+    protected def send_response(stream : Stream, slice : Bytes, ends_stream : Bool) : Nil
+      remaining = slice
+      loop do
+        sent_bytesize = 0
+        must_wait = false
+        writes_inline = false
+        @lock.synchronize do
+          check_stream_open(stream)
+          # A lone stream writes its own frames: no other stream's frames
+          # would join them, so waking the writer would only add a hop.
+          writes_inline = @streams.size <= 1
+          unless stream.has_sent_headers?
+            headers_end_stream = ends_stream && remaining.empty?
+            @core.send_headers(stream.id, stream.take_staged_headers, headers_end_stream)
+            stream.mark_response_ended if headers_end_stream
+          end
+          if stream.has_ended_response?
+            # Done: the headers carried END_STREAM.
+          elsif remaining.empty?
+            if ends_stream
+              @core.end_stream(stream.id)
+              stream.mark_response_ended
+            end
+          elsif @queued_bytesize >= OUTBOUND_HIGH_WATER_BYTESIZE
+            must_wait = true
+            @list_of_streams_waiting_for_queue << stream
+          else
+            sent_bytesize = @core.send_data(stream.id, remaining, ends_stream)
+            @queued_bytesize += sent_bytesize
+            if sent_bytesize < remaining.size
+              must_wait = true
+              # The core queues less when the window is spent, or when its
+              # outbound queue is full; each has its own wakeup.
+              if @core.local_flow_control_window(stream.id) > 0
+                @list_of_streams_waiting_for_queue << stream
+              else
+                @list_of_streams_waiting_for_window << stream
+              end
+            elsif ends_stream
+              stream.mark_response_ended
+            end
+          end
+        end
+        writes_inline ? write_outbound : wake_writer
+        remaining += sent_bytesize
+        return unless must_wait
+        stream.wait_for_wakeup
+      end
+    rescue error : Mica::HTTP2::ConnectionStateError
+      raise StreamClosedError.new(error.message)
+    end
+
+    # Copies request body bytes of *body* into *slice*: returns the count,
+    # 0 at the end of the body, or nil when the caller must wait.
+    protected def read_request_body(body : RequestBody, slice : Bytes) : Int32?
+      count = nil
+      credit = 0
+      @lock.synchronize do
+        count = body.take_into(slice)
+        credit = body.take_acknowledgement
+        @core.acknowledge_received_data(body.stream_id, credit) if credit > 0 && !@is_over
+      end
+      wake_writer if credit > 0
+      count
+    end
+
+    # Resets *stream* with *error_code*, unless it is already closed.
+    protected def reset_stream(stream : Stream, error_code : Mica::HTTP2::ErrorCode) : Nil
+      @lock.synchronize do
+        return if stream.was_reset? || @is_over
+        @core.reset_stream(stream.id, error_code)
+        forget_stream(stream)
+        stream.mark_reset
+      end
+      wake_writer
+    end
+
+    # Called when *stream*'s handler fiber is done. Credits the request body
+    # it left unread; when the client is still sending one, the rest is
+    # credited and dropped as it arrives, up to `DISCARD_LIMIT_BYTESIZE`.
+    protected def release_stream(stream : Stream) : Nil
+      @lock.synchronize do
+        if body = stream.request_body
+          unread_bytesize = body.discard
+          still_sending = body.accepts_data?
+          unless @is_over || stream.was_reset?
+            @core.acknowledge_received_data(stream.id, unread_bytesize) if unread_bytesize > 0
+            @discarded_bytesize_by_stream_id[stream.id] = 0_i64 if still_sending
+          end
+          body.mark_aborted
+        end
+        forget_stream(stream)
+        close_when_idle
+      end
+      wake_writer
+    end
+
+    private def check_stream_open(stream : Stream) : Nil
+      if @is_over || stream.was_reset? || @core.closed?
+        raise StreamClosedError.new("HTTP/2 stream #{stream.id} is closed")
+      end
+    end
+
+    private def forget_stream(stream : Stream) : Nil
+      @streams.delete(stream.id)
+      @list_of_streams_waiting_for_window.delete(stream)
+      @list_of_streams_waiting_for_queue.delete(stream)
+    end
+
+    # Reads the socket until it ends, feeding each chunk to the core.
+    private def run_reader : Nil
+      receive(@list_of_early_bytes) unless @list_of_early_bytes.empty?
+      buffer = Bytes.new(READ_BUFFER_BYTESIZE)
+      until reading_finished?
+        count = @socket.read(buffer)
+        break if count == 0
+        receive(buffer[0, count])
+      end
+    rescue error : IO::Error
+      Log.debug { "HTTP/2 connection read ended: #{error.message}" }
+    end
+
+    private def reading_finished? : Bool
+      @lock.synchronize { @is_over }
+    end
+
+    # Feeds *bytes* to the core, acts on its events, then starts a handler
+    # fiber for each request that arrived and was not reset in the same read
+    # (so HEADERS and RST_STREAM together never start one).
+    private def receive(bytes : Bytes) : Nil
+      has_outbound_bytes = false
+      @lock.synchronize do
+        return if @is_over
+        now = Time.instant
+        @last_received_at = now
+        @liveness_ping_sent_at = nil
+        # Abuse windows (resets, control frames) follow the clock.
+        @core.tick(now - @started_at)
+        list_of_events = @core.receive_data(bytes)
+        @incomplete_input_since = list_of_events.empty? ? (@incomplete_input_since || now) : nil
+        list_of_events.each { |event| apply(event) }
+        has_outbound_bytes = @core.outbound_bytes > 0 || @is_closing
+      end
+      @list_of_new_streams.each do |stream|
+        next if stream.was_reset?
+        handler = @handler
+        spawn(name: "amber.http2.stream") { stream.serve(handler) }
+      end
+      @list_of_new_streams.clear
+      wake_writer if has_outbound_bytes
+    end
+
+    # Acts on one event of the core. Runs under the lock.
+    private def apply(event : Mica::HTTP2::Event) : Nil
+      if event.is_a?(Mica::HTTP2::RequestReceived)
+        stream = Stream.new(self, event.stream_id, event.headers, !event.end_stream?)
+        @streams[event.stream_id] = stream
+        @highest_stream_id = Math.max(@highest_stream_id, event.stream_id)
+        @list_of_new_streams << stream
+      elsif event.is_a?(Mica::HTTP2::DataReceived)
+        accept_request_data(event)
+      elsif event.is_a?(Mica::HTTP2::StreamEnded)
+        @discarded_bytesize_by_stream_id.delete(event.stream_id)
+        if stream = @streams[event.stream_id]?
+          stream.request_body.try &.mark_ended
+          stream.wake
+        end
+      elsif event.is_a?(Mica::HTTP2::StreamReset)
+        @discarded_bytesize_by_stream_id.delete(event.stream_id)
+        if stream = @streams[event.stream_id]?
+          forget_stream(stream)
+          stream.mark_reset
+        end
+      elsif event.is_a?(Mica::HTTP2::WindowUpdated)
+        if event.stream_id == 0
+          wake_streams_waiting_for_window
+        elsif stream = @streams[event.stream_id]?
+          @list_of_streams_waiting_for_window.delete(stream)
+          stream.wake
+        end
+      elsif event.is_a?(Mica::HTTP2::SettingsChanged)
+        @has_received_settings = true
+        wake_streams_waiting_for_window
+      elsif event.is_a?(Mica::HTTP2::PingAcknowledged)
+        send_final_goaway if event.opaque == DRAIN_PING_OPAQUE
+      elsif event.is_a?(Mica::HTTP2::ConnectionTerminated)
+        if @core.closed? || !event.error_code.no_error?
+          # A connection error (ours or the client's): the core queued its
+          # GOAWAY; open streams cannot finish.
+          abort_streams
+          begin_closing("connection error #{event.error_code}")
+        else
+          # The client sent GOAWAY NO_ERROR: it opens no more streams, and
+          # the open ones finish.
+          @is_draining = true
+          @has_sent_final_goaway = true
+          close_when_idle
+        end
+      end
+    end
+
+    private def accept_request_data(event : Mica::HTTP2::DataReceived) : Nil
+      stream_id = event.stream_id
+      stream = @streams[stream_id]?
+      body = stream.try &.request_body
+      padding_bytesize = event.flow_controlled_length - event.data.size
+      if stream && body && body.accepts_data?
+        body.append(event.data)
+        @core.acknowledge_received_data(stream_id, padding_bytesize) if padding_bytesize > 0
+        body.mark_ended if event.end_stream?
+        stream.wake
+      else
+        discard_request_data(stream_id, event.flow_controlled_length, event.end_stream?)
+      end
+    end
+
+    # Credits back DATA nobody will read. A stream whose handler finished
+    # before its body did is reset with NO_ERROR once it has sent
+    # `DISCARD_LIMIT_BYTESIZE` more.
+    private def discard_request_data(stream_id : Int32, flow_controlled_length : Int32, ends_stream : Bool) : Nil
+      @core.acknowledge_received_data(stream_id, flow_controlled_length) if flow_controlled_length > 0
+      discarded_bytesize = @discarded_bytesize_by_stream_id[stream_id]?
+      return unless discarded_bytesize
+      if ends_stream
+        @discarded_bytesize_by_stream_id.delete(stream_id)
+        return
+      end
+      discarded_bytesize += flow_controlled_length
+      if discarded_bytesize > DISCARD_LIMIT_BYTESIZE
+        @discarded_bytesize_by_stream_id.delete(stream_id)
+        @core.reset_stream(stream_id, Mica::HTTP2::ErrorCode::NoError)
+      else
+        @discarded_bytesize_by_stream_id[stream_id] = discarded_bytesize
+      end
+    end
+
+    private def send_final_goaway : Nil
+      return if @has_sent_final_goaway || @core.closed?
+      @has_sent_final_goaway = true
+      @core.close
+      close_when_idle
+    end
+
+    # Closes the connection once a drain's final GOAWAY is out and no stream
+    # is left. Runs under the lock.
+    private def close_when_idle : Nil
+      return unless @is_draining && @has_sent_final_goaway && @streams.empty?
+      begin_closing("drained")
+    end
+
+    # Marks the connection as closing: once woken, the writer sends what is
+    # queued, then closes the socket, which ends the reader. Runs under the
+    # lock.
+    private def begin_closing(reason : String) : Nil
+      Log.debug { "HTTP/2 connection closing: #{reason}" } unless @is_closing
+      @is_closing = true
+    end
+
+    private def abort_streams : Nil
+      @streams.each_value(&.mark_reset)
+      @streams.clear
+      @list_of_streams_waiting_for_window.clear
+      @list_of_streams_waiting_for_queue.clear
+    end
+
+    # Resets every open stream, then queues GOAWAY NO_ERROR naming the last
+    # stream accepted and closes. Runs under the lock.
+    private def abort_streams_with_goaway : Nil
+      unless @core.closed?
+        @streams.each_value do |stream|
+          @core.reset_stream(stream.id, Mica::HTTP2::ErrorCode::Cancel)
+        end
+        @core.close(Mica::HTTP2::ErrorCode::NoError, @highest_stream_id)
+      end
+      abort_streams
+      begin_closing("streams reset")
+    end
+
+    private def wake_streams_waiting_for_window : Nil
+      return if @list_of_streams_waiting_for_window.empty?
+      @list_of_streams_waiting_for_window.each(&.wake)
+      @list_of_streams_waiting_for_window.clear
+    end
+
+    private def wake_writer : Nil
+      select
+      when @writer_wakeup.send(nil)
+      else
+      end
+    end
+
+    # Writes what the core queues whenever woken, until the connection
+    # closes; then closes the socket.
+    private def run_writer : Nil
+      loop do
+        @writer_wakeup.receive
+        write_outbound
+        break if closing?
+      end
+      # A last pass for frames queued while the flag was set, after any
+      # handler still writing has finished.
+      loop do
+        write_outbound
+        break unless @lock.synchronize { @is_writing }
+        sleep 1.millisecond
+      end
+    rescue error : IO::Error
+      Log.debug { "HTTP/2 connection write ended: #{error.message}" }
+    ensure
+      @lock.synchronize do
+        @is_over = true
+        abort_streams
+      end
+      close_socket
+      @writer_stopped.send(nil)
+    end
+
+    private def closing? : Bool
+      @lock.synchronize { @is_closing }
+    end
+
+    # Writes and flushes what the core has queued, until nothing is left.
+    # One fiber writes at a time: when another holds the right, it returns
+    # at once, and that fiber takes these bytes too before it lets go.
+    private def write_outbound : Nil
+      @lock.synchronize do
+        return if @is_writing
+        @is_writing = true
+      end
+      loop do
+        outbound = take_queued_bytes
+        break if outbound.empty?
+        @socket.write(outbound)
+        @socket.flush
+      end
+    rescue error : IO::Error
+      @lock.synchronize do
+        @is_writing = false
+        begin_closing("write failed: #{error.message}")
+      end
+      wake_writer
+      raise error
+    end
+
+    # Copies what the core has queued into the writer's own buffer, so the
+    # socket write runs without the lock, and lets waiting handlers queue
+    # more. With nothing queued, it gives up the right to write and returns
+    # an empty slice.
+    private def take_queued_bytes : Bytes
+      @lock.synchronize do
+        queued = @core.data_to_send
+        @queued_bytesize = 0
+        unless @list_of_streams_waiting_for_queue.empty?
+          @list_of_streams_waiting_for_queue.each(&.wake)
+          @list_of_streams_waiting_for_queue.clear
+        end
+        if queued.empty?
+          @is_writing = false
+          return Bytes.empty
+        end
+        if @outbound_copy.size < queued.size
+          @outbound_copy = Bytes.new(Math.max(queued.size, @outbound_copy.size * 2))
+        end
+        copy = @outbound_copy[0, queued.size]
+        copy.copy_from(queued)
+        copy
+      end
+    end
+
+    private def close_socket : Nil
+      @socket.close
+    rescue error : IO::Error
+      Log.debug { "HTTP/2 connection close: #{error.message}" }
+    end
+
+    # Stops the writer and watchdog once the reader is done.
+    private def shut_down : Nil
+      @lock.synchronize do
+        abort_streams
+        begin_closing("reading ended")
+      end
+      wake_writer
+      @writer_stopped.receive
+      select
+      when @watchdog_stop.send(nil)
+      else
+      end
+    end
+
+    # Checks the timeouts, sleeping until the next deadline in between.
+    private def run_watchdog : Nil
+      loop do
+        pause = @lock.synchronize { check_deadlines }
+        wake_writer
+        break unless pause
+        select
+        when @watchdog_stop.receive
+          break
+        when timeout(pause)
+        end
+      end
+    end
+
+    # Acts on every deadline that has passed and returns how long to wait
+    # for the next one, or nil once the connection is over. Runs under the
+    # lock.
+    private def check_deadlines : Time::Span?
+      return nil if @is_over || @is_closing
+      now = Time.instant
+      wait = @policy.idle_timeout
+
+      unless @has_received_settings
+        left = @policy.preface_timeout - (now - @started_at)
+        return expire("preface and SETTINGS timeout") if left <= Time::Span.zero
+        wait = Math.min(wait, left)
+      end
+
+      if (incomplete_since = @incomplete_input_since) && @streams.empty?
+        left = @policy.header_timeout - (now - incomplete_since)
+        return expire("header completion timeout") if left <= Time::Span.zero
+        wait = Math.min(wait, left)
+      end
+
+      silent_for = now - @last_received_at
+      if @streams.empty?
+        left = @policy.idle_timeout - silent_for
+        return expire("idle timeout") if left <= Time::Span.zero
+        wait = Math.min(wait, left)
+      elsif ping_sent_at = @liveness_ping_sent_at
+        left = @policy.ping_timeout - (now - ping_sent_at)
+        return expire("PING timeout") if left <= Time::Span.zero
+        wait = Math.min(wait, left)
+      else
+        left = @policy.ping_timeout - silent_for
+        if left <= Time::Span.zero
+          @core.ping(LIVENESS_PING_OPAQUE)
+          @liveness_ping_sent_at = now
+          wait = Math.min(wait, @policy.ping_timeout)
+        else
+          wait = Math.min(wait, left)
+        end
+      end
+
+      if drain_started_at = @drain_started_at
+        drained_for = now - drain_started_at
+        unless @has_sent_final_goaway
+          # The drain PING did not return in time: send the final GOAWAY anyway.
+          left = @policy.ping_timeout - drained_for
+          if left <= Time::Span.zero
+            send_final_goaway
+          else
+            wait = Math.min(wait, left)
+          end
+        end
+        left = @policy.drain_timeout - drained_for
+        return expire("drain timeout") if left <= Time::Span.zero
+        wait = Math.min(wait, left)
+      end
+
+      Math.max(wait, SHORTEST_WATCHDOG_PAUSE)
+    end
+
+    # Closes the connection with GOAWAY NO_ERROR, resetting open streams.
+    # Runs under the lock.
+    private def expire(reason : String) : Nil
+      Log.debug { "HTTP/2 connection closed: #{reason}" }
+      abort_streams_with_goaway
+      nil
+    end
+  end
+end
