@@ -5,9 +5,17 @@ version: 2.0.0-beta.17
 authors:
   - Amber Team and Contributors <amberframework.org>
 
-crystal: ">= 1.20.0, < 2.0"
+crystal: ">= 1.21.0, < 2.0"
 
 license: MIT
+
+dependencies:
+  mica:
+    github: amberframework/mica
+    commit: 8860ece611a77ac53f4bb93f0f5a05d5bd5e9137
+  beryl:
+    github: amberframework/beryl
+    commit: d14599436532a28029a100c410646de03895637b
 
 development_dependencies:
   ameba:

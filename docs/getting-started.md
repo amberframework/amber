@@ -6,7 +6,7 @@ web app using ECR templates and the standalone Amber CLI.
 ## Prerequisites
 
 - A platform and installation method listed in the beta support guide
-- Crystal 1.20 or newer (but earlier than Crystal 2.0)
+- Crystal 1.21 or newer (but earlier than Crystal 2.0)
 - Git and `shards`
 - Amber CLI 2.0.19 or newer
 
@@ -130,7 +130,7 @@ dependencies:
     github: amberframework/amber
     version: 2.0.0-beta.17
 
-crystal: ">= 1.20.0, < 2.0"
+crystal: ">= 1.21.0, < 2.0"
 ```
 
 Then run `shards install` and configure the server as described in the

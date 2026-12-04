@@ -5,7 +5,7 @@
 Amber V2 is a web application framework written in Crystal. It provides an efficient, cohesive framework that embraces Crystal's language philosophies with near-zero runtime dependencies.
 
 **Version**: the 2.0 beta line; `shard.yml` names the exact release
-**Crystal**: >= 1.20.0, < 2.0 (as `shard.yml` declares)
+**Crystal**: >= 1.21.0, < 2.0 (as `shard.yml` declares)
 **License**: MIT
 **Dependencies**: ameba (dev only) — framework is entirely self-contained at runtime
 
@@ -53,7 +53,7 @@ crystal docs                   # Generate API docs → docs/
 
 12. **Markdown** (`src/amber/markdown/`): GFM-compatible renderer with autolinks, footnotes, table of contents, syntax highlighting
 
-13. **Session Security** (`src/amber/support/`): MessageEncryptor (XChaCha20-Poly1305, format version 2; still reads AES-256-CBC version 1) and MessageVerifier (HMAC-SHA256), SameSite cookies, key rotation, session regeneration. The cryptography is a pinned copy of Beryl under `src/amber/vendor` (`Amber::Beryl`); refresh it with Beryl's `scripts/vendor_into.rb`, never by hand. TLS is TLS 1.3 only, on the same vendored Beryl (`Amber::Beryl::TLS`), and only in an app that requires `amber/tls` (`src/amber/tls.cr`: the HTTPS listener and the SMTP mailer's STARTTLS and implicit TLS); Beryl is the only TLS backend (the one-release `-Duse_openssl` opt-out was removed). On stock Crystal, `-Dwithout_openssl` builds without OpenSSL, `amber/tls` included
+13. **Session Security** (`src/amber/support/`): MessageEncryptor (XChaCha20-Poly1305, format version 2; still reads AES-256-CBC version 1) and MessageVerifier (HMAC-SHA256), SameSite cookies, key rotation, session regeneration. The cryptography is the Beryl shard (`amberframework/beryl`, `::Beryl`), a dependency in `shard.yml` pinned by commit and checksum in `shard.lock`; change Beryl in its own repository and move the pin. TLS is TLS 1.3 only, on the same Beryl (`::Beryl::TLS`), and only in an app that requires `amber/tls` (`src/amber/tls.cr`: the HTTPS listener and the SMTP mailer's STARTTLS and implicit TLS); Beryl is the only TLS backend (the one-release `-Duse_openssl` opt-out was removed). On stock Crystal, `-Dwithout_openssl` builds without OpenSSL, `amber/tls` included
 
 14. **DSL** (`src/amber/dsl/`): Macros for server configuration, router definition, pipeline composition, and callback registration
 

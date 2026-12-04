@@ -1,6 +1,6 @@
 require "base64"
 require "random/secure"
-require "../vendor/beryl/crypto"
+require "beryl/crypto"
 
 module Amber::Schema::COSE
   extend self
@@ -185,7 +185,7 @@ module Amber::Schema::COSE
     begin
       CBOR.decode_object(plaintext)
     ensure
-      Amber::Beryl::Crypto::SecretWiping.wipe(plaintext)
+      ::Beryl::Crypto::SecretWiping.wipe(plaintext)
     end
   end
 
@@ -202,7 +202,7 @@ module Amber::Schema::COSE
       CBOR.write_json(CBOR::ByteWriter.new(plaintext), value)
       seal0(plaintext, provider)
     ensure
-      Amber::Beryl::Crypto::SecretWiping.wipe(plaintext)
+      ::Beryl::Crypto::SecretWiping.wipe(plaintext)
     end
   end
 
@@ -303,10 +303,10 @@ module Amber::Schema::COSE
   module ChaCha20Poly1305
     extend self
 
-    private alias Construction = Amber::Beryl::Crypto::V1::ChaCha20Poly1305Construction
-    private alias DataIndependentTiming = Amber::Beryl::Crypto::DataIndependentTiming
-    private alias Declassification = Amber::Beryl::Crypto::Declassification
-    private alias SecretWiping = Amber::Beryl::Crypto::SecretWiping
+    private alias Construction = ::Beryl::Crypto::V1::ChaCha20Poly1305Construction
+    private alias DataIndependentTiming = ::Beryl::Crypto::DataIndependentTiming
+    private alias Declassification = ::Beryl::Crypto::Declassification
+    private alias SecretWiping = ::Beryl::Crypto::SecretWiping
 
     # Returns the ciphertext of *plaintext* followed by its 16-byte tag.
     def seal(key : Bytes, nonce : Bytes, plaintext : Bytes, aad : Bytes = Bytes.empty) : Bytes

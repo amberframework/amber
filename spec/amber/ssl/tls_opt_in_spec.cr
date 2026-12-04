@@ -151,7 +151,7 @@ describe "TLS as an opt-in" do
 
       outcome.status.success?.should be_true, outcome.output
       outcome.value_for("compiled_in").should eq "true"
-      outcome.value_for("context").should eq "Amber::Beryl::TLS::Context::Server"
+      outcome.value_for("context").should eq "Beryl::TLS::Context::Server"
       outcome.value_for("tls_version").should eq "TLSv1.3"
       outcome.value_for("alpn").should eq "http/1.1"
       outcome.value_for("status").should eq "200"
@@ -181,7 +181,7 @@ describe "TLS as an opt-in" do
       outcome = HTTPSAppProbe.outcome("-Duse_openssl")
 
       outcome.status.success?.should be_true, outcome.output
-      outcome.value_for("context").should eq "Amber::Beryl::TLS::Context::Server"
+      outcome.value_for("context").should eq "Beryl::TLS::Context::Server"
       outcome.value_for("tls_version").should eq "TLSv1.3"
       outcome.value_for("alpn").should eq "http/1.1"
       outcome.value_for("status").should eq "200"

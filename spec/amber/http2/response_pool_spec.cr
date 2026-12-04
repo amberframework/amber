@@ -10,7 +10,7 @@ end
 private def new_stream(stream_id : Int32) : Amber::HTTP2::Stream
   policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
   connection = Amber::HTTP2::ServeConnection.new(IO::Memory.new, ResponsePoolSpecHandler.new, policy)
-  Amber::HTTP2::Stream.new(connection, stream_id, [] of Amber::Mica::HPACK::Header, false)
+  Amber::HTTP2::Stream.new(connection, stream_id, [] of ::Mica::HPACK::Header, false)
 end
 
 module Amber::HTTP2

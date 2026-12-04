@@ -1,4 +1,4 @@
-# HTTP/2 for Amber's server (RFC 9113), on the vendored Mica protocol core.
+# HTTP/2 for Amber's server (RFC 9113), on the Mica shard's protocol core.
 #
 # `Amber::HTTP2::DualProtocolServer` is the `HTTP::Server` that `Amber::Server`
 # starts: it serves HTTP/2 to clients that pick `h2` in TLS ALPN and to
@@ -7,7 +7,7 @@
 # before. Each HTTP/2 request reaches the app's handler as an ordinary
 # `HTTP::Server::Context`, so pipes and controllers work unchanged.
 #
-# `Mica::HTTP2::Connection` (vendored as `Amber::Mica::HTTP2::Connection`)
+# `Mica::HTTP2::Connection`, from the Mica shard (`require "mica/http2"`),
 # owns the protocol: frames, HPACK, stream states, SETTINGS and flow-control
 # windows. Amber owns the I/O around it: one reader fiber, one writer fiber
 # and one watchdog fiber per connection, one handler fiber per request, the
@@ -15,7 +15,7 @@
 #
 # Settings live in `server.http2` (`Amber::Configuration::HTTP2Config`).
 require "http/server"
-require "./vendor/mica/http2"
+require "mica/http2"
 require "./http2/connection_policy"
 require "./http2/stream_closed_error"
 require "./http2/request_body"

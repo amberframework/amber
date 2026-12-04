@@ -56,7 +56,7 @@ module Amber::HTTP2
     DISCARD_LIMIT_BYTESIZE = 1_048_576
 
     # The header block of a 100 (Continue) response.
-    LIST_OF_CONTINUE_HEADERS = [Mica::HPACK::Header.new(":status", "100")]
+    LIST_OF_CONTINUE_HEADERS = [::Mica::HPACK::Header.new(":status", "100")]
 
     # The shortest pause of the watchdog between two checks.
     SHORTEST_WATCHDOG_PAUSE = 50.milliseconds
@@ -114,7 +114,7 @@ module Amber::HTTP2
 
     def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
                    @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty)
-      @core = Mica::HTTP2::Connection.new(:server, @policy.limits)
+      @core = ::Mica::HTTP2::Connection.new(:server, @policy.limits)
       @started_at = Time.instant
       @last_received_at = @started_at
       @remote_address = self.class.remote_address_of(@socket)
@@ -165,7 +165,7 @@ module Amber::HTTP2
         begin
           @core.close
           @core.ping(DRAIN_PING_OPAQUE)
-        rescue error : Mica::HTTP2::ConnectionStateError
+        rescue error : ::Mica::HTTP2::ConnectionStateError
           abort_streams
           begin_closing("drain refused by the core: #{error.message}", is_forced: true)
         end
@@ -243,7 +243,7 @@ module Amber::HTTP2
         return unless must_wait
         stream.wait_for_wakeup
       end
-    rescue error : Mica::HTTP2::ConnectionStateError
+    rescue error : ::Mica::HTTP2::ConnectionStateError
       raise StreamClosedError.new(error.message)
     end
 
@@ -269,12 +269,12 @@ module Amber::HTTP2
       end
       wake_writer if has_outbound_bytes
       count
-    rescue error : Mica::HTTP2::ConnectionStateError
+    rescue error : ::Mica::HTTP2::ConnectionStateError
       raise StreamClosedError.new(error.message)
     end
 
     # Resets *stream* with *error_code*, unless it is already closed.
-    protected def reset_stream(stream : Stream, error_code : Mica::HTTP2::ErrorCode) : Nil
+    protected def reset_stream(stream : Stream, error_code : ::Mica::HTTP2::ErrorCode) : Nil
       @lock.synchronize do
         return if stream.was_reset? || @is_over
         @core.reset_stream(stream.id, error_code)
@@ -370,39 +370,39 @@ module Amber::HTTP2
     end
 
     # Acts on one event of the core. Runs under the lock.
-    private def apply(event : Mica::HTTP2::Event) : Nil
-      if event.is_a?(Mica::HTTP2::RequestReceived)
+    private def apply(event : ::Mica::HTTP2::Event) : Nil
+      if event.is_a?(::Mica::HTTP2::RequestReceived)
         stream = Stream.new(self, event.stream_id, event.headers, !event.end_stream?)
         @streams[event.stream_id] = stream
         @highest_stream_id = Math.max(@highest_stream_id, event.stream_id)
         @list_of_new_streams << stream
-      elsif event.is_a?(Mica::HTTP2::DataReceived)
+      elsif event.is_a?(::Mica::HTTP2::DataReceived)
         accept_request_data(event)
-      elsif event.is_a?(Mica::HTTP2::StreamEnded)
+      elsif event.is_a?(::Mica::HTTP2::StreamEnded)
         @discarded_bytesize_by_stream_id.delete(event.stream_id)
         if stream = @streams[event.stream_id]?
           stream.request_body.try &.mark_ended
           stream.wake
         end
-      elsif event.is_a?(Mica::HTTP2::StreamReset)
+      elsif event.is_a?(::Mica::HTTP2::StreamReset)
         @discarded_bytesize_by_stream_id.delete(event.stream_id)
         if stream = @streams[event.stream_id]?
           forget_stream(stream)
           stream.mark_reset
         end
-      elsif event.is_a?(Mica::HTTP2::WindowUpdated)
+      elsif event.is_a?(::Mica::HTTP2::WindowUpdated)
         if event.stream_id == 0
           wake_streams_waiting_for_window
         elsif stream = @streams[event.stream_id]?
           @list_of_streams_waiting_for_window.delete(stream)
           stream.wake
         end
-      elsif event.is_a?(Mica::HTTP2::SettingsChanged)
+      elsif event.is_a?(::Mica::HTTP2::SettingsChanged)
         @has_received_settings = true
         wake_streams_waiting_for_window
-      elsif event.is_a?(Mica::HTTP2::PingAcknowledged)
+      elsif event.is_a?(::Mica::HTTP2::PingAcknowledged)
         send_final_goaway if event.opaque == DRAIN_PING_OPAQUE
-      elsif event.is_a?(Mica::HTTP2::ConnectionTerminated)
+      elsif event.is_a?(::Mica::HTTP2::ConnectionTerminated)
         if @core.closed? || !event.error_code.no_error?
           # A connection error (ours or the client's): the core queued its
           # GOAWAY; open streams cannot finish.
@@ -418,7 +418,7 @@ module Amber::HTTP2
       end
     end
 
-    private def accept_request_data(event : Mica::HTTP2::DataReceived) : Nil
+    private def accept_request_data(event : ::Mica::HTTP2::DataReceived) : Nil
       stream_id = event.stream_id
       stream = @streams[stream_id]?
       body = stream.try &.request_body
@@ -447,7 +447,7 @@ module Amber::HTTP2
       discarded_bytesize += flow_controlled_length
       if discarded_bytesize > DISCARD_LIMIT_BYTESIZE
         @discarded_bytesize_by_stream_id.delete(stream_id)
-        @core.reset_stream(stream_id, Mica::HTTP2::ErrorCode::NoError)
+        @core.reset_stream(stream_id, ::Mica::HTTP2::ErrorCode::NoError)
       else
         @discarded_bytesize_by_stream_id[stream_id] = discarded_bytesize
       end
@@ -494,9 +494,9 @@ module Amber::HTTP2
     private def abort_streams_with_goaway : Nil
       unless @core.closed?
         @streams.each_value do |stream|
-          @core.reset_stream(stream.id, Mica::HTTP2::ErrorCode::Cancel)
+          @core.reset_stream(stream.id, ::Mica::HTTP2::ErrorCode::Cancel)
         end
-        @core.close(Mica::HTTP2::ErrorCode::NoError, @highest_stream_id)
+        @core.close(::Mica::HTTP2::ErrorCode::NoError, @highest_stream_id)
       end
       abort_streams
       begin_closing("streams reset", is_forced: true)

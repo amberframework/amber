@@ -1,11 +1,11 @@
 # Compiled and run by spec/amber/websockets/heartbeat_tls_error_spec.cr.
 #
-# The heartbeat (`ClientSocket#beat`) rescues `Amber::Beryl::TLS::Error` only
+# The heartbeat (`ClientSocket#beat`) rescues `Beryl::TLS::Error` only
 # in an app that requires "amber/tls", and the spec suite does not, so this
 # program does. `ClientSocket` reaches the router, the validators and the
 # server context, so it requires the whole framework, as an app does.
 #
-# The socket's wire raises `Amber::Beryl::TLS::ConnectionClosed` on every
+# The socket's wire raises `Beryl::TLS::ConnectionClosed` on every
 # flush, as a TLS socket the peer has closed can: first on the ping, then on
 # the close frame `disconnect!` writes. The socket is wrapped as the server
 # wraps a connection (a `BoundedProtocol` that leaves the wire to the
@@ -26,7 +26,7 @@ class ClosedTLSWire < IO
   end
 
   def flush
-    raise Amber::Beryl::TLS::ConnectionClosed.new("the peer closed the connection")
+    raise ::Beryl::TLS::ConnectionClosed.new("the peer closed the connection")
   end
 
   def close

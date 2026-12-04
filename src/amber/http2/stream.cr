@@ -20,9 +20,9 @@ module Amber::HTTP2
     getter? has_ended_response = false
 
     @wakeup = Channel(Nil).new(1)
-    @list_of_staged_headers : Array(Mica::HPACK::Header)? = nil
+    @list_of_staged_headers : Array(::Mica::HPACK::Header)? = nil
 
-    def initialize(@connection : ServeConnection, @id : Int32, @list_of_request_headers : Array(Mica::HPACK::Header), has_body : Bool)
+    def initialize(@connection : ServeConnection, @id : Int32, @list_of_request_headers : Array(::Mica::HPACK::Header), has_body : Bool)
       @request_body = has_body ? RequestBody.new(@connection, self) : nil
     end
 
@@ -42,7 +42,7 @@ module Amber::HTTP2
     private def run_handler(handler : ::HTTP::Handler) : StreamResponse?
       request = build_request
       unless request
-        @connection.reset_stream(self, Mica::HTTP2::ErrorCode::ProtocolError)
+        @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::ProtocolError)
         return nil
       end
       response = @connection.response_pool.take(self)
@@ -63,7 +63,7 @@ module Amber::HTTP2
             Log.debug(exception: client_error.cause) { client_error.message }
           end
         else
-          @connection.reset_stream(self, Mica::HTTP2::ErrorCode::InternalError)
+          @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
         end
       end
       finish_response(response)
@@ -79,20 +79,20 @@ module Amber::HTTP2
       Log.debug(exception: error.cause) { error.message }
     rescue error
       Log.error(exception: error) { "HTTP/2 stream #{@id}: the response could not end" }
-      @connection.reset_stream(self, Mica::HTTP2::ErrorCode::InternalError)
+      @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
     end
 
     # Records the response status and headers as HPACK fields: names in
     # lowercase, connection-specific fields left out, cookies set with
     # `response.cookies` already among *headers*.
     def stage_response_headers(status : ::HTTP::Status, headers : ::HTTP::Headers) : Nil
-      list_of_fields = Array(Mica::HPACK::Header).new(headers.size + 1)
-      list_of_fields << Mica::HPACK::Header.new(":status", status.code.to_s)
+      list_of_fields = Array(::Mica::HPACK::Header).new(headers.size + 1)
+      list_of_fields << ::Mica::HPACK::Header.new(":status", status.code.to_s)
       headers.each do |name, list_of_values|
         field_name = self.class.lowercase_name(name)
         next if LIST_OF_HOP_BY_HOP_HEADER_NAMES.includes?(field_name)
         list_of_values.each do |value|
-          list_of_fields << Mica::HPACK::Header.new(field_name, value)
+          list_of_fields << ::Mica::HPACK::Header.new(field_name, value)
         end
       end
       @list_of_staged_headers = list_of_fields
@@ -142,8 +142,8 @@ module Amber::HTTP2
       end
     end
 
-    protected def take_staged_headers : Array(Mica::HPACK::Header)
-      list_of_fields = @list_of_staged_headers || [Mica::HPACK::Header.new(":status", "200")]
+    protected def take_staged_headers : Array(::Mica::HPACK::Header)
+      list_of_fields = @list_of_staged_headers || [::Mica::HPACK::Header.new(":status", "200")]
       @list_of_staged_headers = nil
       @has_sent_headers = true
       list_of_fields

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Mica and Beryl are shard dependencies.** Amber depends on the tagged
+  Mica (0.4.0) and Beryl (0.2.6) shards, pinned by commit and checksum in
+  `shard.lock`, instead of carrying copies under `src/amber/vendor`. The
+  vendored namespaces `Amber::Mica` and `Amber::Beryl` are gone: code that
+  named them uses `Mica` and `Beryl` (for example
+  `Beryl::TLS::Context::Server`, `Mica::HTTP2::PREFACE`), and requires
+  `mica/http2`, `mica/deflate`, `mica/brotli`, `beryl/crypto` or `beryl`.
+  An app with Amber, Grant and asset_pipeline installs one Mica and one
+  Beryl. The vendored-copy specs and their manifests are removed. Amber's
+  Crystal floor rises to 1.21.0, the floor of both shards; CI tests that
+  floor and installs the dependencies with `--frozen` in the linkage job too.
 - **HTTP/2 (H2.4).** The server speaks HTTP/2 (RFC 9113) next to HTTP/1.1
   on the same listeners, on by default: over TLS the HTTPS listener offers
   `h2` and `http/1.1` in ALPN (`Amber::TLS::LIST_OF_ALPN_PROTOCOLS`), and
