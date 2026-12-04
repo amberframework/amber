@@ -15,6 +15,8 @@ require "json"
 require "open3"
 require "fileutils"
 require "time"
+require "digest"
+require "shellwords"
 
 HARNESS = __dir__
 ROUND28 = File.expand_path("..", HARNESS)
@@ -235,25 +237,53 @@ end
 # Installs a binary's shards from the repository's shard.yml and shard.lock at its commit with
 # `minecart install --frozen --without-development` on this machine (each dependency at its locked
 # commit, its sha256-v2 checksum checked; a mismatch fails) and streams lib/ into the builder's
-# source tree. A commit whose lock has no runtime dependency (Round 27's) installs nothing.
-# Returns what was installed, for session.json. (AC3's harness branch carries the same step.)
+# source tree. minecart itself is checked against tools.lock.json local_tools first. A commit with
+# no shard.lock installs nothing only when its shard.yml declares no runtime dependency (Round 27);
+# otherwise, or when a locked dependency is missing from lib/, the session stops. Installs run one
+# at a time (they share minecart's cache). Returns what was installed, for session.json.
+# (AC3's harness branch carries the same step.)
+SHARDS_INSTALL_LOCK = Mutex.new
+
+def verified_minecart
+  pin = LOCK.fetch("local_tools").fetch("minecart")
+  path = File.realpath(run!("which", "minecart").strip)
+  actual = Digest::SHA256.file(path).hexdigest
+  raise "minecart at #{path} has sha256 #{actual}; tools.lock.json local_tools pins #{pin["sha256"]}" unless actual == pin["sha256"]
+  path
+end
+
 def install_shards(commit, builder_ip, src)
-  lock = `git -C #{REPO} show #{commit}:shard.lock 2>/dev/null`
-  return {"installed" => {}, "source" => "no shard.lock at #{commit}"} unless $?.success?
-  dir = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-shards-#{Process.pid}-#{File.basename(src)}")
-  FileUtils.rm_rf(dir)
-  FileUtils.mkdir_p(dir)
-  File.write(File.join(dir, "shard.yml"), run!("git", "-C", REPO, "show", "#{commit}:shard.yml"))
-  File.write(File.join(dir, "shard.lock"), lock)
-  output = run!("bash", "-c", "cd #{dir} && minecart install --frozen --without-development 2>&1")
-  present = Dir[File.join(dir, "lib", "*")].map { |lib| File.basename(lib) }
-  unless present.empty?
-    run!("bash", "-o", "pipefail", "-c", "tar -C #{dir} -cf - lib | ssh #{SSH_OPTS.join(" ")} root@#{builder_ip} 'tar -x -C #{src}'")
+  shard_yml = run!("git", "-C", REPO, "show", "#{commit}:shard.yml")
+  unless system("git", "-C", REPO, "cat-file", "-e", "#{commit}:shard.lock", err: File::NULL)
+    raise "#{commit} declares dependencies but has no shard.lock" if shard_yml.match?(/^dependencies:/)
+    return {"source" => "no shard.lock and no runtime dependency at #{commit}", "installed" => {}}
   end
-  installed = lock.scan(/^  ([\w-]+):\n(?:    .*\n)*?    version: (\S+)/).to_h.select { |name, _| present.include?(name) }
-  FileUtils.rm_rf(dir)
-  {"source" => "the repository's shard.yml and shard.lock at #{commit}", "installed" => installed,
-   "minecart_version" => run!("minecart", "--version").strip, "minecart_output" => output}
+  lock = run!("git", "-C", REPO, "show", "#{commit}:shard.lock")
+  locked = lock.scan(/^  ([\w-]+):\n((?:    .*\n)*)/).to_h do |name, body|
+    [name, {"version" => body[/^    version: (\S+)/, 1], "checksum" => body[/^    checksum: (\S+)/, 1]}]
+  end
+  development = shard_yml[/^development_dependencies:\n((?:  .*\n|\n)*)/, 1].to_s.scan(/^  ([\w-]+):/).flatten
+  runtime = locked.reject { |name, _| development.include?(name) }
+  SHARDS_INSTALL_LOCK.synchronize do
+    minecart = verified_minecart
+    dir = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-shards-#{Process.pid}-#{File.basename(src)}")
+    FileUtils.rm_rf(dir)
+    FileUtils.mkdir_p(dir)
+    File.write(File.join(dir, "shard.yml"), shard_yml)
+    File.write(File.join(dir, "shard.lock"), lock)
+    output, status = Open3.capture2e(minecart, "install", "--frozen", "--without-development", chdir: dir)
+    raise "minecart install --frozen failed for #{commit}:\n#{output[-4000, 4000] || output}" unless status.success?
+    present = Dir[File.join(dir, "lib", "*")].map { |lib| File.basename(lib) }
+    missing = runtime.keys - present
+    raise "locked dependencies missing from lib/ after install at #{commit}: #{missing.join(", ")}" unless missing.empty?
+    unless present.empty?
+      run!("bash", "-o", "pipefail", "-c",
+           "tar -C #{Shellwords.escape(dir)} -cf - lib | ssh #{SSH_OPTS.map { |o| Shellwords.escape(o) }.join(" ")} root@#{Shellwords.escape(builder_ip)} #{Shellwords.escape("tar -x -C #{Shellwords.escape(src)}")}")
+    end
+    FileUtils.rm_rf(dir)
+    {"source" => "the repository's shard.yml and shard.lock at #{commit}", "installed" => runtime,
+     "minecart" => {"path" => minecart, "version" => run!(minecart, "--version").strip}, "minecart_output" => output}
+  end
 end
 
 def in_threads(work_items)

@@ -481,7 +481,7 @@ module Amber::Schema
         segment_start = segment_end + 1
 
         parameters_index = segment.index(';'.ord.to_u8)
-        media_range = trim_ascii_whitespace(parameters_index ? segment[0, parameters_index] : segment)
+        media_range = trim_whitespace(parameters_index ? segment[0, parameters_index] : segment)
         next if media_range.empty?
 
         quality = parameters_index ? accept_parameters_quality(segment[parameters_index + 1..]) : 1.0
@@ -500,17 +500,22 @@ module Amber::Schema
         parameter_start = parameter_end + 1
 
         equals_index = parameter.index('='.ord.to_u8)
-        name = trim_ascii_whitespace(equals_index ? parameter[0, equals_index] : parameter)
+        name = trim_whitespace(equals_index ? parameter[0, equals_index] : parameter)
         next unless name.size == 1 && (name[0] === 'q' || name[0] === 'Q')
 
-        value = equals_index ? trim_ascii_whitespace(parameter[equals_index + 1..]) : Bytes.empty
+        value = equals_index ? trim_whitespace(parameter[equals_index + 1..]) : Bytes.empty
         parsed_quality = String.new(value).to_f?
         quality = parsed_quality ? parsed_quality.clamp(0.0, 1.0) : 0.0
       end
       quality
     end
 
-    private def trim_ascii_whitespace(bytes : Bytes) : Bytes
+    # Strips whitespace from both ends of *bytes*, as `String#strip` would:
+    # ASCII whitespace in place, and any Unicode whitespace through
+    # `String#strip` when the bytes hold a non-ASCII character.
+    private def trim_whitespace(bytes : Bytes) : Bytes
+      return String.new(bytes).strip.to_slice if bytes.any? { |byte| byte >= 0x80 }
+
       first = 0
       last = bytes.size
       while first < last && bytes[first].unsafe_chr.ascii_whitespace?

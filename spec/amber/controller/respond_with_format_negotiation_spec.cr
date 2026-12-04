@@ -94,6 +94,12 @@ describe Amber::Schema::ControllerIntegration do
           .should eq({200, "application/cbor"})
       end
 
+      it "strips Unicode whitespace around ranges and parameter names, as String#strip does" do
+        negotiated_content_type(NegotiationOpenController, "application/cbor ").should eq({200, "application/cbor"})
+        negotiated_content_type(NegotiationOpenController, "application/cbor; q=0, application/json")
+          .should eq({200, "application/json"})
+      end
+
       it "negotiates without allocating for an Accept header with no parameters" do
         headers = HTTP::Headers{"Content-Type" => "application/json", "Accept" => "application/cbor, application/json"}
         request = HTTP::Request.new("GET", "/notes/latest", headers)

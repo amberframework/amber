@@ -215,7 +215,8 @@ module Amber::Schema
         separator_index = content_type.byte_index(';'.ord)
         media_type = separator_index ? content_type.byte_slice(0, separator_index) : content_type
         media_type = media_type.strip
-        media_type.each_byte { |byte| return media_type.downcase if byte.unsafe_chr.ascii_uppercase? }
+        # Non-ASCII letters may lowercase too, so any such byte goes through `downcase`.
+        media_type.each_byte { |byte| return media_type.downcase if byte >= 0x80 || byte.unsafe_chr.ascii_uppercase? }
         media_type
       end
     end

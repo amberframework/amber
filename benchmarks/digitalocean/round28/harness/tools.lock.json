@@ -424,5 +424,12 @@
       "linux-tools-KERNEL"
     ]
   },
-  "resolved_at": "2026-12-03T15:25:57Z"
+  "resolved_at": "2026-12-03T15:25:57Z",
+  "local_tools": {
+    "minecart": {
+      "version": "Minecart 2025.11.25.10 (2026-11-25)",
+      "sha256": "32f26045a9e7d2b3a344b6f066f0d37dc443b7b2c56b44c1cb05b4ed9b0d7b35",
+      "note": "Runs on the session's own machine to install each binary's shards (round28.rb install_shards); checked before every install."
+    }
+  }
 }
