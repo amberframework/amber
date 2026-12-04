@@ -10,15 +10,38 @@
 # before dpkg installs it, so any mismatch stops the job. A package the image
 # already has (pinned by the image's digest) is left as it is.
 #
+# The snapshot service answers 5xx at times, so each download is tried up to
+# four times against it, waiting 5, 10 and 20 s between tries, then once against the
+# Ubuntu archive's pool, which serves the same file under the same path while
+# that version is current. Every copy, from either place, must match the
+# SHA-256 listed here.
+#
 # Run as root inside the image: scripts/install_pinned_iproute2.sh
 set -euo pipefail
 
 SNAPSHOT="https://snapshot.ubuntu.com/ubuntu/20261204T000000Z"
+ARCHIVE="http://archive.ubuntu.com/ubuntu"
 export DEBIAN_FRONTEND=noninteractive
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # apt-helper downloads as the _apt user when it can write the folder.
 chown _apt "$work" 2>/dev/null || true
+
+# Downloads pool path $1 to file $2, which must have SHA-256 $3.
+download_verified() {
+  local path="$1" file="$2" sha256="$3" wait_seconds=5 attempt
+  for attempt in 1 2 3 4; do
+    if /usr/lib/apt/apt-helper download-file "$SNAPSHOT/$path" "$file" "SHA256:$sha256"; then
+      return 0
+    fi
+    [ "$attempt" -lt 4 ] || break
+    echo "snapshot download $attempt of 4 failed; trying again in $wait_seconds s" >&2
+    sleep "$wait_seconds"
+    wait_seconds=$((wait_seconds * 2))
+  done
+  echo "snapshot download failed 4 times; trying the Ubuntu archive" >&2
+  /usr/lib/apt/apt-helper download-file "$ARCHIVE/$path" "$file" "SHA256:$sha256"
+}
 
 # package  version  pool path  sha256
 while read -r package version path sha256; do
@@ -28,7 +51,7 @@ while read -r package version path sha256; do
     continue
   fi
   file="$work/$(basename "$path")"
-  /usr/lib/apt/apt-helper download-file "$SNAPSHOT/$path" "$file" "SHA256:$sha256"
+  download_verified "$path" "$file" "$sha256"
   echo "$sha256  $file" | sha256sum -c -
   echo "$package $version: verified"
 done <<'LIST'
