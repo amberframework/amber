@@ -478,7 +478,8 @@ def session(cells_path, alongside)
           raise "cell names unknown binary #{binary}" unless binaries.key?(binary)
           raise "cell chain #{c["dependency_chain"]} differs from binary #{binary}'s compiler" unless binary_compiler(plan, binaries[binary]) == c["dependency_chain"]
           kind = c.fetch("kind", "throughput")
-          name = [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"], binary].join("-")
+          # A cell's optional "server_env" (environment for the server process) is named by its "env_tag", before the binary.
+          name = [c["transport"], c["dependency_chain"].delete("-"), c["payload"], "C#{c["connections"]}", c["routes"], c["env_tag"], binary].compact.join("-")
           name = [c["transport"], c["dependency_chain"].delete("-"), "idle", c["routes"], binary].join("-") if kind == "idle"
           name += "-soak#{c["measured_seconds"]}s" if kind == "soak"
           c.merge("binary" => binary, "kind" => kind, "name" => name)
