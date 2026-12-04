@@ -8,11 +8,11 @@
   },
   "framework": {
     "name": "amber",
-    "version": "2.0.0-beta.17+git.commit.c80bfd17f624fdb4b9fcd350a19ea4982672e3bd"
+    "version": "2.0.0-beta.17+git.commit.3806fdbac0b44020c5392c7a8e3d1e4439042d40"
   },
   "server": {
     "name": "Amber::Server (HTTP::Server, Beryl TLS 1.3 through amber/tls)",
-    "version": "c80bfd17f624fdb4b9fcd350a19ea4982672e3bd"
+    "version": "3806fdbac0b44020c5392c7a8e3d1e4439042d40"
   },
   "generator": {
     "name": "amber_cli",
@@ -22,7 +22,7 @@
   },
   "app": {
     "name": "amber_generated",
-    "amber_commit": "c80bfd17f624fdb4b9fcd350a19ea4982672e3bd",
+    "amber_commit": "3806fdbac0b44020c5392c7a8e3d1e4439042d40",
     "amber_branch": "bench/round28-ac6-defaults",
     "lockfile": "app/shard.lock",
     "drop_in": [
@@ -61,7 +61,7 @@
   "production_guides": [
     {
       "title": "Amber V2 configuration guide (server, TLS, connection limit, listen backlog)",
-      "url": "https://github.com/amberframework/amber/blob/c80bfd17f624fdb4b9fcd350a19ea4982672e3bd/docs/guides/configuration.md",
+      "url": "https://github.com/amberframework/amber/blob/3806fdbac0b44020c5392c7a8e3d1e4439042d40/docs/guides/configuration.md",
       "what_we_applied": "Nothing beyond what amber new writes: AMBER_ENV=production, server.max_connections 3000, server.listen_backlog 4096, server.gc_free_space_divisor 0, server.gc_initial_heap_mib 8, server.ssl with AES-128-GCM and X25519 first and one session ticket, TLS 1.3 only on Beryl (require \"amber/tls\"), no request logger in production. run.sh sets only the environment the generated README names: the port, host, secret key base and certificate files."
     },
     {
