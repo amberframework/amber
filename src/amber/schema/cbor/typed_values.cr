@@ -93,9 +93,9 @@ module Amber::Schema::CBOR
     end
   end
 
+  # :nodoc:
   # Every float is written as a 64-bit float, as the tree encoder writes a
   # `JSON::Any` number, so typed and tree encodings of a value match.
-  # :nodoc:
   def write_typed(io : IO, value : Float) : Nil
     write_float(io, value)
   end
@@ -128,6 +128,11 @@ module Amber::Schema::CBOR
   # :nodoc:
   def write_typed(io : IO, value : Serializable) : Nil
     value.to_cbor(io)
+  end
+
+  # :nodoc:
+  def typed_size(value : Int128 | UInt128) : Int32
+    {% raise "Amber::Schema::CBOR carries integers up to 64 bits; Int128 and UInt128 are wider" %}
   end
 
   # :nodoc:

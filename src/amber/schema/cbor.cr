@@ -70,6 +70,11 @@ module Amber::Schema::CBOR
       @bytes[@position] = byte
       @position += 1
     end
+
+    # Whether every byte of the buffer has been written.
+    def filled? : Bool
+      @position == @bytes.size
+    end
   end
 
   # :nodoc:
@@ -493,6 +498,15 @@ module Amber::Schema::CBOR
       @io.read_fully(buffer)
     rescue IO::EOFError
       raise DecodeError.new("unexpected end of input")
+    end
+
+    # :nodoc:
+    # Reads a text string of *length* bytes whose count
+    # `read_text_length_after` already took, in chunks past 64 KiB, and
+    # checks it for UTF-8. It counts nothing itself, so it is only ever
+    # called right after `read_text_length_after`.
+    def read_counted_text(length : Int32) : String
+      fill_text(length)
     end
 
     # :nodoc:

@@ -111,7 +111,6 @@ module CBORSerializableSpec
     @[JSON::Field(ignore_serialize: hides_email?)]
     getter email : String
 
-    @[JSON::Serializable::Options(emit_nulls: true)]
     def initialize(@user_name, @email, @is_email_hidden : Bool)
     end
 
@@ -136,6 +135,21 @@ module CBORSerializableSpec
     getter summary : String?
 
     def initialize(@title, @subtitle = nil, @summary = nil)
+    end
+  end
+
+  IGNORED_FIELD = true
+
+  struct Settings
+    include JSON::Serializable
+    include Amber::Schema::CBOR::Serializable
+
+    getter shown : String
+
+    @[JSON::Field(ignore: IGNORED_FIELD)]
+    getter hidden : String = "secret"
+
+    def initialize(@shown)
     end
   end
 
@@ -395,6 +409,21 @@ describe "Amber::Schema::CBOR::Serializable and JSON::Field options" do
     sent.has_key?("subtitle").should be_false
     sent["summary"].raw.should be_nil
     article.cbor_size.should eq(article.to_cbor.size)
+  end
+
+  it "reads ignore: from any truthy expression, as JSON does" do
+    settings = CBORSerializableSpec::Settings.new("a")
+    Amber::Schema::CBOR.decode_object(Amber::Schema::CBOR::ByteReader.new(settings.to_cbor)).should eq(JSON.parse(settings.to_json).as_h)
+  end
+
+  it "reads a long key as it arrives, not by its declared length" do
+    # A map of one entry whose key declares 1,000,000 bytes, then ends.
+    body = Bytes[0xa1, 0x7a, 0x00, 0x0f, 0x42, 0x40]
+    before = GC.stats.total_bytes
+    expect_raises(Amber::Schema::CBOR::DecodeError, /unexpected end of input/) do
+      CBORSerializableSpec::Counter.from_cbor(body)
+    end
+    (GC.stats.total_bytes - before).should be < 200_000
   end
 
   it "round-trips a UInt64 past Int64's maximum" do

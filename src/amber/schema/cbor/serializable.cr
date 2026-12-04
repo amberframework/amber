@@ -57,6 +57,7 @@ module Amber::Schema::CBOR
         ::Amber::Schema::CBOR.decode_typed(self, io, max_document_body_bytes)
       end
 
+      # Decodes one CBOR document held in *bytes* into this type.
       def self.from_cbor(bytes : Bytes) : self
         from_cbor(::Amber::Schema::CBOR::ByteReader.new(bytes))
       end
@@ -114,9 +115,8 @@ module Amber::Schema::CBOR
                 %key = %key_buffer.to_slice[0, %key_length]
                 reader.read_text_bytes(%key)
               else
-                %long_key_bytes = Bytes.new(%key_length)
-                reader.read_text_bytes(%long_key_bytes)
-                %long_key = reader.text_from(%long_key_bytes)
+                # Read in chunks as it arrives, as the tree reader reads a long text.
+                %long_key = reader.read_counted_text(%key_length)
                 %key = %long_key.to_slice
               end
 
@@ -189,7 +189,7 @@ module Amber::Schema::CBOR
     private macro __cbor_encode(io)
       {% begin %}
         {% options = @type.annotation(::JSON::Serializable::Options) %}
-        {% type_emits_nulls = options && options[:emit_nulls] == true %}
+        {% type_emits_nulls = options && options[:emit_nulls] ? true : false %}
         {% list_of_fields = [] of Nil %}
         {% for ivar in @type.instance_vars %}
           {% ann = ivar.annotation(::Amber::Schema::CBOR::Field) %}
@@ -203,7 +203,7 @@ module Amber::Schema::CBOR
           {% is_left_out = false %}
           {% for field_annotation in [ann, json_ann] %}
             {% if field_annotation %}
-              {% is_left_out = true if field_annotation[:ignore] == true %}
+              {% is_left_out = true if field_annotation[:ignore] %}
               {% condition = field_annotation[:ignore_serialize] %}
               {% if condition == true %}
                 {% is_left_out = true %}
@@ -217,9 +217,9 @@ module Amber::Schema::CBOR
             {% raise "Amber::Schema::CBOR::Serializable keys are printable ASCII; #{@type}'s key #{key} is not" unless key =~ /\A[ -~]*\z/ %}
             {% raise "Amber::Schema::CBOR::Serializable keys are at most 999 bytes; #{@type}'s key #{key} is longer" if key.size > 999 %}
             {% if ann && ann[:emit_null] != nil %}
-              {% writes_null = ann[:emit_null] == true %}
+              {% writes_null = ann[:emit_null] ? true : false %}
             {% elsif json_ann && json_ann[:emit_null] != nil %}
-              {% writes_null = json_ann[:emit_null] == true %}
+              {% writes_null = json_ann[:emit_null] ? true : false %}
             {% else %}
               {% writes_null = type_emits_nulls %}
             {% end %}
@@ -272,10 +272,15 @@ module Amber::Schema::CBOR
       __cbor_encode(nil)
     end
 
-    # Encodes this value as CBOR into a buffer of exactly its size.
+    # Encodes this value as CBOR into a buffer of exactly its size. A
+    # runtime `ignore_serialize` expression is evaluated twice (to size,
+    # then to write) and must give the same answer both times; when it does
+    # not, this raises rather than return a short or padded document.
     def to_cbor : Bytes
       bytes = Bytes.new(cbor_size)
-      to_cbor(::Amber::Schema::CBOR::ByteWriter.new(bytes))
+      writer = ::Amber::Schema::CBOR::ByteWriter.new(bytes)
+      to_cbor(writer)
+      raise IO::Error.new("CBOR output did not fill its sized buffer") unless writer.filled?
       bytes
     end
   end
