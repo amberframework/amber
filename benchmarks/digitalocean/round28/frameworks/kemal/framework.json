@@ -1,0 +1,60 @@
+{
+  "name": "kemal",
+  "display_name": "Kemal (stock Crystal)",
+  "language": "Crystal",
+  "runtime": {"name": "crystal (stock, compiled in)", "version": "1.22.3"},
+  "framework": {"name": "kemal", "version": "1.15.0"},
+  "server": {"name": "HTTP::Server + OpenSSL::SSL::Server (Crystal standard library)", "version": "1.22.3"},
+  "pins": {
+    "downloads": {
+      "crystal": {
+        "version": "1.22.3",
+        "url": "https://github.com/crystal-lang/crystal/releases/download/1.22.3/crystal-1.22.3-1-linux-x86_64.tar.gz",
+        "sha256": "a4dafcc638cb4581c77d711180f1116a9f41b420c071b7fc61cdc35381546ab5"
+      },
+      "shard-kemal": {
+        "version": "1.15.0",
+        "commit": "6ee3783c3bb3e2b08435615d34a916e90ea1d88c",
+        "url": "https://codeload.github.com/kemalcr/kemal/tar.gz/6ee3783c3bb3e2b08435615d34a916e90ea1d88c",
+        "sha256": "3568ca5860b40d88d5f570a121b667dcce70dea119e44342a087e8bee0249515"
+      },
+      "shard-radix": {
+        "version": "0.4.1",
+        "commit": "e2e402fcaf2d06f124c9bd2801dfb169293ecb71",
+        "url": "https://codeload.github.com/luislavena/radix/tar.gz/e2e402fcaf2d06f124c9bd2801dfb169293ecb71",
+        "sha256": "168f98b363ae30818b3a5b80a6b9e9ff28da5d31aed75ad3d8229402e8922730"
+      },
+      "shard-exception_page": {
+        "version": "0.5.0",
+        "commit": "c8c83bc2d3a39709f58e51919d882e718a8ce8b6",
+        "url": "https://codeload.github.com/crystal-loot/exception_page/tar.gz/c8c83bc2d3a39709f58e51919d882e718a8ce8b6",
+        "sha256": "e2e9bff62226667536e1937b02f13581efe8dcd825fdacb33f2a25c283ef5436"
+      },
+      "shard-backtracer": {
+        "version": "1.2.4",
+        "commit": "98ca3ff7c5431bdd067cbbfcbd287462788fda98",
+        "url": "https://codeload.github.com/sija/backtracer.cr/tar.gz/98ca3ff7c5431bdd067cbbfcbd287462788fda98",
+        "sha256": "ee17fb334c540242bf68eeb5ef627d0ed17f8c03ad9d84921b2ef1108bbf3bb2"
+      }
+    },
+    "apt": []
+  },
+  "production_guides": [
+    {
+      "title": "Kemal Guide: Deployment (Production Build, Production Best Practices) and Configuration",
+      "url": "https://kemalcr.com/guide/",
+      "what_we_applied": "crystal build --release --no-debug, KEMAL_ENV=production at build and run time, configuration read from the environment at boot; request logging turned off (the guide enables it; AC6 runs every framework with request logging off); static file serving off (no public folder)"
+    },
+    {
+      "title": "Crystal reference: Performance",
+      "url": "https://crystal-lang.org/reference/latest/guides/performance.html",
+      "what_we_applied": "release build; the server reads the body straight into a JSON::Serializable struct and writes the reply from one"
+    },
+    {
+      "title": "Crystal reference: crystal build (release, no-debug)",
+      "url": "https://crystal-lang.org/reference/latest/man/crystal/index.html",
+      "what_we_applied": "--release --no-debug; stock Crystal 1.22.3 from the official linux-x86_64 tarball (the same one harness/tools.lock.json pins)"
+    }
+  ],
+  "process_model": "1 Crystal process, single-threaded runtime (fiber per connection), KEMAL_ENV=production, request logging off"
+}
