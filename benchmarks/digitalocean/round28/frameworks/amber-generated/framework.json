@@ -8,21 +8,21 @@
   },
   "framework": {
     "name": "amber",
-    "version": "2.0.0-beta.17+git.commit.6906a3f56098ee862c402d55bdc4ed1a5747b5d6"
+    "version": "2.0.0-beta.17+git.commit.abd7b6323ab808ab52a6845dab9693fdb85c1ef8"
   },
   "server": {
     "name": "Amber::Server (HTTP::Server, Beryl TLS 1.3 through amber/tls)",
-    "version": "6906a3f56098ee862c402d55bdc4ed1a5747b5d6"
+    "version": "abd7b6323ab808ab52a6845dab9693fdb85c1ef8"
   },
   "generator": {
     "name": "amber_cli",
-    "commit": "b1a61a599a89e1a73187edadee252e52454e0664",
+    "commit": "d7eec56c6eeeeee46995e9ad2f6c599c5f436ea4",
     "branch": "ac6-generated-defaults",
     "command": "amber new amber_generated --tls --no-deps --skip-agent-setup"
   },
   "app": {
     "name": "amber_generated",
-    "amber_commit": "6906a3f56098ee862c402d55bdc4ed1a5747b5d6",
+    "amber_commit": "abd7b6323ab808ab52a6845dab9693fdb85c1ef8",
     "amber_branch": "bench/round28-ac6-defaults",
     "lockfile": "app/shard.lock",
     "drop_in": [
@@ -47,9 +47,9 @@
     },
     "downloads": {
       "amber_cli": {
-        "version": "b1a61a599a89e1a73187edadee252e52454e0664",
-        "url": "https://codeload.github.com/amberframework/amber_cli/tar.gz/b1a61a599a89e1a73187edadee252e52454e0664",
-        "sha256": "c82267f0366c988e75f955520818afafbc2654542c6d1ea816486e1f098eaec0"
+        "version": "d7eec56c6eeeeee46995e9ad2f6c599c5f436ea4",
+        "url": "https://codeload.github.com/amberframework/amber_cli/tar.gz/d7eec56c6eeeeee46995e9ad2f6c599c5f436ea4",
+        "sha256": "1af52af67140afb76886d7fa3e4de9af7adab6efddb3966a5a22952aff932b14"
       }
     },
     "shards": {
@@ -61,7 +61,7 @@
   "production_guides": [
     {
       "title": "Amber V2 configuration guide (server, TLS, connection limit, listen backlog)",
-      "url": "https://github.com/amberframework/amber/blob/6906a3f56098ee862c402d55bdc4ed1a5747b5d6/docs/guides/configuration.md",
+      "url": "https://github.com/amberframework/amber/blob/abd7b6323ab808ab52a6845dab9693fdb85c1ef8/docs/guides/configuration.md",
       "what_we_applied": "Nothing beyond what amber new writes: AMBER_ENV=production, server.max_connections 3000, server.listen_backlog 4096, server.gc_free_space_divisor 0, server.gc_initial_heap_mib 8, server.ssl with AES-128-GCM and X25519 first and one session ticket, TLS 1.3 only on Beryl (require \"amber/tls\"), no request logger in production. run.sh sets only the environment the generated README names: the port, host, secret key base and certificate files."
     },
     {

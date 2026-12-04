@@ -53,7 +53,7 @@ the generated `server.trusted_proxies` trusts loopback, so Caddy's `X-Forwarded-
 
 ## Production guides
 
-- [Amber V2 configuration guide](https://github.com/amberframework/amber/blob/6906a3f56098ee862c402d55bdc4ed1a5747b5d6/docs/guides/configuration.md):
+- [Amber V2 configuration guide](https://github.com/amberframework/amber/blob/abd7b6323ab808ab52a6845dab9693fdb85c1ef8/docs/guides/configuration.md):
   applied as `amber new` writes it, nothing added. That is the point of this row.
 - [Crystal `crystal build`](https://crystal-lang.org/reference/latest/man/crystal/index.html): `--release
   --no-debug`, plus `--mcpu=x86-64-v2` so a binary built on the load generator runs on the target's CPU.
@@ -61,7 +61,7 @@ the generated `server.trusted_proxies` trusts loopback, so Caddy's `X-Forwarded-
 ## Proof so far
 
 This proof predates review 1 (it ran before the idle timeouts and the merge with `v2-dev`); the
-pins above have moved to amber_cli `b1a61a5` and Amber `6906a3f5`, and it has not been repeated.
+pins above have moved to amber_cli `d7eec56` and Amber `abd7b632`, and it has not been repeated.
 
 A macOS arm64 build of the same app (amber_cli `c01ca63`, the drop-in files, Amber `cd80613f`, which
 has the same server code as `6f49f147`) passed `frameworks/smoke.rb` 17 of 17: P0 and P1 byte for byte
