@@ -314,8 +314,16 @@ byte at a time, in plain HTTP or inside a TLS record, cannot stretch it.
   of its head, so a slow POST is closed at the deadline. A body read that
   the deadline ends raises `HTTP::Server::ClientError` in the app, over
   HTTP and HTTPS alike, so an action never takes the bytes received so far
-  for the whole body. `Amber::Pipe::Error` lets that error through to the
-  server, which ends the connection quietly.
+  for the whole body. `Amber::Pipe::Error` and the schema body parsers
+  (JSON, forms, CBOR, COSE, registered parsers) let that error through to
+  the server, which ends the connection quietly, with no 400 or 500 logged.
+  The deadline covers the whole wait for the body, so the app must start
+  reading the body within it: a body first read after the deadline is
+  refused even when every byte has arrived, and the request is dropped
+  with no response. A `before_action` that waits longer than
+  `request_body_timeout_seconds` (on an external call or a lock, say)
+  before the action reads `params` has that effect; read the body first,
+  or raise the deadline for that app.
 - `write_timeout_seconds` is a progress deadline for each response: it
   starts at the response's first write and is extended by the write timeout
   each time the client accepts another 64 KiB. A large download or a stream

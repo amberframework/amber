@@ -712,6 +712,50 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
+  it "logs no 400 or 500 when the body deadline ends a schema parse behind the Error pipe (review-6 probe O)" do
+    Amber::Server.router.draw :web do
+      post "/cut-cbor", HelloController, :index
+    end
+    outcome_of_parse = Channel(String).new(1)
+    error_pipe = Amber::Pipe::Error.new
+    error_pipe.next = ->(context : HTTP::Server::Context) do
+      begin
+        data = Amber::Schema::Parser::ParserRegistry.parse_request(context.request)
+        outcome_of_parse.send "parsed #{data.size} keys"
+      rescue error
+        outcome_of_parse.send "raised #{error.class}"
+        raise error
+      end
+      context.response.print "ok"
+    end
+    timeouts = Amber::Server::ConnectionTimeouts.new(request_head: 3.seconds, request_body: 500.milliseconds, write: 3.seconds)
+    limit = Amber::Server::ConnectionLimit.new(1)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(error_pipe, http2_settings, limit, timeouts)
+    port = listen_on_loopback(server)
+    socket = TCPSocket.new("127.0.0.1", port)
+    begin
+      Log.capture("*", :warn) do |logs|
+        # A CBOR map of two pairs, one key sent, then nothing.
+        socket << "POST /cut-cbor HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/cbor\r\nContent-Length: 40\r\n\r\n"
+        socket.write(Bytes[0xa2, 0x61, 0x61, 0x01])
+        socket.flush
+        outcome = select
+        when seen = outcome_of_parse.receive
+          seen
+        when timeout(5.seconds)
+          "nothing within 5 s"
+        end
+        outcome.should eq "raised HTTP::Server::ClientError"
+        # The connection ends, and its slot comes back, before the logs are read.
+        wait_until { limit.open_connection_count == 0 }.should be_true
+        logs.empty
+      end
+    ensure
+      socket.close
+      server.close
+    end
+  end
+
   it "reads a request body that arrives within the body deadline" do
     timeouts = Amber::Server::ConnectionTimeouts.new(request_head: 5.seconds, request_body: 2.seconds)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(ReadingWholeBody.new, http2_settings, nil, timeouts)
