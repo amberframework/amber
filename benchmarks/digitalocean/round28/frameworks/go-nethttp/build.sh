@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$(mkdir -p "$1" && cd "$1" && pwd)"
 ROOT=/opt/r28/$NAME
 PINS="$HERE/framework.json"
-PIN_TOOL="$HERE/../lib/framework_pins.rb"
+PIN_TOOL="$HERE/../support/framework_pins.rb"
 
 rm -rf "$ROOT"
 mkdir -p "$ROOT/toolchain" "$ROOT/downloads" "$ROOT/stage"
@@ -29,4 +29,4 @@ cp "$HERE/run.sh" "$HERE/framework.json" "$ROOT/stage/"
 "$GO" version -m "$ROOT/stage/bin/go-nethttp" > "$ROOT/stage/build-info.txt"
 rm -f "$OUT/$NAME.tar.gz"
 tar -czf "$OUT/$NAME.tar.gz" -C "$ROOT/stage" .
-ruby "$HERE/../lib/build_record.rb" "$OUT" "$NAME" "$COMMAND" "go=$("$GO" env GOVERSION)"
+ruby "$HERE/../support/build_record.rb" "$OUT" "$NAME" "$COMMAND" "go=$("$GO" env GOVERSION)"

@@ -13,7 +13,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$(mkdir -p "$1" && cd "$1" && pwd)"
 ROOT=/opt/r28/$NAME
 PINS="$HERE/framework.json"
-PIN_TOOL="$HERE/../lib/framework_pins.rb"
+PIN_TOOL="$HERE/../support/framework_pins.rb"
 
 ruby "$PIN_TOOL" apt "$PINS"
 rm -rf "$ROOT"
@@ -42,6 +42,7 @@ for shard in $(cat "$ROOT/shards.txt"); do
 done
 
 CRYSTAL="$ROOT/toolchain/bin/crystal"
+export PATH="$ROOT/toolchain/bin:$PATH" # exception_page runs `shards version` at compile time
 COMMAND="KEMAL_ENV=production crystal build --release --no-debug src/kemal_server.cr -o bin/kemal_server"
 cd "$ROOT/src"
 "$CRYSTAL" --version
@@ -59,7 +60,7 @@ ldd "$ROOT/stage/bin/kemal_server" > "$ROOT/stage/link-ldd.txt"
 cp "$HERE/run.sh" "$HERE/framework.json" "$ROOT/stage/"
 rm -f "$OUT/$NAME.tar.gz"
 tar -czf "$OUT/$NAME.tar.gz" -C "$ROOT/stage" .
-ruby "$HERE/../lib/build_record.rb" "$OUT" "$NAME" "$COMMAND" \
+ruby "$HERE/../support/build_record.rb" "$OUT" "$NAME" "$COMMAND" \
   "crystal=$("$CRYSTAL" --version | head -1)" "llvm=$("$CRYSTAL" --version | awk '/LLVM/ {print $2}')" \
   "kemal=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV[0]))["shards"]["kemal"]["version"]' "$HERE/shard.lock")" \
   "openssl=$(ls "$ROOT/stage/lib" | grep -E '^libssl' || true)"

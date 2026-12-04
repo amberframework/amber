@@ -10,7 +10,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$(mkdir -p "$1" && cd "$1" && pwd)"
 ROOT=/opt/r28/$NAME
 PINS="$HERE/framework.json"
-PIN_TOOL="$HERE/../lib/framework_pins.rb"
+PIN_TOOL="$HERE/../support/framework_pins.rb"
 CADDY_TARBALL=caddy_2.11.9_linux_amd64.tar.gz
 
 rm -rf "$ROOT"
@@ -32,4 +32,4 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyou
 (cd "$ROOT/stage" && sha256sum bin/caddy > binaries.sha256 && bin/caddy version > caddy-version.txt)
 rm -f "$OUT/$NAME.tar.gz"
 tar -czf "$OUT/$NAME.tar.gz" -C "$ROOT/stage" .
-ruby "$HERE/../lib/build_record.rb" "$OUT" "$NAME" "$COMMAND" "caddy=$("$ROOT/stage/bin/caddy" version | cut -d' ' -f1)"
+ruby "$HERE/../support/build_record.rb" "$OUT" "$NAME" "$COMMAND" "caddy=$("$ROOT/stage/bin/caddy" version | cut -d' ' -f1)"
