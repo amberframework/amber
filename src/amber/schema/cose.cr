@@ -14,6 +14,7 @@ module Amber::Schema::COSE
   KEY_SIZE              =     32
   NONCE_SIZE            =     12
   TAG_SIZE              =     16
+  private ENCRYPT0_CONTEXT      = "Encrypt0"
 
   class Error < RequestParseError
     def initialize(message = "Encrypted request authentication failed", code = "invalid_cose")
@@ -76,7 +77,51 @@ module Amber::Schema::COSE
     Configuration.key_provider
   end
 
-  def encrypt0(plaintext : Bytes, provider : KeyProvider, external_aad = Bytes.empty) : Bytes
+  # One sealed COSE_Encrypt0 message, ready to write. Its size is known
+  # before it is written, so a response can send its Content-Length and
+  # write the message straight to the socket.
+  struct Encrypt0Message
+    getter protected_bytes : Bytes
+    getter key_id : String
+    getter nonce : Bytes
+    getter ciphertext : Bytes
+
+    def initialize(@protected_bytes, @key_id, @nonce, @ciphertext)
+    end
+
+    def encoded_size : Int32
+      CBOR.head_size(TAG_ENCRYPT0.to_u64) + 1 +
+        bytes_size(protected_bytes.size) + 1 +
+        CBOR.head_size(HEADER_KEY_ID.to_u64) + bytes_size(key_id.bytesize) +
+        CBOR.head_size(HEADER_IV.to_u64) + bytes_size(nonce.size) +
+        bytes_size(ciphertext.size)
+    end
+
+    def write(io : IO) : Nil
+      CBOR.write_head(io, 6_u8, TAG_ENCRYPT0.to_u64)
+      CBOR.write_head(io, 4_u8, 3_u64)
+      CBOR.write_bytes(io, protected_bytes)
+      CBOR.write_head(io, 5_u8, 2_u64)
+      CBOR.write_int(io, HEADER_KEY_ID)
+      CBOR.write_bytes(io, key_id.to_slice)
+      CBOR.write_int(io, HEADER_IV)
+      CBOR.write_bytes(io, nonce)
+      CBOR.write_bytes(io, ciphertext)
+    end
+
+    def to_bytes : Bytes
+      bytes = Bytes.new(encoded_size)
+      write(IO::Memory.new(bytes))
+      bytes
+    end
+
+    private def bytes_size(size : Int32) : Int32
+      CBOR.head_size(size.to_u64) + size
+    end
+  end
+
+  # Seals *plaintext* with a fresh nonce under the provider's current key.
+  def seal0(plaintext : Bytes, provider : KeyProvider, external_aad = Bytes.empty) : Encrypt0Message
     nonce = Random::Secure.random_bytes(NONCE_SIZE)
     protected_bytes = protected_header
     ciphertext = ChaCha20Poly1305.seal(
@@ -85,18 +130,11 @@ module Amber::Schema::COSE
       plaintext,
       encryption_structure(protected_bytes, external_aad)
     )
+    Encrypt0Message.new(protected_bytes, provider.key_id, nonce, ciphertext)
+  end
 
-    io = IO::Memory.new
-    CBOR.write_head(io, 6_u8, TAG_ENCRYPT0.to_u64)
-    CBOR.write_head(io, 4_u8, 3_u64)
-    CBOR.write_bytes(io, protected_bytes)
-    CBOR.write_head(io, 5_u8, 2_u64)
-    CBOR.write_int(io, HEADER_KEY_ID)
-    CBOR.write_bytes(io, provider.key_id.to_slice)
-    CBOR.write_int(io, HEADER_IV)
-    CBOR.write_bytes(io, nonce)
-    CBOR.write_bytes(io, ciphertext)
-    io.to_slice.dup
+  def encrypt0(plaintext : Bytes, provider : KeyProvider, external_aad = Bytes.empty) : Bytes
+    seal0(plaintext, provider, external_aad).to_bytes
   end
 
   # Decrypts a COSE_Encrypt0 message from *io*. With
@@ -149,12 +187,14 @@ module Amber::Schema::COSE
     raise Error.new
   end
 
+  # The protected header, `{1: 24}` (algorithm ChaCha20-Poly1305).
   private def protected_header : Bytes
-    io = IO::Memory.new
+    bytes = Bytes.new(CBOR.head_size(1_u64) + CBOR.head_size(HEADER_ALGORITHM.to_u64) + CBOR.head_size(ALG_CHACHA20_POLY1305.to_u64))
+    io = IO::Memory.new(bytes)
     CBOR.write_head(io, 5_u8, 1_u64)
     CBOR.write_int(io, HEADER_ALGORITHM)
     CBOR.write_int(io, ALG_CHACHA20_POLY1305)
-    io.to_slice.dup
+    bytes
   end
 
   private def validate_protected_header(bytes : Bytes) : Nil
@@ -168,12 +208,15 @@ module Amber::Schema::COSE
   end
 
   private def encryption_structure(protected_bytes : Bytes, external_aad : Bytes) : Bytes
-    io = IO::Memory.new
+    bytes = Bytes.new(1 + CBOR.text_size(ENCRYPT0_CONTEXT) +
+                      CBOR.head_size(protected_bytes.size.to_u64) + protected_bytes.size +
+                      CBOR.head_size(external_aad.size.to_u64) + external_aad.size)
+    io = IO::Memory.new(bytes)
     CBOR.write_head(io, 4_u8, 3_u64)
-    CBOR.write_text(io, "Encrypt0")
+    CBOR.write_text(io, ENCRYPT0_CONTEXT)
     CBOR.write_bytes(io, protected_bytes)
     CBOR.write_bytes(io, external_aad)
-    io.to_slice.dup
+    bytes
   end
 
   # ChaCha20-Poly1305 (RFC 8439), COSE algorithm 24, from Beryl's

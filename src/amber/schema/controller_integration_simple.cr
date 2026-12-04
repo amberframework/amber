@@ -275,8 +275,11 @@ module Amber::Schema
       response.status_code = status
       case selected_format
       when :cbor
+        # Written straight to the response, sized first for its Content-Length.
+        cbor_value = JSON::Any.new(response_data)
         response.content_type = "application/cbor"
-        response.write Amber::Schema::CBOR.encode(response_data)
+        response.content_length = Amber::Schema::CBOR.encoded_size(cbor_value)
+        Amber::Schema::CBOR.write_json(response, cbor_value)
       when :cose
         unless provider = key_provider
           response.status_code = 500
@@ -291,7 +294,9 @@ module Amber::Schema
         end
         response.content_type = "application/cose"
         response.headers["X-Amber-Wire-Format"] = "cose-encrypt0;alg=chacha20-poly1305;cbor=deterministic"
-        response.write Amber::Schema::COSE.encrypt0(Amber::Schema::CBOR.encode(response_data), provider)
+        sealed_message = Amber::Schema::COSE.seal0(Amber::Schema::CBOR.encode(response_data), provider)
+        response.content_length = sealed_message.encoded_size
+        sealed_message.write(response)
       else
         response.content_type = "application/json"
         response.print response_data.to_json

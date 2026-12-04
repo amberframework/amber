@@ -14,6 +14,8 @@
 #   json_encode_tree   JSON::Any#to_json
 #   json_encode_typed  T#to_json from the struct
 #   cbor_encode_tree   Amber::Schema::CBOR.encode (deterministic map order)
+#   cbor_decode_typed  T.from_cbor into an Amber::Schema::CBOR::Serializable struct (AC7)
+#   cbor_encode_typed  T#to_cbor from the struct (AC7)
 require "json"
 require "../../src/amber/exceptions/exceptions"
 require "../../src/amber/schema/errors"
@@ -106,9 +108,11 @@ module Amber::Benchmarks::Codec
         {"json_decode_tree", -> { JSON.parse(json_text).size }},
         {"json_decode_typed", -> { T.from_json(json_text).hash.to_i32! }},
         {"cbor_decode_tree", -> { Amber::Schema::CBOR.decode_object(IO::Memory.new(cbor_bytes, false)).size }},
+        {"cbor_decode_typed", -> { T.from_cbor(IO::Memory.new(cbor_bytes, false)).hash.to_i32! }},
         {"json_encode_tree", -> { tree.to_json.bytesize }},
         {"json_encode_typed", -> { typed_message.to_json.bytesize }},
         {"cbor_encode_tree", -> { Amber::Schema::CBOR.encode(tree).size }},
+        {"cbor_encode_typed", -> { typed_message.to_cbor.size }},
       ]
       checksum = 0_i64
       list_of_operations.each do |operation_name, operation|
@@ -125,6 +129,8 @@ module Amber::Benchmarks::Codec
       raise CodecMismatch.new("#{@message_name}: CBOR round trip changed the tree") unless from_cbor == tree
       raise CodecMismatch.new("#{@message_name}: typed JSON round trip changed the text") unless T.from_json(json_text).to_json == json_text
       raise CodecMismatch.new("#{@message_name}: tree JSON round trip changed the tree") unless JSON.parse(tree.to_json).as_h == tree
+      raise CodecMismatch.new("#{@message_name}: typed CBOR encode differs from the tree's") unless @typed_message.to_cbor == cbor_bytes
+      raise CodecMismatch.new("#{@message_name}: typed CBOR round trip changed the text") unless T.from_cbor(cbor_bytes).to_json == json_text
     end
 
     # The exact message, so a reader can check the bytes and the browser page
