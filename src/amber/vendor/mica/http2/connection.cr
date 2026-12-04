@@ -100,6 +100,7 @@ module Amber::Mica::HTTP2
     @goaway_phase = GoawayPhase::None
     @goaway_last_stream_id : Int32 = MAX_STREAM_ID.to_i32
     @peer_goaway_last_stream_id : Int32? = nil
+    @peer_goaway_error_code_value : UInt32? = nil
     @terminated = false
 
     # The header block waiting for CONTINUATION frames.
@@ -444,14 +445,20 @@ module Amber::Mica::HTTP2
 
     # A stream error the frame parser found in one frame.
     private def handle_frame_stream_error(error : FrameError) : Nil
+      unless @settings_received
+        connection_error(ErrorCode::ProtocolError, "The peer's first frame is not SETTINGS (#{error.detail})")
+        return
+      end
       stream_id = error.stream_id.to_i32
       frame = error.frame
       if frame.is_a?(HeadersFrame)
         # The block still goes through the decoder, to keep its table in
-        # step; the stream is then reset.
+        # step; the stream is then reset (or, when discarded, ignored).
         handle_headers(frame, error.error_code)
         return
       end
+      # Streams ignored after our final GOAWAY take no answer.
+      return if discarded?(stream_id)
       if !@streams.has_key?(stream_id) && idle?(stream_id)
         # RST_STREAM is never sent for an idle stream (section 6.4).
         connection_error(error.error_code, error.detail)
@@ -474,6 +481,11 @@ module Amber::Mica::HTTP2
         return
       end
       @connection_receive_window -= length
+      if discarded?(stream_id)
+        # Ignored after our final GOAWAY: no answer, no reset counted.
+        credit_connection(length)
+        return
+      end
       if frame.data.empty? && !frame.end_stream?
         count_control_frame
         return if @terminated
@@ -517,7 +529,9 @@ module Amber::Mica::HTTP2
       end
       case @closed_streams[stream_id]?
       when ClosedBy::LocalReset
-        # In flight when we reset the stream: ignored.
+        # In flight when we reset the stream: ignored. A header block was
+        # still decoded, so it counts as a control frame.
+        count_control_frame if kind == "HEADERS"
       when ClosedBy::EndStream
         if kind == "DATA"
           stream_error(stream_id, ErrorCode::StreamClosed, "DATA on closed stream #{stream_id}")
@@ -582,6 +596,11 @@ module Amber::Mica::HTTP2
         receive_headers_on_stream(stream, list_of_headers, end_stream, too_large, forced_error)
         return
       end
+      if discarded?(stream_id)
+        # Ignored after our final GOAWAY; decoded to keep the table in step.
+        count_control_frame
+        return
+      end
       unless idle?(stream_id)
         answer_frame_on_closed_stream(stream_id, nil, "HEADERS")
         return
@@ -600,8 +619,11 @@ module Amber::Mica::HTTP2
                                  too_large : Bool, forced_error : ErrorCode?) : Nil
       @highest_peer_stream_id = stream_id
       # After our final GOAWAY new streams are ignored (section 6.8); the
-      # block was still decoded.
-      return if stream_id > @goaway_last_stream_id
+      # block was still decoded, so it counts as a control frame.
+      if stream_id > @goaway_last_stream_id
+        count_control_frame
+        return
+      end
       @peer_streams_opened += 1
       @streams_opened_in_window += 1
       if @peer_streams_opened >= @limits.max_streams_per_connection
@@ -725,14 +747,21 @@ module Amber::Mica::HTTP2
     private def handle_rst_stream(frame : RstStreamFrame) : Nil
       stream_id = frame.stream_id.to_i32
       if stream = @streams[stream_id]?
+        # A server's NO_ERROR after it finished its response asks the client
+        # to stop sending (section 8.1): a normal ending, not a reset to
+        # count. A server counts every reset a client sends, whatever its
+        # code, or HEADERS+END_STREAM then RST_STREAM(NO_ERROR) would be
+        # Rapid Reset that is never counted.
+        countable = !(@role.client? && frame.error_code_value == ErrorCode::NoError.value && !stream.remote_open?)
         close_stream(stream, ClosedBy::RemoteReset)
         code = frame.error_code || ErrorCode::InternalError
         emit StreamReset.new(stream_id, code, true, frame.error_code_value)
+        count_reset if countable
       elsif idle?(stream_id)
         connection_error(ErrorCode::ProtocolError, "RST_STREAM on idle stream #{stream_id}")
-        return
       end
-      count_reset
+      # A reset of a stream that is already closed (or ignored after our
+      # final GOAWAY) changes nothing and is not counted.
     end
 
     private def handle_settings(frame : SettingsFrame) : Nil
@@ -809,19 +838,29 @@ module Amber::Mica::HTTP2
     end
 
     private def handle_goaway(frame : GoawayFrame) : Nil
+      count_control_frame
+      return if @terminated
       last = frame.last_stream_id.to_i32
-      if (earlier = @peer_goaway_last_stream_id) && earlier < last
-        # The last stream id may only go down (section 6.8).
-        last = earlier
-      end
+      earlier = @peer_goaway_last_stream_id
+      # The last stream id may only go down (section 6.8).
+      last = earlier if earlier && earlier < last
+      changed = earlier.nil? || last < earlier || frame.error_code_value != @peer_goaway_error_code_value
       @peer_goaway_last_stream_id = last
+      @peer_goaway_error_code_value = frame.error_code_value
+      return unless changed
       code = frame.error_code || ErrorCode::InternalError
       emit ConnectionTerminated.new(code, last, frame.debug_data, true, frame.error_code_value)
+      return unless earlier.nil? || last < earlier
       # Our streams above the last id were never processed: safe to retry.
-      @streams.values.each do |stream|
-        next if peer_initiated?(stream.id) || stream.id <= last
-        close_stream(stream, ClosedBy::RemoteReset)
-        emit StreamReset.new(stream.id, ErrorCode::RefusedStream, true)
+      list_of_refused_ids = [] of Int32
+      @streams.each_key do |stream_id|
+        list_of_refused_ids << stream_id unless peer_initiated?(stream_id) || stream_id <= last
+      end
+      list_of_refused_ids.each do |stream_id|
+        if stream = @streams[stream_id]?
+          close_stream(stream, ClosedBy::RemoteReset)
+          emit StreamReset.new(stream_id, ErrorCode::RefusedStream, true)
+        end
       end
     end
 
@@ -855,6 +894,13 @@ module Amber::Mica::HTTP2
       @role.server? ? stream_id.odd? : stream_id.even?
     end
 
+    # Returns true for a peer stream opened after our final GOAWAY: its
+    # frames are ignored (section 6.8), with no answer and no count.
+    private def discarded?(stream_id : Int32) : Bool
+      peer_initiated?(stream_id) && @goaway_last_stream_id < stream_id <= @highest_peer_stream_id &&
+        !@streams.has_key?(stream_id)
+    end
+
     # Returns true for a stream id no side has used yet.
     private def idle?(stream_id : Int32) : Bool
       return false if stream_id <= 0
@@ -876,6 +922,7 @@ module Amber::Mica::HTTP2
         raise ConnectionStateError.new("The peer allows #{allowed} concurrent streams")
       end
       @highest_local_stream_id = stream_id
+      @streams_opened_in_window += 1
       stream = Stream.new(stream_id, end_stream ? StreamState::HalfClosedLocal : StreamState::Open,
         @peer_initial_window_size.to_i64, @local_initial_window_size)
       stream.final_headers_sent = true

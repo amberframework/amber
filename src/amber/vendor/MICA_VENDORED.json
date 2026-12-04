@@ -1,9 +1,13 @@
 {
   "source": "https://github.com/amberframework/mica",
-  "commit": "9d332fdcba0e474bf748d672ba9c3a64db8887cb",
+  "commit": "8860ece611a77ac53f4bb93f0f5a05d5bd5e9137",
   "component": "compression,http2",
   "namespace": "Amber::Mica",
   "made_by": "scripts/vendor_into.rb",
+  "formatter": {
+    "command": "crystal-alpha",
+    "version": "Crystal 1.22.3 (2026-11-13)"
+  },
   "note": "A pinned copy. Change Mica in its own repository, then run the script again; edits made here fail the check.",
   "list_of_files": [
     {
@@ -368,8 +372,8 @@
     },
     {
       "path": "mica/http2/connection.cr",
-      "sha256": "efe4aeebbe804aad3c84e7e2885df1df3670fa5e6190c6ef5738299f8b3a0218",
-      "source_sha256": "9c12178f369ca3f132bd84ae084c079e10635343e6710c7adccdc5886c1e7c05"
+      "sha256": "34ca86cd62ea286e558267486658b7d5197e558fbf25d8d344b858c7990c28b6",
+      "source_sha256": "d878a9a4ce85f0b39e799edbc1cbf2c55b9af768ec531ae1edbc5a43d3f6dc5f"
     },
     {
       "path": "mica/http2/connection_limits.cr",
