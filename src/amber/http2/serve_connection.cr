@@ -61,6 +61,11 @@ module Amber::HTTP2
     # The shortest pause of the watchdog between two checks.
     SHORTEST_WATCHDOG_PAUSE = 50.milliseconds
 
+    # How long the reader may serve one stream itself before a new fiber
+    # takes over reading (see `#receive`); it is also how often the
+    # watchdog looks while the reader serves streams.
+    INLINE_SERVE_LIMIT = SHORTEST_WATCHDOG_PAUSE
+
     # How long a connection closed by force may take to send its last
     # frames before the watchdog shuts the socket down, which ends a write
     # blocked on a client that stopped reading.
@@ -111,6 +116,24 @@ module Amber::HTTP2
     # Whether a fiber holds the right to write to the socket (see
     # `#write_outbound`).
     @is_writing = false
+    # The stream the reader is serving itself (see `#serve_inline`), and
+    # when it began; nil while the reader reads.
+    @stream_served_inline : Stream? = nil
+    @inline_serve_started_at : Time::Instant? = nil
+    # Counts the reader's inline serves, so the watchdog can tell a busy
+    # connection (it checks every `INLINE_SERVE_LIMIT`) from an idle one.
+    @inline_serve_count = 0_u64
+    @inline_serve_count_seen_by_watchdog = 0_u64
+    # When the watchdog will next run, so a reader that starts an inline
+    # serve wakes it only when that is too late.
+    @watchdog_due_at : Time::Instant? = nil
+    # Which reader fiber holds the right to read the socket: each hand-off
+    # (`#hand_off_reading`) starts a new reader with the next number.
+    @reader_generation = 0
+    # Signaled when the last reader stops, for `#perform`, whose own reader
+    # may have handed reading off.
+    @reading_ended = Channel(Nil).new(1)
+    @read_buffer = Bytes.empty
 
     def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
                    @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty)
@@ -147,7 +170,9 @@ module Amber::HTTP2
       spawn(name: "amber.http2.writer") { run_writer }
       spawn(name: "amber.http2.watchdog") { run_watchdog }
       wake_writer
-      run_reader
+      # This fiber's reader may hand reading off to another fiber; the
+      # connection is over only once the last reader stops.
+      @reading_ended.receive unless run_reader(0)
     ensure
       shut_down
     end
@@ -237,6 +262,9 @@ module Amber::HTTP2
               stream.mark_response_ended
             end
           end
+          # A stream the reader serves itself waits on what only a reader
+          # brings in (WINDOW_UPDATE) or takes out (the writer's drain).
+          hand_off_reading(stream) if must_wait
         end
         writes_inline ? write_outbound : wake_writer
         remaining += sent_bytesize
@@ -268,6 +296,8 @@ module Amber::HTTP2
           # consumed; a smaller credit queues nothing to wake the writer for.
           has_outbound_bytes ||= @core.outbound_bytes > 0
         end
+        # Only a reader brings in the body bytes this stream waits for.
+        hand_off_reading(stream) unless count
       end
       wake_writer if has_outbound_bytes
       count
@@ -326,53 +356,134 @@ module Amber::HTTP2
     # the connection is over the bytes are dropped (`#receive` ignores
     # them), and reading goes on until the client closes or the writer
     # closes the socket at the end of its lingering close.
-    private def run_reader : Nil
-      receive(@list_of_early_bytes) unless @list_of_early_bytes.empty?
-      buffer = Bytes.new(READ_BUFFER_BYTESIZE)
+    #
+    # The reader numbered *generation* holds the right to read until it
+    # hands it off (`#hand_off_reading`) while serving a stream itself. It
+    # returns `true` when it read until the end, `false` when it handed
+    # reading to another fiber.
+    private def run_reader(generation : Int32) : Bool
+      if generation == 0 && !@list_of_early_bytes.empty?
+        return false unless receive(@list_of_early_bytes, generation)
+      end
+      # One buffer per connection: a reader that handed reading off never
+      # reads again, so its successor takes the same buffer.
+      @read_buffer = Bytes.new(READ_BUFFER_BYTESIZE) if @read_buffer.empty?
+      buffer = @read_buffer
       loop do
         count = @socket.read(buffer)
         break if count == 0
-        receive(buffer[0, count])
+        return false unless receive(buffer[0, count], generation)
       end
+      true
     rescue error : IO::Error
       Log.debug { "HTTP/2 connection read ended: #{error.message}" }
+      true
     ensure
-      select
-      when @reader_stopped.send(nil)
-      else
+      # Only the reader that saw the end signals it.
+      if @lock.synchronize { @reader_generation == generation }
+        select
+        when @reader_stopped.send(nil)
+        else
+        end
+        select
+        when @reading_ended.send(nil)
+        else
+        end
       end
     end
 
-    # Feeds *bytes* to the core, acts on its events, then starts a handler
-    # fiber for each request that arrived and was not reset in the same read
-    # (so HEADERS and RST_STREAM together never start one).
-    private def receive(bytes : Bytes) : Nil
+    # Feeds *bytes* to the core, acts on its events, then serves each
+    # request that arrived and was not reset in the same read (so HEADERS
+    # and RST_STREAM together never start one). Returns `false` when the
+    # reader numbered *generation* handed reading off meanwhile.
+    #
+    # A request that arrived whole (its body, if any, ended) while no other
+    # stream is open is served by the reader itself, as HTTP/1.1 serves a
+    # request in the connection's fiber: no handler fiber starts, and no
+    # fiber switch separates the request from its response. Should that
+    # stream have to wait (for flow-control window, room in the outbound
+    # queue, or body bytes), or its handler run longer than
+    # `INLINE_SERVE_LIMIT`, reading goes on in a new fiber, so the
+    # connection never stops reading for long. Every other request gets
+    # its own handler fiber.
+    private def receive(bytes : Bytes, generation : Int32) : Bool
       has_outbound_bytes = false
+      stream_to_serve_inline = nil
       @lock.synchronize do
-        return if @is_over
+        return true if @is_over
         now = Time.instant
         @last_received_at = now
         @liveness_ping_sent_at = nil
-        had_streams = !@streams.empty?
         was_stalled = !@incomplete_input_since.nil?
         # Abuse windows (resets, control frames) follow the clock.
         @core.tick(now - @started_at)
         list_of_events = @core.receive_data(bytes)
         @incomplete_input_since = @core.partial_frame_buffered? ? (@incomplete_input_since || now) : nil
         list_of_events.each { |event| apply(event) }
-        # A frame left unfinished starts the header timeout, and a first
-        # open stream the PING timeout: both are nearer than the deadline
-        # the watchdog sleeps toward.
-        wake_watchdog if (!was_stalled && @incomplete_input_since) || (!had_streams && !@streams.empty?)
+        # A frame left unfinished starts the header timeout, nearer than
+        # the deadline the watchdog sleeps toward. (A first open stream's
+        # PING timeout never is: see `#check_deadlines`.)
+        wake_watchdog if !was_stalled && @incomplete_input_since
         has_outbound_bytes = @core.outbound_bytes > 0 || @is_closing
+        stream_to_serve_inline = take_stream_to_serve_inline(now)
       end
       @list_of_new_streams.each do |stream|
-        next if stream.was_reset?
+        next if stream.was_reset? || stream.same?(stream_to_serve_inline)
         handler = @handler
         spawn(name: "amber.http2.stream") { stream.serve(handler) }
       end
       @list_of_new_streams.clear
       wake_writer if has_outbound_bytes
+      if stream = stream_to_serve_inline
+        serve_inline(stream)
+        return @lock.synchronize { @reader_generation == generation }
+      end
+      true
+    end
+
+    # Returns the one new stream the reader may serve itself, marked as
+    # served inline, or nil. Runs under the lock.
+    private def take_stream_to_serve_inline(now : Time::Instant) : Stream?
+      return nil unless @list_of_new_streams.size == 1 && @streams.size == 1 && !@is_closing
+      stream = @list_of_new_streams.first
+      return nil if stream.was_reset?
+      if body = stream.request_body
+        return nil unless body.has_ended?
+      end
+      @stream_served_inline = stream
+      @inline_serve_started_at = now
+      @inline_serve_count &+= 1
+      # The watchdog must look at this serve within `INLINE_SERVE_LIMIT`;
+      # on a busy connection it already polls that often.
+      due_at = @watchdog_due_at
+      wake_watchdog if due_at.nil? || due_at > now + INLINE_SERVE_LIMIT
+      stream
+    end
+
+    # Serves *stream* in the reader's fiber, then clears the inline mark.
+    private def serve_inline(stream : Stream) : Nil
+      stream.serve(@handler)
+    rescue error
+      # Reported as a handler fiber's crash would be, without ending the
+      # reader.
+      Log.error(exception: error) { "HTTP/2 stream #{stream.id}: serving failed" }
+    ensure
+      @lock.synchronize do
+        @stream_served_inline = nil if @stream_served_inline.same?(stream)
+      end
+    end
+
+    # Starts a new reader fiber when the reader is busy serving a stream
+    # itself (*stream*, or any stream when nil), so the connection goes on
+    # reading while that stream waits or works. Runs under the lock.
+    private def hand_off_reading(stream : Stream? = nil) : Nil
+      served_inline = @stream_served_inline
+      return unless served_inline
+      return if stream && !served_inline.same?(stream)
+      @stream_served_inline = nil
+      @reader_generation += 1
+      generation = @reader_generation
+      spawn(name: "amber.http2.reader") { run_reader(generation) }
     end
 
     # Acts on one event of the core. Runs under the lock.
@@ -685,7 +796,11 @@ module Amber::HTTP2
     # Checks the timeouts, sleeping until the next deadline in between.
     private def run_watchdog : Nil
       loop do
-        pause = @lock.synchronize { check_deadlines }
+        pause = @lock.synchronize do
+          next_pause = check_deadlines
+          @watchdog_due_at = next_pause ? Time.instant + next_pause : nil
+          next_pause
+        end
         wake_writer
         break unless pause
         select
@@ -724,6 +839,25 @@ module Amber::HTTP2
       end
       wait = @policy.idle_timeout
 
+      if inline_started_at = @inline_serve_started_at
+        if @stream_served_inline
+          # The reader has served one stream for too long: reading goes on
+          # in a new fiber.
+          left = INLINE_SERVE_LIMIT - (now - inline_started_at)
+          if left <= Time::Span.zero
+            hand_off_reading
+          else
+            wait = Math.min(wait, left)
+          end
+        end
+        # While the reader serves streams itself, look again soon, so the
+        # next inline serve need not wake this fiber.
+        if @inline_serve_count != @inline_serve_count_seen_by_watchdog
+          @inline_serve_count_seen_by_watchdog = @inline_serve_count
+          wait = Math.min(wait, INLINE_SERVE_LIMIT)
+        end
+      end
+
       unless @has_received_settings
         left = @policy.preface_timeout - (now - @started_at)
         return expire("preface and SETTINGS timeout") if left <= Time::Span.zero
@@ -740,7 +874,10 @@ module Amber::HTTP2
       if @streams.empty?
         left = @policy.idle_timeout - silent_for
         return expire("idle timeout") if left <= Time::Span.zero
-        wait = Math.min(wait, left)
+        # Never past a PING timeout: a stream that opens meanwhile starts
+        # its PING deadline later than this check, so the reader need not
+        # wake this fiber for it.
+        wait = Math.min(wait, Math.min(left, @policy.ping_timeout))
       elsif ping_sent_at = @liveness_ping_sent_at
         left = @policy.ping_timeout - (now - ping_sent_at)
         return expire("PING timeout") if left <= Time::Span.zero
