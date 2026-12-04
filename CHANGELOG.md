@@ -12,7 +12,11 @@
   An app with Amber, Grant and asset_pipeline installs one Mica and one
   Beryl. The vendored-copy specs and their manifests are removed. Both
   shards declare Crystal 1.19.0 as their floor, so Amber's floor stays
-  1.20.0. CI's linkage job now installs the dependencies with `--frozen` too.
+  1.20.0. CI's linkage job now installs the runtime dependencies with
+  `--frozen --without-development`, and a new job installs with a pinned
+  Minecart, which verifies every `shard.lock` checksum (stock shards ignores
+  them). An app that requires a Mica component itself lists `mica` at
+  Amber's exact version; the XML and static-regex guides say so.
 - **HTTP/2 (H2.4).** The server speaks HTTP/2 (RFC 9113) next to HTTP/1.1
   on the same listeners, on by default: over TLS the HTTPS listener offers
   `h2` and `http/1.1` in ALPN (`Amber::TLS::LIST_OF_ALPN_PROTOCOLS`), and
