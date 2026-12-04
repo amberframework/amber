@@ -1,0 +1,86 @@
+2026-12-04T08:29:21Z pair1 smoke rails-puma/own/T1/R1002: exit 0
+2026-12-04T08:29:21Z pair1 serving rails-puma/own/T1/R1002 (pid 4381); warmup T1-rails-puma-own-P0-C16-R1002
+2026-12-04T08:31:03Z pair1 T1-rails-puma-own-P0-C16-R1002 pair1-run1 rps=912 requests=54708 statuses={"200"=>54708} errors={}
+2026-12-04T08:32:31Z pair1 T1-rails-puma-own-P0-C256-R1002 pair1-run1 rps=970 requests=58424 statuses={"200"=>58424} errors={}
+2026-12-04T08:33:46Z pair1 T1-rails-puma-own-P1-C16-R1002 pair1-run1 rps=982 requests=58943 statuses={"200"=>58943} errors={}
+2026-12-04T08:35:02Z pair1 T1-rails-puma-own-P1-C256-R1002 pair1-run1 rps=990 requests=59755 statuses={"200"=>59755} errors={}
+2026-12-04T08:35:09Z pair1 smoke rails-puma/caddy/T1/R1002: exit 0
+2026-12-04T08:35:09Z pair1 serving rails-puma/caddy/T1/R1002 (pid 8335); warmup T1-rails-puma-caddy-P0-C16-R1002
+2026-12-04T08:36:51Z pair1 T1-rails-puma-caddy-P0-C16-R1002 pair1-run1 rps=751 requests=45048 statuses={"200"=>45048} errors={}
+2026-12-04T08:38:19Z pair1 T1-rails-puma-caddy-P0-C256-R1002 pair1-run1 rps=628 requests=37907 statuses={"200"=>37907} errors={}
+2026-12-04T08:39:35Z pair1 T1-rails-puma-caddy-P1-C16-R1002 pair1-run1 rps=536 requests=32165 statuses={"200"=>32165} errors={}
+2026-12-04T08:40:51Z pair1 T1-rails-puma-caddy-P1-C256-R1002 pair1-run1 rps=527 requests=31787 statuses={"200"=>31787} errors={}
+2026-12-04T08:40:54Z pair1 smoke amber/own/dnew/T1/R1002: exit 0
+2026-12-04T08:40:54Z pair1 serving amber/own/dnew/T1/R1002 (pid 12541); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T08:42:39Z pair1 T1-amber-own-P0-C16-R1002 pair1-run1 rps=33659 requests=2019740 statuses={"200"=>2019740} errors={}
+2026-12-04T08:44:08Z pair1 T1-amber-own-P0-C256-R1002 pair1-run1 rps=22998 requests=1380215 statuses={"200"=>1380215} errors={}
+2026-12-04T08:45:26Z pair1 T1-amber-own-P1-C16-R1002 pair1-run1 rps=13457 requests=807473 statuses={"200"=>807473} errors={}
+2026-12-04T08:46:45Z pair1 T1-amber-own-P1-C256-R1002 pair1-run1 rps=11178 requests=670981 statuses={"200"=>670981} errors={}
+2026-12-04T08:46:50Z pair1 serving rails-puma/own/T1/R1002 (pid 16722); warmup T1-rails-puma-own-P0-C256-R1002
+2026-12-04T08:48:33Z pair1 T1-rails-puma-own-P0-C256-R1002 pair1-run2 rps=1262 requests=75973 statuses={"200"=>75973} errors={}
+2026-12-04T08:49:48Z pair1 T1-rails-puma-own-P1-C16-R1002 pair1-run2 rps=987 requests=59262 statuses={"200"=>59262} errors={}
+2026-12-04T08:51:04Z pair1 T1-rails-puma-own-P1-C256-R1002 pair1-run2 rps=955 requests=57556 statuses={"200"=>57556} errors={}
+2026-12-04T08:51:10Z pair1 serving rails-puma/caddy/T1/R1002 (pid 19668); warmup T1-rails-puma-caddy-P0-C16-R1002
+2026-12-04T08:52:52Z pair1 T1-rails-puma-caddy-P0-C16-R1002 pair1-run2 rps=897 requests=53862 statuses={"200"=>53862} errors={}
+2026-12-04T08:54:20Z pair1 T1-rails-puma-caddy-P0-C256-R1002 pair1-run2 rps=749 requests=45123 statuses={"200"=>45123} errors={}
+2026-12-04T08:55:36Z pair1 T1-rails-puma-caddy-P1-C16-R1002 pair1-run2 rps=554 requests=33254 statuses={"200"=>33254} errors={}
+2026-12-04T08:56:52Z pair1 T1-rails-puma-caddy-P1-C256-R1002 pair1-run2 rps=571 requests=34495 statuses={"200"=>34495} errors={}
+2026-12-04T08:56:55Z pair1 serving amber/own/dnew/T1/R1002 (pid 23853); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T08:58:39Z pair1 T1-amber-own-P0-C16-R1002 pair1-run2 rps=34595 requests=2075859 statuses={"200"=>2075859} errors={}
+2026-12-04T09:00:10Z pair1 T1-amber-own-P0-C256-R1002 pair1-run2 rps=24485 requests=1469524 statuses={"200"=>1469524} errors={}
+2026-12-04T09:01:26Z pair1 T1-amber-own-P1-C16-R1002 pair1-run2 rps=11849 requests=711061 statuses={"200"=>711061} errors={}
+2026-12-04T09:02:45Z pair1 T1-amber-own-P1-C256-R1002 pair1-run2 rps=9512 requests=570985 statuses={"200"=>570985} errors={}
+2026-12-04T09:02:51Z pair1 serving rails-puma/own/T1/R1002 (pid 28052); warmup T1-rails-puma-own-P0-C16-R1002
+2026-12-04T09:04:33Z pair1 T1-rails-puma-own-P0-C16-R1002 pair1-run2 rps=1178 requests=70713 statuses={"200"=>70713} errors={}
+2026-12-04T09:05:48Z pair1 T1-rails-puma-own-P1-C16-R1002 pair1-run3 rps=864 requests=51826 statuses={"200"=>51826} errors={}
+2026-12-04T09:07:05Z pair1 T1-rails-puma-own-P1-C256-R1002 pair1-run3 rps=842 requests=50915 statuses={"200"=>50915} errors={}
+2026-12-04T09:07:11Z pair1 serving rails-puma/caddy/T1/R1002 (pid 31056); warmup T1-rails-puma-caddy-P0-C16-R1002
+2026-12-04T09:08:53Z pair1 T1-rails-puma-caddy-P0-C16-R1002 pair1-run3 rps=692 requests=41565 statuses={"200"=>41565} errors={}
+2026-12-04T09:10:21Z pair1 T1-rails-puma-caddy-P0-C256-R1002 pair1-run3 rps=694 requests=41804 statuses={"200"=>41804} errors={}
+2026-12-04T09:11:37Z pair1 T1-rails-puma-caddy-P1-C16-R1002 pair1-run3 rps=578 requests=34700 statuses={"200"=>34700} errors={}
+2026-12-04T09:12:54Z pair1 T1-rails-puma-caddy-P1-C256-R1002 pair1-run3 rps=543 requests=32814 statuses={"200"=>32814} errors={}
+2026-12-04T09:12:57Z pair1 serving amber/own/dnew/T1/R1002 (pid 35266); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T09:14:42Z pair1 T1-amber-own-P0-C16-R1002 pair1-run3 rps=31751 requests=1905338 statuses={"200"=>1905338} errors={}
+2026-12-04T09:16:12Z pair1 T1-amber-own-P0-C256-R1002 pair1-run3 rps=22310 requests=1339017 statuses={"200"=>1339017} errors={}
+2026-12-04T09:17:30Z pair1 T1-amber-own-P1-C16-R1002 pair1-run3 rps=13835 requests=830151 statuses={"200"=>830151} errors={}
+2026-12-04T09:18:47Z pair1 T1-amber-own-P1-C256-R1002 pair1-run3 rps=9434 requests=566416 statuses={"200"=>566416} errors={}
+2026-12-04T09:18:53Z pair1 serving rails-puma/own/T1/R1002 (pid 39497); warmup T1-rails-puma-own-P0-C16-R1002
+2026-12-04T09:20:36Z pair1 T1-rails-puma-own-P0-C16-R1002 pair1-run3 rps=981 requests=58904 statuses={"200"=>58904} errors={}
+2026-12-04T09:22:04Z pair1 T1-rails-puma-own-P0-C256-R1002 pair1-run3 rps=1021 requests=61547 statuses={"200"=>61547} errors={}
+2026-12-04T09:23:21Z pair1 T1-rails-puma-own-P1-C256-R1002 pair1-run4 rps=842 requests=50996 statuses={"200"=>50996} errors={}
+2026-12-04T09:23:28Z pair1 serving rails-puma/caddy/T1/R1002 (pid 42666); warmup T1-rails-puma-caddy-P0-C16-R1002
+2026-12-04T09:25:10Z pair1 T1-rails-puma-caddy-P0-C16-R1002 pair1-run4 rps=750 requests=45037 statuses={"200"=>45037} errors={}
+2026-12-04T09:26:38Z pair1 T1-rails-puma-caddy-P0-C256-R1002 pair1-run4 rps=654 requests=39512 statuses={"200"=>39512} errors={}
+2026-12-04T09:27:54Z pair1 T1-rails-puma-caddy-P1-C16-R1002 pair1-run4 rps=531 requests=31859 statuses={"200"=>31859} errors={}
+2026-12-04T09:29:10Z pair1 T1-rails-puma-caddy-P1-C256-R1002 pair1-run4 rps=466 requests=28195 statuses={"200"=>28195} errors={}
+2026-12-04T09:29:13Z pair1 serving amber/own/dnew/T1/R1002 (pid 46874); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T09:30:58Z pair1 T1-amber-own-P0-C16-R1002 pair1-run4 rps=35062 requests=2104031 statuses={"200"=>2104031} errors={}
+2026-12-04T09:32:28Z pair1 T1-amber-own-P0-C256-R1002 pair1-run4 rps=26239 requests=1574851 statuses={"200"=>1574851} errors={}
+2026-12-04T09:33:46Z pair1 T1-amber-own-P1-C16-R1002 pair1-run4 rps=14514 requests=870914 statuses={"200"=>870914} errors={}
+2026-12-04T09:35:03Z pair1 T1-amber-own-P1-C256-R1002 pair1-run4 rps=10939 requests=656577 statuses={"200"=>656577} errors={}
+2026-12-04T09:35:09Z pair1 serving rails-puma/own/T1/R1002 (pid 51003); warmup T1-rails-puma-own-P0-C16-R1002
+2026-12-04T09:36:51Z pair1 T1-rails-puma-own-P0-C16-R1002 pair1-run4 rps=1404 requests=84271 statuses={"200"=>84271} errors={}
+2026-12-04T09:38:18Z pair1 T1-rails-puma-own-P0-C256-R1002 pair1-run4 rps=1391 requests=83786 statuses={"200"=>83786} errors={}
+2026-12-04T09:39:34Z pair1 T1-rails-puma-own-P1-C16-R1002 pair1-run4 rps=1008 requests=60540 statuses={"200"=>60540} errors={}
+2026-12-04T09:39:39Z pair1 serving rails-puma/caddy/T1/R1002 (pid 54131); warmup T1-rails-puma-caddy-P0-C16-R1002
+2026-12-04T09:41:21Z pair1 T1-rails-puma-caddy-P0-C16-R1002 pair1-run5 rps=884 requests=53026 statuses={"200"=>53026} errors={}
+2026-12-04T09:42:50Z pair1 T1-rails-puma-caddy-P0-C256-R1002 pair1-run5 rps=779 requests=47074 statuses={"200"=>47074} errors={}
+2026-12-04T09:44:06Z pair1 T1-rails-puma-caddy-P1-C16-R1002 pair1-run5 rps=561 requests=33715 statuses={"200"=>33715} errors={}
+2026-12-04T09:45:22Z pair1 T1-rails-puma-caddy-P1-C256-R1002 pair1-run5 rps=529 requests=31971 statuses={"200"=>31971} errors={}
+2026-12-04T09:45:25Z pair1 serving amber/own/dnew/T1/R1002 (pid 58333); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T09:47:10Z pair1 T1-amber-own-P0-C16-R1002 pair1-run5 rps=35843 requests=2150783 statuses={"200"=>2150783} errors={}
+2026-12-04T09:48:40Z pair1 T1-amber-own-P0-C256-R1002 pair1-run5 rps=26268 requests=1576475 statuses={"200"=>1576475} errors={}
+2026-12-04T09:49:58Z pair1 T1-amber-own-P1-C16-R1002 pair1-run5 rps=13528 requests=811889 statuses={"200"=>811889} errors={}
+2026-12-04T09:51:16Z pair1 T1-amber-own-P1-C256-R1002 pair1-run5 rps=10460 requests=627937 statuses={"200"=>627937} errors={}
+2026-12-04T09:51:22Z pair1 serving rails-puma/own/T1/R1002 (pid 62581); warmup T1-rails-puma-own-P0-C16-R1002
+2026-12-04T09:53:04Z pair1 T1-rails-puma-own-P0-C16-R1002 pair1-run5 rps=1307 requests=78440 statuses={"200"=>78440} errors={}
+2026-12-04T09:54:31Z pair1 T1-rails-puma-own-P0-C256-R1002 pair1-run5 rps=1327 requests=79867 statuses={"200"=>79867} errors={}
+2026-12-04T09:55:46Z pair1 T1-rails-puma-own-P1-C16-R1002 pair1-run5 rps=1037 requests=62285 statuses={"200"=>62285} errors={}
+2026-12-04T09:57:02Z pair1 T1-rails-puma-own-P1-C256-R1002 pair1-run5 rps=1002 requests=60357 statuses={"200"=>60357} errors={}
+2026-12-04T09:57:07Z pair1 serving rails-puma/own/T1/R1002 (pid 66632); warmup T1-rails-puma-own-idle-R1002
+2026-12-04T09:57:53Z pair1 T1-rails-puma-own-idle-R1002 AT 1000 1000: target established=1000 rss=145084 kB available=163156 kB
+2026-12-04T09:58:21Z pair1 T1-rails-puma-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T09:58:26Z pair1 serving rails-puma/own/T1/R1002 (pid 67796); warmup T1-rails-puma-own-P1-C256-R1002
+2026-12-04T09:58:42Z pair1 profiling rails-puma/own/T1/R1002, pids 67796
+2026-12-04T09:59:30Z pair1 T1-rails-puma-own-P1-C256-R1002 profile written
+2026-12-04T09:59:31Z pair1 all cells done

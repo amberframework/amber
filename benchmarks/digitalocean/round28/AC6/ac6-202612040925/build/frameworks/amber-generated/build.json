@@ -1,0 +1,18 @@
+{
+  "name": "amber-generated",
+  "tarball": "amber-generated.tar.gz",
+  "tarball_sha256": "2b336a303b081721124e40a20c70a069db9f90df61e1be63ff3118123441649b",
+  "tarball_bytes": 4006642,
+  "toolchain": {
+    "crystal-alpha": "Crystal 1.22.3 (2026-11-13)",
+    "minecart": "Minecart 2025.11.25.10 (2026-11-25)"
+  },
+  "generator": {
+    "amber_cli_commit": "c01ca63efd16b3a8fc49fc9ae4345584e23ce997",
+    "command": "amber new amber_generated --tls --no-deps --skip-agent-setup"
+  },
+  "amber_commit": "6f49f14768f9cacfcda6b529979f91530da63386",
+  "build_command": "crystal-alpha build src/amber_generated.cr --release --no-debug --mcpu=x86-64-v2 -o bin/amber_generated",
+  "built_at": "2026-12-04T09:39:08Z",
+  "build_host": "Linux 6.8.0-149-generic x86_64"
+}

@@ -1,0 +1,86 @@
+apt pinned install ok: 52 packages
+Crystal 1.22.3 (2026-11-13)
+
+LLVM: 21.1.8
+Default target: x86_64-unknown-linux-gnu
+Minecart 2025.11.25.10 (2026-11-25)
+/opt/r28/amber-generated/downloads/amber_cli.tar.gz: OK
+I: dependency 'exception_page' uses an exact version "0.2.2"; commit plus the lock checksum is stronger
+I: dependency 'compiled_license' uses an exact version "1.2.2"; commit plus the lock checksum is stronger
+I: Resolving dependencies
+I: Fetching https://github.com/amberframework/asset_pipeline.git
+I: Fetching https://github.com/crimson-knight/grant.git
+I: Fetching https://github.com/crimson-knight/crystal-mysql.git
+I: Fetching https://github.com/amberframework/beryl.git
+I: Fetching https://github.com/crystal-loot/exception_page.git
+I: Fetching https://github.com/elorest/compiled_license.git
+I: Fetching https://github.com/crystal-lang/crystal-db.git
+I: Fetching https://github.com/sija/backtracer.cr.git
+I: Checking dependency policies
+I: shard.lock has legacy (git-tree or sha256 v1) checksums for asset_pipeline, db, grant, beryl, mysql, backtracer, exception_page, compiled_license. They are still verified; `minecart lock --update-checksums` upgrades them to sha256-v2.
+I: Installing asset_pipeline (0.41.0 at 29afae3)
+I: Installing db (0.14.0)
+I: Installing grant (0.30.0 at 90b542b)
+I: Installing beryl (0.2.5 at cc0948f)
+I: Installing mysql (0.19.0 at 042276c)
+I: Installing backtracer (1.2.4)
+I: Installing exception_page (0.2.2)
+I: Installing compiled_license (1.2.2)
+Creating new Amber V2 application: amber_generated
+Database: sqlite
+Template: ecr
+Location: /opt/r28/amber-generated/work/amber_generated
+Compiled 4 fingerprinted static assets
+Created project structure
+Successfully created amber_generated!
+
+To get started:
+  cd amber_generated
+  minecart install --strict-pinning
+  minecart assistant init
+  minecart install --frozen  # For later installs
+  crystal spec
+  amber generate scaffold Pet name:string:required species:string:required
+  amber database migrate
+  amber watch
+  # Choose -d pg or -d mysql when you need a server database.
+Skipped Claude Code and Codex setup (--skip-agent-setup).
+
+Amber doctor summary:
+[FAIL] Claude project hooks are missing from .claude/settings.json; run `amber setup:agent`.
+[FAIL] Codex project hooks are missing from .codex/hooks.json; run `amber setup:agent`.
+[FAIL] Generated agent instructions are out of date; run `amber setup:agent`.
+[FAIL] The agent readiness hook is missing; run `amber setup:agent`.
+[SKIP] Claude Code is not installed; workspace trust check skipped.
+[SKIP] Claude Code is not installed; plugin runtime check skipped.
+[SKIP] Codex is not installed; project hook trust check skipped.
+[PASS] Git includes both agent hook settings files in worktrees.
+[FAIL] lookup not available in this build
+I: Resolving dependencies
+I: Fetching https://github.com/amberframework/amber.git
+I: Fetching https://github.com/crimson-knight/grant.git
+I: Fetching https://github.com/amberframework/asset_pipeline.git
+I: Fetching https://github.com/crystal-lang/crystal-db.git
+I: Checking dependency policies
+I: Installing amber (2.0.0-beta.17 at 6f49f14)
+I: Installing db (0.14.0)
+I: Installing grant (0.30.0 at 90b542b)
+I: Installing asset_pipeline (0.41.0 at 29afae3)
+{
+  "name": "amber-generated",
+  "tarball": "amber-generated.tar.gz",
+  "tarball_sha256": "2b336a303b081721124e40a20c70a069db9f90df61e1be63ff3118123441649b",
+  "tarball_bytes": 4006642,
+  "toolchain": {
+    "crystal-alpha": "Crystal 1.22.3 (2026-11-13)",
+    "minecart": "Minecart 2025.11.25.10 (2026-11-25)"
+  },
+  "generator": {
+    "amber_cli_commit": "c01ca63efd16b3a8fc49fc9ae4345584e23ce997",
+    "command": "amber new amber_generated --tls --no-deps --skip-agent-setup"
+  },
+  "amber_commit": "6f49f14768f9cacfcda6b529979f91530da63386",
+  "build_command": "crystal-alpha build src/amber_generated.cr --release --no-debug --mcpu=x86-64-v2 -o bin/amber_generated",
+  "built_at": "2026-12-04T09:39:08Z",
+  "build_host": "Linux 6.8.0-149-generic x86_64"
+}
