@@ -48,10 +48,20 @@ module Amber::HTTP2
       # Only transport failures are handled here. A connection that served
       # earlier requests may have been closed by the server meanwhile; when
       # it fails before any response arrives and *request* is replayable
-      # (stdlib's `HTTP::Request#replayable?`), this raises
+      # (`HTTP1Session.replayable?`, the rule of stdlib's `HTTP::Request#replayable?`), this raises
       # `UnusableConnectionError` so the client sends it again on a new
       # connection. A wait the clock does not allow raises `TimeoutError`;
       # any other failure, `ConnectionLostError`.
+      # Returns whether *request* may be sent again on a new connection after a
+      # reused one failed: it has no body, and its method is safe or it carries
+      # an idempotency key. The same rule as `HTTP::Request#replayable?`, which
+      # Crystal 1.20 lacks.
+      def self.replayable?(request : ::HTTP::Request) : Bool
+        return false unless request.body.nil?
+        request.method.in?("GET", "HEAD", "OPTIONS", "TRACE") ||
+          request.headers.has_key?("Idempotency-Key") || request.headers.has_key?("X-Idempotency-Key")
+      end
+
       def send_request(request : ::HTTP::Request, clock : RequestClock) : ::HTTP::Client::Response
         raise UnusableConnectionError.new("The HTTP/1.1 connection is closed") unless usable?
         is_reused = @exchange_count > 0
@@ -66,14 +76,14 @@ module Amber::HTTP2
           raise error
         rescue error : IO::Error
           close
-          if is_reused && request.replayable?
+          if is_reused && self.class.replayable?(request)
             raise UnusableConnectionError.new("The reused HTTP/1.1 connection failed: #{error.message}")
           end
           raise ConnectionLostError.new("The HTTP/1.1 connection failed: #{error.message}", cause: error)
         end
         unless response
           close
-          raise UnusableConnectionError.new("The server had closed the reused HTTP/1.1 connection") if is_reused && request.replayable?
+          raise UnusableConnectionError.new("The server had closed the reused HTTP/1.1 connection") if is_reused && self.class.replayable?(request)
           raise ConnectionLostError.new("The server closed the HTTP/1.1 connection before it answered")
         end
         response
