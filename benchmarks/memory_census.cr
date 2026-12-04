@@ -76,12 +76,14 @@ module Amber::Benchmarks::MemoryCensus
     end
   end
 
-  BERYL_BUFFER_NAMES = %w(record_layers sockets read read_plaintext write_record write_scratch handshake pending_plaintext)
+  BERYL_BUFFER_NAMES = %w(record_layers sockets read read_plaintext write_record write_scratch handshake pending_plaintext
+    largest_pending_plaintext tcp_sockets tcp_in_buffers tcp_out_buffers tls_in_buffers tls_out_buffers)
 
   @@counters : Counters? = nil
   @@type_names : Hash(Int32, String)? = nil
   @@record_layer_type_id = -1
   @@socket_type_ids = [] of Int32
+  @@tcp_socket_type_id = TCPSocket.crystal_instance_type_id
 
   # Installs the SIGUSR2 hook. The label for each census is read from `<path>.label` when it
   # exists, so the harness names the level it measured.
@@ -149,9 +151,20 @@ module Amber::Benchmarks::MemoryCensus
           counters.beryl_buffer_bytes[6] += sizes[:handshake]
         elsif @@socket_type_ids.includes?(type_id)
           counters.beryl_buffer_bytes[1] += 1
-          counters.beryl_buffer_bytes[7] += object.as(::Beryl::TLS::Socket).buffer_bytesizes[:pending_plaintext]
+          socket = object.as(::Beryl::TLS::Socket)
+          pending_plaintext_bytesize = socket.buffer_bytesizes[:pending_plaintext].to_u64
+          counters.beryl_buffer_bytes[7] += pending_plaintext_bytesize
+          counters.beryl_buffer_bytes[8] = pending_plaintext_bytesize if pending_plaintext_bytesize > counters.beryl_buffer_bytes[8]
+          counters.beryl_buffer_bytes[12] += 1 unless socket.@in_buffer.null?
+          counters.beryl_buffer_bytes[13] += 1 unless socket.@out_buffer.null?
         end
       {% end %}
+      if type_id == @@tcp_socket_type_id
+        tcp_socket = object.as(TCPSocket)
+        counters.beryl_buffer_bytes[9] += 1
+        counters.beryl_buffer_bytes[10] += 1 unless tcp_socket.@in_buffer.null?
+        counters.beryl_buffer_bytes[11] += 1 unless tcp_socket.@out_buffer.null?
+      end
     else
       size_class = 64 - bytesize.to_u64.leading_zeros_count
       counters.untyped_counts[size_class] += 1
