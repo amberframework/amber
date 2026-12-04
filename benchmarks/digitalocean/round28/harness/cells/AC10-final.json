@@ -1,0 +1,203 @@
+{
+  "runs_per_cell": 3,
+  "warmup_seconds": 15,
+  "measured_seconds": 60,
+  "handshake_seconds": 10,
+  "profile_seconds": 20,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0: DigitalOcean offers no dedicated-CPU size in nyc1 on 2026-12-03, so the load generator is the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "card": "AC10",
+  "pairs": 3,
+  "purpose": "AC10 before and after: Beryl main 7ae0e3b against the AC10 branch on the same droplets. P0 at 16 TLS connections (CPU per request, writes per flight in the handshake captures), idle census at 1,000, and the largest idle TLS connection count each holds for 5 minutes.",
+  "binaries": {
+    "before": {
+      "commit": "HEAD",
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl",
+        "-Dbenchmark_memory_census"
+      ],
+      "shards": "dnew-beryl-7ae0e3b",
+      "tls_library": "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca, amber/tls",
+      "note": "D-new: crystal-alpha 1.22.3-incremental-8_2; Amber's Beryl listener; memory census on SIGUSR2"
+    },
+    "after": {
+      "commit": "HEAD",
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl",
+        "-Dbenchmark_memory_census"
+      ],
+      "shards": "dnew-beryl-ac10-86afed0",
+      "tls_library": "Beryl ac10/connection-memory 86afed0, amber/tls",
+      "note": "D-new: crystal-alpha 1.22.3-incremental-8_2; Amber's Beryl listener; memory census on SIGUSR2"
+    }
+  },
+  "cells": [
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "before"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "after"
+    },
+    {
+      "transport": "T0",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "before",
+      "kind": "idle",
+      "census": true,
+      "holder_groups": "X25519"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "before",
+      "kind": "idle",
+      "census": true,
+      "holder_groups": "X25519"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "after",
+      "kind": "idle",
+      "census": true,
+      "holder_groups": "X25519"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "before",
+      "kind": "idle",
+      "census": false,
+      "holder_groups": "X25519",
+      "idle_levels": [
+        3750
+      ],
+      "hold_seconds": 300,
+      "memory_floor_kb": 8192,
+      "idle_batch_note": "opens to 3750 unless MemAvailable falls under 8 MiB, then holds 5 minutes"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "after",
+      "kind": "idle",
+      "census": false,
+      "holder_groups": "X25519",
+      "idle_levels": [
+        5500
+      ],
+      "hold_seconds": 300,
+      "memory_floor_kb": 8192,
+      "idle_batch_note": "opens to 5500 unless MemAvailable falls under 8 MiB, then holds 5 minutes"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "before",
+      "kind": "idle",
+      "census": false,
+      "holder_groups": "X25519",
+      "idle_levels": [
+        4000
+      ],
+      "hold_seconds": 300,
+      "memory_floor_kb": 8192,
+      "idle_batch_note": "opens to 4000 unless MemAvailable falls under 8 MiB, then holds 5 minutes"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "after",
+      "kind": "idle",
+      "census": false,
+      "holder_groups": "X25519",
+      "idle_levels": [
+        6000
+      ],
+      "hold_seconds": 300,
+      "memory_floor_kb": 8192,
+      "idle_batch_note": "opens to 6000 unless MemAvailable falls under 8 MiB, then holds 5 minutes"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "before",
+      "kind": "idle",
+      "census": false,
+      "holder_groups": "X25519",
+      "idle_levels": [
+        4250
+      ],
+      "hold_seconds": 300,
+      "memory_floor_kb": 8192,
+      "idle_batch_note": "opens to 4250 unless MemAvailable falls under 8 MiB, then holds 5 minutes"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "after",
+      "kind": "idle",
+      "census": false,
+      "holder_groups": "X25519",
+      "idle_levels": [
+        6500
+      ],
+      "hold_seconds": 300,
+      "memory_floor_kb": 8192,
+      "idle_batch_note": "opens to 6500 unless MemAvailable falls under 8 MiB, then holds 5 minutes"
+    }
+  ],
+  "idle_levels": [
+    1000
+  ],
+  "idle_pause_seconds": 30,
+  "idle_batch": 250
+}

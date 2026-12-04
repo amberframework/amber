@@ -1,0 +1,6 @@
+2026-12-04T13:30:56Z pair1 serving before --host=10.163.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --memory-census=/var/lib/amber-bench/census.jsonl (pid 4065); warmup T0-Dnew-idle-R1002-before
+2026-12-04T13:31:54Z pair1 T0-Dnew-idle-R1002-before AT 1000 1000: target established=1000 rss=52856 kB available=260092 kB
+2026-12-04T13:32:20Z pair1 T0-Dnew-idle-R1002-before idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T13:32:23Z pair1 serving before --host=10.163.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --memory-census=/var/lib/amber-bench/census.jsonl (pid 5166); warmup T1-Dnew-idle-R1002-before
+2026-12-04T13:44:39Z pair1 T1-Dnew-idle-R1002-before pair1-idle FAILED idle cell T1-Dnew-idle-R1002-before passed its deadline
+2026-12-04T13:44:39Z pair1 all cells done

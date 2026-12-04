@@ -1,0 +1,14 @@
+# AC10 benchmark build only: Amber's runtime dependencies with Beryl at the AC10 branch
+# (amberframework/beryl ac10/connection-memory, commit 86afed0f80931d762e0e836c6c411df0c5824f88): each flight in one write, the
+# handshake in its own fiber that gives back its deep stack pages, idle buffers released. Amber's own shard.yml keeps Beryl 0.2.6; round28.rb installs this
+# lock with `minecart install --frozen`. Mica is pinned by the commit of its 0.4.0 release.
+name: amber_round28_ac10_after
+version: 0.0.0
+
+dependencies:
+  mica:
+    github: amberframework/mica
+    commit: 36badd67f0ef3ebad632b0a5e53262af9ffe3deb
+  beryl:
+    github: amberframework/beryl
+    commit: 86afed0f80931d762e0e836c6c411df0c5824f88

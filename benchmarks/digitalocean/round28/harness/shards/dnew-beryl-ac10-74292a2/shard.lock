@@ -1,0 +1,12 @@
+version: 2.0
+shards:
+  beryl:
+    git: https://github.com/amberframework/beryl.git
+    version: 0.2.6+git.commit.74292a236778f298cd855d5357c391bb03fa5594
+    checksum: sha256-v2:b772b963087e37c255553e5bbc2c3d2cc2f1e1fe75f4255fc40ac196c71761c2
+
+  mica:
+    git: https://github.com/amberframework/mica.git
+    version: 0.4.0+git.commit.36badd67f0ef3ebad632b0a5e53262af9ffe3deb
+    checksum: sha256-v2:b6720b98dc698d4685b0c7d91b06f639595109fdad7c54364026e84404eea6c4
+

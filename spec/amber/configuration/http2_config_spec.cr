@@ -31,6 +31,23 @@ module Amber::Configuration
         limits.connection_window_size.should eq 1_048_576
         limits.max_header_list_bytes.should eq 16_384
         limits.max_streams_per_connection.should eq 10_000
+        limits.hpack_limits.max_table_bytes.should eq 4_096
+      end
+    end
+
+    describe "#header_table_size" do
+      it "sets the HPACK table the server advertises, down to 0" do
+        config = HTTP2Config.new
+        config.header_table_size = 0
+        config.validate!
+        Amber::HTTP2::ConnectionPolicy.limits_for(config).hpack_limits.max_table_bytes.should eq 0
+      end
+
+      it "refuses a size past 64 KiB" do
+        config = HTTP2Config.new
+        config.header_table_size = 65_537
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+        error.message.to_s.should contain "server.http2.header_table_size"
       end
     end
 
@@ -83,6 +100,7 @@ module Amber::Configuration
           "AMBER_SERVER_HTTP2_LIMITS"                     => "internal_server",
           "AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS"     => "32",
           "AMBER_SERVER_HTTP2_MAX_STREAMS_PER_CONNECTION" => "500",
+          "AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE"          => "0",
           "AMBER_SERVER_HTTP2_IDLE_TIMEOUT_SECONDS"       => "12.5",
           "AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS"      => "3",
         }) do
@@ -92,6 +110,7 @@ module Amber::Configuration
           config.limits.should eq "internal_server"
           config.max_concurrent_streams.should eq 32
           config.max_streams_per_connection.should eq 500
+          config.header_table_size.should eq 0
           config.idle_timeout.should eq 12.5.seconds
           config.drain_timeout.should eq 3.seconds
         end

@@ -1,0 +1,56 @@
+{
+  "method": "fresh server, warmed with 15 s of P0 at 16 connections, settled 10 s; the holder opens keep-alive connections in batches of 250, each completes its handshake and one GET, then idles; the harness approves each next batch only while the server is the same process and the target's MemAvailable is above the floor; at each level the target is read after half the pause (at most 15 s); per-connection bytes are (value at the level - value at level 0) / connections held",
+  "levels": [
+    4000
+  ],
+  "pause_seconds": 30,
+  "batch": 250,
+  "memory_floor_kb": 32768,
+  "outcome": "failed: failed (255): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.162.0.5 pid=$(systemctl show -p MainPID --value amber-bench)\necho \"@pid $pid\"\necho \"@time $(date +%s.%N)\"\necho \"@clk $(getconf CLK_TCK)\"\necho \"@stat $(cat /proc/$pid/stat)\"\nawk '/^(Rss|Pss|Anonymo",
+  "memory_stop": null,
+  "server_lost": null,
+  "hold": null,
+  "settle_mem_available_kb": [
+    274780,
+    304936,
+    305520,
+    305612
+  ],
+  "rows": [
+    {
+      "label": "level 0",
+      "held_by_client": 0,
+      "established_on_target": 0,
+      "process_rss_kb": 17056,
+      "process_anonymous_kb": 9376,
+      "kernel_tcp_mem_pages": 234,
+      "tcp_inuse": 5,
+      "meminfo_kb": {
+        "MemTotal": 469220,
+        "MemFree": 249132,
+        "MemAvailable": 306604,
+        "Slab": 53044,
+        "SReclaimable": 11800,
+        "SUnreclaim": 41244,
+        "KernelStack": 2016,
+        "PageTables": 2348
+      },
+      "gc": {
+        "unix_ms": 1796399318548,
+        "heap_size": 8466432,
+        "free_bytes": 270336,
+        "unmapped_bytes": 0,
+        "bytes_since_gc": 3533216,
+        "total_bytes": 708447728,
+        "gc_no": 203
+      },
+      "per_connection_bytes": {
+        "process_rss": null,
+        "process_anonymous": null,
+        "kernel_tcp_buffers": null,
+        "kernel_slab": null,
+        "whole_machine_mem_available_drop": null
+      }
+    }
+  ]
+}

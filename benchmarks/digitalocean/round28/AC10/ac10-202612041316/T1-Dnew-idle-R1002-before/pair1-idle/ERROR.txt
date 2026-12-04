@@ -1,0 +1,6 @@
+RuntimeError: idle cell T1-Dnew-idle-R1002-before passed its deadline
+/opt/amber-bench/harness/remote/run_cells.rb:604:in `block in idle_cell'
+/opt/amber-bench/harness/remote/run_cells.rb:603:in `loop'
+/opt/amber-bench/harness/remote/run_cells.rb:603:in `idle_cell'
+/opt/amber-bench/harness/remote/run_cells.rb:814:in `block in <main>'
+/opt/amber-bench/harness/remote/run_cells.rb:811:in `each'

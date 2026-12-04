@@ -1,0 +1,31 @@
+checked_at 2026-12-04T13:46:38Z
+
+$ doctl compute droplet list --tag-name amber-capacity-ac10-202612041345
+ID    Name    Status
+
+this session's VPC remaining: none
+
+for reference, every droplet tagged amber-capacity (other running sessions' included):
+$ doctl compute droplet list --tag-name amber-capacity
+ID           Name                                                               Status    Tags
+626362901    amber-capacity-ac9-202612041338-p1-target-exp202612041638          active    amber-capacity,amber-capacity-ac9-202612041338
+626362900    amber-capacity-ac9-202612041338-p3-target-exp202612041638          active    amber-capacity,amber-capacity-ac9-202612041338
+626362890    amber-capacity-ac9-202612041338-p1-loadgen-exp202612041638         active    amber-capacity,amber-capacity-ac9-202612041338
+626362892    amber-capacity-ac9-202612041338-p3-loadgen-exp202612041638         active    amber-capacity,amber-capacity-ac9-202612041338
+626362891    amber-capacity-ac9-202612041338-p2-target-exp202612041638          active    amber-capacity,amber-capacity-ac9-202612041338
+626362889    amber-capacity-ac9-202612041338-p2-loadgen-exp202612041638         active    amber-capacity,amber-capacity-ac9-202612041338
+626362888    amber-capacity-ac9-202612041338-calibration-exp202612041638        active    amber-capacity,amber-capacity-ac9-202612041338
+626362511    amber-capacity-ac9-202612041337-p2-target-exp202612041637          active    amber-capacity,amber-capacity-ac9-202612041337
+626362513    amber-capacity-ac9-202612041337-p3-target-exp202612041637          active    amber-capacity,amber-capacity-ac9-202612041337
+626362510    amber-capacity-ac9-202612041337-p2-loadgen-exp202612041637         active    amber-capacity,amber-capacity-ac9-202612041337
+626362509    amber-capacity-ac9-202612041337-p1-target-exp202612041637          active    amber-capacity,amber-capacity-ac9-202612041337
+626362508    amber-capacity-ac9-202612041337-calibration-exp202612041637        active    amber-capacity,amber-capacity-ac9-202612041337
+626362507    amber-capacity-ac9-202612041337-p3-loadgen-exp202612041637         active    amber-capacity,amber-capacity-ac9-202612041337
+626362506    amber-capacity-ac9-202612041337-p1-loadgen-exp202612041637         active    amber-capacity,amber-capacity-ac9-202612041337
+626360895    amber-capacity-ac3-202612041332-p1-loadgen-exp202612041632         active    amber-capacity,amber-capacity-ac3-202612041332
+626360899    amber-capacity-ac3-202612041332-p1-gen2-loadgen-exp202612041632    active    amber-capacity,amber-capacity-ac3-202612041332
+626360898    amber-capacity-ac3-202612041332-calibration-exp202612041632        active    amber-capacity,amber-capacity-ac3-202612041332
+626360897    amber-capacity-ac3-202612041332-p1-gen1-loadgen-exp202612041632    active    amber-capacity,amber-capacity-ac3-202612041332
+626360894    amber-capacity-ac3-202612041332-p1-target-exp202612041632          active    amber-capacity,amber-capacity-ac3-202612041332
+626360896    amber-capacity-ac3-202612041332-p1-gen3-loadgen-exp202612041632    active    amber-capacity,amber-capacity-ac3-202612041332
+

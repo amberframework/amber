@@ -1,0 +1,12 @@
+before pair1-run1/full_handshake: connections=3 segments_histogram={0=>1, 5=>1, 7=>1} typical_flight_bytes=744
+before pair2-run1/full_handshake: connections=6 segments_histogram={4=>2, 6=>1, 7=>3} typical_flight_bytes=746
+before pair3-run1/full_handshake: connections=3 segments_histogram={7=>3} typical_flight_bytes=744
+before pair1-run1/handshake: connections=5 segments_histogram={5=>5} typical_flight_bytes=1313
+before pair2-run1/handshake: connections=11 segments_histogram={0=>1, 3=>6, 5=>4} typical_flight_bytes=1313
+before pair3-run1/handshake: connections=5 segments_histogram={5=>5} typical_flight_bytes=1313
+after pair1-run1/full_handshake: connections=19 segments_histogram={1=>19} typical_flight_bytes=745
+after pair2-run1/full_handshake: connections=26 segments_histogram={1=>26} typical_flight_bytes=745
+after pair3-run1/full_handshake: connections=16 segments_histogram={1=>16} typical_flight_bytes=745
+after pair1-run1/handshake: connections=9 segments_histogram={1=>9} typical_flight_bytes=1313
+after pair2-run1/handshake: connections=11 segments_histogram={1=>10, 2=>1} typical_flight_bytes=1313
+after pair3-run1/handshake: connections=10 segments_histogram={1=>10} typical_flight_bytes=1313
