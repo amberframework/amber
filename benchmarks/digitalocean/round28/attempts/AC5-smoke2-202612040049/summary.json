@@ -1,0 +1,33 @@
+{
+  "session": "ac5smoke-202612040049",
+  "ceilings_players_by_pair": {
+    "pair1": 40
+  },
+  "ceiling_players_median": 40,
+  "ceiling_players_min": 40,
+  "ceiling_players_max": 40,
+  "held_measured_minutes": 0.67,
+  "held_p99_ms_max": 4.9,
+  "held_messages_lost": 0,
+  "held_relay_cpu_us_per_message_handled_median": 46.0,
+  "held_relay_cpu_us_per_relayed_message_median": 184.165,
+  "held_machine_cpu_us_per_message_handled_median": 79.75,
+  "held_relay_cpu_share_median": 0.049,
+  "held_machine_busy_share_median": 0.086,
+  "held_messages_undelivered": 0,
+  "held_process_kb_per_room_median": 910.6,
+  "held_process_kb_per_player_median": 227.65,
+  "held_kernel_slab_kb_per_player_median": 0.0,
+  "held_machine_kb_per_player_median": 173.85,
+  "held_mem_available_kb_min": 301392.0,
+  "ramp_limited_by_generator": [
+    false
+  ],
+  "held_payload_bytes_per_player_per_s_median": 12723.2,
+  "held_wire_rx_bytes_per_player_per_s_median": 3764.683,
+  "held_wire_tx_bytes_per_player_per_s_median": 12410.842,
+  "held_loadgen_busy_share_max": 0.026,
+  "errors": [
+
+  ]
+}

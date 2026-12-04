@@ -1,0 +1,1302 @@
+Grow heap to 256 KiB after 0 bytes allocated
+Grew heap sections array to 32 elements
+Number of processors: 8
+Will retry suspend and restart signals if necessary
+Initiating full world-stop collection!
+
+--> Marking for collection #1 after 0 allocated bytes
+GC #1 freed 0 bytes, heap 256 KiB (+ 0 KiB unmapped + 768 KiB internal)
+World-stopped marking took 0 ms 80473 ns (0 ms in average)
+In-use heap: 0% (0 KiB pointers + 0 KiB other)
+0 finalization entries; 0/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 1047 ns + 0 ms 57084 ns
+Complete collection took 0 ms 182829 ns
+Adding block map for size of 3 granules (48 bytes)
+Adding block map for size of 4 granules (64 bytes)
+Adding block map for size of 2 granules (32 bytes)
+Grew fo table to 2 entries
+Adding block map for size of 14 granules (224 bytes)
+Adding block map for size of 11 granules (176 bytes)
+Adding block map for size of 16 granules (256 bytes)
+Adding block map for size of 1 granules (16 bytes)
+Adding block map for size of 17 granules (272 bytes)
+Adding block map for size of 0 granules (0 bytes)
+Grew fo table to 4 entries
+Adding block map for size of 42 granules (672 bytes)
+Adding block map for size of 5 granules (80 bytes)
+Grew fo table to 8 entries
+Adding block map for size of 6 granules (96 bytes)
+Adding block map for size of 9 granules (144 bytes)
+Grew fo table to 16 entries
+Started 7 mark helper threads
+Adding block map for size of 64 granules (1024 bytes)
+Adding block map for size of 7 granules (112 bytes)
+Grew fo table to 32 entries
+Adding block map for size of 84 granules (1344 bytes)
+Adding block map for size of 23 granules (368 bytes)
+Adding block map for size of 13 granules (208 bytes)
+Adding block map for size of 28 granules (448 bytes)
+Adding block map for size of 128 granules (2048 bytes)
+Grow heap to 512 KiB after 114800 bytes allocated
+Grow heap to 844 KiB after 279248 bytes allocated
+Adding block map for size of 19 granules (304 bytes)
+Initiating full world-stop collection!
+
+--> Marking for collection #2 after 767136 allocated bytes
+GC #2 freed 0 bytes, heap 844 KiB (+ 0 KiB unmapped + 832 KiB internal)
+World-stopped marking took 7 ms 554298 ns (3 ms in average)
+In-use heap: 69% (239 KiB pointers + 343 KiB other)
+19 finalization entries; 0/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 3847 ns + 0 ms 39775 ns
+Complete collection took 7 ms 730527 ns
+Grew dl table to 2 entries
+Adding block map for size of 15 granules (240 bytes)
+Adding block map for size of 8 granules (128 bytes)
+Adding block map for size of 32 granules (512 bytes)
+Grow heap to 1128 KiB after 145056 bytes allocated
+Adding block map for size of 12 granules (192 bytes)
+Adding block map for size of 22 granules (352 bytes)
+Grew fo table to 64 entries
+Adding block map for size of 21 granules (336 bytes)
+Adding block map for size of 10 granules (160 bytes)
+{"form":"compact","url":"wss://10.161.0.3:8443/sample_game/ws","positions_per_second":6.0,"snapshots_per_second":2.61,"allowance_ms":0.0,"snapshots_per_second_all_channel":0.86,"snapshot_rates_source":"defaults: rates.md, gr1/snapshot-rate client (planter growth in 24ths, commit 07c064b), active play","p2p":"off","turn":"off","relay_only_game_share":0.0,"relay_only_screen_share":0.0,"relay_only_screen_share_counts":"screens","game_offset":0,"workers":2,"tcp_nodelay":"on","world_bytes":2500,"step_seconds":60,"warmup_seconds":10,"latency_limit_ms":100000.0,"delivery_p99_limit_ms":50.0,"strain_on_loss":true,"drain_seconds":1.0}
+Adding block map for size of 20 granules (320 bytes)
+Grow heap to 1508 KiB after 388368 bytes allocated
+Adding block map for size of 18 granules (288 bytes)
+Initiating full world-stop collection!
+
+--> Marking for collection #3 after 763008 allocated bytes
+GC #3 freed 22304 bytes, heap 1508 KiB (+ 0 KiB unmapped + 832 KiB internal)
+World-stopped marking took 0 ms 632382 ns (2 ms in average)
+In-use heap: 54% (330 KiB pointers + 493 KiB other)
+55 finalization entries; 3/0 short/long disappearing links alive
+7 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 6620 ns + 0 ms 37598 ns
+Complete collection took 0 ms 737769 ns
+Grew fo table to 128 entries
+Grow heap to 2016 KiB after 446496 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #4 after 972640 allocated bytes
+GC #4 freed 441360 bytes, heap 2016 KiB (+ 0 KiB unmapped + 832 KiB internal)
+World-stopped marking took 1 ms 56095 ns (2 ms in average)
+In-use heap: 57% (451 KiB pointers + 704 KiB other)
+64 finalization entries; 3/0 short/long disappearing links alive
+15 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 13342 ns + 0 ms 47207 ns
+Complete collection took 1 ms 186887 ns
+Grow heap to 2692 KiB after 445872 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #5 after 1201056 allocated bytes
+GC #5 freed 548384 bytes, heap 2692 KiB (+ 0 KiB unmapped + 1088 KiB internal)
+World-stopped marking took 1 ms 395990 ns (1 ms in average)
+In-use heap: 56% (543 KiB pointers + 968 KiB other)
+73 finalization entries; 3/0 short/long disappearing links alive
+18 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 17126 ns + 0 ms 58356 ns
+Complete collection took 1 ms 563807 ns
+Grow heap to 3592 KiB after 606000 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #6 after 1597696 allocated bytes
+GC #6 freed 725856 bytes, heap 3592 KiB (+ 0 KiB unmapped + 1088 KiB internal)
+World-stopped marking took 1 ms 721360 ns (1 ms in average)
+In-use heap: 54% (679 KiB pointers + 1262 KiB other)
+87 finalization entries; 3/0 short/long disappearing links alive
+24 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 22116 ns + 0 ms 68337 ns
+Complete collection took 1 ms 908943 ns
+Grow heap to 4796 KiB after 849920 bytes allocated
+Grew fo table to 256 entries
+Initiating full world-stop collection!
+
+--> Marking for collection #7 after 2114065 allocated bytes
+GC #7 freed 1009120 bytes, heap 4796 KiB (+ 0 KiB unmapped + 1088 KiB internal)
+World-stopped marking took 7 ms 555240 ns (2 ms in average)
+In-use heap: 52% (847 KiB pointers + 1683 KiB other)
+101 finalization entries; 3/0 short/long disappearing links alive
+31 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 54299 ns + 0 ms 93733 ns
+Complete collection took 7 ms 810800 ns
+Grow heap to 6400 KiB after 1287584 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #8 after 2995504 allocated bytes
+GC #8 freed 1313008 bytes, heap 6400 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 693936 ns (2 ms in average)
+In-use heap: 51% (1111 KiB pointers + 2188 KiB other)
+124 finalization entries; 3/0 short/long disappearing links alive
+39 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 31762 ns + 0 ms 96508 ns
+Complete collection took 2 ms 953200 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #9 after 1755744 allocated bytes
+GC #9 freed 1747072 bytes, heap 6400 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 117374 ns (2 ms in average)
+In-use heap: 55% (1180 KiB pointers + 2346 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+18 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16432 ns + 0 ms 92467 ns
+Complete collection took 2 ms 337498 ns
+Grow heap to 8536 KiB after 1017040 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #10 after 3414880 allocated bytes
+GC #10 freed 1156416 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 1 ms 786744 ns (2 ms in average)
+In-use heap: 44% (1202 KiB pointers + 2613 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 9541 ns + 0 ms 110470 ns
+Complete collection took 2 ms 47581 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #11 after 2839248 allocated bytes
+GC #11 freed 2564400 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 1 ms 789593 ns (2 ms in average)
+In-use heap: 45% (1198 KiB pointers + 2670 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 9954 ns + 0 ms 128537 ns
+Complete collection took 2 ms 66261 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #12 after 2792448 allocated bytes
+GC #12 freed 2366880 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 498627 ns (2 ms in average)
+In-use heap: 44% (1193 KiB pointers + 2646 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 13956 ns + 0 ms 204701 ns
+Complete collection took 2 ms 926037 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #13 after 2876048 allocated bytes
+GC #13 freed 2413104 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 417916 ns (2 ms in average)
+In-use heap: 45% (1193 KiB pointers + 2710 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 12826 ns + 0 ms 177913 ns
+Complete collection took 2 ms 765045 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #14 after 2821008 allocated bytes
+GC #14 freed 2378064 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 473459 ns (2 ms in average)
+In-use heap: 45% (1187 KiB pointers + 2693 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 12475 ns + 0 ms 159786 ns
+Complete collection took 2 ms 831793 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #15 after 2770624 allocated bytes
+GC #15 freed 2369184 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 3 ms 90927 ns (2 ms in average)
+In-use heap: 46% (1193 KiB pointers + 2763 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14580 ns + 0 ms 204716 ns
+Complete collection took 3 ms 510258 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #16 after 2690160 allocated bytes
+GC #16 freed 2305280 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 472803 ns (2 ms in average)
+In-use heap: 45% (1192 KiB pointers + 2675 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 15560 ns + 0 ms 155692 ns
+Complete collection took 2 ms 782326 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #17 after 2808480 allocated bytes
+GC #17 freed 2393680 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 401398 ns (2 ms in average)
+In-use heap: 44% (1187 KiB pointers + 2641 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 9973 ns + 0 ms 182054 ns
+Complete collection took 2 ms 782102 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #18 after 2926128 allocated bytes
+GC #18 freed 2439184 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 352477 ns (2 ms in average)
+In-use heap: 45% (1194 KiB pointers + 2715 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 13817 ns + 0 ms 177418 ns
+Complete collection took 2 ms 741072 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #19 after 2724704 allocated bytes
+GC #19 freed 2349744 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 1 ms 759141 ns (2 ms in average)
+In-use heap: 45% (1182 KiB pointers + 2727 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 13349 ns + 0 ms 182899 ns
+Complete collection took 2 ms 98265 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #20 after 2026864 allocated bytes
+GC #20 freed 2120768 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 115665 ns (2 ms in average)
+In-use heap: 45% (1193 KiB pointers + 2703 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14444 ns + 0 ms 182603 ns
+Complete collection took 2 ms 506609 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #21 after 2890128 allocated bytes
+GC #21 freed 1996704 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 1 ms 940437 ns (2 ms in average)
+In-use heap: 45% (1200 KiB pointers + 2703 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 11683 ns + 0 ms 106347 ns
+Complete collection took 2 ms 222000 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #22 after 2798896 allocated bytes
+GC #22 freed 2411632 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 155660 ns (2 ms in average)
+In-use heap: 46% (1189 KiB pointers + 2769 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 9684 ns + 0 ms 109491 ns
+Complete collection took 2 ms 417897 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #23 after 2675536 allocated bytes
+GC #23 freed 2290688 bytes, heap 8536 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 2 ms 215682 ns (2 ms in average)
+In-use heap: 45% (1184 KiB pointers + 2710 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 10096 ns + 0 ms 146156 ns
+Complete collection took 2 ms 532002 ns
+Grow heap to 11444 KiB after 1133696 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #24 after 5883184 allocated bytes
+GC #24 freed 2423136 bytes, heap 11444 KiB (+ 0 KiB unmapped + 1600 KiB internal)
+World-stopped marking took 2 ms 477504 ns (2 ms in average)
+In-use heap: 34% (1201 KiB pointers + 2700 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14321 ns + 0 ms 289066 ns
+Complete collection took 3 ms 8447 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #25 after 5798576 allocated bytes
+GC #25 freed 4965296 bytes, heap 11444 KiB (+ 0 KiB unmapped + 1600 KiB internal)
+World-stopped marking took 1 ms 901558 ns (1 ms in average)
+In-use heap: 33% (1200 KiB pointers + 2688 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 9533 ns + 0 ms 159218 ns
+Complete collection took 2 ms 262890 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #26 after 5896208 allocated bytes
+GC #26 freed 4971664 bytes, heap 11444 KiB (+ 0 KiB unmapped + 1600 KiB internal)
+World-stopped marking took 2 ms 416958 ns (1 ms in average)
+In-use heap: 34% (1209 KiB pointers + 2776 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14116 ns + 0 ms 212605 ns
+Complete collection took 2 ms 899710 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #27 after 5694592 allocated bytes
+GC #27 freed 4878272 bytes, heap 11444 KiB (+ 0 KiB unmapped + 1600 KiB internal)
+World-stopped marking took 2 ms 956341 ns (1 ms in average)
+In-use heap: 34% (1205 KiB pointers + 2752 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14245 ns + 0 ms 207752 ns
+Complete collection took 3 ms 445456 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #28 after 4593328 allocated bytes
+GC #28 freed 4857088 bytes, heap 11444 KiB (+ 0 KiB unmapped + 1600 KiB internal)
+World-stopped marking took 2 ms 805812 ns (1 ms in average)
+In-use heap: 34% (1204 KiB pointers + 2716 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 30524 ns + 0 ms 246289 ns
+Complete collection took 3 ms 298477 ns
+Grow heap to 15356 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #29 after 9886976 allocated bytes
+GC #29 freed 4028160 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 143740 ns (1 ms in average)
+In-use heap: 26% (1217 KiB pointers + 2848 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 10060 ns + 0 ms 220082 ns
+Complete collection took 2 ms 606649 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #30 after 9686800 allocated bytes
+GC #30 freed 8223184 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 3 ms 123902 ns (2 ms in average)
+In-use heap: 26% (1204 KiB pointers + 2823 KiB other)
+127 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14376 ns + 0 ms 355295 ns
+Complete collection took 3 ms 842168 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #31 after 9610128 allocated bytes
+GC #31 freed 8237056 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 3 ms 337594 ns (2 ms in average)
+In-use heap: 26% (1212 KiB pointers + 2859 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+3 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16348 ns + 0 ms 347033 ns
+Complete collection took 4 ms 374404 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #32 after 9632720 allocated bytes
+GC #32 freed 8183264 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 729528 ns (2 ms in average)
+In-use heap: 26% (1208 KiB pointers + 2836 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14399 ns + 0 ms 367442 ns
+Complete collection took 3 ms 609108 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #33 after 9690576 allocated bytes
+GC #33 freed 8237456 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 254132 ns (2 ms in average)
+In-use heap: 26% (1210 KiB pointers + 2879 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16607 ns + 0 ms 315215 ns
+Complete collection took 2 ms 910268 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #34 after 9655984 allocated bytes
+GC #34 freed 8201488 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 96530 ns (2 ms in average)
+In-use heap: 26% (1218 KiB pointers + 2899 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 10860 ns + 0 ms 252584 ns
+Complete collection took 2 ms 622419 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #35 after 9617568 allocated bytes
+GC #35 freed 8203520 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 4 ms 191141 ns (2 ms in average)
+In-use heap: 27% (1223 KiB pointers + 2955 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 17659 ns + 0 ms 385599 ns
+Complete collection took 4 ms 893072 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #36 after 9541776 allocated bytes
+GC #36 freed 8110192 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 820361 ns (2 ms in average)
+In-use heap: 27% (1215 KiB pointers + 2938 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 12991 ns + 0 ms 350156 ns
+Complete collection took 3 ms 551788 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #37 after 3185536 allocated bytes
+GC #37 freed 6871568 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 823597 ns (2 ms in average)
+In-use heap: 27% (1201 KiB pointers + 2950 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14784 ns + 0 ms 304808 ns
+Complete collection took 3 ms 438472 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #38 after 9535680 allocated bytes
+GC #38 freed 3994224 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 745436 ns (2 ms in average)
+In-use heap: 27% (1226 KiB pointers + 2956 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 15946 ns + 0 ms 410046 ns
+Complete collection took 3 ms 545150 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #39 after 5200192 allocated bytes
+GC #39 freed 7586768 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 632408 ns (2 ms in average)
+In-use heap: 27% (1220 KiB pointers + 2948 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14686 ns + 0 ms 310389 ns
+Complete collection took 3 ms 232587 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #40 after 9466000 allocated bytes
+GC #40 freed 4960080 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 3 ms 225301 ns (2 ms in average)
+In-use heap: 27% (1209 KiB pointers + 2946 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 18334 ns + 0 ms 407966 ns
+Complete collection took 3 ms 901537 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #41 after 9388432 allocated bytes
+GC #41 freed 8003824 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 3 ms 46969 ns (2 ms in average)
+In-use heap: 27% (1208 KiB pointers + 3024 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14492 ns + 0 ms 377792 ns
+Complete collection took 3 ms 806733 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #42 after 9358160 allocated bytes
+GC #42 freed 7930000 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 5725 ns (2 ms in average)
+In-use heap: 27% (1214 KiB pointers + 3005 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 9805 ns + 0 ms 253720 ns
+Complete collection took 2 ms 573559 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #43 after 9330592 allocated bytes
+GC #43 freed 7941472 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 704515 ns (2 ms in average)
+In-use heap: 27% (1211 KiB pointers + 2940 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 13132 ns + 0 ms 329367 ns
+Complete collection took 3 ms 391512 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #44 after 4488352 allocated bytes
+GC #44 freed 7472048 bytes, heap 15356 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 2 ms 297342 ns (2 ms in average)
+In-use heap: 27% (1220 KiB pointers + 3050 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 10208 ns + 0 ms 273662 ns
+Complete collection took 2 ms 813622 ns
+Grow heap to 20632 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #45 after 14834240 allocated bytes
+GC #45 freed 4299168 bytes, heap 20632 KiB (+ 0 KiB unmapped + 2368 KiB internal)
+World-stopped marking took 1 ms 938320 ns (2 ms in average)
+In-use heap: 20% (1220 KiB pointers + 3025 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 10007 ns + 0 ms 325175 ns
+Complete collection took 2 ms 579388 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #46 after 14879088 allocated bytes
+GC #46 freed 12609728 bytes, heap 20632 KiB (+ 0 KiB unmapped + 2368 KiB internal)
+World-stopped marking took 3 ms 77813 ns (2 ms in average)
+In-use heap: 20% (1223 KiB pointers + 3059 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16224 ns + 0 ms 576260 ns
+Complete collection took 4 ms 316628 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #47 after 14682496 allocated bytes
+GC #47 freed 12540304 bytes, heap 20632 KiB (+ 0 KiB unmapped + 2368 KiB internal)
+World-stopped marking took 2 ms 300753 ns (2 ms in average)
+In-use heap: 21% (1223 KiB pointers + 3146 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14099 ns + 0 ms 336260 ns
+Complete collection took 3 ms 90305 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #48 after 14570368 allocated bytes
+GC #48 freed 12464624 bytes, heap 20632 KiB (+ 0 KiB unmapped + 2368 KiB internal)
+World-stopped marking took 2 ms 558167 ns (2 ms in average)
+In-use heap: 21% (1214 KiB pointers + 3164 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 12658 ns + 0 ms 447802 ns
+Complete collection took 3 ms 494856 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #49 after 6489216 allocated bytes
+GC #49 freed 12207792 bytes, heap 20632 KiB (+ 0 KiB unmapped + 2368 KiB internal)
+World-stopped marking took 1 ms 994472 ns (2 ms in average)
+In-use heap: 21% (1218 KiB pointers + 3124 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 13490 ns + 0 ms 325664 ns
+Complete collection took 2 ms 605885 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #50 after 14859680 allocated bytes
+GC #50 freed 5822752 bytes, heap 20632 KiB (+ 0 KiB unmapped + 2368 KiB internal)
+World-stopped marking took 2 ms 268811 ns (2 ms in average)
+In-use heap: 20% (1231 KiB pointers + 3063 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 9168 ns + 0 ms 312027 ns
+Complete collection took 2 ms 941476 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #51 after 14791456 allocated bytes
+GC #51 freed 12610848 bytes, heap 20632 KiB (+ 0 KiB unmapped + 2368 KiB internal)
+World-stopped marking took 2 ms 884778 ns (2 ms in average)
+In-use heap: 21% (1230 KiB pointers + 3179 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 11506 ns + 0 ms 357068 ns
+Complete collection took 3 ms 619276 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #52 after 14563456 allocated bytes
+GC #52 freed 12517600 bytes, heap 20632 KiB (+ 0 KiB unmapped + 2368 KiB internal)
+World-stopped marking took 2 ms 352816 ns (2 ms in average)
+In-use heap: 21% (1221 KiB pointers + 3175 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 9988 ns + 0 ms 350269 ns
+Complete collection took 3 ms 144173 ns
+Grow heap to 27824 KiB after 1137280 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #53 after 22143280 allocated bytes
+GC #53 freed 12485296 bytes, heap 27824 KiB (+ 0 KiB unmapped + 2880 KiB internal)
+World-stopped marking took 2 ms 828842 ns (2 ms in average)
+In-use heap: 16% (1218 KiB pointers + 3272 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 12550 ns + 0 ms 686623 ns
+Complete collection took 4 ms 167039 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #54 after 21698352 allocated bytes
+GC #54 freed 18613904 bytes, heap 27824 KiB (+ 0 KiB unmapped + 2880 KiB internal)
+World-stopped marking took 2 ms 847021 ns (2 ms in average)
+In-use heap: 16% (1234 KiB pointers + 3270 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 19262 ns + 0 ms 491449 ns
+Complete collection took 3 ms 896071 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #55 after 14275088 allocated bytes
+GC #55 freed 18509296 bytes, heap 27824 KiB (+ 0 KiB unmapped + 2880 KiB internal)
+World-stopped marking took 4 ms 939567 ns (2 ms in average)
+In-use heap: 16% (1221 KiB pointers + 3277 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 19437 ns + 0 ms 734029 ns
+Complete collection took 6 ms 233843 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #56 after 22051456 allocated bytes
+GC #56 freed 12275584 bytes, heap 27824 KiB (+ 0 KiB unmapped + 2880 KiB internal)
+World-stopped marking took 2 ms 634060 ns (2 ms in average)
+In-use heap: 16% (1225 KiB pointers + 3390 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14865 ns + 0 ms 798614 ns
+Complete collection took 3 ms 904430 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #57 after 21633952 allocated bytes
+GC #57 freed 18491024 bytes, heap 27824 KiB (+ 0 KiB unmapped + 2880 KiB internal)
+World-stopped marking took 3 ms 29833 ns (2 ms in average)
+In-use heap: 16% (1223 KiB pointers + 3408 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 10992 ns + 0 ms 512908 ns
+Complete collection took 4 ms 240174 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #58 after 21564832 allocated bytes
+GC #58 freed 18478208 bytes, heap 27824 KiB (+ 0 KiB unmapped + 2880 KiB internal)
+World-stopped marking took 3 ms 212637 ns (2 ms in average)
+In-use heap: 16% (1213 KiB pointers + 3357 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14921 ns + 0 ms 860149 ns
+Complete collection took 4 ms 764381 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #59 after 5861712 allocated bytes
+GC #59 freed 17962064 bytes, heap 27824 KiB (+ 0 KiB unmapped + 2880 KiB internal)
+World-stopped marking took 3 ms 383014 ns (2 ms in average)
+In-use heap: 16% (1218 KiB pointers + 3466 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 15260 ns + 0 ms 410469 ns
+Complete collection took 4 ms 129710 ns
+Grow heap to 37592 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #60 after 31751680 allocated bytes
+GC #60 freed 5432432 bytes, heap 37592 KiB (+ 0 KiB unmapped + 3648 KiB internal)
+World-stopped marking took 3 ms 152853 ns (2 ms in average)
+In-use heap: 12% (1220 KiB pointers + 3485 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14355 ns + 1 ms 46576 ns
+Complete collection took 5 ms 487070 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #61 after 31405984 allocated bytes
+GC #61 freed 26862240 bytes, heap 37592 KiB (+ 0 KiB unmapped + 3648 KiB internal)
+World-stopped marking took 2 ms 899664 ns (2 ms in average)
+In-use heap: 12% (1224 KiB pointers + 3442 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 10058 ns + 0 ms 732439 ns
+Complete collection took 4 ms 517209 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #62 after 31951360 allocated bytes
+GC #62 freed 26890816 bytes, heap 37592 KiB (+ 0 KiB unmapped + 3648 KiB internal)
+World-stopped marking took 2 ms 403928 ns (2 ms in average)
+In-use heap: 12% (1213 KiB pointers + 3608 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 10060 ns + 0 ms 606009 ns
+Complete collection took 3 ms 829768 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #63 after 31266944 allocated bytes
+GC #63 freed 26794800 bytes, heap 37592 KiB (+ 0 KiB unmapped + 3648 KiB internal)
+World-stopped marking took 2 ms 395894 ns (2 ms in average)
+In-use heap: 12% (1255 KiB pointers + 3518 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 12530 ns + 0 ms 693384 ns
+Complete collection took 3 ms 848915 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #64 after 31409840 allocated bytes
+GC #64 freed 26848496 bytes, heap 37592 KiB (+ 0 KiB unmapped + 3648 KiB internal)
+World-stopped marking took 2 ms 389678 ns (2 ms in average)
+In-use heap: 13% (1249 KiB pointers + 3644 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 9509 ns + 0 ms 620010 ns
+Complete collection took 3 ms 731745 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #65 after 31172432 allocated bytes
+GC #65 freed 26719072 bytes, heap 37592 KiB (+ 0 KiB unmapped + 3648 KiB internal)
+World-stopped marking took 2 ms 853527 ns (2 ms in average)
+In-use heap: 12% (1217 KiB pointers + 3580 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 10141 ns + 0 ms 821773 ns
+Complete collection took 4 ms 605680 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #66 after 10646320 allocated bytes
+GC #66 freed 26470544 bytes, heap 37592 KiB (+ 0 KiB unmapped + 3648 KiB internal)
+World-stopped marking took 2 ms 107259 ns (2 ms in average)
+In-use heap: 12% (1236 KiB pointers + 3573 KiB other)
+130 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 10225 ns + 0 ms 382244 ns
+Complete collection took 2 ms 828834 ns
+Grow heap to 50896 KiB after 0 bytes allocated
+{"games":19,"games_running":19,"games_refused":0,"games_performed_distinct":19,"game_performs":19,"form":"compact","p2p":"off","relay_out_messages_per_s":1518.3,"relay_out_kib_per_s":790.1,"relay_in_messages_per_s":505.3,"relay_in_kib_per_s":155.7,"position_p50_ms":0.7,"position_p95_ms":2.1,"position_p99_ms":5.1,"position_samples":82020,"world_p50_ms":0.8,"world_p95_ms":1.9,"world_p99_ms":5.3,"world_samples":8928,"delivery_p50_ms":0.7,"delivery_p99_ms":5.1,"delivery_max_ms":38.4,"delivery_samples":90948,"messages_lost":0,"games_with_lost_messages":0,"messages_out_of_order":0,"messages_undelivered":0,"phones_gone":0,"measured_from_unix_s":1796349164.047,"measured_to_unix_s":1796349224.047,"signal_p95_ms":0.0,"signal_samples":0,"handshake_p95_ms":0.0,"handshake_samples":0,"screens":57,"screens_on_channel":0,"rejoins_welcomed":0,"rejoins_seat_proven":0,"rejoins_turned_away":0,"relay_cpu_percent":0.0,"relay_rss_mib":0.0,"caddy_cpu_percent":0.0,"caddy_rss_mib":0.0,"generator_cpu_percent":11.7,"combined_cpu_percent":0.0,"games_running_off":19,"relay_messages_per_game_s_off":106.51}
+Initiating full world-stop collection!
+
+--> Marking for collection #67 after 45707536 allocated bytes
+GC #67 freed 9819136 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 570574 ns (2 ms in average)
+In-use heap: 11% (1506 KiB pointers + 4479 KiB other)
+155 finalization entries; 3/0 short/long disappearing links alive
+53 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 35379 ns + 0 ms 821595 ns
+Complete collection took 5 ms 733104 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #68 after 37117216 allocated bytes
+GC #68 freed 37869696 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 2 ms 905795 ns (2 ms in average)
+In-use heap: 11% (1511 KiB pointers + 4545 KiB other)
+155 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 11167 ns + 0 ms 793403 ns
+Complete collection took 4 ms 617017 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #69 after 37139600 allocated bytes
+GC #69 freed 31636320 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 700478 ns (2 ms in average)
+In-use heap: 12% (1511 KiB pointers + 4659 KiB other)
+155 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14894 ns + 1 ms 292324 ns
+Complete collection took 6 ms 103513 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #70 after 36991376 allocated bytes
+GC #70 freed 31488224 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 4 ms 165168 ns (2 ms in average)
+In-use heap: 12% (1504 KiB pointers + 4724 KiB other)
+155 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 19383 ns + 1 ms 362514 ns
+Complete collection took 6 ms 489025 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #71 after 36986400 allocated bytes
+GC #71 freed 31511040 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 323830 ns (2 ms in average)
+In-use heap: 12% (1503 KiB pointers + 4634 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+3 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14538 ns + 0 ms 905383 ns
+Complete collection took 5 ms 139419 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #72 after 37079808 allocated bytes
+GC #72 freed 31660688 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 526931 ns (2 ms in average)
+In-use heap: 12% (1520 KiB pointers + 4658 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 13075 ns + 1 ms 45883 ns
+Complete collection took 5 ms 457783 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #73 after 37159744 allocated bytes
+GC #73 freed 31594416 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 2 ms 829368 ns (2 ms in average)
+In-use heap: 12% (1516 KiB pointers + 4871 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 11002 ns + 0 ms 757564 ns
+Complete collection took 4 ms 329345 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #74 after 36807744 allocated bytes
+GC #74 freed 31409248 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 2 ms 883777 ns (2 ms in average)
+In-use heap: 12% (1501 KiB pointers + 4823 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 11528 ns + 1 ms 379245 ns
+Complete collection took 5 ms 234362 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #75 after 36959200 allocated bytes
+GC #75 freed 31485152 bytes, heap 46088 KiB (+ 4808 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 4 ms 276425 ns (2 ms in average)
+In-use heap: 13% (1503 KiB pointers + 4773 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 15383 ns + 1 ms 428097 ns
+Complete collection took 6 ms 847654 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #76 after 37212560 allocated bytes
+GC #76 freed 31581024 bytes, heap 46088 KiB (+ 4808 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 973189 ns (2 ms in average)
+In-use heap: 13% (1506 KiB pointers + 4865 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 15093 ns + 1 ms 313480 ns
+Complete collection took 6 ms 103471 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #77 after 9161424 allocated bytes
+GC #77 freed 30533520 bytes, heap 46088 KiB (+ 4808 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 2 ms 680255 ns (2 ms in average)
+In-use heap: 13% (1498 KiB pointers + 4920 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16331 ns + 0 ms 642689 ns
+Complete collection took 3 ms 736563 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #78 after 37146544 allocated bytes
+GC #78 freed 8802896 bytes, heap 46088 KiB (+ 4808 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 646648 ns (2 ms in average)
+In-use heap: 14% (1516 KiB pointers + 5049 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 17434 ns + 1 ms 112759 ns
+Complete collection took 5 ms 669629 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #79 after 19511904 allocated bytes
+GC #79 freed 31062272 bytes, heap 46088 KiB (+ 4808 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 5 ms 380084 ns (2 ms in average)
+In-use heap: 14% (1518 KiB pointers + 4958 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14931 ns + 0 ms 789630 ns
+Complete collection took 6 ms 977956 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #80 after 37296512 allocated bytes
+GC #80 freed 17171520 bytes, heap 46088 KiB (+ 4808 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 236574 ns (2 ms in average)
+In-use heap: 14% (1497 KiB pointers + 5037 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 15826 ns + 1 ms 85110 ns
+Complete collection took 5 ms 268947 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #81 after 33953744 allocated bytes
+GC #81 freed 31568960 bytes, heap 46088 KiB (+ 4808 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 615040 ns (2 ms in average)
+In-use heap: 14% (1509 KiB pointers + 5110 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 13862 ns + 1 ms 101783 ns
+Complete collection took 5 ms 496688 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #82 after 37243120 allocated bytes
+GC #82 freed 29004752 bytes, heap 47196 KiB (+ 3700 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 417438 ns (2 ms in average)
+In-use heap: 14% (1506 KiB pointers + 5159 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 11200 ns + 0 ms 863968 ns
+Complete collection took 5 ms 101466 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #83 after 36864480 allocated bytes
+GC #83 freed 31545184 bytes, heap 47196 KiB (+ 3700 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 4 ms 154586 ns (2 ms in average)
+In-use heap: 13% (1504 KiB pointers + 5043 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16915 ns + 1 ms 409345 ns
+Complete collection took 6 ms 824683 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #84 after 14651520 allocated bytes
+GC #84 freed 31175888 bytes, heap 47196 KiB (+ 3700 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 4 ms 25325 ns (2 ms in average)
+In-use heap: 14% (1493 KiB pointers + 5156 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16174 ns + 0 ms 731799 ns
+Complete collection took 5 ms 417850 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #85 after 37480720 allocated bytes
+GC #85 freed 12911600 bytes, heap 47196 KiB (+ 3700 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 4 ms 168146 ns (2 ms in average)
+In-use heap: 14% (1486 KiB pointers + 5314 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 12267 ns + 1 ms 42451 ns
+Complete collection took 6 ms 47108 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #86 after 36902672 allocated bytes
+GC #86 freed 31545600 bytes, heap 47196 KiB (+ 3700 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 4 ms 508441 ns (2 ms in average)
+In-use heap: 14% (1518 KiB pointers + 5397 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 20030 ns + 1 ms 447424 ns
+Complete collection took 7 ms 152649 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #87 after 36627696 allocated bytes
+GC #87 freed 31428320 bytes, heap 47196 KiB (+ 3700 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 284968 ns (2 ms in average)
+In-use heap: 14% (1505 KiB pointers + 5305 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 18068 ns + 0 ms 886788 ns
+Complete collection took 4 ms 932427 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #88 after 37582224 allocated bytes
+GC #88 freed 31514304 bytes, heap 47196 KiB (+ 3700 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 6 ms 383682 ns (2 ms in average)
+In-use heap: 14% (1507 KiB pointers + 5401 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 23788 ns + 1 ms 638788 ns
+Complete collection took 9 ms 464148 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #89 after 36863152 allocated bytes
+GC #89 freed 31578608 bytes, heap 47196 KiB (+ 3700 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 4 ms 301524 ns (2 ms in average)
+In-use heap: 14% (1515 KiB pointers + 5451 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 19943 ns + 1 ms 602258 ns
+Complete collection took 6 ms 701497 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #90 after 36884256 allocated bytes
+GC #90 freed 31519856 bytes, heap 47196 KiB (+ 3700 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 4 ms 488263 ns (2 ms in average)
+In-use heap: 14% (1501 KiB pointers + 5509 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 19785 ns + 1 ms 307377 ns
+Complete collection took 7 ms 78003 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #91 after 27724848 allocated bytes
+GC #91 freed 31410944 bytes, heap 47196 KiB (+ 3700 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 444840 ns (2 ms in average)
+In-use heap: 14% (1516 KiB pointers + 5497 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 12371 ns + 0 ms 927494 ns
+Complete collection took 5 ms 267848 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #92 after 37744576 allocated bytes
+GC #92 freed 23824704 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 4 ms 444902 ns (2 ms in average)
+In-use heap: 14% (1514 KiB pointers + 5628 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16200 ns + 1 ms 548110 ns
+Complete collection took 7 ms 271050 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #93 after 36880928 allocated bytes
+GC #93 freed 31564400 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 4 ms 451185 ns (2 ms in average)
+In-use heap: 12% (1514 KiB pointers + 4838 KiB other)
+158 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 12429 ns + 1 ms 161125 ns
+Complete collection took 6 ms 626990 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #94 after 2146560 allocated bytes
+GC #94 freed 26633712 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 9 ms 879110 ns (2 ms in average)
+In-use heap: 16% (1507 KiB pointers + 6659 KiB other)
+159 finalization entries; 3/0 short/long disappearing links alive
+5 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 39871 ns + 0 ms 513799 ns
+Complete collection took 12 ms 275124 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #95 after 2530320 allocated bytes
+GC #95 freed 734320 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 5 ms 753825 ns (2 ms in average)
+In-use heap: 16% (1497 KiB pointers + 7018 KiB other)
+159 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 21851 ns + 0 ms 408308 ns
+Complete collection took 6 ms 755748 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #96 after 2905728 allocated bytes
+GC #96 freed 2089344 bytes, heap 50896 KiB (+ 0 KiB unmapped + 4160 KiB internal)
+World-stopped marking took 3 ms 593283 ns (2 ms in average)
+In-use heap: 16% (1485 KiB pointers + 6682 KiB other)
+159 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 14677 ns + 0 ms 335881 ns
+Complete collection took 4 ms 338091 ns
+Grow heap to 67280 KiB after 846832 bytes allocated
+{"games":25,"games_running":25,"games_refused":0,"games_performed_distinct":25,"game_performs":25,"form":"compact","p2p":"off","relay_out_messages_per_s":1997.8,"relay_out_kib_per_s":1040.9,"relay_in_messages_per_s":664.8,"relay_in_kib_per_s":205.3,"position_p50_ms":0.8,"position_p95_ms":3.1,"position_p99_ms":10.3,"position_samples":107934,"world_p50_ms":0.9,"world_p95_ms":3.0,"world_p99_ms":12.0,"world_samples":11736,"delivery_p50_ms":0.8,"delivery_p99_ms":10.4,"delivery_max_ms":56.7,"delivery_samples":119670,"messages_lost":0,"games_with_lost_messages":0,"messages_out_of_order":0,"messages_undelivered":0,"phones_gone":0,"measured_from_unix_s":1796349235.255,"measured_to_unix_s":1796349295.255,"signal_p95_ms":0.0,"signal_samples":0,"handshake_p95_ms":0.0,"handshake_samples":0,"screens":75,"screens_on_channel":0,"rejoins_welcomed":0,"rejoins_seat_proven":0,"rejoins_turned_away":0,"relay_cpu_percent":0.0,"relay_rss_mib":0.0,"caddy_cpu_percent":0.0,"caddy_rss_mib":0.0,"generator_cpu_percent":13.3,"combined_cpu_percent":0.0,"games_running_off":25,"relay_messages_per_game_s_off":106.51}
+Initiating full world-stop collection!
+
+--> Marking for collection #97 after 57830192 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #97 freed 8937936 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 11 ms 312877 ns (2 ms in average)
+In-use heap: 13% (1831 KiB pointers + 7180 KiB other)
+187 finalization entries; 3/0 short/long disappearing links alive
+56 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 39758 ns + 1 ms 762780 ns
+Complete collection took 14 ms 180058 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #98 after 53699856 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #98 freed 48305712 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 11 ms 96796 ns (2 ms in average)
+In-use heap: 13% (1832 KiB pointers + 7241 KiB other)
+187 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 18171 ns + 1 ms 480350 ns
+Complete collection took 13 ms 888923 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #99 after 53641712 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #99 freed 45790848 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 9 ms 821432 ns (2 ms in average)
+In-use heap: 13% (1831 KiB pointers + 7146 KiB other)
+187 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 17400 ns + 1 ms 384683 ns
+Complete collection took 12 ms 197324 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #100 after 53960352 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #100 freed 45956352 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 10 ms 98963 ns (2 ms in average)
+In-use heap: 13% (1824 KiB pointers + 7127 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+3 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 18834 ns + 1 ms 502970 ns
+Complete collection took 12 ms 784770 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #101 after 53993232 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #101 freed 46045840 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 10 ms 176682 ns (2 ms in average)
+In-use heap: 13% (1827 KiB pointers + 7373 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16675 ns + 1 ms 436789 ns
+Complete collection took 12 ms 780912 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #102 after 53664176 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #102 freed 45755920 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 12 ms 821129 ns (3 ms in average)
+In-use heap: 13% (1844 KiB pointers + 7432 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 24578 ns + 2 ms 71170 ns
+Complete collection took 16 ms 307143 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #103 after 53608240 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #103 freed 45647776 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 11 ms 225499 ns (3 ms in average)
+In-use heap: 13% (1810 KiB pointers + 7381 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 19918 ns + 2 ms 348604 ns
+Complete collection took 14 ms 696435 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #104 after 9121936 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #104 freed 43220352 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 8 ms 532068 ns (3 ms in average)
+In-use heap: 13% (1816 KiB pointers + 7434 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 24280 ns + 0 ms 762934 ns
+Complete collection took 9 ms 743518 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #105 after 53797232 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #105 freed 10357328 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 9 ms 430223 ns (3 ms in average)
+In-use heap: 13% (1843 KiB pointers + 7515 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 18542 ns + 1 ms 238275 ns
+Complete collection took 12 ms 28 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #106 after 2996816 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #106 freed 39780240 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 8 ms 848788 ns (3 ms in average)
+In-use heap: 13% (1836 KiB pointers + 7414 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 28617 ns + 0 ms 685827 ns
+Complete collection took 10 ms 18442 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #107 after 54056016 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #107 freed 8679280 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 11 ms 246659 ns (3 ms in average)
+In-use heap: 13% (1839 KiB pointers + 7563 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 15515 ns + 1 ms 448776 ns
+Complete collection took 14 ms 28777 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #108 after 17518192 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #108 freed 45076544 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 9 ms 726523 ns (3 ms in average)
+In-use heap: 14% (1842 KiB pointers + 7654 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 24539 ns + 0 ms 881069 ns
+Complete collection took 11 ms 156551 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #109 after 53826752 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #109 freed 15651360 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 9 ms 918582 ns (3 ms in average)
+In-use heap: 14% (1850 KiB pointers + 7712 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 15876 ns + 1 ms 578698 ns
+Complete collection took 12 ms 545325 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #110 after 34597792 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #110 freed 45600224 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 13 ms 433111 ns (3 ms in average)
+In-use heap: 13% (1863 KiB pointers + 7518 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 28518 ns + 1 ms 676236 ns
+Complete collection took 16 ms 352688 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #111 after 54289712 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #111 freed 30051136 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 11 ms 294867 ns (3 ms in average)
+In-use heap: 14% (1836 KiB pointers + 7855 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 20659 ns + 1 ms 667620 ns
+Complete collection took 14 ms 125827 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #112 after 53477984 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #112 freed 45728480 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 10 ms 317128 ns (3 ms in average)
+In-use heap: 14% (1830 KiB pointers + 7955 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16816 ns + 1 ms 409413 ns
+Complete collection took 12 ms 806681 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #113 after 3375376 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #113 freed 40163552 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 7 ms 859843 ns (3 ms in average)
+In-use heap: 14% (1825 KiB pointers + 7823 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 21174 ns + 0 ms 455107 ns
+Complete collection took 8 ms 793111 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #114 after 54360672 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #114 freed 8601376 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 13 ms 235054 ns (3 ms in average)
+In-use heap: 14% (1838 KiB pointers + 7977 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 21464 ns + 2 ms 113373 ns
+Complete collection took 16 ms 932117 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #115 after 53545776 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #115 freed 45862112 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 9 ms 172004 ns (3 ms in average)
+In-use heap: 14% (1814 KiB pointers + 8077 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 15700 ns + 1 ms 308931 ns
+Complete collection took 11 ms 561026 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #116 after 31371984 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #116 freed 45532864 bytes, heap 67280 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 10 ms 181014 ns (3 ms in average)
+In-use heap: 14% (1845 KiB pointers + 7980 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 26997 ns + 1 ms 63429 ns
+Complete collection took 12 ms 445556 ns
+Grow heap to 83664 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #117 after 72339632 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #117 freed 27209392 bytes, heap 83664 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 11 ms 881923 ns (3 ms in average)
+In-use heap: 12% (1821 KiB pointers + 8314 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 22373 ns + 2 ms 8519 ns
+Complete collection took 15 ms 686577 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #118 after 71254464 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #118 freed 61036000 bytes, heap 83664 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 15 ms 241062 ns (4 ms in average)
+In-use heap: 12% (1851 KiB pointers + 8221 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 26126 ns + 2 ms 882574 ns
+Complete collection took 20 ms 155538 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #119 after 29788176 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #119 freed 60632064 bytes, heap 83664 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 11 ms 402867 ns (4 ms in average)
+In-use heap: 11% (1842 KiB pointers + 8142 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 20736 ns + 1 ms 508959 ns
+Complete collection took 14 ms 131266 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #120 after 72418736 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #120 freed 26124384 bytes, heap 83664 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 15 ms 489085 ns (4 ms in average)
+In-use heap: 12% (1850 KiB pointers + 8563 KiB other)
+190 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 28683 ns + 3 ms 197374 ns
+Complete collection took 20 ms 666775 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #121 after 42698080 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #121 freed 60625120 bytes, heap 83664 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 13 ms 264721 ns (4 ms in average)
+In-use heap: 11% (1852 KiB pointers + 7520 KiB other)
+189 finalization entries; 3/0 short/long disappearing links alive
+1 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 26968 ns + 1 ms 828233 ns
+Complete collection took 16 ms 553755 ns
+Grow heap to 100048 KiB after 1809024 bytes allocated
+{"games":32,"games_running":32,"games_refused":0,"games_performed_distinct":32,"game_performs":32,"form":"compact","p2p":"off","relay_out_messages_per_s":2555.9,"relay_out_kib_per_s":1333.4,"relay_in_messages_per_s":850.5,"relay_in_kib_per_s":263.1,"position_p50_ms":1.6,"position_p95_ms":6.5,"position_p99_ms":31.1,"position_samples":138090,"world_p50_ms":1.1,"world_p95_ms":8.0,"world_p99_ms":32.5,"world_samples":15006,"delivery_p50_ms":1.6,"delivery_p99_ms":31.1,"delivery_max_ms":77.0,"delivery_samples":153096,"messages_lost":0,"games_with_lost_messages":0,"messages_out_of_order":0,"messages_undelivered":0,"phones_gone":0,"measured_from_unix_s":1796349306.54,"measured_to_unix_s":1796349366.54,"signal_p95_ms":0.0,"signal_samples":0,"handshake_p95_ms":0.0,"handshake_samples":0,"screens":96,"screens_on_channel":0,"rejoins_welcomed":0,"rejoins_seat_proven":0,"rejoins_turned_away":0,"relay_cpu_percent":0.0,"relay_rss_mib":0.0,"caddy_cpu_percent":0.0,"caddy_rss_mib":0.0,"generator_cpu_percent":15.0,"combined_cpu_percent":0.0,"games_running_off":32,"relay_messages_per_game_s_off":106.45}

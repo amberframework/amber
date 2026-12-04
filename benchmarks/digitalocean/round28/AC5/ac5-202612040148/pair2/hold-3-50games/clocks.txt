@@ -1,0 +1,12 @@
+== load generator
+1796350232.651775622
+ServerAddress=185.125.190.56
+RootDistanceMaxUSec=5s
+NTPMessage={ Leap=0, Version=4, Mode=4, Stratum=2, Precision=-25, RootDelay=6.622ms, RootDispersion=1.098ms, Reference=1D586304, OriginateTimestamp=Fri 2026-12-04 02:07:40 UTC, ReceiveTimestamp=Fri 2026-12-04 02:07:40 UTC, TransmitTimestamp=Fri 2026-12-04 02:07:40 UTC, DestinationTimestamp=Fri 2026-12-04 02:07:40 UTC, Ignored=no, PacketCount=5, Jitter=7.979ms }
+System clock synchronized: yes
+== target
+1796350232.909837358
+ServerAddress=185.125.190.58
+RootDistanceMaxUSec=5s
+NTPMessage={ Leap=0, Version=4, Mode=4, Stratum=2, Precision=-25, RootDelay=1.129ms, RootDispersion=427us, Reference=DA45F1D0, OriginateTimestamp=Fri 2026-12-04 02:06:43 UTC, ReceiveTimestamp=Fri 2026-12-04 02:06:43 UTC, TransmitTimestamp=Fri 2026-12-04 02:06:43 UTC, DestinationTimestamp=Fri 2026-12-04 02:06:43 UTC, Ignored=yes, PacketCount=6, Jitter=6.660ms }
+System clock synchronized: yes

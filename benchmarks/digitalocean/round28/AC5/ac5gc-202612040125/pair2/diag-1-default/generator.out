@@ -1,0 +1,2240 @@
+Grow heap to 256 KiB after 0 bytes allocated
+Grew heap sections array to 32 elements
+Number of processors: 8
+Will retry suspend and restart signals if necessary
+Initiating full world-stop collection!
+
+--> Marking for collection #1 after 0 allocated bytes
+GC #1 freed 0 bytes, heap 256 KiB (+ 0 KiB unmapped + 768 KiB internal)
+World-stopped marking took 0 ms 64825 ns (0 ms in average)
+In-use heap: 0% (0 KiB pointers + 0 KiB other)
+0 finalization entries; 0/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 1256 ns + 0 ms 6805 ns
+Complete collection took 0 ms 116965 ns
+Adding block map for size of 3 granules (48 bytes)
+Adding block map for size of 4 granules (64 bytes)
+Adding block map for size of 2 granules (32 bytes)
+Grew fo table to 2 entries
+Adding block map for size of 14 granules (224 bytes)
+Adding block map for size of 11 granules (176 bytes)
+Adding block map for size of 16 granules (256 bytes)
+Adding block map for size of 1 granules (16 bytes)
+Adding block map for size of 17 granules (272 bytes)
+Adding block map for size of 0 granules (0 bytes)
+Grew fo table to 4 entries
+Adding block map for size of 42 granules (672 bytes)
+Adding block map for size of 5 granules (80 bytes)
+Grew fo table to 8 entries
+Adding block map for size of 13 granules (208 bytes)
+Adding block map for size of 9 granules (144 bytes)
+Grew fo table to 16 entries
+Adding block map for size of 6 granules (96 bytes)
+Started 7 mark helper threads
+Adding block map for size of 64 granules (1024 bytes)
+Adding block map for size of 7 granules (112 bytes)
+Grew fo table to 32 entries
+Adding block map for size of 84 granules (1344 bytes)
+Adding block map for size of 23 granules (368 bytes)
+Adding block map for size of 28 granules (448 bytes)
+Adding block map for size of 128 granules (2048 bytes)
+Grow heap to 512 KiB after 114720 bytes allocated
+Grow heap to 844 KiB after 279168 bytes allocated
+Adding block map for size of 19 granules (304 bytes)
+Initiating full world-stop collection!
+
+--> Marking for collection #2 after 767056 allocated bytes
+GC #2 freed 0 bytes, heap 844 KiB (+ 0 KiB unmapped + 832 KiB internal)
+World-stopped marking took 5 ms 205920 ns (2 ms in average)
+In-use heap: 69% (239 KiB pointers + 343 KiB other)
+19 finalization entries; 0/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 6653 ns + 0 ms 43226 ns
+Complete collection took 5 ms 315893 ns
+Grew dl table to 2 entries
+Adding block map for size of 15 granules (240 bytes)
+Adding block map for size of 8 granules (128 bytes)
+Grow heap to 1128 KiB after 143104 bytes allocated
+Adding block map for size of 32 granules (512 bytes)
+Adding block map for size of 12 granules (192 bytes)
+Adding block map for size of 22 granules (352 bytes)
+Grew fo table to 64 entries
+Adding block map for size of 21 granules (336 bytes)
+Adding block map for size of 10 granules (160 bytes)
+{"form":"compact","url":"wss://10.160.0.4:8443/sample_game/ws","positions_per_second":6.0,"snapshots_per_second":2.61,"allowance_ms":0.0,"snapshots_per_second_all_channel":0.86,"snapshot_rates_source":"defaults: rates.md, gr1/snapshot-rate client (planter growth in 24ths, commit 07c064b), active play","p2p":"off","turn":"off","relay_only_game_share":0.0,"relay_only_screen_share":0.0,"relay_only_screen_share_counts":"screens","game_offset":0,"workers":6,"tcp_nodelay":"on","world_bytes":2500,"step_seconds":60,"warmup_seconds":10,"latency_limit_ms":100000.0,"delivery_p99_limit_ms":50.0,"strain_on_loss":true,"drain_seconds":1.0}
+Adding block map for size of 20 granules (320 bytes)
+Grow heap to 1508 KiB after 377888 bytes allocated
+Grew fo table to 128 entries
+Adding block map for size of 18 granules (288 bytes)
+Initiating full world-stop collection!
+
+--> Marking for collection #3 after 762912 allocated bytes
+GC #3 freed 22160 bytes, heap 1508 KiB (+ 0 KiB unmapped + 832 KiB internal)
+World-stopped marking took 2 ms 595378 ns (2 ms in average)
+In-use heap: 54% (339 KiB pointers + 483 KiB other)
+67 finalization entries; 3/0 short/long disappearing links alive
+7 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 13562 ns + 0 ms 59755 ns
+Complete collection took 2 ms 723872 ns
+Grow heap to 2012 KiB after 433488 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #4 after 919648 allocated bytes
+GC #4 freed 449280 bytes, heap 2012 KiB (+ 0 KiB unmapped + 832 KiB internal)
+World-stopped marking took 2 ms 53044 ns (2 ms in average)
+In-use heap: 54% (441 KiB pointers + 663 KiB other)
+73 finalization entries; 3/0 short/long disappearing links alive
+13 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 16492 ns + 0 ms 95773 ns
+Complete collection took 2 ms 249291 ns
+Grow heap to 2688 KiB after 537632 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #5 after 1223616 allocated bytes
+GC #5 freed 556864 bytes, heap 2688 KiB (+ 0 KiB unmapped + 1088 KiB internal)
+World-stopped marking took 4 ms 496429 ns (2 ms in average)
+In-use heap: 56% (588 KiB pointers + 917 KiB other)
+86 finalization entries; 3/0 short/long disappearing links alive
+17 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 25655 ns + 0 ms 153309 ns
+Complete collection took 4 ms 821061 ns
+Grow heap to 3588 KiB after 620848 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #6 after 1600432 allocated bytes
+GC #6 freed 710560 bytes, heap 3588 KiB (+ 0 KiB unmapped + 1088 KiB internal)
+World-stopped marking took 3 ms 349716 ns (2 ms in average)
+In-use heap: 56% (741 KiB pointers + 1270 KiB other)
+98 finalization entries; 3/0 short/long disappearing links alive
+24 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 27495 ns + 0 ms 73469 ns
+Complete collection took 3 ms 553239 ns
+Grow heap to 4788 KiB after 748336 bytes allocated
+Grew fo table to 256 entries
+Initiating full world-stop collection!
+
+--> Marking for collection #7 after 2093297 allocated bytes
+GC #7 freed 932256 bytes, heap 4788 KiB (+ 0 KiB unmapped + 1088 KiB internal)
+World-stopped marking took 7 ms 793196 ns (3 ms in average)
+In-use heap: 54% (941 KiB pointers + 1653 KiB other)
+114 finalization entries; 3/0 short/long disappearing links alive
+30 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 40401 ns + 0 ms 102029 ns
+Complete collection took 8 ms 82339 ns
+Grow heap to 6392 KiB after 1125360 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #8 after 2908112 allocated bytes
+GC #8 freed 1307024 bytes, heap 6392 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 4 ms 201883 ns (3 ms in average)
+In-use heap: 52% (1178 KiB pointers + 2192 KiB other)
+134 finalization entries; 3/0 short/long disappearing links alive
+40 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 45651 ns + 0 ms 167188 ns
+Complete collection took 4 ms 605291 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #9 after 1686848 allocated bytes
+GC #9 freed 1649488 bytes, heap 6392 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 5 ms 207027 ns (3 ms in average)
+In-use heap: 59% (1310 KiB pointers + 2472 KiB other)
+147 finalization entries; 3/0 short/long disappearing links alive
+23 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 32658 ns + 0 ms 155337 ns
+Complete collection took 5 ms 533361 ns
+Grow heap to 8528 KiB after 703984 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #10 after 3422208 allocated bytes
+GC #10 freed 1305776 bytes, heap 8528 KiB (+ 0 KiB unmapped + 1344 KiB internal)
+World-stopped marking took 5 ms 802542 ns (3 ms in average)
+In-use heap: 53% (1603 KiB pointers + 2958 KiB other)
+167 finalization entries; 3/0 short/long disappearing links alive
+43 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 40607 ns + 0 ms 107936 ns
+Complete collection took 6 ms 134944 ns
+Grow heap to 11372 KiB after 1971152 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #11 after 5171280 allocated bytes
+GC #11 freed 2337216 bytes, heap 11372 KiB (+ 0 KiB unmapped + 1600 KiB internal)
+World-stopped marking took 5 ms 276836 ns (3 ms in average)
+In-use heap: 51% (1908 KiB pointers + 3933 KiB other)
+198 finalization entries; 3/0 short/long disappearing links alive
+59 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 46558 ns + 0 ms 209187 ns
+Complete collection took 5 ms 757757 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #12 after 2892736 allocated bytes
+Mark stack overflow; current size: 4096 entries
+GC #12 freed 2811584 bytes, heap 11372 KiB (+ 0 KiB unmapped + 1600 KiB internal)
+World-stopped marking took 17 ms 992808 ns (4 ms in average)
+In-use heap: 56% (2058 KiB pointers + 4370 KiB other)
+215 finalization entries; 3/0 short/long disappearing links alive
+34 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 48571 ns + 0 ms 280845 ns
+Complete collection took 18 ms 541905 ns
+Grow heap to 15164 KiB after 1354960 bytes allocated
+Grew fo table to 512 entries
+Initiating full world-stop collection!
+
+--> Marking for collection #13 after 6299409 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #13 freed 2466656 bytes, heap 15164 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 17 ms 468067 ns (5 ms in average)
+In-use heap: 50% (2450 KiB pointers + 5170 KiB other)
+244 finalization entries; 3/0 short/long disappearing links alive
+61 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 86906 ns + 0 ms 282330 ns
+Complete collection took 18 ms 220570 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #14 after 4134912 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #14 freed 3858800 bytes, heap 15164 KiB (+ 0 KiB unmapped + 1856 KiB internal)
+World-stopped marking took 16 ms 593266 ns (6 ms in average)
+In-use heap: 55% (2645 KiB pointers + 5779 KiB other)
+264 finalization entries; 3/0 short/long disappearing links alive
+43 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 98468 ns + 0 ms 353449 ns
+Complete collection took 17 ms 330020 ns
+Grow heap to 20224 KiB after 2113104 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #15 after 8583456 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #15 freed 3437376 bytes, heap 20224 KiB (+ 0 KiB unmapped + 2368 KiB internal)
+World-stopped marking took 19 ms 991008 ns (7 ms in average)
+In-use heap: 49% (3111 KiB pointers + 6970 KiB other)
+302 finalization entries; 3/0 short/long disappearing links alive
+73 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 92810 ns + 0 ms 528231 ns
+Complete collection took 20 ms 991890 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #16 after 5622800 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #16 freed 5230208 bytes, heap 20224 KiB (+ 0 KiB unmapped + 2368 KiB internal)
+World-stopped marking took 20 ms 236231 ns (8 ms in average)
+In-use heap: 54% (3341 KiB pointers + 7688 KiB other)
+322 finalization entries; 3/0 short/long disappearing links alive
+43 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 83435 ns + 0 ms 447234 ns
+Complete collection took 21 ms 119831 ns
+Grow heap to 26968 KiB after 3542976 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #17 after 11635088 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #17 freed 4607664 bytes, heap 26968 KiB (+ 0 KiB unmapped + 2880 KiB internal)
+World-stopped marking took 27 ms 147832 ns (9 ms in average)
+In-use heap: 46% (3877 KiB pointers + 8782 KiB other)
+368 finalization entries; 3/0 short/long disappearing links alive
+89 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 142436 ns + 0 ms 463961 ns
+Complete collection took 28 ms 300153 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #18 after 7893488 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #18 freed 6974112 bytes, heap 26968 KiB (+ 0 KiB unmapped + 2880 KiB internal)
+World-stopped marking took 33 ms 658861 ns (10 ms in average)
+In-use heap: 48% (3865 KiB pointers + 9149 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+1 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 71779 ns + 0 ms 713328 ns
+Complete collection took 34 ms 839768 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #19 after 6856960 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #19 freed 5918896 bytes, heap 26968 KiB (+ 0 KiB unmapped + 2880 KiB internal)
+World-stopped marking took 25 ms 687728 ns (11 ms in average)
+In-use heap: 48% (3849 KiB pointers + 9295 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 54748 ns + 0 ms 836969 ns
+Complete collection took 27 ms 209483 ns
+Grow heap to 36020 KiB after 4981296 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #20 after 16722320 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #20 freed 6477744 bytes, heap 36020 KiB (+ 0 KiB unmapped + 3392 KiB internal)
+World-stopped marking took 22 ms 190177 ns (11 ms in average)
+In-use heap: 36% (3929 KiB pointers + 9337 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 44519 ns + 0 ms 752444 ns
+Complete collection took 23 ms 582164 ns
+Grow heap to 48104 KiB after 64080 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #21 after 29049232 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #21 freed 14154416 bytes, heap 48104 KiB (+ 0 KiB unmapped + 4416 KiB internal)
+World-stopped marking took 24 ms 141617 ns (12 ms in average)
+In-use heap: 27% (3896 KiB pointers + 9174 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 58208 ns + 1 ms 269985 ns
+Complete collection took 26 ms 299090 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #22 after 29365904 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #22 freed 24883232 bytes, heap 48104 KiB (+ 0 KiB unmapped + 4416 KiB internal)
+World-stopped marking took 26 ms 884964 ns (13 ms in average)
+In-use heap: 28% (3959 KiB pointers + 9524 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 43966 ns + 1 ms 124620 ns
+Complete collection took 29 ms 22747 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #23 after 28718272 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #23 freed 24382064 bytes, heap 48104 KiB (+ 0 KiB unmapped + 4416 KiB internal)
+World-stopped marking took 27 ms 273352 ns (13 ms in average)
+In-use heap: 27% (3938 KiB pointers + 9327 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 69374 ns + 1 ms 447085 ns
+Complete collection took 29 ms 829300 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #24 after 28914864 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #24 freed 24733296 bytes, heap 48104 KiB (+ 0 KiB unmapped + 4416 KiB internal)
+World-stopped marking took 33 ms 606675 ns (14 ms in average)
+In-use heap: 27% (3938 KiB pointers + 9506 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 59665 ns + 1 ms 664241 ns
+Complete collection took 36 ms 672933 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #25 after 6148656 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #25 freed 18098544 bytes, heap 48104 KiB (+ 0 KiB unmapped + 4416 KiB internal)
+World-stopped marking took 23 ms 634204 ns (14 ms in average)
+In-use heap: 28% (3914 KiB pointers + 9587 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 37769 ns + 1 ms 113470 ns
+Complete collection took 25 ms 877264 ns
+Grow heap to 64388 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #26 after 45142320 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #26 freed 11534768 bytes, heap 64388 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 25 ms 565081 ns (15 ms in average)
+In-use heap: 21% (3938 KiB pointers + 9731 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 66686 ns + 2 ms 224651 ns
+Complete collection took 29 ms 665424 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #27 after 44901168 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #27 freed 38241712 bytes, heap 64388 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 25 ms 311942 ns (15 ms in average)
+In-use heap: 21% (3939 KiB pointers + 9723 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 60590 ns + 2 ms 765641 ns
+Complete collection took 29 ms 573769 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #28 after 12168016 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #28 freed 34072048 bytes, heap 64388 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 31 ms 547590 ns (16 ms in average)
+In-use heap: 21% (3916 KiB pointers + 9846 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 174446 ns + 2 ms 193871 ns
+Complete collection took 36 ms 907167 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #29 after 44944128 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #29 freed 14352864 bytes, heap 64388 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 27 ms 493069 ns (16 ms in average)
+In-use heap: 21% (3989 KiB pointers + 9823 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 59141 ns + 2 ms 540602 ns
+Complete collection took 31 ms 244960 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #30 after 26186048 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #30 freed 37564176 bytes, heap 64388 KiB (+ 0 KiB unmapped + 5696 KiB internal)
+World-stopped marking took 23 ms 697287 ns (16 ms in average)
+In-use heap: 21% (3964 KiB pointers + 9955 KiB other)
+367 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 63412 ns + 1 ms 614554 ns
+Complete collection took 26 ms 294254 ns
+Grow heap to 80772 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #31 after 61526032 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #31 freed 22714016 bytes, heap 80772 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 24 ms 366419 ns (16 ms in average)
+In-use heap: 17% (3959 KiB pointers + 10045 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+4 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 42953 ns + 2 ms 315158 ns
+Complete collection took 29 ms 563725 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #32 after 61398176 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #32 freed 52192816 bytes, heap 80772 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 34 ms 914542 ns (17 ms in average)
+In-use heap: 17% (3989 KiB pointers + 10033 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 69717 ns + 3 ms 472594 ns
+Complete collection took 44 ms 910047 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #33 after 61469264 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #33 freed 52283888 bytes, heap 80772 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 28 ms 820539 ns (17 ms in average)
+In-use heap: 17% (3946 KiB pointers + 10239 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 41601 ns + 2 ms 240533 ns
+Complete collection took 33 ms 519575 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #34 after 34918656 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #34 freed 51668784 bytes, heap 80772 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 22 ms 858104 ns (17 ms in average)
+In-use heap: 17% (3971 KiB pointers + 10241 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 34505 ns + 1 ms 360317 ns
+Complete collection took 25 ms 585967 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #35 after 61286848 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #35 freed 30176864 bytes, heap 80772 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 26 ms 931193 ns (18 ms in average)
+In-use heap: 17% (3980 KiB pointers + 10471 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 60498 ns + 2 ms 171283 ns
+Complete collection took 30 ms 841411 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #36 after 40485520 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #36 freed 51429488 bytes, heap 80772 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 29 ms 38162 ns (18 ms in average)
+In-use heap: 17% (3961 KiB pointers + 10242 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 57000 ns + 2 ms 394264 ns
+Complete collection took 33 ms 408716 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #37 after 61198976 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #37 freed 35248448 bytes, heap 80772 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 27 ms 254627 ns (18 ms in average)
+In-use heap: 17% (3938 KiB pointers + 10134 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 59658 ns + 2 ms 820290 ns
+Complete collection took 32 ms 739881 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #38 after 10053168 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #38 freed 45109984 bytes, heap 80772 KiB (+ 0 KiB unmapped + 6976 KiB internal)
+World-stopped marking took 25 ms 192900 ns (18 ms in average)
+In-use heap: 17% (3919 KiB pointers + 10323 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 37667 ns + 1 ms 601750 ns
+Complete collection took 27 ms 935968 ns
+Grow heap to 97156 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #39 after 77849600 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #39 freed 15450576 bytes, heap 97156 KiB (+ 0 KiB unmapped + 8256 KiB internal)
+World-stopped marking took 26 ms 593253 ns (19 ms in average)
+In-use heap: 14% (3957 KiB pointers + 10230 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 64503 ns + 2 ms 938659 ns
+Complete collection took 31 ms 487724 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #40 after 11239568 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #40 freed 59237904 bytes, heap 97156 KiB (+ 0 KiB unmapped + 8256 KiB internal)
+World-stopped marking took 27 ms 946855 ns (19 ms in average)
+In-use heap: 14% (3938 KiB pointers + 10539 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 56356 ns + 1 ms 392534 ns
+Complete collection took 30 ms 447501 ns
+Grow heap to 113540 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #41 after 94001040 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #41 freed 16329952 bytes, heap 113540 KiB (+ 0 KiB unmapped + 9536 KiB internal)
+World-stopped marking took 38 ms 379072 ns (19 ms in average)
+In-use heap: 13% (3964 KiB pointers + 10822 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 69211 ns + 7 ms 132271 ns
+Complete collection took 48 ms 772633 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #42 after 16729136 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #42 freed 75020560 bytes, heap 113540 KiB (+ 0 KiB unmapped + 9536 KiB internal)
+World-stopped marking took 25 ms 809645 ns (19 ms in average)
+In-use heap: 12% (3953 KiB pointers + 10771 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 67365 ns + 2 ms 95228 ns
+Complete collection took 28 ms 921065 ns
+Grow heap to 129924 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #43 after 110408816 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #43 freed 19057536 bytes, heap 129924 KiB (+ 0 KiB unmapped + 10816 KiB internal)
+World-stopped marking took 26 ms 284725 ns (19 ms in average)
+In-use heap: 11% (3991 KiB pointers + 10964 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 46462 ns + 4 ms 74329 ns
+Complete collection took 33 ms 275415 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #44 after 28670640 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #44 freed 92102144 bytes, heap 129924 KiB (+ 0 KiB unmapped + 10816 KiB internal)
+World-stopped marking took 25 ms 146811 ns (20 ms in average)
+In-use heap: 11% (3981 KiB pointers + 11000 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 61245 ns + 2 ms 146557 ns
+Complete collection took 28 ms 728818 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #45 after 110141344 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #45 freed 26007312 bytes, heap 129924 KiB (+ 0 KiB unmapped + 10816 KiB internal)
+World-stopped marking took 33 ms 722338 ns (20 ms in average)
+In-use heap: 11% (4010 KiB pointers + 11100 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 55998 ns + 5 ms 708565 ns
+Complete collection took 42 ms 707310 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #46 after 63228208 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #46 freed 93412960 bytes, heap 129924 KiB (+ 0 KiB unmapped + 10816 KiB internal)
+World-stopped marking took 37 ms 693756 ns (20 ms in average)
+In-use heap: 11% (4011 KiB pointers + 11091 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 67767 ns + 3 ms 711457 ns
+Complete collection took 43 ms 430390 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #47 after 110486784 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #47 freed 54241408 bytes, heap 129924 KiB (+ 0 KiB unmapped + 10816 KiB internal)
+World-stopped marking took 44 ms 443914 ns (21 ms in average)
+In-use heap: 11% (4008 KiB pointers + 11226 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 44874 ns + 4 ms 104011 ns
+Complete collection took 53 ms 411504 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #48 after 106313600 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #48 freed 93690752 bytes, heap 129924 KiB (+ 0 KiB unmapped + 10816 KiB internal)
+World-stopped marking took 36 ms 675447 ns (21 ms in average)
+In-use heap: 11% (3969 KiB pointers + 11384 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 117788 ns + 5 ms 825898 ns
+Complete collection took 45 ms 439299 ns
+Grow heap to 146308 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #49 after 126949424 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #49 freed 90716000 bytes, heap 146308 KiB (+ 0 KiB unmapped + 12096 KiB internal)
+World-stopped marking took 37 ms 7560 ns (21 ms in average)
+In-use heap: 10% (4021 KiB pointers + 12043 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 67016 ns + 6 ms 503959 ns
+Complete collection took 47 ms 659625 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #50 after 125000096 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #50 freed 106832736 bytes, heap 146308 KiB (+ 0 KiB unmapped + 12096 KiB internal)
+World-stopped marking took 34 ms 297302 ns (22 ms in average)
+In-use heap: 10% (4004 KiB pointers + 11725 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 43001 ns + 6 ms 954841 ns
+Complete collection took 45 ms 185001 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #51 after 19342704 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #51 freed 102632496 bytes, heap 146308 KiB (+ 0 KiB unmapped + 12096 KiB internal)
+World-stopped marking took 28 ms 304283 ns (22 ms in average)
+In-use heap: 10% (3980 KiB pointers + 11957 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 53958 ns + 1 ms 944997 ns
+Complete collection took 37 ms 125556 ns
+Grow heap to 162692 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #52 after 143047536 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #52 freed 20986064 bytes, heap 162692 KiB (+ 0 KiB unmapped + 13376 KiB internal)
+World-stopped marking took 35 ms 388876 ns (22 ms in average)
+In-use heap: 10% (3997 KiB pointers + 12339 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 85263 ns + 6 ms 184296 ns
+Complete collection took 47 ms 27407 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #53 after 141015936 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #53 freed 120773408 bytes, heap 162692 KiB (+ 0 KiB unmapped + 13376 KiB internal)
+World-stopped marking took 40 ms 181741 ns (22 ms in average)
+In-use heap: 9% (4002 KiB pointers + 11918 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 71540 ns + 7 ms 699086 ns
+Complete collection took 52 ms 422790 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #54 after 54850624 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #54 freed 120208592 bytes, heap 162692 KiB (+ 0 KiB unmapped + 13376 KiB internal)
+World-stopped marking took 37 ms 541248 ns (23 ms in average)
+In-use heap: 10% (4004 KiB pointers + 12381 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 63270 ns + 3 ms 374801 ns
+Complete collection took 43 ms 371197 ns
+Grow heap to 179076 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #55 after 159594384 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #55 freed 47290704 bytes, heap 179076 KiB (+ 0 KiB unmapped + 14656 KiB internal)
+World-stopped marking took 41 ms 236982 ns (23 ms in average)
+In-use heap: 9% (3996 KiB pointers + 12423 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 88072 ns + 8 ms 776895 ns
+Complete collection took 55 ms 467303 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #56 after 157850832 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #56 freed 135222912 bytes, heap 179076 KiB (+ 0 KiB unmapped + 14656 KiB internal)
+World-stopped marking took 40 ms 642396 ns (23 ms in average)
+In-use heap: 9% (3997 KiB pointers + 12796 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 84378 ns + 9 ms 923739 ns
+Complete collection took 55 ms 582073 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #57 after 105769616 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #57 freed 134742688 bytes, heap 179076 KiB (+ 0 KiB unmapped + 14656 KiB internal)
+World-stopped marking took 36 ms 503375 ns (23 ms in average)
+In-use heap: 9% (4005 KiB pointers + 12847 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 42549 ns + 4 ms 899818 ns
+Complete collection took 44 ms 894197 ns
+Grow heap to 195460 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #58 after 171648736 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #58 freed 90393648 bytes, heap 195460 KiB (+ 0 KiB unmapped + 15424 KiB internal)
+World-stopped marking took 41 ms 611143 ns (24 ms in average)
+In-use heap: 9% (4047 KiB pointers + 13600 KiB other)
+369 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 61370 ns + 8 ms 300708 ns
+Complete collection took 56 ms 36147 ns
+Grow heap to 211844 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #59 after 20835488 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #59 freed 134346176 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15424 KiB internal)
+World-stopped marking took 32 ms 46551 ns (24 ms in average)
+In-use heap: 11% (3967 KiB pointers + 21449 KiB other)
+371 finalization entries; 3/0 short/long disappearing links alive
+4 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 72705 ns + 2 ms 780107 ns
+Complete collection took 38 ms 687090 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #60 after 8133456 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #60 freed 8683568 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15424 KiB internal)
+World-stopped marking took 26 ms 971975 ns (24 ms in average)
+In-use heap: 10% (3968 KiB pointers + 18090 KiB other)
+371 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 43689 ns + 1 ms 652082 ns
+Complete collection took 29 ms 702854 ns
+{"games":75,"games_running":75,"games_refused":0,"games_performed_distinct":75,"game_performs":75,"form":"compact","p2p":"off","relay_out_messages_per_s":5977.6,"relay_out_kib_per_s":3115.8,"relay_in_messages_per_s":1989.0,"relay_in_kib_per_s":614.0,"position_p50_ms":3.5,"position_p95_ms":14.1,"position_p99_ms":32.5,"position_samples":322837,"world_p50_ms":1.9,"world_p95_ms":11.7,"world_p99_ms":25.7,"world_samples":35223,"delivery_p50_ms":3.4,"delivery_p99_ms":32.1,"delivery_max_ms":67.1,"delivery_samples":358060,"messages_lost":0,"games_with_lost_messages":0,"messages_out_of_order":0,"messages_undelivered":0,"phones_gone":0,"measured_from_unix_s":1796347969.759,"measured_to_unix_s":1796348029.759,"signal_p95_ms":0.0,"signal_samples":0,"handshake_p95_ms":0.0,"handshake_samples":0,"screens":225,"screens_on_channel":0,"rejoins_welcomed":0,"rejoins_seat_proven":0,"rejoins_turned_away":0,"relay_cpu_percent":0.0,"relay_rss_mib":0.0,"caddy_cpu_percent":0.0,"caddy_rss_mib":0.0,"generator_cpu_percent":43.3,"combined_cpu_percent":0.0,"games_running_off":75,"relay_messages_per_game_s_off":106.22}
+Grew fo table to 1024 entries
+Initiating full world-stop collection!
+
+--> Marking for collection #61 after 186335697 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #61 freed 24498240 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 43 ms 619036 ns (24 ms in average)
+In-use heap: 13% (5164 KiB pointers + 23263 KiB other)
+471 finalization entries; 3/0 short/long disappearing links alive
+200 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 177829 ns + 6 ms 812270 ns
+Complete collection took 56 ms 597961 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #62 after 62672608 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #62 freed 151046656 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 35 ms 449562 ns (24 ms in average)
+In-use heap: 13% (5174 KiB pointers + 24122 KiB other)
+471 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 116278 ns + 3 ms 735493 ns
+Complete collection took 41 ms 958296 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #63 after 70016704 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #63 freed 53188848 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 43 ms 257015 ns (25 ms in average)
+In-use heap: 13% (5189 KiB pointers + 23665 KiB other)
+471 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 82305 ns + 4 ms 430483 ns
+Complete collection took 50 ms 864873 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #64 after 90534032 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #64 freed 60592624 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 43 ms 519794 ns (25 ms in average)
+In-use heap: 13% (5136 KiB pointers + 24252 KiB other)
+471 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 85173 ns + 5 ms 439969 ns
+Complete collection took 52 ms 684320 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #65 after 108967888 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #65 freed 76415712 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 40 ms 552972 ns (25 ms in average)
+In-use heap: 13% (5151 KiB pointers + 23979 KiB other)
+471 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 62662 ns + 5 ms 68770 ns
+Complete collection took 49 ms 938613 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #66 after 171897584 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #66 freed 93603376 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 52 ms 578108 ns (26 ms in average)
+In-use heap: 13% (5156 KiB pointers + 24108 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+3 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 117282 ns + 8 ms 451522 ns
+Complete collection took 66 ms 956111 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #67 after 70577008 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #67 freed 144508832 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 47 ms 454471 ns (26 ms in average)
+In-use heap: 13% (5141 KiB pointers + 23540 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 111419 ns + 5 ms 471314 ns
+Complete collection took 59 ms 227012 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #68 after 57020416 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #68 freed 60804880 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 42 ms 794404 ns (26 ms in average)
+In-use heap: 13% (5113 KiB pointers + 23666 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 89413 ns + 3 ms 270767 ns
+Complete collection took 48 ms 400427 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #69 after 72702624 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #69 freed 49198176 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 45 ms 105781 ns (26 ms in average)
+In-use heap: 12% (5179 KiB pointers + 21146 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 112868 ns + 3 ms 894336 ns
+Complete collection took 52 ms 635939 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #70 after 87964624 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #70 freed 64548496 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 46 ms 711825 ns (27 ms in average)
+In-use heap: 12% (5140 KiB pointers + 21263 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 76389 ns + 3 ms 939823 ns
+Complete collection took 54 ms 262073 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #71 after 112472352 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #71 freed 75165776 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 43 ms 837261 ns (27 ms in average)
+In-use heap: 12% (5148 KiB pointers + 21971 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 72710 ns + 5 ms 889699 ns
+Complete collection took 55 ms 456975 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #72 after 136858256 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #72 freed 94932688 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 58 ms 281042 ns (27 ms in average)
+In-use heap: 12% (5141 KiB pointers + 21657 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 65815 ns + 7 ms 378735 ns
+Complete collection took 82 ms 305227 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #73 after 171257584 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #73 freed 117230304 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 54 ms 762118 ns (28 ms in average)
+In-use heap: 12% (5123 KiB pointers + 22123 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 117016 ns + 11 ms 255485 ns
+Complete collection took 83 ms 673311 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #74 after 171273216 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #74 freed 145386992 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 54 ms 448046 ns (28 ms in average)
+In-use heap: 13% (5192 KiB pointers + 22462 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 93990 ns + 9 ms 555856 ns
+Complete collection took 74 ms 224899 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #75 after 49512912 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #75 freed 142763824 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 52 ms 806977 ns (28 ms in average)
+In-use heap: 12% (5172 KiB pointers + 22308 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 98761 ns + 5 ms 139205 ns
+Complete collection took 65 ms 57268 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #76 after 171539904 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #76 freed 45035152 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 56 ms 287121 ns (29 ms in average)
+In-use heap: 13% (5138 KiB pointers + 22933 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 98185 ns + 8 ms 324380 ns
+Complete collection took 69 ms 990490 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #77 after 98621760 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #77 freed 144807824 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 45 ms 123474 ns (29 ms in average)
+In-use heap: 12% (5191 KiB pointers + 22331 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 79574 ns + 4 ms 429294 ns
+Complete collection took 53 ms 792144 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #78 after 172186608 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #78 freed 85670592 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 53 ms 403587 ns (29 ms in average)
+In-use heap: 13% (5139 KiB pointers + 22935 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 95496 ns + 9 ms 558504 ns
+Complete collection took 69 ms 102458 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #79 after 169238304 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #79 freed 145685104 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 55 ms 406769 ns (29 ms in average)
+In-use heap: 13% (5134 KiB pointers + 23565 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 105613 ns + 9 ms 282665 ns
+Complete collection took 75 ms 35754 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #80 after 171758608 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #80 freed 144034432 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 51 ms 121140 ns (30 ms in average)
+In-use heap: 13% (5232 KiB pointers + 23974 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 227899 ns + 9 ms 535555 ns
+Complete collection took 68 ms 824760 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #81 after 169315424 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #81 freed 144932320 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 51 ms 71512 ns (30 ms in average)
+In-use heap: 13% (5189 KiB pointers + 24074 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 110624 ns + 10 ms 578137 ns
+Complete collection took 67 ms 835161 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #82 after 85467744 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #82 freed 143750528 bytes, heap 211844 KiB (+ 0 KiB unmapped + 15936 KiB internal)
+World-stopped marking took 46 ms 858620 ns (30 ms in average)
+In-use heap: 13% (5184 KiB pointers + 24073 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 100504 ns + 5 ms 876295 ns
+Complete collection took 55 ms 770163 ns
+Grow heap to 228228 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #83 after 190704064 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #83 freed 74139360 bytes, heap 228228 KiB (+ 0 KiB unmapped + 17472 KiB internal)
+World-stopped marking took 56 ms 61380 ns (30 ms in average)
+In-use heap: 12% (5194 KiB pointers + 23639 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 101639 ns + 11 ms 576714 ns
+Complete collection took 74 ms 682797 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #84 after 189289200 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #84 freed 162375792 bytes, heap 228228 KiB (+ 0 KiB unmapped + 17472 KiB internal)
+World-stopped marking took 64 ms 247630 ns (31 ms in average)
+In-use heap: 12% (5174 KiB pointers + 23892 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 105405 ns + 10 ms 814177 ns
+Complete collection took 81 ms 740920 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #85 after 61182576 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #85 freed 159601696 bytes, heap 228228 KiB (+ 0 KiB unmapped + 17472 KiB internal)
+World-stopped marking took 43 ms 96971 ns (31 ms in average)
+In-use heap: 12% (5179 KiB pointers + 24053 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 102972 ns + 4 ms 775783 ns
+Complete collection took 52 ms 225694 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #86 after 88662928 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #86 freed 53701344 bytes, heap 228228 KiB (+ 0 KiB unmapped + 17472 KiB internal)
+World-stopped marking took 44 ms 788985 ns (31 ms in average)
+In-use heap: 12% (5134 KiB pointers + 24298 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 90650 ns + 4 ms 183164 ns
+Complete collection took 52 ms 866610 ns
+Grow heap to 244612 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #87 after 211026048 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #87 freed 76060944 bytes, heap 244612 KiB (+ 0 KiB unmapped + 19008 KiB internal)
+World-stopped marking took 49 ms 837680 ns (31 ms in average)
+In-use heap: 12% (5174 KiB pointers + 25608 KiB other)
+474 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 74161 ns + 8 ms 628644 ns
+Complete collection took 64 ms 424102 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #88 after 179053360 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #88 freed 176814880 bytes, heap 244612 KiB (+ 0 KiB unmapped + 19008 KiB internal)
+World-stopped marking took 90 ms 494288 ns (32 ms in average)
+In-use heap: 10% (5225 KiB pointers + 21347 KiB other)
+473 finalization entries; 3/0 short/long disappearing links alive
+1 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 105954 ns + 10 ms 294227 ns
+Complete collection took 106 ms 193062 ns
+Grow heap to 260996 KiB after 0 bytes allocated
+Initiating full world-stop collection!
+
+--> Marking for collection #89 after 9449712 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #89 freed 135461728 bytes, heap 260996 KiB (+ 0 KiB unmapped + 19008 KiB internal)
+World-stopped marking took 51 ms 619189 ns (32 ms in average)
+In-use heap: 11% (5200 KiB pointers + 25318 KiB other)
+476 finalization entries; 3/0 short/long disappearing links alive
+3 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 106326 ns + 3 ms 702545 ns
+Complete collection took 64 ms 600608 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #90 after 14885936 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #90 freed 10380928 bytes, heap 260996 KiB (+ 0 KiB unmapped + 19008 KiB internal)
+World-stopped marking took 46 ms 506272 ns (32 ms in average)
+In-use heap: 13% (5131 KiB pointers + 30368 KiB other)
+475 finalization entries; 3/0 short/long disappearing links alive
+1 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 105984 ns + 3 ms 442001 ns
+Complete collection took 52 ms 419873 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #91 after 10477488 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #91 freed 8623376 bytes, heap 260996 KiB (+ 0 KiB unmapped + 19008 KiB internal)
+World-stopped marking took 43 ms 508604 ns (32 ms in average)
+In-use heap: 13% (5116 KiB pointers + 30179 KiB other)
+475 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 595412 ns + 3 ms 782761 ns
+Complete collection took 49 ms 352114 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #92 after 18141600 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #92 freed 12492608 bytes, heap 260996 KiB (+ 0 KiB unmapped + 19008 KiB internal)
+World-stopped marking took 48 ms 640706 ns (33 ms in average)
+In-use heap: 11% (5116 KiB pointers + 26125 KiB other)
+475 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 259728 ns + 4 ms 267374 ns
+Complete collection took 55 ms 150308 ns
+Initiating full world-stop collection!
+
+--> Marking for collection #93 after 11907264 allocated bytes
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+Mark stack overflow; current size: 4096 entries
+GC #93 freed 20253376 bytes, heap 260996 KiB (+ 0 KiB unmapped + 19008 KiB internal)
+World-stopped marking took 52 ms 414009 ns (33 ms in average)
+In-use heap: 13% (5113 KiB pointers + 30892 KiB other)
+475 finalization entries; 3/0 short/long disappearing links alive
+0 finalization-ready objects; 0/0 short/long links cleared
+Finalize and initiate sweep took 0 ms 90478 ns + 2 ms 335253 ns
+Complete collection took 56 ms 206619 ns
+{"games":100,"games_running":100,"games_refused":0,"games_performed_distinct":100,"game_performs":100,"form":"compact","p2p":"off","relay_out_messages_per_s":7949.1,"relay_out_kib_per_s":4154.5,"relay_in_messages_per_s":2646.2,"relay_in_kib_per_s":819.1,"position_p50_ms":6.8,"position_p95_ms":30.3,"position_p99_ms":62.5,"position_samples":429205,"world_p50_ms":4.9,"world_p95_ms":31.9,"world_p99_ms":52.2,"world_samples":46951,"delivery_p50_ms":6.6,"delivery_p99_ms":60.7,"delivery_max_ms":124.3,"delivery_samples":476156,"messages_lost":0,"games_with_lost_messages":0,"messages_out_of_order":0,"messages_undelivered":0,"phones_gone":0,"measured_from_unix_s":1796348041.74,"measured_to_unix_s":1796348101.741,"signal_p95_ms":0.0,"signal_samples":0,"handshake_p95_ms":0.0,"handshake_samples":0,"screens":300,"screens_on_channel":0,"rejoins_welcomed":0,"rejoins_seat_proven":0,"rejoins_turned_away":0,"relay_cpu_percent":0.0,"relay_rss_mib":0.0,"caddy_cpu_percent":0.0,"caddy_rss_mib":0.0,"generator_cpu_percent":58.3,"combined_cpu_percent":0.0,"games_running_off":100,"relay_messages_per_game_s_off":105.95}
+{"verdict":"strained","reason":"delivery_p99","games_supported":75,"strained_at":100}
