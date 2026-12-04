@@ -158,6 +158,36 @@ private def stalled_reader(port : Int32) : TCPSocket
   socket
 end
 
+# Keeps the log entries of the HTTP/2 server (why connections closed), for
+# a spec's failure message.
+private class HTTP2SpecLogBackend < Log::Backend
+  @lock = Mutex.new
+  @list_of_lines = [] of String
+
+  def initialize
+    super(:direct)
+  end
+
+  def write(entry : Log::Entry) : Nil
+    @lock.synchronize { @list_of_lines << "#{entry.source}: #{entry.message}" }
+  end
+
+  def list_of_lines : Array(String)
+    @lock.synchronize { @list_of_lines.dup }
+  end
+end
+
+# Runs the block with the HTTP/2 server's debug log kept in a backend.
+private def capturing_http2_log(&)
+  backend = HTTP2SpecLogBackend.new
+  Log.builder.bind("amber.http2.*", :debug, backend)
+  begin
+    yield backend
+  ensure
+    Log.builder.unbind("amber.http2.*", :debug, backend)
+  end
+end
+
 private def http2_config(&) : Amber::Configuration::HTTP2Config
   config = Amber::Configuration::HTTP2Config.new
   yield config
@@ -486,88 +516,110 @@ describe Amber::HTTP2::DualProtocolServer do
     end
 
     it "sends the whole body to a client that reads slowly during the drain" do
-      handler = HTTP2SpecHandler.new
-      server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new)
-      listener = TCPServer.new("127.0.0.1", 0)
-      # A small fixed send buffer, which accepted sockets inherit: the body
-      # waits in the connection's own queue rather than the kernel's.
-      listener.send_buffer_size = 16_384
-      server.bind(listener)
-      port = listener.local_address.port
-      listen_returned = Channel(Nil).new(1)
-      spawn(name: "http2 spec server") do
-        server.listen
-        listen_returned.send(nil)
-      end
-      begin
-        socket = TCPSocket.new("127.0.0.1", port)
-        socket.recv_buffer_size = 16_384
-        write_lock = Mutex.new
-        send_bytes = ->(bytes : Bytes) { write_lock.synchronize { socket.write(bytes); socket.flush } }
-        list_of_settings = [Amber::Mica::HTTP2::Setting.new(Amber::Mica::HTTP2::SettingId::InitialWindowSize, 16_777_216_u32)]
-        send_bytes.call(Amber::Mica::HTTP2::PREFACE)
-        send_bytes.call(Amber::Mica::HTTP2::SettingsFrame.new(list_of_settings).to_slice(max_frame_size: 16_384))
-        send_bytes.call(Amber::Mica::HTTP2::WindowUpdateFrame.new(0_u32, 16_777_216_u32).to_slice(max_frame_size: 16_384))
-        list_of_headers = [Amber::Mica::HPACK::Header.new(":method", "GET"), Amber::Mica::HPACK::Header.new(":scheme", "http"),
-                           Amber::Mica::HPACK::Header.new(":authority", "localhost"), Amber::Mica::HPACK::Header.new(":path", "/large_after_drain")]
-        encoder = Amber::Mica::HPACK::Encoder.new
-        send_bytes.call(Amber::Mica::HTTP2::HeadersFrame.new(1_u32, encoder.encode(list_of_headers), end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
-        # A second request open until the body is queued, so the body goes
-        # through the connection's queue and the drain ends while most of it
-        # is still there.
-        list_of_headers[3] = Amber::Mica::HPACK::Header.new(":path", "/wait_for_large_written")
-        send_bytes.call(Amber::Mica::HTTP2::HeadersFrame.new(3_u32, encoder.encode(list_of_headers), end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+      capturing_http2_log do |server_log|
+        handler = HTTP2SpecHandler.new
+        server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new)
+        listener = TCPServer.new("127.0.0.1", 0)
+        # A small send buffer, which accepted sockets inherit, keeps most of
+        # the body in the connection's own queue rather than the kernel's.
+        listener.send_buffer_size = 16_384
+        server.bind(listener)
+        port = listener.local_address.port
+        listen_returned = Channel(Nil).new(1)
+        spawn(name: "http2 spec server") do
+          server.listen
+          listen_returned.send(nil)
+        end
+        begin
+          socket = TCPSocket.new("127.0.0.1", port)
+          socket.recv_buffer_size = 16_384
+          write_lock = Mutex.new
+          send_bytes = ->(bytes : Bytes) { write_lock.synchronize { socket.write(bytes); socket.flush } }
+          list_of_settings = [Amber::Mica::HTTP2::Setting.new(Amber::Mica::HTTP2::SettingId::InitialWindowSize, 16_777_216_u32)]
+          send_bytes.call(Amber::Mica::HTTP2::PREFACE)
+          send_bytes.call(Amber::Mica::HTTP2::SettingsFrame.new(list_of_settings).to_slice(max_frame_size: 16_384))
+          send_bytes.call(Amber::Mica::HTTP2::WindowUpdateFrame.new(0_u32, 16_777_216_u32).to_slice(max_frame_size: 16_384))
+          list_of_headers = [Amber::Mica::HPACK::Header.new(":method", "GET"), Amber::Mica::HPACK::Header.new(":scheme", "http"),
+                             Amber::Mica::HPACK::Header.new(":authority", "localhost"), Amber::Mica::HPACK::Header.new(":path", "/large_after_drain")]
+          encoder = Amber::Mica::HPACK::Encoder.new
+          send_bytes.call(Amber::Mica::HTTP2::HeadersFrame.new(1_u32, encoder.encode(list_of_headers), end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
+          # A second request open until the body is queued, so the body goes
+          # through the connection's queue and the drain ends while most of it
+          # is still there.
+          list_of_headers[3] = Amber::Mica::HPACK::Header.new(":path", "/wait_for_large_written")
+          send_bytes.call(Amber::Mica::HTTP2::HeadersFrame.new(3_u32, encoder.encode(list_of_headers), end_stream: true, end_headers: true).to_slice(max_frame_size: 16_384))
 
-        received_bytesize = 0
-        has_ended = false
-        reader_done = Channel(Nil).new(1)
-        spawn(name: "http2 spec slow reader") do
-          parser = Amber::Mica::HTTP2::FrameParser.new(limits: Amber::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
-          buffer = Bytes.new(16_384)
-          read_count = 0
-          loop do
-            count = socket.read(buffer)
-            break if count == 0
-            # Now and then a PING of its own, as browsers do: bytes that
-            # reach the server while it closes.
-            read_count += 1
-            if read_count % 10 == 0
-              send_bytes.call(Amber::Mica::HTTP2::PingFrame.new(read_count.to_u64).to_slice(max_frame_size: 16_384))
-            end
-            parser.feed(buffer[0, count]) do |frame|
-              if frame.is_a?(Amber::Mica::HTTP2::DataFrame) && frame.stream_id == 1
-                received_bytesize += frame.data.size
-                has_ended = true if frame.end_stream?
-              elsif frame.is_a?(Amber::Mica::HTTP2::PingFrame) && !frame.ack?
-                send_bytes.call(Amber::Mica::HTTP2::PingFrame.new(frame.opaque_data, ack: true).to_slice(max_frame_size: 16_384))
+          received_bytesize = 0
+          has_ended = false
+          read_error = nil
+          write_error = nil
+          list_of_goaways = [] of String
+          reader_done = Channel(Nil).new(1)
+          spawn(name: "http2 spec slow reader") do
+            parser = Amber::Mica::HTTP2::FrameParser.new(limits: Amber::Mica::HTTP2::FrameLimits::CLIENT, expect_preface: false)
+            buffer = Bytes.new(16_384)
+            read_count = 0
+            loop do
+              count = socket.read(buffer)
+              break if count == 0
+              # Now and then a PING of its own, as browsers do: bytes that
+              # reach the server while it closes.
+              read_count += 1
+              if read_count % 10 == 0 && write_error.nil?
+                begin
+                  send_bytes.call(Amber::Mica::HTTP2::PingFrame.new(read_count.to_u64).to_slice(max_frame_size: 16_384))
+                rescue error : IO::Error
+                  # Recorded; the client goes on reading what the server sent.
+                  write_error = "#{error.class}: #{error.message}"
+                end
               end
+              parser.feed(buffer[0, count]) do |frame|
+                if frame.is_a?(Amber::Mica::HTTP2::DataFrame) && frame.stream_id == 1
+                  received_bytesize += frame.data.size
+                  has_ended = true if frame.end_stream?
+                elsif frame.is_a?(Amber::Mica::HTTP2::PingFrame) && !frame.ack? && write_error.nil?
+                  begin
+                    send_bytes.call(Amber::Mica::HTTP2::PingFrame.new(frame.opaque_data, ack: true).to_slice(max_frame_size: 16_384))
+                  rescue error : IO::Error
+                    write_error = "#{error.class}: #{error.message}"
+                  end
+                elsif frame.is_a?(Amber::Mica::HTTP2::GoawayFrame)
+                  list_of_goaways << "last stream #{frame.last_stream_id}, #{frame.error_code}"
+                end
+              end
+              # About 320 KB/s: slow, but reading.
+              sleep 50.milliseconds
             end
-            # About 320 KB/s: slow, but reading.
-            sleep 50.milliseconds
+          rescue error : IO::Error
+            read_error = "#{error.class}: #{error.message}"
+          ensure
+            # The client closes once the server has ended, as browsers do.
+            socket.close
+            reader_done.send(nil)
           end
-        rescue IO::Error
-        ensure
-          reader_done.send(nil)
-        end
 
-        sleep 100.milliseconds
-        server.close
-        handler.drain_started.send(nil)
-        select
-        when reader_done.receive
-        when timeout(30.seconds)
-          fail "the slow client did not see the connection end"
+          sleep 100.milliseconds
+          server.close
+          handler.drain_started.send(nil)
+          select
+          when reader_done.receive
+          when timeout(30.seconds)
+            fail "the slow client did not see the connection end"
+          end
+          outcome = "received #{received_bytesize} of #{HTTP2SpecHandler::LARGE_BODY_BYTESIZE} bytes, END_STREAM #{has_ended}, " \
+                    "read error #{read_error.inspect}, write error #{write_error.inspect}, GOAWAYs #{list_of_goaways}, " \
+                    "server log: #{server_log.list_of_lines}"
+          received_bytesize.should eq(HTTP2SpecHandler::LARGE_BODY_BYTESIZE), outcome
+          has_ended.should be_true, outcome
+          read_error.should be_nil, outcome
+          select
+          when listen_returned.receive
+          when timeout(5.seconds)
+            fail "listen did not return after the drain"
+          end
+        ensure
+          server.close unless server.closed?
         end
-        received_bytesize.should eq HTTP2SpecHandler::LARGE_BODY_BYTESIZE
-        has_ended.should be_true
-        select
-        when listen_returned.receive
-        when timeout(5.seconds)
-          fail "listen did not return after the drain"
-        end
-        socket.close
-      ensure
-        server.close unless server.closed?
       end
     end
 

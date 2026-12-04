@@ -22,8 +22,10 @@ module Amber::HTTP2
   # socket's write timeout ends a client that takes nothing, and the drain
   # timeout a drain that takes too long. The writer then closes lingering:
   # it half-closes the socket and lets the reader take the client's last
-  # bytes until the client closes or `LINGER_PERIOD` passes, so the client
-  # reads every frame before it sees the close.
+  # bytes until the client closes, so the client reads every frame (some
+  # may still sit in the kernel's send buffer) before it sees the close. A
+  # client that has not closed within the write timeout is treated as one
+  # that takes nothing; after a forced close the wait is `LINGER_PERIOD`.
   #
   # Every touch of the core, the stream table and the request bodies happens
   # under one lock per connection. Handler fibers take it only to queue
@@ -64,8 +66,11 @@ module Amber::HTTP2
     # blocked on a client that stopped reading.
     CLOSE_GRACE_PERIOD = 1.second
 
-    # How long the writer waits, after half-closing the socket, for the
-    # client to close its side before it closes the socket itself.
+    # How long the writer of a connection closed by force waits, after
+    # half-closing the socket, for the client to close its side before it
+    # closes the socket itself. A connection closed in good order waits up
+    # to the write timeout instead, since the client may still be reading
+    # the last frames out of the kernel's send buffer.
     LINGER_PERIOD = 1.second
 
     getter remote_address : Socket::Address?
@@ -599,18 +604,26 @@ module Amber::HTTP2
     end
 
     # Half-closes a socket, so the client reads every frame and then the
-    # end, waits for the reader to see the client close (or for
-    # `LINGER_PERIOD`), then closes. Closing at once could make the
-    # client's kernel answer its own late bytes with a reset that discards
-    # frames it has not read yet.
+    # end, waits for the reader to see the client close (or for the linger
+    # bound: the write timeout after a close in good order, `LINGER_PERIOD`
+    # after a forced one), then closes. Closing while frames still wait in
+    # the kernel's send buffer, with a late client frame unread, would make
+    # the kernel reset the connection and discard those frames.
     private def close_socket_lingering : Nil
       socket = @socket
-      if socket.is_a?(::Socket) && !@lock.synchronize { @has_shut_down_socket }
+      has_shut_down_socket = false
+      linger_bound = @policy.write_timeout
+      @lock.synchronize do
+        has_shut_down_socket = @has_shut_down_socket
+        linger_bound = LINGER_PERIOD if @forced_close_started_at
+      end
+      if socket.is_a?(::Socket) && !has_shut_down_socket
         begin
           socket.close_write
           select
           when @reader_stopped.receive
-          when timeout(LINGER_PERIOD)
+          when timeout(linger_bound)
+            Log.debug { "HTTP/2 connection: the client did not close within #{linger_bound}" }
           end
         rescue error : IO::Error
           Log.debug { "HTTP/2 connection half-close: #{error.message}" }
