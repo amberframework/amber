@@ -281,6 +281,9 @@ def cell_name(cell, binary, kind)
   parts << "HPACK#{cell["hpack_table_size"]}" if cell["hpack_table_size"]
   parts << "trim" if cell["trim_response_headers"]
   parts << "LG#{cell["split_generators"]}x#{cell["generator_size"]}" if cell["split_generators"]
+  # AC10: a cell's own idle levels and a hold make it a distinct cell.
+  parts << "N#{cell["idle_levels"].join("_")}" if cell["idle_levels"]
+  parts << "hold#{cell["hold_seconds"]}s" if cell["hold_seconds"]
   name = parts.join("-")
   name += "-soak#{cell["measured_seconds"]}s" if kind == "soak"
   name

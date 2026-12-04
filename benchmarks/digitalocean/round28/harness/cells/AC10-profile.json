@@ -1,0 +1,58 @@
+{
+  "runs_per_cell": 5,
+  "warmup_seconds": 15,
+  "measured_seconds": 60,
+  "handshake_seconds": 10,
+  "profile_seconds": 20,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0: DigitalOcean offers no dedicated-CPU size in nyc1 on 2026-12-03, so the load generator is the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "card": "AC10",
+  "pairs": 1,
+  "purpose": "AC10 profile: itemize memory per idle connection, T0 against T1 on Beryl main 7ae0e3b, census at 0 and 1,000 held.",
+  "binaries": {
+    "before": {
+      "commit": "HEAD",
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl",
+        "-Dbenchmark_memory_census"
+      ],
+      "shards": "dnew-beryl-7ae0e3b",
+      "tls_library": "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca, amber/tls",
+      "note": "D-new: crystal-alpha 1.22.3-incremental-8_2; Amber's Beryl listener; memory census on SIGUSR2"
+    }
+  },
+  "cells": [
+    {
+      "transport": "T0",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "before",
+      "kind": "idle",
+      "census": true
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "before",
+      "kind": "idle",
+      "census": true
+    }
+  ],
+  "idle_levels": [
+    1000
+  ],
+  "idle_pause_seconds": 30,
+  "idle_batch": 250
+}

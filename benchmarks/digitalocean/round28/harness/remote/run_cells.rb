@@ -34,6 +34,8 @@ SSH = ["ssh", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes", "-o", "Stric
 SCP = ["scp", "-q", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes"]
 PAYLOADS = "/opt/amber-bench/payloads"
 GC_FILE = "/var/lib/amber-bench/gc.tsv"
+# AC10: the memory census a `-Dbenchmark_memory_census` server appends on SIGUSR2.
+CENSUS_FILE = "/var/lib/amber-bench/census.jsonl"
 # The 512 MB target stops an idle cell when available memory falls below this (PLAN 11a.4).
 IDLE_MEMORY_FLOOR_KB = 32 * 1024
 H2TOOLS = "/opt/amber-bench/h2tools/bin"
@@ -486,6 +488,7 @@ def server_arguments(cell)
   arguments << "--tls-groups=#{cell["tls_groups"].join(",")}" if cell["tls_groups"] && tls?(cell)
   arguments << "--hpack-table-size=#{cell["hpack_table_size"]}" if cell["hpack_table_size"]
   arguments << "--trim-response-headers" if cell["trim_response_headers"]
+  arguments << "--memory-census=#{CENSUS_FILE}" if cell["census"]
   arguments
 end
 
@@ -495,7 +498,7 @@ end
 def start_server(unit, binary_file, cell)
   arguments = server_arguments(cell).join(" ")
   started = Time.now
-  on_target("systemctl stop #{unit} 2>/dev/null; systemctl reset-failed #{unit} 2>/dev/null; rm -f #{GC_FILE}; " \
+  on_target("systemctl stop #{unit} 2>/dev/null; systemctl reset-failed #{unit} 2>/dev/null; rm -f #{GC_FILE} #{CENSUS_FILE} #{CENSUS_FILE}.label; " \
             "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 /opt/amber-bench/bin/#{binary_file} #{arguments} >/dev/null; " \
             "for i in $(seq 1 240); do ss -Hltn '( sport = :#{PORT} )' | grep -q . && break; sleep 0.25; done")
   listening_seconds = (Time.now - started).round(2)
@@ -539,6 +542,26 @@ def serve(cell, fresh: false)
   true
 end
 
+# AC10: asks the server for a memory census labeled LABEL (it collects garbage first, so take
+# the memory snapshot before this) and waits up to 60 s for its line.
+def take_census(label)
+  on_target("n=$(cat #{CENSUS_FILE} 2>/dev/null | wc -l); echo '#{label}' > #{CENSUS_FILE}.label; " \
+            "kill -USR2 $(systemctl show -p MainPID --value amber-bench); " \
+            "for i in $(seq 1 240); do [ $(cat #{CENSUS_FILE} 2>/dev/null | wc -l) -gt $n ] && break; sleep 0.25; done")
+end
+
+# AC10 (AC1 finding): waits until the target's MemAvailable moves less than 512 kB over 10 s (at
+# most 120 s), so level 0 is read from a settled machine. Returns the readings it waited through.
+def wait_for_settled_memory
+  readings = []
+  12.times do
+    readings << on_target("awk '/^MemAvailable:/ {print $2}' /proc/meminfo").to_i
+    break if readings.size >= 2 && (readings[-1] - readings[-2]).abs < 512
+    sleep 10
+  end
+  readings
+end
+
 # Memory per held idle connection (PLAN section 4): a fresh server, warmed, settles; then the
 # holder opens keep-alive connections (each finishes its handshake and one GET) in batches.
 # Before approving each next batch the harness checks that the server is still the same process
@@ -550,11 +573,14 @@ def idle_cell(cell, dir)
   FileUtils.mkdir_p(dir)
   serve(cell, fresh: true)
   sleep 10
-  levels = CONFIG.fetch("idle_levels")
+  levels = cell["idle_levels"] || CONFIG.fetch("idle_levels")
+  memory_floor_kb = cell["memory_floor_kb"] || IDLE_MEMORY_FLOOR_KB
   pause = CONFIG.fetch("idle_pause_seconds")
   batch = CONFIG.fetch("idle_batch", 250)
+  settle_readings = cell["census"] || cell["hold_seconds"] ? wait_for_settled_memory : []
   File.write(File.join(dir, "slab.txt"), "== level 0\n" + slab_text)
   base = target_snapshot
+  take_census("level 0") if cell["census"]
   sampler_dir = "/tmp/sampler-#{cell["name"]}"
   start_sampler(base["pid"], sampler_dir)
   stop = {now: false}
@@ -568,11 +594,11 @@ def idle_cell(cell, dir)
   File.write(File.join(dir, "environment.json"), JSON.pretty_generate(CONFIG.fetch("environment").merge(
     "cell" => cell, "run_dir" => dir, "server_pid" => base["pid"], "server_arguments" => server_arguments(cell), "holder_command" => holder)) + "\n")
   rows = [{"label" => "level 0", "held" => 0, "snapshot" => base}]
-  result = {"memory_stop" => nil, "server_lost" => nil, "outcome" => "running"}
+  result = {"memory_stop" => nil, "server_lost" => nil, "outcome" => "running", "settle_mem_available_kb" => settle_readings}
   write_idle_files(dir, rows, base, levels, pause, batch, result)
   holder_pid = Process.spawn("bash", "-c", holder, out: File.join(dir, "holder.log"), err: [:child, :out])
   handled = 0
-  deadline = Time.now + levels.max / 50 + levels.size * pause + 600
+  deadline = Time.now + levels.max / 50 + levels.size * pause + 600 + cell.fetch("hold_seconds", 0)
   begin
     loop do
       raise "idle cell #{cell["name"]} passed its deadline" if Time.now > deadline
@@ -587,10 +613,10 @@ def idle_cell(cell, dir)
             result["server_lost"] = {"held" => event[1].to_i, "main_pid_now" => check[0], "at" => Time.now.utc.iso8601}
             Process.kill("USR1", holder_pid)
             log "#{cell["name"]} server process #{base["pid"]} is gone at #{event[1]} connections (MainPID now #{check[0]})"
-          elsif check[1] < IDLE_MEMORY_FLOOR_KB
+          elsif check[1] < memory_floor_kb
             result["memory_stop"] = {"held" => event[1].to_i, "mem_available_kb" => check[1], "at" => Time.now.utc.iso8601}
             Process.kill("USR1", holder_pid)
-            log "#{cell["name"]} target MemAvailable #{check[1]} kB below #{IDLE_MEMORY_FLOOR_KB} kB at #{event[1]} connections: stop opening"
+            log "#{cell["name"]} target MemAvailable #{check[1]} kB below #{memory_floor_kb} kB at #{event[1]} connections: stop opening"
           else
             Process.kill("USR2", holder_pid)
           end
@@ -600,6 +626,7 @@ def idle_cell(cell, dir)
           snap = target_snapshot
           File.open(File.join(dir, "slab.txt"), "a") { |f| f.puts "== #{event[0]} #{event[1]}", slab_text }
           rows << {"label" => "#{event[0]} #{event[1]}", "held" => held, "snapshot" => snap}
+          take_census("#{event[0]} #{held}") if cell["census"]
           write_idle_files(dir, rows, base, levels, pause, batch, result)
           log "#{cell["name"]} #{event.first(3).join(" ")}: target established=#{snap["established"]} rss=#{snap["smaps_kb"]["rss"]} kB available=#{snap["meminfo_kb"]["MemAvailable"]} kB"
         end
@@ -607,6 +634,7 @@ def idle_cell(cell, dir)
       break if events.any? { |e| e[0] == "HELD" } && handled == events.size
       sleep 0.2
     end
+    hold_connections(cell, base["pid"], rows.last["held"], dir, result) if cell["hold_seconds"]
     result["outcome"] = "complete"
   rescue => e
     result["outcome"] = "failed: #{e.message[0, 300]}"
@@ -629,11 +657,61 @@ def idle_cell(cell, dir)
       log "#{cell["name"]} sampler files not fetched: #{e.message[0, 200]}"
     end
     FileUtils.cp(status_path, File.join(dir, "holder.status")) if File.exist?(status_path)
+    if cell["census"]
+      begin
+        run!(*SCP, "root@#{TARGET}:#{CENSUS_FILE}", File.join(dir, "census.jsonl"))
+      rescue => e
+        log "#{cell["name"]} census not fetched: #{e.message[0, 200]}"
+      end
+    end
     # The held connections are gone, but their memory may stay with the process: the next cell
     # starts a fresh server.
     $serving = nil
   end
   log "#{cell["name"]} idle cell done: #{rows.map { |r| "#{r["label"]}=#{r["held"]}" }.join(", ")}"
+end
+
+# AC10: keeps the held connections open for the cell's hold_seconds, reading the server's pid,
+# Rss and the target's MemAvailable every 10 s into hold.tsv. The result records whether the
+# same server process lasted the whole hold with every connection still established.
+def hold_connections(cell, pid, held, dir, result)
+  seconds = cell.fetch("hold_seconds")
+  started = Time.now
+  survived = true
+  lowest_available = nil
+  File.open(File.join(dir, "hold.tsv"), "w") do |file|
+    file.puts "elapsed_s\tmain_pid\trss_kb\tmem_available_kb\testablished"
+    while Time.now - started < seconds
+      begin
+        reading = on_target("p=$(systemctl show -p MainPID --value amber-bench); echo $p; " \
+                            "awk '/^Rss:/ {print $2}' /proc/$p/smaps_rollup 2>/dev/null || echo 0; " \
+                            "awk '/^MemAvailable:/ {print $2}' /proc/meminfo; ss -Htn state established '( sport = :#{PORT} )' | wc -l").split.map(&:to_i)
+      rescue => e
+        file.puts [(Time.now - started).round, "unreachable: #{e.message[0, 80].tr("\t\n", "  ")}"].join("\t")
+        sleep 10
+        next
+      end
+      reading = [reading[0], 0, reading[1], reading[2]] if reading.size == 3
+      if reading[3] < held
+        survived = false
+        log "#{cell["name"]} only #{reading[3]} of #{held} held connections are established #{(Time.now - started).round} s into the hold"
+      end
+      file.puts [(Time.now - started).round, *reading].join("\t")
+      file.flush
+      lowest_available = [lowest_available, reading[2]].compact.min
+      if reading[0] != pid
+        survived = false
+        log "#{cell["name"]} server #{pid} lost #{(Time.now - started).round} s into the #{seconds} s hold of #{held} connections"
+        break
+      end
+      sleep 10
+    end
+  end
+  journal = on_target("journalctl -u amber-bench --no-pager -o short-iso | tail -20")
+  File.write(File.join(dir, "hold-journal.txt"), journal)
+  result["hold"] = {"held" => held, "seconds_wanted" => seconds, "seconds_held" => (Time.now - started).round,
+                    "survived" => survived, "lowest_mem_available_kb" => lowest_available}
+  log "#{cell["name"]} hold of #{held} connections: #{survived ? "survived" : "LOST"} (lowest MemAvailable #{lowest_available} kB)"
 end
 
 # Asks the holder to close its connections and exit; kills it if it has not exited in 60 s.
@@ -671,6 +749,7 @@ def write_idle_files(dir, rows, base, levels, pause, batch, result)
     "method" => "fresh server, warmed with 15 s of P0 at 16 connections, settled 10 s; the holder opens keep-alive connections in batches of #{batch}, each completes its handshake and one GET, then idles; the harness approves each next batch only while the server is the same process and the target's MemAvailable is above the floor; at each level the target is read after half the pause (at most 15 s); per-connection bytes are (value at the level - value at level 0) / connections held",
     "levels" => levels, "pause_seconds" => pause, "batch" => batch, "memory_floor_kb" => IDLE_MEMORY_FLOOR_KB,
     "outcome" => result["outcome"], "memory_stop" => result["memory_stop"], "server_lost" => result["server_lost"],
+    "hold" => result["hold"], "settle_mem_available_kb" => result["settle_mem_available_kb"],
     "rows" => per_level}) + "\n")
   File.write(File.join(dir, "snapshots.json"), JSON.pretty_generate(rows) + "\n")
 end
