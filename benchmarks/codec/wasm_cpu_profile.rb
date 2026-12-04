@@ -87,8 +87,8 @@ sample_count_by_id.each do |id, count|
   sample_count_by_name[frame["functionName"].to_s.empty? ? "(#{frame["url"]})" : frame["functionName"]] += count
 end
 total = profile["samples"].size.to_f
-rows = sample_count_by_name.sort_by { |_name, count| -count }.first(40)
+list_of_rows = sample_count_by_name.sort_by { |_name, count| -count }.first(40)
 table = +"| self share | samples | function |\n|---:|---:|---|\n"
-rows.each { |name, count| table << "| #{(100 * count / total).round(2)}% | #{count} | `#{name.gsub("|", "\\|")}` |\n" }
+list_of_rows.each { |name, count| table << "| #{(100 * count / total).round(2)}% | #{count} | `#{name.gsub("|", "\\|")}` |\n" }
 File.write(File.join(out_dir, "#{label}-self-time.md"), "#{label}: #{profile["samples"].size} samples at #{options["interval-us"]} µs\n\n#{table}")
 puts table

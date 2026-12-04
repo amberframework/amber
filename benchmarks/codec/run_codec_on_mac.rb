@@ -103,7 +103,7 @@ environment = {
   },
   "crystal_alpha_version" => `crystal-alpha --version`.strip,
   "crystal_command" => crystal_command,
-  "crystal_command_version" => `#{crystal_command} --version`.strip,
+  "crystal_command_version" => Open3.capture2e(crystal_command, "--version").first.strip,
   "native_build_command" => native_command.join(" "),
   "wasm_build_command" => wasm_command.join(" "),
   "wasm_build_env" => AmberGameKit::Tooling.wasm_build_env(toolchain_dir),

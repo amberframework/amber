@@ -114,9 +114,16 @@ self.onmessage = async (event) => {
     const memoryRef = { memory: null };
     const listOfArguments = ["codec_bench", `--place=${place}`, `--sample-seconds=${sampleSeconds}`, `--samples=${sampleCount}`];
     // A build without the asyncify layer (an AC8 pass experiment) still imports the
-    // crystal_* fiber helpers from env; each answers by stopping the program, so a
-    // run that never switches fibers is unaffected and one that does fails loudly.
-    const envImports = new Proxy({}, { get: (_target, name) => () => { throw new Error(`env.${String(name)} called in a build without fiber support`); } });
+    // crystal_* fiber helpers from env. `_start` asks crystal_get_state once the
+    // program returns, so that one answers 0 (Normal: no unwind in progress); every
+    // other helper switches fibers and stops the program with an error. In AC8 the
+    // codec program still trapped in such builds ("table index is out of bounds"),
+    // so the experiment's default variants all keep asyncify.
+    const envImports = new Proxy({}, {
+      get: (_target, name) => name === "crystal_get_state"
+        ? () => 0
+        : () => { throw new Error(`env.${String(name)} called in a build without fiber support`); },
+    });
     const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: wasiImports(memoryRef, listOfArguments, onText), env: envImports });
     memoryRef.memory = instance.exports.memory;
     try {

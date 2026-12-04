@@ -42,8 +42,10 @@ ASYNCIFY_RUNTIME = "--asyncify --pass-arg=asyncify-removelist@_start,#{C_RUNTIME
 
 # Each variant is the list of wasm-opt steps run on the linked module, in order;
 # :merge stands for the compiler's wasm-merge of asyncify_helper.wasm. "base" is
-# what crystal-alpha 1.22.3-incremental-8 runs for `--release`.
-VARIANTS = {
+# what crystal-alpha 1.22.3-incremental-8 runs for `--release`. "no_asyncify" and
+# "neither" trap in the codec program (it needs the fiber layer at startup), so
+# the default list of variants leaves them out; name them with --variants.
+STEPS_BY_VARIANT_NAME = {
   "base" => ["--spill-pointers #{ASYNCIFY}", :merge, "--translate-to-exnref", "-O3"],
   "no_spill" => [ASYNCIFY, :merge, "--translate-to-exnref", "-O3"],
   "no_asyncify" => ["--spill-pointers", "--translate-to-exnref", "-O3"],
@@ -70,9 +72,9 @@ build_env = AmberGameKit::Tooling.wasm_build_env(toolchain_dir)
 binaryen_bin = File.join(toolchain_dir, "binaryen", "bin")
 wasm_opt = File.join(binaryen_bin, "wasm-opt")
 wasm_merge = File.join(binaryen_bin, "wasm-merge")
-crystal_path = `crystal-alpha env CRYSTAL_PATH`.strip.split(":")
-helper_dir = crystal_path.find { |path| File.exist?(File.join(path, "crystal", "asyncify_helper.wasm")) }
-raise "asyncify_helper.wasm not found on #{crystal_path.inspect}" unless helper_dir
+list_of_crystal_paths = Open3.capture2e("crystal-alpha", "env", "CRYSTAL_PATH").first.strip.split(":")
+helper_dir = list_of_crystal_paths.find { |path| File.exist?(File.join(path, "crystal", "asyncify_helper.wasm")) }
+raise "asyncify_helper.wasm not found on #{list_of_crystal_paths.inspect}" unless helper_dir
 helper_wasm = File.join(helper_dir, "crystal", "asyncify_helper.wasm")
 
 # 1. The kit's toolchain check, then the wasm build with a wasm-opt stand-in
@@ -82,6 +84,7 @@ run_logged!({}, ["/usr/bin/ruby", File.join(kit_dir, "tooling", "verify_toolchai
 shim_dir = File.join(build_dir, "shim")
 FileUtils.mkdir_p(shim_dir)
 linked_wasm = File.join(build_dir, "linked.wasm")
+FileUtils.rm_f(linked_wasm) # the stand-in keeps the first module it sees, so start without one
 File.write(File.join(shim_dir, "wasm-opt"), <<~RUBY)
   #!/usr/bin/ruby
   require "fileutils"
@@ -101,7 +104,7 @@ run_logged!({}, ["crystal-alpha", "build", "--release", BENCH_ENTRY, "-o", nativ
 build_variant = lambda do |name, path, list_of_name_flags|
   FileUtils.cp(linked_wasm, path)
   log = path.sub(/\.wasm\z/, "-passes.log")
-  VARIANTS.fetch(name).each do |step|
+  STEPS_BY_VARIANT_NAME.fetch(name).each do |step|
     if step == :merge
       run_logged!(build_env, [wasm_merge, path, "crystal_main", helper_wasm, "env", "-o", path, "--all-features", *list_of_name_flags], log)
     else
@@ -109,23 +112,27 @@ build_variant = lambda do |name, path, list_of_name_flags|
     end
   end
 end
-list_of_variant_names = (options["variants"] || VARIANTS.keys.join(",")).split(",")
-variant_record = {}
+list_of_default_names = STEPS_BY_VARIANT_NAME.keys - %w[no_asyncify neither]
+list_of_variant_names = (options["variants"] || list_of_default_names.join(",")).split(",")
+record_by_variant_name = {}
 list_of_variant_names.each do |name|
   path = File.join(build_dir, "#{name}.wasm")
   build_variant.call(name, path, [])
-  variant_record[name] = { "steps" => VARIANTS.fetch(name).map(&:to_s), "bytes" => File.size(path), "sha256" => Digest::SHA256.file(path).hexdigest }
+  record_by_variant_name[name] = { "steps" => STEPS_BY_VARIANT_NAME.fetch(name).map(&:to_s), "bytes" => File.size(path), "sha256" => Digest::SHA256.file(path).hexdigest }
 end
-variant_record["compiler_output"] = { "bytes" => File.size(compiler_wasm), "sha256" => Digest::SHA256.file(compiler_wasm).hexdigest }
+record_by_variant_name["compiler_output"] = { "bytes" => File.size(compiler_wasm), "sha256" => Digest::SHA256.file(compiler_wasm).hexdigest }
+if record_by_variant_name["base"] && record_by_variant_name["base"]["sha256"] != record_by_variant_name["compiler_output"]["sha256"]
+  raise "the base variant differs from the compiler's own output: the experiment would not start from what the compiler ships"
+end
 File.write(File.join(out_dir, "variants.json"), JSON.pretty_generate(
   "recorded_at" => Time.now.utc.iso8601, "crystal_alpha_version" => `crystal-alpha --version`.strip,
   "wasm_opt_version" => `#{wasm_opt} --version`.strip, "linked_sha256" => Digest::SHA256.file(linked_wasm).hexdigest,
   "host" => `hostname -s`.strip, "load_average_at_start" => `sysctl -n vm.loadavg`.strip,
-  "sample_seconds" => options["sample-seconds"], "samples" => options["samples"], "variants" => variant_record
+  "sample_seconds" => options["sample-seconds"], "samples" => options["samples"], "variants" => record_by_variant_name
 ) + "\n")
 
 # 3. Each run: native first, then each variant in a fresh headless Chrome.
-sample_arguments = ["--sample-seconds=#{options["sample-seconds"]}", "--samples=#{options["samples"]}"]
+list_of_sample_arguments = ["--sample-seconds=#{options["sample-seconds"]}", "--samples=#{options["samples"]}"]
 served_dir = File.join(build_dir, "served")
 FileUtils.mkdir_p(served_dir)
 FileUtils.cp(Dir[File.join(BROWSER_DIR, "*.{html,js}")], served_dir)
@@ -137,7 +144,7 @@ port = server.config[:Port]
 server_thread = Thread.new { server.start }
 begin
   Integer(options["runs"]).times do |index|
-    output = run_logged!({}, [native_bin, "--place=macos-arm64-native", *sample_arguments], File.join(build_dir, "native-run#{index + 1}.log"))
+    output = run_logged!({}, [native_bin, "--place=macos-arm64-native", *list_of_sample_arguments], File.join(build_dir, "native-run#{index + 1}.log"))
     File.write(File.join(out_dir, "native-run#{index + 1}.jsonl"), output.lines.grep(/\A\{/).join)
     list_of_variant_names.each do |name|
       chrome = ChromePipe.new(width: 800, height: 900, scale: 1, mobile: false, label: "codec-#{name}")
@@ -162,7 +169,7 @@ ensure
 end
 
 # 4. One table: each variant's median ns per message, and its ratio to native.
-def medians_of(path, place_prefix)
+def median_by_operation_of(path, place_prefix)
   File.readlines(path).map { |line| JSON.parse(line) }
       .select { |line| line["line"] == "measurement" && line["place"].start_with?(place_prefix) && !line["place"].end_with?("javascript") }
       .map { |line| [[line["message"], line["operation"]], line["median_ns_per_operation"]] }.to_h
@@ -173,14 +180,14 @@ def median_of(list_of_values)
   sorted[sorted.size / 2]
 end
 
-native = Dir[File.join(out_dir, "native-run*.jsonl")].map { |path| medians_of(path, "macos") }
+list_of_native_medians = Dir[File.join(out_dir, "native-run*.jsonl")].map { |path| median_by_operation_of(path, "macos") }
 table = +"| variant | message | operation | wasm ns | native ns | wasm/native |\n|---|---|---|---:|---:|---:|\n"
 list_of_variant_names.each do |name|
-  runs = Dir[File.join(out_dir, "#{name}-run*.jsonl")].map { |path| medians_of(path, "chrome-wasm32") }
-  next if runs.empty?
-  runs.first.keys.select { |key| native.first.key?(key) }.each do |key|
-    wasm_ns = median_of(runs.map { |run| run[key] })
-    native_ns = median_of(native.map { |run| run[key] })
+  list_of_run_medians = Dir[File.join(out_dir, "#{name}-run*.jsonl")].map { |path| median_by_operation_of(path, "chrome-wasm32") }
+  next if list_of_run_medians.empty?
+  list_of_run_medians.first.keys.select { |key| list_of_native_medians.first.key?(key) }.each do |key|
+    wasm_ns = median_of(list_of_run_medians.map { |run| run[key] })
+    native_ns = median_of(list_of_native_medians.map { |run| run[key] })
     table << "| #{name} | #{key[0]} | #{key[1]} | #{wasm_ns.round} | #{native_ns.round} | #{(wasm_ns / native_ns).round(2)} |\n"
   end
 end
