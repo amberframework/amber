@@ -14,7 +14,7 @@ Every figure below comes from `AC6/combined.json` and `AC6/cross_framework_table
 6. **Amber's replies are the smallest on the wire.** 182 bytes per reply at P0 and 320 at P1, measured at the target's network interface (TLS record overhead and TCP/IP headers included), against 195 and 333 for Go, the next smallest. Requests are the same bytes for every framework (229 and 552).
 7. **The app `amber new --tls` generates passes the CPU bar at all four cells, passes busy memory at P0, and misses busy memory at P1 by 2.1% and idle memory by 45.7%.** CPU: 34.2, 44.9, 73.4 and 91.7 µs (-56.2%, -38.1%, -51.0%, -24.2% against the medians). Busy memory: 110.8 KiB at P0 (-10.7%), 181.6 KiB at P1 (+2.1%). Idle: 58.1 KiB (+45.7%). On the same droplets it costs 5.3% to 19.5% more CPU per request than bare Amber (section "Generated defaults").
 8. **Behind Caddy, every framework's row is dominated by Caddy, and Amber passes on CPU but not on busy memory.** Amber behind Caddy: CPU 20.1-36.5% below the Caddy-row peer median at all four cells; busy memory 32.6% (P0) and 43.9% (P1) above it. Caddy itself spends 174-347 µs per request in Amber's row. The Caddy row is how many people deploy; it is not the PLAN 8 bar, which is each framework's own TLS server.
-9. **Premium: measured equal to open source today; premium margin is future work.**
+9. **Premium: AC6 measured no premium build; premium figures are future work.**
 
 **Done-test** (PLAN section 7, AC6):
 
@@ -24,8 +24,8 @@ Every figure below comes from `AC6/combined.json` and `AC6/cross_framework_table
 | Each framework tuned per its own production guide (linked) | Met. Each `frameworks/<name>/README.md` lists every guide, what was applied, and the advice not applied with the reason; the links are in "Frameworks". |
 | Amber's position against the median on CPU per request and memory per connection, at T1, C16 and C256 | Met. CPU: pass at all four cells. Busy memory per connection at 256: pass at P0 and P1. Idle memory per connection: miss (61.3 against 39.9 KiB). Memory per connection at 16 busy connections is not reported, for the reason in "Caveats". |
 | The statement page and the Amber README section | Drafted, waiting for the owner's approval before anything is merged (PLAN-AC6 decision: public capacity text goes to Seth first). |
-| amber_cli generator changes so `amber new` meets the statement as generated, enforced by `check_generated_defaults.rb` | Met for the defaults (section "Generated defaults"): Amber `bench/round28-ac6-defaults` at 839f7747, amber_cli `ac6-generated-defaults` at c01ca63, the checker on amber_release_benchmark `ac6-generated-defaults` at 9790068 (a repository with no remote, committed locally). The generated app misses the idle-memory bar, as bare Amber does (result 7). |
-| Open-source and premium figures stated separately | Met: every figure here is open source; premium is result 9. |
+| amber_cli generator changes so `amber new` meets the statement as generated, enforced by `check_generated_defaults.rb` | Pending the defaults PRs (section "Generated defaults"): amberframework/amber#1506 (the server settings) and amberframework/amber_cli#96 (what `amber new` writes), which waits for an Amber beta containing #1506; the checker is on amber_release_benchmark `ac6-generated-defaults` at 9790068 (a repository with no remote, committed locally). The measured generated row was built before review changed the design (see that section). It misses the idle-memory bar, as bare Amber does (result 7). |
+| Open-source and premium figures stated separately | Met: every figure here is open source; result 9 says what AC6 did for premium. |
 
 ## Sessions
 
@@ -120,14 +120,18 @@ Caddy terminates TLS 1.3 and proxies HTTP/1.1 to the framework on loopback; CPU 
 
 Behind Caddy at 256 connections, Amber's own process spends 85.7 µs per request at P0 (38.0 µs on its own TLS server) and allocates 47,440 B per request (1,538 B on its own server). That pattern fits Caddy opening new upstream connections instead of reusing them: Caddy's `reverse_proxy` keeps a limited pool of idle upstream connections per host by default, fewer than 256, and this run left the pool at its defaults (`frameworks/caddy/README.md`). Not proven here; follow-up F4.
 
-## Generated defaults
+## Generated defaults (pending the defaults PRs)
 
-Workstream C changed Amber V2's server defaults and amber_cli's generator so an app made with `amber new` starts tuned for this droplet, and `check_generated_defaults.rb` fails a generated app that lacks them. Evidence: vault `reports/amber-capacity-2026-12-03/AC6/defaults/` (full amber suite on the branch: 3,394 examples, 0 failures; amber_cli `spec/commands` and `spec/generators`: 342, 0 failures; the checker exits 0 on apps generated at c01ca63 for web, `--tls` and game, and exits 1 on apps generated at amber_cli main 671e2c5, naming each missing default).
+Status: pending amberframework/amber#1506 and amberframework/amber_cli#96; #96 waits for an Amber beta that contains #1506. The design after review: Amber's framework defaults keep `server.max_connections` at 0 (no limit) and gain the settings below as typed `server.*` keys; the app `amber new` generates writes the tuned values into its environment files, so the tuning lives in the generated app, where a developer sees and sizes it. `check_generated_defaults.rb` fails a generated app that lacks them.
+
+The measured `amber-generated` row was built from amber_cli c01ca63 on Amber 6f49f147, before review. It ran with a 3,000-connection limit, the same value generated apps write under the new design, and without the keep-alive idle and request-head read timeouts, which review added afterward. Those timeouts do not touch the throughput cells (every connection is busy); in the idle cell they would close connections held longer than 60 s, so that cell measures what an idle connection costs while it is open. Evidence: vault `reports/amber-capacity-2026-12-03/AC6/defaults/` (full amber suite on the branch: 3,394 examples, 0 failures; amber_cli `spec/commands` and `spec/generators`: 342, 0 failures; the checker exits 0 on apps generated at c01ca63 for web, `--tls` and game, and exits 1 on apps generated at amber_cli main 671e2c5, naming each missing default).
 
 | Default | Value | Where it lives | Number behind it |
 |---|---|---|---|
-| Connection limit | 3,000 per process | Amber `server.max_connections`; amber_cli writes it into every environment file | AC1: an idle TLS connection on Beryl costs about 61 KiB (37 KiB plain); a 512 MB droplet has room for about 3,900-4,300; AC1's server was OOM-killed minutes after holding 4,500 |
-| Open file limit | raised to the connection limit + 256 at start | Amber `Amber::Server::RaiseOpenFileLimit` | systemd's soft limit of 1,024 would stop accepts near 1,000 connections |
+| Connection limit | 3,000 per process in generated apps; Amber's framework default stays 0 (no limit) | Amber `server.max_connections`; `amber new` writes 3,000 into every environment file | AC1: an idle TLS connection on Beryl costs about 61 KiB (37 KiB plain); a 512 MB droplet has room for about 3,900-4,300; AC1's server was OOM-killed minutes after holding 4,500 |
+| Open file limit | raised to the connection limit + 256 at start, when a limit is set | Amber `Amber::Server::RaiseOpenFileLimit` | systemd's soft limit of 1,024 would stop accepts near 1,000 connections |
+| Keep-alive idle timeout | 60 s in generated apps | `amber new` writes it (#96, on the setting #1506 adds) | an idle keep-alive connection holds about 61 KiB (AC1, and 61.3 KiB here) until it is closed |
+| Request-head read timeout | set in generated apps (value in #96) | `amber new` writes it (#96, on the setting #1506 adds) | a client that opens a connection and sends its request head slowly holds a connection slot and its memory |
 | Listen backlog | 4,096 | Amber `server.listen_backlog`; amber_cli writes it | AC1: both listeners ran Crystal's 128, below PLAN 11a's 4,096 |
 | TLS version | 1.3 only | Beryl through `require "amber/tls"`; `amber new --tls` adds the require | PLAN section 3 |
 | Cipher preference | `TLS_AES_128_GCM_SHA256` first | Amber `server.ssl.cipher_suites`; `amber new --tls` writes it | AC1's tuned TLS settings |
@@ -193,7 +197,7 @@ The generated app holds more memory at rest (28.0 MiB peak at P0 with 16 connect
 - **F3, the generated app's 5-20% CPU over bare Amber.** Measure each generated pipe's cost by removing one at a time in a generated app (SecurityHeaders, Error), and decide which security headers a JSON API reply needs (the 200 bytes per reply).
 - **F4, the Caddy row's upstream connections.** Rerun the Caddy row with Caddy's upstream keep-alive pool sized for 256 connections and compare Amber's allocation per request and busy memory behind Caddy.
 - **F5, Phoenix at 256 connections on its own TLS server.** Find why oha times out against Bandit's TLS listener at 256 connections (no timeouts behind Caddy) and whether a production setting the guides name removes it.
-- **F6, the premium margin.** Premium has no measured runtime margin today; the private premium notes name the work that would give it one.
+- **F6, premium figures.** AC6 measured no premium build; a premium row on these cells is future work.
 
 ## Reproduce one cell
 
@@ -219,4 +223,4 @@ To rerun one cell only, copy a cells file, keep the one entry in `"cells"` you w
 | Frameworks | `frameworks/<name>/` and `frameworks/smoke.rb`; smoke output per pair in `AC6/<session>/smoke/` |
 | Droplet creation and destruction | `session/session.json` `timeline`; `AC6/<session>/cleanup/doctl-after.txt`; `AC6/doctl-final-check.txt` |
 | Packet samples | gzipped in the vault, `reports/amber-capacity-2026-12-03/AC6/pcaps/`; sha256 of each original in `AC6/pcap_manifest.sha256` |
-| Generated defaults | Amber `bench/round28-ac6-defaults` (839f7747), amber_cli `ac6-generated-defaults` (c01ca63), amber_release_benchmark `ac6-generated-defaults` (9790068, local only); evidence in vault `reports/amber-capacity-2026-12-03/AC6/defaults/` |
+| Generated defaults | pending amberframework/amber#1506 and amberframework/amber_cli#96; the measured row: Amber `bench/round28-ac6-defaults` (839f7747), amber_cli `ac6-generated-defaults` (c01ca63), amber_release_benchmark `ac6-generated-defaults` (9790068, local only); evidence in vault `reports/amber-capacity-2026-12-03/AC6/defaults/` |
