@@ -484,7 +484,7 @@ module Amber::HTTP2
       when grant = waiter.receive
         grant
       when timeout(Math.max(deadline - Time.instant, Time::Span.zero))
-        is_still_waiting = @connection_lock.synchronize { !@list_of_http1_waiters.delete(waiter).nil? }
+        is_still_waiting = @connection_lock.synchronize { @list_of_http1_waiters.delete(waiter) }
         raise clock.timeout_error("No HTTP/1.1 connection became free") if is_still_waiting
         # Granted as the wait ran out: the grant is in the channel.
         waiter.receive

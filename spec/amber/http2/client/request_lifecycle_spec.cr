@@ -20,6 +20,11 @@ class Amber::HTTP2::Client
     @connection_lock.synchronize { @http1_dial_count }
   end
 
+  # HTTP/1.1 sessions in use plus dials counted toward the cap.
+  def spec_http1_counted_in_use : Int32
+    @connection_lock.synchronize { @list_of_busy_sessions.size + @http1_dial_count }
+  end
+
   private def dial_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
     if spec_closes_before_dial?
       self.spec_closes_before_dial = false
@@ -492,6 +497,41 @@ describe "Amber::HTTP2::Client request lifecycle" do
         client.spec_http1_dial_count.should eq 0
         client.get("/").body.should eq "ok"
         client.spec_http1_dial_count.should eq 0
+        client.close
+      end
+    end
+  end
+
+  describe "an HTTP/1.1 waiter whose wait runs out as a connection is handed to it" do
+    it "takes what it was handed, so the cap counts return to zero" do
+      serving_http1(->(context : HTTP::Server::Context) { context.response.print "ok" }) do |port|
+        wait = 20.milliseconds
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, read_timeout: wait, max_http1_connections: 1)
+        client.get("/warm").body.should eq "ok"
+        timed_out_count = 0
+        400.times do |trial|
+          # The holder lets go within 1 ms either side of the waiter's
+          # deadline, so some trials hand over just as the wait runs out.
+          offset = (((trial % 21) - 10) * 100).microseconds
+          holder_done = Channel(Nil).new
+          spawn do
+            client.get("/hold") { |_| sleep wait + offset }
+          rescue Amber::HTTP2::Client::Error
+          ensure
+            holder_done.send(nil)
+          end
+          Fiber.yield
+          begin
+            client.get("/wait")
+          rescue Amber::HTTP2::Client::TimeoutError
+            timed_out_count += 1
+          end
+          holder_done.receive
+          client.spec_http1_counted_in_use.should eq 0
+        end
+        timed_out_count.should be > 0
+        client.read_timeout = 1.second
+        client.get("/after").body.should eq "ok"
         client.close
       end
     end
