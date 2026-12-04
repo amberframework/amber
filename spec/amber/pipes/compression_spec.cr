@@ -8,7 +8,7 @@ end
 # Random bytes, which DEFLATE cannot shrink, so the output spans many buffers.
 private RANDOM_BODY = Random.new(42).random_bytes(70_000)
 
-private DECODE_LIMITS = Amber::Mica::Deflate::DecodeLimits::TRUSTED_ASSET
+private DECODE_LIMITS = ::Mica::Deflate::DecodeLimits::TRUSTED_ASSET
 
 private record ServedResponse, headers : HTTP::Headers, body : Bytes
 
@@ -39,21 +39,21 @@ private def request_accepting(encodings : String?, headers : HTTP::Headers = HTT
 end
 
 private def gunzip(body : Bytes) : Bytes
-  Amber::Mica::Gzip.decode(body, limits: DECODE_LIMITS, timeout: nil)
+  ::Mica::Gzip.decode(body, limits: DECODE_LIMITS, timeout: nil)
 end
 
 # Decodes a `Content-Encoding: deflate` body in the framing the compiler's
 # `HTTP::CompressHandler` uses.
 private def inflate(body : Bytes) : Bytes
   if Amber::Pipe::Compression::CompressedOutput::ZLIB_FRAMED_DEFLATE
-    Amber::Mica::Zlib.decode(body, limits: DECODE_LIMITS, timeout: nil)
+    ::Mica::Zlib.decode(body, limits: DECODE_LIMITS, timeout: nil)
   else
-    Amber::Mica::Deflate.decode(body, limits: DECODE_LIMITS, timeout: nil)
+    ::Mica::Deflate.decode(body, limits: DECODE_LIMITS, timeout: nil)
   end
 end
 
 private def unbrotli(body : Bytes) : Bytes
-  Amber::Mica::Brotli.decode(body, limits: Amber::Mica::Brotli::DecodeLimits::TRUSTED_ASSET, timeout: nil)
+  ::Mica::Brotli.decode(body, limits: ::Mica::Brotli::DecodeLimits::TRUSTED_ASSET, timeout: nil)
 end
 
 private def bytes_of(chunks : Array(String | Bytes)) : Bytes
@@ -187,7 +187,7 @@ module Amber::Pipe
         flushed.write(io.to_slice[0, bytes_at_flush])
         flushed << "0\r\n\r\n"
         body = HTTP::Client::Response.from_io(flushed.rewind, decompress: false).body.to_slice
-        reader = Amber::Mica::Gzip::Reader.new(IO::Memory.new(body), limits: DECODE_LIMITS, timeout: nil)
+        reader = ::Mica::Gzip::Reader.new(IO::Memory.new(body), limits: DECODE_LIMITS, timeout: nil)
         decoded = Bytes.new(LONG_BODY.bytesize)
         reader.read_fully(decoded)
         String.new(decoded).should eq LONG_BODY

@@ -43,10 +43,10 @@ module Amber::Support
         encryptor = MessageEncryptor.new(MessagesWrittenOnOpenSSL::SECRET)
         sealed = encryptor.encrypt_and_sign("hello world")
 
-        key = Amber::Beryl::Crypto::V1::HKDF(Amber::Beryl::Crypto::V1::SHA256).derive_key(
+        key = ::Beryl::Crypto::V1::HKDF(::Beryl::Crypto::V1::SHA256).derive_key(
           MessagesWrittenOnOpenSSL::SECRET, info: "amber message encryptor v2", bytesize: 32
         )
-        cipher = Amber::Beryl::Crypto::V1::XChaCha20Poly1305.new(key)
+        cipher = ::Beryl::Crypto::V1::XChaCha20Poly1305.new(key)
         opened = cipher.decrypt(sealed[28, sealed.size - 28], nonce: sealed[4, 24], associated_data: "AMB2".to_slice)
         opened.should eq("hello world".to_slice)
       end

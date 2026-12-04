@@ -138,7 +138,7 @@ module Amber::HTTP2
     # the others still drain.
     private def drain(connection : ServeConnection) : Nil
       connection.start_drain
-    rescue error : Mica::HTTP2::ConnectionStateError
+    rescue error : ::Mica::HTTP2::ConnectionStateError
       Log.debug { "HTTP/2 connection could not drain: #{error.message}" }
       connection.abort
     end

@@ -1,8 +1,8 @@
 require "socket"
-require "../../src/amber/vendor/mica/http2"
+require "mica/http2"
 
 # A small HTTP/2 client for the specs, written frame by frame on the
-# vendored Mica frame codec and HPACK, so a spec controls exactly what the
+# Mica shard's frame codec and HPACK, so a spec controls exactly what the
 # server receives: when PINGs are answered, whether flow-control windows
 # open, and what is sent between two GOAWAYs.
 #
@@ -15,8 +15,8 @@ require "../../src/amber/vendor/mica/http2"
 # client.response(stream_id).body_text # => "hello"
 # ```
 class HTTP2TestClient
-  alias H2 = Amber::Mica::HTTP2
-  alias HPACK = Amber::Mica::HPACK
+  alias H2 = ::Mica::HTTP2
+  alias HPACK = ::Mica::HPACK
 
   # What arrived on one stream.
   class StreamResult

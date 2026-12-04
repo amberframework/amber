@@ -53,7 +53,7 @@ crystal docs                   # Generate API docs → docs/
 
 12. **Markdown** (`src/amber/markdown/`): GFM-compatible renderer with autolinks, footnotes, table of contents, syntax highlighting
 
-13. **Session Security** (`src/amber/support/`): MessageEncryptor (XChaCha20-Poly1305, format version 2; still reads AES-256-CBC version 1) and MessageVerifier (HMAC-SHA256), SameSite cookies, key rotation, session regeneration. The cryptography is a pinned copy of Beryl under `src/amber/vendor` (`Amber::Beryl`); refresh it with Beryl's `scripts/vendor_into.rb`, never by hand. TLS is TLS 1.3 only, on the same vendored Beryl (`Amber::Beryl::TLS`), and only in an app that requires `amber/tls` (`src/amber/tls.cr`: the HTTPS listener and the SMTP mailer's STARTTLS and implicit TLS); Beryl is the only TLS backend (the one-release `-Duse_openssl` opt-out was removed). On stock Crystal, `-Dwithout_openssl` builds without OpenSSL, `amber/tls` included
+13. **Session Security** (`src/amber/support/`): MessageEncryptor (XChaCha20-Poly1305, format version 2; still reads AES-256-CBC version 1) and MessageVerifier (HMAC-SHA256), SameSite cookies, key rotation, session regeneration. The cryptography is the Beryl shard (`amberframework/beryl`, `::Beryl`), a dependency in `shard.yml` pinned by commit and checksum in `shard.lock`; change Beryl in its own repository and move the pin. TLS is TLS 1.3 only, on the same Beryl (`::Beryl::TLS`), and only in an app that requires `amber/tls` (`src/amber/tls.cr`: the HTTPS listener and the SMTP mailer's STARTTLS and implicit TLS); Beryl is the only TLS backend (the one-release `-Duse_openssl` opt-out was removed). On stock Crystal, `-Dwithout_openssl` builds without OpenSSL, `amber/tls` included
 
 14. **DSL** (`src/amber/dsl/`): Macros for server configuration, router definition, pipeline composition, and callback registration
 
@@ -95,7 +95,7 @@ puts Amber.env  # => "development"
 - **Grant ORM**: Separate shard — ActiveRecord-style ORM for V2 (publishing to the amberframework org soon)
 - **Micrate**: Separate shard (`amberframework/micrate`) — SQL migrations that Amber CLI runs as `amber database migrate`, `rollback`, and `status`
 - **Gemma**: Separate shard — file attachments, storage, and delivery; an ecosystem preview, not part of the web release gate
-- **Mica**: Separate shard (`amberframework/mica`, v0.1.1) — pure-Crystal parsing of untrusted input to published standards, under a work budget. Today it parses XML 1.0 and 1.1 with Namespaces (streaming reader, DOM, builder, XPath 1.0), with no C parsing library and no network or file access while parsing. It is the opt-in XML request parser; Amber itself does not depend on it. See "Accepting XML request bodies" below.
+- **Mica**: Separate shard (`amberframework/mica`), a dependency of Amber at exactly 0.4.0 — pure-Crystal parsing of untrusted input to published standards, under a work budget, with no C parsing library and no network or file access while parsing. Amber uses its HTTP/2 core with HPACK (`mica/http2`) and its DEFLATE, gzip, zlib and Brotli codecs (`mica/deflate`, `mica/brotli`); it also holds the opt-in XML request parser (XML 1.0 and 1.1 with Namespaces, streaming reader, DOM, builder, XPath 1.0) and `Mica::Regex`. An app gets Mica through Amber; an app that requires a Mica component itself lists `mica` at Amber's exact version. See "Accepting XML request bodies" below.
 - **CLI**: Separate project (`amber_cli`) — not part of this repo
 - **Asset Pipeline**: Separate project (`amberframework/asset_pipeline`) — not part of this repo
 
@@ -105,20 +105,20 @@ The website's crew page gives each boundary a character: Amber (framework), Gran
 
 An action bound to a request schema answers an `application/xml`, `text/xml` or other `+xml` body with `415 Unsupported Media Type` until the app registers a parser for that media type. To accept XML through Mica, do all three steps. Without the parser registration, the initializer load, or the XML media type in the bound schema, those requests still get 415; without the shard, the app does not build.
 
-1. Add the shard to `shard.yml`, pinned to the v0.1.1 release commit:
+1. Mica arrives through Amber, which depends on it at exactly 0.4.0. Because the app requires `mica/xml/fields` itself, list `mica` in its `shard.yml` at Amber's exact version, so the pin is visible in the app:
 
    ```yaml
    dependencies:
      mica:
        github: amberframework/mica
-       commit: 80f4b7a4d3f3365fadda160554bf68001b394a82 # v0.1.1
+       version: "0.4.0"
    ```
 
-   Then run `minecart update mica` and check that `shard.lock` records exactly these two lines for Mica before you commit it:
+   A different version or commit stops the install with a resolution conflict against Amber's pin; when Amber moves to a new Mica, move this entry with it. Run `minecart update mica` and check that `shard.lock` records exactly these two lines for Mica before you commit it:
 
    ```yaml
-       version: 0.1.1+git.commit.80f4b7a4d3f3365fadda160554bf68001b394a82
-       checksum: sha256-v2:f13de354cf66409ccbc1e975f08b23e230620fc895309d057b7ba79aa07ce4e4
+       version: 0.4.0+git.commit.36badd67f0ef3ebad632b0a5e53262af9ffe3deb
+       checksum: sha256-v2:b6720b98dc698d4685b0c7d91b06f639595109fdad7c54364026e84404eea6c4
    ```
 
    Later installs run `minecart install --frozen`.

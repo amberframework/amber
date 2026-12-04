@@ -177,12 +177,16 @@ A pattern on every request (a route constraint, a token format) can be
 compiled while the app builds. Its tables become read-only data in the
 binary, and its searches allocate nothing.
 
-**File: `shard.yml`, under `dependencies:`** (Mica v0.2.0, pinned by commit).
+**File: `shard.yml`, under `dependencies:`.** Amber already depends on Mica
+at exactly 0.4.0, so it is in `lib/`. Because the app requires Mica itself,
+list it at Amber's exact version; a different version or commit stops the
+install with a resolution conflict against Amber's pin. Run
+`minecart install --frozen` after the lock records it.
 
 ```yaml
   mica:
     github: amberframework/mica
-    commit: a3a3fd60c1a4b5141727de7a640a2c0b8cc367d7
+    version: "0.4.0"
 ```
 
 **File: the class that validates the value, under `src/`.**
@@ -241,8 +245,8 @@ and libz by default. With the flags, Amber does that work in Crystal:
 
 | Flag | What Amber uses instead | What the flag turns off |
 |---|---|---|
-| `-Dwithout_zlib` | `Amber::Pipe::Compression` compresses with pinned copies of Mica's Brotli and DEFLATE encoders (`src/amber/vendor`), so `br` never needs libbrotli either. Grant's compressed encrypted columns and asset_pipeline's precompressed assets and cached pages use Mica too | `HTTP::Client` asks for no compression and raises on a compressed answer; the server never inflates a request body (Amber answers those `415` in any build) |
-| `-Dwithout_openssl` | `MessageVerifier`, `MessageEncryptor` and COSE run on a pinned copy of Beryl (`Amber::Beryl`): cookies are sealed with XChaCha20-Poly1305 under a key from HKDF-SHA256 | Nothing in Amber: `require "amber/tls"` serves HTTPS and the mailer's TLS on Beryl either way. `HTTP::Client` cannot call `https://` URLs |
+| `-Dwithout_zlib` | `Amber::Pipe::Compression` compresses with Mica's Brotli and DEFLATE encoders (the Mica shard, a dependency of Amber), so `br` never needs libbrotli either. Grant's compressed encrypted columns and asset_pipeline's precompressed assets and cached pages use Mica too | `HTTP::Client` asks for no compression and raises on a compressed answer; the server never inflates a request body (Amber answers those `415` in any build) |
+| `-Dwithout_openssl` | `MessageVerifier`, `MessageEncryptor` and COSE run on Beryl (the Beryl shard, a dependency of Amber): cookies are sealed with XChaCha20-Poly1305 under a key from HKDF-SHA256 | Nothing in Amber: `require "amber/tls"` serves HTTPS and the mailer's TLS on Beryl either way. `HTTP::Client` cannot call `https://` URLs |
 
 So `-Dwithout_openssl` fits any Amber app that calls no HTTPS service
 itself. `-Dwithout_zlib` fits

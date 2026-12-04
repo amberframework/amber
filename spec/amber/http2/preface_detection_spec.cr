@@ -1,6 +1,6 @@
 require "../../spec_helper"
 
-private PREFACE_BYTES = Amber::Mica::HTTP2::PREFACE
+private PREFACE_BYTES = ::Mica::HTTP2::PREFACE
 
 # Writes *list_of_parts* into a pipe, pausing between them so each arrives
 # in its own read, and returns the reading end.

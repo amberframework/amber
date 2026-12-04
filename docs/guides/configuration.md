@@ -321,8 +321,8 @@ connection. The server stops once the connections have closed, or once
 `drain_timeout_seconds` has passed and the rest were reset.
 
 The limits answer the known HTTP/2 attacks (Rapid Reset, CONTINUATION
-flood, HPACK bomb, control-frame floods) inside Mica's protocol core,
-vendored as `Amber::Mica::HTTP2`. A connection reaches its
+flood, HPACK bomb, control-frame floods) inside Mica's protocol core
+(`Mica::HTTP2`, from the Mica shard Amber depends on). A connection reaches its
 `max_streams_per_connection` with a graceful GOAWAY, and clients open a
 new one.
 
