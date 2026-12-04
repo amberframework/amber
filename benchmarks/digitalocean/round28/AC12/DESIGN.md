@@ -1,6 +1,6 @@
 # AC12 design: preallocated request slots, reused outside the collector
 
-Card AC12 of the Amber capacity program (vault `plans/week-relay-2026-11-28/chunks/AC12.md`, `plans/amber-capacity-2026-12-03/PLAN.md`). Written 2026-12-04 before any code, as the card requires. Base: amber `v2-dev` at `df7850f71`.
+Card AC12 of the Amber capacity program (vault `plans/week-relay-2026-11-28/chunks/AC12.md`, `plans/amber-capacity-2026-12-03/PLAN.md`). Written 2026-12-04 before any code, as the card requires. Revision 2 answers design-review-1 (8 MAJOR, 7 MINOR; vault `reports/amber-capacity-2026-12-03/AC12/reviews/design-review-1.md`); section 9 maps each finding to its change. Base: amber `v2-dev` at `df7850f71`.
 
 ## 1. The ask
 
@@ -20,77 +20,97 @@ Every allocation of one request, from AC9's trace of `HTTP::Server::RequestProce
 On the droplet AC9 measured 1,495 B (P0) and 9,945 B (P1) per request, which matches the per-request rows plus allocator rounding.
 
 What this means for the design:
-1. The only buffer-sized memory on the request path is the output buffer, and it is tied to the connection, not to the request: an idle keep-alive connection keeps its 32 KiB. HTTP/2 does the same per stream in flight (`StreamResponse::StreamOutput`, pooled up to 1,024 idle outputs by `ResponsePool`, all in the collector's heap).
+1. In the request path itself the only buffer-sized memory is the output buffer (the socket and TLS layers below keep their own per-connection buffers, which this card leaves as they are), and it is tied to the connection, not to the request: an idle keep-alive connection keeps its 32 KiB. HTTP/2 does the same per stream in flight (`StreamResponse::StreamOutput`, pooled up to 1,024 idle outputs by `ResponsePool`, all in the collector's heap).
 2. Most per-request bytes are small objects that application code can hold a reference to. Reusing those would let a handler (or a fiber it spawned) that kept a reference read the next request's data. That is exactly the bug class Seth named, so this design never reuses an object the app can reach (section 4, rule S1).
 3. The server-internal per-request objects (188 B on P0, 3.6 KB on P1) are not buffers; they are allocations made by code that could avoid them (`Headers#cast`, `keep_alive?` lowercasing, the schema `Definition` built twice per request, `LegacyResult` per validator). They are fixed in place, not by slots; section 8 lists them as follow-ups with their bytes.
 
-So "allocate close to nothing" is reached in two steps. AC12 builds the slot pool and moves every buffer onto it (memory per connection, memory per stream in flight, bounded peak, and a server-wide limit on requests in flight, which also closes AC3's 256 x 100 out-of-memory collapse). The per-request allocation that remains is then the app-visible objects plus the server-internal follow-ups.
+So "allocate close to nothing" is reached in two steps. AC12 builds the slot pool and moves the response output buffer onto it, held only while a response is being written (memory per idle connection, memory per stream in flight, and a heap the collector no longer has to grow for buffers). It also gives HTTP/1.1 a fresh response object per request, which closes a cross-request hazard stdlib has today (section 3.4, S1). The per-request allocation that remains is then the app-visible objects plus the server-internal follow-ups.
 
 ## 3. The design
 
-### 3.1 The slot region: one mapping at boot, outside the collector
+### 3.1 The slot region: one mapping, outside the collector
 
-`Amber::Server::RequestSlotPool` maps one anonymous region at boot (`LibC.mmap`, `PROT_READ | PROT_WRITE`, `MAP_PRIVATE | MAP_ANONYMOUS`, plus `MAP_NORESERVE` on Linux), sized `count x (buffer_bytesize + page)`. Each slot is `buffer_bytesize` bytes (32,768 by default, Crystal's `IO::DEFAULT_BUFFER_SIZE`) followed by one page set to `PROT_NONE` with `mprotect`.
+`Amber::Server::RequestSlotPool` maps one anonymous region when the server starts (`Amber::Server#start`, in each process: cluster workers are separate processes started with `Process.new`, so each maps its own and nothing is shared across a fork). The mapping is `LibC.mmap` with `PROT_READ | PROT_WRITE` and `MAP_PRIVATE | MAP_ANONYMOUS` (`MAP_ANON` on macOS and the BSDs); Linux adds `MAP_NORESERVE` (`0x4000`), declared by Amber in its own `lib` binding because stdlib's `LibC` has no constant for it. The region is `count x (buffer_bytesize + page)`: each slot's buffer is followed by one page set to `PROT_NONE` with `mprotect`. `count` is capped so `2 x count` mappings stay well under Linux's `vm.max_map_count` (65,530 by default): at most 16,384 slots.
 
-- **Outside the collector:** the region is not in Boehm's heap, holds no pointers, and is never freed, so the collector never scans it, never counts it toward its heap growth, and never pauses for it. Untouched pages cost no resident memory, so preallocating 1,024 slots costs about 36 MiB of address space and only as much RSS as slots that have actually been used.
-- **Guard pages:** a read or write that runs past a slot's buffer hits a `PROT_NONE` page and faults; it cannot reach the neighboring slot's bytes. This is a hardware backstop under the software bounds in 3.4.
-- Platforms without `mmap` (Windows, WebAssembly) take the pool's fallback: one `GC.malloc_atomic` block per slot, no guard pages; the software rules still hold. `{% if flag?(:unix) %}` selects the mapping.
+- **Outside the collector:** the region is not in Boehm's heap, holds no pointers and is never freed, so the collector never scans it and never grows its heap for it. A collector-managed `RequestSlot` object holding a raw pointer into the region is sound: Boehm ignores pointers outside its heap, and the region lives as long as the process.
+- **Resident memory follows use (review M8):** free slots form a last-in-first-out stack, so the slots in steady use are the same few at the top and their pages stay warm, while slots at the bottom go cold. A trim fiber in the pool runs every `trim_interval` (10 s) and calls `madvise(MADV_DONTNEED)` (Linux; `MADV_FREE` on macOS) on every free slot that was not taken since the previous trim, so a burst's pages go back to the kernel and RssAnon falls with load.
+- **Guard pages:** a write or read that runs past a slot's buffer faults on the `PROT_NONE` page instead of touching the next slot.
+- **Platforms without `mmap`** (Windows, WebAssembly) get the same pool with one `GC.malloc_atomic` block per slot and no guard pages or trimming; the software rules below still hold. `{% if flag?(:unix) %}` chooses.
 
-Each `Amber::Server::RequestSlot` (a plain Crystal object, allocated once at boot) holds its index, its buffer as a `Bytes` of exactly `buffer_bytesize` (a bounded `Slice`, so every access is bounds-checked), its owner fiber, and a generation counter.
+Each `Amber::Server::RequestSlot` (allocated once, at start) has its index, its buffer pointer and size, its owner, a generation counter, a count of writes in flight, a quarantine flag and the time it was last taken.
 
-### 3.2 Taking and giving back
+### 3.2 The HTTP/1.1 request loop is Amber's own
 
-`RequestSlotPool#take : RequestSlot` waits while every slot is taken (a `Channel(RequestSlot)` buffered to `count` and filled at boot), records `Fiber.current` as the owner and bumps the generation. `#give_back(slot)` resets the slot (3.4) and sends it back. `#try_take : RequestSlot?` returns `nil` instead of waiting, for HTTP/2 (3.3).
+Stdlib's `HTTP::Server::RequestProcessor#process` builds one `Response` per connection and calls `reset` on it for each request (request_processor.cr:30 and 43; response.cr:59-68 and 252-259). A handler that keeps request A's response, or a fiber it started, therefore writes into the response of request B on the same connection and can read B's headers: behind a proxy that pools connections, A and B are different users. Slots cannot be bound safely into that loop, so Amber runs its own.
 
-- **One owner at a time:** `give_back` raises `RequestSlot::AlreadyReturnedError` when the slot is not taken (a double give-back), in every build. In builds without `-Drelease`, `take`, buffer binding and `give_back` also check `Fiber.current == owner` and raise `RequestSlot::WrongOwnerError` otherwise.
-- **Exhaustion waits** the way the connection limit does: an HTTP/1.1 connection whose request has arrived waits in `take` with its bytes in the socket, as a connection over `max_connections` waits in the listen backlog. HTTP/2 refuses instead (3.3).
+`Amber::Server::RequestLoop` is the per-connection loop. It is stdlib 1.22's `process(io)` (Crystal is Apache-2.0; the file carries the notice) with one change: **every request gets a fresh `Amber::Server::SlotResponse`** (a `HTTP::Server::Response` subclass) and fresh `Context`, and at the end of each request the response is retired: its output is released and closed for good, so a kept reference raises `IO::Error` on any write and holds only A's own headers. Everything else is kept as stdlib has it, with the 1.22 source as the reference: `max_request_line_size` and `max_headers_size`, the `HTTP::Status` answers for a bad head, the 400 for a request with both `Content-Length` and `Transfer-Encoding` (request smuggling), `Connection: keep-alive`, remote and local addresses, `Log.with_context`, the 500 on an unhandled exception, `skip_request_body` before an upgrade, and the keep-alive and body-drain rules for the next request. `RequestProcessorWithDeadlines` (both entry points, Crystal 1.20-1.22) and the plain `DualProtocolServer` HTTP/1.1 path run `RequestLoop` when `request_slots` is enabled and stdlib's processor when it is not, so turning the setting off gives exactly today's server. A spec runs stdlib's own `HTTP::Server::RequestProcessor` spec cases against `RequestLoop` to show the two agree.
 
-### 3.3 Who uses a slot
+The fresh response costs its objects per request (`Response`, `Headers`, output: 336 B in the census). That is the price of S1 and is measured, not assumed.
 
-**HTTP/1.1.** `Amber::Server::SlotResponse < HTTP::Server::Response` installs `Amber::Server::SlotOutput < HTTP::Server::Response::Output` as its output. The per-connection request loop (`RequestProcessorWithDeadlines`, and the plain `DualProtocolServer` path when slots are on) takes a slot after `HTTP::Request.from_io` returns a request and before the handler runs, binds the slot's buffer to `SlotOutput` as its write buffer, and gives the slot back after the response is closed and flushed to the socket (`response.output.close`, `io.flush`), before any upgrade handler runs and in an `ensure` on every error path. Between requests the connection holds no output buffer: an idle keep-alive connection drops 32 KiB of process memory.
-- With `count >= max_connections` and HTTP/1.1 only, every connection gets a slot without waiting, because an HTTP/1.1 connection has at most one request in flight. The default sizing in 3.5 keeps this true.
-- Subclassing is used instead of reopening stdlib classes: `SlotOutput` reaches the `IO::Buffered` instance variables it inherits (`@out_buffer`, `@buffer_size`, `@out_count`) to bind and release the buffer, and changes no stdlib file.
+### 3.3 Binding a slot: only while bytes are being written
 
-**HTTP/2.** The pool is server-wide, shared by every connection. When `ServeConnection` receives a new stream (`RequestReceived`) it calls `try_take`. With no slot free it resets the stream with `REFUSED_STREAM` (RFC 9113 section 8.7: the client may retry it; no part of the request was processed), and the server advertises `SETTINGS_MAX_CONCURRENT_STREAMS` no higher than the slot count. Waiting is not used here on purpose: the connection's reader fiber also delivers DATA and WINDOW_UPDATE for streams already holding slots, so blocking it while every slot is held by streams waiting for their own body bytes would deadlock. The stream's `StreamOutput` writes through the slot's buffer instead of a buffer from `ResponsePool`; the slot goes back in `Stream#serve`'s `ensure`, after the response's last DATA has been copied to the connection's outbound queue. This is the server-wide limit on streams in flight that AC3's 256 x 100 collapse called for.
+`Amber::Server::SlotOutput < HTTP::Server::Response::Output` (and, for HTTP/2, `StreamOutput` gains the same behavior) holds no slot until it needs a buffer.
 
-### 3.4 Safety argument: no byte of request A can reach request B
+- **Lazy bind (review M5):** `IO::Buffered` reaches its buffer only through the private `out_buffer` method (buffered.cr:280). `SlotOutput` overrides it: with no slot bound it takes one from the pool (`try_take`), records its own fiber as the owner and returns the slot's pointer. A request that is still reading its body, or a slow client trickling a body, holds no slot; nor does a request whose handler has not written yet.
+- **Release:** `SlotOutput#close` calls `super` (which flushes `[0, @out_count)` into the connection IO, so those bytes now sit in the socket's or TLS layer's own buffer) and then, in an `ensure`, releases the slot. `RequestLoop` also releases on every error path. HTTP/2's `StreamOutput` releases in `Stream#serve`'s `ensure` through the existing `OutputHandle` release, which runs on every stream that was served.
+- **No waiting, no starvation:** when the pool is empty, `out_buffer` gives this request a private heap buffer (`GC.malloc_atomic`, exactly today's behavior) and counts a `slot_miss`. Slots are an optimization, never an admission gate, so a client that holds slots cannot stall other requests, nothing waits without a deadline, and no lock order can deadlock. The card asked that exhaustion wait in the backlog as the connection limit does; that role stays with `server.max_connections` (which already queues in the listen backlog), because a wait at this layer was shown to let about 31 trickling HTTP/2 connections stall the server (review M5). The pool size in 3.6 is chosen so misses are rare, and every session reports them.
+- **Invariants that keep writes inside the slot (review M6).** `IO::Buffered` indexes its buffer by raw pointer arithmetic bounded by `@buffer_size` (buffered.cr:161-186, 250). So `SlotOutput` enforces: `@buffer_size` is set to the slot's `buffer_bytesize` at construction and never changes (`buffer_size=` is overridden to raise in every build); `out_buffer` returns either the bound slot's pointer or this request's private heap buffer and never allocates silently in any other case; binding asserts `@out_count == 0`. With those, every pointer `IO::Buffered` forms lies in `[slot, slot + buffer_bytesize)`.
 
-The bytes a request can observe are: its request line, headers, body, params and parsed body (what the handler reads), and its response as sent on the wire. The argument covers each way bytes could cross.
+### 3.4 Safety argument: no byte of request A reaches request B, in either direction
 
-- **S1. Nothing the app can reach is reused.** `HTTP::Request`, its `Headers`, `HTTP::Server::Context`, the route result, the controller, params, parsed bodies and the `Response`/`StreamResponse` object are created fresh for each request, as today. Strings are immutable in Crystal, so a string handed to A's handler can never later hold B's bytes. A handler that keeps a reference after its request ends holds only A's own objects.
-- **S2. Slot memory is never readable by request code.** The only slot memory is the response output buffer. `HTTP::Server::Response` and `StreamResponse` raise on `read`; no API returns the buffer or a view of it. The buffer is reached only by `IO::Buffered#write` (copies the app's bytes in) and `flush` (copies `[0, @out_count)` to the socket).
-- **S3. Length reset, so reads past the current data are impossible by construction.** `flush` emits exactly `Slice.new(@out_buffer, @out_count)`. On give-back the slot sets `@out_count = 0` (bytes A wrote but never flushed are discarded, never sent) and unbinds the buffer from A's output. B's first flush can therefore emit only bytes B wrote after binding. Every view of the slot is a `Slice` bounded to `buffer_bytesize`; there is no raw pointer arithmetic outside `SlotOutput#bind` and the pool's mapping.
-- **S4. A kept response cannot write into another request's slot.** On give-back `SlotOutput` (and `StreamOutput`) is left closed with its buffer pointer null. A handler or fiber that kept A's response and writes after A ended gets `IO::Error` ("closed"); it never touches the slot B now holds. `ResponsePool` already uses this rule for HTTP/2 outputs; slots keep it.
-- **S5. One owner.** A slot is held by exactly one fiber between `take` and `give_back` (double give-back always raises; wrong-owner raises in debug builds), so two requests never share a buffer at the same time.
-- **S6. Zeroing as a tripwire.** Debug builds (without `-Drelease`) zero the whole buffer on give-back, so a broken S3 shows up as zero bytes in specs rather than as another request's data. Release builds rely on S3 and skip the 32 KiB clear, which would cost about 1-2 µs per request.
-- **S7. Guard pages.** A slice bug that passed the bounds check (unsafe code) would fault on the guard page instead of reading or writing a neighbor slot.
+What a request can observe: its request line, headers, body, params and parsed body (what its handler reads), and its response as sent on the wire. Each way bytes could cross:
 
-What the argument does not cover: memory the app manages itself (its own caches, a global it writes request data into), and the socket's and TLS layer's own buffers, which are per connection and unchanged here.
+- **S1. Nothing the app can reach is reused.** `HTTP::Request`, its `Headers`, `Context`, the route result, the controller, params, parsed bodies, and now also the response object, its `Headers` and its output, are created fresh for each request on both transports. Strings are immutable. A handler that keeps a reference after its request holds only its own request's objects.
+- **S2. Slot memory is write-only from request code.** `Response` and `StreamResponse` raise on `read`; no API returns the buffer or a view of it. The buffer is reached only by `IO::Buffered#write` (copies the app's bytes in) and `flush` (copies `[0, @out_count)` out).
+- **S3. Length reset.** `flush` emits exactly `@out_count` bytes from the start of the buffer. On release the output sets `@out_count = 0`, unbinds the slot and is closed, so bytes A wrote but never flushed are dropped, never sent, and B's first flush can emit only bytes B wrote after binding.
+- **S4. A kept output cannot write into another request's slot.** After release the output is closed with no slot: any write raises `IO::Error` ("closed") before reaching `out_buffer`. This now holds on HTTP/1.1 too, because the response is fresh per request (3.2).
+- **S5. Writes in flight hold the slot (review M3).** A write can keep a slice of the slot across a fiber switch: a blocked socket write inside `flush`/`unbuffered_write`, or HTTP/2's `send_response` holding `remaining` while it waits for window or queue room. Every path that hands slot bytes to the IO below (`SlotOutput#unbuffered_write`, `StreamOutput`'s flush into `send_response`) increments the slot's writes-in-flight count before and decrements it in an `ensure` after. Release with a count above zero does not free the slot: it marks it quarantined, and the last write to finish returns it to the pool. A slot is therefore never handed to B while any of A's writes can still read it.
+- **S6. One owner.** Between bind and release a slot belongs to one output and its fiber. Releasing a slot that is not bound raises `RequestSlot::AlreadyReturnedError`, and binding or releasing from a fiber other than the owner raises `RequestSlot::WrongOwnerError`, in every build (review m1: the owner is the fiber that binds, which on HTTP/2 is the stream's own fiber, since binding is lazy).
+- **S7. Poisoning as a tripwire (review M7).** When the pool is built with `poison_on_release` (on in specs and in debug builds, available as a setting), a released slot is filled with a marker pattern carrying the slot's index and generation, so a stale-tail bug surfaces as a recognizable marker in another request's bytes rather than as zeros or as plausible data. Release builds skip the fill (about 1-2 µs per 32 KiB) and rely on S3-S5.
+- **S8. Guard pages** catch a bounds bug in unsafe code at the slot edge.
 
-### 3.5 The setting
+Outside the argument: memory the app manages itself (its own caches and globals) and the socket's and TLS layer's per-connection buffers, which this card does not change.
 
-`server.request_slots` in Amber's server config (`Amber::Configuration::ServerConfig`, YAML `server: request_slots:`, environment override `AMBER_SERVER_REQUEST_SLOTS_*` like `server.http2`), a typed `RequestSlotsConfig`:
-- `enabled : Bool` (default chosen from the measurements, section 6; starts `false`).
-- `count : Int32?`: `nil` sizes the pool at boot from the server's own limits: `max_connections` (after the open file limit is applied) plus `http2.max_concurrent_streams` (default 100) when `max_connections > 0`; 1,024 when `max_connections` is 0. A value is validated `>= 1`.
-- `buffer_bytesize : Int32` (default 32,768; validated 4,096 to 1,048,576 and rounded up to the page size).
+### 3.5 HTTP/2
 
-Boot logs one line: slot count, buffer size, address space reserved.
+Nothing about stream admission changes: there is no new refusal, and `SETTINGS_MAX_CONCURRENT_STREAMS` stays as configured. `StreamOutput` binds a slot lazily in its stream fiber and releases it through `OutputHandle` release in `Stream#serve`'s `ensure`, with S5's in-flight count covering `send_response`. A stream that is reset before `serve` runs (HEADERS and RST_STREAM in one read, or `abort_streams`) never binds, so it cannot leak a slot (review M4). `ResponsePool` keeps pooling the output objects; when slots are enabled its outputs hold no buffer while idle. The server-wide limit on streams in flight that AC3 asked for is a separate change (section 8).
+
+### 3.6 The setting
+
+`server.request_slots` in `Amber::Configuration::ServerConfig`, YAML key `request_slots`, a typed `RequestSlotsConfig` following `HTTP2Config`:
+- `property? enabled : Bool` (YAML key `enabled`), default chosen in section 6; starts `false`.
+- `count : Int32?`: `nil` sizes the pool from the server's own limits when it starts: `max_connections` after the open file limit is applied (an HTTP/1.1 connection writes at most one response at a time), capped at 16,384; 1,024 when `max_connections` is 0. HTTP/2 streams share the pool and fall back to heap buffers past it; the measured sessions report misses so the sizing can be revisited. Untouched slots cost address space only.
+- `buffer_bytesize : Int32`, default 32,768, 4,096 to 1,048,576, rounded up to the page size.
+- `trim_interval_seconds : Float64`, default 10.0.
+- `poison_on_release? : Bool`, default `false` (`true` in debug builds' specs).
+- `validate!` checks each; `env_override.cr` adds `AMBER_SERVER_REQUEST_SLOTS_ENABLED`, `_COUNT`, `_BUFFER_BYTESIZE`, `_TRIM_INTERVAL_SECONDS`, `_POISON_ON_RELEASE`.
+
+The server logs one line at start: slot count, buffer size, address space reserved.
 
 ## 4. Specs (built with the code)
 
-- `spec/amber/server/request_slot_pool_spec.cr`: take and give back; exhaustion waits and resumes in order; `try_take` returns nil when empty; double give-back raises; wrong owner raises in debug builds; guard page sits after each slot (a probe in a child process that writes one byte past a slot dies with SIGSEGV/SIGBUS); count and buffer sizing from settings.
-- `spec/amber/server/request_slot_leak_fuzz_spec.cr`: one slot, so every request reuses it. Request A carries a random 32-byte secret in its target, query, a header and its body, and its response echoes the secret into a body that fills a random part of the buffer, sometimes left unflushed by raising mid-handler; request B, shorter, arrives next on the same slot. B's handler records its path, query, every header, body, params and parsed body; the test reads B's full response bytes off the wire. Asserts: no 8-byte window of A's secret appears in anything B's handler saw or in B's response bytes. Runs 1,000,000 random pairs over HTTP/1.1 (and 100,000 over HTTP/2, A and B as streams on one connection with one slot) when `AMBER_SLOT_FUZZ_PAIRS=1000000`; CI runs 10,000. A seed is printed and replayable.
-- A kept-response spec: A's handler keeps its response and writes to it after B has taken the slot; the write raises and B's bytes are unchanged.
-- HTTP/2: exhaustion resets the new stream with `REFUSED_STREAM` and serves it on retry; `SETTINGS_MAX_CONCURRENT_STREAMS` never exceeds the slot count.
+- `request_slot_pool_spec.cr`: bind and release; last-in-first-out order; `try_take` returns nil when empty and the output falls back to a heap buffer with `slot_miss` counted; double release and wrong-owner release raise; quarantine (release with a write in flight returns the slot only when the write ends); trim releases pages of slots idle for an interval (checked through `mincore` on Linux, skipped elsewhere); sizing from settings; a guard-page probe run as a separate helper binary (`spec/support/slot_guard_probe.cr`, built by the spec) that writes one byte past a slot and must die with SIGSEGV or SIGBUS.
+- `request_loop_spec.cr`: stdlib's `RequestProcessor` cases (keep-alive, `HTTP/1.0`, bad request line, oversized headers, `Content-Length` with `Transfer-Encoding`, chunked bodies, unread bodies, upgrade) against `RequestLoop`.
+- `request_slot_leak_fuzz_spec.cr`, run against both a debug build and a `--release` build of the spec binary, with poisoning off in the release run:
+  - Pools of 1 and 2 slots, so every request reuses a slot.
+  - Request A carries a random 32-byte secret in its target, query, a header and its body; its handler echoes the secret into a response of random length (1 byte to 3 x the buffer), sometimes raising mid-write so bytes stay unflushed. Request B, shorter, follows, carrying its own secret.
+  - Pairs run on the same connection and on separate concurrent connections, in random order, over HTTP/1.1 and over HTTP/2 (streams of one connection and of separate connections).
+  - Assert both directions: no 8-byte window of A's secret appears in anything B's handler saw or in B's response bytes on the wire, and none of B's in A's; no poison marker appears in any response.
+  - Kept response: A's handler keeps its response; a fiber writes to it after B has bound the slot; the write raises and B's bytes are unchanged.
+  - Suspended writer: the connection IO blocks A's flush mid-write (a gate channel) while A's handler returns and B runs; B gets another slot or the heap fallback, and A's resumed write sends only A's bytes.
+  - After every run all slots are back in the pool and none is quarantined.
+  - 1,000,000 pairs over HTTP/1.1 and 100,000 over HTTP/2 when `AMBER_SLOT_FUZZ_PAIRS` is set (the evidence run, on a mini through `cluster-pool`); CI runs 10,000. The seed is printed and replayable.
 - The full suite passes with `request_slots.enabled` on and off.
 
 ## 5. What is measured (card step 4)
 
-Round 28 harness, `$4` droplet (`s-1vcpu-512mb-10gb`), three pairs, same droplets, one binary run with slots off and on alternately (the setting by environment override), D-new chain. Cells: T1 P0 and P1 at C16 and C256; T2 P1 S10 at C16 and C256; plus idle memory per connection at 1,000 held. Columns: CPU per request, allocation per request, collections per second, p99, peak and steady RssAnon. Expected: allocation per request unchanged on HTTP/1.1 (the buffer was per connection) and lower on HTTP/2 (no output per stream from the heap); memory per idle HTTP/1.1 connection about 32 KiB lower; peak memory bounded at C256 x S100 instead of the out-of-memory kill; CPU per request within noise or lower (fewer bytes in the collector's heap moves its pacing, which AC9 found matters, so this is measured, not assumed).
+Round 28 harness, `$4` droplet (`s-1vcpu-512mb-10gb`), three pairs, same droplets, one D-new binary run with slots off and on alternately (the setting by environment override). Cells: T1 P0 and P1 at C16 and C256; T2 P1 S10 at C16 and C256; idle memory per connection at 1,000 held, read after one trim interval. Columns: CPU per request, allocation per request, collections per second, p99, peak and steady RssAnon, slot misses.
+
+Expected, from the code: allocation per request about 336 B higher on HTTP/1.1 (the fresh response) and up to 32 KiB lower per connection in the collector's heap; on HTTP/2 roughly unchanged per request (`ResponsePool` already reuses buffers in steady state, review m3). Idle memory: about 32 KiB less RssAnon per idle HTTP/1.1 connection once the trim has run, since the idle connection holds no output buffer. CPU per request: within a few percent either way; the collector's heap no longer grows for buffers, which moves its pacing (AC9 found pacing matters), so this is measured, not assumed. The census's P1 figure (8,728 B) sits 1,217 B under the droplet's 9,945 B; the measurement uses the droplet's own `GC.stats`, not the census.
 
 ## 6. Choosing the default
 
-`enabled` defaults to `true` if, on the same droplets, CPU per request is no worse than 2% on every cell and memory is lower on the idle and C256 cells; otherwise it stays `false` and RESULTS.md names the cell that kept it off. Generated apps (amber_cli) follow the default.
+`enabled` defaults to `true` if, on the same droplets, CPU per request is no more than 2% worse on every cell, idle memory per connection is lower, and peak memory at C256 is no higher; otherwise it stays `false` and RESULTS.md names the cell that kept it off. Generated apps (amber_cli) follow the default.
 
 ## 7. Paper trail (PLAN section 10)
 
@@ -98,4 +118,23 @@ environment.json per run, raw outputs, the harness at a commit, RESULTS.md with 
 
 ## 8. Follow-ups, not in AC12
 
-Server-internal per-request allocations, fixed where they are: `Headers#cast` arrays and `keep_alive?` lowercasing (188 B on every request), the schema `Definition` built twice per request (368 B), `LegacyResult` and `Validator::Context` per validator (1,440 B), MIME parsing in the charset check (141 B), JSON lexer scratch (1,183 B; a per-slot lexer would need a stdlib lexer that can restart on a new string). The socket's and TLS layer's own per-connection buffers. The HTTP/2 connection's 64 KiB read buffer (AC3).
+A server-wide limit on HTTP/2 streams in flight with `REFUSED_STREAM` (AC3 collapse), as its own change with its own accounting for streams reset before they are served. Server-internal per-request allocations, fixed where they are: `Headers#cast` arrays and `keep_alive?` lowercasing (188 B on every request), the schema `Definition` built twice per request (368 B), `LegacyResult` and `Validator::Context` per validator (1,440 B), MIME parsing in the charset check (141 B), JSON lexer scratch (1,183 B; a per-slot lexer would need a stdlib lexer that can restart on a new string). The socket's and TLS layer's own per-connection buffers. The HTTP/2 connection's 64 KiB read buffer (AC3).
+## 9. Design review 1 and what changed
+
+| Finding | Change |
+|---|---|
+| M1 stdlib reuses one Response per connection | 3.2: Amber's own `RequestLoop` gives every request a fresh response, retired at its end; S1 and S4 now hold on HTTP/1.1 |
+| M2 Amber does not own the HTTP/1.1 loop | 3.2: the loop is vendored from stdlib 1.22 with every rule listed and stdlib's cases run against it; used only when the setting is on |
+| M3 a write in flight keeps a slice across a fiber switch | S5: writes-in-flight count and quarantine |
+| M4 HTTP/2 slots leak for streams reset before `serve` | 3.5: binding is lazy, in the stream fiber; no slot is taken at `RequestReceived`; no `reset_stream` from `apply` |
+| M5 starvation and unbounded waits | 3.3: lazy bind at first write, no waiting, heap fallback with `slot_miss` counted |
+| M6 raw pointer arithmetic and silent lazy allocation | 3.3 invariants: fixed `@buffer_size`, `buffer_size=` raises, `out_buffer` never allocates silently, bind asserts `@out_count == 0` |
+| M7 specs would not catch a leak | 4: poison markers instead of zeros, release-build run, both directions, separate connections, kept response, suspended writer, slot accounting |
+| M8 memory gain would not reach RssAnon | 3.1: last-in-first-out free stack and a trim fiber with `MADV_DONTNEED`/`MADV_FREE`; idle cell read after a trim |
+| m1 owner check against HTTP/2 flow | S6: owner is the binding fiber, checks in every build |
+| m2 refusal rate and waiting in the stream fiber | no refusal in this card; the stream limit moves to section 8 |
+| m3 HTTP/2 allocation drop overstated; census against droplet gap | 5 states both |
+| m4 which deadline covers the slot wait | no wait remains |
+| m5 config details | 3.6: `property? enabled`, effective stream limit no longer used in sizing, env overrides, `validate!`, cap under `vm.max_map_count` |
+| m6 platform details | 3.1: Amber's own `MAP_NORESERVE` binding, `MAP_ANON`, pool built in `start` per process; 4: guard probe as a helper binary |
+| m7 socket buffers | 2: stated |
