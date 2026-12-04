@@ -295,6 +295,39 @@ module Amber::Configuration
         end
       end
 
+      it "overrides the connection settings from AMBER_SERVER_LISTEN_BACKLOG, AMBER_SERVER_MAX_CONNECTIONS and AMBER_SERVER_GC_FREE_SPACE_DIVISOR" do
+        with_env({"AMBER_SERVER_LISTEN_BACKLOG" => "2048", "AMBER_SERVER_MAX_CONNECTIONS" => "8000", "AMBER_SERVER_GC_FREE_SPACE_DIVISOR" => "1"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.listen_backlog.should eq 2_048
+          config.server.max_connections.should eq 8_000
+          config.server.gc_free_space_divisor.should eq 1
+        end
+      end
+
+      it "overrides the connection timeouts from AMBER_SERVER_KEEP_ALIVE_, _REQUEST_HEAD_, _REQUEST_BODY_ and _WRITE_TIMEOUT_SECONDS" do
+        with_env({"AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS" => "45", "AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS" => "8", "AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS" => "20", "AMBER_SERVER_WRITE_TIMEOUT_SECONDS" => "25"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.keep_alive_timeout_seconds.should eq 45
+          config.server.request_head_timeout_seconds.should eq 8
+          config.server.request_body_timeout_seconds.should eq 20
+          config.server.write_timeout_seconds.should eq 25
+        end
+      end
+
+      it "overrides the TLS settings from AMBER_SERVER_SSL_CIPHER_SUITES, _KEY_EXCHANGE_GROUPS and _SESSION_TICKET_COUNT" do
+        with_env({"AMBER_SERVER_SSL_CIPHER_SUITES"        => "TLS_AES_256_GCM_SHA384, TLS_AES_128_GCM_SHA256",
+                  "AMBER_SERVER_SSL_KEY_EXCHANGE_GROUPS"  => "secp256r1",
+                  "AMBER_SERVER_SSL_SESSION_TICKET_COUNT" => "2"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.ssl.list_of_cipher_suites.should eq ["TLS_AES_256_GCM_SHA384", "TLS_AES_128_GCM_SHA256"]
+          config.server.ssl.list_of_key_exchange_groups.should eq ["secp256r1"]
+          config.server.ssl.session_ticket_count.should eq 2
+        end
+      end
+
       it "overrides server.tcp_nodelay from AMBER_SERVER_TCP_NODELAY" do
         with_env({"AMBER_SERVER_TCP_NODELAY" => "false"}) do
           config = AppConfig.new

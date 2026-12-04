@@ -14,8 +14,10 @@
 # Each result is printed as `key=value`.
 require "../../../src/amber/server/ssl"
 require "../../../src/amber/tls"
+require "../../../src/amber/server/connection_limit"
 require "../../../src/amber/mailer"
 require "http/client/response"
+require "../../support/listen_backlog_reader"
 
 private alias BerylTLS = ::Beryl::TLS
 
@@ -33,8 +35,39 @@ STDOUT.puts "context=#{Amber::SSL.new(key_file, chain_file).generate_tls.class}"
 server = HTTP::Server.new do |context|
   context.response.print "served over TLS"
 end
-address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false)
+address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false, listen_backlog: 77)
 spawn(name: "tls probe server") { server.listen }
+STDOUT.puts "listen_backlog=#{ListenBacklogReader.backlog_of_port(address.port) || "unreported"}"
+
+# The server context's TLS settings: the defaults, and `server.ssl` values.
+default_context = Amber::TLS::Backend.server_context(key_file, chain_file)
+STDOUT.puts "default_cipher_suites=#{default_context.list_of_cipher_suites.join(",")}"
+STDOUT.puts "default_groups=#{default_context.list_of_groups.join(",")}"
+STDOUT.puts "default_session_ticket_count=#{default_context.session_ticket_count}"
+STDOUT.puts "default_alpn=#{default_context.list_of_alpn_protocols.join(",")}"
+ssl_settings = Amber::Configuration::SSLConfig.new
+ssl_settings.list_of_cipher_suites = ["TLS_CHACHA20_POLY1305_SHA256"]
+ssl_settings.list_of_key_exchange_groups = ["secp256r1"]
+ssl_settings.session_ticket_count = 0
+configured_context = Amber::TLS::Backend.server_context(key_file, chain_file, ssl_settings: ssl_settings)
+# The earlier positional call, ALPN third, still compiles and still sets ALPN.
+positional_alpn_context = Amber::TLS::Backend.server_context(key_file, chain_file, ["http/1.1"])
+STDOUT.puts "positional_alpn=#{positional_alpn_context.list_of_alpn_protocols.join(",")}"
+STDOUT.puts "configured_cipher_suites=#{configured_context.list_of_cipher_suites.join(",")}"
+STDOUT.puts "configured_groups=#{configured_context.list_of_groups.join(",")}"
+STDOUT.puts "configured_session_ticket_count=#{configured_context.session_ticket_count}"
+
+# A client offering only TLS 1.2 (a ClientHello with no supported_versions
+# extension and one TLS 1.2 cipher suite) gets an alert, not a ServerHello.
+tls_1_2_client_hello_body = Bytes[3, 3] + Bytes.new(32, 9) + Bytes[0, 0, 2, 0xC0, 0x2F, 1, 0, 0, 0]
+tls_1_2_client_hello = Bytes[1, 0, 0, tls_1_2_client_hello_body.size.to_u8] + tls_1_2_client_hello_body
+tls_1_2_client = TCPSocket.new("127.0.0.1", address.port)
+tls_1_2_client.write(Bytes[22, 3, 1, 0, tls_1_2_client_hello.size.to_u8] + tls_1_2_client_hello)
+tls_1_2_client.flush
+tls_1_2_client.read_timeout = 5.seconds
+first_reply_byte = tls_1_2_client.read_byte
+STDOUT.puts "tls_1_2_client=#{first_reply_byte == 21 ? "alert" : first_reply_byte.inspect}"
+tls_1_2_client.close
 
 client_context = BerylTLS::Context::Client.new
 client_context.ca_certificates = ca_file
@@ -49,12 +82,175 @@ plain_client.close
 tls_socket = BerylTLS::Socket::Client.new(TCPSocket.new("127.0.0.1", address.port), client_context, sync_close: true, hostname: "localhost")
 STDOUT.puts "tls_version=#{tls_socket.tls_version}"
 STDOUT.puts "alpn=#{tls_socket.alpn_protocol}"
+STDOUT.puts "cipher_suite=#{tls_socket.cipher_suite}"
+STDOUT.puts "group=#{tls_socket.group}"
 tls_socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
 tls_socket.flush
 response = HTTP::Client::Response.from_io(tls_socket)
 tls_socket.close
 STDOUT.puts "status=#{response.status_code}"
 STDOUT.puts "body=#{response.body}"
+
+# A server limited to one connection: a client whose handshake fails gives its
+# slot back, so the next client is served.
+class AnswerAfterFailedHandshake
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.print "served after a failed handshake"
+  end
+end
+
+limited_server = Amber::Server::HTTPServerWithConnectionLimits.new(AnswerAfterFailedHandshake.new,
+  Amber::Configuration::HTTP2Config.new, Amber::Server::ConnectionLimit.new(1))
+limited_address = Amber::TLS::Backend.bind_listener(limited_server, "127.0.0.1", 0, key_file, chain_file, false)
+spawn(name: "tls limited server") { limited_server.listen }
+failed_client = TCPSocket.new("127.0.0.1", limited_address.port)
+failed_client << "GET / HTTP/1.1\r\n\r\n"
+failed_client.flush
+failed_client.read_timeout = 5.seconds
+begin
+  failed_client.gets_to_end
+rescue IO::Error
+end
+failed_client.close
+next_socket = BerylTLS::Socket::Client.new(TCPSocket.new("127.0.0.1", limited_address.port), client_context, sync_close: true, hostname: "localhost")
+next_socket.read_timeout = 5.seconds
+next_socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+next_socket.flush
+begin
+  next_response = HTTP::Client::Response.from_io(next_socket)
+  STDOUT.puts "after_failed_handshake=#{next_response.body}"
+rescue error : IO::Error
+  STDOUT.puts "after_failed_handshake=#{error.class}"
+end
+next_socket.close
+limited_server.close
+
+# A client that finishes its handshake and then sends its one request record
+# a byte every 250 ms: the head deadline (1 s) is wall-clock, so the reaper
+# closes the TCP socket under the TLS layer at about 1 s, however the record
+# layer reads, and the only slot comes back.
+class AnswerSlowHead
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.print "served after a slow head"
+  end
+end
+
+# Writes through to *io*; once `slow?` is set, a byte at a time with a pause.
+class TrickleIO < IO
+  property? slow = false
+
+  def initialize(@io : IO, @interval : Time::Span)
+  end
+
+  def read(slice : Bytes) : Int32
+    @io.read(slice)
+  end
+
+  def write(slice : Bytes) : Nil
+    unless slow?
+      @io.write(slice)
+      return
+    end
+    slice.each do |byte|
+      @io.write_byte(byte)
+      @io.flush
+      sleep @interval
+    end
+  end
+
+  def flush : Nil
+    @io.flush
+  end
+
+  def close : Nil
+    @io.close
+  end
+
+  def closed? : Bool
+    @io.closed?
+  end
+end
+
+deadline_server = Amber::Server::HTTPServerWithConnectionLimits.new(AnswerSlowHead.new,
+  Amber::Configuration::HTTP2Config.new, Amber::Server::ConnectionLimit.new(1),
+  Amber::Server::ConnectionTimeouts.new(keep_alive: 3.seconds, request_head: 1.second))
+deadline_address = Amber::TLS::Backend.bind_listener(deadline_server, "127.0.0.1", 0, key_file, chain_file, false)
+spawn(name: "tls deadline server") { deadline_server.listen }
+trickle = TrickleIO.new(TCPSocket.new("127.0.0.1", deadline_address.port), 250.milliseconds)
+slow_client = BerylTLS::Socket::Client.new(trickle, client_context, sync_close: true, hostname: "localhost")
+slow_client.tls_version # finishes the handshake at full speed
+trickle.slow = true
+slow_started_at = Time.instant
+slow_outcome = begin
+  slow_client << "GET / HTTP/1.1\r\nHost: localhost\r\nX-Pad: #{"a" * 40}\r\n\r\n"
+  slow_client.flush
+  trickle.slow = false
+  slow_client.gets ? "answered" : "closed"
+rescue IO::Error
+  "closed"
+end
+STDOUT.puts "tls_slow_head=#{slow_outcome}"
+STDOUT.puts "tls_slow_head_seconds=#{(Time.instant - slow_started_at).total_seconds.round(1)}"
+begin
+  slow_client.close
+rescue IO::Error
+end
+after_slow_socket = BerylTLS::Socket::Client.new(TCPSocket.new("127.0.0.1", deadline_address.port), client_context, sync_close: true, hostname: "localhost")
+after_slow_socket.read_timeout = 5.seconds
+after_slow_socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+after_slow_socket.flush
+begin
+  STDOUT.puts "after_tls_slow_head=#{HTTP::Client::Response.from_io(after_slow_socket).body}"
+rescue error : IO::Error
+  STDOUT.puts "after_tls_slow_head=#{error.class}"
+end
+after_slow_socket.close
+deadline_server.close
+
+# A client that sends 9 of its 20 body bytes and stalls past the body
+# deadline (1 s): what the app's handler sees when the deadline ends the
+# read. It must raise, never take the 9 bytes for the whole body.
+class RecordingTruncatedBody
+  include HTTP::Handler
+
+  getter list_of_outcomes = Channel(String).new(1)
+
+  def call(context : HTTP::Server::Context) : Nil
+    body = context.request.body
+    text = body ? body.gets_to_end : ""
+    @list_of_outcomes.send "read #{text.bytesize} bytes"
+    context.response.print "ok"
+  rescue error
+    @list_of_outcomes.send "raised #{error.class}"
+    raise error
+  end
+end
+
+body_handler = RecordingTruncatedBody.new
+body_server = Amber::Server::HTTPServerWithConnectionLimits.new(body_handler,
+  Amber::Configuration::HTTP2Config.new, Amber::Server::ConnectionLimit.new(1),
+  Amber::Server::ConnectionTimeouts.new(keep_alive: 3.seconds, request_head: 3.seconds, request_body: 1.second, write: 3.seconds))
+body_address = Amber::TLS::Backend.bind_listener(body_server, "127.0.0.1", 0, key_file, chain_file, false)
+spawn(name: "tls body deadline server") { body_server.listen }
+stalled_client = BerylTLS::Socket::Client.new(TCPSocket.new("127.0.0.1", body_address.port), client_context, sync_close: true, hostname: "localhost")
+stalled_client << "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 20\r\n\r\namount=10"
+stalled_client.flush
+truncated_body_outcome = select
+when outcome = body_handler.list_of_outcomes.receive
+  outcome
+when timeout(5.seconds)
+  "nothing within 5 s"
+end
+STDOUT.puts "tls_truncated_body=#{truncated_body_outcome}"
+begin
+  stalled_client.close
+rescue IO::Error
+end
+body_server.close
 
 # A mail server on Beryl's TLS 1.3 server with the spec chain. With
 # *is_implicit* TLS starts at once; otherwise after STARTTLS. Returns its

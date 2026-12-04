@@ -1,0 +1,49 @@
+module Amber
+  class Server
+    # The wall-clock limits on an HTTP/1.1 connection, each enforced by the
+    # server's `ConnectionReaper`, which shuts the connection's socket down
+    # once the deadline of the state it is in has passed.
+    #
+    # - *request_head* (`server.request_head_timeout_seconds`): a deadline
+    #   for a whole request head, from the start of the connection for the
+    #   first request and from the first byte of each later request.
+    # - *request_body* (`server.request_body_timeout_seconds`): a deadline
+    #   for reading a whole request body, from the end of its head.
+    # - *write* (`server.write_timeout_seconds`): a progress deadline for
+    #   writing a response, from its first write, extended by *write* each
+    #   time the client accepts another 64 KiB.
+    # - *keep_alive* (`server.keep_alive_timeout_seconds`): how long a
+    #   keep-alive connection may wait for the first byte of its next
+    #   request. Without it, that wait uses *request_head*.
+    #
+    # The app's own work on a request has no deadline. A connection upgraded
+    # to a WebSocket, or handed to HTTP/2, has none from this layer; its own
+    # ping, close and `server.http2` rules apply.
+    record ConnectionTimeouts, keep_alive : Time::Span? = nil, request_head : Time::Span? = nil,
+      request_body : Time::Span? = nil, write : Time::Span? = nil do
+      # Builds the timeouts from settings in whole seconds, where 0 means none.
+      def self.from_seconds(keep_alive_seconds : Int32, request_head_seconds : Int32,
+                            request_body_seconds : Int32 = 0, write_seconds : Int32 = 0) : self
+        new(
+          keep_alive: span_or_none(keep_alive_seconds),
+          request_head: span_or_none(request_head_seconds),
+          request_body: span_or_none(request_body_seconds),
+          write: span_or_none(write_seconds)
+        )
+      end
+
+      private def self.span_or_none(seconds : Int32) : Time::Span?
+        seconds > 0 ? seconds.seconds : nil
+      end
+
+      def any? : Bool
+        !(keep_alive.nil? && request_head.nil? && request_body.nil? && write.nil?)
+      end
+
+      # How long a keep-alive connection may wait for its next request.
+      def wait_for_next_request : Time::Span?
+        keep_alive || request_head
+      end
+    end
+  end
+end

@@ -30,6 +30,12 @@ jobs:
       - run:
           name: Check beta contract
           command: scripts/check_beta_contract.sh
+      # The image has neither `ss` nor `netstat`; the listen-backlog specs read
+      # the kernel's backlog with `ss`. Each package is pinned by version and
+      # SHA-256 (scripts/install_pinned_iproute2.sh).
+      - run:
+          name: Install pinned iproute2
+          command: scripts/install_pinned_iproute2.sh
       # `crystal spec` keeps the compiler process, and its multi-GiB heap,
       # alive until the spec binary exits. The fixture specs then start a
       # second compiler (spec/support/fixture_compiler.cr), and the two
@@ -47,16 +53,19 @@ jobs:
           # was killed there, as on CircleCI.
           # A filter that matches no file prints nothing and exits 1, which
           # the job's pipefail shell would treat as a failure; `|| true` lets an
-          # empty part through.
+          # empty part through. Each build prints a line before and after it,
+          # so the step stays within CircleCI's 10-minute limit on silence;
+          # one build takes up to about 6 minutes.
           command: |
             find spec -name "*_spec.cr" | LC_ALL=C sort | { grep "^spec/amber/router/" || true; } | sed "s|^|require \"./|; s|\$|\"|" > spec_suite_router.cr
             find spec -name "*_spec.cr" | LC_ALL=C sort | { grep "^spec/amber/http2/" || true; } | sed "s|^|require \"./|; s|\$|\"|" > spec_suite_http2.cr
             find spec -name "*_spec.cr" | LC_ALL=C sort | { grep -E "^spec/amber/(schema|pipes|controller|configuration)/" || true; } | sed "s|^|require \"./|; s|\$|\"|" > spec_suite_core.cr
             find spec -name "*_spec.cr" | LC_ALL=C sort | { grep -Ev "^spec/amber/(router|http2|schema|pipes|controller|configuration)/" || true; } | sed "s|^|require \"./|; s|\$|\"|" > spec_suite_rest.cr
-            crystal build spec_suite_router.cr -o amber-router-specs
-            crystal build spec_suite_http2.cr -o amber-http2-specs
-            crystal build spec_suite_core.cr -o amber-core-specs
-            crystal build spec_suite_rest.cr -o amber-specs
+            for part in router:amber-router-specs http2:amber-http2-specs core:amber-core-specs rest:amber-specs; do
+              echo "Building the ${part%%:*} specs ($(date -u +%H:%M:%S))"
+              crystal build "spec_suite_${part%%:*}.cr" -o "${part##*:}"
+              echo "Built ${part##*:} ($(date -u +%H:%M:%S))"
+            done
       - run:
           name: Run framework specs
           command: ./amber-router-specs && ./amber-http2-specs && ./amber-core-specs && ./amber-specs
