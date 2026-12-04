@@ -112,24 +112,35 @@ end
 # A request head of about 80 bytes; sent a byte every 50 ms it takes 4 s.
 SLOW_REQUEST_HEAD = "GET / HTTP/1.1\r\nHost: localhost\r\nX-Slow: #{"a" * 40}\r\n\r\n"
 
-# Upgrades every request to a WebSocket that echoes each message.
+# 32 MiB, more than the socket buffers hold.
+LARGE_WEB_SOCKET_MESSAGE = "a" * (32 * 1024 * 1024)
+
+# Upgrades every request to a WebSocket that echoes each message, and
+# answers "large" with `LARGE_WEB_SOCKET_MESSAGE`.
 private def echoing_web_socket : HTTP::Handler
   HTTP::WebSocketHandler.new do |socket, _context|
-    socket.on_message { |message| socket.send(message) }
+    socket.on_message do |message|
+      socket.send(message == "large" ? LARGE_WEB_SOCKET_MESSAGE : message)
+    end
   end
 end
 
-# Answers /large with 32 MiB, more than the socket buffers hold, and
-# anything else with "ok".
+# Answers /large with 32 MiB, more than the socket buffers hold, written
+# 16 KiB at a time as a streamed response is, and anything else with "ok".
 private class AnsweringWithLargeBody
   include HTTP::Handler
 
-  BODY = Bytes.new(32 * 1024 * 1024, 'a'.ord.to_u8)
+  BODY  = Bytes.new(32 * 1024 * 1024, 'a'.ord.to_u8)
+  PIECE = 16 * 1024
 
   def call(context : HTTP::Server::Context) : Nil
     context.response.content_type = "text/plain"
     if context.request.path == "/large"
-      context.response.write(BODY)
+      offset = 0
+      while offset < BODY.size
+        context.response.write(BODY[offset, PIECE])
+        offset += PIECE
+      end
     else
       context.response.print "ok"
     end
@@ -406,6 +417,38 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
+  it "lets a WebSocket write wait on its client past every deadline once the connection is upgraded" do
+    timeouts = every_timeout(300.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(echoing_web_socket, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
+    port = listen_on_loopback(server)
+    socket = TCPSocket.new("127.0.0.1", port)
+    begin
+      socket.read_timeout = 10.seconds
+      socket << "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" \
+                "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+      socket.flush
+      HTTP::Client::Response.from_io(socket, ignore_body: true).status_code.should eq 101
+      protocol = HTTP::WebSocket::Protocol.new(socket, masked: true)
+      sleep 600.milliseconds # past every deadline
+      protocol.send("large")
+      # The server's 32 MiB write waits on this client, which reads nothing
+      # for a second.
+      sleep 1.second
+
+      received_size = 0
+      buffer = Bytes.new(64 * 1024)
+      loop do
+        info = protocol.receive(buffer)
+        received_size += info.size
+        break if info.final
+      end
+      received_size.should eq LARGE_WEB_SOCKET_MESSAGE.bytesize
+    ensure
+      socket.close
+      server.close
+    end
+  end
+
   it "closes a client that stops reading its response at the response write deadline, and frees its slot" do
     limit = Amber::Server::ConnectionLimit.new(1)
     timeouts = Amber::Server::ConnectionTimeouts.new(write: 500.milliseconds)
@@ -426,7 +469,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
 
   it "closes a client that reads a large response slowly at the response write deadline, and frees its slot" do
     limit = Amber::Server::ConnectionLimit.new(1)
-    timeouts = Amber::Server::ConnectionTimeouts.new(write: 500.milliseconds)
+    timeouts = Amber::Server::ConnectionTimeouts.new(write: 1.second)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringWithLargeBody.new, http2_settings, limit, timeouts)
     port = listen_on_loopback(server)
     slow_socket = TCPSocket.new("127.0.0.1", port)
@@ -434,10 +477,11 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     begin
       slow_socket << "GET /large HTTP/1.1\r\nHost: localhost\r\n\r\n"
       slow_socket.flush
-      # It reads 4 KiB every 20 ms, so the server's writes keep moving, but
-      # the whole response would take minutes.
+      # It reads 64 KiB every 20 ms (about 3 MB/s): each write waits at most
+      # about 250 ms, even once the socket buffers are full, but the whole
+      # 32 MiB takes about 10 s.
       spawn do
-        buffer = Bytes.new(4096)
+        buffer = Bytes.new(64 * 1024)
         loop do
           select
           when stop_reading.receive
@@ -574,6 +618,17 @@ describe Amber::Server::ConnectionReaper do
     reaper.close_connections_past_deadline(Time.instant + 1.hour)
     io.closed?.should be_false
     deadline.state.should eq Amber::Server::ConnectionDeadline::State::HandedOff
+  end
+
+  it "closes the connection when a body read starts after the body deadline, with no answer" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_body: 1.millisecond))
+    io = IO::Memory.new
+    deadline = reaper.register(io, io)
+    deadline.start_handling_request
+    sleep 5.milliseconds
+    expect_raises(IO::TimeoutError) { deadline.reading_body { 0 } }
+    io.closed?.should be_true
+    deadline.expired?.should be_true
   end
 
   it "starts the head deadline of a later request at its first byte" do

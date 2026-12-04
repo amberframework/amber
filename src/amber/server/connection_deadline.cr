@@ -81,10 +81,15 @@ module Amber
         move_to(State::HandlingRequest, nil)
       end
 
-      # Runs a read of the request body under the body's deadline.
+      # Runs a read of the request body under the body's deadline. A read
+      # that starts after the deadline closes the connection, as the reaper
+      # would, so the client gets no answer either way.
       def reading_body(&)
         deadline = @body_deadline
-        raise IO::TimeoutError.new("Request body not received within #{@timeouts.request_body}") if deadline && deadline <= Time.instant
+        if deadline && deadline <= Time.instant
+          expire
+          raise IO::TimeoutError.new("Request body not received within #{@timeouts.request_body}")
+        end
         within(State::ReadingBody, deadline) { yield }
       end
 
