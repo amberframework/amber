@@ -37,6 +37,7 @@ SCP = ["scp", "-q", "-i", "/root/.ssh/target_key", "-o", "BatchMode=yes", *SSH_S
 GENERATOR_OPEN_FILES = 200_000
 # A step whose load generator was busier than this is excluded (PLAN 11a.3d).
 LOADGEN_BUSY_LIMIT = 0.70
+GENERATOR_PROCESSES = CONFIG.fetch("generator_processes", 1)
 UNIT = "game-relay"
 RELAY_HOME = "/opt/amber-bench/relay_home"
 SAMPLER_DIR = "/var/lib/amber-bench/game-sampler"
@@ -129,13 +130,66 @@ end
 
 # Watches the target's MemAvailable every two seconds while the generator runs; below the floor
 # it stops the generator (PLAN 11a.4) and records why.
-def watch_memory(generator_pid, stop, verdict)
+# Waits for every generator process. Once one stops on a strain or a failed self-check, the others
+# have no step left to measure together with it, so they are stopped. Returns their exit statuses.
+def wait_for_generators(list_of_pids, list_of_reports)
+  list_of_statuses = Array.new(list_of_pids.size)
+  until list_of_statuses.all?
+    list_of_pids.each_with_index do |pid, index|
+      next if list_of_statuses[index]
+      _, status = Process.wait2(pid, Process::WNOHANG)
+      list_of_statuses[index] = status.exitstatus || -1 if status
+    end
+    has_stopped_early = list_of_reports.any? { |path| File.exist?(path) && File.read(path).include?('"verdict"') }
+    list_of_pids.each_with_index { |pid, index| Process.kill("TERM", pid) rescue nil unless list_of_statuses[index] } if has_stopped_early
+    sleep 0.5
+  end
+  list_of_statuses
+end
+
+# One report from the processes' reports, step by step, for the steps every process finished:
+# counts, rates and samples summed; p50, p99 and maximum delivery the highest of the processes
+# (each holds only its own samples, so the merged p99 is an upper bound); the measured stretch
+# from the earliest start to the latest end. A verdict line from any process is kept, its reason
+# prefixed with the process.
+def merge_generator_reports(list_of_reports, merged_path)
+  list_of_lines = list_of_reports.map do |path|
+    File.exist?(path) ? File.readlines(path).map { |line| JSON.parse(line) rescue nil }.compact : []
+  end
+  list_of_steps = list_of_lines.map { |lines| lines.select { |line| line.key?("games") } }
+  summed = %w[games games_running games_refused screens screens_on_channel relay_out_messages_per_s relay_out_kib_per_s
+              relay_in_messages_per_s relay_in_kib_per_s position_samples world_samples delivery_samples messages_lost
+              messages_undelivered games_with_lost_messages messages_out_of_order phones_gone rejoins_welcomed
+              rejoins_seat_proven rejoins_turned_away generator_cpu_percent games_performed_distinct game_performs]
+  highest = %w[delivery_p50_ms delivery_p99_ms delivery_max_ms position_p50_ms position_p95_ms position_p99_ms
+               world_p50_ms world_p95_ms world_p99_ms]
+  File.open(merged_path, "w") do |file|
+    file.puts(JSON.generate((list_of_lines.first || []).find { |line| !line.key?("games") && !line.key?("verdict") }.to_h.merge("generator_processes" => list_of_reports.size)))
+    (0...list_of_steps.map(&:size).min.to_i).each do |index|
+      list_of_parts = list_of_steps.map { |steps| steps[index] }
+      merged = list_of_parts.first.dup
+      summed.each { |key| merged[key] = list_of_parts.sum { |part| part[key].to_f }.then { |total| total == total.round ? total.round : total.round(1) } }
+      highest.each { |key| merged[key] = list_of_parts.map { |part| part[key].to_f }.max }
+      merged["measured_from_unix_s"] = list_of_parts.map { |part| part["measured_from_unix_s"] }.min
+      merged["measured_to_unix_s"] = list_of_parts.map { |part| part["measured_to_unix_s"] }.max
+      merged["delivery_p99_ms_by_process"] = list_of_parts.map { |part| part["delivery_p99_ms"] }
+      file.puts(JSON.generate(merged))
+    end
+    list_of_lines.each_with_index do |lines, index|
+      lines.select { |line| line.key?("verdict") }.each do |line|
+        file.puts(JSON.generate(line.merge("reason" => "g#{index}: #{line["reason"]}")))
+      end
+    end
+  end
+end
+
+def watch_memory(list_of_generator_pids, stop, verdict)
   Thread.new do
     until stop[:now]
       available = on_target("awk '/^MemAvailable:/ {print $2}' /proc/meminfo").to_i rescue nil
       if available && available < MEMORY_FLOOR_KB
         verdict[:memory_floor] = {"mem_available_kb" => available, "at" => Time.now.utc.iso8601}
-        Process.kill("TERM", generator_pid) rescue nil
+        list_of_generator_pids.each { |pid| Process.kill("TERM", pid) rescue nil }
         break
       end
       sleep 2
@@ -183,15 +237,23 @@ def phase(name, list_of_steps, step_seconds, warmup_seconds, relay_environment: 
   stop = {now: false}
   verdict = {}
   cpu_thread = sample_loadgen_cpu(File.join(dir, "loadgen_proc_stat.tsv"), stop)
-  report = File.join(dir, "relay_load.jsonl")
-  command = generator_command(list_of_steps, step_seconds, warmup_seconds, report)
-  File.write(File.join(dir, "generator_command.txt"), command.join(" ") + "\n")
-  generator_pid = Process.spawn(generator_environment, *command, out: [File.join(dir, "generator.out"), "w"], err: [:child, :out],
-                                rlimit_nofile: [GENERATOR_OPEN_FILES, GENERATOR_OPEN_FILES])
-  File.write(File.join(dir, "generator_limits.txt"), File.read("/proc/#{generator_pid}/limits")) rescue nil
-  memory_thread = watch_memory(generator_pid, stop, verdict)
-  _, status = Process.wait2(generator_pid)
+  # The games of every step are split across GENERATOR_PROCESSES processes, each with its own
+  # games (a room never spans two), so each process's heap, and with it each collection pause
+  # it adds to the latencies it measures, is that much smaller (ac5gc-202612040125).
+  list_of_reports = (0...GENERATOR_PROCESSES).map { |index| File.join(dir, "relay_load.g#{index}.jsonl") }
+  list_of_generator_pids = list_of_reports.each_with_index.map do |report, index|
+    steps = list_of_steps.map { |games| games / GENERATOR_PROCESSES + (index < games % GENERATOR_PROCESSES ? 1 : 0) }
+    command = generator_command(steps, step_seconds, warmup_seconds, report) + ["--game-offset", (index * 1_000_000).to_s]
+    File.open(File.join(dir, "generator_command.txt"), "a") { |file| file.puts(command.join(" ")) }
+    Process.spawn(generator_environment, *command, out: [File.join(dir, "generator.g#{index}.out"), "w"], err: [:child, :out],
+                  rlimit_nofile: [GENERATOR_OPEN_FILES, GENERATOR_OPEN_FILES])
+  end
+  File.write(File.join(dir, "generator_limits.txt"), File.read("/proc/#{list_of_generator_pids.first}/limits")) rescue nil
+  memory_thread = watch_memory(list_of_generator_pids, stop, verdict)
+  status = wait_for_generators(list_of_generator_pids, list_of_reports)
   stop[:now] = true
+  report = File.join(dir, "relay_load.jsonl")
+  merge_generator_reports(list_of_reports, report)
   [cpu_thread, memory_thread].each(&:join)
   snapshots["after"] = {"target" => target_counters, "loadgen" => interface_counters, "unix_s" => Time.now.to_f}
   relay_alive = on_target("systemctl show -p MainPID --value #{UNIT}").strip.to_i == pid
@@ -202,7 +264,7 @@ def phase(name, list_of_steps, step_seconds, warmup_seconds, relay_environment: 
   step_lines = lines.select { |l| l.key?("games") }
   verdict_line = lines.find { |l| l.key?("verdict") }
   record = {"phase" => name, "list_of_steps" => list_of_steps, "step_seconds" => step_seconds, "relay_pid" => pid,
-            "relay_alive_at_end" => relay_alive, "generator_exit_status" => status.exitstatus,
+            "relay_alive_at_end" => relay_alive, "generator_exit_statuses" => status,
             "generator_verdict" => verdict_line, "memory_floor" => verdict[:memory_floor],
             "steps" => step_lines.each_with_index.map { |line, index| step_figures(line, index.zero? ? nil : step_lines[index - 1], dir) }}
   record["passed"] = record["steps"].size == list_of_steps.size && verdict_line.nil? && verdict[:memory_floor].nil? && relay_alive &&

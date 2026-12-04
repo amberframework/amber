@@ -26,13 +26,13 @@
     "--p2p",
     "off",
     "--workers",
-    "6",
+    "2",
     "--latency-limit-ms",
     "100000",
     "--generator-cpu-limit",
-    "560"
+    "180"
   ],
-  "generator_note": "compact positions at 6 a second per phone (web/kit/peer_motion.js POSITION_SEND_MS 167), host worlds 2.61 a second with a 2,500-byte pad (the generator defaults, measured active play), every guest relay-fed (no direct links): the relay-only worst case. The p95 limit is set out of the way so the ramp stops on the p99 rule (--strain-p99-ms) or a lost message (--strain-on-loss); --generator-cpu-limit 560 is 70% of the 8 vCPUs (PLAN 11a.3d).",
+  "generator_note": "compact positions at 6 a second per phone (web/kit/peer_motion.js POSITION_SEND_MS 167), host worlds 2.61 a second with a 2,500-byte pad (the generator defaults, measured active play), every guest relay-fed (no direct links): the relay-only worst case. The p95 limit is set out of the way so the ramp stops on the p99 rule (--strain-p99-ms) or a lost message (--strain-on-loss); Four generator processes share each step (generator_processes), 2 worker threads each, so each holds a quarter of the sockets and its own collection pauses, which it measures as delivery delay, are short (the single-process session ac5-202612040059 and the GC diagnostic ac5gc-202612040125 showed 25-41 ms generator pauses); --generator-cpu-limit 180 per process plus the 70% load-generator exclusion (PLAN 11a.3d).",
   "ramp_steps": [
     25,
     50,
@@ -58,5 +58,6 @@
   "settle_seconds": 10,
   "pair_deadline_seconds": 6600,
   "pair_deadline_note": "timeout on the pair run, so a hung step cannot keep droplets past the 3-hour limit (PLAN 11a.5)",
-  "ramp_note": "25-room (100-player) steps: smoke 2 (attempts/AC5-smoke-202612040049) found 1,200 players at p99 729 ms with the target 94% busy, so the ceiling lies inside this range."
+  "ramp_note": "25-room (100-player) steps: smoke 2 (attempts/AC5-smoke-202612040049) found 1,200 players at p99 729 ms with the target 94% busy, so the ceiling lies inside this range.",
+  "generator_processes": 4
 }

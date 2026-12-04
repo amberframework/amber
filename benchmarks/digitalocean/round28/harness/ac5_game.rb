@@ -182,7 +182,7 @@ def ac5_session(cells_path, kit_repo, alongside = [])
         "ca_file" => "/opt/amber-bench/tls/game.crt", "out_dir" => "/opt/amber-bench/results/game",
         "relay_environment" => {"AMBER_ENV" => "production",
                                 "AMBER_LOGGING_SEVERITY" => "warn", "AMBER_LOGGING_COLORIZE" => "false"},
-        "generator_arguments" => plan.fetch("generator_arguments"),
+        "generator_arguments" => plan.fetch("generator_arguments"), "generator_processes" => plan.fetch("generator_processes", 1),
         "ramp_steps" => plan.fetch("ramp_steps"), "step_seconds" => plan.fetch("step_seconds"), "warmup_seconds" => plan.fetch("warmup_seconds"),
         "hold_steps" => plan.fetch("hold_steps"), "hold_step_seconds" => plan.fetch("hold_step_seconds"),
         "hold_warmup_seconds" => plan.fetch("hold_warmup_seconds"), "hold_attempts" => plan.fetch("hold_attempts"),

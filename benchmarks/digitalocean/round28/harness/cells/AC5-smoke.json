@@ -26,11 +26,11 @@
     "--p2p",
     "off",
     "--workers",
-    "6",
+    "2",
     "--latency-limit-ms",
     "100000",
     "--generator-cpu-limit",
-    "560"
+    "180"
   ],
   "generator_note": "compact positions at 6 a second per phone (web/kit/peer_motion.js POSITION_SEND_MS 167), host worlds 2.61 a second with a 2,500-byte pad (the generator defaults, measured active play), every guest relay-fed (no direct links): the relay-only worst case. The p95 limit is set out of the way so the ramp stops on the p99 rule (--strain-p99-ms) or a lost message (--strain-on-loss); --generator-cpu-limit 560 is 70% of the 8 vCPUs (PLAN 11a.3d).",
   "ramp_steps": [
@@ -48,5 +48,6 @@
   "settle_seconds": 10,
   "session_prefix": "ac5smoke",
   "pair_deadline_seconds": 1200,
-  "pair_deadline_note": "timeout on the pair run, so a hung step cannot keep droplets past the 3-hour limit (PLAN 11a.5)"
+  "pair_deadline_note": "timeout on the pair run, so a hung step cannot keep droplets past the 3-hour limit (PLAN 11a.5)",
+  "generator_processes": 4
 }
