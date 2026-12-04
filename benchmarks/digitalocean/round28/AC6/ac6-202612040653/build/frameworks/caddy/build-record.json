@@ -1,0 +1,82 @@
+{
+  "name": "caddy",
+  "build_exit": 0,
+  "build_seconds": 5,
+  "tarball": "/opt/amber-bench/fw-out/caddy/caddy.tar.gz",
+  "tarball_sha256": "443846a984b2631330a663c8197c0df8205ab4f884990b01bf589ded7ecbc6cd",
+  "tarball_bytes": 17811344,
+  "build_json": {
+    "name": "caddy",
+    "tarball": "caddy.tar.gz",
+    "tarball_sha256": "443846a984b2631330a663c8197c0df8205ab4f884990b01bf589ded7ecbc6cd",
+    "tarball_bytes": 17811344,
+    "toolchain": {
+      "caddy": "v2.11.9"
+    },
+    "build_command": "tar -xzf caddy_2.11.9_linux_amd64.tar.gz (official release binary); caddy validate --config Caddyfile --adapter caddyfile",
+    "source_commit": null,
+    "source_tree_clean": null,
+    "built_at": "2026-12-04T07:01:07Z",
+    "build_host": "Linux 6.8.0-149-generic x86_64"
+  },
+  "build_json_names_tarball_sha256": true,
+  "framework_json": {
+    "name": "caddy",
+    "display_name": "Caddy (TLS 1.3 reverse proxy)",
+    "language": "Go",
+    "runtime": {
+      "name": "go (compiled into the release binary)",
+      "version": "see caddy-version.txt in the tarball"
+    },
+    "framework": {
+      "name": "caddy",
+      "version": "2.11.9"
+    },
+    "server": {
+      "name": "caddy reverse_proxy",
+      "version": "2.11.9"
+    },
+    "pins": {
+      "downloads": {
+        "caddy-checksums": {
+          "version": "2.11.9",
+          "url": "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_checksums.txt",
+          "sha256": "e4e1e43b78299733b19b8aeab8abebcf57aef4f5dae617be125016f9e4e0299f"
+        },
+        "caddy": {
+          "version": "2.11.9",
+          "url": "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz",
+          "sha256": "5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb",
+          "sha512_in_checksums_file": "0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75"
+        }
+      },
+      "apt": [
+
+      ]
+    },
+    "production_guides": [
+      {
+        "title": "Caddy: Keep Caddy Running (running Caddy in production)",
+        "url": "https://caddyserver.com/docs/running",
+        "what_we_applied": "caddy run in the foreground under the harness's supervision (the guide's service-manager advice), the official release binary, state kept in XDG directories inside the unpacked folder"
+      },
+      {
+        "title": "Caddyfile directive reverse_proxy",
+        "url": "https://caddyserver.com/docs/caddyfile/directives/reverse_proxy",
+        "what_we_applied": "reverse_proxy 127.0.0.1:UPSTREAM_PORT with header_up X-Forwarded-Proto https; HTTP/1.1 transport and upstream keep-alive at Caddy's defaults"
+      },
+      {
+        "title": "Caddyfile directive tls",
+        "url": "https://caddyserver.com/docs/caddyfile/directives/tls",
+        "what_we_applied": "the session's certificate and key files, protocols tls1.3 tls1.3, curves x25519 secp256r1, alpn http/1.1"
+      },
+      {
+        "title": "Caddyfile global options",
+        "url": "https://caddyserver.com/docs/caddyfile/options",
+        "what_we_applied": "admin off, auto_https off (the certificate is supplied), servers protocols h1, idle timeout 10 minutes; no log directive, so no access log"
+      }
+    ],
+    "process_model": "1 Caddy process (Go runtime, GOMAXPROCS at its default) in front of the framework's plain HTTP/1.1 listener on loopback"
+  },
+  "run_dir": "/opt/r28/caddy"
+}

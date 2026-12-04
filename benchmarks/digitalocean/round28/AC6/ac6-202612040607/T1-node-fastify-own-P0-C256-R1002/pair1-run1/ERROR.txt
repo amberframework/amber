@@ -1,0 +1,48 @@
+RuntimeError: failed (1): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.160.0.2 systemctl stop amber-bench-front 2>/dev/null; systemctl reset-failed amber-bench-front 2>/dev/null; systemctl stop amber-bench 2>/dev/null; systemctl reset-failed amber-bench 2>/dev/null; systemd-run --unit=amber-bench --property=LimitNOFILE=200000 --property=WorkingDirectory=/opt/r28/node-fastify --setenv=HOME=/root --setenv=LANG=C.UTF-8 --setenv=PORT=41019 --setenv=MODE=tls --setenv=BIND=10.160.0.2 --setenv=TLS_CERT=/opt/amber-bench/tls/cert.pem --setenv=TLS_KEY=/opt/amber-bench/tls/key.pem /bin/bash /opt/r28/node-fastify/run.sh >/dev/null; for i in $(seq 1 480); do ss -Hltn '( sport = :41019 )' | grep -q . && break; sleep 0.25; done; ss -Hltn '( sport = :41019 )' | grep -q . || { journalctl -u amber-bench --no-pager -o cat | tail -40 >&2; exit 1; }
+Running as unit: amber-bench.service; invocation ID: 80c8564a7aed4bca817129996075ac46
+Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+2026-12-04T06:28:13.334633Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.62 ms
+2026-12-04T06:28:13.334642Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+2026-12-04T06:28:13.335507Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at https://10.160.0.2:41019
+2026-12-04T06:28:13.337099Z   INFO - amber.server: Server started in production.
+2026-12-04T06:28:13.337103Z   INFO - amber.server: Startup Time 00:00:00.001606036
+Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+amber-bench.service: Deactivated successfully.
+Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+amber-bench.service: Consumed 1min 29.503s CPU time, 78.9M memory peak, 0B memory swap peak.
+Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+2026-12-04T06:30:42.056222Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.18 ms
+2026-12-04T06:30:42.056228Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+2026-12-04T06:30:42.056245Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at http://127.0.0.1:41020
+2026-12-04T06:30:42.056340Z   INFO - amber.server: Server started in production.
+2026-12-04T06:30:42.056342Z   INFO - amber.server: Startup Time 00:00:00.000103022
+Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+amber-bench.service: Deactivated successfully.
+Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+amber-bench.service: Consumed 18.128s CPU time, 59.0M memory peak, 0B memory swap peak.
+Started amber-bench.service - /bin/bash /opt/r28/go-nethttp/run.sh.
+READY 10.160.0.2:41019 transport=https framework=go-nethttp
+Stopping amber-bench.service - /bin/bash /opt/r28/go-nethttp/run.sh...
+amber-bench.service: Deactivated successfully.
+Stopped amber-bench.service - /bin/bash /opt/r28/go-nethttp/run.sh.
+amber-bench.service: Consumed 1min 33.756s CPU time, 26.8M memory peak, 0B memory swap peak.
+Started amber-bench.service - /bin/bash /opt/r28/go-nethttp/run.sh.
+READY 127.0.0.1:41020 transport=http framework=go-nethttp
+Stopping amber-bench.service - /bin/bash /opt/r28/go-nethttp/run.sh...
+amber-bench.service: Deactivated successfully.
+Stopped amber-bench.service - /bin/bash /opt/r28/go-nethttp/run.sh.
+amber-bench.service: Consumed 19.969s CPU time, 14.6M memory peak, 0B memory swap peak.
+Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+./runtime/bin/node: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory
+amber-bench.service: Main process exited, code=exited, status=127/n/a
+amber-bench.service: Failed with result 'exit-code'.
+Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+./runtime/bin/node: error while loading shared libraries: libatomic.so.1: cannot open shared object file: No such file or directory
+amber-bench.service: Main process exited, code=exited, status=127/n/a
+amber-bench.service: Failed with result 'exit-code'.
+
+/opt/amber-bench/harness/remote/run_cells.rb:65:in `run!'
+/opt/amber-bench/harness/remote/run_cells.rb:70:in `on_target'
+/opt/amber-bench/harness/remote/run_cells.rb:508:in `start_server'
+/opt/amber-bench/harness/remote/run_cells.rb:568:in `serve'
+/opt/amber-bench/harness/remote/run_cells.rb:770:in `block (2 levels) in <main>'

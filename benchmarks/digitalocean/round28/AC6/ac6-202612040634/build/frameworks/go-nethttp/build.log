@@ -1,0 +1,16 @@
+verified go 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+go version go1.27.4 linux/amd64
+{
+  "name": "go-nethttp",
+  "tarball": "go-nethttp.tar.gz",
+  "tarball_sha256": "b1324af2c52b5b5fd02775000fc62aa81a46fe004e9daca8129d74fcc770a26a",
+  "tarball_bytes": 5801200,
+  "toolchain": {
+    "go": "go1.27.4"
+  },
+  "build_command": "CGO_ENABLED=0 go build -trimpath -o bin/go-nethttp .",
+  "source_commit": null,
+  "source_tree_clean": null,
+  "built_at": "2026-12-04T06:41:14Z",
+  "build_host": "Linux 6.8.0-149-generic x86_64"
+}
