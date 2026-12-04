@@ -713,6 +713,9 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
   end
 
   it "logs no 400 or 500 when the body deadline ends a schema parse behind the Error pipe (review-6 probe O)" do
+    # The Error pipe answers 404, and logs it, for a request with no route
+    # before it calls the next handler, so the path needs a route. Without
+    # this draw the parse never runs and the spec fails.
     Amber::Server.router.draw :web do
       post "/cut-cbor", HelloController, :index
     end

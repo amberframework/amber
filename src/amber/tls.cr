@@ -36,9 +36,9 @@ module Amber
       # files, offering *list_of_alpn_protocols*, with the cipher suites, key
       # exchange groups and session ticket count of *ssl_settings*
       # (`server.ssl`). By default that is AES-128-GCM and X25519 preferred
-      # and one session ticket per full handshake. *ssl_settings* is a
-      # keyword argument, so calls written for the earlier signature
-      # (`server_context(key, cert, alpn)`) still compile.
+      # and one session ticket per full handshake. The default ALPN list
+      # offers `h2` first: a listener bound to a plain `HTTP::Server`, which
+      # speaks HTTP/1.1 only, passes `LIST_OF_HTTP1_ALPN_PROTOCOLS`.
       def self.server_context(key_file : String, cert_file : String,
                               list_of_alpn_protocols : Array(String) = LIST_OF_ALPN_PROTOCOLS, *,
                               ssl_settings : Amber::Configuration::SSLConfig = Amber::Configuration::SSLConfig.new) : ::Beryl::TLS::Context::Server
