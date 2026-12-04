@@ -45,7 +45,8 @@ crystal spec
 amber watch
 ```
 
-The generated project uses ECR. Amber CLI 2.0.19 pins it to `2.0.0-beta.17`. See the
+The generated project uses ECR. Amber CLI 2.0.21 pins it to `2.0.0-beta.17`;
+set `version: 2.0.0-beta.18` in its `shard.yml` to use the current beta. See the
 [beta installation guide](beta-installation.md) for direct binary installation,
 supported platforms, and the exact verification procedure. New web apps use
 Grant with SQLite and Micrate migrations by default. Authentication generators
@@ -73,7 +74,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.17
+    version: 2.0.0-beta.18
   # No redis dependency needed for default configuration
 ```
 
@@ -358,7 +359,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.17
+    version: 2.0.0-beta.18
   pg:
     github: will/crystal-pg
   granite:
@@ -596,7 +597,7 @@ earlier pipe set as it is, but code that runs after it and uses
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.17
+    version: 2.0.0-beta.18
 ```
 
 ### Add to shard.yml (as needed)
@@ -615,8 +616,8 @@ is published.
 
 ## Migration Checklist
 
-- [ ] Install Amber CLI 2.0.19 or newer from `amberframework/amber_cli`
-- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.17` and remove bundled dependencies
+- [ ] Install Amber CLI 2.0.21 or newer from `amberframework/amber_cli`
+- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.18` and remove bundled dependencies
 - [ ] Run `shards install`
 - [ ] Replace `YAML.mapping` with `YAML::Serializable` in all custom types
 - [ ] Rename all `.slang` templates to `.ecr` and convert syntax

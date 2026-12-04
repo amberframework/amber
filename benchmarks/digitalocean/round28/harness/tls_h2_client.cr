@@ -4,8 +4,9 @@
 # `hold_idle_connections` can hold it and `run_full_handshakes` can close it.
 #
 # The tools are built with stock Crystal against the OpenSSL 3.5 release the harness builds on
-# the load generator (remote/build_h2tools.sh), so the client offers X25519MLKEM768 as h2load
-# and `openssl s_time` do, and the server's group setting decides what is negotiated.
+# the load generator (remote/build_h2tools.sh). Given `--groups` (AC3 passes Chrome's offer), the client
+# offers X25519MLKEM768 as h2load and `openssl s_time` do, and the server's group setting decides what
+# is negotiated; without it, the client offers its OpenSSL build's own default groups.
 require "http/client"
 require "openssl"
 require "socket"

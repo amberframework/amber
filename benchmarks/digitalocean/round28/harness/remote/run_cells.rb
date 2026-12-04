@@ -484,7 +484,7 @@ def server_arguments(cell)
   table = ROUTE_TABLES.fetch(cell["routes"])
   arguments = CONFIG.fetch("server_arguments") + ["--filler-routes=#{table["filler"]}", "--shadowed-routes=#{table["shadowed"]}"] +
               (tls?(cell) ? CONFIG.fetch("tls_arguments") : [])
-  # AC3: Amber's HTTP/2 server with room for 100 streams per connection, the cell's groups and
+  # AC3: Amber's HTTP/2 server with the session's max_concurrent_streams per connection (256 by default here; Amber's own default is 100), the cell's groups and
   # HPACK table, and the trimmed health-check reply.
   arguments += ["--http2", "--max-concurrent-streams=#{CONFIG.fetch("max_concurrent_streams")}"] if cell["http2_server"]
   arguments << "--tls-groups=#{cell["tls_groups"].join(",")}" if cell["tls_groups"] && tls?(cell)
