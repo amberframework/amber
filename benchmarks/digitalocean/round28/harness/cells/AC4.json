@@ -1,0 +1,38 @@
+{
+  "card": "AC4",
+  "pairs": 3,
+  "runs_per_cell": 5,
+  "warmup_seconds": 15,
+  "measured_seconds": 60,
+  "handshake_seconds": 10,
+  "profile_seconds": 20,
+  "codec_runs": 3,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "purpose": "AC4 (JSON against CBOR): on each $4 target, first the codec benchmark (benchmarks/codec/cbor_json_codec_bench.cr, both chains' builds, three passes each), then P1 (schema JSON) and P2 (schema CBOR) end to end at T1 on D-new, interleaved on the same droplets so the two payloads share hosts, at 16 and 256 connections on the 1,002-route table. AC1 ran P1 and P2 in different sessions, so its numbers could not be compared with each other.",
+  "binaries": {
+    "dnew": {
+      "commit": "HEAD",
+      "compiler": "D-new",
+      "build_flags": ["--release", "--mcpu=x86-64-v2", "-Dbenchmark_diagnostics", "-Dbenchmark_tls_beryl"],
+      "tls_library": "Beryl (Amber's vendored copy, amber/tls)",
+      "note": "D-new: crystal-alpha 1.22.3-incremental-8_2 (Mica, Beryl); TLS through Amber's own listener"
+    },
+    "dold": {
+      "commit": "HEAD",
+      "compiler": "D-old",
+      "build_flags": ["--release", "--mcpu=x86-64-v2", "-Dbenchmark_diagnostics", "-Dbenchmark_tls_openssl"],
+      "tls_library": "OpenSSL (Ubuntu libssl3)",
+      "note": "D-old: stock Crystal 1.22.3; built here for the codec benchmark's old-chain row; no throughput cell uses its server"
+    }
+  },
+  "cells": [
+    {"transport": "T1", "dependency_chain": "D-new", "payload": "P1", "connections": 16, "routes": "R1002", "binary": "dnew", "profile": true},
+    {"transport": "T1", "dependency_chain": "D-new", "payload": "P2", "connections": 16, "routes": "R1002", "binary": "dnew", "profile": true},
+    {"transport": "T1", "dependency_chain": "D-new", "payload": "P1", "connections": 256, "routes": "R1002", "binary": "dnew"},
+    {"transport": "T1", "dependency_chain": "D-new", "payload": "P2", "connections": 256, "routes": "R1002", "binary": "dnew"}
+  ]
+}

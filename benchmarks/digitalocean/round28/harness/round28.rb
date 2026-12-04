@@ -368,6 +368,29 @@ def session(cells_path, alongside)
     cal["destroyed_at"] = Time.now.utc.iso8601
     log "calibration droplet destroyed"
 
+    # AC4: the codec benchmark on each target before its cells, with nothing else running there.
+    # Each run is one full pass over the three messages for each chain's build, alternating
+    # which chain goes first; /proc/stat before and after each pass records steal.
+    if (codec_runs = plan["codec_runs"])
+      codec_labels = binaries.keys.select { |label| binary_sha.key?("codec_bench-#{label}") }
+      raise "codec_runs is set but no binary built codec_bench" if codec_labels.empty?
+      record["codec"] = {"runs" => codec_runs, "labels" => codec_labels}
+      in_threads(pairs) do |k|
+        target = droplets["p#{k}-target"]
+        dir = File.join(out_dir, "codec", "pair#{k}")
+        FileUtils.mkdir_p(dir)
+        File.write(File.join(dir, "target-processes.txt"), ssh!(target["public_ip"], "uptime; ps -eo pid,pcpu,rss,comm --sort=-pcpu | head -15"))
+        codec_runs.times do |run_index|
+          (run_index.even? ? codec_labels : codec_labels.reverse).each do |label|
+            output = ssh!(target["public_ip"], "head -1 /proc/stat >&2; /opt/amber-bench/bin/codec_bench-#{label} --place=droplet-#{label}; head -1 /proc/stat >&2")
+            File.write(File.join(dir, "#{label}-run#{run_index + 1}.jsonl"), output.lines.grep(/\A\{/).join)
+            File.write(File.join(dir, "#{label}-run#{run_index + 1}-proc_stat.txt"), output.lines.grep(/\Acpu /).join)
+          end
+        end
+        log "pair#{k} codec runs done"
+      end
+    end
+
     # Measured cells, all pairs at once (each pair is its own target and load generator).
     in_threads(pairs) do |k|
       target = droplets["p#{k}-target"]
