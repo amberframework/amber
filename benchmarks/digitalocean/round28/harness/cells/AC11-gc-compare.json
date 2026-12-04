@@ -1,0 +1,109 @@
+{
+  "card": "AC11",
+  "pairs": 2,
+  "region": "nyc1",
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; per-step load-generator CPU (loadgen_busy_share) and the generator CPU cap prove its headroom.",
+  "purpose": "AC11 formal comparison: the relay before the allocation work (kit main 200f029, Amber c49aa65, collector defaults) against after with the tuned collector settings (kit#19 a358aa4, Amber#1521 8dd2202), at fixed 300 and 600 players, 3 runs each on 2 droplet pairs, before and after alternating, every phase a fresh relay.",
+  "compiler": "D-new",
+  "relay_build_flags": [
+    "--release",
+    "--mcpu=x86-64-v2",
+    "-Dwithout_mt"
+  ],
+  "relay_build_note": "-Dwithout_mt as the kit builds its production relay (tooling/build_linux_relay.rb); glibc and dynamic here instead of static musl, as the Round 28 workload server",
+  "generator_build_flags": [
+    "--release",
+    "--mcpu=x86-64-v2",
+    "-Dpreview_mt",
+    "-Dexecution_context"
+  ],
+  "kit_commit": "b516017bbb46a40ef6f11457673b350efc2e67de",
+  "kit_commit_note": "The after build's commit; the session record's kit_commit. Each relay's own commit is in kit_builds.",
+  "kit_builds": [
+    {
+      "label": "before",
+      "kit_commit": "200f02983ebfc4b91259eeeb479b79047a0ce448"
+    },
+    {
+      "label": "after",
+      "kit_commit": "b516017bbb46a40ef6f11457673b350efc2e67de"
+    }
+  ],
+  "kit_builds_note": "before: kit main 200f029, whose relay shard.lock pins Amber c49aa65, collector defaults; after: amber_game_kit#19 head b516017, pinning Amber#1521 head 8dd2202, whose relay production.yml sets server.gc_max_heap_mib 192 (chosen from session ac11gc-202612042205) and leaves the other server.gc_* settings at their defaults; b516017 also carries the TLS listener ALPN fix (f488f93). relay_load is built from after (relay_load_main.cr is the same at both commits).",
+  "relay_entry": "../../tooling/relay_load/relay_with_collector_record.cr",
+  "relay_entry_files": [
+    "tooling/relay_load/relay_with_collector_record.cr",
+    "tooling/relay_load/record_collector_activity.cr"
+  ],
+  "relay_entry_files_from": "b516017bbb46a40ef6f11457673b350efc2e67de",
+  "relay_entry_note": "Both relays are the sample relay compiled through the kit's relay_with_collector_record.cr (kit#19), which starts RecordCollectorActivity when RELAY_COLLECTOR_RECORD names a file: GC.stats (total_bytes), gc_no, CPU ticks, RSS and the collector's stop-the-world events once a second. The before tree predates the recorder, so its two files are copied in from after; the relay itself is untouched.",
+  "collector_record": true,
+  "generator_arguments": [
+    "--form",
+    "compact",
+    "--p2p",
+    "off",
+    "--workers",
+    "2",
+    "--latency-limit-ms",
+    "100000",
+    "--generator-cpu-limit",
+    "180"
+  ],
+  "generator_note": "compact positions at 6 a second per phone (web/kit/peer_motion.js POSITION_SEND_MS 167), host worlds 2.61 a second with a 2,500-byte pad (the generator defaults, measured active play), every guest relay-fed (no direct links): the relay-only worst case. The p95 limit is set out of the way so the ramp stops on the p99 rule (--strain-p99-ms) or a lost message (--strain-on-loss); Four generator processes share each step (generator_processes), 2 worker threads each, so each holds a quarter of the sockets and its own collection pauses, which it measures as delivery delay, are short (the single-process session ac5-202612040059 and the GC diagnostic ac5gc-202612040125 showed 25-41 ms generator pauses); --generator-cpu-limit 180 per process plus the 70% load-generator exclusion (PLAN 11a.3d).",
+  "generator_processes": 4,
+  "transport_cells": [
+    {
+      "label": "before-default",
+      "transport": "h1",
+      "kit": "before",
+      "relay_environment": {
+      },
+      "generator_arguments": [
+
+      ]
+    },
+    {
+      "label": "after-tuned",
+      "transport": "h1",
+      "kit": "after",
+      "relay_environment": {
+      },
+      "generator_arguments": [
+
+      ]
+    }
+  ],
+  "transport_cells_note": "after-tuned is the setting the sweep chose (server.gc_max_heap_mib 192 in the kit's production.yml at b516017, the collector's other settings at their defaults), set through Amber's AMBER_SERVER_GC_* overrides of server.gc_*. Pair 1 runs before first at each count, pair 2 after first (the rotation); inside a pair the two alternate.",
+  "relay_gc_stats": true,
+  "relay_gc_stats_note": "GC_PRINT_STATS=1 on the relay in every phase of every cell (the same cost on both transports); the journal gives each collection's pause, counted per measured minute.",
+  "require_generator_transport_report": false,
+  "require_generator_transport_report_note": "relay_load at these kit commits has no --transport flag and speaks HTTP/1.1 only; the ALPN probe still checks the relay selects http/1.1.",
+  "fixed_games": [
+    75,
+    150
+  ],
+  "fixed_steps": 3,
+  "fixed_step_seconds": 60,
+  "fixed_warmup_seconds": 10,
+  "fixed_repeats": 3,
+  "ramp_steps": [
+    75,
+    150
+  ],
+  "step_seconds": 60,
+  "warmup_seconds": 10,
+  "hold_steps": 3,
+  "hold_step_seconds": 60,
+  "hold_warmup_seconds": 10,
+  "hold_attempts": 1,
+  "ramp_hold_note": "Unused in a collector session (fixed_games replaces the ramp and holds); present because the shared remote config reads them.",
+  "p99_limit_ms": 50,
+  "memory_floor_kb": 32768,
+  "settle_seconds": 10,
+  "pair_deadline_seconds": 5400,
+  "pair_deadline_note": "12 phases of about 3.9 min (dry-run) plus margin; with setup and two builds the droplets stay under the 3-hour limit.",
+  "session_prefix": "ac11gccmp"
+}

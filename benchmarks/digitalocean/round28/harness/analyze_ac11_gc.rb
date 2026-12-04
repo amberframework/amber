@@ -17,6 +17,8 @@
 # - delivery p99: per step the highest of the processes' p99s (as AC5); the phase's figure is
 #   the worst step (minute);
 # - CPU per relayed message: the change in utime + stime ticks (100 a second) over the messages;
+# - settings taking effect: gc_no per minute, the heap at start (gc_initial_heap_mib) and the
+#   GC_PRINT_STATS "Marked from N dirty pages" lines that only incremental mode prints;
 # - memory: the relay's peak RSS and heap in the window, and the machine's memory per player
 #   (steps.json machine_kb_per_player, the drop in MemAvailable from the relay at rest) projected
 #   to 1,000 players from MemAvailable at rest.
@@ -86,6 +88,8 @@ def analyze_phase(dir, cell, kit)
   rest_available_kb = at_rest && at_rest["mem_available_kb"]
   projected = rest_available_kb && machine_kb_per_player ? (rest_available_kb - machine_kb_per_player * PROJECTED_PLAYERS) / 1024.0 : nil
   journal = File.exist?(File.join(dir, "gc_events.tsv")) ? File.readlines(File.join(dir, "gc_events.tsv")).size - 1 : nil
+  # Incremental (generational) mode shows in GC_PRINT_STATS as "Marked from N dirty pages" lines.
+  journal_text = File.exist?(File.join(dir, "relay_gc_journal.txt")) ? File.read(File.join(dir, "relay_gc_journal.txt")) : ""
   relay_environment = (JSON.parse(File.read(File.join(dir, "phase_environment.json")))["relay"] rescue {})
   {
     "phase" => name, "cell" => cell, "kit" => kit, "games" => list_of_processes.sum { |lines| lines.first["games"].to_i },
@@ -115,6 +119,7 @@ def analyze_phase(dir, cell, kit)
     "steal_share_max" => list_of_steps.map { |step| step["target_steal_share"] }.compact.max,
     "loadgen_busy_max" => list_of_steps.map { |step| step["loadgen_busy_share"] }.compact.max,
     "gc_print_stats_collections" => journal,
+    "gc_print_stats_dirty_page_marks" => journal_text.scan("dirty pages").size,
     "collector_events_lost" => inside[1..-1].sum { |sample| sample["events_lost"].to_i },
     "phase_passed" => record["passed"],
   }
