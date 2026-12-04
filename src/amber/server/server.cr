@@ -1,6 +1,9 @@
 require "./cluster"
 require "./ssl"
 require "./tcp_listener"
+require "./connection_limit"
+require "./raise_open_file_limit"
+require "./set_collector_free_space_divisor"
 
 module Amber
   class Server
@@ -86,17 +89,19 @@ module Amber
       time = Time.local
       # Each process grows its own heap: a worker started by `run` reaches
       # this method too.
-      GrowHeapToStartingSize.new(settings.server.gc_initial_heap_mib).perform
+      server_settings = settings.server
+      GrowHeapToStartingSize.new(server_settings.gc_initial_heap_mib).perform
+      SetCollectorFreeSpaceDivisor.new(server_settings.gc_free_space_divisor).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
       handler.prepare_pipelines
-      server = HTTP::Server.new(handler)
+      server = build_http_server(server_settings.max_connections)
 
       if socket_path = unix_socket_path
-        self.class.bind_unix_socket(server, socket_path)
+        self.class.bind_unix_socket(server, socket_path, listen_backlog: server_settings.listen_backlog)
       elsif ssl_enabled?
         bind_tls_listener(server)
       else
-        self.class.bind_tcp_listener(server, settings.host, settings.port, settings.port_reuse, settings.server.tcp_nodelay?)
+        self.class.bind_tcp_listener(server, settings.host, settings.port, settings.port_reuse, server_settings.tcp_nodelay?, server_settings.listen_backlog)
       end
 
       # Crystal does not implement Signal#trap on Windows. Windows services and
@@ -125,6 +130,16 @@ module Amber
 
     def version
       "Amber #{Amber::VERSION}"
+    end
+
+    # Returns the `HTTP::Server` for this process: one that holds at most
+    # *max_connections* open (`server.max_connections`), after raising the
+    # open file limit to fit them, or a plain `HTTP::Server` when it is 0.
+    def build_http_server(max_connections : Int32) : HTTP::Server
+      return HTTP::Server.new(handler) unless max_connections > 0
+
+      RaiseOpenFileLimit.new(max_connections + RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS).perform
+      HTTPServerWithConnectionLimit.new(handler, ConnectionLimit.new(max_connections))
     end
 
     def host_url
@@ -176,17 +191,21 @@ module Amber
       # required, so `require "amber/tls"` may come before or after
       # `require "amber"`.
       {% if Amber::TLS.has_constant?(:Backend) %}
-        Amber::TLS::Backend.bind_listener(server, settings.host, settings.port, key_file, cert_file, settings.port_reuse, settings.server.tcp_nodelay?)
+        server_settings = settings.server
+        Amber::TLS::Backend.bind_listener(server, settings.host, settings.port, key_file, cert_file, settings.port_reuse,
+          tcp_nodelay: server_settings.tcp_nodelay?, listen_backlog: server_settings.listen_backlog, ssl_settings: server_settings.ssl)
       {% else %}
         raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::LISTENER)
       {% end %}
     end
 
     # Binds *server* to *host*:*port* over plain HTTP on a `TCPListener`, which
-    # sets `TCP_NODELAY` on each accepted connection when *tcp_nodelay* is true.
-    # Returns the address it listens on.
-    def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool) : Socket::IPAddress
-      listener = TCPListener.new(host, port, reuse_port: reuse_port)
+    # sets `TCP_NODELAY` on each accepted connection when *tcp_nodelay* is true,
+    # with a listen backlog of *listen_backlog*. Returns the address it listens
+    # on.
+    def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
+                               listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
+      listener = TCPListener.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
       listener.tcp_nodelay = tcp_nodelay
       begin
         server.bind(listener)
@@ -215,8 +234,9 @@ module Amber
     # starting on one path at once cannot both see the old socket as stale
     # and one remove the socket the other has just bound. The socket is
     # created with `UNIX_SOCKET_MODE`, so no connection is accepted under a
-    # wider mode first.
-    def self.bind_unix_socket(server : HTTP::Server, socket_path : String, lock_timeout : Time::Span = UNIX_SOCKET_LOCK_TIMEOUT) : Socket::UNIXAddress
+    # wider mode first, with a listen backlog of *listen_backlog*.
+    def self.bind_unix_socket(server : HTTP::Server, socket_path : String, lock_timeout : Time::Span = UNIX_SOCKET_LOCK_TIMEOUT,
+                              listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::UNIXAddress
       {% if flag?(:win32) %}
         raise Socket::BindError.new("server.unix_socket is not supported on Windows")
       {% else %}
@@ -227,7 +247,7 @@ module Amber
           check_unix_socket_lock_file(lock_path, lock_file.info)
           hold_unix_socket_lock(lock_file, lock_path, lock_timeout) do
             remove_stale_unix_socket(socket_path)
-            bind_unix_socket_with_mode(server, socket_path)
+            bind_unix_socket_with_mode(server, socket_path, listen_backlog)
           end
         ensure
           lock_file.close
@@ -312,10 +332,17 @@ module Amber
     # Binds with a process umask that leaves the socket file at
     # `UNIX_SOCKET_MODE`, then restores the umask. The umask is
     # process-wide; this runs once, at start, before requests are served.
-    private def self.bind_unix_socket_with_mode(server : HTTP::Server, socket_path : String) : Socket::UNIXAddress
+    private def self.bind_unix_socket_with_mode(server : HTTP::Server, socket_path : String, listen_backlog : Int32) : Socket::UNIXAddress
       previous_umask = LibC.umask(0o777 & ~UNIX_SOCKET_MODE)
       begin
-        server.bind_unix(socket_path)
+        unix_server = UNIXServer.new(socket_path, backlog: listen_backlog)
+        begin
+          server.bind(unix_server)
+        rescue error
+          unix_server.close
+          raise error
+        end
+        unix_server.local_address
       ensure
         LibC.umask(previous_umask)
       end
