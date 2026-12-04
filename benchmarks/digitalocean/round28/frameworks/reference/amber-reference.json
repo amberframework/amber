@@ -1,0 +1,42 @@
+{
+  "comment": "PREDICTED from benchmarks/schema_contract_http_server.cr source; replaced by smoke.rb --capture against the built reference server.",
+  "captured_at": null,
+  "captured_from": "predicted",
+  "request_body_sha256": "1648ff84e9b6a88ee5ae337204e8d00274863f849f1a9756e5e09280da5835f6",
+  "request_body_bytes": 257,
+  "replies": {
+    "GET /bench/filler/0/1": {
+      "status": 200,
+      "content_type": "text/plain",
+      "body_base64": "dW51c2Vk",
+      "body_sha256": "febe1d741b49e5a9c31526728d8c5134a803adfc4c04c4f052673722ed85597e",
+      "body_bytes": 6
+    },
+    "GET /bench/filler/999/42": {
+      "status": 200,
+      "content_type": "text/plain",
+      "body_base64": "dW51c2Vk",
+      "body_sha256": "febe1d741b49e5a9c31526728d8c5134a803adfc4c04c4f052673722ed85597e",
+      "body_bytes": 6
+    },
+    "POST /bench/validated": {
+      "status": 200,
+      "content_type": "application/json",
+      "body_base64": "eyJyZXF1ZXN0X2lkIjoiMDFKOFozTTVONzAwMDAwMDAwMDA0MjE5ODciLCJhY2NvdW50X2lkIjoiMDE4ZjFlMmQtM2M0Yi03YTY5LThmMDEtMDAwMDAwMDA0MjE5IiwicXVhbnRpdHkiOjcsImFjdGl2ZSI6dHJ1ZSwidGFnX2NvdW50IjozfQ==",
+      "body_sha256": "b0e5c9cac664ab7a53865dc9f59a43fdb5e900a644581775be90e9b4b1a8d09f",
+      "body_bytes": 136
+    }
+  },
+  "bad_request_statuses": {
+    "additional property": 422,
+    "request_id shorter than 20": 422,
+    "request_id longer than 40": 422,
+    "account_id not a uuid": 422,
+    "email without @": 422,
+    "quantity 0": 422,
+    "quantity 101": 422,
+    "priority 4": 422,
+    "note longer than 200": 422,
+    "tags missing": 422
+  }
+}
