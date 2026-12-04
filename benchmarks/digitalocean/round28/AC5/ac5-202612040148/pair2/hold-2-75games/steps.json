@@ -1,0 +1,79 @@
+{
+  "phase": "hold-2-75games",
+  "list_of_steps": [
+    75,
+    75,
+    75,
+    75,
+    75,
+    75,
+    75,
+    75,
+    75,
+    75
+  ],
+  "step_seconds": 60,
+  "relay_pid": 5189,
+  "relay_alive_at_end": true,
+  "generator_exit_statuses": [
+    -1,
+    0,
+    0,
+    -1
+  ],
+  "generator_verdict": {
+    "verdict": "strained",
+    "reason": "g1: delivery_p99",
+    "games_supported": 19,
+    "strained_at": 19
+  },
+  "memory_floor": null,
+  "steps": [
+    {
+      "games": 75,
+      "games_running": 75,
+      "players": 300,
+      "games_refused": 0,
+      "measured_seconds": 60.02,
+      "delivery_p50_ms": 6.0,
+      "delivery_p99_ms": 31.1,
+      "delivery_max_ms": 209.0,
+      "position_p99_ms": 30.9,
+      "world_p99_ms": 35.1,
+      "delivery_samples": 358053,
+      "messages_lost": 0,
+      "messages_undelivered": 0,
+      "games_with_lost_messages": 0,
+      "messages_out_of_order": 0,
+      "phones_gone": 0,
+      "rejoins_this_step": 0,
+      "rejoins_turned_away_since_start": 0,
+      "relay_messages_in_per_s": 1988.7,
+      "relay_messages_out_per_s": 5977.5,
+      "relay_cpu_share_of_one_vcpu": 0.2411,
+      "relay_cpu_us_per_message_handled": 30.27,
+      "relay_cpu_us_per_relayed_message": 121.24,
+      "machine_cpu_us_per_message_handled": 42.96,
+      "target_busy_share": 0.3469,
+      "target_softirq_share": 0.0585,
+      "target_steal_share": 0.011,
+      "loadgen_busy_share": 0.2264,
+      "relay_rss_kb_median": 58424.0,
+      "relay_anonymous_kb_median": 51436.0,
+      "relay_rss_kb_at_rest": 10320.0,
+      "process_kb_per_room": 641.4,
+      "process_kb_per_player": 160.35,
+      "kernel_slab_kb_per_player": 2.69,
+      "machine_kb_per_player": 151.61,
+      "mem_available_kb_min": 261668.0,
+      "payload_bytes_per_player_per_s": 12802.0,
+      "generator_cpu_percent": 85.1,
+      "excluded": false,
+      "fail_reasons": [
+
+      ],
+      "passed": true
+    }
+  ],
+  "passed": false
+}

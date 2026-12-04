@@ -7,7 +7,7 @@
 <body>
 <pre id="status">starting</pre>
 <script>
-// Query: ?place=chrome-wasm32&sample_seconds=0.25&samples=7
+// Query: ?place=chrome-wasm32&sample_seconds=0.25&samples=7&wasm=codec_bench.wasm
 // window.codecResult = { isDone, isFailed, listOfLines, error, listOfStderr }
 const parameters = new URLSearchParams(location.search);
 window.codecResult = { isDone: false, isFailed: false, listOfLines: [], listOfStderr: [], error: null };
@@ -33,7 +33,7 @@ worker.onerror = (event) => {
   window.codecResult.isDone = true;
 };
 worker.postMessage({
-  wasmUrl: "codec_bench.wasm",
+  wasmUrl: parameters.get("wasm") || "codec_bench.wasm",
   place: parameters.get("place") || "chrome-wasm32",
   sampleSeconds: Number(parameters.get("sample_seconds") || 0.25),
   sampleCount: Number(parameters.get("samples") || 7),

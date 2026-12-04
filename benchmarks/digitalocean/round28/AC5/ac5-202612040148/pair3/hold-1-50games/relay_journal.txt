@@ -1,0 +1,8 @@
+2026-12-04T01:56:32+00:00 amber-capacity-ac5-202612040148-p3-target-exp202612040448 systemd[1]: Started game-relay.service - /opt/amber-bench/bin/game_relay.
+2026-12-04T01:56:32+00:00 amber-capacity-ac5-202612040148-p3-target-exp202612040448 game_relay[4061]: 2026-12-04T01:56:32.782788Z   INFO - amber.web_sockets.server: Socket listening at /sample_game/ws
+2026-12-04T02:00:18+00:00 amber-capacity-ac5-202612040148-p3-target-exp202612040448 systemd[1]: Stopping game-relay.service - /opt/amber-bench/bin/game_relay...
+2026-12-04T02:00:18+00:00 amber-capacity-ac5-202612040148-p3-target-exp202612040448 systemd[1]: game-relay.service: Deactivated successfully.
+2026-12-04T02:00:18+00:00 amber-capacity-ac5-202612040148-p3-target-exp202612040448 systemd[1]: Stopped game-relay.service - /opt/amber-bench/bin/game_relay.
+2026-12-04T02:00:18+00:00 amber-capacity-ac5-202612040148-p3-target-exp202612040448 systemd[1]: game-relay.service: Consumed 38.896s CPU time, 58.5M memory peak, 0B memory swap peak.
+2026-12-04T02:00:19+00:00 amber-capacity-ac5-202612040148-p3-target-exp202612040448 systemd[1]: Started game-relay.service - /opt/amber-bench/bin/game_relay.
+2026-12-04T02:00:19+00:00 amber-capacity-ac5-202612040148-p3-target-exp202612040448 game_relay[4436]: 2026-12-04T02:00:19.119787Z   INFO - amber.web_sockets.server: Socket listening at /sample_game/ws

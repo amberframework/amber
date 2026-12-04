@@ -1,0 +1,36 @@
+{
+  "sessions": [
+    "ac5-202612040148",
+    "ac5-202612040221"
+  ],
+  "pairs": 6,
+  "ceilings_players_by_pair": {
+    "ac5-202612040148/pair1": 600,
+    "ac5-202612040148/pair2": 200,
+    "ac5-202612040148/pair3": 200,
+    "ac5-202612040221/pair1": 300,
+    "ac5-202612040221/pair2": 300,
+    "ac5-202612040221/pair3": 500
+  },
+  "ceiling_players_median": 300.0,
+  "ceiling_players_min": 200,
+  "ceiling_players_max": 600,
+  "held_measured_minutes": 60.24,
+  "held_p99_ms_max": 45.4,
+  "held_messages_lost": 0,
+  "held_messages_undelivered": 0,
+  "held_phones_gone": 0,
+  "held_relay_cpu_us_per_message_handled_median": 32.34,
+  "held_relay_cpu_us_per_relayed_message_median": 129.51,
+  "held_machine_cpu_us_per_message_handled_median": 47.3,
+  "ramp_relay_cpu_us_per_message_handled_median": 30.31,
+  "held_process_kb_per_room_median": 675.4,
+  "held_process_kb_per_player_median": 168.86,
+  "held_machine_kb_per_player_median": 176.18,
+  "ramp_kernel_slab_kb_per_player_median": 3.78,
+  "relay_rss_kb_at_rest_median": 10828,
+  "held_mem_available_kb_min": 193948.0,
+  "held_payload_bytes_per_player_per_s_median": 12855.4,
+  "held_loadgen_busy_share_max": 0.3026,
+  "ramp_limited_by_generator": false
+}

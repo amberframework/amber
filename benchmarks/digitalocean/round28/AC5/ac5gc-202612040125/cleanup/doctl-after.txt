@@ -1,0 +1,11 @@
+checked_at 2026-12-04T01:38:40Z
+
+$ doctl compute droplet list --tag-name amber-capacity-ac5gc-202612040125
+ID    Name    Status
+
+this session's VPC remaining: none
+
+for reference, every droplet tagged amber-capacity (other running sessions' included):
+$ doctl compute droplet list --tag-name amber-capacity
+ID    Name    Status    Tags
+

@@ -1,0 +1,56 @@
+{
+  "recorded_at": "2026-12-04T03:45:28Z",
+  "crystal_alpha_version": "Crystal 1.22.3 (2026-11-13)\n\nLLVM: 21.1.8\nDefault target: aarch64-apple-macosx27.2",
+  "wasm_opt_version": "wasm-opt version 126 (version_126)",
+  "linked_sha256": "df8a69be6bcdb9646852a1beef2dc4e055826451da2f4b00d5753ac7ea5bd5ca",
+  "host": "agentc-build-mini-m4",
+  "load_average_at_start": "{ 3.53 3.56 2.98 }",
+  "sample_seconds": "0.1",
+  "samples": "5",
+  "variants": {
+    "base": {
+      "steps": [
+        "--spill-pointers --asyncify --pass-arg=asyncify-removelist@_start --pass-arg=asyncify-imports@env.crystal_asyncify_switch",
+        "merge",
+        "--translate-to-exnref",
+        "-O3"
+      ],
+      "bytes": 1650376,
+      "sha256": "144a593c3aeb68bb726081dcc894fd88f6bd6a5cfaae84d41d46ee56f361156f"
+    },
+    "runtime_removed": {
+      "steps": [
+        "--spill-pointers --asyncify --pass-arg=asyncify-removelist@_start,GC_*,alloc_mark_stack,block_unmap_inner,__funcs_on_exit,__stdio_exit,__uflow,__toread,__fwritex,fwrite,vfprintf --pass-arg=asyncify-imports@env.crystal_asyncify_switch",
+        "merge",
+        "--translate-to-exnref",
+        "-O3"
+      ],
+      "bytes": 1110448,
+      "sha256": "ba08ede990425ba59755c9856c9abc282ac89d8e953f849497cc95fc1d0bf1e0"
+    },
+    "runtime_removed_level": {
+      "steps": [
+        "--spill-pointers --optimize-level=3 --shrink-level=0 --asyncify --pass-arg=asyncify-removelist@_start,GC_*,alloc_mark_stack,block_unmap_inner,__funcs_on_exit,__stdio_exit,__uflow,__toread,__fwritex,fwrite,vfprintf --pass-arg=asyncify-imports@env.crystal_asyncify_switch",
+        "merge",
+        "--translate-to-exnref",
+        "-O3"
+      ],
+      "bytes": 1077918,
+      "sha256": "3d6d2240aa452a01f0c5f204019931bdd6989a6ee583b7bed2c67ac7018daf41"
+    },
+    "spill_then_optimized_runtime_removed": {
+      "steps": [
+        "--spill-pointers -O3 --asyncify --pass-arg=asyncify-removelist@_start,GC_*,alloc_mark_stack,block_unmap_inner,__funcs_on_exit,__stdio_exit,__uflow,__toread,__fwritex,fwrite,vfprintf --pass-arg=asyncify-imports@env.crystal_asyncify_switch",
+        "merge",
+        "--translate-to-exnref",
+        "-O3"
+      ],
+      "bytes": 1060353,
+      "sha256": "b467f55683d61796c4d9178ce3cf67ed482c1fa104473358c570e5bdf8ffa942"
+    },
+    "compiler_output": {
+      "bytes": 1650376,
+      "sha256": "144a593c3aeb68bb726081dcc894fd88f6bd6a5cfaae84d41d46ee56f361156f"
+    }
+  }
+}

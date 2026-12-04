@@ -1,0 +1,38 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number:
+            54:8e:8c:4a:59:e0:c8:fa:0c:76:f5:73:49:ee:90:4b:04:f2:cd:9b
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: CN = amber-game-bench
+        Validity
+            Not Before: Dec  4 00:32:18 2026 GMT
+            Not After : Dec  7 00:32:18 2026 GMT
+        Subject: CN = amber-game-bench
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit)
+                pub:
+                    04:6c:34:3b:22:06:e0:b4:c7:2c:06:0a:83:d0:ee:
+                    5c:fa:94:29:8d:b0:d3:42:bf:93:6d:02:9e:ee:c9:
+                    46:24:cc:12:46:78:d2:b8:13:d9:c5:92:9b:bb:97:
+                    80:b8:d0:91:ed:96:59:da:76:2e:f7:cc:e0:7e:8d:
+                    60:30:31:01:f7
+                ASN1 OID: prime256v1
+                NIST CURVE: P-256
+        X509v3 extensions:
+            X509v3 Subject Key Identifier: 
+                4D:02:F4:58:D8:6E:83:02:64:89:32:C8:36:A6:B3:74:F9:19:17:63
+            X509v3 Authority Key Identifier: 
+                4D:02:F4:58:D8:6E:83:02:64:89:32:C8:36:A6:B3:74:F9:19:17:63
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+            X509v3 Subject Alternative Name: 
+                IP Address:10.161.0.3
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:45:02:21:00:8c:eb:8a:85:90:20:b1:dd:44:0c:5b:f5:d2:
+        7d:36:38:3f:f3:2d:12:84:80:ef:e1:b1:d5:8c:ec:f1:7b:87:
+        74:02:20:3b:1b:eb:c7:ad:3e:f7:fd:cf:2c:b2:86:d8:02:14:
+        10:1f:a2:37:aa:7b:1a:ff:8e:5f:29:f4:f2:35:94:df:10
+401efc002e5ddb23274e366924568c8012a00193892031644a83d52fd801a463  game.crt

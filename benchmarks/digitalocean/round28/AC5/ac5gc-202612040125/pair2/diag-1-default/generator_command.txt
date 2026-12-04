@@ -1,0 +1,1 @@
+/opt/amber-bench/bin/relay_load --url wss://10.160.0.4:8443/sample_game/ws --ca-file /opt/amber-bench/tls/game.crt --report /opt/amber-bench/results/game/diag-1-default/relay_load.jsonl --steps 75,100 --step-seconds 60 --warmup-seconds 10 --strain-p99-ms 50 --strain-on-loss --form compact --p2p off --workers 6 --latency-limit-ms 100000 --generator-cpu-limit 560

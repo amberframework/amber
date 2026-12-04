@@ -513,15 +513,18 @@ def resolve(cells_path)
   end
 end
 
-case ARGV.shift
-when "session"
-  cells_path = ARGV.fetch(0)
-  alongside_index = ARGV.index("--alongside")
-  session(cells_path, alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [])
-when "resolve" then resolve(ARGV.fetch(0))
-when "cleanup"
-  $scope = ARGV[0]
-  destroy_everything(nil)
-when "preflight" then preflight!; puts "preflight ok"
-else abort File.read(__FILE__).lines[1, 7].join
+# Run as a command; ac5_game.rb requires this file for its machine and cleanup helpers.
+if $PROGRAM_NAME == __FILE__
+  case ARGV.shift
+  when "session"
+    cells_path = ARGV.fetch(0)
+    alongside_index = ARGV.index("--alongside")
+    session(cells_path, alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [])
+  when "resolve" then resolve(ARGV.fetch(0))
+  when "cleanup"
+    $scope = ARGV[0]
+    destroy_everything(nil)
+  when "preflight" then preflight!; puts "preflight ok"
+  else abort File.read(__FILE__).lines[1, 7].join
+  end
 end
