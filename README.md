@@ -100,7 +100,7 @@ available for the stable V1 release.
 
 ## Capacity on the smallest droplet
 
-On DigitalOcean's smallest droplet (1 vCPU, 512 MB, $4/month) with TLS 1.3 served by Amber itself, one Amber process answered a simple GET for 28 µs of server CPU and a validated 257-byte JSON POST for 69 µs, about 33,700 and 13,800 requests a second over 16 keep-alive connections. Against the median of Go net/http, Node with Fastify, Rails with Puma, Phoenix with Bandit and Kemal on the same droplets, Amber used 30% to 64% less CPU per request and 19% to 23% less memory per busy connection. An idle TLS connection costs Amber more than average: 61 KiB against a 40 KiB median. AC6 measured no premium build; premium figures are future work.
+On DigitalOcean's smallest droplet (1 vCPU, 512 MB, $4/month) with TLS 1.3 served by Amber itself, an app as `amber new --tls` generates it spent 34 µs of server CPU on a simple GET and 73 µs on a validated 257-byte JSON POST, about 27,100 and 12,200 requests a second over 16 keep-alive connections. Against the median of Go net/http, Node with Fastify, Rails with Puma, Phoenix with Bandit and Kemal on the same droplets, it used 24% to 56% less CPU per request in every cell measured. Memory is not above average yet: per busy connection it passes at P0 (10.7% less) and misses at P1 (29.2% more), and an idle TLS connection costs 45.7% more than the median (58 against 40 KiB). These figures will be re-measured with the final generated defaults after amberframework/amber#1506 merges. Premium: AC6 measured no premium build; premium figures are future work.
 
 Every figure, the misses, the excluded runs and the commands to rerun any cell on your own DigitalOcean account are in [Capacity on the smallest droplet](docs/guides/capacity.md).
 
