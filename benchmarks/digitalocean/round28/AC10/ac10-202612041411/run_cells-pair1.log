@@ -1,0 +1,10 @@
+2026-12-04T14:23:55Z pair1 serving before --host=10.163.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --memory-census=/var/lib/amber-bench/census.jsonl (pid 4131); warmup T0-Dnew-idle-R1002-before
+2026-12-04T14:26:51Z pair1 T0-Dnew-idle-R1002-before AT 1000 1000: target established=1000 rss=52772 kB available=262844 kB
+2026-12-04T14:27:19Z pair1 T0-Dnew-idle-R1002-before idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T14:27:21Z pair1 serving before --host=10.163.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --memory-census=/var/lib/amber-bench/census.jsonl (pid 5937); warmup T1-Dnew-idle-R1002-before
+2026-12-04T14:28:20Z pair1 T1-Dnew-idle-R1002-before AT 1000 1000: target established=1000 rss=81168 kB available=232780 kB
+2026-12-04T14:28:47Z pair1 T1-Dnew-idle-R1002-before idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T14:28:49Z pair1 serving after --host=10.163.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --memory-census=/var/lib/amber-bench/census.jsonl (pid 7042); warmup T1-Dnew-idle-R1002-after
+2026-12-04T14:30:21Z pair1 T1-Dnew-idle-R1002-after AT 1000 1000: target established=1000 rss=57028 kB available=258520 kB
+2026-12-04T14:30:49Z pair1 T1-Dnew-idle-R1002-after idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T14:30:49Z pair1 all cells done

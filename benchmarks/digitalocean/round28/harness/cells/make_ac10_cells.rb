@@ -33,3 +33,34 @@ profile = BASE.merge(
   "idle_levels" => [1000], "idle_pause_seconds" => 30, "idle_batch" => 250)
 File.write(File.join(__dir__, "AC10-profile.json"), JSON.pretty_generate(profile) + "\n")
 puts "wrote AC10-profile.json"
+
+# AC10-final.json: three pairs, Beryl before and after on the same droplets, alternating.
+#   P0 at 16 connections over TLS (measured runs, keep-alive-off runs and the full-handshake
+#   captures that show the writes per flight); idle census at 1,000 for T0, T1 before and T1
+#   after; then 5-minute holds of HOLD_COUNTS idle TLS connections, each on a fresh server.
+HOLD_COUNTS = {"before" => [3750, 4000, 4250], "after" => [5500, 6000, 6500]}
+
+def measured(transport, binary)
+  {"transport" => transport, "dependency_chain" => "D-new", "payload" => "P0", "connections" => 16, "routes" => "R1002",
+   "binary" => binary}
+end
+
+holds = HOLD_COUNTS.values.map(&:size).max.times.flat_map do |index|
+  HOLD_COUNTS.map do |label, counts|
+    count = counts[index]
+    next unless count
+    idle("T1", label, "census" => false, "idle_levels" => [count], "hold_seconds" => 300, "memory_floor_kb" => 8 * 1024,
+      "idle_batch_note" => "opens to #{count} unless MemAvailable falls under 8 MiB, then holds 5 minutes")
+  end.compact
+end
+final = BASE.merge(
+  "card" => "AC10", "pairs" => 3, "runs_per_cell" => 3,
+  "purpose" => "AC10 before and after: Beryl main 7ae0e3b against the AC10 branch on the same droplets. P0 at 16 TLS connections " \
+               "(CPU per request, writes per flight in the handshake captures), idle census at 1,000, and the largest idle TLS " \
+               "connection count each holds for 5 minutes.",
+  "binaries" => profile["binaries"],
+  "cells" => [measured("T1", "before"), measured("T1", "after"),
+              idle("T0", "before"), idle("T1", "before"), idle("T1", "after")] + holds,
+  "idle_levels" => [1000], "idle_pause_seconds" => 30, "idle_batch" => 250)
+File.write(File.join(__dir__, "AC10-final.json"), JSON.pretty_generate(final) + "\n")
+puts "wrote AC10-final.json (#{final["cells"].size} cells)"
