@@ -1,0 +1,1 @@
+/opt/amber-bench/toolchains/D-old/bin/crystal build benchmarks/schema_contract_http_server.cr --release --mcpu=x86-64-v2 -Dbenchmark_diagnostics -Dbenchmark_tls_openssl -o /opt/amber-bench/bin/schema_contract_http_server-ac9
