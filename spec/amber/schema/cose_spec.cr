@@ -80,3 +80,35 @@ describe Amber::Schema::COSE::ChaCha20Poly1305 do
     Amber::Schema::COSE::ChaCha20Poly1305.open(key, nonce, sealed, aad).should eq(plaintext)
   end
 end
+
+describe "Amber::Schema::COSE wire compatibility and stack buffers" do
+  vector_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32) { |index| (index * 7 + 1).to_u8 }, "vector-2026-12")
+  # Sealed by upstream v2-dev at f3504ad4 (before AC7), one short and one
+  # longer than the 1 KiB stack plaintext.
+  list_of_vectors = File.read_lines(File.join(__DIR__, "../../fixtures/cose/encrypt0_from_v2_dev.txt")).map(&.hexbytes)
+
+  it "opens messages the earlier encoder sealed, through decrypt0 and decrypt_object" do
+    short_message, long_message = list_of_vectors
+    expected_short = {"note" => JSON::Any.new("sealed by v2-dev"), "count" => JSON::Any.new(3_i64)}
+    Amber::Schema::CBOR.decode_object(Amber::Schema::COSE.decrypt0(IO::Memory.new(short_message), vector_provider)).should eq(expected_short)
+    Amber::Schema::COSE.decrypt_object(IO::Memory.new(short_message), vector_provider).should eq(expected_short)
+    Amber::Schema::COSE.decrypt_object(IO::Memory.new(long_message), vector_provider)["note"].as_s.should eq("x" * 1500)
+  end
+
+  it "rejects a tampered message through decrypt_object" do
+    tampered = list_of_vectors[1].dup
+    tampered[tampered.size - 20] ^= 1_u8
+    expect_raises(Amber::Schema::COSE::Error) do
+      Amber::Schema::COSE.decrypt_object(IO::Memory.new(tampered), vector_provider)
+    end
+  end
+
+  it "seals short and long objects that open to the same data" do
+    short = {"note" => JSON::Any.new("short")}
+    long = {"note" => JSON::Any.new("y" * 2000)}
+    [short, long].each do |data|
+      sealed = Amber::Schema::COSE.seal_object(data, vector_provider).to_bytes
+      Amber::Schema::COSE.decrypt_object(IO::Memory.new(sealed), vector_provider).should eq(data)
+    end
+  end
+end

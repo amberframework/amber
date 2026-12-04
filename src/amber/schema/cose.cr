@@ -52,8 +52,13 @@ module Amber::Schema::COSE
       self
     end
 
+    # The key named by *key_id*, matched byte for byte without building a
+    # String; a provider holds one key and its grace keys, so this is short.
     def resolve(key_id : Bytes) : Bytes?
-      @keys[String.new(key_id)]?
+      @keys.each do |known_key_id, key|
+        return key if known_key_id.to_slice == key_id
+      end
+      nil
     end
 
     # There is intentionally no development fallback key. Applications must
@@ -77,23 +82,44 @@ module Amber::Schema::COSE
     Configuration.key_provider
   end
 
+  # The protected header every message carries, `{1: 24}` (algorithm
+  # ChaCha20-Poly1305), already encoded.
+  private PROTECTED_HEADER = StaticArray[0xa1_u8, 0x01_u8, 0x18_u8, 0x18_u8]
+
+  # The Encrypt0 context's AAD for an empty external AAD:
+  # `["Encrypt0", h'a1011818', h'']`.
+  private ENCRYPTION_STRUCTURE_BYTES = 16
+
+  # The largest plaintext `decrypt_object` and `seal_object` keep on the
+  # stack.
+  private STACK_PLAINTEXT_BYTES  = 1024
+  private STACK_CIPHERTEXT_BYTES = 1040 # STACK_PLAINTEXT_BYTES + TAG_SIZE
+
   # One sealed COSE_Encrypt0 message, ready to write. Its size is known
   # before it is written, so a response can send its Content-Length and
-  # write the message straight to the socket.
+  # write the message straight to the socket. The nonce lives in the
+  # message itself; the ciphertext (with its tag) is its one buffer.
   struct Encrypt0Message
-    getter protected_bytes : Bytes
     getter key_id : String
-    getter nonce : Bytes
     getter ciphertext : Bytes
+    @nonce : StaticArray(UInt8, 12)
 
-    def initialize(@protected_bytes, @key_id, @nonce, @ciphertext)
+    def initialize(@key_id : String, @nonce : StaticArray(UInt8, 12), @ciphertext : Bytes)
+    end
+
+    def protected_bytes : Bytes
+      Slice.new(PROTECTED_HEADER.to_unsafe, PROTECTED_HEADER.size, read_only: true)
+    end
+
+    def nonce : Bytes
+      @nonce.to_slice
     end
 
     def encoded_size : Int32
       CBOR.head_size(TAG_ENCRYPT0.to_u64) + 1 +
-        bytes_size(protected_bytes.size) + 1 +
+        bytes_size(PROTECTED_HEADER.size) + 1 +
         CBOR.head_size(HEADER_KEY_ID.to_u64) + bytes_size(key_id.bytesize) +
-        CBOR.head_size(HEADER_IV.to_u64) + bytes_size(nonce.size) +
+        CBOR.head_size(HEADER_IV.to_u64) + bytes_size(NONCE_SIZE) +
         bytes_size(ciphertext.size)
     end
 
@@ -111,7 +137,7 @@ module Amber::Schema::COSE
 
     def to_bytes : Bytes
       bytes = Bytes.new(encoded_size)
-      write(IO::Memory.new(bytes))
+      write(CBOR::ByteWriter.new(bytes))
       bytes
     end
 
@@ -122,15 +148,13 @@ module Amber::Schema::COSE
 
   # Seals *plaintext* with a fresh nonce under the provider's current key.
   def seal0(plaintext : Bytes, provider : KeyProvider, external_aad = Bytes.empty) : Encrypt0Message
-    nonce = Random::Secure.random_bytes(NONCE_SIZE)
-    protected_bytes = protected_header
-    ciphertext = ChaCha20Poly1305.seal(
-      provider.current_key,
-      nonce,
-      plaintext,
-      encryption_structure(protected_bytes, external_aad)
-    )
-    Encrypt0Message.new(protected_bytes, provider.key_id, nonce, ciphertext)
+    nonce = StaticArray(UInt8, 12).new(0_u8)
+    Random::Secure.random_bytes(nonce.to_slice)
+    ciphertext = Bytes.new(plaintext.size + TAG_SIZE)
+    with_encryption_structure(external_aad) do |associated_data|
+      ChaCha20Poly1305.seal_into(provider.current_key, nonce.to_slice, plaintext, associated_data, ciphertext)
+    end
+    Encrypt0Message.new(provider.key_id, nonce, ciphertext)
   end
 
   def encrypt0(plaintext : Bytes, provider : KeyProvider, external_aad = Bytes.empty) : Bytes
@@ -140,81 +164,114 @@ module Amber::Schema::COSE
   # Decrypts a COSE_Encrypt0 message from *io*. With
   # *max_document_body_bytes*, a longer message raises
   # `Amber::Exceptions::ParameterLimitExceeded` before any declared length
-  # is allocated.
+  # is allocated. The protected header, key id and nonce are read into the
+  # stack; only the ciphertext and the plaintext are allocated.
   def decrypt0(io : IO, provider : KeyProvider, external_aad = Bytes.empty, max_document_body_bytes : Int32? = nil) : Bytes
+    open_into(io, provider, external_aad, max_document_body_bytes, Bytes.empty)
+  end
+
+  # Decrypts a COSE_Encrypt0 message from *io* and decodes its CBOR map, as
+  # `CBOR.decode_object(decrypt0(io, provider))` does. A plaintext of up to
+  # 1 KiB is opened on the stack and wiped once it is decoded, so a small
+  # message allocates no plaintext buffer.
+  def decrypt_object(io : IO, provider : KeyProvider, max_document_body_bytes : Int32? = nil) : Hash(String, JSON::Any)
+    storage = StaticArray(UInt8, STACK_PLAINTEXT_BYTES).new(0_u8)
+    plaintext = open_into(io, provider, Bytes.empty, max_document_body_bytes, storage.to_slice)
+    begin
+      CBOR.decode_object(plaintext)
+    ensure
+      plaintext.fill(0_u8)
+    end
+  end
+
+  # Seals the CBOR of *data* for a response. A plaintext of up to 1 KiB is
+  # encoded on the stack and wiped once it is sealed.
+  def seal_object(data : Hash(String, JSON::Any), provider : KeyProvider) : Encrypt0Message
+    value = JSON::Any.new(data)
+    size = CBOR.encoded_size(value)
+    return seal0(CBOR.encode(data), provider) if size > STACK_PLAINTEXT_BYTES
+
+    storage = StaticArray(UInt8, STACK_PLAINTEXT_BYTES).new(0_u8)
+    plaintext = storage.to_slice[0, size]
+    begin
+      CBOR.write_json(CBOR::ByteWriter.new(plaintext), value)
+      seal0(plaintext, provider)
+    ensure
+      plaintext.fill(0_u8)
+    end
+  end
+
+  # Reads and authenticates one message, then opens it into the front of
+  # *storage* when it fits there, or into a new buffer when it does not.
+  private def open_into(io : IO, provider : KeyProvider, external_aad : Bytes, max_document_body_bytes : Int32?, storage : Bytes) : Bytes
     reader = CBOR::Reader.new(io, document_limit: max_document_body_bytes)
     raise Error.new unless reader.read_tag == TAG_ENCRYPT0
     raise Error.new unless reader.read_array_size == 3
 
-    protected_bytes = reader.read_bytes
-    validate_protected_header(protected_bytes)
+    protected_storage = StaticArray(UInt8, 4).new(0_u8)
+    protected_bytes = reader.read_bytes_into(protected_storage.to_slice)
+    raise Error.new unless protected_bytes == PROTECTED_HEADER.to_slice
 
+    key_id_storage = StaticArray(UInt8, 64).new(0_u8)
+    nonce_storage = StaticArray(UInt8, 12).new(0_u8)
     key_id = nil.as(Bytes?)
     nonce = nil.as(Bytes?)
-    seen_key_id = false
-    seen_nonce = false
     reader.read_map_size.times do
       case reader.read_int
       when HEADER_KEY_ID
-        raise Error.new if seen_key_id
-        seen_key_id = true
-        key_id = reader.read_bytes
+        raise Error.new if key_id
+        key_id = reader.read_bytes_into(key_id_storage.to_slice)
       when HEADER_IV
-        raise Error.new if seen_nonce
-        seen_nonce = true
-        nonce = reader.read_bytes
+        raise Error.new if nonce
+        nonce = reader.read_bytes_into(nonce_storage.to_slice)
       else
         raise Error.new
       end
     end
 
-    ciphertext = reader.read_bytes
+    # A ciphertext that fits beside a stack plaintext is read into the
+    # stack too; a longer one gets its own buffer.
+    ciphertext_storage = StaticArray(UInt8, STACK_CIPHERTEXT_BYTES).new(0_u8)
+    ciphertext = storage.empty? ? reader.read_bytes : reader.read_bytes_into(ciphertext_storage.to_slice)
     reader.finish!
     resolved_key_id = key_id || raise Error.new
     resolved_nonce = nonce || raise Error.new
     raise Error.new unless resolved_nonce.size == NONCE_SIZE
+    raise Error.new if ciphertext.size < TAG_SIZE
     key = provider.resolve(resolved_key_id) || raise Error.new
 
-    ChaCha20Poly1305.open(
-      key,
-      resolved_nonce,
-      ciphertext,
-      encryption_structure(protected_bytes, external_aad)
-    ) || raise Error.new
+    message_size = ciphertext.size - TAG_SIZE
+    plaintext = message_size <= storage.size ? storage[0, message_size] : Bytes.new(message_size)
+    is_authentic = with_encryption_structure(external_aad) do |associated_data|
+      ChaCha20Poly1305.open_into(key, resolved_nonce, ciphertext, associated_data, plaintext)
+    end
+    raise Error.new unless is_authentic
+    plaintext
   rescue ex : Error | Amber::Exceptions::ParameterLimitExceeded
     raise ex
   rescue
     raise Error.new
   end
 
-  # The protected header, `{1: 24}` (algorithm ChaCha20-Poly1305).
-  private def protected_header : Bytes
-    bytes = Bytes.new(CBOR.head_size(1_u64) + CBOR.head_size(HEADER_ALGORITHM.to_u64) + CBOR.head_size(ALG_CHACHA20_POLY1305.to_u64))
-    io = IO::Memory.new(bytes)
-    CBOR.write_head(io, 5_u8, 1_u64)
-    CBOR.write_int(io, HEADER_ALGORITHM)
-    CBOR.write_int(io, ALG_CHACHA20_POLY1305)
-    bytes
+  # Yields the Enc_structure `["Encrypt0", protected, external_aad]`, the
+  # AAD of every message, built on the stack when the external AAD is empty.
+  private def with_encryption_structure(external_aad : Bytes, &)
+    size = 1 + CBOR.text_size(ENCRYPT0_CONTEXT) +
+           CBOR.head_size(PROTECTED_HEADER.size.to_u64) + PROTECTED_HEADER.size +
+           CBOR.head_size(external_aad.size.to_u64) + external_aad.size
+    if size <= ENCRYPTION_STRUCTURE_BYTES
+      storage = StaticArray(UInt8, 16).new(0_u8)
+      yield write_encryption_structure(storage.to_slice[0, size], external_aad)
+    else
+      yield write_encryption_structure(Bytes.new(size), external_aad)
+    end
   end
 
-  private def validate_protected_header(bytes : Bytes) : Nil
-    reader = CBOR::Reader.new(IO::Memory.new(bytes), 256)
-    raise Error.new unless reader.read_map_size == 1
-    raise Error.new unless reader.read_int == HEADER_ALGORITHM
-    raise Error.new unless reader.read_int == ALG_CHACHA20_POLY1305
-    reader.finish!
-  rescue
-    raise Error.new
-  end
-
-  private def encryption_structure(protected_bytes : Bytes, external_aad : Bytes) : Bytes
-    bytes = Bytes.new(1 + CBOR.text_size(ENCRYPT0_CONTEXT) +
-                      CBOR.head_size(protected_bytes.size.to_u64) + protected_bytes.size +
-                      CBOR.head_size(external_aad.size.to_u64) + external_aad.size)
-    io = IO::Memory.new(bytes)
+  private def write_encryption_structure(bytes : Bytes, external_aad : Bytes) : Bytes
+    io = CBOR::ByteWriter.new(bytes)
     CBOR.write_head(io, 4_u8, 3_u64)
     CBOR.write_text(io, ENCRYPT0_CONTEXT)
-    CBOR.write_bytes(io, protected_bytes)
+    CBOR.write_bytes(io, PROTECTED_HEADER.to_slice)
     CBOR.write_bytes(io, external_aad)
     bytes
   end
@@ -226,19 +283,45 @@ module Amber::Schema::COSE
   module ChaCha20Poly1305
     extend self
 
+    private alias Construction = Amber::Beryl::Crypto::V1::ChaCha20Poly1305Construction
+
     # Returns the ciphertext of *plaintext* followed by its 16-byte tag.
     def seal(key : Bytes, nonce : Bytes, plaintext : Bytes, aad = Bytes.empty) : Bytes
+      ciphertext_and_tag = Bytes.new(plaintext.size + TAG_SIZE)
+      seal_into(key, nonce, plaintext, aad, ciphertext_and_tag)
+      ciphertext_and_tag
+    end
+
+    # Writes the ciphertext of *plaintext* and its tag into
+    # *ciphertext_and_tag*, a buffer of exactly `plaintext.size + 16` bytes
+    # that does not overlap *plaintext*. No cipher object is built.
+    def seal_into(key : Bytes, nonce : Bytes, plaintext : Bytes, aad : Bytes, ciphertext_and_tag : Bytes) : Nil
       validate_sizes(key, nonce)
-      Amber::Beryl::Crypto::V1::ChaCha20Poly1305.new(key).encrypt(plaintext, nonce: nonce, associated_data: aad)
+      raise ArgumentError.new("COSE ciphertext buffer must be #{plaintext.size + TAG_SIZE} bytes") unless ciphertext_and_tag.size == plaintext.size + TAG_SIZE
+      Construction.seal(key, nonce, aad, plaintext, ciphertext_and_tag[0, plaintext.size], ciphertext_and_tag[plaintext.size, TAG_SIZE])
     end
 
     # Returns the plaintext of *ciphertext_and_tag*, or nil when the tag does
     # not match. Nothing is decrypted before the tag has been checked.
     def open(key : Bytes, nonce : Bytes, ciphertext_and_tag : Bytes, aad = Bytes.empty) : Bytes?
-      validate_sizes(key, nonce)
       return nil if ciphertext_and_tag.size < TAG_SIZE
 
-      Amber::Beryl::Crypto::V1::ChaCha20Poly1305.new(key).decrypt(ciphertext_and_tag, nonce: nonce, associated_data: aad)
+      plaintext = Bytes.new(ciphertext_and_tag.size - TAG_SIZE)
+      open_into(key, nonce, ciphertext_and_tag, aad, plaintext) ? plaintext : nil
+    end
+
+    # Opens *ciphertext_and_tag* into *plaintext*, a buffer of exactly
+    # `ciphertext_and_tag.size - 16` bytes that does not overlap it. Answers
+    # false, with *plaintext* zeroed, when the tag does not match.
+    def open_into(key : Bytes, nonce : Bytes, ciphertext_and_tag : Bytes, aad : Bytes, plaintext : Bytes) : Bool
+      validate_sizes(key, nonce)
+      return false if ciphertext_and_tag.size < TAG_SIZE
+      message_size = ciphertext_and_tag.size - TAG_SIZE
+      raise ArgumentError.new("COSE plaintext buffer must be #{message_size} bytes") unless plaintext.size == message_size
+
+      return true if Construction.open(key, nonce, aad, ciphertext_and_tag[0, message_size], ciphertext_and_tag[message_size, TAG_SIZE], plaintext)
+      plaintext.fill(0_u8)
+      false
     end
 
     private def validate_sizes(key : Bytes, nonce : Bytes) : Nil

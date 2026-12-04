@@ -294,7 +294,7 @@ module Amber::Schema
         end
         response.content_type = "application/cose"
         response.headers["X-Amber-Wire-Format"] = "cose-encrypt0;alg=chacha20-poly1305;cbor=deterministic"
-        sealed_message = Amber::Schema::COSE.seal0(Amber::Schema::CBOR.encode(response_data), provider)
+        sealed_message = Amber::Schema::COSE.seal_object(response_data, provider)
         response.content_length = sealed_message.encoded_size
         sealed_message.write(response)
       else

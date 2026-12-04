@@ -37,8 +37,67 @@ module Amber::Schema::CBOR
   def encode(data : Hash(String, JSON::Any)) : Bytes
     value = JSON::Any.new(data)
     bytes = Bytes.new(encoded_size(value))
-    write_json(IO::Memory.new(bytes), value)
+    write_json(ByteWriter.new(bytes), value)
     bytes
+  end
+
+  # Decodes a CBOR map held in *bytes*, as `decode_object(io)` does.
+  def decode_object(bytes : Bytes, max_document_body_bytes : Int32? = nil) : Hash(String, JSON::Any)
+    decode_object(ByteReader.new(bytes), max_document_body_bytes)
+  end
+
+  # :nodoc:
+  # Writes into a buffer of a known size, as `IO::Memory.new(bytes)` does,
+  # with less to allocate; writing past its end raises.
+  class ByteWriter < IO
+    @position = 0
+
+    def initialize(@bytes : Bytes)
+    end
+
+    def read(slice : Bytes) : NoReturn
+      raise IO::Error.new("ByteWriter is write-only")
+    end
+
+    def write(slice : Bytes) : Nil
+      raise IO::Error.new("CBOR output passed its sized buffer") if slice.size > @bytes.size - @position
+      slice.copy_to(@bytes.to_unsafe + @position, slice.size)
+      @position += slice.size
+    end
+
+    def write_byte(byte : UInt8) : Nil
+      raise IO::Error.new("CBOR output passed its sized buffer") if @position >= @bytes.size
+      @bytes[@position] = byte
+      @position += 1
+    end
+  end
+
+  # :nodoc:
+  # Reads a buffer already in memory, as `IO::Memory.new(bytes)` does, with
+  # less to allocate.
+  class ByteReader < IO
+    @position = 0
+
+    def initialize(@bytes : Bytes)
+    end
+
+    def read(slice : Bytes) : Int32
+      count = Math.min(slice.size, @bytes.size - @position)
+      (@bytes.to_unsafe + @position).copy_to(slice.to_unsafe, count)
+      @position += count
+      count
+    end
+
+    def read_byte : UInt8?
+      return nil if @position >= @bytes.size
+      byte = @bytes[@position]
+      @position += 1
+      byte
+    end
+
+    def write(slice : Bytes) : NoReturn
+      raise IO::Error.new("ByteReader is read-only")
+    end
   end
 
   def write_json(io : IO, value : JSON::Any) : Nil
@@ -363,6 +422,24 @@ module Amber::Schema::CBOR
       length = blob_length(argument, "byte string")
       enforce_limit(length)
       read_exact(length)
+    end
+
+    # :nodoc:
+    # Reads a byte string into *buffer*, the caller's own storage, and
+    # answers the part of it the string fills; a string longer than *buffer*
+    # is read into a new buffer instead, exactly as `read_bytes` reads it.
+    def read_bytes_into(buffer : Bytes) : Bytes
+      major, argument = read_head
+      raise DecodeError.new("expected byte string") unless major == 2
+      length = blob_length(argument, "byte string")
+      enforce_limit(length)
+      return read_exact(length) if length > buffer.size
+
+      bytes = buffer[0, length]
+      @io.read_fully(bytes)
+      bytes
+    rescue IO::EOFError
+      raise DecodeError.new("unexpected end of input")
     end
 
     def read_text : String

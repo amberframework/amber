@@ -57,7 +57,7 @@ module Amber::Schema::CBOR
       end
 
       def self.from_cbor(bytes : Bytes) : self
-        from_cbor(IO::Memory.new(bytes, writable: false))
+        from_cbor(::Amber::Schema::CBOR::ByteReader.new(bytes))
       end
 
       macro inherited
@@ -245,7 +245,7 @@ module Amber::Schema::CBOR
     # Encodes this value as CBOR into a buffer of exactly its size.
     def to_cbor : Bytes
       bytes = Bytes.new(cbor_size)
-      to_cbor(IO::Memory.new(bytes))
+      to_cbor(::Amber::Schema::CBOR::ByteWriter.new(bytes))
       bytes
     end
   end
