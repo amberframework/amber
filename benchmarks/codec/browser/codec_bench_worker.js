@@ -113,7 +113,11 @@ self.onmessage = async (event) => {
     const bytes = await (await fetch(wasmUrl)).arrayBuffer();
     const memoryRef = { memory: null };
     const listOfArguments = ["codec_bench", `--place=${place}`, `--sample-seconds=${sampleSeconds}`, `--samples=${sampleCount}`];
-    const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: wasiImports(memoryRef, listOfArguments, onText) });
+    // A build without the asyncify layer (an AC8 pass experiment) still imports the
+    // crystal_* fiber helpers from env; each answers by stopping the program, so a
+    // run that never switches fibers is unaffected and one that does fails loudly.
+    const envImports = new Proxy({}, { get: (_target, name) => () => { throw new Error(`env.${String(name)} called in a build without fiber support`); } });
+    const { instance } = await WebAssembly.instantiate(bytes, { wasi_snapshot_preview1: wasiImports(memoryRef, listOfArguments, onText), env: envImports });
     memoryRef.memory = instance.exports.memory;
     try {
       instance.exports._start();
