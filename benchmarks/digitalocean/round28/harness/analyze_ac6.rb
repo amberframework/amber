@@ -218,7 +218,7 @@ lines << ""
 lines << "Every row is TLS 1.3 on the 1 vCPU, 512 MB droplet (`s-1vcpu-512mb-10gb`, nyc1), the 1,002-route table, keep-alive connections. Front `own`: the framework's own TLS server; `caddy`: Caddy terminates TLS and proxies HTTP/1.1 on loopback (its CPU and memory are included). CPU and memory cover the server's whole process tree. Busy memory per connection is the peak during the run above the server's memory at rest, divided by the connections; idle memory per connection is at 1,000 held TLS connections. GC heap allocation per request is measured for the Crystal workload server only (amber rows); n/a elsewhere."
 lines << ""
 PAYLOADS.each do |payload|
-  lines << "## #{payload == "P0" ? "P0: empty-body GET on a filler route" : "P1: schema JSON POST (typed decode and validation)"}"
+  lines << "## #{payload == "P0" ? "P0: GET on a filler route (AC1's P0)" : "P1: schema JSON POST (typed decode and validation)"}"
   lines << ""
   lines << "| Framework | Front | Conns | Runs kept (pairs) | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | Busy KiB/conn (peak) | Peak MiB | Idle KiB/conn (1,000) | Wire in/out B/req | GC alloc B/req |"
   lines << "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
