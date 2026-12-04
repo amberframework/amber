@@ -1,3 +1,4 @@
+require "log/spec"
 require "../../spec_helper"
 
 private class AnsweringOk
@@ -166,6 +167,66 @@ private def answer_on_new_connection(port : Int32) : String
   socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
   socket.flush
   HTTP::Client::Response.from_io(socket).body
+ensure
+  socket.try &.close
+end
+
+# Waits up to two seconds for the block to hold, yielding to other fibers.
+private def wait_until(&) : Bool
+  200.times do
+    return true if yield
+    sleep 10.milliseconds
+  end
+  yield
+end
+
+# Answers every request with 4 KiB, less than a socket's write buffer.
+private class AnsweringFourKib
+  include HTTP::Handler
+
+  BODY = "a" * 4096
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.print BODY
+  end
+end
+
+# Answers with 64 MiB, written 64 KiB at a time from one buffer.
+private class AnsweringWithDownload
+  include HTTP::Handler
+
+  PIECE       = Bytes.new(64 * 1024, 'd'.ord.to_u8)
+  PIECE_COUNT = 1024
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.content_type = "application/octet-stream"
+    context.response.content_length = PIECE.size.to_i64 * PIECE_COUNT
+    PIECE_COUNT.times { context.response.write(PIECE) }
+  end
+end
+
+# Sends a WebSocket upgrade head with *extra_header* to *port*, and returns the
+# status line it is answered with and the seconds until the server closed.
+private def upgrade_with_a_body(port : Int32, extra_header : String) : {String?, Float64?}
+  socket = TCPSocket.new("127.0.0.1", port)
+  socket << "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" \
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n#{extra_header}\r\n\r\n"
+  socket.flush
+  socket.read_timeout = 8.seconds
+  started_at = Time.instant
+  status_line = socket.gets
+  closed_after = begin
+    while line = socket.gets
+      break if line.empty?
+    end
+    socket.skip_to_end
+    (Time.instant - started_at).total_seconds
+  rescue IO::TimeoutError
+    nil
+  rescue IO::Error
+    (Time.instant - started_at).total_seconds
+  end
+  {status_line, closed_after}
 ensure
   socket.try &.close
 end
@@ -449,6 +510,61 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
+  it "answers a WebSocket upgrade request that declares a body with 400 and closes it" do
+    limit = Amber::Server::ConnectionLimit.new(1)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(echoing_web_socket, http2_settings, limit, every_timeout(1.second))
+    port = listen_on_loopback(server)
+    begin
+      # A declared body the client never sends, by length and chunked.
+      ["Content-Length: 1000", "Transfer-Encoding: chunked"].each do |declared_body|
+        status_line, closed_after = upgrade_with_a_body(port, declared_body)
+        status_line.should eq "HTTP/1.1 400 Bad Request"
+        closed_after.should_not be_nil
+        (closed_after || 99.0).should be < 0.5
+      end
+      answer_on_new_connection(port).should be_a String
+    ensure
+      server.close
+    end
+  end
+
+  it "closes an idle client on time next to a pipelining client that never reads" do
+    limit = Amber::Server::ConnectionLimit.new(4)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringFourKib.new, http2_settings, limit, every_timeout(1.second))
+    port = listen_on_loopback(server)
+    pipelining = TCPSocket.new("127.0.0.1", port)
+    idle = nil
+    begin
+      spawn do
+        request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        20_000.times { pipelining << request }
+        pipelining.flush
+      rescue IO::Error
+      end
+      # Past the write deadline of the responses it stopped reading: the
+      # reaper has shut that connection down while its fiber waits to flush.
+      sleep 4.seconds
+
+      idle_socket = TCPSocket.new("127.0.0.1", port)
+      idle = idle_socket
+      idle_socket.read_timeout = 5.seconds
+      started_at = Time.instant
+      closed = begin
+        idle_socket.read_byte.nil?
+      rescue IO::TimeoutError
+        false
+      rescue IO::Error
+        true
+      end
+      closed.should be_true
+      (Time.instant - started_at).should be < 2500.milliseconds
+    ensure
+      idle.try &.close
+      pipelining.close
+      server.close
+    end
+  end
+
   it "closes a client that stops reading its response at the response write deadline, and frees its slot" do
     limit = Amber::Server::ConnectionLimit.new(1)
     timeouts = Amber::Server::ConnectionTimeouts.new(write: 500.milliseconds)
@@ -467,7 +583,7 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
-  it "closes a client that reads a large response slowly at the response write deadline, and frees its slot" do
+  it "closes a client that reads slower than 64 KiB per write timeout, and frees its slot" do
     limit = Amber::Server::ConnectionLimit.new(1)
     timeouts = Amber::Server::ConnectionTimeouts.new(write: 1.second)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringWithLargeBody.new, http2_settings, limit, timeouts)
@@ -477,16 +593,16 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     begin
       slow_socket << "GET /large HTTP/1.1\r\nHost: localhost\r\n\r\n"
       slow_socket.flush
-      # It reads 64 KiB every 20 ms (about 3 MB/s): each write waits at most
-      # about 250 ms, even once the socket buffers are full, but the whole
-      # 32 MiB takes about 10 s.
+      # It reads 4 KiB every 100 ms (40 KiB/s), so each 16 KiB write is
+      # accepted in well under the write timeout, but the client accepts
+      # less than 64 KiB per second once the socket buffers are full.
       spawn do
-        buffer = Bytes.new(64 * 1024)
+        buffer = Bytes.new(4096)
         loop do
           select
           when stop_reading.receive
             break
-          when timeout(20.milliseconds)
+          when timeout(100.milliseconds)
           end
           break if slow_socket.read(buffer) == 0
         end
@@ -497,6 +613,37 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     ensure
       stop_reading.send(nil)
       slow_socket.close
+      server.close
+    end
+  end
+
+  it "lets a 64 MiB download that keeps moving run past the 30 s write timeout" do
+    timeouts = Amber::Server::ConnectionTimeouts.new(write: 30.seconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(AnsweringWithDownload.new, http2_settings, Amber::Server::ConnectionLimit.new(2), timeouts)
+    port = listen_on_loopback(server)
+    socket = TCPSocket.new("127.0.0.1", port)
+    begin
+      socket.read_timeout = 10.seconds
+      socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+      socket.flush
+      started_at = Time.instant
+      response = HTTP::Client::Response.from_io(socket, ignore_body: true)
+      response.status_code.should eq 200
+      # A steady 64 KiB every 32 ms (about 2 MiB/s): the whole body takes
+      # about 33 s, past the 30 s write timeout.
+      received_size = 0_i64
+      buffer = Bytes.new(64 * 1024)
+      loop do
+        sleep 32.milliseconds
+        count = socket.read(buffer)
+        break if count == 0
+        received_size += count
+      end
+      elapsed = Time.instant - started_at
+      received_size.should eq AnsweringWithDownload::PIECE.size.to_i64 * AnsweringWithDownload::PIECE_COUNT
+      elapsed.should be > 30.seconds
+    ensure
+      socket.close
       server.close
     end
   end
@@ -601,7 +748,7 @@ describe Amber::Server::ConnectionReaper do
     reading_head.closed?.should be_false
 
     reaper.close_connections_past_deadline(Time.instant + 300.milliseconds)
-    reading_head.closed?.should be_true
+    wait_until { reading_head.closed? }.should be_true
     reading_head_deadline.expired?.should be_true
     handling_request.closed?.should be_false
 
@@ -626,9 +773,69 @@ describe Amber::Server::ConnectionReaper do
     deadline = reaper.register(io, io)
     deadline.start_handling_request
     sleep 5.milliseconds
-    expect_raises(IO::TimeoutError) { deadline.reading_body { 0 } }
-    io.closed?.should be_true
+    expect_raises(HTTP::Server::ClientError) { deadline.reading_body { 0 } }
     deadline.expired?.should be_true
+    wait_until { io.closed? }.should be_true
+  end
+
+  it "shuts a socket down without flushing it, in a fiber of its own" do
+    listener = TCPServer.new("127.0.0.1", 0)
+    client = TCPSocket.new("127.0.0.1", listener.local_address.port)
+    accepted = listener.accept? || raise "no connection accepted"
+    begin
+      accepted.sync = false
+      accepted << "buffered, never flushed"
+      reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.millisecond))
+      deadline = reaper.register(accepted, accepted)
+      sleep 5.milliseconds
+      reaper.close_connections_past_deadline
+      deadline.expired?.should be_true
+
+      client.read_timeout = 2.seconds
+      client.gets_to_end.should eq ""
+      accepted.closed?.should be_false
+    ensure
+      client.close
+      accepted.close rescue IO::Error
+      listener.close
+    end
+  end
+
+  it "starts no response deadline for a write made while the body is read (100 Continue)" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_body: 1.hour, write: 100.milliseconds))
+    io = IO::Memory.new
+    deadline = reaper.register(io, io)
+    deadline.start_handling_request
+    deadline.reading_body { deadline.writing_response(25) { } }
+    sleep 200.milliseconds
+    deadline.writing_response(2) { deadline.past_deadline?(Time.instant).should be_false }
+  end
+
+  it "does not extend the response deadline for writes that add up to less than 64 KiB" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(write: 150.milliseconds))
+    io = IO::Memory.new
+    deadline = reaper.register(io, io)
+    deadline.start_handling_request
+    # 6 KiB over about 240 ms: each write is accepted, but far less than 64 KiB.
+    6.times do
+      deadline.writing_response(1024) { }
+      sleep 40.milliseconds
+    end
+    deadline.writing_response(1) { deadline.past_deadline?(Time.instant).should be_true }
+  end
+
+  it "extends the response deadline by the write timeout each time the client accepts 64 KiB" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(write: 150.milliseconds))
+    io = IO::Memory.new
+    deadline = reaper.register(io, io)
+    deadline.start_handling_request
+    deadline.writing_response(1) { }
+    sleep 100.milliseconds
+    deadline.writing_response(64 * 1024) { }
+    sleep 100.milliseconds
+    deadline.writing_response(1) { deadline.past_deadline?(Time.instant).should be_false }
+    sleep 200.milliseconds
+    deadline.writing_response(1) { deadline.past_deadline?(Time.instant).should be_true }
   end
 
   it "starts the head deadline of a later request at its first byte" do
@@ -677,6 +884,112 @@ describe Amber::Server::RequestProcessorWithDeadlines do
       end
     end
   {% end %}
+end
+
+describe Amber::Server::RequestProcessorWithDeadlines do
+  it "unregisters a connection it registered itself when the connection ends" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.hour))
+    processor = Amber::Server::RequestProcessorWithDeadlines.new(answering_ok, reaper)
+    listener = TCPServer.new("127.0.0.1", 0)
+    client = TCPSocket.new("127.0.0.1", listener.local_address.port)
+    accepted = listener.accept? || raise "no connection accepted"
+    done = Channel(Nil).new(1)
+    spawn do
+      processor.process(accepted)
+    ensure
+      done.send(nil)
+    end
+    begin
+      client.read_timeout = 5.seconds
+      keep_alive_request(client).body.should eq "ok"
+      reaper.connection_count.should eq 1
+      client.close
+      done.receive
+      reaper.connection_count.should eq 0
+    ensure
+      accepted.close
+      listener.close
+    end
+  end
+
+  it "ends a pipelining connection the reaper shut down mid-write without raising, and logs it once" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 5.seconds, write: 300.milliseconds), 50.milliseconds)
+    processor = Amber::Server::RequestProcessorWithDeadlines.new(AnsweringFourKib.new, reaper)
+    listener = TCPServer.new("127.0.0.1", 0)
+    client = TCPSocket.new("127.0.0.1", listener.local_address.port)
+    accepted = listener.accept? || raise "no connection accepted"
+    accepted.sync = false # as HTTP::Server#handle_client sets it
+    reaper.register(accepted, accepted)
+    reaper.start
+    outcome = Channel(Exception?).new(1)
+    begin
+      Log.capture("amber.server", :debug) do |logs|
+        spawn do
+          processor.process(accepted)
+          outcome.send(nil)
+        rescue error
+          outcome.send(error)
+        end
+        # Thousands of requests in one write, and no response is ever read.
+        spawn do
+          request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
+          20_000.times { client << request }
+          client.flush
+        rescue IO::Error
+        end
+        select
+        when error = outcome.receive
+          error.should be_nil
+        when timeout(10.seconds)
+          fail "the connection was not ended at its write deadline"
+        end
+        logs.check(:debug, /past its deadline/)
+        expect_raises(Spec::AssertionFailed) { logs.check(:debug, /past its deadline/) }
+      end
+    ensure
+      reaper.stop
+      client.close
+      accepted.close rescue IO::Error
+      listener.close
+    end
+  end
+
+  it "logs a connection the reaper shuts down once, at debug, and ends it without raising" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 5.seconds, request_body: 300.milliseconds), 50.milliseconds)
+    processor = Amber::Server::RequestProcessorWithDeadlines.new(ReadingWholeBody.new, reaper)
+    listener = TCPServer.new("127.0.0.1", 0)
+    client = TCPSocket.new("127.0.0.1", listener.local_address.port)
+    accepted = listener.accept? || raise "no connection accepted"
+    reaper.register(accepted, accepted)
+    reaper.start
+    outcome = Channel(Exception?).new(1)
+    begin
+      Log.capture("amber.server", :debug) do |logs|
+        spawn do
+          processor.process(accepted)
+          outcome.send(nil)
+        rescue error
+          outcome.send(error)
+        end
+        # A body that never finishes arriving.
+        client << "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 40\r\n\r\nx"
+        client.flush
+        select
+        when error = outcome.receive
+          error.should be_nil
+        when timeout(5.seconds)
+          fail "the connection was not ended at its body deadline"
+        end
+        logs.check(:debug, /past its deadline/)
+        expect_raises(Spec::AssertionFailed) { logs.check(:debug, /past its deadline/) }
+      end
+    ensure
+      reaper.stop
+      client.close
+      accepted.close rescue IO::Error
+      listener.close
+    end
+  end
 end
 
 describe Amber::Server do

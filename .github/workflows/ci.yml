@@ -318,6 +318,13 @@ jobs:
         working-directory: amber
         run: scripts/check_beta_contract.sh
 
+      # The build image has neither `ss` nor `netstat`; the listen-backlog
+      # specs read the kernel's backlog with `ss`. Each package is pinned by
+      # version and SHA-256 (scripts/install_pinned_iproute2.sh).
+      - name: Install pinned iproute2
+        working-directory: amber
+        run: scripts/install_pinned_iproute2.sh
+
       - name: Run specs
         working-directory: amber
         run: crystal spec

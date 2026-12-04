@@ -1,3 +1,4 @@
+require "http/server"
 require "./connection_timeouts"
 
 module Amber
@@ -5,9 +6,13 @@ module Amber
     # One connection's state and its current wall-clock deadline. The
     # connection's own fiber moves it between states; the server's
     # `ConnectionReaper` reads the deadline from its own fiber and, once it
-    # has passed, closes the connection's TCP socket. That ends whatever
-    # read or write the connection was waiting on, over plain HTTP or TLS
-    # alike, so the connection's fiber finishes and its slot comes back.
+    # has passed, shuts the connection's TCP socket down (shutdown(2), both
+    # ways) in a fiber of its own. That ends whatever read or write the
+    # connection was waiting on, over plain HTTP or TLS alike, so the
+    # connection's fiber finishes, closes the socket itself, and its slot
+    # comes back. The shutdown never flushes a buffer and never waits on
+    # the connection, so a client that stopped reading cannot stall the
+    # reaper.
     #
     # The deadline does not depend on the IO underneath: a client that sends
     # one byte at a time, inside a TLS record or not, cannot move it.
@@ -20,7 +25,9 @@ module Amber
         ReadingBody
         # The app is working on the request: no deadline.
         HandlingRequest
-        # Writing the response: deadline from its first write.
+        # Writing the response: a progress deadline, from its first write
+        # and extended by the write timeout each time the client accepts
+        # another `PROGRESS_BYTES`.
         WritingResponse
         # Waiting for the next request on a keep-alive connection.
         AwaitingNextRequest
@@ -30,6 +37,11 @@ module Amber
 
       NO_DEADLINE = Int64::MAX
 
+      # The bytes a client must accept to extend a response's write deadline
+      # by the write timeout: a reader slower than this per write timeout is
+      # closed, while a large download or a stream that keeps moving goes on.
+      PROGRESS_BYTES = 64 * 1024
+
       getter state : State = State::ReadingHead
       getter timeouts : ConnectionTimeouts
 
@@ -38,6 +50,7 @@ module Amber
       @expired = Atomic(Bool).new(false)
       @body_deadline : Time::Instant? = nil
       @response_write_deadline : Time::Instant? = nil
+      @bytes_accepted_since_extension = 0
 
       # *socket_to_close* is the TCP socket under the connection (under the
       # TLS layer, for an HTTPS connection); *epoch* is the reaper's clock.
@@ -55,13 +68,35 @@ module Amber
         @deadline_nanoseconds.get < (now - @epoch).total_nanoseconds.to_i64
       end
 
-      # Closes the connection's socket: the reaper calls it once the
-      # deadline has passed.
+      # Shuts the connection's socket down, once, in a fiber of its own: the
+      # reaper calls it once the deadline has passed. It logs one debug line.
       def expire : Nil
         return if @expired.swap(true)
 
-        @socket_to_close.close
+        Log.debug { "Closing a connection past its deadline (#{@state})" }
+        socket = @socket_to_close
+        spawn(name: "amber connection expiry") { ConnectionDeadline.shut_down(socket) }
+      end
+
+      # Ends every read and write on *socket* without flushing it and without
+      # waiting on the connection: shutdown(2) both ways on a socket, through
+      # `Socket#close_read` and `#close_write`, which take only the
+      # descriptor's reference lock. The connection's own fiber then fails its
+      # read or write and closes the socket itself. Any other IO is closed.
+      def self.shut_down(socket : IO) : Nil
+        if socket.is_a?(::Socket)
+          shut_down_one_way { socket.close_read }
+          shut_down_one_way { socket.close_write }
+        else
+          socket.close
+        end
       rescue IO::Error
+      end
+
+      private def self.shut_down_one_way(&) : Nil
+        yield
+      rescue IO::Error
+        # Already shut down, closed, or reset by the peer.
       end
 
       def start_reading_head : Nil
@@ -78,30 +113,36 @@ module Amber
       def start_handling_request : Nil
         @body_deadline = @timeouts.request_body.try { |timeout| Time.instant + timeout }
         @response_write_deadline = nil
+        @bytes_accepted_since_extension = 0
         move_to(State::HandlingRequest, nil)
       end
 
       # Runs a read of the request body under the body's deadline. A read
-      # that starts after the deadline closes the connection, as the reaper
-      # would, so the client gets no answer either way.
+      # that starts after the deadline shuts the connection down, as the
+      # reaper would, so the client gets no answer either way.
       def reading_body(&)
         deadline = @body_deadline
         if deadline && deadline <= Time.instant
           expire
-          raise IO::TimeoutError.new("Request body not received within #{@timeouts.request_body}")
+          raise HTTP::Server::ClientError.new("Request body not received within #{@timeouts.request_body}")
         end
         within(State::ReadingBody, deadline) { yield }
       end
 
-      # Runs a write of the response under the response's deadline, which
-      # starts at its first write.
-      def writing_response(&)
-        return yield if @state.handed_off?
+      # Runs a write of *byte_count* bytes of the response under its progress
+      # deadline: the write timeout from the response's first write, extended
+      # by the write timeout each time the client has accepted another
+      # `PROGRESS_BYTES`. A write made while the body is being read (the
+      # `100 Continue` of `Expect: 100-continue`) stays under the body's
+      # deadline and starts no response deadline.
+      def writing_response(byte_count : Int32 = 0, &)
+        return yield if @state.handed_off? || @state.reading_body?
 
         if timeout = @timeouts.write
           @response_write_deadline ||= Time.instant + timeout
         end
         within(State::WritingResponse, @response_write_deadline) { yield }
+        note_bytes_accepted(byte_count)
       end
 
       # The response is done: the connection waits for its next request.
@@ -112,6 +153,17 @@ module Amber
       # Upgraded or handed to HTTP/2: no deadline from this layer.
       def hand_off : Nil
         move_to(State::HandedOff, nil)
+      end
+
+      private def note_bytes_accepted(byte_count : Int32) : Nil
+        timeout = @timeouts.write
+        return unless timeout && byte_count > 0
+
+        @bytes_accepted_since_extension += byte_count
+        return if @bytes_accepted_since_extension < PROGRESS_BYTES
+
+        @bytes_accepted_since_extension = 0
+        @response_write_deadline = Time.instant + timeout
       end
 
       private def within(state : State, deadline : Time::Instant?, &)

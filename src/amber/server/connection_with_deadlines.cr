@@ -33,8 +33,16 @@ module Amber
         @deadline.note_bytes_arrived
       end
 
+      # Writes *slice* in pieces of at most `ConnectionDeadline::PROGRESS_BYTES`,
+      # so each piece the client accepts counts toward extending the
+      # response's progress deadline, however large the slice.
       def write(slice : Bytes) : Nil
-        @deadline.writing_response { @io.write(slice) }
+        offset = 0
+        while offset < slice.size
+          piece = slice[offset, Math.min(ConnectionDeadline::PROGRESS_BYTES, slice.size - offset)]
+          @deadline.writing_response(piece.size) { @io.write(piece) }
+          offset += piece.size
+        end
       end
 
       def flush : Nil
@@ -70,15 +78,15 @@ module Amber
       end
 
       def read(slice : Bytes) : Int32
-        @deadline.reading_body { @body.read(slice) }
+        failing_quietly_once_expired { @deadline.reading_body { @body.read(slice) } }
       end
 
       def peek : Bytes?
-        @deadline.reading_body { @body.peek }
+        failing_quietly_once_expired { @deadline.reading_body { @body.peek } }
       end
 
       def skip(bytes_count : Int) : Nil
-        @deadline.reading_body { @body.skip(bytes_count) }
+        failing_quietly_once_expired { @deadline.reading_body { @body.skip(bytes_count) } }
       end
 
       def write(slice : Bytes) : NoReturn
@@ -91,6 +99,17 @@ module Amber
 
       def closed? : Bool
         @body.closed?
+      end
+
+      # A read that fails because the deadline shut the connection down
+      # raises `HTTP::Server::ClientError`, which stdlib's request loop ends
+      # quietly, instead of an `IO::Error` it would log as an error and answer
+      # with a 500 nobody receives.
+      private def failing_quietly_once_expired(&)
+        yield
+      rescue error : IO::Error
+        raise error unless @deadline.expired?
+        raise HTTP::Server::ClientError.new("Request body not received before the connection's deadline", cause: error)
       end
     end
   end

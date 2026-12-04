@@ -3,7 +3,8 @@ require "./connection_deadline"
 module Amber
   class Server
     # One fiber per server that wakes every *interval* (250 ms by default)
-    # and closes every connection past its deadline (`ConnectionDeadline`).
+    # and shuts down every connection past its deadline (`ConnectionDeadline#expire`,
+    # each in a fiber of its own, so no connection can hold the scan up).
     # A connection is registered when it is accepted and removed when its
     # fiber ends, so the lock is taken twice per connection, never per
     # request.

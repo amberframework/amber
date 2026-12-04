@@ -41,9 +41,23 @@ module Amber
         end
       end
 
+      # A connection the server did not register at accept (an IO wrapped
+      # after accept, or a separate input and output) is registered here for
+      # its lifetime. Once the reaper has shut a connection down, the errors
+      # its reads and writes raise end it quietly: the reaper has logged it.
       private def serve_with_deadlines(io : IO) : Nil
-        deadline = @reaper.deadline_for(accepted_io(io)) || @reaper.register(io, io)
-        connection = ConnectionWithDeadlines.new(io, deadline)
+        registered_deadline = nil
+        deadline = @reaper.deadline_for(accepted_io(io)) || (registered_deadline = @reaper.register(io, io))
+        begin
+          process_with(deadline, ConnectionWithDeadlines.new(io, deadline))
+        rescue error : HTTP::Server::ClientError | IO::Error
+          raise error unless deadline.expired?
+        ensure
+          @reaper.unregister(io) if registered_deadline
+        end
+      end
+
+      private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines) : Nil
         processor = HTTP::Server::RequestProcessor.new(ApplyConnectionDeadlines.new(@app_handler, deadline, self))
         processor.max_request_line_size = max_request_line_size
         processor.max_headers_size = max_headers_size
@@ -74,6 +88,10 @@ module Amber
 
         def call(context : HTTP::Server::Context) : Nil
           @deadline.start_handling_request
+          if web_socket_upgrade_with_a_body?(context.request)
+            refuse_upgrade_with_a_body(context.response)
+            return
+          end
           if body = context.request.body
             context.request.body = RequestBodyWithDeadline.new(body, @deadline)
           end
@@ -88,6 +106,24 @@ module Amber
           ensure
             hand_over_connection(context.response, client_stopped_reading)
           end
+        end
+
+        # RFC 6455's opening handshake is a GET with no body. An upgrade
+        # request that declares one would have the server skip that body
+        # before the handoff, with no deadline, so it is refused instead.
+        private def web_socket_upgrade_with_a_body?(request : HTTP::Request) : Bool
+          upgrade = request.headers["Upgrade"]?
+          return false unless upgrade && upgrade.compare("websocket", case_insensitive: true) == 0
+
+          declared_length = request.headers["Content-Length"]?.try(&.to_i64?) || 0_i64
+          transfer_encoding = request.headers["Transfer-Encoding"]?
+          declared_length > 0 || (!transfer_encoding.nil? && transfer_encoding.downcase.includes?("chunked"))
+        end
+
+        private def refuse_upgrade_with_a_body(response : HTTP::Server::Response) : Nil
+          @deadline.await_next_request
+          response.headers["Connection"] = "close"
+          response.respond_with_status(:bad_request)
         end
 
         private def hand_over_connection(response : HTTP::Server::Response, client_stopped_reading : Bool) : Nil

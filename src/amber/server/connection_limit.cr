@@ -128,7 +128,7 @@ module Amber
     # that raised, a failed TLS handshake, or a deadline.
     #
     # With *timeouts*, each accepted connection gets a `ConnectionDeadline`
-    # and one `ConnectionReaper` fiber per server closes the TCP socket of
+    # and one `ConnectionReaper` fiber per server shuts down the TCP socket of
     # any connection past its deadline. The first request head, the TLS
     # handshake and protocol detection included, must arrive within the head
     # deadline from accept. HTTP/1.1 connections then run through

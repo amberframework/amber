@@ -1,16 +1,17 @@
 module Amber
   class Server
     # The wall-clock limits on an HTTP/1.1 connection, each enforced by the
-    # server's `ConnectionReaper`, which closes the connection's socket once
-    # the deadline of the state it is in has passed.
+    # server's `ConnectionReaper`, which shuts the connection's socket down
+    # once the deadline of the state it is in has passed.
     #
     # - *request_head* (`server.request_head_timeout_seconds`): a deadline
     #   for a whole request head, from the start of the connection for the
     #   first request and from the first byte of each later request.
     # - *request_body* (`server.request_body_timeout_seconds`): a deadline
     #   for reading a whole request body, from the end of its head.
-    # - *write* (`server.write_timeout_seconds`): a deadline for writing a
-    #   whole response, from its first write.
+    # - *write* (`server.write_timeout_seconds`): a progress deadline for
+    #   writing a response, from its first write, extended by *write* each
+    #   time the client accepts another 64 KiB.
     # - *keep_alive* (`server.keep_alive_timeout_seconds`): how long a
     #   keep-alive connection may wait for the first byte of its next
     #   request. Without it, that wait uses *request_head*.

@@ -95,9 +95,11 @@ end
 module Amber
   class Server
     module TCPSocketUnder
-      # The socket under a Beryl TLS connection. The reaper closes it rather
-      # than the TLS socket, whose close would first send close_notify and
-      # could wait behind a write the client is not reading.
+      # The socket under a Beryl TLS connection. The reaper shuts it down
+      # rather than closing the TLS socket, whose close would first send
+      # close_notify and could wait behind a write the client is not reading.
+      # Beryl has no public accessor for it yet, so this reads its `@io`;
+      # https://github.com/amberframework/beryl/issues/62 asks for one.
       def self.find(io : Beryl::TLS::Socket) : IO
         find(io.@io)
       end
