@@ -36,22 +36,16 @@
   "ramp_steps": [
     25,
     50,
+    75,
     100,
+    125,
     150,
+    175,
     200,
+    225,
     250,
-    300,
-    350,
-    400,
-    450,
-    500,
-    550,
-    600,
-    700,
-    800,
-    900,
-    1000,
-    1200
+    275,
+    300
   ],
   "step_seconds": 60,
   "warmup_seconds": 10,
@@ -63,5 +57,6 @@
   "memory_floor_kb": 32768,
   "settle_seconds": 10,
   "pair_deadline_seconds": 6600,
-  "pair_deadline_note": "timeout on the pair run, so a hung step cannot keep droplets past the 3-hour limit (PLAN 11a.5)"
+  "pair_deadline_note": "timeout on the pair run, so a hung step cannot keep droplets past the 3-hour limit (PLAN 11a.5)",
+  "ramp_note": "25-room (100-player) steps: smoke 2 (attempts/AC5-smoke-202612040049) found 1,200 players at p99 729 ms with the target 94% busy, so the ceiling lies inside this range."
 }

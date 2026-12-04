@@ -1,0 +1,1 @@
+/opt/amber-bench/toolchains/D-new/bin/crystal build tooling/relay_load/relay_load_main.cr --release --mcpu=x86-64-v2 -Dpreview_mt -Dexecution_context -o /opt/amber-bench/bin/relay_load
