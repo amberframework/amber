@@ -116,7 +116,8 @@ cp "$HERE/run.sh" "$HERE/framework.json" "$PKG/"
 ls "$PKG/release" | grep -q '^erts-' || fail "release does not include ERTS"
 
 cd "$WORK/pkg"
-tar -czf "$OUT_DIR/$NAME.tar.gz" "$NAME"
+# Flat layout, as the other AC6 frameworks: run.sh sits at the top of the unpacked directory.
+tar -czf "$OUT_DIR/$NAME.tar.gz" -C "$PKG" .
 sha="$(sha256sum "$OUT_DIR/$NAME.tar.gz" | cut -d' ' -f1)"
 jq -n --arg name "$NAME" --arg sha "$sha" --arg started "$started_at" --arg finished "$(date -u +%FT%TZ)" \
   --arg otp "$(erl -noshell -eval 'io:format("~s", [erlang:system_info(system_version)]), halt().' | tr -s ' \n' ' ')" \

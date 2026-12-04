@@ -110,7 +110,8 @@ RAILS_ENV=production SECRET_KEY_BASE_DUMMY=1 ruby bin/rails runner \
 rm -rf log tmp
 
 cd "$WORK/pkg"
-tar -czf "$OUT_DIR/$NAME.tar.gz" "$NAME"
+# Flat layout, as the other AC6 frameworks: run.sh sits at the top of the unpacked directory.
+tar -czf "$OUT_DIR/$NAME.tar.gz" -C "$PKG" .
 sha="$(sha256sum "$OUT_DIR/$NAME.tar.gz" | cut -d' ' -f1)"
 jq -n --arg name "$NAME" --arg sha "$sha" --arg started "$started_at" --arg finished "$(date -u +%FT%TZ)" \
   --arg ruby "$("$PKG/ruby/bin/ruby" -v)" --arg bundler "$("$PKG/ruby/bin/bundle" -v)" \
