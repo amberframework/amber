@@ -7,8 +7,8 @@
   "handshake_seconds": 10,
   "profile_seconds": 20,
   "target_size": "s-1vcpu-512mb-10gb",
-  "loadgen_size": "c2-8vcpu-16gb",
-  "loadgen_size_note": "On 2026-12-04 the Premium Intel sizes AC1 used were not available in nyc1 (droplet create: 'Size is not available in this region'), so the load generator is the 8-vCPU dedicated CPU-Optimized size, which PLAN 11a.1 prefers anyway; calibration and per-run load-generator CPU prove its headroom. It is also the build machine for every framework.",
+  "loadgen_size": "c2-8vcpu-16gb-intel",
+  "loadgen_size_note": "On 2026-12-04 the Premium Intel sizes AC1 used were not available in nyc1 (droplet create: 'Size is not available in this region'), so the load generator is the 8-vCPU dedicated CPU-Optimized size, which PLAN 11a.1 prefers anyway; calibration and per-run load-generator CPU prove its headroom. It is also the build machine for every framework. On 2026-12-04 at 22:03 UTC nyc1 also refused c2-8vcpu-16gb (\"Size is not available in this region\", attempts ac6-202612042202 and ac6-202612042203), so the re-measure of the generated row uses c2-8vcpu-16gb-intel, the same dedicated 8-vCPU CPU-Optimized class on Intel; calibration and per-run load-generator CPU prove its headroom, and the target, the bottleneck, is unchanged.",
   "calibration_size": "s-4vcpu-8gb-amd",
   "region": "nyc1",
   "idle_levels": [
