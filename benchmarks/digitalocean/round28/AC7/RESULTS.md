@@ -49,7 +49,7 @@ Time per message, microseconds, median of 9 passes. These are different droplets
 ## What changed in the code
 
 - **The reader builds each text string once.** `Reader#read_text_after` fills `String.new(length)` straight from the IO, then checks UTF-8. AC4's version read into a `Bytes` and then copied it into a `String`. A text past 64 KiB still arrives in chunks, so memory grows with the bytes that arrive, not with the declared length. Fixed-width arguments and floats are read into a buffer inside the reader.
-- **Map keys are pooled after the first 16.** This matches Crystal's own JSON lexer, which pools object keys. The 50 KB list repeats the same keys in every record, and without pooling CBOR still allocated more than JSON there (382 against 340 KB on the laptop before pooling; vault `reports/amber-capacity-2026-12-03/AC7/allocation-check/laptop-before-key-pool.jsonl`, and `laptop-key-pool-after-16-keys.jsonl` for the same run with pooling).
+- **Map keys are pooled after the first 16.** This matches Crystal's own JSON lexer, which pools object keys. The 50 KB list repeats the same keys in every record, and without pooling CBOR still allocated more than JSON there (382 against 340 KB on the laptop before pooling; vault `reports/amber-capacity-2026-12-03/AC7/allocation-check/laptop-before-key-pool.jsonl`, and `laptop-key-pool-after-16-keys.jsonl` for the next run of the same benchmark, with pooling).
 - **Encode is sized first.** `CBOR.encoded_size` works out the exact length, and `CBOR.encode` writes once into a buffer of that size through a small `ByteWriter`, with no `IO::Memory` growth and no `dup`.
 - **Map keys are sorted without the tuple array.** A map already in order is walked as it is; up to 32 keys are sorted on the stack; larger maps are sorted in place.
 - **`respond_with` writes CBOR and COSE straight to the response.** It sends a Content-Length worked out in advance. A NaN or infinity raises while the response is being sized, before any byte is written.
@@ -105,14 +105,15 @@ cd benchmarks/digitalocean/round28/harness
 /usr/bin/ruby round28.rb session cells/AC7.json
 /usr/bin/ruby analyze.rb ../AC7/<session id>
 
-# Re-analyzing the committed session: first restore its packet samples from the vault
+# Re-analyzing the committed session (<vault> is the remote_sync_vault folder): first restore its packet samples from the vault
 # (analyze.rb excludes a run whose sample is missing), then check them against the manifest.
 cd ../AC7
-for f in $(cd <vault>/reports/amber-capacity-2026-12-03/AC7/pcaps && find ac7-202612040429 -name '*.gz'); do
-  gunzip -c <vault>/reports/amber-capacity-2026-12-03/AC7/pcaps/$f > ${f%.gz}
+for f in $(cd <vault>/agent_resources/reports/amber-capacity-2026-12-03/AC7/pcaps && find ac7-202612040429 -name '*.gz'); do
+  gunzip -c <vault>/agent_resources/reports/amber-capacity-2026-12-03/AC7/pcaps/$f > ${f%.gz}
 done
 grep ac7-202612040429 pcap_manifest.sha256 | shasum -a 256 -c
 /usr/bin/ruby ../harness/analyze.rb ac7-202612040429
+cd ../../../..   # back to the repository root
 
 # Client side, on a Mac with the game kit's toolchain (fetch_wasm_toolchain.rb --chrome), about 8 minutes
 mkdir -p kit && git -C <amber_game_kit> archive b53f95db67127fe255205dbe0e5c7be7b7c32bf8 | tar -x -C kit
