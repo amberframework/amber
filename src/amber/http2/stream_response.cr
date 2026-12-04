@@ -9,43 +9,46 @@ module Amber::HTTP2
   # first body bytes or at `close`, so a response that fits the output
   # buffer leaves as HEADERS and DATA with END_STREAM in one write, and a
   # response with no body as a single HEADERS frame with END_STREAM.
+  #
+  # Each request gets its own response. Only its output, which holds the
+  # output buffer, comes from a `ResponsePool`; when the request is done
+  # the output goes back to the pool and the response keeps a closed one
+  # (`#release_output`), so a handler that holds on to a finished response
+  # writes nowhere and reaches no later request.
   class StreamResponse < ::HTTP::Server::Response
     # Stands in for the connection the HTTP/1.1 response writes to; nothing
     # reads or writes it.
     UNUSED_IO = IO::Memory.new(Bytes.empty, false)
 
-    @stream_output : StreamOutput
-    # The stream this response belongs to; nil while it waits in a
-    # `ResponsePool`, so an idle response keeps no connection alive.
+    # The stream this response belongs to; nil once its output went back
+    # to the pool, so a finished response keeps no connection alive.
     @stream : Stream?
 
-    def initialize(stream : Stream)
+    def initialize(stream : Stream, output : StreamOutput)
       super(UNUSED_IO, "HTTP/2")
       @stream = stream
-      output = @stream_output = StreamOutput.new(stream)
       output.response = self
       @output = @original_output = output
     end
 
-    # Binds this response, cleared by `#detach`, to *stream*, keeping its
-    # output buffer (see `ResponsePool`).
-    def attach(stream : Stream) : Nil
-      @stream = stream
-      @stream_output.attach(stream)
-    end
-
-    # Clears this finished response (status, headers, cookies, output state)
-    # and lets go of its stream, before it waits in a `ResponsePool`.
-    def detach : Nil
-      reset
+    # Takes this finished response's output, for the pool, and leaves the
+    # response with a closed output and no stream: a later write raises
+    # `IO::Error`, and its headers and cookies belong to no other request.
+    # Returns nil when the output was already taken.
+    def release_output : StreamOutput?
+      output = @original_output
+      return nil unless output.is_a?(StreamOutput) && !output.is_a?(ReleasedOutput)
+      released = ReleasedOutput.new
+      @output = @original_output = released
       @stream = nil
-      @stream_output.detach
+      output.detach
+      output
     end
 
     # Returns the stream this response belongs to, or raises
-    # `StreamClosedError` for a response that was detached.
+    # `StreamClosedError` for a finished response.
     def stream : Stream
-      @stream || raise StreamClosedError.new("This HTTP/2 response belongs to no stream")
+      @stream || raise StreamClosedError.new("This HTTP/2 response is finished")
     end
 
     # Returns `true` once the status and headers are decided (they leave
@@ -69,23 +72,29 @@ module Amber::HTTP2
       @is_closing = false
       @stream : Stream?
 
-      def initialize(stream : Stream)
+      def initialize(@stream : Stream?)
         super(UNUSED_IO)
-        @stream = stream
       end
 
       # :nodoc:
+      #
+      # Binds this output, given back to the pool, to *stream* and opens it
+      # again with an empty buffer.
       def attach(stream : Stream) : Nil
         @stream = stream
+        reset
       end
 
       # :nodoc:
+      #
+      # Lets go of the stream, leaving the output as it is (closed, for a
+      # finished request).
       def detach : Nil
         @stream = nil
       end
 
       private def stream : Stream
-        @stream || raise StreamClosedError.new("This HTTP/2 response belongs to no stream")
+        @stream || raise StreamClosedError.new("This HTTP/2 response is finished")
       end
 
       def reset : Nil
@@ -116,6 +125,15 @@ module Amber::HTTP2
       # The connection's writer fiber sends what the stream queued as soon
       # as it runs, so there is nothing to flush here.
       private def unbuffered_flush : Nil
+      end
+    end
+
+    # The output a finished response keeps: closed from the start, with no
+    # stream and no buffer, so every write raises `IO::Error`.
+    class ReleasedOutput < StreamOutput
+      def initialize
+        super(nil)
+        unbuffered_close
       end
     end
   end

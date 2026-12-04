@@ -83,6 +83,16 @@ describe "HTTP/2 over TLS" do
     outcome.value_for("http1_body").should eq "GET /plain"
   end
 
+  it "closes a connection whose client stopped reading within the PING timeout and the close grace" do
+    outcome = TLSHTTP2AppProbe.outcome
+    outcome.value_for("stalled_connection_count").should eq "0"
+    # PING timeout 0.5 s, plus `ServeConnection::CLOSE_GRACE_PERIOD`, plus
+    # room for a loaded machine.
+    limit = (0.5.seconds + Amber::HTTP2::ServeConnection::CLOSE_GRACE_PERIOD + 1.second).total_milliseconds
+    closed_after = outcome.value_for("stalled_closed_after_ms").try(&.to_i) || Int32::MAX
+    closed_after.should be <= limit
+  end
+
   it "serves HTTP/1.1 to a client that offers no ALPN" do
     outcome = TLSHTTP2AppProbe.outcome
     outcome.value_for("no_alpn_alpn").should eq "none"

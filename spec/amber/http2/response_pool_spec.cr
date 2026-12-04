@@ -15,27 +15,52 @@ end
 
 module Amber::HTTP2
   describe ResponsePool do
-    it "hands back a given-back response cleared and detached from its stream" do
-      pool = ResponsePool.new
-      response = pool.take(new_stream(1))
-      response.status_code = 201
-      response.headers["X-Once"] = "yes"
-      response.cookies << HTTP::Cookie.new("session", "abc")
+    describe "#give_back" do
+      it "leaves the finished response closed, so a later write raises" do
+        pool = ResponsePool.new
+        response = pool.take(new_stream(1))
+        pool.give_back(response)
 
-      pool.give_back(response)
-      pool.idle_count.should eq 1
-      expect_raises(StreamClosedError) { response.stream }
+        pool.idle_count.should eq 1
+        response.closed?.should be_true
+        expect_raises(IO::Error) { response.print "written after the request ended" }
+        expect_raises(StreamClosedError) { response.stream }
+      end
 
-      next_stream = new_stream(3)
-      reused = pool.take(next_stream)
-      reused.should be(response)
-      reused.stream.should be(next_stream)
-      reused.status_code.should eq 200
-      reused.headers.has_key?("X-Once").should be_false
-      reused.cookies.size.should eq 0
+      it "lets no status, header, cookie or body of a finished response reach the next one" do
+        pool = ResponsePool.new
+        finished = pool.take(new_stream(1))
+        finished.status_code = 201
+        finished.headers["X-Once"] = "yes"
+        finished.cookies << HTTP::Cookie.new("session", "abc")
+        pool.give_back(finished)
+
+        # A handler that kept the finished response changes it again.
+        finished.headers["X-Leaked"] = "stale"
+        finished.cookies << HTTP::Cookie.new("leaked", "stale")
+        expect_raises(IO::Error) { finished.print "stale body" }
+
+        next_stream = new_stream(3)
+        taken = pool.take(next_stream)
+        pool.idle_count.should eq 0
+        taken.should_not be(finished)
+        taken.stream.should be(next_stream)
+        taken.status_code.should eq 200
+        taken.headers.empty?.should be_true
+        taken.cookies.size.should eq 0
+        taken.closed?.should be_false
+      end
+
+      it "takes an output back only once" do
+        pool = ResponsePool.new
+        response = pool.take(new_stream(1))
+        pool.give_back(response)
+        pool.give_back(response)
+        pool.idle_count.should eq 1
+      end
     end
 
-    it "keeps no more idle responses than its capacity" do
+    it "keeps no more idle outputs than its capacity" do
       pool = ResponsePool.new(1)
       list_of_responses = [pool.take(new_stream(1)), pool.take(new_stream(3))]
       list_of_responses.each { |response| pool.give_back(response) }

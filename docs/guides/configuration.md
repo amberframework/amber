@@ -299,11 +299,15 @@ no HTTP/2 deadline. Once those bytes begin the HTTP/2 preface, the rest of
 the preface must arrive within `preface_timeout_seconds`. An HTTP/1.1
 client that waits before its first request is served as before.
 
-A connection that is closing (a timeout, an error, the drain) sends its
-last frames and closes. If the client has stopped reading, the server
-shuts the socket down after one second, and a write blocked on such a
-client fails after `ping_timeout_seconds`, so a client that never reads
-cannot keep a connection open.
+A connection that closes in good order (drained, or after the client's
+own GOAWAY) sends every queued byte, however slowly the client reads,
+within `drain_timeout_seconds` during a drain; then it half-closes and
+waits up to one second for the client to close before closing itself, so
+the client reads every frame. A connection closed by force (a timeout, an
+error, the drain timeout) is shut down one second after it starts
+closing. A write blocked on a client that takes no bytes fails after
+`ping_timeout_seconds`, so a client that never reads cannot keep a
+connection open.
 
 A request with `Expect: 100-continue` gets a `100` response when the
 handler first reads its body, unless the final response has already

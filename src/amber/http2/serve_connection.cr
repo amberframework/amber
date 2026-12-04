@@ -13,8 +13,17 @@ module Amber::HTTP2
   #   together;
   # - the watchdog fiber: enforces the preface, idle, header and PING
   #   timeouts, moves a drain to its second GOAWAY, and shuts the socket
-  #   down when a closing connection has not closed within
-  #   `CLOSE_GRACE_PERIOD` (a client that stopped reading).
+  #   down when a connection closed by force (a timeout, an abort, an
+  #   error) has not closed within `CLOSE_GRACE_PERIOD` (a client that
+  #   stopped reading).
+  #
+  # A connection that closes in good order (drained, or the client's
+  # GOAWAY) sends every queued byte however slowly the client reads; the
+  # socket's write timeout ends a client that takes nothing, and the drain
+  # timeout a drain that takes too long. The writer then closes lingering:
+  # it half-closes the socket and lets the reader take the client's last
+  # bytes until the client closes or `LINGER_PERIOD` passes, so the client
+  # reads every frame before it sees the close.
   #
   # Every touch of the core, the stream table and the request bodies happens
   # under one lock per connection. Handler fibers take it only to queue
@@ -50,10 +59,14 @@ module Amber::HTTP2
     # The shortest pause of the watchdog between two checks.
     SHORTEST_WATCHDOG_PAUSE = 50.milliseconds
 
-    # How long a closing connection may take to send its last frames before
-    # the watchdog shuts the socket down, which ends a write blocked on a
-    # client that stopped reading.
+    # How long a connection closed by force may take to send its last
+    # frames before the watchdog shuts the socket down, which ends a write
+    # blocked on a client that stopped reading.
     CLOSE_GRACE_PERIOD = 1.second
+
+    # How long the writer waits, after half-closing the socket, for the
+    # client to close its side before it closes the socket itself.
+    LINGER_PERIOD = 1.second
 
     getter remote_address : Socket::Address?
     getter local_address : Socket::Address?
@@ -73,6 +86,7 @@ module Amber::HTTP2
     @outbound_copy = Bytes.empty
     @writer_wakeup = Channel(Nil).new(1)
     @writer_stopped = Channel(Nil).new(1)
+    @reader_stopped = Channel(Nil).new(1)
     @watchdog_stop = Channel(Nil).new(1)
     # Wakes the watchdog when a nearer deadline appears: input stalls inside
     # a frame, the first stream opens, a drain starts, or closing begins.
@@ -85,7 +99,8 @@ module Amber::HTTP2
     @has_sent_final_goaway = false
     @drain_started_at : Time::Instant? = nil
     @is_closing = false
-    @closing_started_at : Time::Instant? = nil
+    # Set when the connection is closed by force (see `#begin_closing`).
+    @forced_close_started_at : Time::Instant? = nil
     @has_shut_down_socket = false
     @is_over = false
     # Whether a fiber holds the right to write to the socket (see
@@ -147,7 +162,7 @@ module Amber::HTTP2
           @core.ping(DRAIN_PING_OPAQUE)
         rescue error : Mica::HTTP2::ConnectionStateError
           abort_streams
-          begin_closing("drain refused by the core: #{error.message}")
+          begin_closing("drain refused by the core: #{error.message}", is_forced: true)
         end
         close_when_idle
         wake_watchdog
@@ -296,21 +311,25 @@ module Amber::HTTP2
       @list_of_streams_waiting_for_queue.delete(stream)
     end
 
-    # Reads the socket until it ends, feeding each chunk to the core.
+    # Reads the socket until it ends, feeding each chunk to the core. Once
+    # the connection is over the bytes are dropped (`#receive` ignores
+    # them), and reading goes on until the client closes or the writer
+    # closes the socket at the end of its lingering close.
     private def run_reader : Nil
       receive(@list_of_early_bytes) unless @list_of_early_bytes.empty?
       buffer = Bytes.new(READ_BUFFER_BYTESIZE)
-      until reading_finished?
+      loop do
         count = @socket.read(buffer)
         break if count == 0
         receive(buffer[0, count])
       end
     rescue error : IO::Error
       Log.debug { "HTTP/2 connection read ended: #{error.message}" }
-    end
-
-    private def reading_finished? : Bool
-      @lock.synchronize { @is_over }
+    ensure
+      select
+      when @reader_stopped.send(nil)
+      else
+      end
     end
 
     # Feeds *bytes* to the core, acts on its events, then starts a handler
@@ -383,7 +402,7 @@ module Amber::HTTP2
           # A connection error (ours or the client's): the core queued its
           # GOAWAY; open streams cannot finish.
           abort_streams
-          begin_closing("connection error #{event.error_code}")
+          begin_closing("connection error #{event.error_code}", is_forced: true)
         else
           # The client sent GOAWAY NO_ERROR: it opens no more streams, and
           # the open ones finish.
@@ -444,14 +463,17 @@ module Amber::HTTP2
     end
 
     # Marks the connection as closing: once woken, the writer sends what is
-    # queued, then closes the socket, which ends the reader. The watchdog
-    # shuts the socket down if that has not happened within
-    # `CLOSE_GRACE_PERIOD`. Runs under the lock.
-    private def begin_closing(reason : String) : Nil
-      return if @is_closing
-      Log.debug { "HTTP/2 connection closing: #{reason}" }
-      @is_closing = true
-      @closing_started_at = Time.instant
+    # queued, then closes the socket, which ends the reader. A close
+    # *is_forced* (a timeout, an abort, an error) has the watchdog shut the
+    # socket down if the writer has not finished within
+    # `CLOSE_GRACE_PERIOD`; a close in good order is bounded by the write
+    # and drain timeouts instead. Runs under the lock.
+    private def begin_closing(reason : String, is_forced : Bool = false) : Nil
+      unless @is_closing
+        Log.debug { "HTTP/2 connection closing: #{reason}" }
+        @is_closing = true
+      end
+      @forced_close_started_at ||= Time.instant if is_forced
       wake_watchdog
     end
 
@@ -472,7 +494,7 @@ module Amber::HTTP2
         @core.close(Mica::HTTP2::ErrorCode::NoError, @highest_stream_id)
       end
       abort_streams
-      begin_closing("streams reset")
+      begin_closing("streams reset", is_forced: true)
     end
 
     private def wake_streams_waiting_for_window : Nil
@@ -518,7 +540,7 @@ module Amber::HTTP2
         @is_over = true
         abort_streams
       end
-      close_socket
+      close_socket_lingering
       @writer_stopped.send(nil)
     end
 
@@ -543,7 +565,7 @@ module Amber::HTTP2
     rescue error : IO::Error
       @lock.synchronize do
         @is_writing = false
-        begin_closing("write failed: #{error.message}")
+        begin_closing("write failed: #{error.message}", is_forced: true)
       end
       wake_writer
       raise error
@@ -574,6 +596,27 @@ module Amber::HTTP2
         copy.copy_from(queued)
         copy
       end
+    end
+
+    # Half-closes a socket, so the client reads every frame and then the
+    # end, waits for the reader to see the client close (or for
+    # `LINGER_PERIOD`), then closes. Closing at once could make the
+    # client's kernel answer its own late bytes with a reset that discards
+    # frames it has not read yet.
+    private def close_socket_lingering : Nil
+      socket = @socket
+      if socket.is_a?(::Socket) && !@lock.synchronize { @has_shut_down_socket }
+        begin
+          socket.close_write
+          select
+          when @reader_stopped.receive
+          when timeout(LINGER_PERIOD)
+          end
+        rescue error : IO::Error
+          Log.debug { "HTTP/2 connection half-close: #{error.message}" }
+        end
+      end
+      close_socket
     end
 
     private def close_socket : Nil
@@ -640,12 +683,22 @@ module Amber::HTTP2
     private def check_deadlines : Time::Span?
       return nil if @is_over
       now = Time.instant
-      if closing_started_at = @closing_started_at
-        left = CLOSE_GRACE_PERIOD - (now - closing_started_at)
+      if forced_close_started_at = @forced_close_started_at
+        left = CLOSE_GRACE_PERIOD - (now - forced_close_started_at)
         return Math.max(left, SHORTEST_WATCHDOG_PAUSE) if left > Time::Span.zero
         # The writer could not finish: a client that takes no bytes.
         shut_down_socket
         return nil
+      end
+      if @is_closing
+        # Closing in good order: the last frames go out however slowly the
+        # client reads, within the drain timeout when a drain is on.
+        drain_started_at = @drain_started_at
+        return nil unless drain_started_at
+        left = @policy.drain_timeout - (now - drain_started_at)
+        return Math.max(left, SHORTEST_WATCHDOG_PAUSE) if left > Time::Span.zero
+        begin_closing("drain timeout", is_forced: true)
+        return CLOSE_GRACE_PERIOD
       end
       wait = @policy.idle_timeout
 

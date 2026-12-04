@@ -236,6 +236,8 @@ class HTTP2TestClient
   ensure
     @is_closed = true
     @streams_lock.synchronize { @streams.each_value(&.finish) }
+    # The server closed: close this side too, as a browser does.
+    close
     @closed.send(nil)
   end
 
@@ -255,8 +257,8 @@ class HTTP2TestClient
       result.body.write(frame.data)
       @received_data_bytesize.add(frame.data.size)
       if opens_windows? && frame.payload_size > 0
-        send_window_update(stream_id, frame.payload_size) unless frame.end_stream?
-        send_window_update(0, frame.payload_size)
+        write_frame_quietly(H2::WindowUpdateFrame.new(stream_id.to_u32, frame.payload_size.to_u32)) unless frame.end_stream?
+        write_frame_quietly(H2::WindowUpdateFrame.new(0_u32, frame.payload_size.to_u32))
       end
       if frame.end_stream?
         result.has_ended = true
@@ -276,7 +278,7 @@ class HTTP2TestClient
             @stream_send_windows.each_key { |id| @stream_send_windows[id] += delta }
           end
         end
-        write_frame(H2::SettingsFrame.new(ack: true))
+        write_frame_quietly(H2::SettingsFrame.new(ack: true))
       end
     elsif frame.is_a?(H2::WindowUpdateFrame)
       @window_lock.synchronize do
@@ -293,7 +295,7 @@ class HTTP2TestClient
     elsif frame.is_a?(H2::PingFrame)
       unless frame.ack?
         if answers_pings?
-          answer_ping(frame.opaque_data)
+          write_frame_quietly(H2::PingFrame.new(frame.opaque_data, ack: true))
         else
           @list_of_unanswered_pings << frame.opaque_data
         end
@@ -302,6 +304,14 @@ class HTTP2TestClient
       @list_of_goaways << frame
       goaway_received.send(frame)
     end
+  end
+
+  # Writes a frame the reader owes the server (a WINDOW_UPDATE, a SETTINGS
+  # or PING acknowledgement). Once the server has closed its side the
+  # write fails; the reader goes on to the end of what the server sent.
+  private def write_frame_quietly(frame : H2::Frame) : Nil
+    write_frame(frame)
+  rescue IO::Error
   end
 
   private def finish_header_block : Nil

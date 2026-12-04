@@ -14,8 +14,10 @@
   connection: one reader, one writer and one watchdog fiber, one handler
   fiber per request; flow control becomes backpressure on handler writes;
   the preface, header, idle and PING timeouts are enforced; a client that
-  stops reading is shut out within one second of its connection closing,
-  and a blocked write fails after the PING timeout; shutdown drains with
+  stops reading is shut out one second after a forced close, and a
+  blocked write fails after the PING timeout, while a slow client that
+  still reads gets every byte of a drain; connections close lingering
+  (half-close, then wait for the client); shutdown drains with
   two GOAWAYs and loses no accepted request, even when another connection
   has already failed; `Expect: 100-continue` is answered with `100`.
   Settings live in `server.http2`
