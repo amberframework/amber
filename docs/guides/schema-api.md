@@ -324,7 +324,7 @@ Measured on 2026-12-04 (Round 28, cards AC4 and AC7; method and raw data in `ben
 | Chrome, Crystal compiled to wasm, CBOR into a struct | 1.4 µs | 10.7 µs | 328 µs |
 
 - **On the server,** CBOR decodes 24-31% faster than JSON and allocates less at every size (1.8, 10.3 and 324 KB against 2.6, 12.1 and 347 KB per message). Encoding CBOR allocates a third or less of what JSON does. With TLS 1.3 the body codec is about 7% of a request's CPU, so most of a request's cost is elsewhere.
-- **Typed CBOR is the fastest path.** A struct that includes `Amber::Schema::CBOR::Serializable` decodes 2.4-2.7 times faster than the same struct through `JSON::Serializable`, and allocates 17-75% less. It reads the `JSON::Field` options the struct already carries, so one type serves both formats:
+- **Typed CBOR is the fastest path.** A struct that includes `Amber::Schema::CBOR::Serializable` decodes 2.4-2.7 times faster than the same struct through `JSON::Serializable` on the droplet, and allocates 17-75% less. It reads the `JSON::Field` options the struct already carries, so one type serves both formats:
 
   ```crystal
   struct GameUpdate
@@ -339,7 +339,7 @@ Measured on 2026-12-04 (Round 28, cards AC4 and AC7; method and raw data in `ben
   response.write(update.to_cbor)
   ```
 
-- **In a browser,** the engine's own `JSON.parse` is 9-20 times faster than any Crystal decoder compiled to WebAssembly, so a web page should speak JSON.
+- **In a browser,** the engine's own `JSON.parse` is 6-10 times faster than the fastest Crystal decoder compiled to WebAssembly (typed CBOR) and 15-21 times faster than typed JSON in WebAssembly, so a web page should speak JSON.
 - **On the wire,** CBOR is 9-18% smaller before compression: 176, 1,841 and 41,007 bytes against 202, 2,032 and 49,993.
 - **COSE** costs about 700 bytes per request more than plain CBOR (14.5 against 13.7 KB end to end at TLS 1.3); small messages are sealed and opened on the stack and wiped after use.
 

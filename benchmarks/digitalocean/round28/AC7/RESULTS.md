@@ -15,7 +15,7 @@ Plan: vault `agent_resources/plans/amber-capacity-2026-12-03/PLAN.md` (sections 
 | Requirement | Status |
 |---|---|
 | At all three sizes, on the droplet and on the Mac, `cbor_decode_tree` and `cbor_encode_tree` allocate no more than `json_decode_tree` and `json_encode_tree` | Met on both droplet chains, the Mac and the browser's wasm build (allocation tables below). |
-| `cbor_decode_typed` allocates no more than `json_decode_typed`, and runs faster | Met in every place and at every size: 2.1 to 4.0 times faster. |
+| `cbor_decode_typed` allocates no more than `json_decode_typed`, and runs faster | Met in every place and at every size: 2.2 to 4.0 times faster. |
 | Every existing CBOR and COSE spec plus the new specs pass in the full suite | Met. The full suite at `ab64b1be` gives 3,363 examples, 0 failures and 8 errors. The 8 errors are the UNIX-socket specs, which fail only because the pool's folder path is longer than macOS's 103-byte socket limit. Those files pass on the laptop (47 examples, 0 errors). Evidence: vault `reports/amber-capacity-2026-12-03/AC7/specs/`. |
 | The P2 and P3 cells' allocation per request is at or below AC4's 14.8 KB for P2 | Met: P2 13,749 B, P3 14,453 B. |
 | RESULTS.md has before and after tables, and section 10's paper trail is complete | This file; paper trail below. |
@@ -49,7 +49,7 @@ Time per message, microseconds, median of 9 passes. These are different droplets
 ## What changed in the code
 
 - **The reader builds each text string once.** `Reader#read_text_after` fills `String.new(length)` straight from the IO, then checks UTF-8. AC4's version read into a `Bytes` and then copied it into a `String`. A text past 64 KiB still arrives in chunks, so memory grows with the bytes that arrive, not with the declared length. Fixed-width arguments and floats are read into a buffer inside the reader.
-- **Map keys are pooled after the first 16.** This matches Crystal's own JSON lexer, which pools object keys. The 50 KB list repeats the same keys in every record, and without pooling CBOR still allocated more than JSON there (382 against 340 KB, measured mid-card).
+- **Map keys are pooled after the first 16.** This matches Crystal's own JSON lexer, which pools object keys. The 50 KB list repeats the same keys in every record, and without pooling CBOR still allocated more than JSON there (382 against 340 KB on the laptop before pooling; vault `reports/amber-capacity-2026-12-03/AC7/allocation-check/laptop-before-key-pool.jsonl`, and `laptop-key-pool-after-16-keys.jsonl` for the same run with pooling).
 - **Encode is sized first.** `CBOR.encoded_size` works out the exact length, and `CBOR.encode` writes once into a buffer of that size through a small `ByteWriter`, with no `IO::Memory` growth and no `dup`.
 - **Map keys are sorted without the tuple array.** A map already in order is walked as it is; up to 32 keys are sorted on the stack; larger maps are sorted in place.
 - **`respond_with` writes CBOR and COSE straight to the response.** It sends a Content-Length worked out in advance. A NaN or infinity raises while the response is being sized, before any byte is written.
@@ -93,8 +93,8 @@ The first session, `ac7-202612040327` (code at `8ecd687c`), is kept as the recor
 
 | Prediction (card AC7 and AC4's F1 and F2) | Result |
 |---|---|
-| F1: reading each string once, sizing the encode buffer and sorting keys in place bring CBOR's allocation to or below JSON's | **Holds**, with one addition. At 50 KB the reader also needed key pooling, the way Crystal's JSON lexer pools object keys, before decode fell below JSON (382 to 317 KB on the Mac). |
-| F2: typed CBOR joins CBOR's speed with typed JSON's allocation | **Holds, and goes further.** Typed CBOR allocates 17-75% less than typed JSON and decodes 2.1-4.0 times faster. |
+| F1: reading each string once, sizing the encode buffer and sorting keys in place bring CBOR's allocation to or below JSON's | **Holds**, with one addition. At 50 KB the reader also needed key pooling, the way Crystal's JSON lexer pools object keys, before decode fell below JSON (382 to 317 KB on the laptop; the allocation-check files named above). |
+| F2: typed CBOR joins CBOR's speed with typed JSON's allocation | **Holds, and goes further.** Typed CBOR allocates 17-76% less than typed JSON and decodes 2.2-4.0 times faster, across every place and size. |
 | P2 and P3 at or below 14.8 KB per request | **Holds** after the COSE changes. Before them, P3 was 15,753 B. |
 
 ## Reproduce
@@ -104,6 +104,15 @@ The first session, `ac7-202612040327` (code at `8ecd687c`), is kept as the recor
 cd benchmarks/digitalocean/round28/harness
 /usr/bin/ruby round28.rb session cells/AC7.json
 /usr/bin/ruby analyze.rb ../AC7/<session id>
+
+# Re-analyzing the committed session: first restore its packet samples from the vault
+# (analyze.rb excludes a run whose sample is missing), then check them against the manifest.
+cd ../AC7
+for f in $(cd <vault>/reports/amber-capacity-2026-12-03/AC7/pcaps && find ac7-202612040429 -name '*.gz'); do
+  gunzip -c <vault>/reports/amber-capacity-2026-12-03/AC7/pcaps/$f > ${f%.gz}
+done
+grep ac7-202612040429 pcap_manifest.sha256 | shasum -a 256 -c
+/usr/bin/ruby ../harness/analyze.rb ac7-202612040429
 
 # Client side, on a Mac with the game kit's toolchain (fetch_wasm_toolchain.rb --chrome), about 8 minutes
 mkdir -p kit && git -C <amber_game_kit> archive b53f95db67127fe255205dbe0e5c7be7b7c32bf8 | tar -x -C kit
