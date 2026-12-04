@@ -271,7 +271,7 @@ module Amber::Benchmarks::MemoryCensus
   private def build_type_names : Hash(Int32, String)
     type_names = {} of Int32 => String
     {% for type in Reference.all_subclasses %}
-      {% if !type.abstract? && type.type_vars.empty? && !type.name.includes?("(") && type.name.split("::").all? { |part| part[0..0] =~ /[A-Z]/ } %}
+      {% if !type.abstract? && !type.private? && type.type_vars.empty? && !type.name.includes?("(") && type.name.split("::").all? { |part| part[0..0] =~ /[A-Z]/ } %}
         type_names[{{type}}.crystal_instance_type_id] = {{type.name.stringify}}
       {% end %}
     {% end %}
