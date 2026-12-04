@@ -180,7 +180,7 @@ def ac5_session(cells_path, kit_repo, alongside = [])
         "pair" => k, "target_private" => target["vpc_ip"], "relay_port" => RELAY_PORT,
         "target_interface" => interface_for(target), "loadgen_interface" => interface_for(loadgen),
         "ca_file" => "/opt/amber-bench/tls/game.crt", "out_dir" => "/opt/amber-bench/results/game",
-        "relay_environment" => {"AMBER_ENV" => "production", "AMBER_SERVER_SECRET_KEY_BASE" => SecureRandom.hex(32),
+        "relay_environment" => {"AMBER_ENV" => "production",
                                 "AMBER_LOGGING_SEVERITY" => "warn", "AMBER_LOGGING_COLORIZE" => "false"},
         "generator_arguments" => plan.fetch("generator_arguments"),
         "ramp_steps" => plan.fetch("ramp_steps"), "step_seconds" => plan.fetch("step_seconds"), "warmup_seconds" => plan.fetch("warmup_seconds"),

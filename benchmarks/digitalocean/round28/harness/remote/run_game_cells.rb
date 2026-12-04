@@ -70,7 +70,10 @@ def start_relay(dir)
   on_target("systemctl stop #{UNIT} 2>/dev/null; systemctl reset-failed #{UNIT} 2>/dev/null; true")
   started = Time.now
   env = CONFIG.fetch("relay_environment").map { |k, v| "--setenv=#{k}=#{v}" }.join(" ")
-  on_target("systemd-run --unit=#{UNIT} --property=LimitNOFILE=200000 --working-directory=#{RELAY_HOME} #{env} /opt/amber-bench/bin/game_relay >/dev/null")
+  # The relay's secret_key_base (seat and reopen tokens) is made on the target for each start
+  # and never leaves it.
+  on_target("systemd-run --unit=#{UNIT} --property=LimitNOFILE=200000 --working-directory=#{RELAY_HOME} #{env} " \
+            "--setenv=AMBER_SERVER_SECRET_KEY_BASE=$(openssl rand -hex 32) /opt/amber-bench/bin/game_relay >/dev/null")
   health = "https://#{TARGET}:#{RELAY_PORT}/sample_game/health"
   ready = false
   240.times do
@@ -139,11 +142,23 @@ def generator_command(list_of_steps, step_seconds, warmup_seconds, report)
    "--strain-p99-ms", CONFIG.fetch("p99_limit_ms").to_s, "--strain-on-loss"] + CONFIG.fetch("generator_arguments")
 end
 
+# What openssl's client negotiates with the relay's TLS listener, and that TLS 1.2 is refused.
+def tls_proof(dir)
+  address = "#{TARGET}:#{RELAY_PORT}"
+  probe = +"$ openssl s_client -connect #{address} -tls1_3 -brief -CAfile #{CONFIG.fetch("ca_file")}\n"
+  probe << Open3.capture2e("bash", "-c", "echo | timeout 10 openssl s_client -connect #{address} -tls1_3 -brief -CAfile #{CONFIG.fetch("ca_file")} 2>&1").first
+  probe << "\n$ openssl s_client -connect #{address} -tls1_2 -brief (must fail)\n"
+  out, status = Open3.capture2e("bash", "-c", "echo | timeout 10 openssl s_client -connect #{address} -tls1_2 -brief 2>&1")
+  probe << out << "exit status #{status.exitstatus} (#{status.success? ? "ACCEPTED: TLS 1.2 must be refused" : "refused, as required"})\n"
+  File.write(File.join(dir, "tls_probe.txt"), probe)
+end
+
 # One relay, one generator run over LIST_OF_STEPS, everything sampled; returns the phase record.
 def phase(name, list_of_steps, step_seconds, warmup_seconds)
   dir = File.join(OUT, name)
   FileUtils.mkdir_p(dir)
   pid = start_relay(dir)
+  tls_proof(dir) if name == "ramp"
   log "#{name}: relay pid #{pid}; settling #{CONFIG.fetch("settle_seconds")} s, then #{list_of_steps.join(",")} games"
   start_sampler(pid)
   sleep CONFIG.fetch("settle_seconds")
@@ -265,7 +280,7 @@ def wire_figures(dir, record)
 end
 
 FileUtils.mkdir_p(OUT)
-File.write(File.join(OUT, "environment-pair#{CONFIG["pair"]}.json"), JSON.pretty_generate(CONFIG.fetch("environment").merge("run_config" => CONFIG.reject { |k, _| k == "environment" })))
+File.write(File.join(OUT, "environment-pair#{CONFIG["pair"]}.json"), JSON.pretty_generate(CONFIG.fetch("environment").merge("run_config" => CONFIG.reject { |k, _| %w[environment target_private].include?(k) })))
 summary = {"pair" => CONFIG["pair"], "p99_limit_ms" => CONFIG["p99_limit_ms"], "memory_floor_kb" => MEMORY_FLOOR_KB}
 begin
   ramp = phase("ramp", CONFIG.fetch("ramp_steps"), CONFIG.fetch("step_seconds"), CONFIG.fetch("warmup_seconds"))
