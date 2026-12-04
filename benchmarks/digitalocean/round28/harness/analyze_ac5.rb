@@ -45,6 +45,12 @@ def step_row(step)
   "#{number(step["mem_available_kb_min"] && step["mem_available_kb_min"] / 1024.0, 1)} | #{percent(step["loadgen_busy_share"])} | #{result} |\n"
 end
 
+# The ramp step at GAMES rooms, or nil.
+def ramp_step_at(pair, games)
+  return nil unless games
+  (pair.dig("ramp", "steps") || []).find { |step| step["games"] == games }
+end
+
 def wire_per_player(phase)
   wire = phase["wire"]
   steps = phase["steps"]
@@ -70,7 +76,8 @@ pairs.each do |pair|
   (ramp["steps"] || []).each { |step| markdown << step_row(step) }
   markdown << "\n"
   (pair["holds"] || []).each do |hold|
-    markdown << "### Pair #{pair["pair"]}: hold `#{hold["phase"]}` (#{hold["passed"] ? "held" : "failed"})\n\n" << STEP_HEADER
+    markdown << "### Pair #{pair["pair"]}: hold `#{hold["phase"]}` (#{hold["passed"] ? "held" : "failed"})\n\n"
+    markdown << "Kernel slab per player is not measurable in a hold (slab pages kept from the ramp absorb its sockets); use the ramp's figure at the same count.\n\n" << STEP_HEADER
     hold["steps"].each { |step| markdown << step_row(step) }
     wire = wire_per_player(hold)
     markdown << "\nWire, target interface over the whole hold: #{number(wire["rx"])} B/player/s in, #{number(wire["tx"])} B/player/s out.\n" if wire
@@ -100,7 +107,14 @@ result = {
   "held_messages_undelivered" => held_steps.sum { |step| step["messages_undelivered"].to_i },
   "held_process_kb_per_room_median" => median(held_steps.map { |step| step["process_kb_per_room"] }),
   "held_process_kb_per_player_median" => median(held_steps.map { |step| step["process_kb_per_player"] }),
-  "held_kernel_slab_kb_per_player_median" => median(held_steps.map { |step| step["kernel_slab_kb_per_player"] }),
+  # Kernel memory per player comes from the ramp only: the ramp starts on a fresh machine, while a
+  # hold follows it on the same machine, whose slab pages (SUnreclaim) stay allocated after the
+  # ramp's sockets close and take the hold's new sockets without growing (review 2, MAJOR).
+  "held_kernel_slab_kb_per_player_median" => nil,
+  "ramp_kernel_slab_kb_per_player_at_ceiling_by_pair" => pairs.to_h { |pair| ["pair#{pair["pair"]}", ramp_step_at(pair, pair["ceiling_games"])&.dig("kernel_slab_kb_per_player")] },
+  "ramp_kernel_slab_kb_per_player_at_ceiling_median" => median(pairs.map { |pair| ramp_step_at(pair, pair["ceiling_games"])&.dig("kernel_slab_kb_per_player") }),
+  "ramp_machine_kb_per_player_at_ceiling_median" => median(pairs.map { |pair| ramp_step_at(pair, pair["ceiling_games"])&.dig("machine_kb_per_player") }),
+  "ceiling_is_lower_bound" => pairs.any? { |pair| pair["ramp_limited_by_generator"] },
   "held_machine_kb_per_player_median" => median(held_steps.map { |step| step["machine_kb_per_player"] }),
   "held_mem_available_kb_min" => held_steps.map { |step| step["mem_available_kb_min"] }.compact.min,
   "ramp_limited_by_generator" => pairs.map { |pair| pair["ramp_limited_by_generator"] },
@@ -111,6 +125,7 @@ result = {
   "errors" => pairs.map { |pair| pair["error"] }.compact,
 }
 header = +"## Session #{result["session"]}\n\n"
+header << "**The load generator limited at least one ramp, so the ceiling is a lower bound.**\n\n" if result["ceiling_is_lower_bound"]
 header << "Ceiling (players held through every minute of the hold, p99 at or under the limit and no message lost): " \
           "#{list_of_ceilings.map { |ceiling| ceiling.zero? ? "none" : number(ceiling) }.join(", ")} by pair; median #{number(result["ceiling_players_median"])}, lowest #{number(result["ceiling_players_min"])}.\n\n"
 rounded = result.map { |key, value| [key, value.is_a?(Float) ? value.round(3) : value] }.to_h
