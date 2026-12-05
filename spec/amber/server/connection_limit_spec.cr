@@ -1378,7 +1378,7 @@ private def call_with_deadlines(app : HTTP::Handler, request : HTTP::Request) : 
   deadline = reaper.register(io, io)
   processor = Amber::Server::RequestProcessorWithDeadlines.new(app, reaper)
   response = HTTP::Server::Response.new(IO::Memory.new)
-  Amber::Server::RequestProcessorWithDeadlines::ApplyConnectionDeadlines.new(app, deadline, processor)
+  Amber::Server::RequestProcessorWithDeadlines::ApplyConnectionDeadlines.new(app, deadline, processor, Amber::Server::PeerPresence.new(io))
     .call(HTTP::Server::Context.new(request, response))
   response
 end
