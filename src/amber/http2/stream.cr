@@ -17,6 +17,20 @@ module Amber::HTTP2
     # response does not build its status as a new String.
     LIST_OF_STATUS_VALUES = Array(String).new(500) { |offset| (offset + 100).to_s }
 
+    # The lowercase field names of common response headers, as handlers
+    # and pipes spell them, so a response does not downcase each of them
+    # into a new String.
+    LOWERCASE_NAME_BY_COMMON_NAME = %w[
+      Accept-Ranges Access-Control-Allow-Credentials Access-Control-Allow-Headers
+      Access-Control-Allow-Methods Access-Control-Allow-Origin Access-Control-Expose-Headers
+      Access-Control-Max-Age Age Allow Cache-Control Content-Disposition Content-Encoding
+      Content-Language Content-Length Content-Location Content-Security-Policy Content-Type
+      Cross-Origin-Opener-Policy Cross-Origin-Resource-Policy Date ETag Expires Last-Modified
+      Link Location Permissions-Policy Pragma Referrer-Policy Retry-After Server Set-Cookie
+      Strict-Transport-Security Vary WWW-Authenticate X-Content-Type-Options X-Frame-Options
+      X-Permitted-Cross-Domain-Policies X-Powered-By X-Request-Id X-Runtime X-XSS-Protection
+    ].to_h { |name| {name, name.downcase} }
+
     getter id : Int32
     getter request_body : RequestBody?
     getter? was_reset = false
@@ -42,7 +56,7 @@ module Amber::HTTP2
       # Kept for reuse only after a clean finish: a response the handler
       # left open may still be in use.
       if response && response.closed?
-        @connection.response_pool.give_back(response)
+        @connection.give_back_response(response)
       end
     end
 
@@ -52,7 +66,7 @@ module Amber::HTTP2
         @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::ProtocolError)
         return nil
       end
-      response = @connection.response_pool.take(self)
+      response = @connection.take_response(self)
       context = ::HTTP::Server::Context.new(request, response)
       begin
         handler.call(context)
@@ -89,11 +103,15 @@ module Amber::HTTP2
       @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
     end
 
-    # Records the response status and headers as HPACK fields: names in
-    # lowercase, connection-specific fields left out, cookies set with
-    # `response.cookies` already among *headers*.
-    def stage_response_headers(status : ::HTTP::Status, headers : ::HTTP::Headers) : Nil
-      list_of_fields = Array(::Mica::HPACK::Header).new(headers.size + 1)
+    # Records the response status and headers as HPACK fields in
+    # *list_of_fields*, which it clears first: names in lowercase,
+    # connection-specific fields left out, cookies set with
+    # `response.cookies` already among *headers*. The list belongs to the
+    # response, which reuses it for its next request once the core has
+    # encoded these fields.
+    def stage_response_headers(status : ::HTTP::Status, headers : ::HTTP::Headers,
+                               list_of_fields : Array(::Mica::HPACK::Header) = [] of ::Mica::HPACK::Header) : Nil
+      list_of_fields.clear
       list_of_fields << ::Mica::HPACK::Header.new(":status", self.class.status_value(status.code))
       headers.each do |name, list_of_values|
         field_name = self.class.lowercase_name(name)
@@ -121,10 +139,13 @@ module Amber::HTTP2
       end
     end
 
-    # Returns *name* in lowercase, without copying a name that already is.
+    # Returns *name* in lowercase, without copying a name that already is,
+    # and as a shared String for a common response field name.
     def self.lowercase_name(name : String) : String
       name.each_byte do |byte|
-        return name.downcase if 'A'.ord <= byte <= 'Z'.ord
+        if 'A'.ord <= byte <= 'Z'.ord
+          return LOWERCASE_NAME_BY_COMMON_NAME[name]? || name.downcase
+        end
       end
       name
     end
