@@ -406,7 +406,7 @@
     },
     {
       "cell": "T2-Dnew-P1-C16-S10-R1002-KXmlkem",
-      "session": "ac12-202612050356",
+      "session": "ac12-202612050515",
       "kept_runs": {
         "base": 15,
         "off": 15,
@@ -416,56 +416,56 @@
 
       ],
       "requests_per_second": {
-        "base": 22247,
-        "off": 22910,
-        "on": 6109
+        "base": 21933,
+        "off": 22878,
+        "on": 23563
       },
       "cpu_us_per_request": {
-        "base": 43.56,
-        "off": 42.38,
-        "on": 86.63
+        "base": 44.47,
+        "off": 42.33,
+        "on": 41.24
       },
       "cpu_us_per_pair": {
         "pair1": {
-          "base": 46.922,
-          "off": 43.814,
-          "on": 92.442
+          "base": 44.469,
+          "off": 43.366,
+          "on": 41.237
         },
         "pair2": {
-          "base": 40.507,
-          "off": 36.942,
-          "on": 70.545
+          "base": 46.958,
+          "off": 43.347,
+          "on": 44.271
         },
         "pair3": {
-          "base": 43.556,
-          "off": 42.383,
-          "on": 86.634
+          "base": 38.104,
+          "off": 35.674,
+          "on": 36.081
         }
       },
       "alloc_bytes_per_request": {
         "base": 14092,
         "off": 14153,
-        "on": 15155
+        "on": 14377
       },
       "collections_per_second": {
-        "base": 86.77,
-        "off": 47.24,
-        "on": 13.6
+        "base": 85.37,
+        "off": 45.48,
+        "on": 43.21
       },
       "p99_ms": {
-        "base": 15.89,
-        "off": 14.17,
-        "on": 51.53
+        "base": 15.81,
+        "off": 14.44,
+        "on": 13.61
       },
       "peak_anonymous_kb": {
-        "base": 19636,
-        "off": 23372,
-        "on": 23952
+        "base": 20472,
+        "off": 23488,
+        "on": 23592
       },
       "steady_anonymous_kb": {
-        "base": 19046,
-        "off": 23036,
-        "on": 23724
+        "base": 19376,
+        "off": 23152,
+        "on": 23272
       },
       "slot_miss_per_run": {
         "base": null,
@@ -479,35 +479,35 @@
       },
       "off_vs_base": {
         "per_pair": [
-          0.934,
-          0.912,
-          0.973
+          0.975,
+          0.923,
+          0.936
         ],
-        "median_of_pairs": 0.934,
-        "median_run_by_run": 0.947
+        "median_of_pairs": 0.936,
+        "median_run_by_run": 0.964
       },
       "on_vs_base": {
         "per_pair": [
-          1.97,
-          1.742,
-          1.989
+          0.927,
+          0.943,
+          0.947
         ],
-        "median_of_pairs": 1.97,
-        "median_run_by_run": 1.872
+        "median_of_pairs": 0.943,
+        "median_run_by_run": 0.947
       },
       "on_vs_off": {
         "per_pair": [
-          2.11,
-          1.91,
-          2.044
+          0.951,
+          1.021,
+          1.011
         ],
-        "median_of_pairs": 2.044,
-        "median_run_by_run": 1.997
+        "median_of_pairs": 1.011,
+        "median_run_by_run": 0.998
       }
     },
     {
       "cell": "T2-Dnew-P1-C256-S10-R1002-KXmlkem",
-      "session": "ac12-202612050356",
+      "session": "ac12-202612050515",
       "kept_runs": {
         "base": 15,
         "off": 15,
@@ -517,56 +517,56 @@
 
       ],
       "requests_per_second": {
-        "base": 18669,
-        "off": 19065,
-        "on": 5363
+        "base": 18934,
+        "off": 19922,
+        "on": 19335
       },
       "cpu_us_per_request": {
-        "base": 47.73,
-        "off": 46.51,
-        "on": 93.23
+        "base": 47.24,
+        "off": 45.09,
+        "on": 46.22
       },
       "cpu_us_per_pair": {
         "pair1": {
-          "base": 49.084,
-          "off": 47.467,
-          "on": 98.002
+          "base": 47.235,
+          "off": 45.093,
+          "on": 46.22
         },
         "pair2": {
-          "base": 42.855,
-          "off": 39.68,
-          "on": 73.182
+          "base": 49.171,
+          "off": 47.589,
+          "on": 48.597
         },
         "pair3": {
-          "base": 47.727,
-          "off": 46.509,
-          "on": 93.233
+          "base": 42.007,
+          "off": 39.774,
+          "on": 40.824
         }
       },
       "alloc_bytes_per_request": {
-        "base": 14377,
-        "off": 14297,
-        "on": 15620
+        "base": 14375,
+        "off": 14292,
+        "on": 14521
       },
       "collections_per_second": {
-        "base": 8.97,
-        "off": 6.59,
-        "on": 2.53
+        "base": 9.86,
+        "off": 6.78,
+        "on": 7.03
       },
       "p99_ms": {
-        "base": 263.62,
-        "off": 255.16,
-        "on": 782.16
+        "base": 261.23,
+        "off": 247.51,
+        "on": 252.33
       },
       "peak_anonymous_kb": {
-        "base": 127588,
-        "off": 135760,
-        "on": 119824
+        "base": 129876,
+        "off": 137608,
+        "on": 138380
       },
       "steady_anonymous_kb": {
-        "base": 126282,
-        "off": 134818,
-        "on": 118242
+        "base": 128772,
+        "off": 136106,
+        "on": 136868
       },
       "slot_miss_per_run": {
         "base": null,
@@ -580,37 +580,37 @@
       },
       "off_vs_base": {
         "per_pair": [
-          0.967,
-          0.926,
-          0.974
+          0.955,
+          0.968,
+          0.947
         ],
-        "median_of_pairs": 0.967,
-        "median_run_by_run": 0.959
+        "median_of_pairs": 0.955,
+        "median_run_by_run": 0.968
       },
       "on_vs_base": {
         "per_pair": [
-          1.997,
-          1.708,
-          1.953
+          0.979,
+          0.988,
+          0.972
         ],
-        "median_of_pairs": 1.953,
-        "median_run_by_run": 1.943
+        "median_of_pairs": 0.979,
+        "median_run_by_run": 0.979
       },
       "on_vs_off": {
         "per_pair": [
-          2.065,
-          1.844,
-          2.005
+          1.025,
+          1.021,
+          1.026
         ],
-        "median_of_pairs": 2.005,
-        "median_run_by_run": 1.985
+        "median_of_pairs": 1.025,
+        "median_run_by_run": 1.025
       }
     }
   ],
   "idle": {
     "base": {
       "cell": "T1-Dnew-idle-R1002-base-KXmlkem",
-      "session": "ac12-202612050356",
+      "session": "ac12-202612050515",
       "level": "AT 1000",
       "pairs": 3,
       "held_by_client": [
@@ -618,21 +618,21 @@
         1000,
         1000
       ],
-      "process_anonymous_bytes_per_connection": 84943,
-      "process_rss_bytes_per_connection": 84697,
+      "process_anonymous_bytes_per_connection": 85135,
+      "process_rss_bytes_per_connection": 85135,
       "process_anonymous_range": [
-        84939,
-        84984
+        84640,
+        85459
       ],
       "process_rss_range": [
-        84365,
-        88048
+        84640,
+        85459
       ],
       "kernel_tcp_buffers_bytes_per_connection": 0
     },
     "off": {
       "cell": "T1-Dnew-idle-R1002-off-KXmlkem",
-      "session": "ac12-202612050356",
+      "session": "ac12-202612050515",
       "level": "AT 1000",
       "pairs": 3,
       "held_by_client": [
@@ -640,21 +640,21 @@
         1000,
         1000
       ],
-      "process_anonymous_bytes_per_connection": 85271,
-      "process_rss_bytes_per_connection": 85258,
+      "process_anonymous_bytes_per_connection": 84713,
+      "process_rss_bytes_per_connection": 84713,
       "process_anonymous_range": [
-        85008,
-        85479
+        84546,
+        85000
       ],
       "process_rss_range": [
-        85008,
-        85479
+        84546,
+        85000
       ],
       "kernel_tcp_buffers_bytes_per_connection": 0
     },
     "on": {
       "cell": "T1-Dnew-idle-R1002-on-KXmlkem",
-      "session": "ac12-202612050356",
+      "session": "ac12-202612050515",
       "level": "AT 1000",
       "pairs": 3,
       "held_by_client": [
@@ -662,15 +662,15 @@
         1000,
         1000
       ],
-      "process_anonymous_bytes_per_connection": 59662,
-      "process_rss_bytes_per_connection": 59662,
+      "process_anonymous_bytes_per_connection": 59695,
+      "process_rss_bytes_per_connection": 59695,
       "process_anonymous_range": [
-        59281,
-        59675
+        59666,
+        59716
       ],
       "process_rss_range": [
-        59257,
-        59675
+        59666,
+        59716
       ],
       "kernel_tcp_buffers_bytes_per_connection": 0
     }
@@ -687,21 +687,24 @@
         "on_vs_off": 1.029
       },
       {
-        "cell": "T2-Dnew-P1-C16-S10-R1002-KXmlkem",
-        "on_vs_off": 2.044
-      },
-      {
         "cell": "T2-Dnew-P1-C256-S10-R1002-KXmlkem",
-        "on_vs_off": 2.005
+        "on_vs_off": 1.025
       }
     ],
     "idle_anonymous_bytes_per_connection": {
-      "off": 85271,
-      "on": 59662,
+      "off": 84713,
+      "on": 59695,
       "pass": true
     },
     "c256_cells_with_higher_peak": [
-
+      {
+        "cell": "T2-Dnew-P1-C256-S10-R1002-KXmlkem",
+        "peak_anonymous_kb": {
+          "base": 129876,
+          "off": 137608,
+          "on": 138380
+        }
+      }
     ],
     "default_enabled": false
   }

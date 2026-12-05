@@ -4,28 +4,26 @@ Card AC12 of the Amber capacity program (vault `plans/week-relay-2026-11-28/chun
 
 ## Summary
 
-- **Default: `request_slots.enabled` stays `false`.** DESIGN section 6 turns it on only if CPU per request is no more than 2% worse on every cell, idle memory per connection is lower, and peak memory at C256 is no higher.
-  - Memory: both memory conditions are met, by a wide margin.
-  - CPU: two HTTP/1.1 cells miss. **T1 P0 C256 reads 1.036** (on/off, median of the three pairs) and **T1 P1 C256 reads 1.029**.
-  - HTTP/2: both HTTP/2 cells also read about 2.0, but that comes from a defect in the measured commit (below), not from the slot design. They are not used in the decision.
+- **Default: `request_slots.enabled` stays `false`.** DESIGN section 6 turns it on only if three things hold: CPU per request is no more than 2% worse on every cell, idle memory per connection is lower, and peak memory at C256 is no higher.
+  - Idle memory: met, by a wide margin.
+  - CPU: three cells miss. On/off reads **1.036 on T1 P0 C256**, **1.029 on T1 P1 C256** and **1.025 on T2 P1 C256 S10** (median of the three pairs). The two C16 HTTP/1.1 cells and T2 at C16 pass (0.993, 1.004, 1.011).
+  - Peak memory at C256: met on HTTP/1.1, but **T2 P1 C256 S10 is 0.6% higher** with slots on (138,380 against 137,608 KiB).
 - **Memory with slots on (against slots off):**
-  - Idle: an idle HTTP/1.1-over-TLS connection holds 59,662 B of RssAnon instead of 85,271 B, which is 25.0 KiB less. The three pairs agree within 400 B.
-  - Peak at 256 connections: peak RssAnon is 33.0 MiB instead of 43.6 MiB (P0) and 35.1 MiB instead of 44.1 MiB (P1). That is 20-24% lower, about 35-41 KiB per connection.
-- **Why CPU is worse at 256 connections: the collector runs more often.** With the 32 KiB output buffers out of the collector's heap, the heap stays smaller, and Boehm collects after allocating a fraction of the heap it has.
+  - Idle: an idle HTTP/1.1-over-TLS connection holds 59,695 B of RssAnon instead of 84,713 B, which is 24.4 KiB less. The three pairs agree within 400 B.
+  - HTTP/1.1 under load: at 256 connections, peak RssAnon is 33.0 MiB instead of 43.6 MiB (P0) and 35.1 MiB instead of 44.1 MiB (P1). That is 20-24% lower, about 35-41 KiB per connection.
+  - HTTP/2 under load: no saving. The likely reason, not measured separately: the 2,560 streams in flight keep up to 2,048 slots (64 MiB) resident outside the collector's heap, while `off` reuses pooled outputs inside it.
+- **Why HTTP/1.1 CPU is worse at 256 connections: the collector runs more often.** With the 32 KiB output buffers out of the collector's heap, the heap stays smaller, and Boehm collects after allocating a fraction of the heap it has.
   - Collections per second rise from 6.1 to 15.8 (P0) and from 10.5 to 19.7 (P1).
   - The collector's share of the T1 P1 C256 profiles goes 14.5% (base), 18.9% (off), 25.7% (on).
-  - At 16 connections the heap is small for every build. There, slots on collects less often and costs nothing: on/off is 0.993 (P0) and 1.004 (P1).
+  - At 16 connections the heap is small for every build. There, slots on collects less often and costs nothing.
   - This is the pacing effect AC9 found. A fixed starting heap (`server.gc_initial_heap_mib`, AC6) should remove it, and is the follow-up to measure.
-- **HTTP/2 with slots on is broken at 1f012a5f9.** Every stream ends with `ERROR amber.http2: HTTP/2 stream N: the response could not end ... Closed stream (IO::Error)`, raised from `RequestSlotCountedOutput#enter`.
-  - Scale: journald kept about 110,000 of these lines per pair and suppressed 12-16 million.
-  - Effect: the exception, its backtrace and the log line double CPU per request (on/off 2.04 and 2.01) and cut req/s from about 22,900 to 6,100.
-  - Responses still reach the client as 200s, so no run was excluded.
-  - The 66d1beea1 smoke logged none of these (on/off 1.105 there).
-  - HTTP/1.1 cells logged no errors at all.
-  - It has to be fixed, and T2 re-measured, before HTTP/2 slots can be judged (section "The HTTP/2 defect").
-- **The safety fixes alone (`off`) cost HTTP/1.1 3.3-9.2% CPU per request against v2-dev, and save HTTP/2 3.3-6.6%.**
+- **HTTP/2 slots work at 32b20c27b.** The defect found at 1f012a5f9 (every stream raised "Closed stream" as it ended) is fixed.
+  - The rerun's journals hold no ERROR lines on any pair.
+  - T2 on/off is now 1.011 at C16 and 1.025 at C256, with req/s within 3% of `off`.
+  - The superseded session is kept and listed (section "The HTTP/2 defect at 1f012a5f9, fixed").
+- **The safety fixes alone (`off`) cost HTTP/1.1 3.3-9.2% CPU per request against v2-dev, and save HTTP/2 4.5-6.4%.**
   - Allocation: `off` allocates 496-582 B more per HTTP/1.1 request than `base`. The design predicted 336 B.
-  - Idle memory: unchanged (85.3 KB against 84.9 KB).
+  - Idle memory: unchanged.
   - These fixes ship whatever the setting is.
 
 ## Builds and sessions
@@ -33,11 +31,20 @@ Card AC12 of the Amber capacity program (vault `plans/week-relay-2026-11-28/chun
 | Session | What | Builds | Runs kept | Cost |
 |---|---|---|---:|---:|
 | `ac12-202612050357` | T1 P0 at C16 and C256 | base `df7850f71`, off/on `1f012a5f9` | 90 / 90 | $0.39 |
-| `ac12-202612050400` | T1 P1 at C16 and C256, profiles at C256 | same | 90 / 90 | $0.51 |
-| `ac12-202612050356` | T2 P1 S10 at C16 and C256, profiles at C256; idle at 1,000 | same | 90 / 90, 9 idle readings | $0.60 |
-| `ac12-202612050337` | **preliminary** smoke: one pair, one 10 s run per cell, T1 P1 C16, T2 P1 C16 S10, idle | base `df7850f71`, off/on `66d1beea1` | 6 / 6, 3 idle readings | $0.08 |
+| `ac12-202612050400` | T1 P1 at C16 and C256, profiles at C256 | base `df7850f71`, off/on `1f012a5f9` | 90 / 90 | $0.51 |
+| `ac12-202612050515` | T2 P1 S10 at C16 and C256, profiles at C256; idle at 1,000 | base `df7850f71`, off/on `32b20c27b` | 90 / 90, 9 idle readings | $0.45 |
+| `ac12-202612050356` | **superseded**: the same T2 and idle cells on `1f012a5f9`, which had the HTTP/2 defect | base `df7850f71`, off/on `1f012a5f9` | 90 / 90, 9 idle readings | $0.60 |
+| `ac12-202612050337` | **preliminary** smoke: one pair, one 10 s run per cell | base `df7850f71`, off/on `66d1beea1` | 6 / 6, 3 idle readings | $0.08 |
 
-The three measured sessions ran at the same time (`--alongside`), each on its own three target-and-load pairs, with the harness at commit `66b30cc71`. Every measured session took under 1.1 hours of wall time.
+**Which build each row measures.**
+- The T1 rows ran `off` and `on` from `1f012a5f9`. The T2 and idle rows ran them from `32b20c27b`.
+- The T1 numbers stand for 32b20c27b, because the three commits in between (`c4b45893c`, `728e6d11f`, `32b20c27b`) change only three things:
+  - the HTTP/2 finish path (`src/amber/http2/stream.cr`, `stream_response.cr`);
+  - a compile-time check of the stdlib fields `StreamResponse#reset` resets;
+  - `OutputCallLock`, where `synchronize` gains its return type `(& : -> T) : T forall T` and loses `:nodoc:`.
+- None of these runs differently on an HTTP/1.1 request: `git diff --stat 1f012a5f9 32b20c27b -- src` touches only those three files.
+
+**Harness commits.** The T1 sessions and the superseded T2 session ran at `66b30cc71`, at the same time (`--alongside`), each on its own three target-and-load pairs. The rerun ran at `2c67d579b`, with the same harness and new cells. Every session took under 1.1 hours of wall time.
 
 ## How it was measured
 
@@ -50,7 +57,7 @@ The three measured sessions ran at the same time (`--alongside`), each on its ow
   - All three use Beryl main 7ae0e3b: TLS 1.3, X25519MLKEM768 offered first (`tools.lock.json` `benchmark_shards.dnew-beryl-7ae0e3b`, installed with `minecart install --frozen`, so every sha256-v2 checksum is checked).
   - Every server runs with `--http2`, so HTTP/1.1 goes through `Amber::HTTP2::DualProtocolServer` as an app's does.
   - `base`: amberframework/amber v2-dev at `df7850f71`, before AC12, with its own benchmark server.
-  - `off`: `perf/ac12-request-slots` at `1f012a5f9`, run with `AMBER_SERVER_REQUEST_SLOTS_ENABLED=false`. These are the safety fixes alone: Amber's own HTTP/1.1 request loop with a fresh, retired response per request, the HTTP/2 output lease, and the per-output call lock.
+  - `off`: `perf/ac12-request-slots` at `1f012a5f9` (T1) or `32b20c27b` (T2, idle), run with `AMBER_SERVER_REQUEST_SLOTS_ENABLED=false`. These are the safety fixes alone: Amber's own HTTP/1.1 request loop with a fresh, retired response per request, the HTTP/2 output lease, and the per-output call lock.
   - `on`: the same binary with `AMBER_SERVER_REQUEST_SLOTS_ENABLED=true`. That gives 2,048 slots of 32 KiB, the default when `max_connections` is 0: 64 MiB of address space reserved.
   - Each build's cells carry its name (`env_tag`). Each server start logs the setting it runs (`Request slots: off ...` or `Request slots: 2048 slots of 32768 bytes ...`, in `pairs/pair<k>/target-service-journal.txt[.gz]`).
 - **Runs.**
@@ -76,6 +83,8 @@ The three measured sessions ran at the same time (`--alongside`), each on its ow
 
 ## The before/after table
 
+T1 rows are from `ac12-202612050357` and `ac12-202612050400`. T2 rows are from `ac12-202612050515`.
+
 ### Ratios of CPU per request (median of the three pairs' medians; run-by-run median in parentheses)
 
 | Cell | off/base, per pair | off/base | on/base, per pair | on/base | on/off, per pair | on/off |
@@ -84,8 +93,8 @@ The three measured sessions ran at the same time (`--alongside`), each on its ow
 | T1 P0 C256 | 1.062, 1.056, 1.03 | 1.056 (1.051) | 1.1, 1.077, 1.074 | 1.077 (1.085) | 1.036, 1.02, 1.043 | **1.036** (1.036) |
 | T1 P1 C16 | 1.032, 1.045, 1.033 | 1.033 (1.035) | 1.053, 1.042, 1.037 | 1.042 (1.038) | 1.021, 0.997, 1.004 | **1.004** (1.005) |
 | T1 P1 C256 | 1.109, 1.092, 0.99 | 1.092 (1.05) | 1.141, 1.097, 1.063 | 1.097 (1.1) | 1.029, 1.004, 1.074 | **1.029** (1.031) |
-| T2 P1 C16 S10 | 0.934, 0.912, 0.973 | 0.934 (0.947) | 1.97, 1.742, 1.989 | 1.97 (1.872) | 2.11, 1.91, 2.044 | **2.044** (1.997), defect |
-| T2 P1 C256 S10 | 0.967, 0.926, 0.974 | 0.967 (0.959) | 1.997, 1.708, 1.953 | 1.953 (1.943) | 2.065, 1.844, 2.005 | **2.005** (1.985), defect |
+| T2 P1 C16 S10 | 0.975, 0.923, 0.936 | 0.936 (0.964) | 0.927, 0.943, 0.947 | 0.943 (0.947) | 0.951, 1.021, 1.011 | **1.011** (0.998) |
+| T2 P1 C256 S10 | 0.955, 0.968, 0.947 | 0.955 (0.968) | 0.979, 0.988, 0.972 | 0.979 (0.979) | 1.025, 1.021, 1.026 | **1.025** (1.025) |
 
 ### Medians over every kept run, base / off / on
 
@@ -95,10 +104,8 @@ The three measured sessions ran at the same time (`--alongside`), each on its ow
 | T1 P0 C256 | 15 / 15 / 15 | 36,099 / 36,705 / 35,500 | 24.85 / 25.85 / 26.66 | 1,516 / 2,012 / 2,005 | 3.29 / 6.06 / 15.83 | 15.3 / 15.29 / 15.37 | 46,436 / 43,636 / 33,024 | 43,700 / 36,498 / 26,464 | n/a / 0 / 0 |
 | T1 P1 C16 | 15 / 15 / 15 | 16,222 / 16,033 / 15,349 | 55.78 / 58.31 / 58.12 | 9,942 / 10,518 / 10,518 | 45.84 / 48.19 / 37.45 | 3.36 / 3.41 / 3.58 | 10,520 / 10,196 / 10,880 | 10,392 / 9,816 / 10,588 | n/a / 0 / 0 |
 | T1 P1 C256 | 15 / 15 / 15 | 15,137 / 13,872 / 13,884 | 62.75 / 68.53 / 69.07 | 10,003 / 10,585 / 10,566 | 8.22 / 10.53 / 19.66 | 35.11 / 41.33 / 42.59 | 48,740 / 44,104 / 35,092 | 44,060 / 37,396 / 31,440 | n/a / 0 / 0 |
-| T2 P1 C16 S10 | 15 / 15 / 15 | 22,247 / 22,910 / 6,109 | 43.56 / 42.38 / 86.63 | 14,092 / 14,153 / 15,155 | 86.77 / 47.24 / 13.6 | 15.89 / 14.17 / 51.53 | 19,636 / 23,372 / 23,952 | 19,046 / 23,036 / 23,724 | n/a / 0 / 0 |
-| T2 P1 C256 S10 | 15 / 15 / 15 | 18,669 / 19,065 / 5,363 | 47.73 / 46.51 / 93.23 | 14,377 / 14,297 / 15,620 | 8.97 / 6.59 / 2.53 | 263.62 / 255.16 / 782.16 | 127,588 / 135,760 / 119,824 | 126,282 / 134,818 / 118,242 | n/a / 0 / 0 |
-
-The T2 `on` figures measure the defect described below, not the slot design.
+| T2 P1 C16 S10 | 15 / 15 / 15 | 21,933 / 22,878 / 23,563 | 44.47 / 42.33 / 41.24 | 14,092 / 14,153 / 14,377 | 85.37 / 45.48 / 43.21 | 15.81 / 14.44 / 13.61 | 20,472 / 23,488 / 23,592 | 19,376 / 23,152 / 23,272 | n/a / 0 / 0 |
+| T2 P1 C256 S10 | 15 / 15 / 15 | 18,934 / 19,922 / 19,335 | 47.24 / 45.09 / 46.22 | 14,375 / 14,292 / 14,521 | 9.86 / 6.78 / 7.03 | 261.23 / 247.51 / 252.33 | 129,876 / 137,608 / 138,380 | 128,772 / 136,106 / 136,868 | n/a / 0 / 0 |
 
 ### CPU µs per request, median per pair (base / off / on)
 
@@ -108,64 +115,63 @@ The T2 `on` figures measure the defect described below, not the slot design.
 | T1 P0 C256 | 24.23 / 25.73 / 26.66 | 30.35 / 32.06 / 32.69 | 24.02 / 24.75 / 25.80 |
 | T1 P1 C16 | 50.13 / 51.71 / 52.79 | 55.78 / 58.31 / 58.12 | 88.52 / 91.48 / 91.81 |
 | T1 P1 C256 | 53.78 / 59.64 / 61.36 | 62.75 / 68.53 / 68.82 | 74.69 / 73.96 / 79.40 |
-| T2 P1 C16 S10 | 46.92 / 43.81 / 92.44 | 40.51 / 36.94 / 70.55 | 43.56 / 42.38 / 86.63 |
-| T2 P1 C256 S10 | 49.08 / 47.47 / 98.00 | 42.86 / 39.68 / 73.18 | 47.73 / 46.51 / 93.23 |
+| T2 P1 C16 S10 | 44.47 / 43.37 / 41.24 | 46.96 / 43.35 / 44.27 | 38.10 / 35.67 / 36.08 |
+| T2 P1 C256 S10 | 47.24 / 45.09 / 46.22 | 49.17 / 47.59 / 48.60 | 42.01 / 39.77 / 40.82 |
 
 Pair 3 of the T1 P1 session runs about 60% above the other pairs for all three builds (a slower host); the per-pair ratios keep it comparable.
 
-### Idle: process bytes per held HTTP/1.1-over-TLS connection at 1,000 (median of three pairs; range)
+### Idle: process bytes per held HTTP/1.1-over-TLS connection at 1,000 (median of three pairs; range; `ac12-202612050515`)
 
 | Build | RssAnon per connection | range | Rss per connection | range |
 |---|---:|---|---:|---|
-| base | 84,943 | 84,939 to 84,984 | 84,697 | 84,365 to 88,048 |
-| off | 85,271 | 85,008 to 85,479 | 85,258 | 85,008 to 85,479 |
-| on | **59,662** | 59,281 to 59,675 | 59,662 | 59,257 to 59,675 |
+| base | 85,135 | 84,640 to 85,459 | 85,135 | 84,640 to 85,459 |
+| off | 84,713 | 84,546 to 85,000 | 84,713 | 84,546 to 85,000 |
+| on | **59,695** | 59,666 to 59,716 | 59,695 | 59,666 to 59,716 |
+
+The superseded session read 84,943 / 85,271 / 59,662 B, which agrees. The idle cell sends one GET per connection and so never reached the defect's HTTP/2 path.
 
 ### Collector share of CPU in the C256 profiles (leaf frames in Boehm, all three pairs)
 
 | Cell | base | off | on |
 |---|---:|---:|---:|
 | T1 P1 C256 | 14.5% | 18.9% | 25.7% |
-| T2 P1 C256 S10 | 32.8% | 26.0% | 18.6% (with the defect's exception unwinding at about 30%) |
+| T2 P1 C256 S10 | 30.6% | 25.0% | 26.2% |
 
 ## The default (DESIGN section 6)
 
 | Condition | Result | Deciding cells |
 |---|---|---|
-| CPU per request with slots on no more than 2% above slots off, every cell | **Not met** | **T1 P0 C256: 1.036** (pairs 1.036, 1.020, 1.043); **T1 P1 C256: 1.029** (pairs 1.029, 1.004, 1.074). T1 C16 cells pass (0.993, 1.004). T2 cells (2.0) are set aside as the defect, and would fail too. |
-| Idle memory per connection lower | Met: 59,662 B against 85,271 B | idle cell, three pairs |
-| Peak memory at C256 no higher | Met: 33,024 against 43,636 KiB (T1 P0), 35,092 against 44,104 KiB (T1 P1), 119,824 against 135,760 KiB (T2) | all C256 cells |
+| CPU per request with slots on no more than 2% above slots off, every cell | **Not met** | **T1 P0 C256: 1.036** (pairs 1.036, 1.020, 1.043); **T1 P1 C256: 1.029** (pairs 1.029, 1.004, 1.074); **T2 P1 C256 S10: 1.025** (pairs 1.025, 1.021, 1.026). Pass: T1 P0 C16 0.993, T1 P1 C16 1.004, T2 P1 C16 S10 1.011. |
+| Idle memory per connection lower | Met: 59,695 B against 84,713 B | idle cell, three pairs |
+| Peak memory at C256 no higher | **Not met on HTTP/2** | **T2 P1 C256 S10: 138,380 against 137,608 KiB (+0.6%)**. HTTP/1.1 meets it: 33,024 against 43,636 KiB (T1 P0) and 35,092 against 44,104 KiB (T1 P1). |
 
-**`request_slots.enabled` defaults to `false`.** The deciding cells are T1 P0 C256 and T1 P1 C256: the collector's pacing makes slots cost 2.9-3.6% CPU per request at 256 connections.
+**`request_slots.enabled` defaults to `false`.**
+- The deciding cells are the three C256 cells.
+- On HTTP/1.1 (T1 P0 C256, T1 P1 C256), the collector's pacing makes slots cost 2.9-3.6% CPU per request.
+- On HTTP/2 (T2 P1 C256 S10), slots cost 2.5% CPU and save no peak memory, since `off` already reuses pooled outputs.
 
 Generated apps follow the default (amber_cli).
 
-The memory gain is real and large, so the setting stays available. An app that is limited by memory rather than CPU can turn it on: idle connections hold 25 KiB less each, and peak memory under load is 20-24% lower.
+The setting stays available for apps that hold many idle HTTP/1.1 connections or are limited by memory rather than CPU: each idle connection holds 24.4 KiB less, and HTTP/1.1 peak memory under load is 20-24% lower.
 
-Re-measure the CPU condition with a fixed starting heap (`server.gc_initial_heap_mib`, which AC6 proposes for generated apps). That should take the pacing difference out, and could turn the default on.
+Re-measure the HTTP/1.1 CPU condition with a fixed starting heap (`server.gc_initial_heap_mib`, which AC6 proposes for generated apps). That should take the pacing difference out.
 
-## The HTTP/2 defect at 1f012a5f9
+## The HTTP/2 defect at 1f012a5f9, fixed at 32b20c27b
 
-- **Symptom.** With slots on, every HTTP/2 stream logs the following, raised from `src/amber/server/request_slot_counted_output.cr` (`#enter`, inlined into `Stream#serve`):
+- **What the superseded session saw.** In `ac12-202612050356`, with slots on, every HTTP/2 stream logged the following, raised from `RequestSlotCountedOutput#enter`:
 
   ```
   ERROR - amber.http2: HTTP/2 stream N: the response could not end
   Closed stream (IO::Error)
   ```
 
-  Journald kept 105,988-110,991 such lines per pair and suppressed 12-16 million more (`pairs/pair<k>/target-service-journal.txt.gz` of `ac12-202612050356`).
-- **What it costs.**
-  - About 30% of the profile is exception unwinding: `libgcc_s` 19.8% self, `__crystal_personality`, `_Unwind_Find_FDE`, and `__crystal_raise` under `Stream#serve`.
-  - On top of that comes the error log with its backtrace, per stream.
-  - h2load still counts every response as a 200, so the harness excluded nothing.
-- **Where it comes from.** The likely path: `Stream#finish_response` calls `response.close_unless_busy` after the handler has already closed the response.
-  - `close_unless_busy` returns early only when the response is retired. The output's `close` then enters the output, which a clean close has already released, and raises `IO::Error` ("Closed stream").
-  - DESIGN section 3.3 says `close` is a no-op on a finished output.
-  - It did not happen at 66d1beea1 (the smoke run). The review fixes merged in 1f012a5f9 (a per-output call lock, the counted upgrade write) changed this path.
-- **What it needs.**
-  - A fix in Amber, with a spec that ends a stream normally with slots on and asserts no error is logged.
-  - Then one T2 session again: `cells/AC12-t2.json` at the fixed commit, about $0.60.
-- **HTTP/1.1 is unaffected:** the T1 sessions' journals hold no ERROR lines.
+  - Scale: journald kept 105,988-110,991 such lines per pair and suppressed 12-16 million more (`pairs/pair<k>/target-service-journal.txt.gz`).
+  - Cost: about 30% of the profile was exception unwinding. CPU per request doubled (on/off 2.04 and 2.01), and req/s fell to about 6,100.
+  - h2load still counted every response as a 200, so the harness excluded nothing.
+- **Cause.** `Stream#finish_response` called `response.close_unless_busy` after the handler had already closed the response, and the output's `close` entered the released output and raised.
+- **The fix.** `32b20c27b` makes `StreamResponse#close_unless_busy` treat a response the handler already closed as done, with a spec that failed with these lines before the fix.
+- **The rerun.** `ac12-202612050515` at 32b20c27b logged 0 ERROR lines on every pair, in both the measured and the profile journals. On HTTP/2, slots on now cost 1.1% (C16) and 2.5% (C256) CPU per request against `off`.
+- **Earlier builds.** The 66d1beea1 smoke never had the defect. HTTP/1.1 never had it: the T1 sessions' journals hold no ERROR lines.
 
 ## Done-test (card AC12)
 
@@ -173,20 +179,20 @@ Re-measure the CPU condition with a fixed starting heap (`server.gc_initial_heap
 |---|---|
 | The census table | Met: `census/census.md`, regenerated by `census/census.rb` |
 | The design with its safety argument reviewed independently, 0 MAJOR, before the build merges | Met for the design: design-review-8, 0 MAJOR (vault `reports/amber-capacity-2026-12-03/AC12/reviews/`). Code reviews 1-3 are there as well. |
-| The leak fuzz spec green | Reported by the build's own evidence, not re-run by this measurement: vault `AC12/fuzz/` (1,000,000 HTTP/1.1 pairs, 100,000 HTTP/2 pairs, debug and release). Those runs did not catch the HTTP/2 end-of-stream error above, which is a crash path, not a leak. |
-| The before/after table | Met: above, three pairs, same droplets, three builds alternating run by run. T2 `on` must be re-measured after the defect is fixed. |
-| The setting's default chosen from the numbers | Met: `false`, deciding cells T1 P0 C256 (1.036) and T1 P1 C256 (1.029) |
-| PLAN section 10 paper trail | Met for the measurement: `environment.json` per run, raw tool outputs, the harness at `66b30cc71`, droplet create and destroy lines in each `session/session.json` timeline, and `cleanup/doctl-after.txt` per session. Still to come: the independent review of the PR and the decision_log line. |
+| The leak fuzz spec green | Reported by the build's own evidence, not re-run by this measurement: vault `AC12/fuzz/` (1,000,000 HTTP/1.1 pairs, 100,000 HTTP/2 pairs, debug and release). Those runs did not catch the HTTP/2 end-of-stream error above, which was an error path, not a leak; 32b20c27b adds a spec for it. |
+| The before/after table | Met: above, three pairs, same droplets, three builds alternating run by run. T2 is re-measured on the fixed commit. |
+| The setting's default chosen from the numbers | Met: `false`. Deciding cells: T1 P0 C256 (1.036), T1 P1 C256 (1.029), T2 P1 C256 S10 (1.025 CPU, +0.6% peak memory) |
+| PLAN section 10 paper trail | Met for the measurement: `environment.json` per run, raw tool outputs, the harness at `66b30cc71` (rerun `2c67d579b`), droplet create and destroy lines in each `session/session.json` timeline, and `cleanup/doctl-after.txt` per session. Still to come: the independent review of the PR and the decision_log line. |
 
 ## Exclusions
 
 None.
-- All 270 measured runs were kept.
+- All 270 measured runs in the table were kept, and so were the 90 of the superseded session.
 - Load generator CPU: at most 45.4% mean and 49.2% peak, against a 70% line.
 - Target steal: at most 2.5% mean, against a 10% line.
 - Responses: every run returned only 2xx.
 - TLS: every TLS cell's captured handshakes negotiated X25519MLKEM768 (`group_check.valid` in each `summary.json`).
-- The T2 `on` cells are kept in the table but set aside from the decision, for the defect above. That is a defect in the measured build, not a harness exclusion.
+- `ac12-202612050356` is superseded for a defect in the build it measured, not excluded by a harness rule.
 
 ## Predictions (DESIGN section 5) against results
 
@@ -195,10 +201,10 @@ None.
 | HTTP/1.1 allocation about 336 B higher per request (the fresh response) | Higher than predicted. `off` and `on` allocate +489 to +496 B (P0) and +563 to +582 B (P1) more than `base`. The extra 153-246 B is not itemized here; candidates are the lease object, the call lock and, for P1 (a request with a body), the `RetirableRequestBody` wrapper. |
 | Up to 32 KiB less per connection in the collector's heap | Met. At C256, peak RssAnon falls by 10.4 MiB (P0) and 8.8 MiB (P1), which is 41 and 35 KiB per connection. Steady falls by 9.8 and 5.8 MiB. |
 | Every response takes and returns a slot (a lock and two compare-and-sets) inside CPU per request | Not visible. At C16, where the collector's pacing does not move against slots, on/off is 0.993 and 1.004. |
-| HTTP/2 about 150 B more per request (a fresh `StreamOutput`) and no 32 KiB buffer per stream in the heap | Not measurable at this commit. `on` allocates +1,002 and +1,323 B over `off`, which includes each stream's exception and backtrace. Peak at C256 is 15.6 MiB lower. |
-| Idle: about 32 KiB less RssAnon per idle HTTP/1.1 connection once the trim has run | Partly met. It is 25.0 KiB less (85,271 to 59,662 B), three pairs within 400 B. The remaining 7 KiB per connection is not explained here. |
-| CPU per request within a few percent either way; collector pacing moves | Met in direction, and it decides the default. On/off is 0.99-1.00 at C16 and 1.03-1.04 at C256, where collections per second rise 1.9-2.6 times. |
-| (Not predicted) the safety fixes alone (`off`) against `base` | HTTP/1.1 +3.3% to +9.2% CPU per request; req/s from -8.4% (P1 C256) to +1.7% (P0 C256). HTTP/2 -3.3% to -6.6% CPU. These fixes ship with either setting. |
+| HTTP/2 about 150 B more per request (a fresh `StreamOutput`) and no 32 KiB buffer per stream in the heap | Allocation: +224 B (C16) and +229 B (C256) over `off`, about 75 B more than predicted. Memory: no saving in RssAnon. At C256, peak is 0.6% higher and steady is 0.6% higher. The likely reason, not measured separately: the slots the streams touch stay resident outside the heap, while `off` reuses up to 1,024 pooled outputs inside it. Collections per second barely move (6.78 to 7.03). |
+| Idle: about 32 KiB less RssAnon per idle HTTP/1.1 connection once the trim has run | Partly met. It is 24.4 KiB less (84,713 to 59,695 B), three pairs within 400 B. The remaining 8 KiB per connection is not explained here. |
+| CPU per request within a few percent either way; collector pacing moves | Met in direction, and it decides the default. On HTTP/1.1, on/off is 0.99-1.00 at C16 and 1.03-1.04 at C256, where collections per second rise 1.9-2.6 times. On HTTP/2 it is 1.011 and 1.025. |
+| (Not predicted) the safety fixes alone (`off`) against `base` | HTTP/1.1 +3.3% to +9.2% CPU per request; req/s from -8.4% (P1 C256) to +1.7% (P0 C256). HTTP/2 -4.5% to -6.4% CPU (rerun). These fixes ship with either setting. |
 
 ## Preliminary run on 66d1beea1 (smoke, `ac12-202612050337`)
 
@@ -231,8 +237,9 @@ From each `session/session.json`. Prices: target $0.00595/h, load generator $0.1
 | ac12-202612050337 (smoke, preliminary) | 1 x `s-1vcpu-512mb-10gb`, 1 x `s-8vcpu-16gb-intel`, 1 x `s-4vcpu-8gb-intel` | 0.92 | $0.08 |
 | ac12-202612050357 (T1 P0) | 3 x `s-1vcpu-512mb-10gb`, 3 x `s-8vcpu-16gb-intel`, 1 x `s-4vcpu-8gb-intel` | 4.55 | $0.39 |
 | ac12-202612050400 (T1 P1) | same | 5.92 | $0.51 |
-| ac12-202612050356 (T2, idle) | same | 6.96 | $0.60 |
-| **Total** | | | **$1.85** |
+| ac12-202612050356 (T2, idle; superseded) | same | 6.96 | $0.60 |
+| ac12-202612050515 (T2, idle; rerun at 32b20c27b) | same | 5.25 | $0.45 |
+| **Total** | | | **$2.30** |
 
 Every session's `cleanup/doctl-after.txt` shows none of its droplets or its VPC left. `doctl compute droplet list --tag-name amber-capacity` was empty after the last session.
 
@@ -246,17 +253,18 @@ Every session's `cleanup/doctl-after.txt` shows none of its droplets or its VPC 
   - `idle_read_delay_seconds`, how long after a level is reached the target is read.
 - `round28.rb`: a failed server build brings back `results/build/<label>/` and the builder's out-of-memory lines to `<session>/build-failed/<label>/`, and puts the logs' last lines in the error.
 - `remote/build_server.sh`: the AC4 codec benchmark is built only when the cells file sets `codec_runs`.
-- `cells/make_ac12_cells.rb [commit]` writes `AC12-t1-p0.json`, `AC12-t1-p1.json` and `AC12-t2.json`. `cells/AC12-smoke.json` is the one-pair check.
+- `cells/make_ac12_cells.rb [commit] [--suffix name]` writes `AC12-t1-p0.json`, `AC12-t1-p1.json` and `AC12-t2.json`. `AC12-rerun-t2.json` is the T2 rerun at 32b20c27b. `cells/AC12-smoke.json` is the one-pair check.
 - Packet samples and the large connection-setup captures are archived to the vault (`reports/amber-capacity-2026-12-03/AC12/pcaps/`). `pcap_manifest.sha256` lists their original hashes. The T2 session's journals are gzipped in place.
 
 ## Reproduce
 
 ```sh
 cd benchmarks/digitalocean/round28/harness
-/usr/bin/ruby cells/make_ac12_cells.rb 1f012a5f97a7ced9e006e92b8c91976c6fc70e3f
+/usr/bin/ruby cells/make_ac12_cells.rb 1f012a5f97a7ced9e006e92b8c91976c6fc70e3f   # T1 cells as measured
 /usr/bin/ruby round28.rb session cells/AC12-t1-p0.json
 /usr/bin/ruby round28.rb session cells/AC12-t1-p1.json --alongside <id of the first>
-/usr/bin/ruby round28.rb session cells/AC12-t2.json --alongside <ids of the first two>
+/usr/bin/ruby cells/make_ac12_cells.rb 32b20c27b80b4cc2520492e703380d848005bb43 --suffix rerun
+/usr/bin/ruby round28.rb session cells/AC12-rerun-t2.json --alongside <ids of the first two>
 /usr/bin/ruby analyze.rb ../AC12/<session id>          # each session
 cd ../AC12 && /usr/bin/ruby table.rb <T1 P0 id> <T1 P1 id> <T2 id>   # writes table.md and table.json
 ```
