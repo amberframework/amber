@@ -1,0 +1,59 @@
+---
+name: sample_game_relay
+server:
+  host: 127.0.0.1
+  port: 4232
+  secret_key_base: ''
+  http2:
+    enabled: false
+    extended_connect: true
+  max_connections: 100000
+  keep_alive_timeout_seconds: 905
+  keep_alive_timeout_under_pressure_seconds: 5
+  request_head_timeout_seconds: 10
+  request_body_timeout_seconds: 30
+  write_timeout_seconds: 30
+  gc_max_heap_mib: 192
+tls_listener:
+  host: 10.160.0.7
+  port: 8443
+  key_file: "/opt/amber-bench/tls/game.key"
+  cert_file: "/opt/amber-bench/tls/game.crt"
+  max_connections_per_visitor: 1000000
+  new_connections_per_visitor_per_minute: 1000000
+  max_open_connections: 1000000
+params:
+  max_websocket_message_bytes: 61440
+static:
+  headers:
+    Cache-Control: no-cache
+logging:
+  severity: warn
+  colorize: false
+webrtc:
+  enabled: true
+  list_of_stun_urls: []
+  list_of_turn_urls: []
+  turn_shared_secret: ''
+  turn_credential_seconds: 21600
+game_limits:
+  max_active_games: 1000000
+  max_rooms_in_memory: 1000000
+  max_connections_per_network: 1000000
+  max_new_rooms_per_network_per_hour: 1000000
+game_cost:
+  list_of_relay_only_shares:
+  - 0.1
+  - 0.25
+  - 0.5
+  - 1.0
+  list_of_games_on_tls_listener:
+  - 1000000.0
+  - 1000000.0
+  - 1000000.0
+  - 1000000.0
+  list_of_games_through_proxy:
+  - 1000000.0
+  - 1000000.0
+  - 1000000.0
+  - 1000000.0

@@ -1,0 +1,28 @@
+2026-12-05T21:22:20Z created VPC amber-capacity-ac11f3-202612052122 34fa8f96-70df-4144-9b79-f7869d872870 10.160.0.0/20
+2026-12-05T21:22:37Z created droplet amber-capacity-ac11f3-202612052122-p2-loadgen-exp202612060022 id=626795097 s-8vcpu-16gb-intel public=159.203.189.108 private=10.160.0.2
+2026-12-05T21:22:37Z created droplet amber-capacity-ac11f3-202612052122-p3-loadgen-exp202612060022 id=626795101 s-8vcpu-16gb-intel public=64.227.24.246 private=10.160.0.4
+2026-12-05T21:22:37Z created droplet amber-capacity-ac11f3-202612052122-p1-loadgen-exp202612060022 id=626795100 s-8vcpu-16gb-intel public=198.199.66.220 private=10.160.0.6
+2026-12-05T21:22:38Z created droplet amber-capacity-ac11f3-202612052122-p3-target-exp202612060022 id=626795102 s-1vcpu-512mb-10gb public=68.183.97.118 private=10.160.0.7
+2026-12-05T21:22:42Z created droplet amber-capacity-ac11f3-202612052122-p1-target-exp202612060022 id=626795099 s-1vcpu-512mb-10gb public=167.172.134.118 private=10.160.0.3
+2026-12-05T21:22:42Z created droplet amber-capacity-ac11f3-202612052122-p2-target-exp202612060022 id=626795098 s-1vcpu-512mb-10gb public=137.184.74.163 private=10.160.0.5
+2026-12-05T21:24:36Z setting up machines
+2026-12-05T21:25:05Z p3-loadgen set up
+2026-12-05T21:25:49Z p1-target set up
+2026-12-05T21:25:58Z p3-target set up
+2026-12-05T21:26:35Z p2-target set up
+2026-12-05T21:28:07Z p2-loadgen set up
+2026-12-05T21:28:22Z p1-loadgen set up
+2026-12-05T21:28:26Z building game_relay_before at kit 6062d7f15a4b (amber c49aa6549c95) with D-new on p2-loadgen
+2026-12-05T21:30:08Z building game_relay_after and relay_load at kit 0ba7d7280af1 (amber 52cd265c9b15) with D-new-9 on p1-loadgen
+2026-12-05T21:34:21Z built: {"game_relay_before"=>"85a049af962de15fd994e6dd121aae978fd81bc8932f0feb3da792347fe59a66", "game_relay_after"=>"d489ae6b63c7a495edfbe9ab50ad8a70283792e8f1cb6cb5dc6d07b3240d5f9e", "relay_load"=>"d2fa005528ba2beb050810521c13d5a9964b4a11a93af56ed84c7c88b8978af1"}
+2026-12-05T21:35:25Z pair3 game cells starting
+2026-12-05T21:35:26Z pair1 game cells starting
+2026-12-05T21:35:26Z pair2 game cells starting
+2026-12-05T22:03:56Z destroying droplets tagged amber-capacity-ac11f3-202612052122
+2026-12-05T22:04:10Z cleanup verified: no droplets tagged amber-capacity-ac11f3-202612052122, no owned VPCs
+2026-12-05T22:04:10Z session record written; estimated cost $0.3588
+~/.claude/jobs/14740c3f/tmp/ac11-final3/benchmarks/digitalocean/round28/harness/round28.rb:357:in `join': Interrupt
+	from ~/.claude/jobs/14740c3f/tmp/ac11-final3/benchmarks/digitalocean/round28/harness/round28.rb:357:in `each'
+	from ~/.claude/jobs/14740c3f/tmp/ac11-final3/benchmarks/digitalocean/round28/harness/round28.rb:357:in `in_threads'
+	from ~/.claude/jobs/14740c3f/tmp/ac11-final3/benchmarks/digitalocean/round28/harness/ac5_game.rb:257:in `ac5_session'
+	from ac11_game.rb:210:in `<main>'
