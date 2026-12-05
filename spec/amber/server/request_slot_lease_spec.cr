@@ -145,7 +145,7 @@ describe Amber::Server::RequestSlotLease do
       # borrows from the released bit: the word reads (5, released false,
       # 32,767 writers), the lease is never free again and its slot never
       # returns to the pool.
-      pending "leaves the lease word as it was (src/amber/server/request_slot_lease.cr #leave subtracts before it checks)" do
+      it "leaves the lease word as it was" do
         lease = SpecLease.new(lease_word(5_u64, released: true))
         expect_raises(Amber::Server::RequestSlotLease::StateError) { lease.leave(5_u64) }
         lease.free?.should be_true
