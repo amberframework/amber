@@ -384,16 +384,21 @@ heap the app needs at its busiest. 0 sets no cap (or leaves what
 `gc_incremental` turns on Boehm GC's incremental, generational mode, so most
 collections mark only the objects that changed since the last one.
 `gc_pause_target_ms` then splits each collection into steps of about that
-many milliseconds; 0 keeps whole collections. On macOS the setting is
-ignored with a warning: there the collector learns of page writes through
-Mach exceptions, and a program in this mode spun in its first collection.
-It is off by default; measure before turning it on.
+many milliseconds; 0 keeps whole collections, and a pause target set while
+`gc_incremental` is off does nothing (a warning at start says so). On macOS
+the setting is ignored with a warning: there the collector learns of page
+writes through Mach exceptions, and a program in this mode spun in its
+first collection. On Linux it has been measured on x86-64 only; on arm64
+the collector tracks writes by write-protecting pages instead, a path no
+measurement or CI run has covered. It is off by default; measure before
+turning it on.
 
 Measured on a game relay in Round 28 (AC11, sessions ac11gc-202612042205
 and ac11gccmp-202612042320 in `benchmarks/digitalocean/round28/AC11/`): a
 $4 droplet (1 vCPU, 512 MiB) relaying WebSockets over TLS 1.3 for 300 and
-600 players in rooms of 4. Once the relay allocated 11 to 21 bytes per
-relayed message instead of about 4,900, its collector ran once in 18
+600 players in rooms of 4. Once the relay allocated 10.6 bytes per relayed
+message at 600 players instead of 4,914 (in process, without TLS or the
+network: 0.7 bytes against 5,238), its collector ran once in 18
 measured minutes at 600 players instead of 61 times a minute, and p99
 delivery fell from 31.7 ms to 6.9 ms. With so little garbage the other
 settings bought nothing: `gc_free_space_divisor: 1` and
