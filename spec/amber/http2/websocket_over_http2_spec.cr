@@ -539,6 +539,30 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         client.close
       end
     end
+
+    # The HTTP/2 twin of spec/amber/websockets/server_spec.cr: the extended
+    # CONNECT goes through the same `Handler`, so its socket is a
+    # `Connection` too, and text reaches `on_text_bytes` as bytes.
+    it "hands the socket a Connection, whose text bytes reach on_text_bytes" do
+      unless Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/bytes" }
+        Amber::WebSockets::Server.create_endpoint("/h2ws/bytes", BytesReadingSocket)
+      end
+      serving_h2ws do |_server, port|
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/bytes")
+        client_socket = registered_server_socket(BytesReadingSocket)
+        client_socket.socket.is_a?(Amber::WebSockets::Connection).should be_true
+        session.send("über h2 ✓")
+        wait_until { client_socket.list_of_text_byte_messages.size >= 1 }
+        client_socket.list_of_text_byte_messages.should eq ["über h2 ✓"]
+        session.close
+        session.receive?.should be_nil
+        wait_until { Amber::WebSockets::ClientSockets.client_sockets.empty? }
+        client.close
+      end
+    ensure
+      Amber::WebSockets::ClientSockets.clear_disconnected_connections
+    end
   end
 
   # HTTP/2 twins of the HTTP/1.1 constraint specs in

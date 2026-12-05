@@ -336,6 +336,16 @@ module Amber::Configuration
         end
       end
 
+      it "overrides the collector settings from AMBER_SERVER_GC_MAX_HEAP_MIB, _GC_INCREMENTAL and _GC_PAUSE_TARGET_MS" do
+        with_env({"AMBER_SERVER_GC_MAX_HEAP_MIB" => "320", "AMBER_SERVER_GC_INCREMENTAL" => "true", "AMBER_SERVER_GC_PAUSE_TARGET_MS" => "5"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.gc_max_heap_mib.should eq 320
+          config.server.gc_incremental?.should be_true
+          config.server.gc_pause_target_ms.should eq 5
+        end
+      end
+
       it "overrides server.gc_initial_heap_mib from AMBER_SERVER_GC_INITIAL_HEAP_MIB" do
         with_env({"AMBER_SERVER_GC_INITIAL_HEAP_MIB" => "48"}) do
           config = AppConfig.new
