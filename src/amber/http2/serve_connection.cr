@@ -280,11 +280,11 @@ module Amber::HTTP2
           deadline = now + stall_timeout if deadline.nil? || sent_bytesize > 0
           stalls_until = deadline
           time_left = deadline - now
-          next if time_left.positive? && stream.wait_for_wakeup(time_left)
+          next if time_left.positive? && stream.wait_for_send_wakeup(time_left)
           reset_stream(stream, ::Mica::HTTP2::ErrorCode::Cancel)
           raise StreamClosedError.new("HTTP/2 stream #{stream.id} took no bytes for #{stall_timeout}")
         end
-        stream.wait_for_wakeup
+        stream.wait_for_send_wakeup
       end
     rescue error : ::Mica::HTTP2::ConnectionStateError
       raise StreamClosedError.new(error.message)
@@ -438,7 +438,7 @@ module Amber::HTTP2
           wake_streams_waiting_for_window
         elsif stream = @streams[event.stream_id]?
           @list_of_streams_waiting_for_window.delete(stream)
-          stream.wake
+          stream.wake_sender
         end
       elsif event.is_a?(::Mica::HTTP2::SettingsChanged)
         @has_received_settings = true
@@ -547,7 +547,7 @@ module Amber::HTTP2
 
     private def wake_streams_waiting_for_window : Nil
       return if @list_of_streams_waiting_for_window.empty?
-      @list_of_streams_waiting_for_window.each(&.wake)
+      @list_of_streams_waiting_for_window.each(&.wake_sender)
       @list_of_streams_waiting_for_window.clear
     end
 
@@ -628,7 +628,7 @@ module Amber::HTTP2
         queued = @core.data_to_send
         @queued_bytesize = 0
         unless @list_of_streams_waiting_for_queue.empty?
-          @list_of_streams_waiting_for_queue.each(&.wake)
+          @list_of_streams_waiting_for_queue.each(&.wake_sender)
           @list_of_streams_waiting_for_queue.clear
         end
         if queued.empty?

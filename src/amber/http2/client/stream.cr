@@ -4,11 +4,14 @@ module Amber::HTTP2
     # so far (the response's header block, body bytes, trailers) and how it
     # ended.
     #
-    # The fiber that runs the request waits in one place at a time (for a
-    # free stream slot, flow-control window, the response, or body bytes),
-    # so one wakeup channel serves it. A wakeup is a token: one sent before
-    # the fiber waits is kept, so none is lost, and a spurious one only
-    # makes the fiber check again.
+    # A stream has two wakeups: one for what the server sends (the
+    # response, body bytes, the end of the stream) and one for sending
+    # (flow-control window). A request's fiber waits in one place at a time,
+    # but a WebSocket session has a fiber waiting to receive while another
+    # sends, and each must learn of its own event. A wakeup is a token: one
+    # sent before the fiber waits is kept, so none is lost, and a spurious
+    # one only makes the fiber check again. A reset or a failed connection
+    # wakes both.
     #
     # Every field is guarded by the connection's lock.
     class Stream
@@ -29,6 +32,7 @@ module Amber::HTTP2
       # Bytes of the first chunk already read.
       @first_chunk_offset = 0
       @wakeup = Channel(Nil).new(1)
+      @send_wakeup = Channel(Nil).new(1)
 
       def initialize(@id : Int32)
       end
@@ -48,12 +52,39 @@ module Amber::HTTP2
         end
       end
 
-      # Wakes the request's fiber, or leaves a token for its next wait.
+      # Waits for flow-control window, a reset or a failed connection;
+      # returns false when *time_limit* passes first.
+      def wait_for_send_wakeup(time_limit : Time::Span) : Bool
+        select
+        when @send_wakeup.receive
+          true
+        when timeout(time_limit)
+          false
+        end
+      end
+
+      # Wakes the fiber waiting for what the server sends, or leaves a token
+      # for its next wait.
       def wake : Nil
         select
         when @wakeup.send(nil)
         else
         end
+      end
+
+      # Wakes the fiber waiting to send, or leaves a token for its next
+      # wait.
+      def wake_sender : Nil
+        select
+        when @send_wakeup.send(nil)
+        else
+        end
+      end
+
+      # Wakes both fibers: the stream was reset, or its connection failed.
+      def wake_all : Nil
+        wake
+        wake_sender
       end
 
       protected def accept_response(list_of_headers : Array(HPACK::Header)) : Nil

@@ -21,6 +21,9 @@ private def register_h2ws_echo_socket : Nil
     socket.on_message do |message|
       if message == "close-me"
         socket.close(HTTP::WebSocket::CloseCode::GoingAway, "server closes")
+      elsif message == "big-close"
+        # A close frame far over a control frame's 125 bytes.
+        socket.close(HTTP::WebSocket::CloseCode::NormalClosure, "y" * 1_000_000)
       else
         socket.send("#{context.request.method} #{message}")
       end
@@ -47,6 +50,8 @@ end
 private def h2ws_pipeline : Amber::Pipe::Pipeline
   register_h2ws_echo_socket
   register_h2ws_flood_socket
+  register_h2ws_bigcast_socket
+  register_h2ws_sink_socket
   Amber::Server.router.draw :h2ws_spec do
     get "/h2ws/hello/:id", H2WSHelloController, :show
     websocket "/h2ws/user", UserSocket
@@ -147,19 +152,21 @@ private def register_h2ws_flood_socket : Nil
   end
 end
 
-# Answers every extended CONNECT with 200, then sends the first fragment of
-# a text message and a close frame (1001) between its fragments (RFC 6455
-# section 5.4 allows it), and reports the close code the client echoes.
-private class H2WSInterleavedCloseHandler
+# Answers every extended CONNECT with 200, sends *list_of_frames* as raw
+# server WebSocket frames, and reports the close code the client answers
+# with (-1 when its next frame is not a close).
+private class H2WSRawFramesHandler
   include HTTP::Handler
 
   getter echoed_close_codes = Channel(Int32).new(1)
 
+  def initialize(@list_of_frames : Array(Bytes))
+  end
+
   def call(context : HTTP::Server::Context) : Nil
     context.response.status = :ok
     context.response.upgrade do |io|
-      io.write(Bytes[0x01, 0x03, 0x68, 0x65, 0x6c])
-      io.write(Bytes[0x88, 0x02, 0x03, 0xe9])
+      @list_of_frames.each { |frame| io.write(frame) }
       io.flush
       protocol = HTTP::WebSocket::Protocol.new(io, sync_close: false)
       buffer = Bytes.new(125)
@@ -167,6 +174,76 @@ private class H2WSInterleavedCloseHandler
       code = frame_info.opcode.close? && frame_info.size >= 2 ? IO::ByteFormat::NetworkEndian.decode(UInt16, buffer[0, 2]).to_i : -1
       @echoed_close_codes.send(code)
     end
+  end
+end
+
+# What the bigcast socket's 300 KB send did: "sent", or "raised" and the
+# error.
+private H2WS_BIGCAST_EVENTS = Channel(String).new(8)
+
+# The sizes of the binary messages the sink socket received.
+private H2WS_SINK_SIZES = Channel(Int32).new(64)
+
+# Registers the socket route that sends 300 KB from another fiber (as a
+# broadcast does) while the handler's own fiber waits in `run` for the
+# client's next frame.
+private def register_h2ws_bigcast_socket : Nil
+  return if Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/bigcast" }
+  Amber::WebSockets::Server::Handler.new("/h2ws/bigcast") do |socket, _context|
+    spawn(name: "h2ws bigcast sender") do
+      sleep 300.milliseconds
+      begin
+        socket.send(Bytes.new(300_000))
+        H2WS_BIGCAST_EVENTS.send("sent")
+      rescue error : IO::Error
+        H2WS_BIGCAST_EVENTS.send("raised #{error.class}: #{error.message}")
+      end
+    end
+  end
+end
+
+# Registers the socket route that only reads, reporting each binary
+# message's size.
+private def register_h2ws_sink_socket : Nil
+  return if Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/sink" }
+  Amber::WebSockets::Server::Handler.new("/h2ws/sink") do |socket, _context|
+    socket.on_binary { |bytes| H2WS_SINK_SIZES.send(bytes.size) }
+  end
+end
+
+# A server's (unmasked) close frame whose payload is *code* followed by
+# *reason_bytesize* bytes of reason.
+private def server_close_frame(code : Int32, reason_bytesize : Int32 = 0) : Bytes
+  io = IO::Memory.new
+  HTTP::WebSocket::Protocol.new(io).send(Bytes.new(2 + reason_bytesize) { |index| index == 0 ? (code >> 8).to_u8 : (index == 1 ? (code & 0xff).to_u8 : 0x79_u8) }, HTTP::WebSocket::Protocol::Opcode::CLOSE)
+  io.to_slice
+end
+
+# The close code the client answers *list_of_frames* with.
+private def answered_close_code(list_of_frames : Array(Bytes)) : Int32
+  handler = H2WSRawFramesHandler.new(list_of_frames)
+  code = 0
+  serving_h2ws(handler: handler) do |_server, port|
+    client = h2c_websocket_client(port)
+    session = client.open_websocket("/h2ws/raw")
+    receive_within(session).should eq "closed"
+    code = select
+    when echoed = handler.echoed_close_codes.receive
+      echoed
+    when timeout(5.seconds)
+      0
+    end
+    client.close
+  end
+  code
+end
+
+private def next_bigcast_event : String
+  select
+  when event = H2WS_BIGCAST_EVENTS.receive
+    event
+  when timeout(8.seconds)
+    "sender still blocked after 8 s"
   end
 end
 
@@ -652,7 +729,8 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
     end
 
     it "decodes a close frame that arrives between the fragments of a message on its own" do
-      handler = H2WSInterleavedCloseHandler.new
+      # The first fragment of a text message, then a close frame (1001).
+      handler = H2WSRawFramesHandler.new([Bytes[0x01, 0x03, 0x68, 0x65, 0x6c], Bytes[0x88, 0x02, 0x03, 0xe9]])
       serving_h2ws(handler: handler) do |_server, port|
         client = h2c_websocket_client(port)
         session = client.open_websocket("/h2ws/interleaved")
@@ -664,6 +742,74 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
           0
         end
         echoed_code.should eq 1001
+        client.close
+      end
+    end
+
+    it "completes a 300 KB send while another fiber waits in receive?" do
+      serving_h2ws do |_server, port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 3.seconds)
+        session = client.open_websocket("/h2ws/sink")
+        spawn(name: "h2ws idle receiver") do
+          session.receive?
+        rescue IO::Error
+        end
+        sleep 300.milliseconds
+        outcome = begin
+          session.send(Bytes.new(300_000))
+          "sent"
+        rescue error : IO::Error
+          "raised #{error.class}: #{error.message}"
+        end
+        arrived = select
+        when size = H2WS_SINK_SIZES.receive
+          "#{size} bytes"
+        when timeout(5.seconds)
+          "nothing"
+        end
+        client.close
+        {outcome, arrived}.should eq({"sent", "300000 bytes"})
+      end
+    end
+  end
+
+  describe "a send from another fiber while the handler waits in run" do
+    it "completes once the client opens the stream window, without a reset" do
+      config = Amber::Configuration::HTTP2Config.new
+      config.ping_timeout_seconds = 2.0
+      serving_h2ws(config) do |_server, port|
+        raw_client = stalled_h2c_client(port)
+        stream_id = raw_client.send_request("CONNECT", "/h2ws/bigcast", websocket_connect_fields, sends_body_later: true)
+        # The 300 KB send spends the 64 KiB stream window, then waits.
+        eventually { raw_client.received_data_bytesize.get >= 65_535 }.should be_true
+        # One WINDOW_UPDATE credits the rest.
+        raw_client.send_window_update(stream_id, 10_000_000)
+        next_bigcast_event.should eq "sent"
+        eventually { raw_client.received_data_bytesize.get >= 300_000 }.should be_true
+        raw_client.stream(stream_id).reset_code.should be_nil
+        raw_client.close
+      end
+    end
+
+    it "reaches an Amber client that reads it" do
+      config = Amber::Configuration::HTTP2Config.new
+      config.ping_timeout_seconds = 2.0
+      serving_h2ws(config) do |_server, port|
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/bigcast")
+        received = Channel(Int32).new(1)
+        spawn(name: "h2ws bigcast receiver") do
+          message = session.receive?
+          received.send(message.is_a?(Bytes) ? message.size : -1)
+        end
+        size = select
+        when value = received.receive
+          value
+        when timeout(8.seconds)
+          0
+        end
+        size.should eq 300_000
+        next_bigcast_event.should eq "sent"
         client.close
       end
     end

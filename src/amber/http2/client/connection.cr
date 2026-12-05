@@ -172,7 +172,7 @@ module Amber::HTTP2
           end
           wake_writer
           return true unless must_wait
-          unless stream.wait_for_wakeup(clock.next_wait)
+          unless stream.wait_for_send_wakeup(clock.next_wait)
             raise clock.timeout_error("The server opened no flow-control window on stream #{stream.id}")
           end
         end
@@ -231,6 +231,9 @@ module Amber::HTTP2
         @lock.synchronize do
           return unless @streams.delete(stream.id)
           @list_of_streams_waiting_to_send.delete(stream)
+          # A send waiting in another fiber (a WebSocket session) finds the
+          # stream gone at once.
+          stream.wake_sender
           unless @is_over
             begin
               if @core.stream_state(stream.id).closed?
@@ -390,20 +393,20 @@ module Amber::HTTP2
         elsif event.is_a?(H2::StreamEnded)
           if stream = @streams[event.stream_id]?
             stream.mark_ended
-            stream.wake
+            stream.wake_all
           end
         elsif event.is_a?(H2::StreamReset)
           if stream = @streams[event.stream_id]?
             @list_of_streams_waiting_to_send.delete(stream)
             stream.mark_reset(event.error_code, event.error_code_value)
-            stream.wake
+            stream.wake_all
           end
         elsif event.is_a?(H2::WindowUpdated)
           if event.stream_id == 0
             wake_streams_waiting_to_send
           elsif stream = @streams[event.stream_id]?
             @list_of_streams_waiting_to_send.delete(stream)
-            stream.wake
+            stream.wake_sender
           end
         elsif event.is_a?(H2::SettingsChanged)
           @has_received_settings = true
@@ -450,7 +453,7 @@ module Amber::HTTP2
       private def fail_streams(error : Error) : Nil
         @streams.each_value do |stream|
           stream.fail(error) unless stream.has_ended? || stream.was_reset?
-          stream.wake
+          stream.wake_all
         end
         @list_of_streams_waiting_to_send.clear
         wake_slot_waiters
@@ -494,7 +497,7 @@ module Amber::HTTP2
 
       private def wake_streams_waiting_to_send : Nil
         return if @list_of_streams_waiting_to_send.empty?
-        @list_of_streams_waiting_to_send.each(&.wake)
+        @list_of_streams_waiting_to_send.each(&.wake_sender)
         @list_of_streams_waiting_to_send.clear
       end
 
