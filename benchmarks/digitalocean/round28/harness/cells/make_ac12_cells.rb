@@ -1,18 +1,22 @@
 require "json"
 # Writes AC12's three cells files (run from the harness folder). Three builds take turns run by run
-# on the same droplets: v2-dev before AC12 (base, df7850f71) and AC12 at 66d1beea1 with request
+# on the same droplets: v2-dev before AC12 (base, df7850f71) and AC12 (the commit given) with request
 # slots off (off, the safety fixes alone) and on (on), the setting by environment override. All are
 # D-new (crystal-alpha) on Beryl main 7ae0e3b (TLS 1.3, X25519MLKEM768 first), served with --http2,
 # so HTTP/1.1 goes through Amber::HTTP2::DualProtocolServer as an app's does (AC12/DESIGN.md
 # section 5). Each build gets an env_tag, which names its cells; base sets no environment.
 # Three sessions so each stays near an hour of wall time; they can run --alongside each other.
+#   /usr/bin/ruby cells/make_ac12_cells.rb [AC12 commit]   # default 66d1beea1 (the preliminary sessions)
+#   /usr/bin/ruby cells/make_ac12_cells.rb <sha> --suffix final   # writes cells/AC12-final-*.json
+AC12_COMMIT = ARGV[0] || "66d1beea1bb8f2b2a8c9d24791456bec9582af86"
+SUFFIX = (i = ARGV.index("--suffix")) ? "-" + ARGV.fetch(i + 1) : ""
 FLAGS = ["--release", "--mcpu=x86-64-v2", "-Dbenchmark_diagnostics", "-Dbenchmark_tls_beryl"]
 DNEW = {"compiler" => "D-new", "build_flags" => FLAGS, "shards" => "dnew-beryl-7ae0e3b",
         "tls_library" => "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca (X25519MLKEM768 first), amber/tls"}
 BINARIES = {
   "base" => DNEW.merge("commit" => "df7850f71f129009380d716ffe932ce836b6ac13",
                        "note" => "amberframework/amber v2-dev before AC12 (merge of #1518), its own benchmark server; --http2 so HTTP/1.1 runs through DualProtocolServer"),
-  "ac12" => DNEW.merge("commit" => "66d1beea1bb8f2b2a8c9d24791456bec9582af86",
+  "ac12" => DNEW.merge("commit" => AC12_COMMIT,
                        "note" => "perf/ac12-request-slots: Amber's own request loop on HTTP/1.1, the HTTP/2 lease, request slots by AMBER_SERVER_REQUEST_SLOTS_ENABLED"),
 }
 BUILDS = {
@@ -69,6 +73,7 @@ sessions = {
 }
 sessions.each do |name, extra|
   plan = COMMON.merge(extra)
-  File.write("cells/#{name}.json", JSON.pretty_generate(plan) + "\n")
-  puts "cells/#{name}.json: #{plan["cells"].size} cells"
+  file = "cells/#{name.sub("AC12-", "AC12#{SUFFIX}-")}.json"
+  File.write(file, JSON.pretty_generate(plan) + "\n")
+  puts "#{file}: #{plan["cells"].size} cells (ac12 at #{AC12_COMMIT[0, 12]})"
 end
