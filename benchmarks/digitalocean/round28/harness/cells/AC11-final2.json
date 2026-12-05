@@ -20,8 +20,8 @@
     "-Dpreview_mt",
     "-Dexecution_context"
   ],
-  "kit_commit": "a0e4e99817c8fd7251a013aadcaf7c0e02abf6fd",
-  "kit_commit_note": "PLACEHOLDER until amber_game_kit#23 merges: a0e4e99 is the PR head, used only for the dry-run; the session refuses it (kit_commit_on_branch main). Set kit_commit and kit_builds[after].kit_commit to the merge commit of #23 on main, whose relay shard.lock pins Amber v2-dev 52cd265c.",
+  "kit_commit": "0ba7d7280af17ae98d0fd638290050960e5453f0",
+  "kit_commit_note": "amber_game_kit#23 merge commit 0ba7d72 on main (PR head 8b38b706): the relay built through Amber Server::BuildHTTPServer with HTTP/1.1 limits; its shard.lock pins Amber v2-dev 52cd265c (checksum sha256-v2:c3365905...e4846d), Mica 0.7.0; production.yml ships http2 off, max_connections 2000, tls_listener.max_open_connections 2000 (the harness replaces the whole tls_listener block, so the TLS cap is 1,000,000 here).",
   "kit_builds": [
     {
       "label": "before",
@@ -30,7 +30,7 @@
     },
     {
       "label": "after",
-      "kit_commit": "a0e4e99817c8fd7251a013aadcaf7c0e02abf6fd"
+      "kit_commit": "0ba7d7280af17ae98d0fd638290050960e5453f0"
     }
   ],
   "kit_builds_note": "before: AC5's measured kit 6062d7f (branch bench/ac5-players-per-droplet), whose relay shard.lock pins Amber c49aa654, built with AC5's compiler D-new (crystal-alpha 1.22.3-incremental-8_2) and AC5's flags; its production.yml is AC5's and has no server.max_connections, so its relay settings are the last session's byte for byte. after: the #23 merge commit with D-new-9. relay_load is built once, from after (generator_kit), from the same kit commit, and drives all three cells.",
