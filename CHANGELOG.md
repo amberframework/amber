@@ -78,7 +78,8 @@
   329 µs against 364 µs (median of the runs; p50 147 µs against 154 µs).
   The runs did not overlap: 199,796 to 201,463 requests/s before, 190,188
   to 192,977 after. An app that sets every connection setting to 0 serves
-  through the plain loop, as before.
+  through the plain loop, as before. Profiling the layer, on the defaults
+  and on the settings Amber CLI generates, is amber#1541.
 
 - **An HTTP/2 server connection reads into 4 KiB at rest, not 64 KiB.**
   Each connection reads its socket through `Amber::HTTP2::ReadBuffer`:
