@@ -395,6 +395,9 @@ module Amber::HTTP2
     # connection has ended, as a backstop to `Stream#serve`, which releases
     # its own on every path (design AC12, section 3.5). A handler still
     # running finds its response retired: its next write raises `IO::Error`.
+    # Runs when the writer stops, which is when the connection is over even
+    # while `#perform`'s fiber still serves a stream inline, and again when
+    # `#perform` returns, for a response a stream took meanwhile.
     private def release_unfinished_responses : Nil
       list_of_responses = @lock.synchronize do
         list = @list_of_responses_in_flight.to_a
@@ -815,7 +818,10 @@ module Amber::HTTP2
       end
       close_socket_lingering
       # The connection is over now, even while the fiber that called
-      # `#perform` still serves a stream inline.
+      # `#perform` still serves a stream inline: that stream's handler may
+      # run on, so the backstop retires every response still held here
+      # rather than after `#perform`'s own fiber is free again.
+      release_unfinished_responses
       if when_over = @when_over
         when_over.call
       end

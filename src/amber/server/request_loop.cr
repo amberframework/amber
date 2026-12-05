@@ -107,7 +107,7 @@ module Amber
                 end
 
                 response.version = request.version
-                response.headers["Connection"] = "keep-alive" if request.keep_alive?
+                response.headers["Connection"] = "keep-alive" if keeps_alive?(request)
                 if io.responds_to?(:remote_address)
                   remote_address = io.remote_address
                 end
@@ -182,10 +182,10 @@ module Amber
                   return
                 end
 
-                break unless request.keep_alive?
+                break unless keeps_alive?(request)
 
                 # Don't continue if the handler set `Connection` header to `close`
-                break unless HTTP.keep_alive?(response)
+                break unless keeps_alive?(response)
 
                 # The request body is either FixedLengthContent or ChunkedContent.
                 # In case it has not entirely been consumed by the handler, the connection is
@@ -216,6 +216,30 @@ module Amber
           rescue IO::Error
             # IO-related error, nothing to do
           end
+        end
+
+        # Whether *message* keeps its connection open, read as stdlib 1.22.3
+        # reads it: HTTP/1.1 unless a `Connection` token is `close` or
+        # `upgrade`, HTTP/1.0 only with a `keep-alive` token. Each
+        # comma-separated token counts, so `Connection: close, keep-alive`
+        # closes. Stdlib 1.22.0 to 1.22.2 compare the whole header value
+        # instead, and kept such a connection open for another request.
+        # collar: none, private to #process; the close-token and keep-alive cases of request_loop_spec.cr drive it on every 1.22 release
+        private def keeps_alive?(message : HTTP::Request | HTTP::Server::Response) : Bool
+          keeps_alive = message.version != "HTTP/1.0"
+          if list_of_values = message.headers.get?("Connection")
+            list_of_values.each do |value|
+              value.downcase.split(',') do |token|
+                case token.strip(" \t")
+                when "close", "upgrade"
+                  return false
+                when "keep-alive"
+                  keeps_alive = true
+                end
+              end
+            end
+          end
+          keeps_alive
         end
 
         # Closes the response's current output (the compression pipe's
