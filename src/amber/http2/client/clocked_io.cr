@@ -8,13 +8,19 @@ module Amber::HTTP2
     # client's) at once; a read or write the socket's timeout cuts short
     # raises it too.
     class ClockedIO < IO
+      # Whether any byte of the response has arrived: a request whose
+      # connection failed before then may be sent again on a new one.
+      getter? has_received_response_bytes = false
+
       def initialize(@socket : IO, @clock : RequestClock)
       end
 
       def read(slice : Bytes) : Int32
         return 0 if slice.empty?
         bound_next_read
-        @socket.read(slice)
+        count = @socket.read(slice)
+        @has_received_response_bytes = true if count > 0
+        count
       rescue error : IO::TimeoutError
         raise @clock.timeout_error("No HTTP/1.1 response bytes arrived")
       end
@@ -23,7 +29,9 @@ module Amber::HTTP2
       # it is empty, as `IO::Buffered#peek` does.
       def peek : Bytes?
         bound_next_read
-        @socket.peek
+        list_of_bytes = @socket.peek
+        @has_received_response_bytes = true if list_of_bytes && !list_of_bytes.empty?
+        list_of_bytes
       rescue error : IO::TimeoutError
         raise @clock.timeout_error("No HTTP/1.1 response bytes arrived")
       end

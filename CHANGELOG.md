@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+- **Post-quantum key exchange on the HTTPS listener.**
+  `server.ssl.key_exchange_groups` accepts `X25519MLKEM768` (the hybrid of
+  ML-KEM-768 and X25519, draft-ietf-tls-ecdhe-mlkem), and the default list
+  is now `["X25519MLKEM768", "x25519", "secp256r1"]`: a browser or
+  Cloudflare that offers the hybrid gets it, any other client X25519 in
+  the same round trip. An app that wants classical groups only lists
+  `x25519` and `secp256r1`.
+- **Idle keep-alive connections give way under pressure.**
+  `server.keep_alive_timeout_under_pressure_seconds` (or
+  `AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS`, default 0 =
+  off): while the server holds at least 90% of `max_connections` open,
+  the connection reaper closes keep-alive connections that have waited
+  longer than this for their next request, instead of waiting out
+  `keep_alive_timeout_seconds`, so idle clients cannot hold every slot
+  while new ones wait in the listen backlog.
+- **`Amber::HTTP2::Client` keeps an HTTP/1.1 connection only after a clean
+  exchange.** A connection is closed, never kept for the next request, after
+  any exception of any class while the request is sent or its head read
+  (a malformed head now raises `InvalidResponseError`), when the caller's
+  block raises or returns before the end of the body (the client no longer
+  reads up to 64 KiB of a body the caller left; `MAX_HTTP1_DRAIN_BYTESIZE`
+  is gone), when the response is not framed by a length or a complete
+  chunked body, and when bytes the server sent wait unread. An idle
+  connection is used again only within `http1_idle_timeout` (default 30 s)
+  and after a probe of its socket that never waits (recv(2) with
+  `MSG_PEEK | MSG_DONTWAIT`) finds it open and empty. A request whose
+  reused connection failed before any response byte is sent once more on a
+  newly opened connection: GET, HEAD, OPTIONS, TRACE and requests carrying
+  `Idempotency-Key` or `X-Idempotency-Key` after any such failure, any
+  other method only when the connection accepted no byte of it (its first
+  write failed with `EPIPE` or `ECONNRESET`). A timeout, or a failure on a
+  new connection, is never retried. A request with a body qualifies only
+  with `should_replay_rewindable_bodies_after_stale_reuse = true` and an
+  `IO::Memory` or `File` body, which the client rewinds.
+  `should_add_a_default_user_agent = false` sends no `User-Agent` when the
+  caller set none.
 - **Beryl 0.2.7.** Amber depends on Beryl 0.2.7 (commit `3565fd8`, pinned by
   checksum in `shard.lock`). An idle HTTPS connection holds less memory:
   on a 512 MB droplet with 1,000 idle TLS 1.3 connections, process memory

@@ -314,7 +314,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       server.close
     end
 
-    it "reads a small rest of the body and keeps the connection for the next request" do
+    it "closes the connection, unread, when the block leaves part of the body, so each request opens its own" do
       accepted_count = Atomic(Int32).new(0)
       server = serving_raw_http1 do |socket|
         accepted_count.add(1)
@@ -328,7 +328,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       3.times do
         client.get("/") { |response| response.body_io.read(Bytes.new(10)) }
       end
-      accepted_count.get.should eq 1
+      accepted_count.get.should eq 3
       client.close
       server.close
     end

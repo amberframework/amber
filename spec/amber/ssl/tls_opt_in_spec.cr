@@ -158,13 +158,13 @@ describe "TLS as an opt-in" do
       outcome.value_for("body").should eq "served over TLS"
     end
 
-    it "negotiates AES-128-GCM with X25519 and builds the context from server.ssl's TLS settings" do
+    it "negotiates AES-128-GCM with X25519MLKEM768 and builds the context from server.ssl's TLS settings" do
       outcome = HTTPSAppProbe.outcome
 
       outcome.value_for("cipher_suite").should eq("TLS_AES_128_GCM_SHA256"), outcome.output
-      outcome.value_for("group").should eq "X25519"
+      outcome.value_for("group").should eq "X25519MLKEM768"
       outcome.value_for("default_cipher_suites").to_s.split(",").first.should eq "TLS_AES_128_GCM_SHA256"
-      outcome.value_for("default_groups").to_s.split(",").first.should eq "X25519"
+      outcome.value_for("default_groups").should eq "X25519MLKEM768,X25519,Secp256r1"
       outcome.value_for("default_session_ticket_count").should eq "1"
       outcome.value_for("default_alpn").should eq "h2,http/1.1"
       outcome.value_for("configured_cipher_suites").should eq "TLS_CHACHA20_POLY1305_SHA256"

@@ -145,7 +145,8 @@ module Amber
         server_settings.keep_alive_timeout_seconds,
         server_settings.request_head_timeout_seconds,
         server_settings.request_body_timeout_seconds,
-        server_settings.write_timeout_seconds
+        server_settings.write_timeout_seconds,
+        server_settings.keep_alive_timeout_under_pressure_seconds
       )
       Log.info { describe_connection_settings(max_connections, server_settings.listen_backlog, timeouts) }
       return Amber::HTTP2::DualProtocolServer.new(handler, server_settings.http2) unless max_connections > 0 || timeouts.any?
@@ -189,7 +190,8 @@ module Amber
       request_head = timeouts.request_head.try { |span| "#{span.total_seconds.to_i}s" } || "none"
       request_body = timeouts.request_body.try { |span| "#{span.total_seconds.to_i}s" } || "none"
       write = timeouts.write.try { |span| "#{span.total_seconds.to_i}s" } || "none"
-      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive}, request head deadline #{request_head}, request body deadline #{request_body}, response write deadline #{write}"
+      keep_alive_under_pressure = timeouts.keep_alive_under_pressure.try { |span| "#{span.total_seconds.to_i}s" } || "none"
+      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive} (#{keep_alive_under_pressure} at #{ConnectionReaper::PRESSURE_PERCENT}% of the limit), request head deadline #{request_head}, request body deadline #{request_body}, response write deadline #{write}"
     end
 
     def host_url

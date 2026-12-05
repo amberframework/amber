@@ -1,0 +1,448 @@
+require "../../../spec_helper"
+
+# Lets a spec reach the TCP sockets of the client's idle HTTP/1.1 sessions.
+class Amber::HTTP2::Client
+  def spec_list_of_idle_tcp_sockets : Array(UpstreamSocket)
+    @connection_lock.synchronize { @list_of_idle_sessions.map(&.spec_tcp_socket) }
+  end
+end
+
+class Amber::HTTP2::Client::HTTP1Session
+  def spec_tcp_socket : Amber::HTTP2::Client::UpstreamSocket
+    @tcp_socket
+  end
+end
+
+# A raw HTTP/1.1 server for the hygiene specs: each accepted connection runs
+# *script* with the socket and the connection's index (0 for the first), and
+# every request a script reads is recorded as "METHOD body" in
+# `list_of_requests_seen`.
+private class ScriptedHTTP1Server
+  getter accepted_count = Atomic(Int32).new(0)
+  getter list_of_requests_seen = [] of String
+
+  @server : TCPServer
+
+  def initialize(&@script : TCPSocket, Int32, ScriptedHTTP1Server -> Nil)
+    @server = TCPServer.new("127.0.0.1", 0)
+    spawn(name: "http1 hygiene spec server") { accept_connections }
+  end
+
+  def port : Int32
+    @server.local_address.port
+  end
+
+  # Reads one request from *socket*, records it, and returns it; nil at the
+  # end of input.
+  def read_request(socket : TCPSocket) : HTTP::Request?
+    request = HTTP::Request.from_io(socket)
+    return nil unless request.is_a?(HTTP::Request)
+    @list_of_requests_seen << "#{request.method} #{request.body.try(&.gets_to_end)}".strip
+    request
+  end
+
+  # Answers with a two-byte body, "ok", kept alive.
+  def answer_ok(socket : TCPSocket) : Nil
+    socket << "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+    socket.flush
+  end
+
+  def close : Nil
+    @server.close
+  end
+
+  private def accept_connections : Nil
+    while socket = @server.accept?
+      index = @accepted_count.add(1)
+      run_script(socket, index)
+    end
+  rescue IO::Error
+    # The spec closed the server.
+  end
+
+  private def run_script(socket : TCPSocket, index : Int32) : Nil
+    spawn(name: "http1 hygiene spec connection") do
+      @script.call(socket, index, self)
+    rescue IO::Error
+    ensure
+      socket.close
+    end
+  end
+end
+
+# Answers every request on the connection with "ok".
+private def answering_every_request : ScriptedHTTP1Server
+  ScriptedHTTP1Server.new do |socket, _index, server|
+    while server.read_request(socket)
+      server.answer_ok(socket)
+    end
+  end
+end
+
+# The first connection answers its first request, then reads the second and
+# closes without answering, as an app that crashed after reading it would.
+# Every later connection answers every request.
+private def closing_after_reading_the_second_request : ScriptedHTTP1Server
+  ScriptedHTTP1Server.new do |socket, index, server|
+    if index == 0
+      server.read_request(socket)
+      server.answer_ok(socket)
+      server.read_request(socket)
+    else
+      while server.read_request(socket)
+        server.answer_ok(socket)
+      end
+    end
+  end
+end
+
+describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
+  it "closes the session after any exception while sending (closes_the_session_after_any_exception_while_sending)" do
+    server = answering_every_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      client.get("/").body.should eq "ok"
+      # A body shorter than its Content-Length: stdlib raises ArgumentError
+      # while writing it, with the head already on the connection.
+      short_body = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Length" => "10"}, IO::Memory.new("abc"))
+      expect_raises(ArgumentError) { client.exec(short_body) }
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "closes the session when the caller block raises (closes_the_session_when_the_caller_block_raises)" do
+    server = answering_every_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      expect_raises(ArgumentError, "the caller gave up") do
+        client.get("/") { raise ArgumentError.new("the caller gave up") }
+      end
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "closes the session when the caller block returns before the end of the body" do
+    server = answering_every_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      client.get("/") { |response| response.body_io.read(Bytes.new(1)) }
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "keeps the session after a block that read the whole body" do
+    server = answering_every_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      3.times { client.get("/") { |response| response.body_io.gets_to_end.should eq "ok" } }
+      server.accepted_count.get.should eq 1
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "closes a session holding unread bytes before reuse (closes_a_session_holding_unread_bytes_before_reuse)" do
+    server = ScriptedHTTP1Server.new do |socket, index, scripted|
+      while scripted.read_request(socket)
+        # The first connection sends more than its Content-Length.
+        socket << "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok" << (index == 0 ? "HTTP/1.1 200 OK\r\n" : "")
+        socket.flush
+      end
+    end
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      client.get("/").body.should eq "ok"
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "adds no User-Agent when told not to (adds_no_user_agent_when_told_not_to)" do
+    list_of_user_agents = [] of String?
+    handler = ->(context : HTTP::Server::Context) do
+      list_of_user_agents << context.request.headers["User-Agent"]?
+      context.response.print "ok"
+    end
+    server = HTTP::Server.new(handler)
+    address = server.bind_tcp("127.0.0.1", 0)
+    spawn { server.listen }
+    client = Amber::HTTP2::Client.new("127.0.0.1", address.port)
+    begin
+      client.should_add_a_default_user_agent?.should be_true
+      client.get("/")
+      client.should_add_a_default_user_agent = false
+      client.get("/")
+      client.get("/", HTTP::Headers{"User-Agent" => "visitor/1.0"})
+      list_of_user_agents.should eq ["Crystal", nil, "visitor/1.0"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "expires idle HTTP/1.1 sessions (expires_idle_http1_sessions)" do
+    server = answering_every_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      client.http1_idle_timeout.should eq 30.seconds
+      client.http1_idle_timeout = 200.milliseconds
+      client.get("/").body.should eq "ok"
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 1
+      sleep 400.milliseconds
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "drops an idle session the server closed before reuse (drops_an_idle_session_the_server_closed_before_reuse)" do
+    # Every connection answers one request, then the server closes it
+    # without saying so in the response.
+    server = ScriptedHTTP1Server.new do |socket, _index, scripted|
+      scripted.read_request(socket)
+      scripted.answer_ok(socket)
+    end
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      client.get("/").body.should eq "ok"
+      sleep 100.milliseconds
+      # A POST without an idempotency key is never sent twice; the probe
+      # finds the closed connection before the POST is written.
+      client.post("/", body: "x").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+      server.list_of_requests_seen.should eq ["GET", "POST x"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "runs the liveness probe without waiting on a healthy idle session (liveness_probe_does_not_wait_on_a_healthy_idle_session)" do
+    server = answering_every_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, read_timeout: 2.seconds)
+    begin
+      client.get("/").body.should eq "ok"
+      started_at = Time.instant
+      client.get("/").body.should eq "ok"
+      (Time.instant - started_at).should be < 500.milliseconds
+      server.accepted_count.get.should eq 1
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "retries once on a fresh connection when a reused one fails before any response byte (retries_once_on_a_fresh_connection_when_a_reused_one_fails_before_any_response_byte)" do
+    server = closing_after_reading_the_second_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 1)
+    begin
+      client.get("/").body.should eq "ok"
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+      server.list_of_requests_seen.should eq ["GET", "GET", "GET"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "does not retry a POST once its head was written (does_not_retry_a_post_once_its_head_was_written)" do
+    server = closing_after_reading_the_second_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 1)
+    client.should_replay_rewindable_bodies_after_stale_reuse = true
+    begin
+      client.get("/").body.should eq "ok"
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.post("/charge", body: "amount=100") }
+      server.accepted_count.get.should eq 1
+      server.list_of_requests_seen.should eq ["GET", "POST amount=100"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "does not retry a DELETE once its head was written (does_not_retry_a_delete_once_its_head_was_written)" do
+    server = closing_after_reading_the_second_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 1)
+    client.should_replay_rewindable_bodies_after_stale_reuse = true
+    begin
+      client.get("/").body.should eq "ok"
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.delete("/order/42") }
+      server.accepted_count.get.should eq 1
+      server.list_of_requests_seen.should eq ["GET", "DELETE"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "retries a POST with an idempotency key, rewinding its body (retries_a_post_with_an_idempotency_key)" do
+    server = closing_after_reading_the_second_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 1)
+    client.should_replay_rewindable_bodies_after_stale_reuse = true
+    begin
+      client.get("/").body.should eq "ok"
+      client.post("/charge", HTTP::Headers{"Idempotency-Key" => "order-42"}, body: "amount=100").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+      server.list_of_requests_seen.should eq ["GET", "POST amount=100", "POST amount=100"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "does not send a body again unless told it may (should_replay_rewindable_bodies_after_stale_reuse)" do
+    server = closing_after_reading_the_second_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 1)
+    begin
+      client.should_replay_rewindable_bodies_after_stale_reuse?.should be_false
+      client.get("/").body.should eq "ok"
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError) do
+        client.post("/charge", HTTP::Headers{"Idempotency-Key" => "order-42"}, body: "amount=100")
+      end
+      server.list_of_requests_seen.should eq ["GET", "POST amount=100"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "retries a POST when no byte of it was accepted (retries_a_post_when_no_byte_of_it_was_accepted)" do
+    server = answering_every_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 1)
+    client.should_replay_rewindable_bodies_after_stale_reuse = true
+    begin
+      client.get("/").body.should eq "ok"
+      # The idle connection still looks healthy to the probe (nothing to
+      # read), but its first write fails with EPIPE: no byte reaches the
+      # server.
+      client.spec_list_of_idle_tcp_sockets.each(&.close_write)
+      client.post("/charge", body: "amount=100").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+      server.list_of_requests_seen.should eq ["GET", "POST amount=100"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "does not retry a GET after a timeout (does_not_retry_a_get_after_a_timeout)" do
+    server = ScriptedHTTP1Server.new do |socket, _index, scripted|
+      scripted.read_request(socket)
+      scripted.answer_ok(socket)
+      scripted.read_request(socket)
+      sleep 2.seconds
+    end
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, read_timeout: 300.milliseconds, max_retries: 1)
+    begin
+      client.get("/").body.should eq "ok"
+      expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/") }
+      server.accepted_count.get.should eq 1
+      server.list_of_requests_seen.should eq ["GET", "GET"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "does not retry a failure on a fresh connection (does_not_retry_a_failure_on_a_fresh_connection)" do
+    server = ScriptedHTTP1Server.new do |socket, _index, scripted|
+      scripted.read_request(socket)
+    end
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 3)
+    begin
+      expect_raises(Amber::HTTP2::Client::ConnectionLostError) { client.get("/") }
+      server.accepted_count.get.should eq 1
+      server.list_of_requests_seen.should eq ["GET"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "closes the session on a malformed response head" do
+    server = ScriptedHTTP1Server.new do |socket, index, scripted|
+      while scripted.read_request(socket)
+        if index == 0
+          socket << "HTTP/1.1 2x0 OK\r\nContent-Length: 2\r\n\r\nok"
+          socket.flush
+        else
+          scripted.answer_ok(socket)
+        end
+      end
+    end
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      expect_raises(Amber::HTTP2::Client::InvalidResponseError) { client.get("/") }
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+    ensure
+      client.close
+      server.close
+    end
+  end
+end
+
+describe Amber::HTTP2::Client::UpstreamSocket do
+  it "counts request bytes below the write buffer (counts_request_bytes_below_the_write_buffer)" do
+    server = TCPServer.new("127.0.0.1", 0)
+    socket = Amber::HTTP2::Client::UpstreamSocket.new("127.0.0.1", server.local_address.port)
+    peer = server.accept
+    begin
+      socket.sync = false
+      socket << "x" * 100
+      socket.count_of_bytes_written.should eq 0
+      socket.flush
+      socket.count_of_bytes_written.should eq 100
+      peer.read_fully(Bytes.new(100))
+    ensure
+      socket.close
+      peer.close
+      server.close
+    end
+  end
+
+  it "reports buffered bytes without filling the buffer, and probes the receive queue without waiting" do
+    server = TCPServer.new("127.0.0.1", 0)
+    socket = Amber::HTTP2::Client::UpstreamSocket.new("127.0.0.1", server.local_address.port)
+    peer = server.accept
+    begin
+      socket.count_of_buffered_bytes.should eq 0
+      socket.probe_receive_queue.should eq Amber::HTTP2::Client::ReceiveQueueState::Empty
+
+      peer << "ab"
+      peer.flush
+      sleep 50.milliseconds
+      socket.probe_receive_queue.should eq Amber::HTTP2::Client::ReceiveQueueState::HoldsBytes
+      socket.read_byte.should eq 'a'.ord
+      socket.count_of_buffered_bytes.should eq 1
+
+      socket.read_byte
+      peer.close
+      sleep 50.milliseconds
+      socket.probe_receive_queue.should eq Amber::HTTP2::Client::ReceiveQueueState::PeerClosed
+    ensure
+      socket.close
+      server.close
+    end
+  end
+end
