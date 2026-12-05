@@ -157,9 +157,11 @@ module Amber::HTTP2
       end
 
       # Waits for the response's header block on *stream*, as long as
-      # *clock* allows.
+      # *clock* allows: its response head timeout, cut to what is left of
+      # its request timeout.
       def wait_for_response(stream : Stream, clock : RequestClock) : Array(HPACK::Header)
-        deadline = Time.instant + clock.next_wait
+        phase = RequestClock::Phase::AwaitingResponseHead
+        deadline = Time.instant + clock.next_wait(phase)
         loop do
           @lock.synchronize do
             if list_of_headers = stream.list_of_response_headers
@@ -169,7 +171,7 @@ module Amber::HTTP2
           end
           left = deadline - Time.instant
           if left <= Time::Span.zero || !stream.wait_for_wakeup(left)
-            raise clock.timeout_error("No HTTP/2 response arrived on stream #{stream.id}")
+            raise clock.timeout_error("No HTTP/2 response arrived on stream #{stream.id}", phase)
           end
         end
       end

@@ -9,6 +9,8 @@ module Amber::HTTP2
       connect_timeout : Time::Span,
       read_timeout : Time::Span,
       request_timeout : Time::Span?,
+      response_head_timeout : Time::Span?,
+      body_read_timeout : Time::Span?,
       idle_timeout : Time::Span,
       ping_timeout : Time::Span,
       max_retries : Int32,

@@ -348,6 +348,26 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
     end
   end
 
+  it "reports a request sent again after a stale reused connection as retried (reports_a_retry_after_stale_reuse)" do
+    server = closing_after_reading_the_second_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 1)
+    begin
+      first = client.get("/")
+      first.body.should eq "ok"
+      first.was_retried?.should be_false
+      second = client.get("/")
+      second.body.should eq "ok"
+      second.was_retried?.should be_true
+      server.list_of_requests_seen.should eq ["GET", "GET", "GET"]
+      # The retry's connection is reused cleanly: the next request is not
+      # retried.
+      client.get("/") { |response| response.was_retried? }.should be_false
+    ensure
+      client.close
+      server.close
+    end
+  end
+
   it "retries on a newly opened connection, never on another idle one (retries_on_a_fresh_connection_never_another_idle_one)" do
     server = answering_every_request
     client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 1)

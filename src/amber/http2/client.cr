@@ -10,9 +10,10 @@ require "../server/ssl"
 module Amber::HTTP2
   # An HTTP client for one origin that speaks HTTP/2 when the server does,
   # shaped like stdlib `HTTP::Client` so an app can switch with few edits:
-  # `exec`, `get`, `post` and the other verbs return an
-  # `HTTP::Client::Response`, and their block forms stream the body through
-  # `response.body_io`.
+  # `exec`, `get`, `post` and the other verbs return a `Client::Response`
+  # (an `HTTP::Client::Response` that also tells whether the request was
+  # sent more than once, `#was_retried?`), and their block forms stream the
+  # body through `response.body_io`.
   #
   # ```
   # client = Amber::HTTP2::Client.new("example.com", tls: true)
@@ -103,7 +104,8 @@ module Amber::HTTP2
     DEFAULT_CONNECT_TIMEOUT = 10.seconds
     # How long each wait of a request may take: for a free stream, for a
     # flow-control window, for the response's header block, for each read
-    # of its body.
+    # of its body (the last two unless `response_head_timeout` or
+    # `body_read_timeout` is set).
     DEFAULT_READ_TIMEOUT = 60.seconds
     # How long an HTTP/2 connection with no open request stays open (Go's
     # `net/http` keeps idle connections as long).
@@ -140,8 +142,22 @@ module Amber::HTTP2
     property connect_timeout : Time::Span
     # How long each wait of a request may take: for a free stream or
     # flow-control window, for the response's header block, for each read
-    # of its body. Set before the first request.
+    # of its body. `response_head_timeout` and `body_read_timeout`, when
+    # set, take the place of this bound for the head and for the body. Set
+    # before the first request.
     property read_timeout : Time::Span
+    # How long the wait for a response's head may take, counted from when
+    # the request was sent: for the HTTP/2 header block as a whole, and for
+    # each read of the HTTP/1.1 status line and header fields (as
+    # `read_timeout` bounds them). Nil (the default) uses `read_timeout`. A proxy
+    # sets it to bound how long an upstream may think before it answers.
+    # Set before the first request.
+    property response_head_timeout : Time::Span?
+    # How long each read of a response's body may wait for bytes. Nil (the
+    # default) uses `read_timeout`. A proxy sets it to bound how long a
+    # streaming upstream may fall silent mid-body. Set before the first
+    # request.
+    property body_read_timeout : Time::Span?
     # How long a whole request may take, from its start through the last
     # read of its body; nil (the default) bounds only each wait, by
     # `read_timeout`. Set before the first request.
@@ -211,6 +227,7 @@ module Amber::HTTP2
                    @limits : H2::ConnectionLimits = H2::ConnectionLimits::CLIENT,
                    @connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT, @read_timeout : Time::Span = DEFAULT_READ_TIMEOUT,
                    @request_timeout : Time::Span? = nil,
+                   @response_head_timeout : Time::Span? = nil, @body_read_timeout : Time::Span? = nil,
                    @idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT, @ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT,
                    @max_retries : Int32 = DEFAULT_MAX_RETRIES,
                    @max_response_body_bytesize : Int64 = DEFAULT_MAX_RESPONSE_BODY_BYTESIZE,
@@ -239,24 +256,26 @@ module Amber::HTTP2
     # Sends *request* and returns the response, its body read into
     # `HTTP::Client::Response#body`. A body larger than
     # `max_response_body_bytesize` raises `ResponseTooLargeError`.
-    def exec(request : ::HTTP::Request) : ::HTTP::Client::Response
+    def exec(request : ::HTTP::Request) : Response
       settings = take_settings
       exec_with(request, settings) do |response|
         body_io = response.body_io?
         body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize) : nil
-        ::HTTP::Client::Response.new(response.status, body, response.headers, response.status_message, response.version)
+        Response.new(response.status, body, response.headers, response.status_message, response.version,
+          was_retried: response.was_retried?)
       end
     end
 
-    # Sends *request* and yields the response, whose body streams through
-    # `HTTP::Client::Response#body_io`; returns the block's value. The block
-    # runs once. The body is closed when the block returns.
+    # Sends *request* and yields the response (a `Response`), whose body
+    # streams through `HTTP::Client::Response#body_io`; returns the block's
+    # value. The block runs once. The body is closed when the block
+    # returns.
     def exec(request : ::HTTP::Request, &)
       exec_with(request, take_settings) { |response| yield response }
     end
 
     # Sends a request with *method*, *path*, *headers* and *body*.
-    def exec(method : String, path : String, headers : ::HTTP::Headers? = nil, body : ::HTTP::Client::BodyType = nil) : ::HTTP::Client::Response
+    def exec(method : String, path : String, headers : ::HTTP::Headers? = nil, body : ::HTTP::Client::BodyType = nil) : Response
       exec(::HTTP::Request.new(method, path, headers, body))
     end
 
@@ -268,7 +287,7 @@ module Amber::HTTP2
 
     {% for method in %w(get post put head delete patch options) %}
       # Sends a {{ method.upcase.id }} request for *path*.
-      def {{ method.id }}(path : String, headers : ::HTTP::Headers? = nil, body : ::HTTP::Client::BodyType = nil) : ::HTTP::Client::Response
+      def {{ method.id }}(path : String, headers : ::HTTP::Headers? = nil, body : ::HTTP::Client::BodyType = nil) : Response
         exec({{ method.upcase }}, path, headers, body)
       end
 
@@ -341,7 +360,8 @@ module Amber::HTTP2
     private def take_settings : SettingsSnapshot
       @connection_lock.synchronize do
         SettingsSnapshot.new(limits: @limits, connect_timeout: @connect_timeout, read_timeout: @read_timeout,
-          request_timeout: @request_timeout, idle_timeout: @idle_timeout, ping_timeout: @ping_timeout,
+          request_timeout: @request_timeout, response_head_timeout: @response_head_timeout,
+          body_read_timeout: @body_read_timeout, idle_timeout: @idle_timeout, ping_timeout: @ping_timeout,
           max_retries: @max_retries, decompresses: @decompress, max_response_body_bytesize: @max_response_body_bytesize,
           deflate_decode_limits: @deflate_decode_limits, brotli_decode_limits: @brotli_decode_limits,
           max_http1_connections: @max_http1_connections, http1_idle_timeout: @http1_idle_timeout,
@@ -353,7 +373,8 @@ module Amber::HTTP2
     # Sends *request* (again, while it is refused unprocessed), then yields
     # the response once and cleans up after the block.
     private def exec_with(request : ::HTTP::Request, settings : SettingsSnapshot, &)
-      clock = RequestClock.new(settings.read_timeout, settings.request_timeout)
+      clock = RequestClock.new(settings.read_timeout, settings.request_timeout,
+        response_head_timeout: settings.response_head_timeout, body_read_timeout: settings.body_read_timeout)
       decodes_response = prepare(request, settings)
       exchange = send_until_answered(request, settings, clock)
       if exchange.is_a?(HTTP2Exchange)
@@ -368,7 +389,8 @@ module Amber::HTTP2
     # turned out unusable before it was sent, goes again, up to
     # `max_retries` times; nothing after the response's head is retried.
     # Over HTTP/1.1 the retry goes on a newly opened connection, never on
-    # another idle one.
+    # another idle one. The exchange records whether the request went out
+    # more than once.
     private def send_until_answered(request : ::HTTP::Request, settings : SettingsSnapshot, clock : RequestClock) : HTTP2Exchange | HTTP1Exchange
       body = request.body
       body_start = body.is_a?(IO::Memory) || body.is_a?(File) ? body.pos : 0
@@ -380,10 +402,10 @@ module Amber::HTTP2
         begin
           transport = take_transport(settings, clock, requires_new_connection: requires_new_connection)
           if transport.is_a?(Connection)
-            return send_on_http2(transport, request, body_bytes, clock)
+            return send_on_http2(transport, request, body_bytes, clock, was_retried: attempt > 0)
           else
             body.pos = body_start if body.is_a?(IO::Memory) || body.is_a?(File)
-            return send_on_http1(transport, request, clock, can_send_body_again)
+            return send_on_http1(transport, request, clock, can_send_body_again, was_retried: attempt > 0)
           end
         rescue error : StreamRefusedError | UnusableConnectionError
           attempt += 1
@@ -675,13 +697,14 @@ module Amber::HTTP2
 
     # Opens a stream for *request*, sends its body and waits for the
     # response's header block.
-    private def send_on_http2(connection : Connection, request : ::HTTP::Request, body_bytes : Bytes?, clock : RequestClock) : HTTP2Exchange
+    private def send_on_http2(connection : Connection, request : ::HTTP::Request, body_bytes : Bytes?, clock : RequestClock,
+                              *, was_retried : Bool) : HTTP2Exchange
       list_of_fields = request_fields(request, body_bytes)
       body = request.body
       stream = connection.open_stream(list_of_fields, body.nil?, clock)
       begin
         send_request_body(connection, stream, body, body_bytes, clock) if body
-        HTTP2Exchange.new(connection, stream, connection.wait_for_response(stream, clock))
+        HTTP2Exchange.new(connection, stream, connection.wait_for_response(stream, clock), was_retried)
       rescue error
         connection.release(stream)
         raise error
@@ -704,7 +727,7 @@ module Amber::HTTP2
         connection.release(stream)
       end
       body_io = raw_body ? decoded(raw_body, headers, decodes_response, settings, closes_raw_body: true) : nil
-      response = ::HTTP::Client::Response.new(status, nil, headers, nil, "HTTP/2", body_io)
+      response = Response.new(status, nil, headers, nil, "HTTP/2", body_io, was_retried: exchange.was_retried?)
       begin
         yield response
       ensure
@@ -714,9 +737,9 @@ module Amber::HTTP2
 
     # Sends *request* on *session* and reads the response head.
     private def send_on_http1(session : HTTP1Session, request : ::HTTP::Request, clock : RequestClock,
-                              can_send_body_again : Bool) : HTTP1Exchange
+                              can_send_body_again : Bool, *, was_retried : Bool) : HTTP1Exchange
       request.headers["Host"] ||= origin_authority
-      HTTP1Exchange.new(session, session.send_request(request, clock, can_send_body_again: can_send_body_again))
+      HTTP1Exchange.new(session, session.send_request(request, clock, can_send_body_again: can_send_body_again), was_retried)
     rescue error
       release_session(session)
       raise error
@@ -742,8 +765,8 @@ module Amber::HTTP2
         # Inside the begin: a body the decoder refuses (`DecodingError`)
         # still closes the session and gives it back.
         body_io = raw_body ? decoded(raw_body, headers, decodes_response, settings, closes_raw_body: false) : nil
-        response = ::HTTP::Client::Response.new(raw_response.status, nil, headers, raw_response.status_message,
-          raw_response.version, body_io)
+        response = Response.new(raw_response.status, nil, headers, raw_response.status_message,
+          raw_response.version, body_io, was_retried: exchange.was_retried?)
         value = yield response
         has_block_returned = true
         value
@@ -863,3 +886,4 @@ require "./client/http1_session"
 require "./client/clocked_io"
 require "./client/http1_body"
 require "./client/exchange"
+require "./client/response"

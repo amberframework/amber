@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **`Amber::HTTP2::Client` tells the caller when a request was sent
+  again.** `exec`, `get`, `post` and the other verbs now return
+  `Amber::HTTP2::Client::Response`, a subclass of `HTTP::Client::Response`,
+  and the block forms yield one; `response.was_retried?` is true when the
+  request went out more than once before this answer (the server refused
+  it with REFUSED_STREAM or above a GOAWAY's last stream id, or a reused
+  HTTP/1.1 connection turned out closed before any response byte). Code
+  that types the result as `HTTP::Client::Response` keeps working.
+- **Separate timeouts for the response head and the body.**
+  `Amber::HTTP2::Client#response_head_timeout` bounds the wait for a
+  response's head (the HTTP/1.1 status line and header fields, or the
+  HTTP/2 header block), and `#body_read_timeout` bounds each read of its
+  body. Both are constructor options and properties, `Time::Span?`, and
+  default to nil, which keeps `read_timeout` as the bound, as before;
+  `read_timeout` still bounds the waits while the request is sent, and
+  `request_timeout` still caps the whole request. A timeout names the
+  bound that ran out ("within the response head timeout of ...").
+- **An HTTP/2 handler can reset its own stream.**
+  `Amber::HTTP2::StreamResponse#reset_stream_with_internal_error` sends
+  RST_STREAM INTERNAL_ERROR on that request's stream only, for a handler
+  that cannot finish a response it has begun (a proxy whose upstream
+  failed after the head went out), so the client sees the response fail
+  instead of a body that looks complete. The connection and its other
+  streams carry on.
 - **Post-quantum key exchange on the HTTPS listener.**
   `server.ssl.key_exchange_groups` accepts `X25519MLKEM768` (the hybrid of
   ML-KEM-768 and X25519, draft-ietf-tls-ecdhe-mlkem), and the default list

@@ -75,7 +75,9 @@ module Amber::HTTP2
 
       # Sends *request* and returns the response head: status, header
       # fields, and the coded body still to read from `body_io`. Every read
-      # and write, the body's included, is bounded by *clock*.
+      # and write, the body's included, is bounded by *clock*: the head
+      # reads by its response head timeout, the body reads by its body read
+      # timeout.
       #
       # Any failure closes the session, whatever its class, so a connection
       # in an unknown state is never kept. A connection that served earlier
@@ -123,6 +125,9 @@ module Amber::HTTP2
           end
           raise ConnectionLostError.new("The server closed the HTTP/1.1 connection before it answered")
         end
+        # The head is in: each read of the body from here on takes the body
+        # read timeout as its bound.
+        clocked_io.reading_phase = RequestClock::Phase::ReadingBody
         response
       end
 

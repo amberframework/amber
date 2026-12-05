@@ -637,4 +637,133 @@ describe "Amber::HTTP2::Client request lifecycle" do
       server.close
     end
   end
+
+  describe "Response#was_retried?" do
+    it "is true when the server refused the first attempt with REFUSED_STREAM (reports_a_retry_after_refused_stream)" do
+      request_count = Atomic(Int32).new(0)
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          if request_count.add(1) == 0
+            peer.reset(request.stream_id, H2::ErrorCode::RefusedStream)
+          else
+            peer.respond(request.stream_id, body: "ok #{request.path}")
+          end
+        end
+      end
+      client = h2c_client(server.port)
+      response = client.get("/refused_once")
+      response.body.should eq "ok /refused_once"
+      response.was_retried?.should be_true
+      client.get("/answered") { |streamed| streamed.was_retried? }.should be_false
+      request_count.get.should eq 3
+      client.close
+      server.close
+    end
+
+    it "is false when the first attempt is answered (reports_no_retry_when_first_attempt_answered)" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        answer_every_request(peer)
+      end
+      client = h2c_client(server.port)
+      response = client.get("/")
+      response.body.should eq "ok"
+      response.was_retried?.should be_false
+      client.close
+      server.close
+    end
+  end
+
+  describe "#response_head_timeout and #body_read_timeout" do
+    it "times a stalled HTTP/1.1 head out at the response head timeout (times_out_a_stalled_http1_head_at_the_head_bound)" do
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        sleep 3.seconds
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 5.seconds,
+        response_head_timeout: 200.milliseconds, body_read_timeout: 5.seconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /response head timeout of/) { client.get("/") }
+      (Time.instant - started_at).should be < 2.seconds
+      client.close
+      server.close
+    end
+
+    it "times a stalled HTTP/1.1 body out at the body read timeout, not the head bound (times_out_a_stalled_http1_body_at_the_body_bound)" do
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        # The head arrives after longer than the body bound: the head bound
+        # applies to it, not the body bound.
+        sleep 400.milliseconds
+        socket << "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial"
+        socket.flush
+        sleep 3.seconds
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 5.seconds,
+        response_head_timeout: 2.seconds, body_read_timeout: 200.milliseconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /body read timeout of/) { client.get("/") }
+      (Time.instant - started_at).should be < 2.seconds
+      client.close
+      server.close
+    end
+
+    it "times a stalled HTTP/2 head out at the response head timeout (times_out_a_stalled_http2_head_at_the_head_bound)" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while peer.next_request
+          # Never answers.
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 5.seconds,
+        response_head_timeout: 200.milliseconds, body_read_timeout: 5.seconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /response head timeout of/) { client.get("/") }
+      (Time.instant - started_at).should be < 2.seconds
+      client.close
+      server.close
+    end
+
+    it "times a stalled HTTP/2 body out at the body read timeout, not the head bound (times_out_a_stalled_http2_body_at_the_body_bound)" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        if request = peer.next_request
+          sleep 400.milliseconds
+          block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
+          peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: false, end_headers: true))
+          peer.write_frame(H2::DataFrame.new(request.stream_id.to_u32, "partial".to_slice, end_stream: false))
+          sleep 3.seconds
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 5.seconds,
+        response_head_timeout: 2.seconds, body_read_timeout: 200.milliseconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /body read timeout of/) { client.get("/") }
+      (Time.instant - started_at).should be < 2.seconds
+      client.close
+      server.close
+    end
+
+    it "lets the read timeout govern head and body when neither is set (read_timeout_governs_both_when_neither_is_set)" do
+      server = serving_raw_http1 do |socket|
+        request_line = socket.gets
+        read_request_head(socket)
+        if request_line.try(&.includes?("/stalled_body"))
+          socket << "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial"
+          socket.flush
+        end
+        sleep 3.seconds
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 200.milliseconds)
+      client.response_head_timeout.should be_nil
+      client.body_read_timeout.should be_nil
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /within the read timeout of/) { client.get("/stalled_head") }
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /within the read timeout of/) { client.get("/stalled_body") }
+      (Time.instant - started_at).should be < 3.seconds
+      client.close
+      server.close
+    end
+  end
 end
