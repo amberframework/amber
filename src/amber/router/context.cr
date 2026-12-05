@@ -43,10 +43,13 @@ class HTTP::Server::Context
     @flash ||= Amber::Router::Flash.from_session(session.fetch(Amber::Pipe::Flash::PARAM_KEY, "{}"))
   end
 
-  # Whether this is a WebSocket upgrade request, tested the way
+  # Whether this is a WebSocket handshake: an HTTP/2 extended CONNECT with
+  # `:protocol websocket` (RFC 8441), or an HTTP/1.1 upgrade tested the way
   # `HTTP::WebSocketHandler` tests it: `Upgrade: websocket` in any letter
   # case, and `Upgrade` among the `Connection` header's words.
   def websocket? : Bool
+    return true if request.opens_websocket_over_http2?
+
     headers = request.headers
     upgrade = headers["Upgrade"]?
     return false unless upgrade
@@ -91,9 +94,10 @@ class HTTP::Server::Context
   # selected, so a route constraint runs once per handshake. A handshake with a
   # supported version and no `Sec-WebSocket-Key` gets its 400 here, so the
   # headers already on the response stay; `HTTP::WebSocketHandler` would
-  # clear them.
+  # clear them. A WebSocket over HTTP/2 carries no key (RFC 8441 section 5).
   protected def process_websocket_request(socket_handler : Amber::WebSockets::Server::Handler)
-    if request.headers["Sec-WebSocket-Version"]? == HTTP::WebSocket::Protocol::VERSION &&
+    if !request.opens_websocket_over_http2? &&
+       request.headers["Sec-WebSocket-Version"]? == HTTP::WebSocket::Protocol::VERSION &&
        !request.headers.has_key?("Sec-WebSocket-Key")
       response.status = :bad_request
       response.content_type = "text/plain"

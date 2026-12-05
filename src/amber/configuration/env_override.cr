@@ -337,6 +337,9 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_HTTP2_H2C"]?
         config.serves_h2c = parse_bool(v)
       end
+      if v = ENV["AMBER_SERVER_HTTP2_EXTENDED_CONNECT"]?
+        config.allows_extended_connect = parse_bool(v)
+      end
       if v = ENV["AMBER_SERVER_HTTP2_LIMITS"]?
         config.limits = v.strip
       end
