@@ -108,13 +108,14 @@ module Amber
             close CloseCode::ProtocolError
             return false
           end
-          close_payload = IO::Memory.new(@buffer[0, frame_info.size], writable: false)
-          code = if frame_info.size >= 2
-                   CloseCode.new(close_payload.read_bytes(UInt16, IO::ByteFormat::NetworkEndian).to_i)
-                 else
-                   CloseCode::NoStatusReceived
-                 end
-          close_message = close_payload.gets_to_end
+          close_payload = @buffer[0, frame_info.size]
+          if close_payload.size >= 2
+            code = CloseCode.new(IO::ByteFormat::NetworkEndian.decode(UInt16, close_payload).to_i)
+            close_message = String.new(close_payload + 2)
+          else
+            code = CloseCode::NoStatusReceived
+            close_message = String.new(close_payload)
+          end
           do_close(code, close_message)
           @current_message.clear
           return false
