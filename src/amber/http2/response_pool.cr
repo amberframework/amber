@@ -12,11 +12,18 @@ module Amber::HTTP2
   # connection of a server, so the idle buffers stay within *capacity*
   # however many connections are open.
   #
-  # Every request gets a new `StreamResponse` around a pooled output. When
-  # the request is done the output comes back and the response is left
-  # with a closed one, so a handler that kept the response cannot write
-  # into, or set headers or cookies on, a later request's response, and an
-  # idle output keeps no connection, socket or protocol core alive.
+  # Every request gets a new `StreamResponse` and `OutputHandle` around a
+  # pooled output. When the request is done the output comes back and the
+  # response is left with a closed one, so a handler that kept the response
+  # cannot write into, or set headers or cookies on, a later request's
+  # response, and an idle output keeps no response, connection, socket or
+  # protocol core alive.
+  #
+  # Each connection also keeps the output of its last finished request as
+  # a spare for its next one (`ServeConnection#take_response`), which skips
+  # this pool's lock. That spare is an output like the pooled ones: the
+  # request that takes it still gets its own response and handle, and the
+  # spare comes back here when the connection ends.
   class ResponsePool
     DEFAULT_CAPACITY = 1024
 
@@ -42,7 +49,13 @@ module Amber::HTTP2
     # a later request. *response* keeps a closed output.
     def give_back(response : StreamResponse) : Nil
       output = response.release_output
-      return unless output
+      give_back_output(output) if output
+    end
+
+    # Keeps *output*, already released by its response
+    # (`StreamResponse#release_output`), for a later request, unless the
+    # pool is full.
+    def give_back_output(output : StreamResponse::StreamOutput) : Nil
       @lock.synchronize do
         @list_of_idle_outputs << output if @list_of_idle_outputs.size < @capacity
       end

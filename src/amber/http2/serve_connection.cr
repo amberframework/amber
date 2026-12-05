@@ -152,6 +152,12 @@ module Amber::HTTP2
     @read_buffer = Bytes.empty
     # Called once the connection is over (see `#when_over`).
     @when_over : Proc(Nil)? = nil
+    # The output, with its buffer, of the last request that finished
+    # cleanly, kept for the connection's next request so that request skips
+    # the server pool's lock (see `#take_response`); nil while a stream
+    # uses it or once the connection is over. Each request still gets its
+    # own `StreamResponse` and `OutputHandle`; no handler sees this output.
+    @spare_output : StreamResponse::StreamOutput? = nil
 
     def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
                    @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty,
@@ -367,6 +373,44 @@ module Amber::HTTP2
       raise StreamClosedError.new(error.message)
     end
 
+    # Returns a new response for *stream*, around the connection's spare
+    # output when it holds one, or else around one from the server's pool.
+    protected def take_response(stream : Stream) : StreamResponse
+      spare_output = @lock.synchronize do
+        output = @spare_output
+        @spare_output = nil
+        output
+      end
+      return @response_pool.take(stream) unless spare_output
+      spare_output.attach(stream)
+      StreamResponse.new(stream, spare_output)
+    end
+
+    # Takes back the output of *response*, which finished cleanly, and
+    # closes the response's handle for good (`StreamResponse#release_output`),
+    # so a reference a handler kept raises on write and reaches no later
+    # request. The connection keeps the output as its spare; the server's
+    # pool takes it when the connection already holds one or is over.
+    protected def give_back_response(response : StreamResponse) : Nil
+      output = response.release_output
+      return unless output
+      is_kept = @lock.synchronize do
+        if @spare_output.nil? && !@is_over
+          @spare_output = output
+          true
+        else
+          false
+        end
+      end
+      @response_pool.give_back_output(output) unless is_kept
+    end
+
+    # Returns the output the connection keeps for its next request, or nil
+    # (for specs).
+    protected def spare_output : StreamResponse::StreamOutput?
+      @lock.synchronize { @spare_output }
+    end
+
     # Resets *stream* with *error_code*, unless it is already closed.
     protected def reset_stream(stream : Stream, error_code : ::Mica::HTTP2::ErrorCode) : Nil
       @lock.synchronize do
@@ -497,9 +541,8 @@ module Amber::HTTP2
         was_stalled = !@incomplete_input_since.nil?
         # Abuse windows (resets, control frames) follow the clock.
         @core.tick(now - @started_at)
-        list_of_events = @core.receive_data(bytes)
+        @core.receive_data(bytes) { |event| apply(event) }
         @incomplete_input_since = @core.partial_frame_buffered? ? (@incomplete_input_since || now) : nil
-        list_of_events.each { |event| apply(event) }
         # A frame left unfinished starts the header timeout, nearer than
         # the deadline the watchdog sleeps toward. (A first open stream's
         # PING timeout never is: see `#check_deadlines`.)
@@ -740,10 +783,15 @@ module Amber::HTTP2
     rescue error : IO::Error
       Log.debug { "HTTP/2 connection write ended: #{error.message}" }
     ensure
-      @lock.synchronize do
+      spare_output = @lock.synchronize do
         @is_over = true
         abort_streams
+        output = @spare_output
+        @spare_output = nil
+        output
       end
+      # The spare output and its buffer go back to the server's pool.
+      @response_pool.give_back_output(spare_output) if spare_output
       close_socket_lingering
       # The connection is over now, even while the fiber that called
       # `#perform` still serves a stream inline.
@@ -794,23 +842,26 @@ module Amber::HTTP2
     # an empty slice.
     private def take_queued_bytes : Bytes
       @lock.synchronize do
-        queued = @core.data_to_send
+        copy = Bytes.empty
+        # The core reuses its buffer, so the bytes are copied out under the
+        # lock and written without it.
+        @core.data_to_send do |queued|
+          if @outbound_copy.size < queued.size
+            @outbound_copy = Bytes.new(Math.max(queued.size, @outbound_copy.size * 2))
+          end
+          copy = @outbound_copy[0, queued.size]
+          copy.copy_from(queued)
+        end
         @queued_bytesize = 0
         unless @list_of_streams_waiting_for_queue.empty?
           @list_of_streams_waiting_for_queue.each(&.wake_sender)
           @list_of_streams_waiting_for_queue.clear
         end
-        if queued.empty?
+        if copy.empty?
           @is_writing = false
           # The writer's last pass waits for this right.
           wake_writer if @is_closing
-          return Bytes.empty
         end
-        if @outbound_copy.size < queued.size
-          @outbound_copy = Bytes.new(Math.max(queued.size, @outbound_copy.size * 2))
-        end
-        copy = @outbound_copy[0, queued.size]
-        copy.copy_from(queued)
         copy
       end
     end
