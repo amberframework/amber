@@ -16,9 +16,14 @@ module Amber::HTTP2
   #   (see `#write_outbound`) and writes every byte the core has queued,
   #   with one flush, so the frames of many streams leave together. A
   #   handler that queues frames writes them itself when nobody holds the
-  #   right; the reader and the watchdog never write, and start a writer
-  #   fiber instead, which ends once nothing is queued. An idle connection
-  #   has no writer fiber;
+  #   right, so a stream the reader serves inline writes from the reader's
+  #   fiber; the watchdog hands reading off to a new fiber once an inline
+  #   serve runs past its limit, so a write that blocks there does not stop
+  #   reading for long. The reader acting on frames (a PING, a SETTINGS
+  #   change, a window update) and the watchdog never write: they start a
+  #   writer fiber, which ends once nothing is queued. An idle connection
+  #   has no writer fiber. Any error while writing (not only an `IO::Error`)
+  #   gives up the right to write and closes the connection;
   # - the process-wide `DeadlineWatchdog`: enforces the preface, idle,
   #   header and PING timeouts, moves a drain to its second GOAWAY, and
   #   shuts the socket down when a connection closed by force (a timeout,
@@ -50,6 +55,8 @@ module Amber::HTTP2
   # `OUTBOUND_HIGH_WATER_BYTESIZE`, waits until the client opens the window
   # or the writer drains the queue.
   class ServeConnection
+    include DeadlineWatchdog::WatchedConnection
+
     # Response bytes queued in the core, not yet taken by the writer, past
     # which handlers wait: it bounds the memory a client that reads slowly
     # can hold on the server.
@@ -874,6 +881,12 @@ module Amber::HTTP2
       rescue error : IO::Error
         Log.debug { "HTTP/2 connection write ended: #{error.message}" }
         give_up_writing(error)
+      rescue error
+        # Not a closed or timed-out socket: a TLS failure that is no
+        # `IO::Error`, or a bug in the write path. The connection still
+        # closes, so `#perform` returns and the server lets it go.
+        Log.error(exception: error) { "HTTP/2 connection write failed" }
+        give_up_writing(error)
       end
       tear_down if must_tear_down
     end
@@ -901,6 +914,8 @@ module Amber::HTTP2
       if when_over = @when_over
         when_over.call
       end
+    ensure
+      # `#shut_down` waits for this, whatever went wrong above.
       @writer_stopped.send(nil)
     end
 
@@ -915,10 +930,13 @@ module Amber::HTTP2
     # Writes and flushes what the core has queued, until nothing is left.
     # One fiber writes at a time: when another holds the right, it returns
     # at once, and that fiber takes these bytes too before it lets go. A
-    # sender (a handler queuing its frames) calls this; the reader and the
-    # watchdog call `#wake_writer` instead, since a reader blocked on a
-    # socket write could wait forever on a client that is itself blocked
-    # writing.
+    # sender (a handler queuing its frames) calls this, which for a stream
+    # served inline is the reader's fiber; there the watchdog hands reading
+    # off once the inline serve limit passes. The reader acting on frames
+    # and the watchdog call `#wake_writer` instead, since a reader blocked
+    # on a socket write could wait forever on a client that is itself
+    # blocked writing. A write that raises anything gives up the right and
+    # closes the connection, then raises on to the sender.
     private def write_outbound : Nil
       @lock.synchronize do
         return if @is_writing || @has_begun_teardown
@@ -926,7 +944,7 @@ module Amber::HTTP2
       end
       must_tear_down = begin
         write_queued_bytes
-      rescue error : IO::Error
+      rescue error
         spawn(name: "amber.http2.writer") { tear_down } if give_up_writing(error)
         raise error
       end
@@ -949,7 +967,7 @@ module Amber::HTTP2
 
     # Gives up the right to write after a failed write and closes the
     # connection by force. Returns `true` when the caller must tear it down.
-    private def give_up_writing(error : IO::Error) : Bool
+    private def give_up_writing(error : Exception) : Bool
       @lock.synchronize do
         @is_writing = false
         begin_closing("write failed: #{error.message}", is_forced: true)
