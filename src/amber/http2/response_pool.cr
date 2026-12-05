@@ -17,32 +17,50 @@ module Amber::HTTP2
   # with a closed one, so a handler that kept the response cannot write
   # into, or set headers or cookies on, a later request's response, and an
   # idle output keeps no connection, socket or protocol core alive.
+  #
+  # With request slots off, every pooled output owns a heap lease with the
+  # same lease word as a request slot (design AC12, section 3.5). `#take`
+  # binds it under a new generation, which the request's `OutputHandle`
+  # enters for every call; `#give_back` releases that generation and pools
+  # the output only when no write of the request is still in flight, so a
+  # fiber of a finished request that resumes later never writes into the
+  # next request's stream. With request slots on, the server does not use
+  # the pool: every stream gets a fresh `StreamResponse::SlotStreamOutput`.
   class ResponsePool
     DEFAULT_CAPACITY = 1024
 
-    @lock = Mutex.new
-    @list_of_idle_outputs = [] of StreamResponse::StreamOutput
+    # Each pooled output's buffer size.
+    getter buffer_bytesize : Int32
 
-    def initialize(@capacity : Int32 = DEFAULT_CAPACITY)
+    @lock = Mutex.new
+    @list_of_idle_outputs = [] of StreamResponse::PooledStreamOutput
+
+    def initialize(@capacity : Int32 = DEFAULT_CAPACITY, @buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
     end
 
     # Returns a new response for *stream*, around an idle output when the
-    # pool holds one.
+    # pool holds one whose lease binds; an output whose lease does not bind
+    # is dropped and a new one made.
     def take(stream : Stream) : StreamResponse
       output = @lock.synchronize { @list_of_idle_outputs.pop? }
-      if output
-        output.attach(stream)
-      else
-        output = StreamResponse::StreamOutput.new(stream)
+      generation = output ? output.bind_for(stream) : nil
+      unless output && generation
+        output = StreamResponse::PooledStreamOutput.new(stream, @buffer_bytesize)
+        generation = output.bind_for(stream)
+        raise Amber::Server::RequestSlotLease::StateError.new("A new pooled output's lease did not bind") unless generation
       end
-      StreamResponse.new(stream, output)
+      StreamResponse.new(stream, output, output.lease, generation)
     end
 
-    # Takes back the output of *response*, whose request is finished, for
-    # a later request. *response* keeps a closed output.
+    # Retires *response*, whose request is finished, and keeps its output
+    # for a later request when its lease went back with no write in
+    # flight. An output with a write still in flight is left to the
+    # collector. *response* keeps a closed output.
     def give_back(response : StreamResponse) : Nil
-      output = response.release_output
-      return unless output
+      retired = response.retire
+      return unless retired
+      output, released_cleanly = retired
+      return unless released_cleanly && output.is_a?(StreamResponse::PooledStreamOutput)
       @lock.synchronize do
         @list_of_idle_outputs << output if @list_of_idle_outputs.size < @capacity
       end

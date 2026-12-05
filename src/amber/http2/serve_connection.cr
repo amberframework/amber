@@ -76,11 +76,19 @@ module Amber::HTTP2
     getter remote_address : Socket::Address?
     getter local_address : Socket::Address?
 
-    # Where the streams of this connection take their responses.
+    # Where the streams of this connection take their responses with
+    # request slots off.
     getter response_pool : ResponsePool
+    # The slot pool every stream's fresh output takes its buffer from, or
+    # `nil` with request slots off.
+    getter request_slot_pool : Amber::Server::RequestSlotPool?
 
     @lock = Mutex.new
+    @request_slot_source : Amber::Server::RequestSlotSource? = nil
     @streams = {} of Int32 => Stream
+    # The responses of streams whose handler has taken one and not yet
+    # given it back; their leases are released when the connection ends.
+    @list_of_responses_in_flight = Set(StreamResponse).new
     @list_of_new_streams = [] of Stream
     # Bytes dropped so far on each stream whose handler finished before its
     # request body did.
@@ -113,8 +121,12 @@ module Amber::HTTP2
     @is_writing = false
 
     def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
-                   @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty)
+                   @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty,
+                   @request_slot_pool : Amber::Server::RequestSlotPool? = nil)
       @core = ::Mica::HTTP2::Connection.new(:server, @policy.limits)
+      if pool = @request_slot_pool
+        @request_slot_source = Amber::Server::RequestSlotSource.new(pool, pool.buffer_bytesize)
+      end
       @started_at = Time.instant
       @last_received_at = @started_at
       @remote_address = self.class.remote_address_of(@socket)
@@ -150,6 +162,7 @@ module Amber::HTTP2
       run_reader
     ensure
       shut_down
+      release_unfinished_responses
     end
 
     # Starts a graceful drain (RFC 9113 section 6.8): GOAWAY with the largest
@@ -203,6 +216,12 @@ module Amber::HTTP2
         writes_inline = false
         @lock.synchronize do
           check_stream_open(stream)
+          # Bytes for a response another call already ended (a fiber the
+          # handler started, still writing after the handler returned) go
+          # nowhere; the writer learns it.
+          if stream.has_ended_response? && !remaining.empty?
+            raise StreamClosedError.new("HTTP/2 stream #{stream.id} has already ended its response")
+          end
           # A lone stream writes its own frames: no other stream's frames
           # would join them, so waking the writer would only add a hop.
           writes_inline = @streams.size <= 1
@@ -245,6 +264,49 @@ module Amber::HTTP2
       end
     rescue error : ::Mica::HTTP2::ConnectionStateError
       raise StreamClosedError.new(error.message)
+    end
+
+    # Returns the response *stream*'s handler writes: around a fresh slot
+    # output with request slots on, around a pooled output otherwise.
+    protected def take_response(stream : Stream) : StreamResponse
+      response = new_response(stream)
+      @lock.synchronize { @list_of_responses_in_flight << response }
+      response
+    end
+
+    # Retires the response of a finished stream, releasing its lease; with
+    # request slots off its output goes back to the pool when no write of the
+    # request is still in flight.
+    protected def give_back_response(response : StreamResponse) : Nil
+      @lock.synchronize { @list_of_responses_in_flight.delete(response) }
+      if @request_slot_pool
+        response.retire
+      else
+        @response_pool.give_back(response)
+      end
+    end
+
+    private def new_response(stream : Stream) : StreamResponse
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        if pool = @request_slot_pool
+          source = @request_slot_source || raise Amber::Server::RequestSlotLease::StateError.new("A connection with a slot pool has no slot source")
+          return StreamResponse.new(stream, StreamResponse::SlotStreamOutput.new(stream, source))
+        end
+      {% end %}
+      @response_pool.take(stream)
+    end
+
+    # Releases the lease of every response a stream still holds once the
+    # connection has ended, as a backstop to `Stream#serve`, which releases
+    # its own on every path (design AC12, section 3.5). A handler still
+    # running finds its response retired: its next write raises `IO::Error`.
+    private def release_unfinished_responses : Nil
+      list_of_responses = @lock.synchronize do
+        list = @list_of_responses_in_flight.to_a
+        @list_of_responses_in_flight.clear
+        list
+      end
+      list_of_responses.each(&.retire)
     end
 
     # Copies request body bytes of *body* into *slice*: returns the count,

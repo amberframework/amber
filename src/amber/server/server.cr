@@ -166,15 +166,26 @@ module Amber
     # cluster worker included) maps its own.
     def build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : Int32) : RequestSlotPool?
       unless request_slots.enabled?
-        Log.info { "Request slots: off (one #{request_slots.buffer_bytesize}-byte response buffer per HTTP/1.1 connection)" }
+        Log.info { self.class.describe_request_slots(request_slots, nil) }
         return nil
       end
 
       count = request_slots.count || RequestSlotPool.count_for(max_connections)
       pool = RequestSlotPool.new(count, request_slots.buffer_bytesize, request_slots.poison_on_release?)
       pool.start_trimming(request_slots.trim_interval)
-      Log.info { "Request slots: #{pool.count} slots of #{pool.buffer_bytesize} bytes, #{(pool.region_bytesize / (1024 * 1024)).round(1)} MiB of address space reserved" }
+      Log.info { self.class.describe_request_slots(request_slots, pool) }
       pool
+    end
+
+    # The line the server logs at start for *request_slots*: the slot
+    # count, buffer size and address space *pool* reserves, or that request
+    # slots are off.
+    def self.describe_request_slots(request_slots : Configuration::RequestSlotsConfig, pool : RequestSlotPool?) : String
+      if pool
+        "Request slots: #{pool.count} slots of #{pool.buffer_bytesize} bytes, #{(pool.region_bytesize / (1024 * 1024)).round(1)} MiB of address space reserved"
+      else
+        "Request slots: off (one #{request_slots.buffer_bytesize}-byte response buffer per HTTP/1.1 connection, pooled outputs on HTTP/2)"
+      end
     end
 
     # Raises the open file limit to fit *max_connections* and returns the

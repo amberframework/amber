@@ -1,3 +1,6 @@
+require "../server/request_slot_counted_output"
+require "../server/slot_output"
+
 module Amber::HTTP2
   # The `HTTP::Server::Response` of one HTTP/2 request. Handlers use it as
   # they use the HTTP/1.1 response (status, headers, cookies, `print`,
@@ -10,52 +13,88 @@ module Amber::HTTP2
   # buffer leaves as HEADERS and DATA with END_STREAM in one write, and a
   # response with no body as a single HEADERS frame with END_STREAM.
   #
-  # Each request gets its own response. Only its output, which holds the
-  # output buffer, comes from a `ResponsePool`, and the handler never sees
-  # it: `#output` is an `OutputHandle` of this request alone, which
-  # forwards to the pooled output. When the request is done the output
-  # goes back to the pool and the handle is closed for good
-  # (`#release_output`), so a handler that holds on to a finished response
-  # or to its output writes nowhere and reaches no later request.
+  # Each request gets its own response, and the handler never sees its
+  # output: `#output` is an `OutputHandle` of this request alone, which
+  # forwards to the output. With request slots on the output is fresh for
+  # the request (`SlotStreamOutput`) and takes a slot only while bytes are
+  # being written (design AC12, section 3.5). With request slots off it
+  # comes from a `ResponsePool` (`PooledStreamOutput`), and the handle
+  # enters the output's lease under the generation this request bound, so
+  # a write of a finished request can never reach the request that holds
+  # the output next.
+  #
+  # When the request is done the response is retired (`#retire`): its
+  # handle is closed for good, its lease released, and the response and its
+  # output point at `Amber::Server::RetiredIO`, so a handler that holds on
+  # to a finished response or to its output writes nowhere and reaches no
+  # later request (design S4 and S4a).
   class StreamResponse < ::HTTP::Server::Response
     # Stands in for the connection the HTTP/1.1 response writes to; nothing
     # reads or writes it.
     UNUSED_IO = IO::Memory.new(Bytes.empty, false)
 
-    # The stream this response belongs to; nil once its output went back
-    # to the pool, so a finished response keeps no connection alive.
+    # The stream this response belongs to; nil once the response retired,
+    # so a finished response keeps no connection alive.
     @stream : Stream?
     # What `#output` returns until a pipe wraps it. Nilable only because
     # stdlib's own constructor, which this class never calls, leaves it out.
     @output_handle : OutputHandle?
+    # Claimed by the one `#retire` call that retires the response.
+    @retirement_claimed = Atomic(Bool).new(false)
 
-    def initialize(stream : Stream, output : StreamOutput)
+    # Builds the response of *stream* around *output*. A pooled output
+    # passes the *lease* and *generation* this request bound, which every
+    # call through the handle enters.
+    def initialize(stream : Stream, output : StreamOutput,
+                   lease : Amber::Server::RequestSlotLease? = nil, generation : UInt64 = 0_u64)
       super(UNUSED_IO, "HTTP/2")
       @stream = stream
       output.response = self
       @original_output = output
-      @output = @output_handle = OutputHandle.new(output)
+      @output = @output_handle = OutputHandle.new(output, lease, generation)
     end
 
-    # Takes this finished response's output, for the pool, and closes its
-    # handle for good, leaving the response with no stream: a later write,
-    # through the response or through an output kept from it, raises
+    # Retires this finished response for good, once: closes its handle,
+    # releases its lease and leaves the response with no stream, so a later
+    # write, through the response or through an output kept from it, raises
     # `IO::Error`, and its headers and cookies belong to no other request.
-    # Returns nil when the output was already taken.
-    def release_output : StreamOutput?
+    # Returns the output and whether its lease was released with no write
+    # in flight; `nil` when the response was already retired.
+    def retire : {StreamOutput, Bool}?
+      return nil if @retirement_claimed.swap(true)
       output = @original_output
-      return nil unless output.is_a?(StreamOutput) && !output.is_a?(ReleasedOutput)
+      unless output.is_a?(StreamOutput)
+        raise Amber::Server::RequestSlotLease::StateError.new("A StreamResponse was made with another output")
+      end
       released = ReleasedOutput.new
       @original_output = released
-      if handle = @output_handle
-        handle.release
-        @output = handle
-      else
-        @output = released
-      end
-      @stream = nil
+      # The output lets go of the stream before its lease goes back: a
+      # pooled output can belong to another stream the moment it does.
       output.detach
-      output
+      handle = @output_handle
+      released_cleanly = handle ? handle.release : true
+      @output = handle || released
+      @stream = nil
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        released_cleanly = output.retire if output.is_a?(SlotStreamOutput)
+      {% end %}
+      @io = Amber::Server::RetiredIO::INSTANCE
+      {output, released_cleanly}
+    end
+
+    # Whether this response's request has finished.
+    def retired? : Bool
+      @io.same?(Amber::Server::RetiredIO::INSTANCE)
+    end
+
+    # Whether a write of this request is still in flight on its output's
+    # lease.
+    def writes_in_flight? : Bool
+      if handle = @output_handle
+        handle.writes_in_flight?
+      else
+        false
+      end
     end
 
     # Returns the stream this response belongs to, or raises
@@ -66,13 +105,25 @@ module Amber::HTTP2
 
     # Clears the status, headers, cookies and body as stdlib does (as
     # `#respond_with_status` does), then puts back the request's
-    # `OutputHandle`: stdlib would set `#output` to the pooled output
-    # itself, which a handler could keep past the request.
+    # `OutputHandle`: stdlib would set `#output` to the output itself, which
+    # a handler could keep past the request. Raises `IO::Error` once the
+    # request has finished.
     def reset : Nil
+      raise IO::Error.new("Closed stream: this response's request has finished") if retired?
       super
       if handle = @output_handle
         @output = handle
       end
+    end
+
+    def upgrade(&block : IO ->) : Nil
+      raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+      super(&block)
+    end
+
+    def respond_with_status(status : ::HTTP::Status, message : String? = nil) : Nil
+      raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+      super
     end
 
     # Returns `true` once the status and headers are decided (they leave
@@ -85,14 +136,18 @@ module Amber::HTTP2
     #
     # Public, unlike the method it overrides, because stdlib's output calls
     # it from outside this class's namespace.
-    def write_headers
+    def write_headers : Bool
       stream.stage_response_headers(status, headers)
       @wrote_headers = true
     end
 
     # The body of a `StreamResponse`: buffered as the HTTP/1.1 output is,
-    # and written to the stream as DATA frames.
+    # and written to the stream as DATA frames. Where its buffer comes from
+    # is up to the subclass: `SlotStreamOutput` (request slots on) or
+    # `PooledStreamOutput` (request slots off).
     class StreamOutput < ::HTTP::Server::Response::Output
+      include Amber::Server::RequestSlotOwner
+
       @is_closing = false
       @stream : Stream?
 
@@ -115,6 +170,12 @@ module Amber::HTTP2
       # finished request).
       def detach : Nil
         @stream = nil
+      end
+
+      # The writes in flight on this output's own lease; outputs whose
+      # writes are counted by their `OutputHandle` report 0.
+      def writer_count : Int32
+        0
       end
 
       private def stream : Stream
@@ -152,13 +213,87 @@ module Amber::HTTP2
       end
     end
 
-    # The `IO` a handler writes the body to (`response.output`): it
-    # forwards to the request's pooled `StreamOutput` until the request is
-    # done, then is closed for good, whatever the pooled output does next.
-    class OutputHandle < IO
-      @is_released = false
+    # With request slots off: an output kept by a `ResponsePool` for the
+    # next requests of every HTTP/2 connection of one server. Its buffer is
+    # its own heap lease, with the same lease word as a request slot, which
+    # `#bind_for` binds under a new generation for each request; every call
+    # of that request's `OutputHandle` enters it under that generation.
+    class PooledStreamOutput < StreamOutput
+      # The output's buffer and its lease word.
+      getter lease : Amber::Server::HeapRequestSlotLease
 
-      def initialize(@output : StreamOutput)
+      def initialize(stream : Stream?, buffer_bytesize : Int32)
+        super(stream)
+        @lease = Amber::Server::HeapRequestSlotLease.new(buffer_bytesize)
+        @buffer_size = buffer_bytesize
+      end
+
+      # Binds the output's lease for a request of *stream*, attaches the
+      # output to it and returns the new generation, or `nil` when the lease
+      # is not free (a write of an earlier request is still in flight).
+      def bind_for(stream : Stream) : UInt64?
+        generation = @lease.bind?(self)
+        return nil unless generation
+        # The binder was counted; no write is in flight yet.
+        @lease.leave(generation)
+        attach(stream)
+        generation
+      end
+
+      # The buffer size is fixed by the lease.
+      def buffer_size=(value) : NoReturn
+        raise ArgumentError.new("A pooled HTTP/2 output's buffer size is fixed")
+      end
+
+      # The lease's buffer, only while its binding is live: a write that
+      # reaches here after its request released the lease copies nothing.
+      private def out_buffer : UInt8*
+        raise IO::Error.new("Closed stream") if closed? || @lease.released?
+        @lease.buffer
+      end
+    end
+
+    {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+      # With request slots on: a fresh output for every request, whose
+      # buffer is a slot of the server's `Amber::Server::RequestSlotPool`
+      # (a heap lease, counted as a slot miss, when the pool is empty),
+      # bound by its first counted call and released when it is retired
+      # (design AC12, sections 3.3 and 3.5). Every `#write`, `#write_byte`,
+      # `#flush` and `#close` is counted for the whole call, including
+      # `send_response` and its flow-control and queue waits.
+      class SlotStreamOutput < StreamOutput
+        include Amber::Server::RequestSlotCountedOutput
+
+        def initialize(stream : Stream, @source : Amber::Server::RequestSlotSource)
+          super(stream)
+          @buffer_size = @source.buffer_bytesize
+        end
+
+        private def bind_lease : {Amber::Server::RequestSlotLease, UInt64}
+          @source.bind(self)
+        end
+      end
+    {% end %}
+
+    # The `IO` a handler writes the body to (`response.output`): it
+    # forwards to the request's `StreamOutput` until the request is done,
+    # then is closed for good, whatever the output does next.
+    #
+    # Around a pooled output the handle carries the lease and generation
+    # its request bound, and every `#write`, `#flush` and `#close` enters
+    # the lease by one compare-and-set on that generation for the whole
+    # call, so a write that passed the handle's own check after the request
+    # ended still fails at its entry.
+    class OutputHandle < IO
+      OPEN               = 0_u8
+      RELEASING          = 1_u8
+      RELEASED_CLEANLY   = 2_u8
+      RELEASED_IN_FLIGHT = 3_u8
+
+      @release_state = Atomic(UInt8).new(OPEN)
+
+      def initialize(@output : StreamOutput, @lease : Amber::Server::RequestSlotLease? = nil,
+                     @generation : UInt64 = 0_u64)
       end
 
       def read(slice : Bytes) : NoReturn
@@ -166,34 +301,77 @@ module Amber::HTTP2
       end
 
       def write(slice : Bytes) : Nil
-        open_output.write(slice)
+        output = open_output
+        counted { output.write(slice) }
       end
 
       def flush : Nil
-        open_output.flush
+        output = open_output
+        counted { output.flush }
       end
 
       # Ends the response; does nothing once the request is done.
       def close : Nil
-        return if @is_released
-        @output.close
+        return if released?
+        counted { @output.close }
       end
 
       def closed? : Bool
-        @is_released || @output.closed?
+        released? || @output.closed?
+      end
+
+      # Whether a write of this handle's request is in flight.
+      def writes_in_flight? : Bool
+        if lease = @lease
+          lease.writers_in_flight?(@generation)
+        else
+          @output.writer_count > 0
+        end
       end
 
       # :nodoc:
       #
-      # Closes this handle for good: the pooled output now belongs to
-      # another request, or to none.
-      def release : Nil
-        @is_released = true
+      # Closes this handle for good and releases the generation its request
+      # bound. Returns `true` when no write of the request was in flight, so
+      # a pooled output may serve another request; the first call decides,
+      # later calls repeat its answer.
+      def release : Bool
+        _, claimed = @release_state.compare_and_set(OPEN, RELEASING)
+        unless claimed
+          while (state = @release_state.get) == RELEASING
+            Fiber.yield
+          end
+          return state == RELEASED_CLEANLY
+        end
+        released_cleanly = true
+        if lease = @lease
+          released_cleanly = lease.release(@output, @generation)
+        end
+        @release_state.set(released_cleanly ? RELEASED_CLEANLY : RELEASED_IN_FLIGHT)
+        released_cleanly
+      end
+
+      private def released? : Bool
+        @release_state.get != OPEN
       end
 
       private def open_output : StreamOutput
-        raise IO::Error.new("Closed stream") if @is_released
+        raise IO::Error.new("Closed stream") if released?
         @output
+      end
+
+      # Runs the block entered on the request's lease, when the handle has
+      # one; a fresh slot output counts its own calls.
+      private def counted(&)
+        lease = @lease
+        return yield unless lease
+        generation = @generation
+        lease.enter(generation)
+        begin
+          yield
+        ensure
+          lease.leave(generation)
+        end
       end
     end
 
@@ -203,6 +381,11 @@ module Amber::HTTP2
       def initialize
         super(nil)
         unbuffered_close
+      end
+
+      # A finished response's output stays closed.
+      def reset : Nil
+        raise IO::Error.new("Closed stream")
       end
     end
   end

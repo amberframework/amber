@@ -7,7 +7,9 @@ module Amber::HTTP2
   # bytes, or for flow-control window or room in the outbound queue), so one
   # wakeup channel serves it. A wakeup is a token: one sent before the fiber
   # waits is kept, so none is lost, and a spurious one only makes the fiber
-  # check again.
+  # check again. A reset, an abort or the end of `#serve` closes the
+  # channel, which wakes every waiter, a handler and any fiber it started
+  # alike.
   class Stream
     # The connection-specific header fields RFC 9113 section 8.2.2 forbids
     # in HTTP/2; a response drops them.
@@ -28,24 +30,27 @@ module Amber::HTTP2
 
     # Runs *handler* on this stream's request, then ends the response and
     # releases the stream. Called in the stream's own fiber.
+    #
+    # The response is held here from the moment it is taken, so its lease is
+    # released on every path: a clean finish, a client RST_STREAM, an
+    # exception after headers, a connection abort, and an error between the
+    # take and the handler. The wakeup channel closes at the end, so every
+    # fiber still waiting on the stream wakes (design AC12, section 3.5).
     def serve(handler : ::HTTP::Handler) : Nil
-      response = run_handler(handler)
-    ensure
-      @connection.release_stream(self)
-      # Kept for reuse only after a clean finish: a response the handler
-      # left open may still be in use.
-      if response && response.closed?
-        @connection.response_pool.give_back(response)
-      end
-    end
-
-    private def run_handler(handler : ::HTTP::Handler) : StreamResponse?
       request = build_request
       unless request
         @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::ProtocolError)
-        return nil
+        return
       end
-      response = @connection.response_pool.take(self)
+      response = @connection.take_response(self)
+      run_handler(handler, request, response)
+    ensure
+      @connection.give_back_response(response) if response
+      @connection.release_stream(self)
+      close_wakeup
+    end
+
+    private def run_handler(handler : ::HTTP::Handler, request : ::HTTP::Request, response : StreamResponse) : Nil
       context = ::HTTP::Server::Context.new(request, response)
       begin
         handler.call(context)
@@ -67,7 +72,6 @@ module Amber::HTTP2
         end
       end
       finish_response(response)
-      response
     end
 
     # Ends the response if the handler left it open. A response the core
@@ -129,9 +133,12 @@ module Amber::HTTP2
       @connection.send_response(self, Bytes.empty, true)
     end
 
-    # Waits until the connection wakes this stream.
+    # Waits until the connection wakes this stream. Raises
+    # `StreamClosedError` once the stream was reset, aborted or finished.
     def wait_for_wakeup : Nil
       @wakeup.receive
+    rescue Channel::ClosedError
+      raise StreamClosedError.new("HTTP/2 stream #{@id} is closed")
     end
 
     # Wakes the stream's handler fiber, or leaves a token for its next wait.
@@ -140,6 +147,14 @@ module Amber::HTTP2
       when @wakeup.send(nil)
       else
       end
+    rescue Channel::ClosedError
+      # The stream is over; its waiters already woke when the channel closed.
+    end
+
+    # Wakes every fiber waiting on this stream, now and later: each raises
+    # `StreamClosedError` from `#wait_for_wakeup`.
+    protected def close_wakeup : Nil
+      @wakeup.close
     end
 
     protected def take_staged_headers : Array(::Mica::HPACK::Header)
@@ -156,7 +171,7 @@ module Amber::HTTP2
     protected def mark_reset : Nil
       @was_reset = true
       @request_body.try &.mark_aborted
-      wake
+      close_wakeup
     end
 
     # Builds the request from the header fields the core validated, or

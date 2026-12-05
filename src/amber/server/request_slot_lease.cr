@@ -151,6 +151,12 @@ module Amber
         self.class.generation_of(current) == generation && current & WRITER_MASK > 0
       end
 
+      # Whether the lease's current binding was released (free, or
+      # quarantined until its last writer leaves).
+      def released? : Bool
+        @word.get & RELEASED_BIT != 0
+      end
+
       # Whether the lease is free: released, with no writer.
       def free? : Bool
         @word.get & (RELEASED_BIT | WRITER_MASK) == RELEASED_BIT

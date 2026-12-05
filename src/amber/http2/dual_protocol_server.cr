@@ -34,13 +34,14 @@ module Amber::HTTP2
     # before `#listen`, read-only after.
     @list_of_http2_only_ports : Array(Int32) = [] of Int32
 
-    # The slot pool HTTP/1.1 responses take their buffers from, or `nil`
+    # The slot pool HTTP/1.1 and HTTP/2 responses take their buffers from, or `nil`
     # with `server.request_slots` off.
     getter request_slot_pool : Amber::Server::RequestSlotPool?
 
-    # With *request_slot_pool* each HTTP/1.1 response takes its buffer from
-    # it; without one each HTTP/1.1 connection keeps one buffer of
-    # *buffer_bytesize*.
+    # With *request_slot_pool* each HTTP/1.1 response and each HTTP/2 stream
+    # takes its buffer from it; without one each HTTP/1.1 connection keeps
+    # one buffer of *buffer_bytesize*, and HTTP/2 streams take pooled
+    # outputs with buffers of that size.
     def initialize(handler : ::HTTP::Handler, @config : Amber::Configuration::HTTP2Config,
                    @request_slot_pool : Amber::Server::RequestSlotPool? = nil,
                    buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
@@ -53,7 +54,9 @@ module Amber::HTTP2
       {% end %}
       @http2_handler = handler
       @policy = ConnectionPolicy.new(@config)
-      @response_pool = ResponsePool.new
+      # With request slots on every HTTP/2 stream gets a fresh output whose
+      # buffer is a slot; the pool serves only with them off.
+      @response_pool = ResponsePool.new(buffer_bytesize: buffer_bytesize)
     end
 
     # Serves until the server is closed, then waits for the HTTP/2
@@ -136,7 +139,7 @@ module Amber::HTTP2
     end
 
     private def serve_http2(io : IO, list_of_early_bytes : Bytes) : Nil
-      connection = ServeConnection.new(io, @http2_handler, @policy, @response_pool, list_of_early_bytes)
+      connection = ServeConnection.new(io, @http2_handler, @policy, @response_pool, list_of_early_bytes, @request_slot_pool)
       track(connection)
       begin
         connection.perform
