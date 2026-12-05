@@ -147,8 +147,16 @@ end
 # Serves *handler* with a `DualProtocolServer` on a loopback port for the
 # block, which gets the server, the port and a channel that receives once
 # `listen` returns.
+#
+# With `AMBER_SERVER_REQUEST_SLOTS_ENABLED=true` (the suite's slots-on run)
+# the server's responses take their buffers from a poisoned slot pool.
 private def serving_http2(handler : HTTP::Handler, config : Amber::Configuration::HTTP2Config = Amber::Configuration::HTTP2Config.new, &)
-  server = Amber::HTTP2::DualProtocolServer.new(handler, config)
+  pool = nil
+  if ENV["AMBER_SERVER_REQUEST_SLOTS_ENABLED"]? == "true"
+    pool = Amber::Server::RequestSlotPool.new(64, IO::DEFAULT_BUFFER_SIZE, poison_on_release: true)
+  end
+  buffer_bytesize = pool ? pool.buffer_bytesize : IO::DEFAULT_BUFFER_SIZE
+  server = Amber::HTTP2::DualProtocolServer.new(handler, config, pool, buffer_bytesize)
   address = server.bind_tcp("127.0.0.1", 0)
   listen_returned = Channel(Nil).new(1)
   spawn(name: "http2 spec server") do

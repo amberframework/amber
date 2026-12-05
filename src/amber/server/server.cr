@@ -148,10 +148,44 @@ module Amber
         server_settings.keep_alive_timeout_under_pressure_seconds
       )
       Log.info { describe_connection_settings(max_connections, server_settings.listen_backlog, timeouts) }
-      return Amber::HTTP2::DualProtocolServer.new(handler, server_settings.http2) unless max_connections > 0 || timeouts.any?
+      request_slots = server_settings.request_slots
+      request_slot_pool = build_request_slot_pool(request_slots, max_connections)
+      buffer_bytesize = request_slot_pool ? request_slot_pool.buffer_bytesize : request_slots.buffer_bytesize
+      unless max_connections > 0 || timeouts.any?
+        return Amber::HTTP2::DualProtocolServer.new(handler, server_settings.http2, request_slot_pool, buffer_bytesize)
+      end
 
       connection_limit = ConnectionLimit.new(max_connections) if max_connections > 0
-      HTTPServerWithConnectionLimits.new(handler, server_settings.http2, connection_limit, timeouts)
+      HTTPServerWithConnectionLimits.new(handler, server_settings.http2, connection_limit, timeouts,
+        request_slot_pool: request_slot_pool, buffer_bytesize: buffer_bytesize)
+    end
+
+    # Maps this process's request slot pool when `server.request_slots` is
+    # on, sized from *max_connections* unless `count` is set, and starts its
+    # trim fiber. Returns `nil` with request slots off. Each process (every
+    # cluster worker included) maps its own.
+    def build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : Int32) : RequestSlotPool?
+      unless request_slots.enabled?
+        Log.info { self.class.describe_request_slots(request_slots, nil) }
+        return nil
+      end
+
+      count = request_slots.count || RequestSlotPool.count_for(max_connections)
+      pool = RequestSlotPool.new(count, request_slots.buffer_bytesize, request_slots.poison_on_release?)
+      pool.start_trimming(request_slots.trim_interval)
+      Log.info { self.class.describe_request_slots(request_slots, pool) }
+      pool
+    end
+
+    # The line the server logs at start for *request_slots*: the slot
+    # count, buffer size and address space *pool* reserves, or that request
+    # slots are off.
+    def self.describe_request_slots(request_slots : Configuration::RequestSlotsConfig, pool : RequestSlotPool?) : String
+      if pool
+        "Request slots: #{pool.count} slots of #{pool.buffer_bytesize} bytes, #{(pool.region_bytesize / (1024 * 1024)).round(1)} MiB of address space reserved"
+      else
+        "Request slots: off (one #{request_slots.buffer_bytesize}-byte response buffer per HTTP/1.1 connection, pooled outputs on HTTP/2)"
+      end
     end
 
     # Raises the open file limit to fit *max_connections* and returns the

@@ -1,0 +1,96 @@
+{
+  "before": {
+    "raw": "@pid 29457\n@time 1796446307.849148000\n@clk 100\n@stat 29457 (schema_contract) S 1 29457 29457 0 -1 4194560 9272 0 0 0 1041 444 0 0 20 0 2 0 300781 2575384576 10091 18446744073709551615 95575165095936 95575170185565 140721708774624 0 0 0 0 4096 545343042 0 0 0 17 0 0 0 0 0 0 95575172151792 95575172232216 95575307780096 140721708776774 140721708777091 140721708777091 140721708777410 0\n@smaps Rss: 40436\n@smaps Pss: 38201\n@smaps Anonymous: 32664\n@net rx_bytes 14633795679\n@net tx_bytes 7295227034\n@net rx_packets 24607073\n@net tx_packets 24500857\n@sockstat 5 0 0 6 253\n@meminfo MemTotal: 469220\n@meminfo MemFree: 48700\n@meminfo MemAvailable: 265888\n@meminfo Slab: 71644\n@meminfo SReclaimable: 29652\n@meminfo SUnreclaim: 41992\n@meminfo KernelStack: 2032\n@meminfo PageTables: 3544\n@established 0\n@gc 1796446307872\t26361856\t5779456\t905216\t782288\t2188997874\t239\n",
+    "smaps_kb": {
+      "rss": 40436,
+      "pss": 38201,
+      "anonymous": 32664
+    },
+    "net": {
+      "rx_bytes": 14633795679,
+      "tx_bytes": 7295227034,
+      "rx_packets": 24607073,
+      "tx_packets": 24500857
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 48700,
+      "MemAvailable": 265888,
+      "Slab": 71644,
+      "SReclaimable": 29652,
+      "SUnreclaim": 41992,
+      "KernelStack": 2032,
+      "PageTables": 3544
+    },
+    "pid": 29457,
+    "time": 1796446307.849148,
+    "clk_tck": 100,
+    "utime_ticks": 1041,
+    "stime_ticks": 444,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 6,
+      "mem_pages": 253
+    },
+    "established": 0,
+    "gc": {
+      "unix_ms": 1796446307872,
+      "heap_size": 26361856,
+      "free_bytes": 5779456,
+      "unmapped_bytes": 905216,
+      "bytes_since_gc": 782288,
+      "total_bytes": 2188997874,
+      "gc_no": 239,
+      "slot_miss": null
+    }
+  },
+  "after": {
+    "raw": "@pid 29457\n@time 1796446339.040659743\n@clk 100\n@stat 29457 (schema_contract) S 1 29457 29457 0 -1 4194560 13590 0 0 0 3041 1295 0 0 20 0 2 0 300781 2350415872 12950 18446744073709551615 95575165095936 95575170185565 140721708774624 0 0 0 0 4096 545343042 0 0 0 17 0 0 0 0 0 0 95575172151792 95575172232216 95575307780096 140721708776774 140721708777091 140721708777091 140721708777410 0\n@smaps Rss: 51776\n@smaps Pss: 49535\n@smaps Anonymous: 44004\n@net rx_bytes 14885302693\n@net tx_bytes 7441628758\n@net rx_packets 25065409\n@net tx_packets 24962532\n@sockstat 5 0 0 6 253\n@meminfo MemTotal: 469220\n@meminfo MemFree: 36608\n@meminfo MemAvailable: 253964\n@meminfo Slab: 71684\n@meminfo SReclaimable: 29672\n@meminfo SUnreclaim: 42012\n@meminfo KernelStack: 2048\n@meminfo PageTables: 3588\n@established 0\n@gc 1796446339064\t36392960\t3575808\t0\t15639920\t6734173891\t494\n",
+    "smaps_kb": {
+      "rss": 51776,
+      "pss": 49535,
+      "anonymous": 44004
+    },
+    "net": {
+      "rx_bytes": 14885302693,
+      "tx_bytes": 7441628758,
+      "rx_packets": 25065409,
+      "tx_packets": 24962532
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 36608,
+      "MemAvailable": 253964,
+      "Slab": 71684,
+      "SReclaimable": 29672,
+      "SUnreclaim": 42012,
+      "KernelStack": 2048,
+      "PageTables": 3588
+    },
+    "pid": 29457,
+    "time": 1796446339.0406597,
+    "clk_tck": 100,
+    "utime_ticks": 3041,
+    "stime_ticks": 1295,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 6,
+      "mem_pages": 253
+    },
+    "established": 0,
+    "gc": {
+      "unix_ms": 1796446339064,
+      "heap_size": 36392960,
+      "free_bytes": 3575808,
+      "unmapped_bytes": 0,
+      "bytes_since_gc": 15639920,
+      "total_bytes": 6734173891,
+      "gc_no": 494,
+      "slot_miss": null
+    }
+  }
+}

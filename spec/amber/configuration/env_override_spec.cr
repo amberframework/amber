@@ -833,6 +833,50 @@ module Amber::Configuration
           config.mailer.adapter.should eq "smtp"
         end
       end
+
+      it "overrides server.request_slots from AMBER_SERVER_REQUEST_SLOTS_* variables" do
+        with_env({
+          "AMBER_SERVER_REQUEST_SLOTS_ENABLED"               => "true",
+          "AMBER_SERVER_REQUEST_SLOTS_COUNT"                 => "16384",
+          "AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE"       => "4096",
+          "AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS" => "0.25",
+        }) do
+          request_slots = EnvOverride.apply_all(AppConfig.new).server.request_slots
+          request_slots.enabled?.should be_true
+          request_slots.count.should eq 16_384
+          request_slots.buffer_bytesize.should eq 4_096
+          request_slots.trim_interval.should eq 250.milliseconds
+        end
+      end
+
+      context "at the boundary: AMBER_SERVER_REQUEST_SLOTS_ENABLED and _POISON_ON_RELEASE at \"1\"" do
+        it "turns both on" do
+          with_env({
+            "AMBER_SERVER_REQUEST_SLOTS_ENABLED"           => "1",
+            "AMBER_SERVER_REQUEST_SLOTS_POISON_ON_RELEASE" => "1",
+          }) do
+            request_slots = EnvOverride.apply_all(AppConfig.new).server.request_slots
+            request_slots.enabled?.should be_true
+            request_slots.poison_on_release?.should be_true
+          end
+        end
+      end
+
+      context "just past the boundary: AMBER_SERVER_REQUEST_SLOTS_ENABLED and _POISON_ON_RELEASE at \"2\"" do
+        it "turns both off, over a YAML value of true" do
+          with_env({
+            "AMBER_SERVER_REQUEST_SLOTS_ENABLED"           => "2",
+            "AMBER_SERVER_REQUEST_SLOTS_POISON_ON_RELEASE" => "2",
+          }) do
+            config = AppConfig.new
+            config.server.request_slots.enabled = true
+            config.server.request_slots.poison_on_release = true
+            request_slots = EnvOverride.apply_all(config).server.request_slots
+            request_slots.enabled?.should be_false
+            request_slots.poison_on_release?.should be_false
+          end
+        end
+      end
     end
   end
 end

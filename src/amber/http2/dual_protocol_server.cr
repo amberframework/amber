@@ -1,3 +1,5 @@
+require "../server/request_loop"
+
 module Amber::HTTP2
   # The `HTTP::Server` Amber starts: it serves HTTP/2 and HTTP/1.1 on the
   # same listeners.
@@ -5,8 +7,9 @@ module Amber::HTTP2
   # Each accepted connection goes through `PrefaceDetection`: a TLS
   # connection that picked `h2` in ALPN, or a plaintext one that opens with
   # the HTTP/2 preface, is served by a `ServeConnection`; every other
-  # connection goes to stdlib's HTTP/1.1 processor exactly as on a plain
-  # `HTTP::Server`. With `server.http2.enabled` false every connection is
+  # connection goes to Amber's HTTP/1.1 loop (`Amber::Server::RequestLoop`;
+  # stdlib's processor before Crystal 1.22), which gives every request a
+  # fresh response. With `server.http2.enabled` false every connection is
   # HTTP/1.1.
   #
   # `#close` drains the HTTP/2 connections (GOAWAY in two phases; open
@@ -31,11 +34,29 @@ module Amber::HTTP2
     # before `#listen`, read-only after.
     @list_of_http2_only_ports : Array(Int32) = [] of Int32
 
-    def initialize(handler : ::HTTP::Handler, @config : Amber::Configuration::HTTP2Config)
+    # The slot pool HTTP/1.1 and HTTP/2 responses take their buffers from, or `nil`
+    # with `server.request_slots` off.
+    getter request_slot_pool : Amber::Server::RequestSlotPool?
+
+    # With *request_slot_pool* each HTTP/1.1 response and each HTTP/2 stream
+    # takes its buffer from it; without one each HTTP/1.1 connection keeps
+    # one buffer of *buffer_bytesize*, and HTTP/2 streams take pooled
+    # outputs with buffers of that size.
+    def initialize(handler : ::HTTP::Handler, @config : Amber::Configuration::HTTP2Config,
+                   @request_slot_pool : Amber::Server::RequestSlotPool? = nil,
+                   buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
       super(handler)
+      # Every HTTP/1.1 request gets a fresh response through Amber's own
+      # loop (`Amber::Server::RequestLoop`); Crystal before 1.22 keeps
+      # stdlib's processor.
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        @processor = Amber::Server::RequestLoop.new(handler, @request_slot_pool, buffer_bytesize)
+      {% end %}
       @http2_handler = handler
       @policy = ConnectionPolicy.new(@config)
-      @response_pool = ResponsePool.new
+      # With request slots on every HTTP/2 stream gets a fresh output whose
+      # buffer is a slot; the pool serves only with them off.
+      @response_pool = ResponsePool.new(buffer_bytesize: buffer_bytesize)
     end
 
     # Serves until the server is closed, then waits for the HTTP/2
@@ -117,8 +138,9 @@ module Amber::HTTP2
       PrefaceDetection.detect(io, @config.serves_h2c?, @policy.preface_timeout)
     end
 
+    # collar: none, private connection entry; driven over h2c by request_slot_http2_fuzz_spec.cr and dual_protocol_server_spec.cr
     private def serve_http2(io : IO, list_of_early_bytes : Bytes) : Nil
-      connection = ServeConnection.new(io, @http2_handler, @policy, @response_pool, list_of_early_bytes)
+      connection = ServeConnection.new(io, @http2_handler, @policy, @response_pool, list_of_early_bytes, request_slot_pool: @request_slot_pool)
       track(connection)
       # Untracked as soon as it is over, even while a handler it serves
       # inline still runs; untracking twice is harmless.

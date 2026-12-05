@@ -6,6 +6,7 @@
 # matching T0 cell, the TLS parameters read from captured ServerHello messages, memory per held
 # idle connection, the 30-minute soak's memory over time, and server start time and memory.
 require "json"
+require "time"
 
 CARD_DIR = File.expand_path(ARGV.fetch(0))
 compare_index = ARGV.index("--compare-round27")
@@ -260,6 +261,15 @@ def http2_probe(path)
   {"server_settings" => settings, "reply_headers" => headers}
 end
 
+# Collections per second of the measured window (environment.json measured_window_utc).
+def collections_per_second(alloc, environment_path)
+  return nil unless alloc["collections"] && File.exist?(environment_path)
+  window = read_json(environment_path)["measured_window_utc"]
+  return nil unless window
+  seconds = Time.parse(window[1]) - Time.parse(window[0])
+  seconds.positive? ? (alloc["collections"] / seconds).round(2) : nil
+end
+
 def run_record(run_dir, soak)
   http2 = http2_cell?(run_dir)
   wanted = RUN_FILES + (http2 ? ["h2load.txt"] : []) + (soak || http2 ? [] : HANDSHAKE_FILES)
@@ -309,6 +319,10 @@ def run_record(run_dir, soak)
     "wire_tx_bytes_per_request_with_ethernet_framing" => wire.dig("per_request", "target_tx_bytes") && wire.dig("per_request", "target_tx_packets") ? (wire.dig("per_request", "target_tx_bytes") + 24 * wire.dig("per_request", "target_tx_packets")).round(1) : nil,
     "cpu_us_per_request" => cpu["cpu_microseconds_per_request"],
     "alloc_bytes_per_request" => alloc["bytes_per_request"],
+    # AC12: collections in the measured window per second of it, and request slot misses (nil before AC12).
+    "collections" => alloc["collections"],
+    "collections_per_second" => collections_per_second(alloc, environment_path),
+    "slot_miss" => alloc["slot_miss_delta"],
     "wire_rx_bytes_per_request" => wire.dig("per_request", "target_rx_bytes"),
     "wire_tx_bytes_per_request" => wire.dig("per_request", "target_tx_bytes"),
     "wire_rx_packets_per_request" => wire.dig("per_request", "target_rx_packets"),
