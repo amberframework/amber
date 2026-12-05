@@ -12,14 +12,23 @@ module Amber::HTTP2
   #   a handler fiber of its own (`Stream#serve`). When the stream it
   #   serves must wait (window, outbound room) or runs past
   #   `INLINE_SERVE_LIMIT`, reading goes on in a new reader fiber;
-  # - the writer fiber: whenever woken, takes every byte the core has queued
-  #   and writes it with one flush, so the frames of many streams leave
-  #   together;
-  # - the watchdog fiber: enforces the preface, idle, header and PING
-  #   timeouts, moves a drain to its second GOAWAY, and shuts the socket
-  #   down when a connection closed by force (a timeout, an abort, an
-  #   error) has not closed within `CLOSE_GRACE_PERIOD` (a client that
-  #   stopped reading).
+  # - the writer: one fiber at a time holds the right to write the socket
+  #   (see `#write_outbound`) and writes every byte the core has queued,
+  #   with one flush, so the frames of many streams leave together. A
+  #   handler that queues frames writes them itself when nobody holds the
+  #   right, so a stream the reader serves inline writes from the reader's
+  #   fiber; the watchdog hands reading off to a new fiber once an inline
+  #   serve runs past its limit, so a write that blocks there does not stop
+  #   reading for long. The reader acting on frames (a PING, a SETTINGS
+  #   change, a window update) and the watchdog never write: they start a
+  #   writer fiber, which ends once nothing is queued. An idle connection
+  #   has no writer fiber. Any error while writing (not only an `IO::Error`)
+  #   gives up the right to write and closes the connection;
+  # - the process-wide `DeadlineWatchdog`: enforces the preface, idle,
+  #   header and PING timeouts, moves a drain to its second GOAWAY, and
+  #   shuts the socket down when a connection closed by force (a timeout,
+  #   an abort, an error) has not closed within `CLOSE_GRACE_PERIOD` (a
+  #   client that stopped reading). One fiber checks every connection.
   #
   # A connection that closes in good order (drained, or the client's
   # GOAWAY) sends every queued byte however slowly the client reads; the
@@ -46,6 +55,8 @@ module Amber::HTTP2
   # `OUTBOUND_HIGH_WATER_BYTESIZE`, waits until the client opens the window
   # or the writer drains the queue.
   class ServeConnection
+    include DeadlineWatchdog::WatchedConnection
+
     # Response bytes queued in the core, not yet taken by the writer, past
     # which handlers wait: it bounds the memory a client that reads slowly
     # can hold on the server.
@@ -116,14 +127,9 @@ module Amber::HTTP2
     @list_of_streams_waiting_for_queue = Set(Stream).new
     @queued_bytesize = 0
     @outbound_copy = Bytes.empty
-    @writer_wakeup = Channel(Nil).new(1)
+    # Signaled once the teardown (see `#tear_down`) is done.
     @writer_stopped = Channel(Nil).new(1)
     @reader_stopped = Channel(Nil).new(1)
-    @watchdog_stop = Channel(Nil).new(1)
-    # Wakes the watchdog when a nearer deadline appears: input stalls inside
-    # a frame, an inline serve starts too late for its next check, a drain
-    # starts, or closing begins.
-    @watchdog_wakeup = Channel(Nil).new(1)
     @highest_stream_id = 0
     @has_received_settings = false
     @incomplete_input_since : Time::Instant? = nil
@@ -141,6 +147,9 @@ module Amber::HTTP2
     # Whether a fiber holds the right to write to the socket (see
     # `#write_outbound`).
     @is_writing = false
+    # Set once a writer took the last right to write of a closing
+    # connection, to close its socket (see `#tear_down`).
+    @has_begun_teardown = false
     # The stream the reader is serving itself (see `#serve_inline`), and
     # when it began; nil while the reader reads.
     @stream_served_inline : Stream? = nil
@@ -221,9 +230,11 @@ module Amber::HTTP2
     # Serves the connection; returns once it is closed.
     # collar: none, driven only over a live socket by the HTTP/2 fuzz and server specs (request_slot_http2_fuzz_spec.cr, dual_protocol_server_spec.cr)
     def perform : Nil
-      spawn(name: "amber.http2.writer") { run_writer }
-      spawn(name: "amber.http2.watchdog") { run_watchdog }
-      wake_writer
+      @lock.synchronize do
+        wake_watchdog
+        # The server preface (SETTINGS) is queued.
+        start_writer
+      end
       # This fiber's reader may hand reading off to another fiber; the
       # connection is over only once the last reader stops.
       @reading_ended.receive unless run_reader(0)
@@ -838,40 +849,55 @@ module Amber::HTTP2
       @list_of_streams_waiting_for_window.clear
     end
 
+    # Starts a writer fiber, unless a fiber holds the right to write, when
+    # the core has bytes queued or the connection is closing (the writer
+    # then closes the socket).
     private def wake_writer : Nil
-      select
-      when @writer_wakeup.send(nil)
-      else
-      end
+      @lock.synchronize { start_writer }
     end
 
+    # As `#wake_writer`, under the lock. The writer fiber holds the right to
+    # write from its start, so no second one starts meanwhile.
+    private def start_writer : Nil
+      return if @is_writing || @has_begun_teardown
+      return unless @is_closing || @core.outbound_bytes > 0
+      @is_writing = true
+      spawn(name: "amber.http2.writer") { run_writer }
+    end
+
+    # Has the process-wide watchdog check this connection now: a nearer
+    # deadline appeared (input stalls inside a frame, an inline serve starts
+    # too late for its next check, a drain starts, or closing begins). Runs
+    # under the lock.
     private def wake_watchdog : Nil
-      select
-      when @watchdog_wakeup.send(nil)
-      else
-      end
+      DeadlineWatchdog::INSTANCE.check_at(self, Time.instant)
     end
 
-    # Writes what the core queues whenever woken, until the connection
-    # closes; then closes the socket.
-    # collar: none, the writer fiber of a live connection; its end (spare returned, backstop run) is driven by spare_output_safety_spec.cr, response_reuse_spec.cr and request_slot_http2_fuzz_spec.cr
+    # Writes what the core queued, holding the right to write from its
+    # start; once nothing is left it ends, or, when the connection is
+    # closing, closes the socket (`#tear_down`).
+    # collar: none, the writer fiber of a live connection; its teardown (spare returned, backstop run) is driven by spare_output_safety_spec.cr, response_reuse_spec.cr and request_slot_http2_fuzz_spec.cr
     private def run_writer : Nil
-      loop do
-        @writer_wakeup.receive
-        write_outbound
-        break if closing?
+      must_tear_down = begin
+        write_queued_bytes
+      rescue error : IO::Error
+        Log.debug { "HTTP/2 connection write ended: #{error.message}" }
+        give_up_writing(error)
+      rescue error
+        # Not a closed or timed-out socket: a TLS failure that is no
+        # `IO::Error`, or a bug in the write path. The connection still
+        # closes, so `#perform` returns and the server lets it go.
+        Log.error(exception: error) { "HTTP/2 connection write failed" }
+        give_up_writing(error)
       end
-      # A last pass for frames queued while the flag was set, after any
-      # handler still writing has finished: a handler that gives up the
-      # right to write while the connection closes wakes this fiber.
-      loop do
-        write_outbound
-        break unless @lock.synchronize { @is_writing }
-        @writer_wakeup.receive
-      end
-    rescue error : IO::Error
-      Log.debug { "HTTP/2 connection write ended: #{error.message}" }
-    ensure
+      tear_down if must_tear_down
+    end
+
+    # Ends the connection; no frame is written after this. Closes the
+    # socket lingering, gives the spare output back to the server's pool
+    # and runs the block given to `#when_over`. Runs once, in the fiber
+    # that took the last right to write of a closing connection.
+    private def tear_down : Nil
       spare_output = @lock.synchronize do
         @is_over = true
         abort_streams
@@ -890,6 +916,8 @@ module Amber::HTTP2
       if when_over = @when_over
         when_over.call
       end
+    ensure
+      # `#shut_down` waits for this, whatever went wrong above.
       @writer_stopped.send(nil)
     end
 
@@ -901,38 +929,67 @@ module Amber::HTTP2
       @when_over = block
     end
 
-    private def closing? : Bool
-      @lock.synchronize { @is_closing }
-    end
-
     # Writes and flushes what the core has queued, until nothing is left.
     # One fiber writes at a time: when another holds the right, it returns
-    # at once, and that fiber takes these bytes too before it lets go.
+    # at once, and that fiber takes these bytes too before it lets go. A
+    # sender (a handler queuing its frames) calls this, which for a stream
+    # served inline is the reader's fiber; there the watchdog hands reading
+    # off once the inline serve limit passes. The reader acting on frames
+    # and the watchdog call `#wake_writer` instead, since a reader blocked
+    # on a socket write could wait forever on a client that is itself
+    # blocked writing. A write that raises anything gives up the right and
+    # closes the connection, then raises on to the sender.
     private def write_outbound : Nil
       @lock.synchronize do
-        return if @is_writing
+        return if @is_writing || @has_begun_teardown
         @is_writing = true
       end
+      must_tear_down = begin
+        write_queued_bytes
+      rescue error
+        spawn(name: "amber.http2.writer") { tear_down } if give_up_writing(error)
+        raise error
+      end
+      # The connection closed meanwhile: its socket closes in a fiber of its
+      # own, so this sender does not wait for the client to close.
+      spawn(name: "amber.http2.writer") { tear_down } if must_tear_down
+    end
+
+    # Writes what the core queued, holding the right to write, until nothing
+    # is left; then gives the right up. Returns `true` when the connection
+    # is closing by then: the caller tears it down.
+    private def write_queued_bytes : Bool
       loop do
-        outbound = take_queued_bytes
-        break if outbound.empty?
+        outbound, must_tear_down = take_queued_bytes
+        return must_tear_down if outbound.empty?
         @socket.write(outbound)
         @socket.flush
       end
-    rescue error : IO::Error
+    end
+
+    # Gives up the right to write after a failed write and closes the
+    # connection by force. Returns `true` when the caller must tear it down.
+    private def give_up_writing(error : Exception) : Bool
       @lock.synchronize do
         @is_writing = false
         begin_closing("write failed: #{error.message}", is_forced: true)
+        take_teardown
       end
-      wake_writer
-      raise error
+    end
+
+    # Returns `true`, once, when the connection is closing: the caller tears
+    # it down, and no fiber writes after that. Runs under the lock.
+    private def take_teardown : Bool
+      return false if @has_begun_teardown || !@is_closing
+      @has_begun_teardown = true
     end
 
     # Copies what the core has queued into the writer's own buffer, so the
     # socket write runs without the lock, and lets waiting handlers queue
     # more. With nothing queued, it gives up the right to write and returns
-    # an empty slice.
-    private def take_queued_bytes : Bytes
+    # an empty slice, with `true` when the caller must tear the connection
+    # down (see `#take_teardown`).
+    private def take_queued_bytes : {Bytes, Bool}
       @lock.synchronize do
         copy = Bytes.empty
         # The core reuses its buffer, so the bytes are copied out under the
@@ -949,12 +1006,12 @@ module Amber::HTTP2
           @list_of_streams_waiting_for_queue.each(&.wake_sender)
           @list_of_streams_waiting_for_queue.clear
         end
+        must_tear_down = false
         if copy.empty?
           @is_writing = false
-          # The writer's last pass waits for this right.
-          wake_writer if @is_closing
+          must_tear_down = take_teardown
         end
-        copy
+        {copy, must_tear_down}
       end
     end
 
@@ -1017,36 +1074,29 @@ module Amber::HTTP2
       end
     end
 
-    # Stops the writer and watchdog once the reader is done.
+    # Closes the connection once the reader is done, and waits for its
+    # teardown.
     private def shut_down : Nil
       @lock.synchronize do
         abort_streams
         begin_closing("reading ended")
+        start_writer
       end
-      wake_writer
       @writer_stopped.receive
-      select
-      when @watchdog_stop.send(nil)
-      else
-      end
+      DeadlineWatchdog::INSTANCE.forget(self)
     end
 
-    # Checks the timeouts, sleeping until the next deadline in between.
-    private def run_watchdog : Nil
-      loop do
-        pause = @lock.synchronize do
-          next_pause = check_deadlines
-          @watchdog_due_at = next_pause ? Time.instant + next_pause : nil
-          next_pause
-        end
-        wake_writer
-        break unless pause
-        select
-        when @watchdog_stop.receive
-          break
-        when @watchdog_wakeup.receive
-        when timeout(pause)
-        end
+    # :nodoc:
+    #
+    # Called by `DeadlineWatchdog`: acts on every deadline that has passed,
+    # starts the writer for the frames that queued, and returns how long
+    # until the next check, or nil once the connection is over.
+    def check_deadlines_for_watchdog : Time::Span?
+      @lock.synchronize do
+        pause = check_deadlines
+        @watchdog_due_at = pause ? Time.instant + pause : nil
+        start_writer
+        pause
       end
     end
 
