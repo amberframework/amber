@@ -29,6 +29,13 @@ private class TLSClientSpecHandler
     case request.path
     when "/hello"
       response.print "hello #{request.version}"
+    when "/stray"
+      # More than the declared length, in the same TLS record: what follows
+      # "ok" looks like a whole second response.
+      response.content_length = 2
+      response.print "okHTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nSTRAY!"
+    when "/remote_port"
+      response.print request.remote_address.as?(Socket::IPAddress).try(&.port)
     when "/echo"
       body = request.body.try(&.gets_to_end) || ""
       response.headers["X-Body-Bytesize"] = body.bytesize.to_s
@@ -136,6 +143,36 @@ report("http1_stream") do
 end
 report("http1_after_stream") { http1_client.get("/hello").body }
 http1_client.close
+
+# A response with decrypted bytes past its end (closes_a_tls_session_holding_unread_plaintext_before_reuse):
+# the next request on the client must get its own response, on a new
+# connection, never the stray bytes.
+stray_client = Amber::HTTP2::Client.new("localhost", http1_address.port, client_context(ca_file))
+report("http1_stray_first") { stray_client.get("/stray").body }
+report("http1_stray_second") { stray_client.get("/hello").body }
+report("http1_stray_new_connection") do
+  first_port = stray_client.get("/remote_port").body
+  second_port = stray_client.get("/remote_port").body
+  first_port != second_port
+end
+stray_client.close
+
+# The TCP socket under a TLS session counts the bytes Beryl writes through
+# it: the handshake, then each record, below the TLS layer.
+counted_tcp_socket = Amber::HTTP2::Client::UpstreamSocket.new("127.0.0.1", http1_address.port)
+counted_tcp_socket.sync = false
+counted_tls_context = client_context(ca_file)
+counted_tls_context.alpn_protocols = ["http/1.1"]
+counted_tls_socket = ::Beryl::TLS::Socket::Client.new(counted_tcp_socket, counted_tls_context, sync_close: true, hostname: "localhost")
+report("tls_counted_bytes") do
+  after_handshake = counted_tcp_socket.count_of_bytes_written
+  counted_tls_socket << "GET /hello HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+  counted_tls_socket.flush
+  after_request = counted_tcp_socket.count_of_bytes_written
+  HTTP::Client::Response.from_io(counted_tls_socket)
+  after_handshake > 0 && after_request - after_handshake > 50
+end
+counted_tls_socket.close
 
 # A request blocked writing a large body over TLS (the server reads none of
 # it): `close` must return at once, without waiting on the TLS socket's

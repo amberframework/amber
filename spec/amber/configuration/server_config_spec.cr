@@ -247,6 +247,7 @@ module Amber::Configuration
 
       it "reads the keep-alive, request head, request body and write timeouts from YAML" do
         config = ServerConfig.from_yaml(<<-YAML)
+        max_connections: 2000
         keep_alive_timeout_seconds: 60
         keep_alive_timeout_under_pressure_seconds: 5
         request_head_timeout_seconds: 10
@@ -259,6 +260,17 @@ module Amber::Configuration
         config.request_head_timeout_seconds.should eq 10
         config.request_body_timeout_seconds.should eq 30
         config.write_timeout_seconds.should eq 30
+        config.validate!
+      end
+
+      it "rejects keep_alive_timeout_under_pressure_seconds without max_connections" do
+        config = ServerConfig.new
+        config.keep_alive_timeout_under_pressure_seconds = 5
+        expect_raises(Amber::Exceptions::ConfigurationError, /keep_alive_timeout_under_pressure_seconds needs server.max_connections above 0/) do
+          config.validate!
+        end
+
+        config.max_connections = 2_000
         config.validate!
       end
 

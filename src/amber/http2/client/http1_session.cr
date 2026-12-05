@@ -143,16 +143,21 @@ module Amber::HTTP2
 
       # Whether nothing the server sent waits unread: the read buffer is
       # empty, and a probe of the receive queue that never waits finds it
-      # empty and open. Over TLS a byte in the queue may be a session ticket
-      # or a KeyUpdate that the TLS layer reads with the next response, so
-      # there only a closed or failed connection counts.
+      # empty and open.
+      #
+      # Over TLS this is always false, so a TLS HTTP/1.1 session is closed
+      # after each response instead of kept: decrypted bytes the server sent
+      # past the response can sit in the TLS socket's own buffers, where
+      # neither the TCP read buffer nor the receive queue shows them, and the
+      # next request would read them as its response.
       def holds_no_unread_bytes? : Bool
-        state = @tcp_socket.probe_receive_queue
-        if plaintext?
-          @tcp_socket.count_of_buffered_bytes == 0 && state.empty?
-        else
-          state.empty? || state.holds_bytes?
-        end
+        # BERYL-0.2.8: once Amber pins Beryl 0.2.8, replace this line with
+        # `return tls_socket.count_of_unread_plaintext_bytes == 0 &&
+        # @tcp_socket.count_of_buffered_bytes == 0 && @tcp_socket.probe_receive_queue.empty?`
+        # for the TLS socket (`Beryl::TLS::Socket#count_of_unread_plaintext_bytes`).
+        return false unless plaintext?
+
+        @tcp_socket.count_of_buffered_bytes == 0 && @tcp_socket.probe_receive_queue.empty?
       end
 
       # The error to raise for *error*, raised while the request was written.

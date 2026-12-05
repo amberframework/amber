@@ -382,9 +382,10 @@ that the client offers. AES-128-GCM comes first by default, the cheapest
 cipher per record on x86_64 and arm64 servers. The key exchange groups are
 `X25519MLKEM768` (the post-quantum hybrid of ML-KEM-768 and X25519, which
 current browsers and Cloudflare offer first), then `x25519`, then
-`secp256r1`; a client without the hybrid gets X25519 in the same round
-trip. An app that wants classical groups only lists `x25519` and
-`secp256r1`. `ssl.session_ticket_count` is how many session tickets the
+`secp256r1`. A client that supports the hybrid but sent no key share for it
+gets one HelloRetryRequest; a client that does not list it gets X25519 in
+the same round trip. An app that wants classical groups only lists `x25519`
+and `secp256r1`. `ssl.session_ticket_count` is how many session tickets the
 server sends after a full handshake, so a returning client can resume
 without one; one is enough for a browser, and each extra ticket is another
 record on every new connection. The listener offers ALPN as `server.http2` below describes (`h2` and

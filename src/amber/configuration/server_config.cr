@@ -23,8 +23,10 @@ module Amber::Configuration
     # X25519MLKEM768 first: the hybrid of ML-KEM-768 and X25519
     # (draft-ietf-tls-ecdhe-mlkem) holds against an attacker who records
     # traffic today and has a quantum computer later, and current browsers
-    # send a key share for it. A client without it gets X25519, the cheapest
-    # classical exchange, in the same round trip.
+    # send a key share for it. A client that supports the hybrid but sent no
+    # key share for it gets one HelloRetryRequest; a client that does not
+    # list it gets X25519, the cheapest classical exchange, in the same
+    # round trip.
     DEFAULT_KEY_EXCHANGE_GROUPS = ["X25519MLKEM768", "x25519", "secp256r1"]
 
     # One ticket per full handshake: a client resumes with one, and each
@@ -381,6 +383,12 @@ module Amber::Configuration
       unless @keep_alive_timeout_under_pressure_seconds >= 0
         raise Amber::Exceptions::ConfigurationError.new(
           "server.keep_alive_timeout_under_pressure_seconds must be 0 (off) or more, got #{@keep_alive_timeout_under_pressure_seconds}"
+        )
+      end
+
+      if @keep_alive_timeout_under_pressure_seconds > 0 && @max_connections == 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.keep_alive_timeout_under_pressure_seconds needs server.max_connections above 0"
         )
       end
 

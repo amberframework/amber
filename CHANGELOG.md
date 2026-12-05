@@ -6,9 +6,10 @@
   `server.ssl.key_exchange_groups` accepts `X25519MLKEM768` (the hybrid of
   ML-KEM-768 and X25519, draft-ietf-tls-ecdhe-mlkem), and the default list
   is now `["X25519MLKEM768", "x25519", "secp256r1"]`: a browser or
-  Cloudflare that offers the hybrid gets it, any other client X25519 in
-  the same round trip. An app that wants classical groups only lists
-  `x25519` and `secp256r1`.
+  Cloudflare that offers the hybrid gets it. A client that supports the
+  hybrid but sent no key share for it gets one HelloRetryRequest; a client
+  that does not list it gets X25519 in the same round trip. An app that
+  wants classical groups only lists `x25519` and `secp256r1`.
 - **Idle keep-alive connections give way under pressure.**
   `server.keep_alive_timeout_under_pressure_seconds` (or
   `AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS`, default 0 =
@@ -24,7 +25,10 @@
   block raises or returns before the end of the body (the client no longer
   reads up to 64 KiB of a body the caller left; `MAX_HTTP1_DRAIN_BYTESIZE`
   is gone), when the response is not framed by a length or a complete
-  chunked body, and when bytes the server sent wait unread. An idle
+  chunked body, when the response body cannot be decoded, and when bytes
+  the server sent wait unread. Over TLS a session is closed after each
+  response for now, until Beryl can report the decrypted bytes it holds
+  unread (Beryl 0.2.8). An idle
   connection is used again only within `http1_idle_timeout` (default 30 s)
   and after a probe of its socket that never waits (recv(2) with
   `MSG_PEEK | MSG_DONTWAIT`) finds it open and empty. A request whose
@@ -145,7 +149,7 @@ the same step. Notes: `RELEASE_NOTES_V2_BETA18.md`.
   on an earlier beta ignores these keys (they are read only by this release
   and later).
 - **Mica and Beryl are shard dependencies.** Amber depends on the tagged
-  Mica (0.4.0) and Beryl (0.2.6) shards, pinned by commit and checksum in
+  Mica (0.4.0) and Beryl (0.2.7) shards, pinned by commit and checksum in
   `shard.lock`, instead of carrying copies under `src/amber/vendor`. The
   vendored namespaces `Amber::Mica` and `Amber::Beryl` are gone: code that
   named them uses `Mica` and `Beryl` (for example

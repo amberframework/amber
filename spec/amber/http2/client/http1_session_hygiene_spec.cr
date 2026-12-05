@@ -154,6 +154,85 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
     end
   end
 
+  it "keeps the session after a chunked body read to its end (keeps_the_session_after_a_chunked_body_read_to_its_end)" do
+    server = ScriptedHTTP1Server.new do |socket, _index, scripted|
+      while scripted.read_request(socket)
+        socket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n".to_slice)
+        socket.flush
+      end
+    end
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      3.times { client.get("/") { |response| response.body_io.gets_to_end.should eq "ok" } }
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 1
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "closes the session when the block leaves part of a chunked body (closes_the_session_when_the_block_leaves_part_of_a_chunked_body)" do
+    server = ScriptedHTTP1Server.new do |socket, _index, scripted|
+      while scripted.read_request(socket)
+        socket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nokok\r\n0\r\n\r\n".to_slice)
+        socket.flush
+      end
+    end
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      2.times { client.get("/") { |response| response.body_io.read(Bytes.new(2)) } }
+      server.accepted_count.get.should eq 2
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "closes the session after a body that runs to the end of the connection (closes_the_session_after_a_body_that_runs_to_the_end_of_the_connection)" do
+    # No length and not chunked, though the server says keep-alive: the
+    # body ends only when the server closes, so the session is never kept.
+    server = ScriptedHTTP1Server.new do |socket, _index, scripted|
+      scripted.read_request(socket)
+      socket.write("HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n\r\nok".to_slice)
+      socket.flush
+      socket.close_write
+      sleep 200.milliseconds
+    end
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+    begin
+      2.times { client.get("/") { |response| response.body_io.gets_to_end.should eq "ok" } }
+      server.accepted_count.get.should eq 2
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "closes the session when the response cannot be decoded (closes_the_session_when_the_response_cannot_be_decoded)" do
+    server = ScriptedHTTP1Server.new do |socket, index, scripted|
+      while scripted.read_request(socket)
+        if index == 0
+          socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 12\r\n\r\nnot gzip at ".to_slice)
+          socket.flush
+        else
+          scripted.answer_ok(socket)
+        end
+      end
+    end
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_http1_connections: 1, read_timeout: 2.seconds)
+    begin
+      expect_raises(Amber::HTTP2::Client::DecodingError) { client.get("/") }
+      # With one connection allowed, a session left busy would make this
+      # request wait out its clock.
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 2
+    ensure
+      client.close
+      server.close
+    end
+  end
+
   it "closes a session holding unread bytes before reuse (closes_a_session_holding_unread_bytes_before_reuse)" do
     server = ScriptedHTTP1Server.new do |socket, index, scripted|
       while scripted.read_request(socket)
@@ -263,6 +342,33 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
       client.get("/").body.should eq "ok"
       server.accepted_count.get.should eq 2
       server.list_of_requests_seen.should eq ["GET", "GET", "GET"]
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "retries on a newly opened connection, never on another idle one (retries_on_a_fresh_connection_never_another_idle_one)" do
+    server = answering_every_request
+    client = Amber::HTTP2::Client.new("127.0.0.1", server.port, max_retries: 1)
+    begin
+      # Two idle sessions: two requests at once, each on its own connection.
+      list_of_done = Channel(Nil).new(2)
+      2.times do
+        spawn do
+          client.get("/") { |response| sleep 100.milliseconds; response.body_io.gets_to_end }
+          list_of_done.send(nil)
+        end
+      end
+      2.times { list_of_done.receive }
+      server.accepted_count.get.should eq 2
+      client.spec_list_of_idle_tcp_sockets.size.should eq 2
+
+      # Both idle connections fail at their first write; the retry must
+      # open a third connection rather than take the other broken one.
+      client.spec_list_of_idle_tcp_sockets.each(&.close_write)
+      client.get("/").body.should eq "ok"
+      server.accepted_count.get.should eq 3
     ensure
       client.close
       server.close
@@ -418,6 +524,46 @@ describe Amber::HTTP2::Client::UpstreamSocket do
       socket.flush
       socket.count_of_bytes_written.should eq 100
       peer.read_fully(Bytes.new(100))
+    ensure
+      socket.close
+      peer.close
+      server.close
+    end
+  end
+
+  it "counts a single write larger than the write buffer, which skips the buffer" do
+    server = TCPServer.new("127.0.0.1", 0)
+    socket = Amber::HTTP2::Client::UpstreamSocket.new("127.0.0.1", server.local_address.port)
+    peer = server.accept
+    begin
+      socket.sync = false
+      has_read_all = Channel(Nil).new(1)
+      spawn do
+        peer.read_fully(Bytes.new(200_000))
+        has_read_all.send(nil)
+      end
+      socket.write(Bytes.new(200_000, 7_u8))
+      socket.flush
+      has_read_all.receive
+      socket.count_of_bytes_written.should eq 200_000
+    ensure
+      socket.close
+      peer.close
+      server.close
+    end
+  end
+
+  it "counts every write when the socket is unbuffered (sync = true)" do
+    server = TCPServer.new("127.0.0.1", 0)
+    socket = Amber::HTTP2::Client::UpstreamSocket.new("127.0.0.1", server.local_address.port)
+    peer = server.accept
+    begin
+      socket.sync = true
+      socket << "abc"
+      socket.count_of_bytes_written.should eq 3
+      socket << "defg"
+      socket.count_of_bytes_written.should eq 7
+      peer.read_fully(Bytes.new(7))
     ensure
       socket.close
       peer.close

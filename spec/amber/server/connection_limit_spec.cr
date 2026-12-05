@@ -431,8 +431,11 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       wait_for_open_connections(limit, 10)
 
       # Every slot is held by an idle keep-alive connection, so the new
-      # client waits in the backlog until the reaper sheds idle ones (it
-      # sheds until fewer than 90% of the slots are open, not all of them).
+      # client waits in the backlog until the reaper sheds idle ones: each
+      # scan that finds at least 90% of the slots open closes every
+      # keep-alive connection idle longer than the shortened timeout. The
+      # connections went idle one after another, so a scan may close only
+      # some of them before the server drops below 90%.
       started_at = Time.instant
       new_socket = TCPSocket.new("127.0.0.1", port)
       begin

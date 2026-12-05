@@ -736,11 +736,14 @@ module Amber::HTTP2
       raw_response = exchange.response
       headers = raw_response.headers
       raw_body = raw_response.body_io?.try { |stdlib_body| HTTP1Body.new(session, stdlib_body) }
-      body_io = raw_body ? decoded(raw_body, headers, decodes_response, settings, closes_raw_body: false) : nil
-      response = ::HTTP::Client::Response.new(raw_response.status, nil, headers, raw_response.status_message,
-        raw_response.version, body_io)
+      body_io = nil
       has_block_returned = false
       begin
+        # Inside the begin: a body the decoder refuses (`DecodingError`)
+        # still closes the session and gives it back.
+        body_io = raw_body ? decoded(raw_body, headers, decodes_response, settings, closes_raw_body: false) : nil
+        response = ::HTTP::Client::Response.new(raw_response.status, nil, headers, raw_response.status_message,
+          raw_response.version, body_io)
         value = yield response
         has_block_returned = true
         value

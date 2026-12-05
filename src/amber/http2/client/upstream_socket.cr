@@ -58,6 +58,13 @@ module Amber::HTTP2
 
       # Writes *slice* as `Socket#unbuffered_write` does, one write(2) at a
       # time, counting the bytes each one returned.
+      #
+      # It mirrors stdlib `src/socket.cr` `Socket#unbuffered_write` (line 580
+      # in Crystal 1.22.3, 525 in 1.20.0) and reads `IO::Buffered`'s
+      # `@in_buffer_rem`. Check both again on every toolchain move: a write
+      # path that bypassed this method would count no bytes, and the client
+      # could then send a POST again that the server already took. The
+      # specs in `http1_session_hygiene_spec.cr` pin each write path.
       private def unbuffered_write(slice : Bytes) : Nil
         until slice.empty?
           count = @fd_lock.write { system_write(slice) }
