@@ -128,7 +128,7 @@ def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb
   abort "#{out_dir} exists" if File.exist?(out_dir)
   FileUtils.mkdir_p(File.join(out_dir, "session"))
   generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{session_id}")
-  render_generated(generated)
+  render_generated(generated, compilers: [plan.fetch("compiler")])
   amber_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
   record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_harness_commit" => amber_commit,
             "kit_repository" => "amberframework/amber_game_kit", "kit_commit" => kit_commit, "relay_amber_commit" => amber_for_relay,

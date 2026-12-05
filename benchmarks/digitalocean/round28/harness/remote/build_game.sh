@@ -11,7 +11,9 @@
 # bin/game_relay_LABEL, its proof into results/build/game-LABEL and its static folder into
 # relay_public_LABEL; without it the paths are AC5's (kit, game_relay, game, relay_public).
 # RELAY_ENTRY is the relay's main file relative to sample_game/relay (default src/relay.cr);
-# BUILD_GENERATOR "no" skips relay_load.
+# BUILD_GENERATOR "no" skips relay_load. relay_load builds from sample_game/relay as
+# lib/amber_game_kit/tooling/relay_load/relay_load_main.cr (as its header documents): the kit root
+# has no lib/, and relay_load's HTTP/2 transport requires Amber from the relay's lib/.
 set -euo pipefail
 ROOT=/opt/amber-bench
 CHAIN="$1"; RELAY_FLAGS="$2"; GENERATOR_FLAGS="$3"; LABEL="${4:-}"; RELAY_ENTRY="${5:-src/relay.cr}"; BUILD_GENERATOR="${6:-yes}"
@@ -32,11 +34,11 @@ echo "cd sample_game/relay && $CRYSTAL build $RELAY_ENTRY $RELAY_FLAGS -o $ROOT/
 start=$(date +%s)
 env CRYSTAL_CACHE_DIR=/tmp/cc-relay-${LABEL:-game} "$CRYSTAL" build $RELAY_ENTRY $RELAY_FLAGS -o $ROOT/bin/$RELAY > $OUT/relay-build.log 2>&1 || { tail -40 $OUT/relay-build.log; exit 1; }
 echo "$(( $(date +%s) - start ))" > $OUT/relay-build-seconds.txt
-cd $KIT
 if [ "$BUILD_GENERATOR" = "yes" ]; then
-echo "$CRYSTAL build tooling/relay_load/relay_load_main.cr $GENERATOR_FLAGS -o $ROOT/bin/relay_load" > $OUT/generator-build-command.txt
+GENERATOR_ENTRY=lib/amber_game_kit/tooling/relay_load/relay_load_main.cr
+echo "cd sample_game/relay && $CRYSTAL build $GENERATOR_ENTRY $GENERATOR_FLAGS -o $ROOT/bin/relay_load" > $OUT/generator-build-command.txt
 start=$(date +%s)
-env CRYSTAL_CACHE_DIR=/tmp/cc-relay-load "$CRYSTAL" build tooling/relay_load/relay_load_main.cr $GENERATOR_FLAGS -o $ROOT/bin/relay_load > $OUT/generator-build.log 2>&1 || { tail -40 $OUT/generator-build.log; exit 1; }
+env CRYSTAL_CACHE_DIR=/tmp/cc-relay-load "$CRYSTAL" build $GENERATOR_ENTRY $GENERATOR_FLAGS -o $ROOT/bin/relay_load > $OUT/generator-build.log 2>&1 || { tail -40 $OUT/generator-build.log; exit 1; }
 echo "$(( $(date +%s) - start ))" > $OUT/generator-build-seconds.txt
 fi
 # The relay serves its page's static folder from its working directory.

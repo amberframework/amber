@@ -79,8 +79,25 @@ def binary_flags(plan, spec)
   spec.fetch("build_flags", plan["build_flags"])
 end
 
+# The compilers a round28.rb session builds with: the cells file's default and each binary's own.
+def session_compilers(plan)
+  binaries = plan.fetch("binaries", {"head" => {"commit" => "HEAD"}})
+  ([plan["compiler"]] + binaries.values.map { |spec| binary_compiler(plan, spec) }).compact.uniq
+end
+
+# The compilers.tsv lines for *list_of_compilers* (names in tools.lock.json "compilers"): only the
+# compilers a session builds with are installed. The builder has one Homebrew prefix, which holds
+# one agent-crystal version, so a session may name at most one Homebrew compiler.
+def compilers_tsv(list_of_compilers)
+  list_of_compilers.each { |chain| abort "compiler #{chain} is not in tools.lock.json compilers" unless LOCK.fetch("compilers").key?(chain) }
+  homebrew = list_of_compilers.select { |chain| LOCK.dig("compilers", chain, "homebrew") }
+  abort "compilers #{homebrew.join(" and ")} both install agent-crystal from Homebrew; one session can use only one of them" if homebrew.size > 1
+  list_of_compilers.map { |chain| compiler_line(chain, LOCK.dig("compilers", chain)) }.join
+end
+
 # The remote scripts read plain text rendered from the lock, so the base image needs no JSON tool.
-def render_generated(dir)
+# *compilers* are the compilers the session builds with (compilers_tsv).
+def render_generated(dir, compilers:)
   FileUtils.rm_rf(dir)
   FileUtils.mkdir_p(dir)
   LOCK.fetch("apt").each do |role, rows|
@@ -88,7 +105,7 @@ def render_generated(dir)
   end
   LOCK.fetch("apt_wanted").each { |role, names| File.write(File.join(dir, "apt-wanted-#{role}.txt"), names.join("\n") + "\n") }
   File.write(File.join(dir, "downloads.tsv"), LOCK.fetch("downloads").map { |name, d| "#{name}\t#{d["url"]}\t#{d["sha256"]}\n" }.join)
-  File.write(File.join(dir, "compilers.tsv"), LOCK.fetch("compilers").map { |chain, c| compiler_line(chain, c) }.join)
+  File.write(File.join(dir, "compilers.tsv"), compilers_tsv(compilers))
   File.write(File.join(dir, "h2tools-sources.txt"), LOCK.fetch("h2tools", {}).fetch("sources", []).join("\n") + "\n")
 end
 
@@ -350,7 +367,7 @@ def session(cells_path, alongside)
   out_dir = File.join(ROUND28, card, session_id)
   FileUtils.mkdir_p(File.join(out_dir, "session"))
   generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{session_id}") # one folder per session: concurrent sessions each render, build and copy their own
-  render_generated(generated)
+  render_generated(generated, compilers: session_compilers(plan))
   amber_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
   record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_commit" => amber_commit,
             "cells_file" => File.basename(cells_path), "plan" => plan, "lock" => LOCK,
@@ -619,7 +636,7 @@ def resolve(cells_path)
   $scope = session_id # its cleanup removes only its own droplets and VPC
   expiry = (Time.now.utc + 3600).strftime("%Y%m%d%H%M")
   generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{session_id}")
-  render_generated(generated)
+  render_generated(generated, compilers: []) # resolve installs packages only
   begin
     vpc = create_vpc(session_id, plan.fetch("region"))
     roles = {"loadgen" => plan.fetch("loadgen_size"), "target" => plan.fetch("target_size")}

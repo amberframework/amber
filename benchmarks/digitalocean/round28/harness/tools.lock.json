@@ -77,6 +77,30 @@
           "scripts/install_released_crystal_alpha.sh": "4f49a30ddd16f6f1c670a90b212f4a50f5533991d9adac9b25b70b2c19808da7"
         }
       }
+    },
+    "D-new-9": {
+      "homebrew": {
+        "brew_commit": "f0d978b35cf8803c7f3ac877e051949767470cd1",
+        "core_commit": "47c8ff00cad50e517123a6e5b5f17187e39a8a62",
+        "tap": "crimson-knight/homebrew-agent-crystal",
+        "tap_commit": "e8907f00cbf3f3fc76b6aa254c2a0ee76d7f9c1f",
+        "compiler_version": "1.22.3-incremental-9",
+        "bottle_sha256_in_formula": {
+          "x86_64_linux": "fee951e02aff593dbf5c91b44092a7b6fbddbc0a3a7e824356ce0a751e29886a",
+          "arm64_linux": "a7e1a8ce3b9e547cd0845eef884235be7285beecdfbb3119e1026540ae7eef80",
+          "arm64_tahoe": "27858db8b0e88a4397b8fa11d22590d16bf3c91fe046bfd4b2d4bf139b77d7d8"
+        },
+        "bottle_sha256_note": "the bottle lines of Formula/agent-crystal.rb at tap_commit (version 1.22.3-incremental-9, no revision); Homebrew refuses a bottle whose sha256 differs. The droplets pour x86_64_linux; the Mac minis poured arm64_tahoe and matched it (AC11 mini-toolchain.md). The formula's depends_on list is the same as at D-new's tap commit, so D-new's brew and core commits serve it."
+      },
+      "description": "crystal-alpha 1.22.3-incremental-9 (the kit's toolchain.lock.json compiler since kit#16): D-new's chain (Mica, Beryl, no OpenSSL or PCRE2) one release later. Installed by the same vendored amber_cli installer; a session uses D-new or D-new-9, never both (one Homebrew prefix holds one agent-crystal version).",
+      "installer_source": {
+        "repository": "amberframework/amber_cli",
+        "commit": "b70496c5e0e2e7932239fcdca91ff47c975070cf",
+        "files": {
+          "scripts/homebrew_pinned.sh": "30dcecf821392109df75cc2125e970d6a5817d2c621878cafdaf4336c94e63bb",
+          "scripts/install_released_crystal_alpha.sh": "4f49a30ddd16f6f1c670a90b212f4a50f5533991d9adac9b25b70b2c19808da7"
+        }
+      }
     }
   },
   "apt": {
