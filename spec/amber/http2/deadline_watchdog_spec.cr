@@ -229,17 +229,23 @@ describe Amber::HTTP2::DeadlineWatchdog do
       connection.watchdog_woken_by_abort = watchdog
       connection.raises_on_every_check = true
       watchdog.check_at(connection, Time.instant)
-      started_at = Time.instant
-      # Before the retry delay won over the check for now that the abort
-      # queues, the watchdog fiber re-checked in a loop and this fiber never
-      # ran again.
-      10.times { sleep 20.milliseconds }
-      (Time.instant - started_at).should be < 1.second
-      list_of_checked_at = connection.list_of_checked_at
-      list_of_checked_at.size.should be >= 2
-      list_of_checked_at.size.should be <= 8
-      list_of_checked_at.each_cons_pair { |earlier, later| (later - earlier).should be >= 50.milliseconds }
-      watchdog.forget(connection)
+      begin
+        # Before the retry delay won over the check for now that the abort
+        # queues, the watchdog fiber re-checked in a loop and this fiber
+        # never ran again (the spec hung). Slow CI runners oversleep, so the
+        # bound on the elapsed time is loose; the spacing of the checks is
+        # what holds the rule.
+        started_at = Time.instant
+        10.times { sleep 20.milliseconds }
+        elapsed = Time.instant - started_at
+        elapsed.should be < 5.seconds
+        list_of_checked_at = connection.list_of_checked_at
+        list_of_checked_at.size.should be >= 2
+        list_of_checked_at.size.should be <= (elapsed / 50.milliseconds).to_i + 2
+        list_of_checked_at.each_cons_pair { |earlier, later| (later - earlier).should be >= 50.milliseconds }
+      ensure
+        watchdog.forget(connection)
+      end
     end
   end
 
