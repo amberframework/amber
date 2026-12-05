@@ -15,20 +15,29 @@ module Amber
     # - *keep_alive* (`server.keep_alive_timeout_seconds`): how long a
     #   keep-alive connection may wait for the first byte of its next
     #   request. Without it, that wait uses *request_head*.
+    # - *keep_alive_under_pressure*
+    #   (`server.keep_alive_timeout_under_pressure_seconds`): how long a
+    #   keep-alive connection may wait for its next request while the
+    #   server holds at least `ConnectionReaper::PRESSURE_PERCENT` of its
+    #   `max_connections`, so idle browsers give their slots to new
+    #   clients under load.
     #
     # The app's own work on a request has no deadline. A connection upgraded
     # to a WebSocket, or handed to HTTP/2, has none from this layer; its own
     # ping, close and `server.http2` rules apply.
     record ConnectionTimeouts, keep_alive : Time::Span? = nil, request_head : Time::Span? = nil,
-      request_body : Time::Span? = nil, write : Time::Span? = nil do
+      request_body : Time::Span? = nil, write : Time::Span? = nil,
+      keep_alive_under_pressure : Time::Span? = nil do
       # Builds the timeouts from settings in whole seconds, where 0 means none.
       def self.from_seconds(keep_alive_seconds : Int32, request_head_seconds : Int32,
-                            request_body_seconds : Int32 = 0, write_seconds : Int32 = 0) : self
+                            request_body_seconds : Int32 = 0, write_seconds : Int32 = 0,
+                            keep_alive_under_pressure_seconds : Int32 = 0) : self
         new(
           keep_alive: span_or_none(keep_alive_seconds),
           request_head: span_or_none(request_head_seconds),
           request_body: span_or_none(request_body_seconds),
-          write: span_or_none(write_seconds)
+          write: span_or_none(write_seconds),
+          keep_alive_under_pressure: span_or_none(keep_alive_under_pressure_seconds)
         )
       end
 
@@ -37,7 +46,7 @@ module Amber
       end
 
       def any? : Bool
-        !(keep_alive.nil? && request_head.nil? && request_body.nil? && write.nil?)
+        !(keep_alive.nil? && request_head.nil? && request_body.nil? && write.nil? && keep_alive_under_pressure.nil?)
       end
 
       # How long a keep-alive connection may wait for its next request.

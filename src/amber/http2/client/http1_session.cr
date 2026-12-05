@@ -22,6 +22,11 @@ module Amber::HTTP2
       # False once the socket is closed; swapped, so one closer closes it.
       @is_open = Atomic(Bool).new(true)
       @exchange_count = 0
+      # When the session last went back to the client's idle list.
+      @idle_since : Time::Instant? = nil
+      # `UpstreamSocket#count_of_bytes_written` when the current request
+      # began.
+      @count_of_bytes_written_before_request = 0_i64
 
       # *tcp_socket* is the TCP connection under *socket* (the same object
       # in plaintext); `close` and `shut_down` act on it directly, which
@@ -31,7 +36,7 @@ module Amber::HTTP2
       # when no request clock applies. The client passes its PING timeout,
       # the same bound its HTTP/2 connections give a silent server, so both
       # protocols give up on a stalled server alike.
-      def initialize(@socket : IO, @tcp_socket : TCPSocket, @generation : Int32, write_timeout : Time::Span)
+      def initialize(@socket : IO, @tcp_socket : UpstreamSocket, @generation : Int32, write_timeout : Time::Span)
         socket = @socket
         socket.write_timeout = write_timeout if socket.responds_to?(:write_timeout=)
       end
@@ -41,52 +46,160 @@ module Amber::HTTP2
         @is_usable.get
       end
 
+      # Whether the session speaks HTTP/1.1 straight on the TCP connection.
+      def plaintext? : Bool
+        @socket.same?(@tcp_socket)
+      end
+
+      # Bytes of the current request the kernel accepted, counted below the
+      # socket's write buffer (`UpstreamSocket#count_of_bytes_written`).
+      def count_of_request_bytes_written : Int64
+        @tcp_socket.count_of_bytes_written - @count_of_bytes_written_before_request
+      end
+
       # Returns whether *request* may be sent again on a new connection after a
       # reused one failed: it has no body, and its method is safe or it carries
       # an idempotency key. The same rule as `HTTP::Request#replayable?`, which
       # Crystal 1.20 lacks.
       def self.replayable?(request : ::HTTP::Request) : Bool
-        return false unless request.body.nil?
+        request.body.nil? && idempotent?(request)
+      end
+
+      # Returns whether sending *request* twice has the effect of sending it
+      # once: GET, HEAD, OPTIONS and TRACE, or any request carrying an
+      # `Idempotency-Key` or `X-Idempotency-Key` field (Go's `isReplayable`).
+      def self.idempotent?(request : ::HTTP::Request) : Bool
         request.method.in?("GET", "HEAD", "OPTIONS", "TRACE") ||
           request.headers.has_key?("Idempotency-Key") || request.headers.has_key?("X-Idempotency-Key")
       end
 
       # Sends *request* and returns the response head: status, header
       # fields, and the coded body still to read from `body_io`. Every read
-      # and write, the body's included, is bounded by *clock*.
+      # and write, the body's included, is bounded by *clock*: the head
+      # reads by its response head timeout, the body reads by its body read
+      # timeout.
       #
-      # Only transport failures are handled here. A connection that served
-      # earlier requests may have been closed by the server meanwhile; when
-      # it fails before any response arrives and *request* is replayable
-      # (`HTTP1Session.replayable?`, the rule of stdlib's `HTTP::Request#replayable?`), this raises
-      # `UnusableConnectionError` so the client sends it again on a new
-      # connection. A wait the clock does not allow raises `TimeoutError`;
-      # any other failure, `ConnectionLostError`.
-      def send_request(request : ::HTTP::Request, clock : RequestClock) : ::HTTP::Client::Response
+      # Any failure closes the session, whatever its class, so a connection
+      # in an unknown state is never kept. A connection that served earlier
+      # requests may have been closed by the server meanwhile. When a reused
+      # connection fails before any response byte arrived, and
+      # *can_send_body_again* (the client can send the body once more), this
+      # raises `UnusableConnectionError` so the client sends the request
+      # again on a new connection, if:
+      #
+      # - the request is idempotent (`HTTP1Session.idempotent?`), or
+      # - the connection accepted no byte of it: the first write(2) failed
+      #   with `EPIPE` or `ECONNRESET` (`count_of_request_bytes_written`).
+      #   Once any byte was accepted, a POST is never sent again: the server
+      #   may have acted on it.
+      #
+      # A wait the clock does not allow raises `TimeoutError`, never retried;
+      # a malformed response head, `InvalidResponseError`; any other
+      # transport failure, `ConnectionLostError`. Anything else (a request
+      # body that does not match its `Content-Length`, for one) is raised as
+      # it is.
+      def send_request(request : ::HTTP::Request, clock : RequestClock, *, can_send_body_again : Bool = false) : ::HTTP::Client::Response
         raise UnusableConnectionError.new("The HTTP/1.1 connection is closed") unless usable?
         is_reused = @exchange_count > 0
         @exchange_count += 1
+        @idle_since = nil
+        @count_of_bytes_written_before_request = @tcp_socket.count_of_bytes_written
         clocked_io = ClockedIO.new(@socket, clock)
-        response = begin
+        begin
           request.to_io(clocked_io)
           clocked_io.flush
+        rescue error
+          close
+          raise failure_while_sending(error, request, is_reused && can_send_body_again)
+        end
+        response = begin
           ::HTTP::Client::Response.from_io?(clocked_io, ignore_body: request.ignore_body?, decompress: false) { |head| head }
-        rescue error : Client::Error
+        rescue error
           close
-          raise error
-        rescue error : IO::Error
-          close
-          if is_reused && self.class.replayable?(request)
-            raise UnusableConnectionError.new("The reused HTTP/1.1 connection failed: #{error.message}")
-          end
-          raise ConnectionLostError.new("The HTTP/1.1 connection failed: #{error.message}", cause: error)
+          raise failure_while_reading(error, request, is_reused && can_send_body_again && !clocked_io.has_received_response_bytes?)
         end
         unless response
           close
-          raise UnusableConnectionError.new("The server had closed the reused HTTP/1.1 connection") if is_reused && self.class.replayable?(request)
+          if is_reused && can_send_body_again && !clocked_io.has_received_response_bytes? && self.class.idempotent?(request)
+            raise UnusableConnectionError.new("The server had closed the reused HTTP/1.1 connection")
+          end
           raise ConnectionLostError.new("The server closed the HTTP/1.1 connection before it answered")
         end
+        # The head is in: each read of the body from here on takes the body
+        # read timeout as its bound.
+        clocked_io.reading_phase = RequestClock::Phase::ReadingBody
         response
+      end
+
+      # Marks the session idle as the client keeps it for a later request.
+      def mark_idle(now : Time::Instant = Time.instant) : Nil
+        @idle_since = now
+      end
+
+      # Whether an idle session may carry the next request: it is usable,
+      # has been idle at most *idle_timeout*, and holds no unread bytes
+      # (`holds_no_unread_bytes?`).
+      def ready_for_reuse?(now : Time::Instant, idle_timeout : Time::Span) : Bool
+        return false unless usable?
+        idle_since = @idle_since
+        return false if idle_since && now - idle_since > idle_timeout
+        holds_no_unread_bytes?
+      end
+
+      # Whether nothing the server sent waits unread: the TCP socket's read
+      # buffer (`IO::Buffered`) is empty, and a probe of the receive queue
+      # that never waits finds it empty and open.
+      #
+      # Over TLS the TLS socket must hold no unread byte too
+      # (`Beryl::TLS::Socket#holds_unread_bytes?`: neither decrypted
+      # application data nor a received record it has not opened), because
+      # bytes the server sent past the response can sit there, where neither
+      # the TCP read buffer nor the receive queue shows them, and the next
+      # request would read them as its response. Any byte the probe finds
+      # over TLS (a late session ticket or KeyUpdate included) also closes
+      # the session; the cost is one new connection.
+      def holds_no_unread_bytes? : Bool
+        return false unless @tcp_socket.count_of_buffered_bytes == 0
+        return false if !plaintext? && tls_socket_holds_unread_bytes?(@socket)
+        @tcp_socket.probe_receive_queue.empty?
+      end
+
+      # Whether the TLS socket *socket* holds bytes the server sent that no
+      # read has taken. A socket this client cannot inspect counts as
+      # holding some, so its session is closed, never kept; `require
+      # "amber/tls"` adds the overload for Beryl's socket
+      # (`client/tls.cr`).
+      private def tls_socket_holds_unread_bytes?(socket : IO) : Bool
+        true
+      end
+
+      # The error to raise for *error*, raised while the request was written.
+      private def failure_while_sending(error : Exception, request : ::HTTP::Request, may_send_again : Bool) : Exception
+        return error if error.is_a?(TimeoutError)
+        return error unless error.is_a?(IO::Error)
+        if may_send_again && (self.class.idempotent?(request) || accepted_no_byte_of_the_request?(error))
+          return UnusableConnectionError.new("The reused HTTP/1.1 connection failed before it took the request: #{error.message}")
+        end
+        ConnectionLostError.new("The HTTP/1.1 connection failed while the request was sent: #{error.message}", cause: error)
+      end
+
+      # The error to raise for *error*, raised while the response head was
+      # read.
+      private def failure_while_reading(error : Exception, request : ::HTTP::Request, may_send_again : Bool) : Exception
+        return error if error.is_a?(TimeoutError)
+        unless error.is_a?(IO::Error)
+          return InvalidResponseError.new("The HTTP/1.1 response head is malformed: #{error.message}", cause: error)
+        end
+        if may_send_again && self.class.idempotent?(request)
+          return UnusableConnectionError.new("The reused HTTP/1.1 connection failed before any response: #{error.message}")
+        end
+        ConnectionLostError.new("The HTTP/1.1 connection failed: #{error.message}", cause: error)
+      end
+
+      # Whether the connection took no byte of the request: nothing was
+      # accepted and the write failed with `EPIPE` or `ECONNRESET`.
+      private def accepted_no_byte_of_the_request?(error : IO::Error) : Bool
+        count_of_request_bytes_written == 0 && error.os_error.in?(Errno::EPIPE, Errno::ECONNRESET)
       end
 
       # Ends the session from another fiber than the one using it: shuts

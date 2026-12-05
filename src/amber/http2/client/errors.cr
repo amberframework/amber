@@ -16,6 +16,11 @@ module Amber::HTTP2
     class ConnectionLostError < Error
     end
 
+    # The server sent an HTTP/1.1 response head the client cannot read: a
+    # malformed status line or header field. The connection is closed.
+    class InvalidResponseError < Error
+    end
+
     # A wait ran past its bound: the connect timeout, the read timeout (for
     # the response's header block, or for each body read), or the PING
     # timeout of a server that stopped answering.

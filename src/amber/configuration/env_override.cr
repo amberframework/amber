@@ -300,6 +300,9 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS"]?
         config.keep_alive_timeout_seconds = v.to_i
       end
+      if v = ENV["AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS"]?
+        config.keep_alive_timeout_under_pressure_seconds = v.to_i
+      end
       if v = ENV["AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS"]?
         config.request_head_timeout_seconds = v.to_i
       end
