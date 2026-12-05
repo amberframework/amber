@@ -780,6 +780,53 @@ describe Amber::HTTP2::DualProtocolServer do
       end
     end
 
+    it "hands reading off at once when it must wait for window, so the next request is not held back" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port, 0)
+        list_of_waits = [] of Time::Span
+        # A zero window: /large waits for window at its first DATA frame.
+        large_stream_id = client.send_request("GET", "/large")
+        sleep 5.milliseconds
+        sent_at = Time.instant
+        hello_stream_id = client.send_request("GET", "/hello")
+        # The window holds back its body too; its headers leave at once.
+        eventually(1.second) { client.stream(hello_stream_id).status == 200 }.should be_true
+        list_of_waits << Time.instant - sent_at
+        client.send_reset(hello_stream_id)
+        # Without the hand-off, /hello waits for the watchdog, which hands
+        # reading off only INLINE_SERVE_LIMIT after /large began.
+        list_of_waits.first.should be < Amber::HTTP2::ServeConnection::INLINE_SERVE_LIMIT - 15.milliseconds
+        client.send_reset(large_stream_id)
+        client.close
+      end
+    end
+
+    it "tears the connection down at once when the client leaves while a lone request waits for window" do
+      config = http2_config(&.ping_timeout_seconds = 30.0)
+      serving_http2(HTTP2SpecHandler.new, config) do |server, port|
+        client = h2c_client(port, 0)
+        client.send_request("GET", "/large")
+        sleep 300.milliseconds
+        server.http2_connection_count.should eq 1
+        client.close
+        eventually(1.second) { server.http2_connection_count == 0 }.should be_true
+      end
+    end
+
+    it "stops counting the connection once the client leaves, while a lone request's handler still runs" do
+      config = http2_config(&.ping_timeout_seconds = 30.0)
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler, config) do |server, port|
+        client = h2c_client(port)
+        client.send_request("GET", "/hang")
+        eventually { handler.hang_started.get == 1 }.should be_true
+        sleep 200.milliseconds
+        client.close
+        # /hang sleeps 2 seconds; the connection is gone well before.
+        eventually(1.second) { server.http2_connection_count == 0 }.should be_true
+      end
+    end
+
     it "serves a request whose body arrives after its headers in a handler fiber" do
       serving_http2(HTTP2SpecHandler.new) do |_server, port|
         client = h2c_client(port)

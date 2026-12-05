@@ -6,8 +6,12 @@ module Amber::HTTP2
   # I/O. Around it run:
   #
   # - the reader (the fiber that calls `#perform`): reads the socket, feeds
-  #   the core and acts on the events it returns, starting one handler fiber
-  #   per request (`Stream#serve`);
+  #   the core and acts on the events it returns. A request that arrived
+  #   whole while no other stream is open it serves itself, as HTTP/1.1
+  #   serves a request in the connection's fiber; every other request gets
+  #   a handler fiber of its own (`Stream#serve`). When the stream it
+  #   serves must wait (window, outbound room) or runs past
+  #   `INLINE_SERVE_LIMIT`, reading goes on in a new reader fiber;
   # - the writer fiber: whenever woken, takes every byte the core has queued
   #   and writes it with one flush, so the frames of many streams leave
   #   together;
@@ -30,6 +34,12 @@ module Amber::HTTP2
   # Every touch of the core, the stream table and the request bodies happens
   # under one lock per connection. Handler fibers take it only to queue
   # their frames or read their body, never across I/O, and wait outside it.
+  #
+  # Requests served inline share the connection's fiber, so fiber-local
+  # state (the fiber's name, a `Log.context` set with `Log.context.set`)
+  # carries from one request to the next on a connection, as it does on
+  # HTTP/1.1 keep-alive; handlers scope log context with
+  # `Log.with_context`.
   #
   # Flow control becomes backpressure: a handler whose stream or connection
   # window is spent, or whose frames would push the outbound queue past
@@ -99,7 +109,8 @@ module Amber::HTTP2
     @reader_stopped = Channel(Nil).new(1)
     @watchdog_stop = Channel(Nil).new(1)
     # Wakes the watchdog when a nearer deadline appears: input stalls inside
-    # a frame, the first stream opens, a drain starts, or closing begins.
+    # a frame, an inline serve starts too late for its next check, a drain
+    # starts, or closing begins.
     @watchdog_wakeup = Channel(Nil).new(1)
     @highest_stream_id = 0
     @has_received_settings = false
@@ -134,6 +145,8 @@ module Amber::HTTP2
     # may have handed reading off.
     @reading_ended = Channel(Nil).new(1)
     @read_buffer = Bytes.empty
+    # Called once the connection is over (see `#when_over`).
+    @when_over : Proc(Nil)? = nil
 
     def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
                    @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty)
@@ -296,7 +309,9 @@ module Amber::HTTP2
           # consumed; a smaller credit queues nothing to wake the writer for.
           has_outbound_bytes ||= @core.outbound_bytes > 0
         end
-        # Only a reader brings in the body bytes this stream waits for.
+        # Defensive: a stream is served inline only once its body has
+        # ended, so an inline stream never waits here for body bytes; were
+        # that to change, only a reader could bring them in.
         hand_off_reading(stream) unless count
       end
       wake_writer if has_outbound_bytes
@@ -385,8 +400,20 @@ module Amber::HTTP2
       Log.debug { "HTTP/2 connection read ended: #{error.message}" }
       true
     ensure
-      # Only the reader that saw the end signals it.
-      if @lock.synchronize { @reader_generation == generation }
+      # Only the reader that saw the end signals it, and starts the
+      # teardown at once: when reading was handed off, the fiber that
+      # called `#perform` may still be serving a stream, and the streams
+      # waiting for window or queue room must not wait for it.
+      is_last_reader = @lock.synchronize do
+        is_current = @reader_generation == generation
+        if is_current
+          abort_streams
+          begin_closing("reading ended")
+        end
+        is_current
+      end
+      if is_last_reader
+        wake_writer
         select
         when @reader_stopped.send(nil)
         else
@@ -669,7 +696,20 @@ module Amber::HTTP2
         abort_streams
       end
       close_socket_lingering
+      # The connection is over now, even while the fiber that called
+      # `#perform` still serves a stream inline.
+      if when_over = @when_over
+        when_over.call
+      end
       @writer_stopped.send(nil)
+    end
+
+    # Runs the block once the connection is over (its socket closed),
+    # which can be before `#perform` returns: a handler served inline in
+    # `#perform`'s fiber may still be running. The server stops counting
+    # the connection then.
+    def when_over(&block : -> Nil) : Nil
+      @when_over = block
     end
 
     private def closing? : Bool
@@ -844,6 +884,7 @@ module Amber::HTTP2
         return CLOSE_GRACE_PERIOD
       end
       wait = @policy.idle_timeout
+      inline_left = nil
 
       if inline_started_at = @inline_serve_started_at
         if @stream_served_inline
@@ -853,7 +894,7 @@ module Amber::HTTP2
           if left <= Time::Span.zero
             hand_off_reading
           else
-            wait = Math.min(wait, left)
+            inline_left = left
           end
         end
         # While the reader serves streams itself, look again soon, so the
@@ -915,7 +956,9 @@ module Amber::HTTP2
         wait = Math.min(wait, left)
       end
 
-      Math.max(wait, SHORTEST_WATCHDOG_PAUSE)
+      wait = Math.max(wait, SHORTEST_WATCHDOG_PAUSE)
+      # The inline limit is exact: the shortest pause must not stretch it.
+      inline_left ? Math.min(wait, inline_left) : wait
     end
 
     # Closes the connection with GOAWAY NO_ERROR, resetting open streams.
