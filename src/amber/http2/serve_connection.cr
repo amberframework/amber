@@ -15,11 +15,11 @@ module Amber::HTTP2
   # - the writer fiber: whenever woken, takes every byte the core has queued
   #   and writes it with one flush, so the frames of many streams leave
   #   together;
-  # - the watchdog fiber: enforces the preface, idle, header and PING
-  #   timeouts, moves a drain to its second GOAWAY, and shuts the socket
-  #   down when a connection closed by force (a timeout, an abort, an
-  #   error) has not closed within `CLOSE_GRACE_PERIOD` (a client that
-  #   stopped reading).
+  # - the process-wide `DeadlineWatchdog`: enforces the preface, idle,
+  #   header and PING timeouts, moves a drain to its second GOAWAY, and
+  #   shuts the socket down when a connection closed by force (a timeout,
+  #   an abort, an error) has not closed within `CLOSE_GRACE_PERIOD` (a
+  #   client that stopped reading). One fiber checks every connection.
   #
   # A connection that closes in good order (drained, or the client's
   # GOAWAY) sends every queued byte however slowly the client reads; the
@@ -111,11 +111,6 @@ module Amber::HTTP2
     @writer_wakeup = Channel(Nil).new(1)
     @writer_stopped = Channel(Nil).new(1)
     @reader_stopped = Channel(Nil).new(1)
-    @watchdog_stop = Channel(Nil).new(1)
-    # Wakes the watchdog when a nearer deadline appears: input stalls inside
-    # a frame, an inline serve starts too late for its next check, a drain
-    # starts, or closing begins.
-    @watchdog_wakeup = Channel(Nil).new(1)
     @highest_stream_id = 0
     @has_received_settings = false
     @incomplete_input_since : Time::Instant? = nil
@@ -197,7 +192,7 @@ module Amber::HTTP2
     # Serves the connection; returns once it is closed.
     def perform : Nil
       spawn(name: "amber.http2.writer") { run_writer }
-      spawn(name: "amber.http2.watchdog") { run_watchdog }
+      @lock.synchronize { wake_watchdog }
       wake_writer
       # This fiber's reader may hand reading off to another fiber; the
       # connection is over only once the last reader stops.
@@ -760,11 +755,12 @@ module Amber::HTTP2
       end
     end
 
+    # Has the process-wide watchdog check this connection now: a nearer
+    # deadline appeared (input stalls inside a frame, an inline serve starts
+    # too late for its next check, a drain starts, or closing begins). Runs
+    # under the lock.
     private def wake_watchdog : Nil
-      select
-      when @watchdog_wakeup.send(nil)
-      else
-      end
+      DeadlineWatchdog::INSTANCE.check_at(self, Time.instant)
     end
 
     # Writes what the core queues whenever woken, until the connection
@@ -928,7 +924,7 @@ module Amber::HTTP2
       end
     end
 
-    # Stops the writer and watchdog once the reader is done.
+    # Stops the writer once the reader is done, and the watchdog's checks.
     private def shut_down : Nil
       @lock.synchronize do
         abort_streams
@@ -936,29 +932,22 @@ module Amber::HTTP2
       end
       wake_writer
       @writer_stopped.receive
-      select
-      when @watchdog_stop.send(nil)
-      else
-      end
+      DeadlineWatchdog::INSTANCE.forget(self)
     end
 
-    # Checks the timeouts, sleeping until the next deadline in between.
-    private def run_watchdog : Nil
-      loop do
-        pause = @lock.synchronize do
-          next_pause = check_deadlines
-          @watchdog_due_at = next_pause ? Time.instant + next_pause : nil
-          next_pause
-        end
-        wake_writer
-        break unless pause
-        select
-        when @watchdog_stop.receive
-          break
-        when @watchdog_wakeup.receive
-        when timeout(pause)
-        end
+    # :nodoc:
+    #
+    # Called by `DeadlineWatchdog`: acts on every deadline that has passed,
+    # wakes the writer for the frames that queued, and returns how long
+    # until the next check, or nil once the connection is over.
+    def check_deadlines_for_watchdog : Time::Span?
+      pause = @lock.synchronize do
+        next_pause = check_deadlines
+        @watchdog_due_at = next_pause ? Time.instant + next_pause : nil
+        next_pause
       end
+      wake_writer
+      pause
     end
 
     # Acts on every deadline that has passed and returns how long to wait

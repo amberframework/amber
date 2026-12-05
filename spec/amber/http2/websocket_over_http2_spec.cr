@@ -99,6 +99,36 @@ private def eventually(timeout : Time::Span = 5.seconds, &) : Bool
   true
 end
 
+# Returns how many fibers named *name* have not finished.
+private def live_fiber_count(name : String) : Int32
+  count = 0
+  Fiber.unsafe_each { |fiber| count += 1 if fiber.name == name && !fiber.dead? }
+  count
+end
+
+# Opens *count* h2c connections with one echo WebSocket each, carries a
+# message each way on each, yields while they sit idle, then checks they
+# still carry messages and closes them.
+private def with_idle_h2ws_connections(count : Int32, &) : Nil
+  serving_h2ws do |_server, port|
+    forget_close_events
+    list_of_clients = Array.new(count) { h2c_websocket_client(port) }
+    list_of_sessions = list_of_clients.map_with_index do |client, index|
+      session = client.open_websocket("/h2ws/echo")
+      session.send("idle #{index}")
+      session.receive.should eq "CONNECT idle #{index}"
+      session
+    end
+    yield
+    list_of_sessions.each_with_index do |session, index|
+      session.send("again #{index}")
+      session.receive.should eq "CONNECT again #{index}"
+      session.close
+    end
+    list_of_clients.each(&.close)
+  end
+end
+
 # Drops close events an earlier spec left behind.
 private def forget_close_events : Nil
   loop do
@@ -485,6 +515,12 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         next_fiber_name.should eq "amber.http2.stream"
         session.close
         client.close
+      end
+    end
+
+    it "checks the deadlines of every idle WebSocket connection from one watchdog fiber" do
+      with_idle_h2ws_connections(3) do
+        live_fiber_count("amber.http2.watchdog").should eq 1
       end
     end
 
