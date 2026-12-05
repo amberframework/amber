@@ -385,8 +385,12 @@ describe "Amber::HTTP2::Client request lifecycle" do
       burst_size = 16
       arrived_count = Atomic(Int32).new(0)
       collection_of_remote_addresses = Set(String).new
+      # Handler fibers may run on several threads (-Dpreview_mt): the Set
+      # is shared, so every access takes the lock.
+      remote_addresses_lock = Mutex.new
       handler = ->(context : HTTP::Server::Context) do
-        collection_of_remote_addresses << context.request.remote_address.to_s
+        remote_address = context.request.remote_address.to_s
+        remote_addresses_lock.synchronize { collection_of_remote_addresses << remote_address }
         # Each request waits for the rest of its burst, so the burst holds
         # burst_size connections open at once.
         arrival_number = arrived_count.add(1) + 1
@@ -407,7 +411,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
         # A client that closed the connections over a fixed idle count
         # (8 before) opened 24 here; under load that churn exhausted the
         # ephemeral ports and connects failed with EADDRNOTAVAIL.
-        collection_of_remote_addresses.size.should eq burst_size
+        remote_addresses_lock.synchronize { collection_of_remote_addresses.size }.should eq burst_size
         client.close
       end
     end
