@@ -784,6 +784,30 @@ module Amber::HTTP2
         end
       end
     end
+
+    describe "#stage_headers" do
+      it "raises, so no finished response stages header fields in the shared list" do
+        expect_raises(IO::Error) do
+          StreamResponse::ReleasedOutput::INSTANCE.stage_headers(spec_stream(1), ::HTTP::Status::OK, ::HTTP::Headers{"x-request-of" => "a"})
+        end
+      end
+
+      context "at the boundary: headers with no fields" do
+        it "raises" do
+          expect_raises(IO::Error) do
+            StreamResponse::ReleasedOutput::INSTANCE.stage_headers(spec_stream(1), ::HTTP::Status::NO_CONTENT, ::HTTP::Headers.new)
+          end
+        end
+      end
+
+      context "just past the boundary: an output made apart from the shared one" do
+        it "raises" do
+          expect_raises(IO::Error) do
+            StreamResponse::ReleasedOutput.new.stage_headers(spec_stream(1), ::HTTP::Status::OK, ::HTTP::Headers{"x-request-of" => "a"})
+          end
+        end
+      end
+    end
   end
 
   describe ResponsePool do
