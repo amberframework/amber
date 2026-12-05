@@ -2,28 +2,32 @@ require "../../spec_helper"
 
 describe Amber::Server::OutputCallLock do
   describe "#synchronize" do
-    it "runs one call at a time, on 4 threads" do
-      lock = Amber::Server::OutputCallLock.new
-      context = Fiber::ExecutionContext::Parallel.new("call-lock", 4)
-      inside = Atomic(Int32).new(0)
-      most_inside = Atomic(Int32).new(0)
-      done = Channel(Nil).new(8)
-      8.times do
-        context.spawn do
-          500.times do
-            lock.synchronize do
-              most_inside.max(inside.add(1) + 1)
-              Fiber.yield
-              inside.sub(1)
+    # Execution contexts arrived in Crystal 1.22; on the lowest Crystal
+    # shard.yml declares this case is left out, as the slot fuzz specs are.
+    {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+      it "runs one call at a time, on 4 threads" do
+        lock = Amber::Server::OutputCallLock.new
+        context = Fiber::ExecutionContext::Parallel.new("call-lock", 4)
+        inside = Atomic(Int32).new(0)
+        most_inside = Atomic(Int32).new(0)
+        done = Channel(Nil).new(8)
+        8.times do
+          context.spawn do
+            500.times do
+              lock.synchronize do
+                most_inside.max(inside.add(1) + 1)
+                Fiber.yield
+                inside.sub(1)
+              end
             end
+            done.send(nil)
           end
-          done.send(nil)
         end
+        8.times { done.receive }
+        most_inside.get.should eq 1
+        lock.held?.should be_false
       end
-      8.times { done.receive }
-      most_inside.get.should eq 1
-      lock.held?.should be_false
-    end
+    {% end %}
 
     context "at the boundary: the holding fiber calls again inside its own call" do
       it "runs the inner call at once and keeps the lock until the outer call ends" do
