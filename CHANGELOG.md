@@ -69,16 +69,16 @@
   `max_connections` in open connections, not that minus one per listener;
   `ConnectionLimit#waiting_listener_count` reports them.
 
-The deadline layer costs a default app about 5% of its HTTP/1.1
-throughput on a hello route: a release build of an app on the framework
-defaults (one route through the `:web` pipeline, the router and a
-controller) served 200,503 requests/s at v2-dev `ffb75097` and 191,318 at
-this change (mean of 3 interleaved 15 s runs each, h2load 1.71.0
-`--h1`, 32 keep-alive connections, Apple M4 Mac mini), with p99 latency
-329 µs against 364 µs (median of the runs; p50 147 µs against 154 µs).
-The runs did not overlap: 199,796 to 201,463 requests/s before, 190,188
-to 192,977 after. An app that sets every connection setting to 0 serves
-through the plain loop, as before.
+  The deadline layer costs a default app about 5% of its HTTP/1.1
+  throughput on a hello route: a release build of an app on the framework
+  defaults (one route through the `:web` pipeline, the router and a
+  controller) served 200,503 requests/s at v2-dev `ffb75097` and 191,318 at
+  this change (mean of 3 interleaved 15 s runs each, h2load 1.71.0
+  `--h1`, 32 keep-alive connections, Apple M4 Mac mini), with p99 latency
+  329 µs against 364 µs (median of the runs; p50 147 µs against 154 µs).
+  The runs did not overlap: 199,796 to 201,463 requests/s before, 190,188
+  to 192,977 after. An app that sets every connection setting to 0 serves
+  through the plain loop, as before.
 
 - **An HTTP/2 server connection reads into 4 KiB at rest, not 64 KiB.**
   Each connection reads its socket through `Amber::HTTP2::ReadBuffer`:
