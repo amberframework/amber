@@ -179,16 +179,25 @@ module Amber::Configuration
     # kills the process. 0 removes the limit. See `DEFAULT_MAX_CONNECTIONS`.
     property max_connections : Int32 = DEFAULT_MAX_CONNECTIONS
 
-    # 60 seconds: how long an idle HTTP/1.1 keep-alive connection stays open
-    # when an app does not set `server.keep_alive_timeout_seconds`. It is the
-    # value Amber CLI has always written into generated apps, so an app on
-    # the defaults and a generated app behave alike. It sits with production
-    # servers (nginx 75 s) and well under how long browsers keep an idle
-    # socket (Chrome about 300 s, Firefox 115 s), so a reader who clicks
-    # within a minute reuses the warm connection, and a burst of visitors who
-    # leave stops costing memory a minute later (about 57 to 61 KiB per idle
-    # TLS connection on Beryl) instead of whenever each browser gives up.
-    DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS = 60
+    # 150 seconds: how long an idle HTTP/1.1 keep-alive connection stays open
+    # when an app does not set `server.keep_alive_timeout_seconds`.
+    #
+    # It sits above how long common reverse proxies keep an idle pooled
+    # connection to their upstream: Caddy's `reverse_proxy` 2 minutes, nginx's
+    # `keepalive_timeout` in an `upstream` block 60 s, an AWS Application Load
+    # Balancer 60 s. A proxy that pools upstream connections must close an
+    # idle one before the app does. When the app closes first, the proxy can
+    # send a request on a connection the app is shutting down, and it answers
+    # the client with a 502 for any request it cannot safely retry. Behind a
+    # proxy whose upstream idle timeout is 150 s or more, set
+    # `keep_alive_timeout_seconds` above it, or lower the proxy's.
+    #
+    # It stays under how long browsers keep an idle socket (Chrome about
+    # 300 s), so a burst of visitors who leave stops costing memory (about 57
+    # to 61 KiB per idle TLS connection on Beryl) a few minutes later instead
+    # of whenever each browser gives up. Through 2.0.0-beta.18 the default
+    # was 0: an app that did not set it held idle connections forever.
+    DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS = 150
 
     # Seconds a keep-alive connection may wait for the first byte of its
     # next request before the server closes it; without

@@ -87,10 +87,10 @@ end
 
 describe Amber::Server::BuildHTTPServer do
   describe "with the framework defaults" do
-    it "builds a server that closes idle HTTP/1.1 keep-alive connections after 60 s" do
+    it "builds a server that closes idle HTTP/1.1 keep-alive connections after 150 s" do
       server = Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, Amber::Configuration::ServerConfig.new).perform
       server.should be_a Amber::HTTP2::DualProtocolServer
-      server.timeouts.keep_alive.should eq 60.seconds
+      server.timeouts.keep_alive.should eq 150.seconds
       server.timeouts.request_head.should be_nil
       server.connection_limit.should be_nil
       server.reaper.should_not be_nil
@@ -101,7 +101,7 @@ describe Amber::Server::BuildHTTPServer do
       server_settings = Amber::Configuration::ServerConfig.new
       server_settings.http2.enabled = false
       server = Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, server_settings).perform
-      server.timeouts.keep_alive.should eq 60.seconds
+      server.timeouts.keep_alive.should eq 150.seconds
       server.reaper.should_not be_nil
     end
   end

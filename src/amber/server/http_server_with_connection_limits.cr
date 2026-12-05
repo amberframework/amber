@@ -5,7 +5,9 @@ module Amber
     # An `Amber::HTTP2::DualProtocolServer` built with its connection limit
     # and timeouts given in order. The limits live in `DualProtocolServer`
     # itself, so this class adds nothing; it keeps the constructor earlier
-    # releases documented.
+    # releases documented. Built without *timeouts* it applies
+    # `ConnectionTimeouts.framework_default` (through 2.0.0-beta.18 it applied
+    # none); pass `ConnectionTimeouts.new` for no deadlines.
     #
     # ```
     # server = Amber::Server::HTTPServerWithConnectionLimits.new(handler, Amber.settings.server.http2,

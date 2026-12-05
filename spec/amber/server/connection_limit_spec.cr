@@ -1218,11 +1218,11 @@ end
 
 describe Amber::Server do
   describe "#build_http_server" do
-    it "builds a DualProtocolServer that closes idle keep-alive connections after 60 s with the framework defaults" do
+    it "builds a DualProtocolServer that closes idle keep-alive connections after 150 s with the framework defaults" do
       server = Amber::Server.instance.build_http_server(Amber::Configuration::ServerConfig.new)
       server.class.should eq Amber::HTTP2::DualProtocolServer
       server.connection_limit.should be_nil
-      server.timeouts.should eq Amber::Server::ConnectionTimeouts.new(keep_alive: 60.seconds)
+      server.timeouts.should eq Amber::Server::ConnectionTimeouts.new(keep_alive: 150.seconds)
       server.reaper.should_not be_nil
     end
 
