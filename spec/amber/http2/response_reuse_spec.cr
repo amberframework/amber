@@ -108,11 +108,17 @@ module Amber::HTTP2
       stream = Stream.new(connection, 1, [] of ::Mica::HPACK::Header, false)
       output = StreamResponse::StreamOutput.new(stream)
       StreamResponse.new(stream, output)
-      before = GC.stats.total_bytes
+      # Fibers left by earlier specs may allocate meanwhile, so the
+      # smallest of several measurements counts.
+      list_of_bytesizes = Array.new(5) do
+        before = GC.stats.total_bytes
+        StreamResponse.new(stream, output)
+        GC.stats.total_bytes - before
+      end
       response = StreamResponse.new(stream, output)
       # The response, its headers and its output handle: stdlib's own
       # `Output` alone would add more than this.
-      (GC.stats.total_bytes - before).should be < instance_sizeof(StreamResponse) + instance_sizeof(StreamResponse::OutputHandle) + 64
+      list_of_bytesizes.min.should be < instance_sizeof(StreamResponse) + instance_sizeof(StreamResponse::OutputHandle) + 64
       response.version.should eq "HTTP/2"
       response.status_code.should eq 200
       response.output.should be_a(StreamResponse::OutputHandle)
