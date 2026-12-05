@@ -198,6 +198,7 @@ module Amber
       private def within(state : State, deadline : Time::Instant?, &)
         previous_state = @state
         previous_deadline = @deadline_nanoseconds.get
+        previous_awaiting_since = @awaiting_next_request_since_nanoseconds.get
         move_to(state, deadline)
         begin
           yield
@@ -206,6 +207,9 @@ module Amber
           unless @state.handed_off?
             @state = previous_state
             @deadline_nanoseconds.set(previous_deadline)
+            # The last flush of a response runs after the connection began
+            # waiting for its next request: the wait keeps its start.
+            @awaiting_next_request_since_nanoseconds.set(previous_awaiting_since)
           end
         end
       end

@@ -416,26 +416,24 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
   end
 
   # Design EDGE1 gap G8, spec shortens_idle_keep_alive_under_pressure.
-  it "shortens idle keep-alive under pressure, so a new client is served while idle clients fill 90% of the slots" do
+  it "shortens idle keep-alive under pressure, so a new client is served while idle clients hold every slot" do
     limit = Amber::Server::ConnectionLimit.new(10)
     timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, keep_alive_under_pressure: 300.milliseconds)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit, timeouts, reaper_interval: 50.milliseconds)
     port = listen_on_loopback(server)
     list_of_idle_sockets = [] of TCPSocket
     begin
-      9.times do
+      10.times do
         socket = TCPSocket.new("127.0.0.1", port)
         list_of_idle_sockets << socket
         keep_alive_request(socket).body.should eq "ok"
       end
+      wait_for_open_connections(limit, 10)
 
+      # Every slot is held by an idle keep-alive connection, so the new
+      # client waits in the backlog until the reaper sheds idle ones (it
+      # sheds until fewer than 90% of the slots are open, not all of them).
       started_at = Time.instant
-      list_of_idle_sockets.each do |socket|
-        socket.read_timeout = 5.seconds
-        socket.gets.should be_nil
-      end
-      (Time.instant - started_at).should be < 3.seconds
-
       new_socket = TCPSocket.new("127.0.0.1", port)
       begin
         new_socket.read_timeout = 5.seconds
@@ -443,6 +441,17 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
       ensure
         new_socket.close
       end
+      (Time.instant - started_at).should be < 3.seconds
+
+      closed_count = list_of_idle_sockets.count do |socket|
+        socket.read_timeout = 100.milliseconds
+        begin
+          socket.gets.nil?
+        rescue IO::TimeoutError
+          false
+        end
+      end
+      closed_count.should be >= 2
     ensure
       list_of_idle_sockets.each(&.close)
       server.close
@@ -924,6 +933,15 @@ describe Amber::Server::ConnectionReaper do
     reaper.close_connections_past_deadline(Time.instant + 300.milliseconds)
     wait_until { idle.closed? }.should be_true
     reading_head.closed?.should be_false
+  end
+
+  it "keeps the start of the wait for the next request across the response's last flush" do
+    deadline = Amber::Server::ConnectionDeadline.new(IO::Memory.new, Amber::Server::ConnectionTimeouts.new(write: 1.hour), Time.instant)
+    deadline.start_handling_request
+    deadline.await_next_request
+    sleep 50.milliseconds
+    deadline.writing_response { }
+    deadline.idle_longer_than?(20.milliseconds, Time.instant).should be_true
   end
 
   it "is never under pressure without a connection limit" do
