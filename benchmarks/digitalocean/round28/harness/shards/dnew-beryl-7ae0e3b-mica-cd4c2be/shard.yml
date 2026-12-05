@@ -1,0 +1,13 @@
+# AC11 single-stream benchmark build only: AC3's D-new dependencies (Beryl main 7ae0e3b) with Mica
+# at cd4c2be11567648dc12ebc516d4f216d7434a49b, branch perf/http2-lone-stream-fast-paths on mica#58 (spare stream object, closed-stream ring, lent field blocks, content-length read in place); no release tag yet. round28.rb installs this lock with
+# `minecart install --frozen` for the binaries that name it.
+name: amber_round28_ac11_dnew_mica_cd4c2be
+version: 0.0.0
+
+dependencies:
+  mica:
+    github: amberframework/mica
+    commit: cd4c2be11567648dc12ebc516d4f216d7434a49b
+  beryl:
+    github: amberframework/beryl
+    commit: 7ae0e3b93e1d15bb7630d90341044ee85892a7ca

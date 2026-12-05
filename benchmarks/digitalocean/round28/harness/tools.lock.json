@@ -486,6 +486,30 @@
         "commit": "5882861459ae7a045c87a59103d4a330ea34f657",
         "checksum": "sha256-v2:033543c168f82ea148ec177978174f81026ed11915457aa0a355eba385af4457"
       }
+    },
+    "dnew-beryl-7ae0e3b-mica-01bb4e2": {
+      "dir": "shards/dnew-beryl-7ae0e3b-mica-01bb4e2",
+      "description": "AC11 single-stream pass 3 build only: dnew-beryl-7ae0e3b with Mica at 01bb4e2 (mica#58 after its final review; no release tag yet). Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "commit": "7ae0e3b93e1d15bb7630d90341044ee85892a7ca",
+        "checksum": "sha256-v2:ddb747910ccb54d0262c471b1c128c674d59ee68b55ed8d9d4f86374338dae32"
+      },
+      "mica": {
+        "commit": "01bb4e24b640e4d9e3dfdfbca7cf2acdeb241bbd",
+        "checksum": "sha256-v2:8eab50d31eb48c84d63bb888725b2e68242dc994fcb76f7eb02a505976d2d6db"
+      }
+    },
+    "dnew-beryl-7ae0e3b-mica-cd4c2be": {
+      "dir": "shards/dnew-beryl-7ae0e3b-mica-cd4c2be",
+      "description": "AC11 single-stream pass 3 build only: dnew-beryl-7ae0e3b with Mica at cd4c2be (branch perf/http2-lone-stream-fast-paths on mica#58; no release tag yet). Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "commit": "7ae0e3b93e1d15bb7630d90341044ee85892a7ca",
+        "checksum": "sha256-v2:ddb747910ccb54d0262c471b1c128c674d59ee68b55ed8d9d4f86374338dae32"
+      },
+      "mica": {
+        "commit": "cd4c2be11567648dc12ebc516d4f216d7434a49b",
+        "checksum": "sha256-v2:00592f315fe599444ce66d60ba628493722c7999d6abb11977f5cbd47923f21d"
+      }
     }
   },
   "local_tools": {

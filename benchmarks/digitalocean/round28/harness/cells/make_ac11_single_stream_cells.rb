@@ -18,6 +18,8 @@ require "json"
 # others on the command line as label=commit, or label=commit:shards to build with another
 # tools.lock.json benchmark_shards entry (default dnew-beryl-7ae0e3b), e.g.
 #   after2=57d2c094:dnew-beryl-7ae0e3b-mica-5882861
+# "file=NAME.json" writes cells/NAME.json instead of cells/AC11-single-stream.json, and "m10=P0,P1"
+# measures ten streams at those payloads (default P1).
 COMMON = {
   "card" => "AC11",
   "pairs" => 2,
@@ -43,8 +45,17 @@ DEFAULT_SHARDS = "dnew-beryl-7ae0e3b"
 list_of_commits = {"before" => `git rev-parse a601c95f`.strip}
 list_of_commits["after"] = `git rev-parse 5c1dde60`.strip
 list_of_shards = Hash.new(DEFAULT_SHARDS)
+cells_file = "AC11-single-stream.json"
+list_of_m10_payloads = ["P1"]
 ARGV.each do |argument|
   label, target = argument.split("=", 2)
+  if label == "file"
+    cells_file = target
+    next
+  elsif label == "m10"
+    list_of_m10_payloads = target.split(",")
+    next
+  end
   commit, shards = target.split(":", 2)
   list_of_commits[label] = `git rev-parse #{commit}`.strip
   list_of_shards[label] = shards if shards
@@ -68,8 +79,8 @@ end
 
 cells = binaries.keys.flat_map do |label|
   [cell("T1", label, "P0"), cell("T1", label, "P1", profile: true),
-   cell("T2", label, "P0", streams: 1), cell("T2", label, "P1", streams: 1, profile: true),
-   cell("T2", label, "P1", streams: 10)]
+   cell("T2", label, "P0", streams: 1), cell("T2", label, "P1", streams: 1, profile: true)] +
+    list_of_m10_payloads.map { |payload| cell("T2", label, payload, streams: 10) }
 end
 
 HOURLY = {"s-1vcpu-512mb-10gb" => 0.00595, "s-8vcpu-16gb-intel" => 0.16667, "s-4vcpu-8gb-intel" => 0.08333}
@@ -86,5 +97,5 @@ estimate = {"wall_hours" => hours.round(2), "droplet_hours" => (hours * COMMON["
 purpose = "AC11 single stream: Amber's HTTP/2 at one stream per connection against HTTP/1.1, " \
           "#{binaries.map { |label, spec| "#{label} #{spec["commit"][0, 12]}" }.join(", ")}; D-new, TLS 1.3 (Beryl), P0 and P1, C16."
 plan = COMMON.merge("purpose" => purpose, "binaries" => binaries, "cells" => cells, "estimate" => estimate)
-File.write("cells/AC11-single-stream.json", JSON.pretty_generate(plan) + "\n")
-puts "cells/AC11-single-stream.json: #{cells.size} cells, about #{estimate["wall_hours"]} h wall, #{estimate["droplet_hours"]} droplet hours, $#{estimate["dollars"]}"
+File.write("cells/#{cells_file}", JSON.pretty_generate(plan) + "\n")
+puts "cells/#{cells_file}: #{cells.size} cells, about #{estimate["wall_hours"]} h wall, #{estimate["droplet_hours"]} droplet hours, $#{estimate["dollars"]}"
