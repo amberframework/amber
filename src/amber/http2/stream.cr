@@ -11,11 +11,16 @@ module Amber::HTTP2
   # writer, when its tunnel opens (`ServeConnection#register_tunnel`). A
   # wakeup is a token: one sent before the fiber waits is kept, so none is
   # lost, and a spurious one only makes the fiber check again. A reset
-  # wakes both.
+  # wakes both. The one wakeup is made at the stream's first wait, which
+  # most streams never reach.
   class Stream
     # The connection-specific header fields RFC 9113 section 8.2.2 forbids
     # in HTTP/2; a response drops them.
     LIST_OF_HOP_BY_HOP_HEADER_NAMES = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"}
+
+    # The `:status` field values of codes 100-599, made once, so a
+    # response does not build its status as a new String.
+    LIST_OF_STATUS_VALUES = Array(String).new(500) { |offset| (offset + 100).to_s }
 
     getter id : Int32
     getter request_body : RequestBody?
@@ -26,7 +31,11 @@ module Amber::HTTP2
     # it; the connection tells it when it starts draining.
     getter tunnel : StreamTunnel? = nil
 
-    @wakeup = Channel(Nil).new(1)
+    # The stream's one wakeup (the writer's too, until a tunnel opens), made
+    # at the first wait: most streams never wait, and a wakeup sent before
+    # then is kept as `@has_wakeup_token`.
+    @wakeup : Channel(Nil)? = nil
+    @has_wakeup_token = false
     # The writer's own wakeup, once a tunnel opened on the stream.
     @send_wakeup : Channel(Nil)? = nil
     @list_of_staged_headers : Array(::Mica::HPACK::Header)? = nil
@@ -116,12 +125,25 @@ module Amber::HTTP2
       @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
     end
 
+    # Returns `true` for a CONNECT request, such as the extended CONNECT of a
+    # WebSocket (RFC 8441): the tunnel it opens lasts as long as the client
+    # keeps it open.
+    def asks_for_a_tunnel? : Bool
+      # The core checked that pseudo-header fields come first.
+      @list_of_request_headers.each do |field|
+        name = field.name
+        break unless name.starts_with?(':')
+        return field.value == "CONNECT" if name == ":method"
+      end
+      false
+    end
+
     # Records the response status and headers as HPACK fields: names in
     # lowercase, connection-specific fields left out, cookies set with
     # `response.cookies` already among *headers*.
     def stage_response_headers(status : ::HTTP::Status, headers : ::HTTP::Headers) : Nil
       list_of_fields = Array(::Mica::HPACK::Header).new(headers.size + 1)
-      list_of_fields << ::Mica::HPACK::Header.new(":status", status.code.to_s)
+      list_of_fields << ::Mica::HPACK::Header.new(":status", self.class.status_value(status.code))
       headers.each do |name, list_of_values|
         field_name = self.class.lowercase_name(name)
         next if LIST_OF_HOP_BY_HOP_HEADER_NAMES.includes?(field_name)
@@ -130,6 +152,12 @@ module Amber::HTTP2
         end
       end
       @list_of_staged_headers = list_of_fields
+    end
+
+    # Returns the `:status` field value of *code*: a shared String for a code
+    # from 100 to 599, a new one otherwise.
+    def self.status_value(code : Int32) : String
+      100 <= code <= 599 ? LIST_OF_STATUS_VALUES[code - 100] : code.to_s
     end
 
     # Returns `true` when *headers* ask for a 100 (Continue) response before
@@ -172,39 +200,53 @@ module Amber::HTTP2
 
     # Waits until request body bytes, the body's end or a reset arrive.
     def wait_for_wakeup : Nil
-      @wakeup.receive
+      wakeup = @connection.synchronize { take_wakeup }
+      wakeup.receive if wakeup
     end
 
     # Waits until flow-control window, outbound queue room or a reset
     # arrive.
     def wait_for_send_wakeup : Nil
-      send_wakeup.receive
+      wakeup = @connection.synchronize { take_send_wakeup }
+      wakeup.receive if wakeup
     end
 
     # Waits as `wait_for_send_wakeup` does, at most *time_limit*; returns
     # whether it was woken.
     def wait_for_send_wakeup(time_limit : Time::Span) : Bool
+      wakeup = @connection.synchronize { take_send_wakeup }
+      return true unless wakeup
       select
-      when send_wakeup.receive
+      when wakeup.receive
         true
       when timeout(time_limit)
         false
       end
     end
 
-    # Wakes the stream's reader, or leaves a token for its next wait.
+    # Wakes the stream's reader (and its writer, until a tunnel opens), or
+    # leaves a token for its next wait. Called under the connection's lock.
     protected def wake : Nil
-      select
-      when @wakeup.send(nil)
+      if wakeup = @wakeup
+        select
+        when wakeup.send(nil)
+        else
+        end
       else
+        @has_wakeup_token = true
       end
     end
 
-    # Wakes the stream's writer, or leaves a token for its next wait.
+    # Wakes the stream's writer, or leaves a token for its next wait. Called
+    # under the connection's lock.
     protected def wake_sender : Nil
-      select
-      when send_wakeup.send(nil)
+      if send_wakeup = @send_wakeup
+        select
+        when send_wakeup.send(nil)
+        else
+        end
       else
+        wake
       end
     end
 
@@ -225,10 +267,22 @@ module Amber::HTTP2
       @send_wakeup ||= Channel(Nil).new(1)
     end
 
-    # The wakeup the writer waits on: its own once a tunnel opened, the
-    # stream's one wakeup otherwise.
-    private def send_wakeup : Channel(Nil)
-      @send_wakeup || @wakeup
+    # Returns the wakeup to wait on, or nil when a token left before the
+    # wait is taken instead. Runs under the connection's lock.
+    private def take_wakeup : Channel(Nil)?
+      if @has_wakeup_token
+        @has_wakeup_token = false
+        nil
+      else
+        @wakeup ||= Channel(Nil).new(1)
+      end
+    end
+
+    # Returns the wakeup the writer waits on: its own once a tunnel opened,
+    # the stream's one wakeup otherwise (see `#take_wakeup`). Runs under the
+    # connection's lock.
+    private def take_send_wakeup : Channel(Nil)?
+      @send_wakeup || take_wakeup
     end
 
     protected def mark_response_ended : Nil

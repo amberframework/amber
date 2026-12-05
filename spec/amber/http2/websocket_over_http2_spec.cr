@@ -53,6 +53,7 @@ private def h2ws_pipeline : Amber::Pipe::Pipeline
   register_h2ws_bigcast_socket
   register_h2ws_sink_socket
   register_h2ws_stall_socket
+  register_h2ws_fiber_socket
   Amber::Server.router.draw :h2ws_spec do
     get "/h2ws/hello/:id", H2WSHelloController, :show
     websocket "/h2ws/user", UserSocket
@@ -211,6 +212,29 @@ private def register_h2ws_sink_socket : Nil
   return if Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/sink" }
   Amber::WebSockets::Server::Handler.new("/h2ws/sink") do |socket, _context|
     socket.on_binary { |bytes| H2WS_SINK_SIZES.send(bytes.size) }
+  end
+end
+
+# The name of the fiber each WebSocket on the fiber socket ran in.
+private H2WS_FIBER_NAMES = Channel(String?).new(8)
+
+# Registers the socket route that reports the fiber its handler runs in.
+private def register_h2ws_fiber_socket : Nil
+  return if Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/fiber" }
+  Amber::WebSockets::Server::Handler.new("/h2ws/fiber") do |_socket, _context|
+    select
+    when H2WS_FIBER_NAMES.send(Fiber.current.name)
+    else
+    end
+  end
+end
+
+private def next_fiber_name : String?
+  select
+  when name = H2WS_FIBER_NAMES.receive
+    name
+  when timeout(5.seconds)
+    "no WebSocket ran"
   end
 end
 
@@ -450,6 +474,28 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         # A plain GET on the same connection is answered.
         stream_id = raw_client.send_request("GET", "/h2ws/hello/2")
         raw_client.response(stream_id).body_text.should eq "hello 2"
+        raw_client.close
+      end
+    end
+
+    it "serves a WebSocket alone on its connection in a handler fiber, not in the connection's reader" do
+      serving_h2ws do |_server, port|
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/fiber")
+        next_fiber_name.should eq "amber.http2.stream"
+        session.close
+        client.close
+      end
+    end
+
+    it "serves a WebSocket whose extended CONNECT and ended body arrive in one read in a handler fiber" do
+      serving_h2ws do |_server, port|
+        raw_client = raw_h2c_client(port)
+        raw_client.settings_received.receive
+        # A whole request alone on its connection: only its being a CONNECT
+        # keeps it from the reader.
+        raw_client.send_request_with_body_at_once("CONNECT", "/h2ws/fiber", websocket_connect_fields, Bytes.empty)
+        next_fiber_name.should eq "amber.http2.stream"
         raw_client.close
       end
     end

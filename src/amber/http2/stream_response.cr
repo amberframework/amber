@@ -45,7 +45,7 @@ module Amber::HTTP2
     def release_output : StreamOutput?
       output = @original_output
       return nil unless output.is_a?(StreamOutput) && !output.is_a?(ReleasedOutput)
-      released = ReleasedOutput.new
+      released = ReleasedOutput::INSTANCE
       @original_output = released
       if handle = @output_handle
         handle.release
@@ -219,10 +219,20 @@ module Amber::HTTP2
 
     # The output a finished response keeps: closed from the start, with no
     # stream and no buffer, so every write raises `IO::Error`.
+    #
+    # It holds no state of any request, so every finished response shares
+    # `INSTANCE`.
     class ReleasedOutput < StreamOutput
+      INSTANCE = new
+
       def initialize
         super(nil)
         unbuffered_close
+      end
+
+      # Stays closed: `StreamResponse#reset` on a finished response must not
+      # open the output every finished response shares.
+      def reset : Nil
       end
     end
   end

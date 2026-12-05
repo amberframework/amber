@@ -126,6 +126,33 @@ class HTTP2TestClient
     stream_id
   end
 
+  # Sends a request whose HEADERS frame and one DATA frame carrying *body*
+  # with END_STREAM are encoded into one buffer and written at once, so the
+  # server reads the whole request together; returns the stream id. *body*
+  # fits in one frame and the initial windows.
+  def send_request_with_body_at_once(method : String, path : String, list_of_fields : Array({String, String}), body : Bytes) : Int32
+    stream_id = 0
+    @write_lock.synchronize do
+      stream_id = @next_stream_id
+      @next_stream_id += 2
+      @streams_lock.synchronize { @streams[stream_id] = StreamResult.new }
+      list_of_headers = [HPACK::Header.new(":method", method), HPACK::Header.new(":scheme", "http"),
+                         HPACK::Header.new(":authority", "localhost"), HPACK::Header.new(":path", path)]
+      list_of_fields.each { |(name, value)| list_of_headers << HPACK::Header.new(name, value) }
+      block = @encoder.encode(list_of_headers)
+      @window_lock.synchronize do
+        @stream_send_windows[stream_id] = @peer_initial_window - body.size
+        @connection_send_window -= body.size
+      end
+      both_frames = IO::Memory.new
+      both_frames.write(H2::HeadersFrame.new(stream_id.to_u32, block, end_stream: false, end_headers: true).to_slice(max_frame_size: 16_384))
+      both_frames.write(H2::DataFrame.new(stream_id.to_u32, body, end_stream: true).to_slice(max_frame_size: 16_384))
+      @io.write(both_frames.to_slice)
+      @io.flush
+    end
+    stream_id
+  end
+
   # Sends a GET for *path* and an RST_STREAM CANCEL for it, encoded into
   # one buffer and written at once, as a Rapid Reset client does; returns
   # the stream id.
