@@ -437,11 +437,21 @@ require "../../support/http2_test_client"
   private def run_h2_fuzz(context : Fiber::ExecutionContext? = nil, seed_offset : UInt64 = 0_u64) : Nil
     list_of_servers = h2_fuzz_servers(context)
     run = H2FuzzRun.new(list_of_servers, Random::PCG32.new(H2SlotFuzz.seed &+ seed_offset))
+    started_at = Time.instant
     begin
       run.run(H2SlotFuzz.pair_count)
     ensure
       list_of_servers.each(&.close)
     end
+    elapsed_seconds = (Time.instant - started_at).total_seconds.round(2)
+    list_of_misses = [] of String
+    list_of_servers.each do |server|
+      if pool = server.pool
+        list_of_misses << "#{server.label}: #{pool.slot_miss_count} slot misses"
+      end
+    end
+    threads = context ? " on 4 threads" : ""
+    STDOUT.puts "\nHTTP/2 fuzz#{threads}: #{run.pairs_run} pairs in #{elapsed_seconds} s; #{list_of_misses.join(", ")}"
     run.pairs_run.should eq H2SlotFuzz.pair_count
     list_of_servers.each do |server|
       if pool = server.pool

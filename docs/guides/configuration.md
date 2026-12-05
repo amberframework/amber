@@ -461,6 +461,13 @@ slot only while it is being written, and an idle keep-alive connection holds
 none. A response that finds the pool empty takes a heap buffer and counts a
 slot miss; nothing waits for a slot.
 
+HTTP/2 streams share the same pool: with slots on, every stream gets a fresh
+response output that takes a slot at its first write and returns it when the
+stream ends, however it ends (finished, reset by the client, failed, or cut
+off with its connection). With slots off, streams take pooled outputs, each
+bound to one request at a time, so a fiber of a finished request that wakes
+late can never write into the stream that holds the output next.
+
 ```yaml
 server:
   request_slots:
