@@ -40,7 +40,8 @@ module Amber::HTTP2
       # `Sec-WebSocket-Protocol` it chose.
       getter response_headers : ::HTTP::Headers
       # The largest message `receive?` assembles; a larger one closes the
-      # WebSocket with 1009 (message too big).
+      # WebSocket with 1009 (message too big) and raises
+      # `WebSocketProtocolError`.
       getter max_message_bytesize : Int64
 
       @protocol : ::HTTP::WebSocket::Protocol
@@ -98,10 +99,16 @@ module Amber::HTTP2
 
       # Returns the next message, or nil once the WebSocket has closed: the
       # server's close frame (answered with one, unless the client sent its
-      # own first), the end of the server's side of the stream, or a reset.
-      # Raises `WebSocketProtocolError` when the server sends a masked frame
-      # (on Crystal 1.22 and later) or one with a reserved opcode, after
-      # closing with 1002 and releasing the stream; later calls return nil.
+      # own first), the end of the server's side of the stream (even inside
+      # a frame header), or a reset.
+      #
+      # Raises `WebSocketProtocolError` when the server breaks the protocol,
+      # after closing with the code below and releasing the stream; later
+      # calls return nil:
+      # - 1002 (protocol error) for a masked frame (on Crystal 1.22 and
+      #   later), a reserved opcode, or a control frame (close, ping, pong)
+      #   over 125 bytes or fragmented;
+      # - 1009 (message too big) for a message over `max_message_bytesize`.
       def receive? : String | Bytes | Nil
         return nil if @has_received_close
         loop do
@@ -109,6 +116,13 @@ module Amber::HTTP2
             @protocol.receive(@receive_buffer)
           rescue error : IO::Error
             Log.debug { "HTTP/2 WebSocket on stream #{stream_id} ended: #{error.message}" }
+            finish_receiving
+            return nil
+          rescue NilAssertionError
+            # Stdlib reads a 16-bit or 64-bit extended payload length byte
+            # by byte with `not_nil!`, so a server side that ends inside it
+            # raises this instead of `IO::EOFError`.
+            Log.debug { "HTTP/2 WebSocket on stream #{stream_id} ended inside a frame header" }
             finish_receiving
             return nil
           rescue error : Exception
@@ -126,7 +140,7 @@ module Amber::HTTP2
             # fragmented (RFC 6455 section 5.5); stdlib reads a larger one
             # in chunks whose tail looks like data.
             close_for_protocol_error
-            return nil
+            raise WebSocketProtocolError.new("The server sent a control frame over #{MAX_CONTROL_PAYLOAD_BYTESIZE} bytes or fragmented on stream #{stream_id}")
           end
           if opcode.ping?
             answer_ping(chunk)
@@ -138,9 +152,8 @@ module Amber::HTTP2
           elsif opcode.text? || opcode.binary? || opcode.continuation?
             @message_opcode ||= opcode unless opcode.continuation?
             if @message.bytesize + chunk.size > @max_message_bytesize
-              close(CloseCode::MessageTooBig)
-              finish_receiving
-              return nil
+              close_for_protocol_error(CloseCode::MessageTooBig)
+              raise WebSocketProtocolError.new("The server sent a message over max_message_bytesize (#{@max_message_bytesize} bytes) on stream #{stream_id}")
             end
             @message.write(chunk)
             if frame_info.final
@@ -222,10 +235,11 @@ module Amber::HTTP2
         opcode.close? || opcode.ping? || opcode.pong?
       end
 
-      # Closes with 1002 (protocol error) and ends the stream.
-      private def close_for_protocol_error : Nil
+      # Closes with *code*, 1002 (protocol error) unless given, and ends the
+      # stream.
+      private def close_for_protocol_error(code : CloseCode = CloseCode::ProtocolError) : Nil
         begin
-          close(CloseCode::ProtocolError)
+          close(code)
         rescue error : IO::Error
           Log.debug { "HTTP/2 WebSocket on stream #{stream_id}: the close frame could not be sent: #{error.message}" }
         end

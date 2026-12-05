@@ -37,8 +37,16 @@ module Amber
             instance.on_reconnect
           end
 
-          socket.on_message do |message|
-            instance.on_message(message)
+          # Text messages arrive as bytes; `ClientSocket#on_text_bytes`
+          # makes a String only for a socket that does not read the bytes.
+          if socket.is_a?(Connection)
+            socket.on_text_bytes do |payload|
+              instance.on_text_bytes(payload)
+            end
+          else
+            socket.on_message do |message|
+              instance.on_message(message)
+            end
           end
 
           # Also fires when a read fails, for instance after the heartbeat has
@@ -51,7 +59,8 @@ module Amber
 
       # Upgrades socket routes like `HTTP::WebSocketHandler`, but reads every
       # connection through a `BoundedProtocol`, so each message is capped at
-      # `Amber.settings.params.max_websocket_message_bytes` while it arrives.
+      # `Amber.settings.params.max_websocket_message_bytes` while it arrives,
+      # and hands each connection over as a `Connection`.
       #
       # It also accepts a WebSocket over HTTP/2 (RFC 8441): an extended
       # CONNECT with `:protocol websocket` is answered 200, with no
@@ -103,7 +112,13 @@ module Amber
           max_message_bytes = Amber.settings.params.max_websocket_message_bytes
           response.upgrade do |io|
             protocol_reader = BoundedProtocol.new(io, max_message_bytes, sync_close: false)
-            ws_session = HTTP::WebSocket.new(protocol_reader)
+            # Keep this a `Connection`, never a plain `HTTP::WebSocket`: the
+            # byte path (`ClientSocket#on_text_bytes`) depends on it, and
+            # spec/amber/websockets/server_spec.cr (".create_endpoint hands
+            # each connection to the socket as a Connection") is the spec
+            # that fails if it changes. When a merge touches this line, keep
+            # `Connection.new` and put the new code after it.
+            ws_session = Connection.new(protocol_reader)
             if io.is_a?(Amber::HTTP2::StreamTunnel)
               # A server drain closes the WebSocket with 1001 (Going Away)
               # at once; the client answers, `run` returns and the stream

@@ -25,6 +25,13 @@ module Amber::Configuration
         config.gc_free_space_divisor.should eq 0
       end
 
+      it "leaves the collector's heap uncapped and its collections whole" do
+        config = ServerConfig.new
+        config.gc_max_heap_mib.should eq 0
+        config.gc_incremental?.should be_false
+        config.gc_pause_target_ms.should eq 0
+      end
+
       it "trusts only loopback proxies" do
         ServerConfig.new.trusted_proxies.should eq ["127.0.0.0/8", "::1"]
       end
@@ -291,6 +298,41 @@ module Amber::Configuration
         config.max_connections = -3
         expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be 0/) do
           config.check_connection_settings!
+        end
+      end
+
+      it "reads gc_max_heap_mib, gc_incremental and gc_pause_target_ms from YAML" do
+        config = ServerConfig.from_yaml(<<-YAML)
+        gc_max_heap_mib: 320
+        gc_incremental: true
+        gc_pause_target_ms: 5
+        YAML
+
+        config.gc_max_heap_mib.should eq 320
+        config.gc_incremental?.should be_true
+        config.gc_pause_target_ms.should eq 5
+        config.validate!
+      end
+
+      it "rejects a negative gc_max_heap_mib or gc_pause_target_ms" do
+        config = ServerConfig.new
+        config.gc_max_heap_mib = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /gc_max_heap_mib must be 0 or more/) do
+          config.validate!
+        end
+        config = ServerConfig.new
+        config.gc_pause_target_ms = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /gc_pause_target_ms must be 0 or more/) do
+          config.validate!
+        end
+      end
+
+      it "rejects a gc_max_heap_mib below gc_initial_heap_mib" do
+        config = ServerConfig.new
+        config.gc_initial_heap_mib = 64
+        config.gc_max_heap_mib = 32
+        expect_raises(Amber::Exceptions::ConfigurationError, /gc_max_heap_mib \(32\) must be at least server.gc_initial_heap_mib \(64\)/) do
+          config.validate!
         end
       end
 
