@@ -151,12 +151,13 @@ module Amber
 
       def initialize(handler : HTTP::Handler, http2_settings : Amber::Configuration::HTTP2Config,
                      @connection_limit : ConnectionLimit?, @timeouts : ConnectionTimeouts = ConnectionTimeouts.new,
-                     reaper_interval : Time::Span = ConnectionReaper::DEFAULT_INTERVAL)
-        super(handler, http2_settings)
+                     reaper_interval : Time::Span = ConnectionReaper::DEFAULT_INTERVAL,
+                     request_slot_pool : RequestSlotPool? = nil, buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
+        super(handler, http2_settings, request_slot_pool, buffer_bytesize)
         if @timeouts.any?
           reaper = ConnectionReaper.new(@timeouts, reaper_interval)
           @reaper = reaper
-          @processor = RequestProcessorWithDeadlines.new(handler, reaper)
+          @processor = RequestProcessorWithDeadlines.new(handler, reaper, request_slot_pool, buffer_bytesize)
         end
       end
 

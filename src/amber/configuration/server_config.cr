@@ -2,6 +2,7 @@ require "yaml"
 require "../exceptions/configuration_error"
 require "../support/trusted_proxy_network"
 require "./http2_config"
+require "./request_slots_config"
 
 module Amber::Configuration
   # The HTTPS listener's settings, under `server.ssl`. Amber speaks TLS 1.3
@@ -109,6 +110,10 @@ module Amber::Configuration
 
     @[YAML::Field(key: "http2")]
     property http2 : HTTP2Config = HTTP2Config.new
+
+    # Response buffers from a pool mapped once per process (`RequestSlotsConfig`).
+    @[YAML::Field(key: "request_slots")]
+    property request_slots : RequestSlotsConfig = RequestSlotsConfig.new
 
     # The `trusted_proxies` list as written in YAML. Requests never read it;
     # they read `@trusted_proxy_snapshot`, which is rebuilt from it at load
@@ -424,6 +429,7 @@ module Amber::Configuration
       end
 
       http2.validate!
+      request_slots.validate!
 
       if listens_on_unix_socket?
         self.class.check_unix_socket!(ssl.is_enabled?, @process_count)

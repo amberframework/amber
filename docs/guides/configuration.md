@@ -450,6 +450,31 @@ flood, HPACK bomb, control-frame floods) inside Mica's protocol core
 `max_streams_per_connection` with a graceful GOAWAY, and clients open a
 new one.
 
+#### Request slots (`server.request_slots`)
+
+Every HTTP/1.1 request gets a fresh response object, retired when the request
+ends, so a handler (or a fiber it started) that keeps a response can neither
+write into the next request's response nor read its headers. With
+`request_slots.enabled`, the response buffers also come from a pool mapped
+once per server process, outside the collector's heap: a response holds a
+slot only while it is being written, and an idle keep-alive connection holds
+none. A response that finds the pool empty takes a heap buffer and counts a
+slot miss; nothing waits for a slot.
+
+```yaml
+server:
+  request_slots:
+    enabled: false            # off by default for now
+    count: 4096               # unset: max_connections + 1,024, at most 16,384 (2,048 with no limit)
+    buffer_bytesize: 32768    # 4,096 to 1,048,576, rounded up to whole pages
+    trim_interval_seconds: 10 # slots no request took since the last trim give their pages back
+    poison_on_release: false  # specs only: fill each returned slot with a marker; turns trimming off
+```
+
+The server logs the slot count, the buffer size and the address space it
+reserved at start. Request slots need Crystal 1.22 or later; on 1.20 and 1.21
+`validate!` refuses `enabled: true`.
+
 ### SessionConfig
 
 ```yaml
@@ -714,6 +739,11 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_SERVER_HTTP2_IDLE_TIMEOUT_SECONDS` | `server.http2.idle_timeout_seconds` |
 | `AMBER_SERVER_HTTP2_PING_TIMEOUT_SECONDS` | `server.http2.ping_timeout_seconds` |
 | `AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS` | `server.http2.drain_timeout_seconds` |
+| `AMBER_SERVER_REQUEST_SLOTS_ENABLED` | `server.request_slots.enabled` |
+| `AMBER_SERVER_REQUEST_SLOTS_COUNT` | `server.request_slots.count` |
+| `AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE` | `server.request_slots.buffer_bytesize` |
+| `AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS` | `server.request_slots.trim_interval_seconds` |
+| `AMBER_SERVER_REQUEST_SLOTS_POISON_ON_RELEASE` | `server.request_slots.poison_on_release` |
 | `AMBER_DATABASE_URL` or `DATABASE_URL` | `database.url` |
 | `AMBER_SESSION_KEY` | `session.key` |
 | `AMBER_SESSION_STORE` | `session.store` |

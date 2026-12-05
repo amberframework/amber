@@ -23,6 +23,9 @@ module Amber::Configuration
       # Server HTTP/2 sub-section
       apply_server_http2(config.server.http2)
 
+      # Server request slots sub-section
+      apply_server_request_slots(config.server.request_slots)
+
       # Database section
       apply_database(config.database)
 
@@ -363,6 +366,24 @@ module Amber::Configuration
       end
       if v = ENV["AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS"]?
         config.drain_timeout_seconds = v.to_f
+      end
+    end
+
+    private def self.apply_server_request_slots(config : RequestSlotsConfig) : Nil
+      if v = ENV["AMBER_SERVER_REQUEST_SLOTS_ENABLED"]?
+        config.enabled = parse_bool(v)
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_SLOTS_COUNT"]?
+        config.count = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE"]?
+        config.buffer_bytesize = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS"]?
+        config.trim_interval_seconds = v.to_f
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_SLOTS_POISON_ON_RELEASE"]?
+        config.poison_on_release = parse_bool(v)
       end
     end
 
