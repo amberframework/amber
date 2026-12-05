@@ -415,7 +415,22 @@ def session(cells_path, alongside)
       compiler = binary_compiler(plan, spec)
       flags = binary_flags(plan, spec)
       log "building #{label} at #{commit[0, 12]} with #{compiler} #{flags.join(" ")}"
-      ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
+      begin
+        ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
+      rescue => e
+        # build_server.sh writes its compiler output to files on the builder, which the cleanup
+        # destroys: bring them back, with the kernel's out-of-memory lines, before failing.
+        failed_dir = File.join(out_dir, "build-failed", label)
+        FileUtils.mkdir_p(failed_dir)
+        begin
+          rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/#{label}/", "#{failed_dir}/")
+          File.write(File.join(failed_dir, "builder-memory.txt"), ssh!(builder["public_ip"], "free -m; dmesg | grep -iE 'out of memory|oom|killed process' | tail -20; true"))
+        rescue => fetch_error
+          log "could not fetch #{label}'s build logs: #{fetch_error.message[0, 200]}"
+        end
+        tails = Dir[File.join(failed_dir, "*.log")].map { |f| "== #{File.basename(f)}\n#{File.read(f).lines.last(15).join}" }.join
+        raise "build of #{label} failed: #{e.message[0, 300]}\n#{tails}"
+      end
       $mutex.synchronize { record["binaries"][label] = {"commit" => commit, "overlay" => spec.fetch("overlay", []), "from" => spec["commit"],
                                    "compiler" => compiler, "compiler_lock" => LOCK.dig("compilers", compiler), "build_flags" => flags,
                                    "tls_library" => spec["tls_library"], "note" => spec["note"], "shards" => shards} }
