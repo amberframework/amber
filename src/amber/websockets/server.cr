@@ -98,6 +98,12 @@ module Amber
           max_message_bytes = Amber.settings.params.max_websocket_message_bytes
           response.upgrade do |io|
             protocol_reader = BoundedProtocol.new(io, max_message_bytes, sync_close: false)
+            # Keep this a `Connection`, never a plain `HTTP::WebSocket`: the
+            # byte path (`ClientSocket#on_text_bytes`) depends on it, and
+            # spec/amber/websockets/server_spec.cr (".create_endpoint hands
+            # each connection to the socket as a Connection") is the spec
+            # that fails if it changes. When a merge touches this line, keep
+            # `Connection.new` and put the new code after it.
             ws_session = Connection.new(protocol_reader)
             @proc.call(ws_session, context)
             ws_session.run

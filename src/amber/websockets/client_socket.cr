@@ -283,6 +283,10 @@ module Amber
       # `Connection#on_text_bytes`). The default makes a String and calls
       # `#on_message`; a socket that can read the bytes in place overrides
       # this and allocates nothing per message.
+      #
+      # It is public, unlike `#on_message`, because Amber's socket endpoint
+      # calls it and apps override it in their own namespace, where a
+      # protected override could not be called from `Amber::WebSockets::Server`.
       def on_text_bytes(payload : Bytes) : Nil
         on_message(String.new(payload))
       end
