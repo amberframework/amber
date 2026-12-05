@@ -157,14 +157,18 @@ describe "Amber::HTTP2::Client HTTP/1.1 session hygiene" do
   it "closes a session holding unread bytes before reuse (closes_a_session_holding_unread_bytes_before_reuse)" do
     server = ScriptedHTTP1Server.new do |socket, index, scripted|
       while scripted.read_request(socket)
-        # The first connection sends more than its Content-Length.
-        socket << "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok" << (index == 0 ? "HTTP/1.1 200 OK\r\n" : "")
+        # The first connection sends more than its Content-Length, in one
+        # write.
+        socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok#{index == 0 ? "HTTP/1.1 200 OK\r\n" : ""}".to_slice)
         socket.flush
       end
     end
     client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
     begin
       client.get("/").body.should eq "ok"
+      # Lets the stray bytes reach the client's kernel, so the spec checks
+      # the unread-bytes rule rather than racing it.
+      sleep 50.milliseconds
       client.get("/").body.should eq "ok"
       server.accepted_count.get.should eq 2
     ensure
