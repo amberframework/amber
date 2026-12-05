@@ -84,6 +84,9 @@ def ac11_dry_run(cells_path, kit_repo)
   end
   puts "compiler #{plan["compiler"]}: #{LOCK.dig("compilers", plan["compiler"], "homebrew", "compiler_version") || LOCK.dig("compilers", plan["compiler"], "download")}"
   puts "relay flags: #{plan["relay_build_flags"].join(" ")}; generator flags: #{plan["generator_build_flags"].join(" ")}"
+  puts "compilers.tsv on the builder (setup_loadgen.sh installs only these): #{compilers_tsv([plan.fetch("compiler")]).strip.tr("\t", " ")}"
+  puts "builds (remote/build_game.sh, in sample_game/relay): #{plan.fetch("relay_entry", "src/relay.cr")} -> bin/game_relay; " \
+       "lib/amber_game_kit/tooling/relay_load/relay_load_main.cr -> bin/relay_load"
 
   puts "\n== preflight (the session aborts on any of these)"
   begin
