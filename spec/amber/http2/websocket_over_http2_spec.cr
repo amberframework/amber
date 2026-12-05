@@ -508,12 +508,43 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
-    it "serves a WebSocket alone on its connection in a handler fiber, not in the connection's reader" do
+    it "serves a WebSocket alone on its connection in the connection's own fiber, not in a handler fiber" do
       serving_h2ws do |_server, port|
         client = h2c_websocket_client(port)
         session = client.open_websocket("/h2ws/fiber")
-        next_fiber_name.should eq "amber.http2.stream"
+        fiber_name = next_fiber_name
+        fiber_name.should_not eq "no WebSocket ran"
+        fiber_name.should_not eq "amber.http2.stream"
         session.close
+        client.close
+      end
+    end
+
+    it "keeps no reader fiber besides the handler for a lone idle WebSocket" do
+      with_idle_h2ws_connections(3) do
+        # The handler reads the socket itself: no stream or reader fiber.
+        eventually { live_fiber_count("amber.http2.stream") == 0 && live_fiber_count("amber.http2.reader") == 0 }.should be_true
+      end
+    end
+
+    it "hands reading back to a lone WebSocket once its send no longer waits for window" do
+      serving_h2ws do |_server, port|
+        client = h2c_websocket_client(port)
+        forget_close_events
+        session = client.open_websocket("/h2ws/echo")
+        # The 1 MiB echo waits for window, so a reader fiber takes over.
+        message = Bytes.new(1_048_576) { |index| (index % 251).to_u8 }
+        session.send(message)
+        session.receive.should eq message
+        # The next read finds the handler waiting and hands reading back.
+        session.send("after")
+        session.receive.should eq "CONNECT after"
+        eventually { live_fiber_count("amber.http2.reader") == 0 }.should be_true
+        session.send("again")
+        session.receive.should eq "CONNECT again"
+        session.close
+        session.receive?.should be_nil
+        next_close_event.should eq "NormalClosure"
         client.close
       end
     end
@@ -531,14 +562,16 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
-    it "serves a WebSocket whose extended CONNECT and ended body arrive in one read in a handler fiber" do
+    it "serves a WebSocket whose extended CONNECT and ended body arrive in one read in the connection's own fiber" do
       serving_h2ws do |_server, port|
         raw_client = raw_h2c_client(port)
         raw_client.settings_received.receive
-        # A whole request alone on its connection: only its being a CONNECT
-        # keeps it from the reader.
+        # A whole request alone on its connection, a CONNECT included, is
+        # served by the reader.
         raw_client.send_request_with_body_at_once("CONNECT", "/h2ws/fiber", websocket_connect_fields, Bytes.empty)
-        next_fiber_name.should eq "amber.http2.stream"
+        fiber_name = next_fiber_name
+        fiber_name.should_not eq "no WebSocket ran"
+        fiber_name.should_not eq "amber.http2.stream"
         raw_client.close
       end
     end
