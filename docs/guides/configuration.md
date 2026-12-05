@@ -375,20 +375,30 @@ request on one at the moment Amber closes it. The proxy then answers the
 client with a 502 for any request it cannot safely retry (a POST or PATCH,
 say). The proxy has to give up an idle upstream connection before Amber
 does. The default of 150 seconds sits above the defaults of the common
-proxies:
+proxies, except Cloudflare's fixed 900 seconds toward an origin it reaches
+directly:
 
 | Proxy | Upstream idle timeout (default) | With Amber's default |
 |---|---|---|
 | Caddy `reverse_proxy` | `keepalive`, 2 minutes ([docs](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)) | safe: 120 s < 150 s |
 | nginx `upstream` block | `keepalive_timeout`, 60 s; since nginx 1.29.7 upstream keep-alive is on by default ([docs](https://nginx.org/en/docs/http/ngx_http_upstream_module.html)) | safe: 60 s < 150 s |
 | AWS Application Load Balancer | connection idle timeout, 60 s, settable from 1 to 4,000 s ([docs](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html)) | safe: 60 s < 150 s |
+| Cloudflare, proxying straight to Amber | Proxy Idle Timeout, 900 s, fixed; it answers 520 at the limit ([docs](https://developers.cloudflare.com/fundamentals/reference/connection-limits/)) | raise Amber's: `keep_alive_timeout_seconds: 905` or more |
+| Cloudflare in front of Caddy | Amber's peer is Caddy, so Caddy's `keepalive`, 2 minutes | safe: 120 s < 150 s |
 
 When you raise the proxy's timeout, raise Amber's above it: an ALB set to
 300 seconds needs `keep_alive_timeout_seconds: 310` or more (AWS's own
 guidance is that the application's idle timeout be larger than the load
 balancer's), and Caddy with `keepalive 5m` needs 310 or more. When you lower
 Amber's below 150, keep it above the proxy's: behind Caddy's 2 minutes, 130
-is the floor. The same holds for any proxy, CDN or load balancer that reuses
+is the floor. Cloudflare's 900 seconds cannot be changed, so an app that
+Cloudflare reaches directly sets `keep_alive_timeout_seconds: 905` or more,
+with `max_connections` and `keep_alive_timeout_under_pressure_seconds` as in
+the example above (`max_connections: 2000`,
+`keep_alive_timeout_under_pressure_seconds: 5`), so idle Cloudflare
+connections give up their slots when the server is busy. With Caddy between
+Cloudflare and Amber, Amber faces only Caddy's 2-minute pool, and 150 is
+safe. The same holds for any proxy, CDN or load balancer that reuses
 connections to its origin.
 
 Within those bounds, 150 seconds stays under how long browsers hold an

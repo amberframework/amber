@@ -30,6 +30,12 @@
   whose proxy is set longer (an ALB at 300 s, Caddy `keepalive 5m`) sets
   `keep_alive_timeout_seconds` above it, 310 for either; an app that lowers
   Amber's keeps it above its proxy's (130 or more behind Caddy's default).
+  Cloudflare keeps an idle connection to its origin for 900 s, a limit no
+  plan can change (it answers 520 at the limit): an app Cloudflare proxies
+  to directly sets `keep_alive_timeout_seconds: 905` or more, with
+  `max_connections` and `keep_alive_timeout_under_pressure_seconds` set as
+  the configuration guide shows; behind Cloudflare and Caddy, Amber faces
+  Caddy's 2-minute pool and 150 is safe.
   The configuration guide lists the proxies with links to their
   documentation.
 

@@ -190,7 +190,10 @@ module Amber::Configuration
     # send a request on a connection the app is shutting down, and it answers
     # the client with a 502 for any request it cannot safely retry. Behind a
     # proxy whose upstream idle timeout is 150 s or more, set
-    # `keep_alive_timeout_seconds` above it, or lower the proxy's.
+    # `keep_alive_timeout_seconds` above it, or lower the proxy's. Cloudflare
+    # keeps an idle origin connection 900 s and that cannot be changed, so an
+    # app Cloudflare reaches directly sets 905 or more; with Caddy between
+    # them, the app faces Caddy's 2-minute pool and 150 is safe.
     #
     # It stays under how long browsers keep an idle socket (Chrome about
     # 300 s), so a burst of visitors who leave stops costing memory (about 57
