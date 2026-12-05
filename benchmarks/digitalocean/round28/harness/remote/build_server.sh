@@ -4,10 +4,10 @@
 # writes the link proof. The PRIMARY build (yes) also builds the calibration responder and the
 # idle-connection holder with the D-old compiler, emits the request payloads, and makes the
 # session's self-signed TLS certificate.
-#   build_server.sh CHAIN "FLAGS..." LABEL PRIMARY(yes|no)
+#   build_server.sh CHAIN "FLAGS..." LABEL PRIMARY(yes|no) CODEC(yes|no)
 set -euo pipefail
 ROOT=/opt/amber-bench
-CHAIN="$1"; FLAGS="$2"; LABEL="$3"; PRIMARY="${4:-no}"
+CHAIN="$1"; FLAGS="$2"; LABEL="$3"; PRIMARY="${4:-no}"; CODEC="${5:-yes}"
 CRYSTAL=$ROOT/toolchains/$CHAIN/bin/crystal
 OUT=$ROOT/results/build/$LABEL
 BIN=schema_contract_http_server-$LABEL
@@ -24,8 +24,9 @@ echo "$(( $(date +%s) - start ))" > $OUT/build-seconds.txt
 # stacks cheaply; measured runs use the binary above, unchanged.
 env CRYSTAL_CACHE_DIR=/tmp/cc-$LABEL-profile "$CRYSTAL" build benchmarks/schema_contract_http_server.cr $FLAGS --frame-pointers always -o $ROOT/bin/$BIN-profile > $OUT/profile-build.log 2>&1
 names="$BIN $BIN-profile"
-# AC4: the codec benchmark, built with this chain's compiler and flags, when the tree has it.
-if [ -f benchmarks/codec/cbor_json_codec_bench.cr ]; then
+# AC4: the codec benchmark, built with this chain's compiler and flags, when the tree has it and
+# the cells file runs it (CODEC=yes; round28.rb passes no unless the plan sets codec_runs).
+if [ "$CODEC" = "yes" ] && [ -f benchmarks/codec/cbor_json_codec_bench.cr ]; then
   echo "$CRYSTAL build benchmarks/codec/cbor_json_codec_bench.cr $FLAGS -o $ROOT/bin/codec_bench-$LABEL" > $OUT/codec-build-command.txt
   env CRYSTAL_CACHE_DIR=/tmp/cc-$LABEL-codec "$CRYSTAL" build benchmarks/codec/cbor_json_codec_bench.cr $FLAGS -o $ROOT/bin/codec_bench-$LABEL > $OUT/codec-build.log 2>&1
   names="$names codec_bench-$LABEL"

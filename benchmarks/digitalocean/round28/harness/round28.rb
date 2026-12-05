@@ -416,7 +416,7 @@ def session(cells_path, alongside)
       flags = binary_flags(plan, spec)
       log "building #{label} at #{commit[0, 12]} with #{compiler} #{flags.join(" ")}"
       begin
-        ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
+        ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"} #{plan["codec_runs"] ? "yes" : "no"}")
       rescue => e
         # build_server.sh writes its compiler output to files on the builder, which the cleanup
         # destroys: bring them back, with the kernel's out-of-memory lines, before failing.
