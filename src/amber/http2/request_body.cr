@@ -16,7 +16,11 @@ module Amber::HTTP2
     # Consumed bytes gathered before they are credited back to the client.
     ACKNOWLEDGE_THRESHOLD_BYTESIZE = 16_384
 
-    @list_of_chunks = Deque(Bytes).new
+    # The oldest unread chunk. A body that arrives in one DATA frame, the
+    # usual small request, lives here alone, so it needs no queue.
+    @first_chunk : Bytes? = nil
+    # The chunks after the first, made when a second one arrives unread.
+    @list_of_later_chunks : Deque(Bytes)? = nil
     # Bytes of the first chunk already read.
     @first_chunk_offset = 0
     @buffered_bytesize = 0
@@ -84,12 +88,26 @@ module Amber::HTTP2
       !@has_received_data && !@has_ended && !@was_aborted
     end
 
-    # Keeps a copy of *received_bytes*, which belongs to the protocol core.
+    # Keeps *received_bytes*, a DATA frame's payload. It is kept, not
+    # copied: Mica gives each `DataReceived` its own bytes, which stay
+    # unchanged after the core reads on.
     protected def append(received_bytes : Bytes) : Nil
       @has_received_data = true
       return if received_bytes.empty?
-      @list_of_chunks << received_bytes.dup
+      if @first_chunk.nil?
+        @first_chunk = received_bytes
+      else
+        list_of_later_chunks = @list_of_later_chunks ||= Deque(Bytes).new
+        list_of_later_chunks << received_bytes
+      end
       @buffered_bytesize += received_bytes.size
+    end
+
+    # Returns `true` while a second chunk waits behind the first, so the
+    # body holds a queue (for specs).
+    protected def holds_later_chunks? : Bool
+      list_of_later_chunks = @list_of_later_chunks
+      !list_of_later_chunks.nil? && !list_of_later_chunks.empty?
     end
 
     protected def mark_ended : Nil
@@ -104,12 +122,12 @@ module Amber::HTTP2
     # the body, or nil when the caller must wait for more. Raises
     # `StreamClosedError` once the stream was reset.
     protected def take_into(slice : Bytes) : Int32?
-      if chunk = @list_of_chunks.first?
+      if chunk = @first_chunk
         remaining_chunk = chunk + @first_chunk_offset
         count = Math.min(slice.size, remaining_chunk.size)
         slice.copy_from(remaining_chunk.to_unsafe, count)
         if count == remaining_chunk.size
-          @list_of_chunks.shift
+          @first_chunk = @list_of_later_chunks.try(&.shift?)
           @first_chunk_offset = 0
         else
           @first_chunk_offset += count
@@ -137,7 +155,8 @@ module Amber::HTTP2
     # for it, the consumed ones not yet credited included.
     protected def discard : Int32
       count = @buffered_bytesize + @unacknowledged_bytesize
-      @list_of_chunks.clear
+      @first_chunk = nil
+      @list_of_later_chunks.try(&.clear)
       @first_chunk_offset = 0
       @buffered_bytesize = 0
       @unacknowledged_bytesize = 0
