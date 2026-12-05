@@ -5,9 +5,9 @@
   "target_size": "s-1vcpu-512mb-10gb",
   "loadgen_size": "s-8vcpu-16gb-intel",
   "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; per-step load-generator CPU (loadgen_busy_share) and the generator CPU cap prove its headroom.",
-  "purpose": "AC11: co-op players held on one $4 droplet over WebSockets on HTTP/1.1 + TLS 1.3 (AC5's cell) against WebSockets over HTTP/2 extended CONNECT (RFC 8441) + TLS 1.3, on the same droplet pairs, same binaries and AC5's pass rule; each pair runs both transports (ramp and 10-minute hold each, every phase on a fresh relay), alternating which goes first.",
+  "purpose": "AC11 done-test: co-op players held on one $4 droplet, three cells on the same droplet pairs on one day with AC5's pass rule: before (AC5's relay exactly as AC5 measured it: kit 6062d7f, Amber c49aa654, compiler D-new, HTTP/1.1), after-h1 (amber_game_kit#20 head ef8c142, Amber v2-dev 55818547, Mica 0.6.0, production.yml gc_max_heap_mib 192, WebSockets over HTTP/1.1 + TLS 1.3) and after-h2 (the same build, WebSockets over HTTP/2 extended CONNECT (RFC 8441) + TLS 1.3, one phone per connection); each pair runs all three (ramp and 10-minute hold each, every phase on a fresh relay), the order rotating by one cell per pair.",
   "compiler": "D-new-9",
-  "compiler_note": "crystal-alpha 1.22.3-incremental-9 (tools.lock.json D-new-9), the kit's own toolchain.lock.json compiler, for the relay and relay_load and so for both transport cells.",
+  "compiler_note": "crystal-alpha 1.22.3-incremental-9 (tools.lock.json D-new-9), the kit's own toolchain.lock.json compiler at ef8c142, for the after relay and relay_load. The before relay names its own compiler (kit_builds) and builds on p2-loadgen (builder_roles: one Homebrew prefix holds one agent-crystal version).",
   "relay_build_flags": [
     "--release",
     "--mcpu=x86-64-v2",
@@ -20,8 +20,21 @@
     "-Dpreview_mt",
     "-Dexecution_context"
   ],
-  "kit_commit": "1fe2dd212436cebe3775546b956a304e4595a813",
-  "kit_commit_note": "amber_game_kit#20 (ac11/kit-h2-websockets): relay_load --transport h1|h2 reporting the transport it negotiated, a relay whose TLS listener offers ALPN h2 with extended CONNECT on, and the relay's shard.lock pinning Amber v2-dev 151cd9b5 (amber#1520, #1521, #1528); the dry-run prints both commits.",
+  "kit_commit": "ef8c142a7fdd988780aef0874af9ecf0265f04c3",
+  "kit_commit_note": "amber_game_kit#20 head ef8c142 (ac11/kit-h2-websockets): relay_load --transport h1|h2 reporting the transport it negotiated, a relay whose TLS listener offers ALPN h2 with extended CONNECT on, production.yml server.gc_max_heap_mib 192, the relay's shard.lock pinning Amber v2-dev 55818547 (Mica 0.6.0, Beryl 0.2.8). The session record's kit_commit; each relay's own commit is in kit_builds.",
+  "kit_builds": [
+    {
+      "label": "before",
+      "kit_commit": "6062d7f15a4be82fe608b48e93314133e312b683",
+      "compiler": "D-new"
+    },
+    {
+      "label": "after",
+      "kit_commit": "ef8c142a7fdd988780aef0874af9ecf0265f04c3"
+    }
+  ],
+  "kit_builds_note": "before: AC5's measured kit 6062d7f (branch bench/ac5-players-per-droplet), whose relay shard.lock pins Amber c49aa654, built with AC5's compiler D-new (crystal-alpha 1.22.3-incremental-8_2) and AC5's flags; its production.yml is AC5's. after: kit#20 head ef8c142 with D-new-9. relay_load is built once, from after (generator_kit), and drives all three cells: its message formats match AC5's generator (6062d7f..ef8c142 adds the transport choice and the generator_errors field), so every cell is measured by the same generator and only the relay and the transport differ.",
+  "generator_kit": "after",
   "generator_arguments": [
     "--form",
     "compact",
@@ -38,8 +51,9 @@
   "generator_processes": 4,
   "transport_cells": [
     {
-      "label": "h1",
+      "label": "before",
       "transport": "h1",
+      "kit": "before",
       "relay_environment": {
       },
       "generator_arguments": [
@@ -47,8 +61,19 @@
       ]
     },
     {
-      "label": "h2",
+      "label": "after-h1",
+      "transport": "h1",
+      "kit": "after",
+      "relay_environment": {
+      },
+      "generator_arguments": [
+
+      ]
+    },
+    {
+      "label": "after-h2",
       "transport": "h2",
+      "kit": "after",
       "relay_environment": {
       },
       "generator_arguments": [
@@ -56,9 +81,9 @@
       ]
     }
   ],
-  "transport_cells_note": "Each cell runs on the relay's production YAML (the kit's sample_game/relay/config/environments/production.yml with AC5's caps lifted); relay_environment overrides it per cell with Amber's AMBER_SERVER_* variables, e.g. {\"AMBER_SERVER_GC_FREE_SPACE_DIVISOR\": \"1\"}. Add cells (h1-tuned, h2-tuned) to run tuned and default settings in one session; the order rotates by one cell per pair.",
+  "transport_cells_note": "Each cell runs on its build's production YAML (sample_game/relay/config/environments/production.yml at that kit commit, with AC5's caps lifted) with no per-cell overrides. after-h2 runs one phone per HTTP/2 connection (relay_load's phones_per_connection default 1): AC5's phone model is one browser tab per phone, and a tab opens one connection. The order rotates by one cell per pair: pair 1 before, after-h1, after-h2; pair 2 after-h1, after-h2, before; pair 3 after-h2, before, after-h1.",
   "relay_gc_stats": true,
-  "relay_gc_stats_note": "GC_PRINT_STATS=1 on the relay in every phase of every cell (the same cost on both transports); the journal gives each collection's pause, counted per measured minute.",
+  "relay_gc_stats_note": "GC_PRINT_STATS=1 on the relay in every phase of every cell, the before cell included (the same cost in every cell; AC5's headline sessions ran without it, its GC side sessions with it); the journal gives each collection's pause, counted per measured minute.",
   "require_generator_transport_report": true,
   "ramp_steps": [
     25,
@@ -83,8 +108,8 @@
   "p99_limit_ms": 50,
   "memory_floor_kb": 32768,
   "settle_seconds": 10,
-  "pair_deadline_seconds": 8100,
-  "pair_deadline_note": "two transports' worst cases (ramp of 12 steps and 3 hold attempts each, about 49 min each per the dry-run) plus margin; with about 25 min of setup and build the droplets stay under the 3-hour limit (PLAN 11a.5)",
+  "pair_deadline_seconds": 9000,
+  "pair_deadline_note": "three cells' worst cases (ramp of 12 steps and 3 hold attempts each, about 49 min each per the dry-run, 146 min) plus margin; with about 27 min of setup and build the droplets stay under the 3-hour expiry (PLAN 11a.5)",
   "ramp_note": "25-room (100-player) steps: smoke 2 (attempts/AC5-smoke-202612040049) found 1,200 players at p99 729 ms with the target 94% busy, so the ceiling lies inside this range.",
   "session_prefix": "ac11"
 }

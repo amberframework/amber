@@ -96,8 +96,10 @@ def compilers_tsv(list_of_compilers)
 end
 
 # The remote scripts read plain text rendered from the lock, so the base image needs no JSON tool.
-# *compilers* are the compilers the session builds with (compilers_tsv).
-def render_generated(dir, compilers:)
+# *compilers* are the compilers the session builds with (compilers_tsv); *builder_compilers* maps a
+# builder role to its own list (compilers-<role>.tsv, read by setup_loadgen.sh), when a session
+# builds on more than one load generator (AC11: one Homebrew compiler per builder).
+def render_generated(dir, compilers:, builder_compilers: {})
   FileUtils.rm_rf(dir)
   FileUtils.mkdir_p(dir)
   LOCK.fetch("apt").each do |role, rows|
@@ -106,6 +108,7 @@ def render_generated(dir, compilers:)
   LOCK.fetch("apt_wanted").each { |role, names| File.write(File.join(dir, "apt-wanted-#{role}.txt"), names.join("\n") + "\n") }
   File.write(File.join(dir, "downloads.tsv"), LOCK.fetch("downloads").map { |name, d| "#{name}\t#{d["url"]}\t#{d["sha256"]}\n" }.join)
   File.write(File.join(dir, "compilers.tsv"), compilers_tsv(compilers))
+  builder_compilers.each { |role, list| File.write(File.join(dir, "compilers-#{role}.tsv"), compilers_tsv(list)) }
   File.write(File.join(dir, "h2tools-sources.txt"), LOCK.fetch("h2tools", {}).fetch("sources", []).join("\n") + "\n")
 end
 

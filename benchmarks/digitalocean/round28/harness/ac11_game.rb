@@ -1,7 +1,7 @@
 #!/usr/bin/ruby
 # Round 28, card AC11: co-op players per $4 droplet, WebSockets over HTTP/1.1 against HTTP/2.
 #
-#   /usr/bin/ruby ac11_game.rb dry-run cells/AC11.json KIT_REPO     # print the whole plan; creates nothing
+#   /usr/bin/ruby ac11_game.rb dry-run cells/AC11.json KIT_REPO [--alongside ID,...]   # print the whole plan; creates nothing
 #   /usr/bin/ruby ac11_game.rb session cells/AC11.json KIT_REPO [--alongside ID,...]   # create, build, run, fetch, destroy
 #   /usr/bin/ruby ac11_game.rb cleanup [SESSION_ID]                 # as round28.rb cleanup
 #
@@ -53,7 +53,7 @@ end
 
 # Everything a session would do, from the same functions the session uses, with placeholder
 # addresses; reads DigitalOcean (droplets, VPCs, prices) and changes nothing.
-def ac11_dry_run(cells_path, kit_repo)
+def ac11_dry_run(cells_path, kit_repo, alongside = [])
   plan = JSON.parse(File.read(cells_path))
   check_transport_cells!(plan)
   kit_repo = File.expand_path(kit_repo)
@@ -73,7 +73,7 @@ def ac11_dry_run(cells_path, kit_repo)
     missing = plan.fetch("relay_entry_files", []).reject { |path| system("git", "-C", kit_repo, "cat-file", "-e", "#{build["kit_commit"]}:#{path}", err: File::NULL) }
     puts "kit build #{build["label"]}: kit #{build["kit_commit"]}, Amber #{build["relay_amber_commit"]} #{present ? "(in this repository)" : "(MISSING here: the session refuses)"}; " \
          "#{build["relay_binary"]} from #{plan.fetch("relay_entry", "src/relay.cr")}#{missing.empty? ? "" : ", copying #{missing.join(", ")} from #{plan["relay_entry_files_from"]}"}" \
-         "#{build["builds_generator"] ? "; relay_load from this tree" : ""}"
+         "#{build["builds_generator"] ? "; relay_load from this tree" : ""}; compiler #{build["compiler"]} on #{build["builder"]}"
   end
   if has_relay_amber
     files = shard_files({}, amber_for_relay)
@@ -84,16 +84,24 @@ def ac11_dry_run(cells_path, kit_repo)
   end
   puts "compiler #{plan["compiler"]}: #{LOCK.dig("compilers", plan["compiler"], "homebrew", "compiler_version") || LOCK.dig("compilers", plan["compiler"], "download")}"
   puts "relay flags: #{plan["relay_build_flags"].join(" ")}; generator flags: #{plan["generator_build_flags"].join(" ")}"
-  puts "compilers.tsv on the builder (setup_loadgen.sh installs only these): #{compilers_tsv([plan.fetch("compiler")]).strip.tr("\t", " ")}"
-  puts "builds (remote/build_game.sh, in sample_game/relay): #{plan.fetch("relay_entry", "src/relay.cr")} -> bin/game_relay; " \
+  builder_roles(plan).each do |compiler, role|
+    puts "compilers-#{role}.tsv on builder #{role} (setup_loadgen.sh installs only these): #{compilers_tsv([compiler]).strip.tr("\t", " ")}"
+  end
+  relay_binaries = list_of_builds.empty? ? ["game_relay"] : list_of_builds.map { |build| build["relay_binary"] }
+  puts "builds (remote/build_game.sh, in sample_game/relay): #{plan.fetch("relay_entry", "src/relay.cr")} -> #{relay_binaries.map { |name| "bin/#{name}" }.join(", ")}; " \
        "lib/amber_game_kit/tooling/relay_load/relay_load_main.cr -> bin/relay_load"
 
   puts "\n== preflight (the session aborts on any of these)"
   begin
+    # The same rule as preflight!: droplets and VPCs of the --alongside sessions are left alone.
+    allowed_tags = alongside.map { |id| "#{TAG}-#{id}" }
     tagged = doctl_json("compute", "droplet", "list", "--tag-name", TAG)
-    puts "droplets tagged #{TAG}: #{tagged.empty? ? "none" : tagged.map { |droplet| droplet["name"] }.join(", ") + "  <- the session would refuse"}"
+    left, others = tagged.partition { |droplet| (droplet["tags"] & allowed_tags).empty? }
+    puts "--alongside sessions (left untouched): #{alongside.empty? ? "none" : alongside.join(", ")}; their droplets: #{others.size}"
+    puts "droplets tagged #{TAG} outside them: #{left.empty? ? "none" : left.map { |droplet| droplet["name"] }.join(", ") + "  <- the session would refuse"}"
     vpcs = doctl_json("vpcs", "list").select { |vpc| vpc["name"].start_with?("#{TAG}-") }
-    puts "VPCs named #{TAG}-*: #{vpcs.empty? ? "none" : vpcs.map { |vpc| vpc["name"] }.join(", ") + "  <- the session would refuse"}"
+                                     .reject { |vpc| alongside.include?(vpc["name"].sub("#{TAG}-", "")) }
+    puts "VPCs named #{TAG}-* outside them: #{vpcs.empty? ? "none" : vpcs.map { |vpc| vpc["name"] }.join(", ") + "  <- the session would refuse"}"
   rescue => e
     puts "doctl not reachable (#{e.message.lines.first&.strip}); the session's preflight would fail"
   end
@@ -165,7 +173,8 @@ end
 if __FILE__ == $PROGRAM_NAME
   case ARGV.shift
   when "dry-run"
-    ac11_dry_run(ARGV.fetch(0), ARGV.fetch(1))
+    alongside_index = ARGV.index("--alongside")
+    ac11_dry_run(ARGV.fetch(0), ARGV.fetch(1), alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [])
   when "session"
     cells_path = ARGV.fetch(0)
     check_transport_cells!(JSON.parse(File.read(cells_path)))

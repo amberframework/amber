@@ -62,6 +62,9 @@ end
 # "kit_commit": ...}, {"label": "after", ...}]) builds one relay per entry, each from its own kit
 # commit and the Amber that commit's shard.lock pins, as bin/game_relay_<label> in relay_home_<label>.
 # relay_load is built once, from the build named by generator_kit (default the last).
+# A build may name its own "compiler" (AC11's before cell: AC5's D-new beside D-new-9). One
+# Homebrew prefix holds one agent-crystal version, so each compiler gets its own builder
+# (builder_roles): the cells file's compiler builds on p1-loadgen, the next on p2-loadgen.
 def list_of_kit_builds(plan, kit_repo)
   list = plan["kit_builds"] || [{"label" => nil, "kit_commit" => plan.fetch("kit_commit")}]
   generator_label = plan.fetch("generator_kit", list.last["label"])
@@ -69,13 +72,24 @@ def list_of_kit_builds(plan, kit_repo)
     label = build["label"]
     abort "kit_builds label #{label.inspect} must be a plain name" if label && !label.match?(/\A[a-z0-9]+\z/)
     commit = run!("git", "-C", kit_repo, "rev-parse", build.fetch("kit_commit")).strip
+    compiler = build.fetch("compiler", plan.fetch("compiler"))
+    abort "kit build #{label}: relay_load builds with the cells file's compiler #{plan["compiler"]}, not #{compiler}" if label == generator_label && compiler != plan["compiler"]
     {"label" => label, "kit_commit" => commit, "relay_amber_commit" => relay_amber_commit(kit_repo, commit),
+     "compiler" => compiler, "builder" => builder_roles(plan).fetch(compiler),
      "kit_dir" => label ? "/opt/amber-bench/kit-#{label}" : "/opt/amber-bench/kit",
      "relay_binary" => label ? "game_relay_#{label}" : "game_relay",
      "relay_home" => label ? "/opt/amber-bench/relay_home_#{label}" : "/opt/amber-bench/relay_home",
      "relay_public" => label ? "relay_public_#{label}" : "relay_public",
      "build_dir" => label ? "game-#{label}" : "game", "builds_generator" => label == generator_label}
   end
+end
+
+# The load generator that builds with each compiler a session uses: {"D-new-9" => "p1-loadgen",
+# "D-new" => "p2-loadgen"}, the cells file's compiler first, then each kit build's in order.
+def builder_roles(plan)
+  list = ([plan.fetch("compiler")] + plan.fetch("kit_builds", []).map { |build| build["compiler"] }).compact.uniq
+  abort "#{list.size} compilers need #{list.size} builders, more than the #{plan.fetch("pairs")} load generators" if list.size > plan.fetch("pairs")
+  list.each_with_index.map { |compiler, index| [compiler, "p#{index + 1}-loadgen"] }.to_h
 end
 
 # Files a relay entry needs that a kit commit may predate (AC11: the collector recorder, added in
@@ -128,7 +142,7 @@ def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb
   abort "#{out_dir} exists" if File.exist?(out_dir)
   FileUtils.mkdir_p(File.join(out_dir, "session"))
   generated = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-generated-#{session_id}")
-  render_generated(generated, compilers: [plan.fetch("compiler")])
+  render_generated(generated, compilers: [plan.fetch("compiler")], builder_compilers: builder_roles(plan).map { |compiler, role| [role, [compiler]] }.to_h)
   amber_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
   record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_harness_commit" => amber_commit,
             "kit_repository" => "amberframework/amber_game_kit", "kit_commit" => kit_commit, "relay_amber_commit" => amber_for_relay,
@@ -148,15 +162,18 @@ def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb
     log "setting up machines"
     in_threads(droplets.keys) do |role|
       droplet = droplets[role]
-      script = role.end_with?("loadgen") ? "bash /opt/amber-bench/harness/remote/setup_loadgen.sh #{role == "p1-loadgen" ? "yes" : "no"}" : "bash /opt/amber-bench/harness/remote/setup_target.sh"
+      builds_here = builder_roles(plan).value?(role)
+      script = role.end_with?("loadgen") ? "bash /opt/amber-bench/harness/remote/setup_loadgen.sh #{builds_here ? "yes compilers-#{role}.tsv" : "no"}" : "bash /opt/amber-bench/harness/remote/setup_target.sh"
       File.write(File.join(out_dir, "session", "setup-#{role}.log"), ssh!(droplet["public_ip"], script))
       log "#{role} set up"
     end
 
     # Build: the kit at its commit and the relay's pinned amber, both from git archive (a commit
-    # names its content), on the first load generator with the cells file's compiler.
-    builder = droplets["p1-loadgen"]
-    rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/compiler-install-*", "#{out_dir}/session/") rescue log("no compiler install log")
+    # names its content), each on its compiler's builder (builder_roles: p1-loadgen for the cells
+    # file's compiler, which also builds relay_load).
+    builder_roles(plan).each_value do |role|
+      rsync!("root@#{droplets[role]["public_ip"]}:/opt/amber-bench/results/compiler-install-*", "#{out_dir}/session/") rescue log("no compiler install log on #{role}")
+    end
     build_dir = File.join(out_dir, "build")
     local_bin = File.join(generated, "bin")
     FileUtils.rm_rf(local_bin)
@@ -164,6 +181,7 @@ def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb
     binary_sha = {}
     record["relay_amber_shards"] = {}
     list_of_builds.each do |build|
+      builder = droplets.fetch(build["builder"])
       kit_dir = build["kit_dir"]
       ssh!(builder["public_ip"], "rm -rf #{kit_dir}; mkdir -p #{kit_dir}/sample_game/relay/lib/amber")
       run!("bash", "-o", "pipefail", "-c", "git -C #{kit_repo} archive #{build["kit_commit"]} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'tar -x -C #{kit_dir}'")
@@ -173,9 +191,9 @@ def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb
       # installed by the pinned minecart from Amber's shard.lock at that commit, checksums checked.
       shards = install_shards({}, build["relay_amber_commit"], builder["public_ip"], "#{kit_dir}/sample_game/relay")
       record["relay_amber_shards"] = build["label"] ? record["relay_amber_shards"].merge(build["label"] => shards) : shards
-      log "building #{build["relay_binary"]}#{build["builds_generator"] ? " and relay_load" : ""} at kit #{build["kit_commit"][0, 12]} (amber #{build["relay_amber_commit"][0, 12]}) with #{plan.fetch("compiler")}"
+      log "building #{build["relay_binary"]}#{build["builds_generator"] ? " and relay_load" : ""} at kit #{build["kit_commit"][0, 12]} (amber #{build["relay_amber_commit"][0, 12]}) with #{build["compiler"]} on #{build["builder"]}"
       extra = build["label"] ? " #{build["label"]} #{plan.fetch("relay_entry", "src/relay.cr")} #{build["builds_generator"] ? "yes" : "no"}" : ""
-      ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_game.sh #{plan.fetch("compiler")} '#{plan.fetch("relay_build_flags").join(" ")}' '#{plan.fetch("generator_build_flags").join(" ")}'#{extra}")
+      ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_game.sh #{build["compiler"]} '#{plan.fetch("relay_build_flags").join(" ")}' '#{plan.fetch("generator_build_flags").join(" ")}'#{extra}")
       rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/", "#{build_dir}/")
       rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/bin/#{build["relay_binary"]}", "#{local_bin}/")
       rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/bin/relay_load", "#{local_bin}/") if build["builds_generator"]
@@ -183,6 +201,7 @@ def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb
       binary_sha.merge!(File.read(File.join(build_dir, build["build_dir"], "binaries.sha256")).lines.to_h { |l| l.split.reverse })
     end
     primary = list_of_builds.find { |build| build["builds_generator"] } || list_of_builds.last
+    builder = droplets.fetch(primary["builder"])
     log "built: #{binary_sha}"
 
     # One self-signed ECDSA P-256 certificate naming every target's private address, which the
