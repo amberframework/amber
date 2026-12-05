@@ -9,11 +9,16 @@
   while the upgrade handler ran, through the connection's buffer source
   and through the retired response output that every WebSocket handler's
   context keeps. A relay holding 900 players grew its heap from 57 to
-  109 MiB and its GC pause p99 from 50 to 70 ms. The loop now lets go of
-  the buffer before it hands the connection over, and a response output
-  retired with no write in flight drops its lease. The 101 response is
-  still written as a counted call on the lease, which is released exactly
-  once; with request slots on, the slot goes back to the pool as before.
+  109 MiB and its GC pause p99 from 50 to 70 ms. Dropping the reference
+  alone does not free it: a stale word on the connection fiber's stack
+  keeps the lease reachable while the WebSocket runs. The loop now lets go
+  of the buffer and, once its lease is released with no write in flight,
+  hands it back to the collector (`GC.free`) before it calls the upgrade
+  handler. The 101 response is still written as a counted call on the
+  lease, which is released exactly once; with request slots on, the slot
+  goes back to the pool as before. An idle keep-alive connection with
+  request slots off still keeps its one buffer between requests, so it
+  is reused rather than allocated for every request.
 
 - **Idle HTTP/1.1 keep-alive connections close after 150 seconds by
   default, on every server and every listener (amber#1539).**

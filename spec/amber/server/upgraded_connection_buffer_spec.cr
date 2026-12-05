@@ -169,7 +169,9 @@ require "../../spec_helper"
   private class UpgradingAndRecordingLeases
     getter lease_while_open : Amber::Server::RequestSlotLease? = nil
     getter generation_while_open = 0_u64
+    getter? lease_bound_while_open = false
     getter? lease_free_during_upgrade = false
+    getter? buffer_freed_during_upgrade = false
     getter generation_during_upgrade = 0_u64
     getter? source_holds_lease_during_upgrade = true
     getter writer_count_during_upgrade = -1
@@ -186,6 +188,7 @@ require "../../spec_helper"
       response.upgrade do |_io|
         if lease = @lease_while_open
           @lease_free_during_upgrade = lease.free?
+          @buffer_freed_during_upgrade = lease.buffer.null?
           @generation_during_upgrade = lease.generation
         end
         @source_holds_lease_during_upgrade = !response.source.connection_lease.nil?
@@ -199,26 +202,30 @@ require "../../spec_helper"
       else
         @lease_while_open = response.source.connection_lease
       end
-      @generation_while_open = @lease_while_open.try(&.generation) || 0_u64
+      if lease = @lease_while_open
+        @lease_bound_while_open = !lease.free?
+        @generation_while_open = lease.generation
+      end
     end
   end
 
   describe "Amber::Server::RequestLoop handing a connection to an upgrade handler" do
     context "with request slots off" do
-      it "counts the 101 on the connection's lease, releases it once, and lets go of it before the handler runs" do
+      it "counts the 101 on the connection's lease, releases it once, and frees its buffer before the handler runs" do
         recorder = UpgradingAndRecordingLeases.new(nil)
         request_loop = Amber::Server::RequestLoop.new(nil, 4096) { |context| recorder.call(context) }
         output = IO::Memory.new
         request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
-        lease_while_open = recorder.lease_while_open
-        fail "no lease was bound for the 101" unless lease_while_open
-        lease_while_open.free?.should be_true
-        recorder.lease_free_during_upgrade?.should be_true
-        # Bound once (generation 1) and never again.
+        recorder.lease_while_open.should_not be_nil
+        recorder.lease_bound_while_open?.should be_true
+        # Bound once (generation 1); released once with no write in flight,
+        # the only state in which its buffer is freed, and the lease can
+        # never be bound again (generation 0).
         recorder.generation_while_open.should eq 1
-        recorder.generation_during_upgrade.should eq 1
+        recorder.buffer_freed_during_upgrade?.should be_true
+        recorder.generation_during_upgrade.should eq 0
         recorder.writer_count_during_upgrade.should eq 0
         recorder.source_holds_lease_during_upgrade?.should be_false
       end
@@ -234,8 +241,10 @@ require "../../spec_helper"
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
         recorder.lease_while_open.should_not be_nil
+        recorder.lease_bound_while_open?.should be_true
         recorder.generation_while_open.should eq 1
         recorder.lease_free_during_upgrade?.should be_true
+        recorder.buffer_freed_during_upgrade?.should be_false
         recorder.generation_during_upgrade.should eq 1
         recorder.writer_count_during_upgrade.should eq 0
         recorder.pool_free_count_during_upgrade.should eq 1

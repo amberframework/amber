@@ -237,6 +237,28 @@ module Amber
       protected def returned : Nil
         RequestSlotLease.poison(buffer, bytesize, -1, generation) if @poison_on_release
       end
+
+      # Hands the buffer back to the collector at once when the lease is
+      # free, and leaves the lease unbindable (generation 0, not released),
+      # so no write can reach the buffer afterward. Returns whether it freed
+      # the buffer; a bound or quarantined lease keeps it.
+      #
+      # Dropping the last reference is not enough for a connection handed to
+      # an upgrade handler: a stale word on that connection's fiber stack can
+      # keep the lease, and with it the buffer, from ever being collected
+      # while the WebSocket runs.
+      def free_the_buffer_unless_bound : Bool
+        current = @word.get
+        return false unless current & (RELEASED_BIT | WRITER_MASK) == RELEASED_BIT
+        _, swapped = @word.compare_and_set(current, 0_u64)
+        return false unless swapped
+
+        freed_buffer = @buffer
+        @buffer = Pointer(UInt8).null
+        @bytesize = 0
+        GC.free(freed_buffer.as(Void*))
+        true
+      end
     end
 
     # The marker an output's lease reference holds once it is retired.
