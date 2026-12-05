@@ -51,6 +51,7 @@ module Amber
       @list_of_free_slots : Array(RequestSlot) = [] of RequestSlot
       @lock = Mutex.new
       @slot_miss_count = Atomic(Int64).new(0_i64)
+      @reuse_advice_count = Atomic(Int64).new(0_i64)
       @region = Pointer(UInt8).null
       @trimming = Atomic(Bool).new(false)
 
@@ -100,14 +101,36 @@ module Amber
       # Takes the slot on top of the free stack, or returns `nil` when every
       # slot is in use. The caller binds it (`RequestSlotLease#bind?`).
       def try_take : RequestSlot?
-        @lock.synchronize do
-          slot = @list_of_free_slots.pop?
-          if slot
-            slot.taken_since_trim = true
-            slot.trimmed = false
+        was_trimmed = false
+        slot = @lock.synchronize do
+          taken = @list_of_free_slots.pop?
+          if taken
+            taken.taken_since_trim = true
+            was_trimmed = taken.trimmed?
+            taken.trimmed = false
           end
-          slot
+          taken
         end
+        advise_reuse(slot) if slot && was_trimmed
+        slot
+      end
+
+      # How many times a trimmed slot, taken again, was advised back into
+      # use (`MADV_FREE_REUSE`, macOS only; 0 elsewhere).
+      def reuse_advice_count : Int64
+        @reuse_advice_count.get
+      end
+
+      # On macOS, pages advised `MADV_FREE_REUSABLE` are advised
+      # `MADV_FREE_REUSE` before they are used again, or the task's
+      # footprint accounting stays off. Linux needs nothing: a touch after
+      # `MADV_DONTNEED` faults in fresh pages.
+      private def advise_reuse(slot : RequestSlot) : Nil
+        {% if flag?(:darwin) %}
+          if LibC.madvise(slot.buffer.as(Void*), @buffer_bytesize, LibAmberRequestSlots::MADV_REUSE) == 0
+            @reuse_advice_count.add(1_i64)
+          end
+        {% end %}
       end
 
       # Returns a fresh heap-backed lease for a response that found the pool
