@@ -459,7 +459,7 @@ module Amber::HTTP2
       # output clears the list only inside its own call. Anywhere else (a
       # fiber of a finished request, or a call outside the handle) the
       # fields go into a fresh list.
-      # collar: none, :nodoc: reached through StreamResponse#write_headers; the header-field cases of response_reuse_spec.cr drive it
+      # collar: none, :nodoc: reached through StreamResponse#write_headers; the header-field cases of spare_output_safety_spec.cr drive it
       def stage_headers(stream : Stream, status : ::HTTP::Status, headers : ::HTTP::Headers) : Nil
         synchronize_calls do
           if entered_under_live_generation?
@@ -479,7 +479,7 @@ module Amber::HTTP2
       # went out, or a tunnel whose HEADERS leave after the response
       # retired), the stream keeps it and the output takes a fresh list
       # for its next request.
-      # collar: none, :nodoc: called only by StreamResponse#retire; the header-field cases of response_reuse_spec.cr drive it
+      # collar: none, :nodoc: called only by StreamResponse#retire; the header-field cases of spare_output_safety_spec.cr drive it
       def let_go_of_field_list_staged_on(stream : Stream?) : Nil
         return unless stream
         return unless stream.holds_staged_headers?(@list_of_header_fields)
