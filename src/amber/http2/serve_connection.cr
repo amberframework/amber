@@ -189,10 +189,12 @@ module Amber::HTTP2
       list_of_tunnels.each(&.notify_drain)
     end
 
-    # Records *tunnel* as *stream*'s, and tells it of the drain at once
-    # when the server started one before the tunnel opened.
+    # Records *tunnel* as *stream*'s, gives the stream its writer's own
+    # wakeup, and tells the tunnel of the drain at once when the server
+    # started one before the tunnel opened.
     protected def register_tunnel(stream : Stream, tunnel : StreamTunnel) : Nil
       has_drain_started = @lock.synchronize do
+        stream.open_send_wakeup
         stream.tunnel = tunnel
         @has_told_tunnels_of_drain
       end

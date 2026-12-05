@@ -796,7 +796,7 @@ module Amber::HTTP2
       unless connection.allows_extended_connect?(clock)
         raise ExtendedConnectUnavailableError.new("#{@host}:#{@port} did not send SETTINGS_ENABLE_CONNECT_PROTOCOL 1")
       end
-      stream = connection.open_stream(websocket_fields(path, headers), false, clock)
+      stream = connection.open_stream(websocket_fields(path, headers), false, clock, carries_tunnel: true)
       begin
         list_of_response_headers = connection.wait_for_response(stream, clock)
         status = ::HTTP::Status.new(list_of_response_headers.first.value.to_i)

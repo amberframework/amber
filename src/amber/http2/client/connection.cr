@@ -88,8 +88,11 @@ module Amber::HTTP2
       # END_STREAM when *ends_stream*, a request without a body), waiting
       # for a free slot as long as *clock* allows. Raises
       # `UnusableConnectionError` when the connection stops taking streams
-      # first, or has used its last stream id.
-      def open_stream(list_of_headers : Array(HPACK::Header), ends_stream : Bool, clock : RequestClock) : Stream
+      # first, or has used its last stream id. A stream that
+      # *carries_tunnel* (a WebSocket session) gets its own wakeup for
+      # sending, since it has a fiber that receives while another sends.
+      def open_stream(list_of_headers : Array(HPACK::Header), ends_stream : Bool, clock : RequestClock,
+                      carries_tunnel : Bool = false) : Stream
         deadline = Time.instant + clock.next_wait
         loop do
           stream = nil
@@ -107,7 +110,7 @@ module Amber::HTTP2
               raise UnusableConnectionError.new("The HTTP/2 connection takes no new streams")
             end
             if has_free_slot?
-              stream = open_stream_now(list_of_headers, ends_stream)
+              stream = open_stream_now(list_of_headers, ends_stream, carries_tunnel)
             else
               @list_of_slot_waiters << waiter
             end
@@ -295,8 +298,8 @@ module Amber::HTTP2
       end
 
       # Runs under the lock.
-      private def open_stream_now(list_of_headers : Array(HPACK::Header), ends_stream : Bool) : Stream
-        stream = Stream.new(@core.next_stream_id)
+      private def open_stream_now(list_of_headers : Array(HPACK::Header), ends_stream : Bool, carries_tunnel : Bool) : Stream
+        stream = Stream.new(@core.next_stream_id, carries_tunnel)
         begin
           @core.send_headers(stream.id, list_of_headers, ends_stream)
         rescue error : H2::ConnectionStateError
