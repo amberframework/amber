@@ -239,7 +239,8 @@ require "../../support/slot_fuzz_records"
                            Amber::Server::HTTPServerWithConnectionLimits.new(@handler, settings, nil, timeouts,
                              request_slot_pool: pool, buffer_bytesize: buffer_bytesize)
                          else
-                           Amber::HTTP2::DualProtocolServer.new(@handler, settings, pool, buffer_bytesize)
+                           Amber::HTTP2::DualProtocolServer.new(@handler, settings, pool, buffer_bytesize,
+                             timeouts: Amber::Server::ConnectionTimeouts.new)
                          end
       @port = server.bind_tcp("127.0.0.1", 0).port
       if context

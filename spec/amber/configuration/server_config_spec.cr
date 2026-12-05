@@ -14,11 +14,12 @@ module Amber::Configuration
         config.tcp_nodelay?.should be_true
       end
 
-      it "has a 4,096 backlog and, as before these settings, no connection limit or idle timeouts" do
+      it "has a 4,096 backlog, no connection limit, and a 150 s keep-alive idle timeout as its only deadline" do
         config = ServerConfig.new
         config.listen_backlog.should eq 4_096
         config.max_connections.should eq 0
-        config.keep_alive_timeout_seconds.should eq 0
+        config.keep_alive_timeout_seconds.should eq 150
+        ServerConfig::DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS.should eq 150
         config.keep_alive_timeout_under_pressure_seconds.should eq 0
         config.request_head_timeout_seconds.should eq 0
         config.request_body_timeout_seconds.should eq 0
