@@ -116,6 +116,7 @@ module Amber::HTTP2
     DEFAULT_MAX_HTTP1_CONNECTIONS = 32
     # How long an idle HTTP/1.1 connection is kept for a later request.
     DEFAULT_HTTP1_IDLE_TIMEOUT = 30.seconds
+    # :nodoc:
     # A signal no one sends on or closes: what a request without an
     # `abandon:` signal waits on in its place.
     NEVER_SIGNALED = Channel(Nil).new
@@ -259,15 +260,25 @@ module Amber::HTTP2
     # `max_response_body_bytesize` raises `ResponseTooLargeError`.
     #
     # *abandon*, when given, lets the caller give the request up from
-    # another fiber: send on it once, or close it. Whatever the request
-    # waits on then ends at once (a free HTTP/1.1 connection, the server's
-    # answer, the next piece of the body), its connection is closed and
-    # never kept for another request, its place under
-    # `max_http1_connections` is given back, an HTTP/2 stream is reset with
-    # CANCEL, and `exec` raises `AbandonedError`. A proxy passes a signal
-    # that fires when its visitor has gone
-    # (`Amber::Server::PeerPresence#watch`). A signal after the request
-    # finished changes nothing.
+    # another fiber by closing it. Whatever the request waits on then ends
+    # at once (a free HTTP/1.1 connection, the server's answer, the next
+    # piece of the body), its connection is closed and never kept for
+    # another request, its place under `max_http1_connections` is given
+    # back, an HTTP/2 stream is reset with CANCEL, and `exec` raises
+    # `AbandonedError`. A proxy passes a signal that fires when its visitor
+    # has gone (`Amber::Server::PeerPresence#watch`, which closes it). A
+    # signal after the request finished changes nothing.
+    #
+    # Close the channel, which never waits, or send on it once only when it
+    # is buffered (`Channel(Nil).new(1)`): once the request has finished
+    # nothing receives from the channel any more, so a send on an
+    # unbuffered one would block its sender forever.
+    #
+    # ```
+    # abandon = Channel(Nil).new
+    # spawn { visitor_left.receive; abandon.close }
+    # client.exec(request, abandon: abandon)
+    # ```
     def exec(request : ::HTTP::Request, *, abandon : Channel(Nil)? = nil) : Response
       settings = take_settings
       exec_with(request, settings, abandon) do |response|
@@ -644,10 +655,19 @@ module Amber::HTTP2
         # Granted as the wait ran out: the grant is in the channel.
         waiter.receive
       when abandoned_signal.receive?
+        before_leaving_http1_line
         is_still_waiting = @connection_lock.synchronize { @list_of_http1_waiters.delete(waiter) }
         give_back_http1_grant(waiter.receive, settings) unless is_still_waiting
         raise AbandonedError.new("The request was abandoned while it waited for an HTTP/1.1 connection")
       end
+    end
+
+    # Runs as an abandoned request is about to leave the HTTP/1.1 line,
+    # before it looks for a grant that came meanwhile; does nothing here. A
+    # spec overrides it to grant the request a connection at that moment,
+    # the race in which the abandon wins and a grant is already in the
+    # request's channel.
+    private def before_leaving_http1_line : Nil
     end
 
     # Gives back what a request that left the line was granted: a handed-over

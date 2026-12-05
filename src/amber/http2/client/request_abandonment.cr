@@ -1,5 +1,6 @@
 module Amber::HTTP2
   class Client
+    # :nodoc:
     # One request's watch on its caller's `abandon:` signal (`Client#exec`).
     # A fiber waits for the signal (a send, or the channel closed) until the
     # request finishes. When it comes, the request is marked abandoned and

@@ -73,6 +73,21 @@ private class HoldUntilPeerGone
   end
 end
 
+# The kernel numbering of every TCP state (Linux `include/net/tcp_states.h`,
+# macOS `netinet/tcp_fsm.h`): only the closing and closed states mean the
+# client has gone.
+{% if flag?(:linux) %}
+  private LIST_OF_ENDED_STATES_FOR_SPEC   = {4_u8, 5_u8, 6_u8, 7_u8, 8_u8, 9_u8, 11_u8}
+  private LIST_OF_PRESENT_STATES_FOR_SPEC = {1_u8, 2_u8, 3_u8, 10_u8, 12_u8, 0_u8, 13_u8, 255_u8}
+  private CLOSE_WAIT_STATE_FOR_SPEC       = 8_u8
+{% else %}
+  private LIST_OF_ENDED_STATES_FOR_SPEC   = {0_u8, 5_u8, 6_u8, 7_u8, 8_u8, 9_u8, 10_u8}
+  private LIST_OF_PRESENT_STATES_FOR_SPEC = {1_u8, 2_u8, 3_u8, 4_u8, 11_u8, 255_u8}
+  private CLOSE_WAIT_STATE_FOR_SPEC       = 5_u8
+{% end %}
+# SYN_RECV, the state a TCP Fast Open accept can return, on both platforms.
+private SYN_RECEIVED_STATE_FOR_SPEC = 3_u8
+
 describe Amber::Server::PeerPresence do
   describe "#gone?" do
     it "is false while the client's connection is open" do
@@ -111,6 +126,16 @@ describe Amber::Server::PeerPresence do
       end
     end
 
+    it "is true once the client half-closes, and false then when half-closes do not count" do
+      with_tcp_pair do |accepted_socket, client_socket|
+        peer_presence = Amber::Server::PeerPresence.new(accepted_socket)
+        # The client shuts its writing side and still waits for the answer.
+        client_socket.close_write
+        eventually? { peer_presence.gone? }.should be_true
+        peer_presence.gone?(counts_half_close_as_gone: false).should be_false
+      end
+    end
+
     it "is false for a socket that is not TCP, whose state it cannot read" do
       left, right = UNIXSocket.pair
       begin
@@ -120,6 +145,29 @@ describe Amber::Server::PeerPresence do
         peer_presence.gone?.should be_false
       ensure
         left.close
+      end
+    end
+  end
+
+  describe ".tcp_state_means_ended?" do
+    it "is true for each closing or closed state on this platform" do
+      LIST_OF_ENDED_STATES_FOR_SPEC.each do |state|
+        Amber::Server::PeerPresence.tcp_state_means_ended?(state).should be_true
+      end
+    end
+
+    it "is false for every other state, SYN_RECV (a TCP Fast Open accept) included" do
+      LIST_OF_PRESENT_STATES_FOR_SPEC.each do |state|
+        Amber::Server::PeerPresence.tcp_state_means_ended?(state).should be_false
+      end
+      Amber::Server::PeerPresence.tcp_state_means_ended?(SYN_RECEIVED_STATE_FOR_SPEC).should be_false
+    end
+
+    it "reads CLOSE_WAIT (the client half-closed, or closed) as present when half-closes do not count" do
+      Amber::Server::PeerPresence.tcp_state_means_ended?(CLOSE_WAIT_STATE_FOR_SPEC).should be_true
+      Amber::Server::PeerPresence.tcp_state_means_ended?(CLOSE_WAIT_STATE_FOR_SPEC, counts_half_close_as_gone: false).should be_false
+      (LIST_OF_ENDED_STATES_FOR_SPEC.to_a - [CLOSE_WAIT_STATE_FOR_SPEC]).each do |state|
+        Amber::Server::PeerPresence.tcp_state_means_ended?(state, counts_half_close_as_gone: false).should be_true
       end
     end
   end
@@ -150,6 +198,24 @@ describe Amber::Server::PeerPresence do
           end
         end
         value.should be_true
+      end
+    end
+
+    it "leaves its signal open for a half-closed client when half-closes do not count" do
+      with_tcp_pair do |accepted_socket, client_socket|
+        peer_presence = Amber::Server::PeerPresence.new(accepted_socket)
+        client_socket.close_write
+        signal = peer_presence.watch(10.milliseconds, counts_half_close_as_gone: false) do |gone_signal|
+          sleep 100.milliseconds
+          gone_signal
+        end
+        signal.closed?.should be_false
+        # The answer still reaches the client that waited for it.
+        accepted_socket.write("answer".to_slice)
+        accepted_socket.flush
+        answer = Bytes.new(6)
+        client_socket.read_fully(answer)
+        String.new(answer).should eq "answer"
       end
     end
 
