@@ -73,6 +73,40 @@ module Amber::HTTP2
     class ResponseTooLargeError < Error
     end
 
+    # A WebSocket over HTTP/2 could not open because the server does not
+    # offer it: the connection is HTTP/1.1 (no `h2` in ALPN, or a plaintext
+    # client without `h2c`), or the server's SETTINGS did not carry
+    # SETTINGS_ENABLE_CONNECT_PROTOCOL 1 (RFC 8441 section 3).
+    class ExtendedConnectUnavailableError < Error
+    end
+
+    # The server answered a WebSocket's extended CONNECT with a status other
+    # than 2xx; `status` is that status (a 404 for a path with no socket
+    # route, 426 for an unsupported `sec-websocket-version`).
+    class WebSocketRefusedError < Error
+      getter status : ::HTTP::Status
+
+      def initialize(@status : ::HTTP::Status)
+        super("The server refused the WebSocket with #{@status.code}")
+      end
+    end
+
+    # The client itself ended the stream (`WebSocketSession#abort`, or a
+    # request that released it) while a read or a send on it was still
+    # waiting, in this fiber or another.
+    class StreamClosedError < Error
+    end
+
+    # The server broke the WebSocket protocol (RFC 6455). It sent a masked
+    # frame (found on Crystal 1.22 and later, whose stdlib checks the mask
+    # bit), a frame with a reserved opcode, or a control frame over 125
+    # bytes or fragmented: the client has closed the WebSocket with 1002
+    # (protocol error). Or it sent a message over the session's
+    # `max_message_bytesize`: the client has closed with 1009 (message too
+    # big). Either way the client has released the stream.
+    class WebSocketProtocolError < Error
+    end
+
     # Raised inside the client when a connection no longer takes new
     # streams (it is going away, closing, or an HTTP/1.1 connection the
     # server closed). The request had not been sent, so the client opens a

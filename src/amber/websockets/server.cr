@@ -37,8 +37,16 @@ module Amber
             instance.on_reconnect
           end
 
-          socket.on_message do |message|
-            instance.on_message(message)
+          # Text messages arrive as bytes; `ClientSocket#on_text_bytes`
+          # makes a String only for a socket that does not read the bytes.
+          if socket.is_a?(Connection)
+            socket.on_text_bytes do |payload|
+              instance.on_text_bytes(payload)
+            end
+          else
+            socket.on_message do |message|
+              instance.on_message(message)
+            end
           end
 
           # Also fires when a read fails, for instance after the heartbeat has
@@ -51,45 +59,72 @@ module Amber
 
       # Upgrades socket routes like `HTTP::WebSocketHandler`, but reads every
       # connection through a `BoundedProtocol`, so each message is capped at
-      # `Amber.settings.params.max_websocket_message_bytes` while it arrives.
+      # `Amber.settings.params.max_websocket_message_bytes` while it arrives,
+      # and hands each connection over as a `Connection`.
+      #
+      # It also accepts a WebSocket over HTTP/2 (RFC 8441): an extended
+      # CONNECT with `:protocol websocket` is answered 200, with no
+      # `Sec-WebSocket-Accept`, and the WebSocket frames then travel in the
+      # stream's DATA frames. The socket route, the `ClientSocket` and its
+      # channels are the same for both.
       class Handler < HTTP::WebSocketHandler
         def initialize(@path : String, &@proc : HTTP::WebSocket, HTTP::Server::Context -> Void)
           Amber::Server.router.add_socket_route(@path, self)
         end
 
         def call(context) : Nil
-          return call_next(context) unless websocket_upgrade_request?(context.request)
+          request = context.request
+          is_over_http2 = request.opens_websocket_over_http2?
+          return call_next(context) unless is_over_http2 || websocket_upgrade_request?(request)
 
           response = context.response
-          version = context.request.headers["Sec-WebSocket-Version"]?
+          version = request.headers["Sec-WebSocket-Version"]?
           unless version == HTTP::WebSocket::Protocol::VERSION
             response.status = :upgrade_required
             response.headers["Sec-WebSocket-Version"] = HTTP::WebSocket::Protocol::VERSION
             return
           end
 
-          key = context.request.headers["Sec-WebSocket-Key"]?
-          unless key
+          key = request.headers["Sec-WebSocket-Key"]?
+          unless key || is_over_http2
             response.respond_with_status(:bad_request)
             return
           end
 
           # Check the query before switching protocols, so an oversized query
-          # is answered with 400 rather than after the 101 response.
-          context.request.query_params
+          # is answered with 400 rather than after the 101 (or 200) response.
+          request.query_params
 
-          response.status = :switching_protocols
-          response.headers["Upgrade"] = "websocket"
-          response.headers["Connection"] = "Upgrade"
-          response.headers["Sec-WebSocket-Accept"] = HTTP::WebSocket::Protocol.key_challenge(key)
-          if protocol = sec_websocket_protocol(context.request)
+          if is_over_http2
+            # RFC 8441 section 5: a 2xx answers the extended CONNECT, and the
+            # stream carries the WebSocket from then on.
+            response.status = :ok
+          elsif key
+            response.status = :switching_protocols
+            response.headers["Upgrade"] = "websocket"
+            response.headers["Connection"] = "Upgrade"
+            response.headers["Sec-WebSocket-Accept"] = HTTP::WebSocket::Protocol.key_challenge(key)
+          end
+          if protocol = sec_websocket_protocol(request)
             response.headers["Sec-WebSocket-Protocol"] = protocol
           end
 
           max_message_bytes = Amber.settings.params.max_websocket_message_bytes
           response.upgrade do |io|
             protocol_reader = BoundedProtocol.new(io, max_message_bytes, sync_close: false)
-            ws_session = HTTP::WebSocket.new(protocol_reader)
+            # Keep this a `Connection`, never a plain `HTTP::WebSocket`: the
+            # byte path (`ClientSocket#on_text_bytes`) depends on it, and
+            # spec/amber/websockets/server_spec.cr (".create_endpoint hands
+            # each connection to the socket as a Connection") is the spec
+            # that fails if it changes. When a merge touches this line, keep
+            # `Connection.new` and put the new code after it.
+            ws_session = Connection.new(protocol_reader)
+            if io.is_a?(Amber::HTTP2::StreamTunnel)
+              # A server drain closes the WebSocket with 1001 (Going Away)
+              # at once; the client answers, `run` returns and the stream
+              # ends, rather than waiting out the drain timeout.
+              io.on_drain { ws_session.close(HTTP::WebSocket::CloseCode::GoingAway, "The server is shutting down") }
+            end
             @proc.call(ws_session, context)
             ws_session.run
           end

@@ -62,6 +62,10 @@ class HTTP2TestClient
   getter list_of_goaways = [] of H2::GoawayFrame
   getter list_of_unanswered_pings = [] of UInt64
   getter goaway_received = Channel(H2::GoawayFrame).new(8)
+  # Every SETTINGS parameter the server sent, in order.
+  getter list_of_peer_settings = [] of H2::Setting
+  # Receives once for each SETTINGS frame (not acknowledgments) the server sent.
+  getter settings_received = Channel(Nil).new(8)
   # DATA bytes received on all streams.
   getter received_data_bytesize = Atomic(Int32).new(0)
   # Whether the server's PINGs are answered as they arrive.
@@ -273,6 +277,7 @@ class HTTP2TestClient
       result.finish
     elsif frame.is_a?(H2::SettingsFrame)
       unless frame.ack?
+        @list_of_peer_settings.concat(frame.list_of_settings)
         frame.list_of_settings.each do |setting|
           next unless setting.id.initial_window_size?
           @window_lock.synchronize do
@@ -282,6 +287,10 @@ class HTTP2TestClient
           end
         end
         write_frame_quietly(H2::SettingsFrame.new(ack: true))
+        select
+        when settings_received.send(nil)
+        else
+        end
       end
     elsif frame.is_a?(H2::WindowUpdateFrame)
       @window_lock.synchronize do

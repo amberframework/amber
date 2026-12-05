@@ -251,6 +251,31 @@ class MsgPackDecoder < Amber::WebSockets::Decoders::Decoder
 end
 ```
 
+## Reading Text Messages as Bytes
+
+Each socket's connection is an `Amber::WebSockets::Connection`, Crystal's
+`HTTP::WebSocket` with a text path that allocates nothing per message. By
+default a `ClientSocket` gets each text message as a `String` and decodes it
+as above. A socket that can read the message in place overrides
+`on_text_bytes` instead; the bytes are a view of the connection's message
+buffer, which is reused for the next message, so copy anything that must
+outlive the call:
+
+```crystal
+struct GameSocket < Amber::WebSockets::ClientSocket
+  def on_text_bytes(payload : Bytes) : Nil
+    Relay.pass_on(payload, socket) # payload is reused once this returns
+  end
+end
+```
+
+To send one encoded message to many sockets, write it once and send the
+same bytes to each with `Connection#send_text(bytes)`. The game kit's relay,
+which reads and writes this way, allocated 10.6 bytes per relayed message,
+against 4,914 before, on a $4 droplet at 600 players (Round 28, AC11); in
+process (the relay's own code, without TLS or the network) it allocated
+0.7 bytes against 5,238.
+
 ## Presence Tracking
 
 Amber automatically tracks which sockets are present in each channel topic. When a socket joins or leaves, a `presence_diff` event is broadcast to all subscribers.

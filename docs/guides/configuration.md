@@ -74,6 +74,9 @@ server:
   keep_alive_timeout_seconds: 0    # Wait for the next request's first byte on a keep-alive connection (default: 0 = none; Amber CLI after 2.0.21 writes 60)
   keep_alive_timeout_under_pressure_seconds: 0  # That wait while 90% of max_connections are open (default: 0 = off)
   gc_free_space_divisor: 0     # Garbage collector's free space divisor (default: 0 = the collector's own, 3)
+  gc_max_heap_mib: 0           # Ceiling on the garbage collector's heap in MiB (default: 0 = no ceiling)
+  gc_incremental: false        # Incremental, generational collection on Linux (default: false; ignored on macOS)
+  gc_pause_target_ms: 0        # With gc_incremental, the length of one collection step (default: 0 = whole collections)
 ```
 
 #### Serving HTTPS from the app: `require "amber/tls"`
@@ -250,13 +253,17 @@ Validation rules:
   checked by `validate!` and again when the server starts
 - `gc_initial_heap_mib` must be 0 or more
 - `gc_free_space_divisor` must be 0 or more
+- `gc_max_heap_mib` must be 0 (no ceiling) or more, and at least
+  `gc_initial_heap_mib` when both are set
+- `gc_pause_target_ms` must be 0 or more
 - `listen_backlog` must be between 1 and 65535
 - `max_connections` must be 0 (no limit) or more
 - `keep_alive_timeout_seconds`, `keep_alive_timeout_under_pressure_seconds`,
   `request_head_timeout_seconds`, `request_body_timeout_seconds` and
   `write_timeout_seconds` must be 0 (none) or more
-- these connection settings, `gc_free_space_divisor`, `listen_backlog` and the
-  `ssl` lists are checked by `validate!` and again when the server starts, so
+- these connection settings, `gc_free_space_divisor`, `gc_max_heap_mib`,
+  `gc_pause_target_ms`, `listen_backlog` and the `ssl` lists are checked by
+  `validate!` and again when the server starts, so
   a value changed in `config/settings.cr` is checked too
 - `ssl.cipher_suites` and `ssl.key_exchange_groups` must each name at least
   one entry, all from the lists above; `ssl.session_ticket_count` must be
@@ -376,6 +383,49 @@ first. On a game relay in Round 28 (AC5), 1 cut collections by 60% and p99
 delivery latency by 19% to 61%, for 12 to 25 MiB more memory. 0 leaves the
 collector's own divisor, 3, or what `GC_FREE_SPACE_DIVISOR` set.
 
+`gc_max_heap_mib` caps the collector's heap. Once the heap is at the cap and
+a collection frees too little, the next allocation fails and the process
+stops with an out of memory error, so its supervisor restarts it; without a
+cap the heap keeps growing until the kernel's out of memory killer picks a
+process, which on a small machine may be the database. Set it well above the
+heap the app needs at its busiest. 0 sets no cap (or leaves what
+`GC_MAXIMUM_HEAP_SIZE` set).
+
+`gc_incremental` turns on Boehm GC's incremental, generational mode, so most
+collections mark only the objects that changed since the last one.
+`gc_pause_target_ms` then splits each collection into steps of about that
+many milliseconds; 0 keeps whole collections, and a pause target set while
+`gc_incremental` is off does nothing (a warning at start says so). On macOS
+the setting is ignored with a warning: there the collector learns of page
+writes through Mach exceptions, and a program in this mode spun in its
+first collection. On Linux it has been measured on x86-64 only; on arm64
+the collector tracks writes by write-protecting pages instead, a path no
+measurement or CI run has covered. It is off by default; measure before
+turning it on.
+
+Measured on a game relay in Round 28 (AC11, sessions ac11gc-202612042205
+and ac11gccmp-202612042320 in `benchmarks/digitalocean/round28/AC11/`): a
+$4 droplet (1 vCPU, 512 MiB) relaying WebSockets over TLS 1.3 for 300 and
+600 players in rooms of 4. Once the relay allocated 10.6 bytes per relayed
+message at 600 players instead of 4,914 (in process, without TLS or the
+network: 0.7 bytes against 5,238), its collector ran once in 18
+measured minutes at 600 players instead of 61 times a minute, and p99
+delivery fell from 31.7 ms to 6.9 ms. With so little garbage the other
+settings bought nothing: `gc_free_space_divisor: 1` and
+`gc_initial_heap_mib: 32` added 11 to 18 MiB of heap, and `gc_incremental`
+(with or without a 5 ms `gc_pause_target_ms`) added about one collection a
+minute with 9 to 17 ms pauses. The relay ships `gc_max_heap_mib: 192`,
+about four times its 50 MiB peak heap at 600 players, and leaves the rest
+at their defaults. An app that allocates per request, like that relay
+before the change (collections every second, pauses of 20 to 66 ms at 600
+players), gains more from `gc_free_space_divisor: 1`: AC5 measured 60%
+fewer collections there.
+
+Every `gc_*` setting is applied by `Amber::Server#start`, in each server
+process, before the first request. A program that binds its own listeners
+instead of calling `start` applies them with
+`Amber::Server::ApplyCollectorSettings.new(Amber.settings.server).perform`.
+
 `ssl.cipher_suites` and `ssl.key_exchange_groups` set the HTTPS listener's
 preferences within TLS 1.3: the server picks the first entry of its own list
 that the client offers. AES-128-GCM comes first by default, the cheapest
@@ -415,6 +465,7 @@ server:
   http2:
     enabled: true                 # false: HTTP/1.1 only (no h2 in ALPN, no h2c)
     h2c: true                     # prior-knowledge HTTP/2 on plaintext listeners
+    extended_connect: true        # WebSockets over HTTP/2 (RFC 8441); false: browsers use HTTP/1.1 for them
     limits: public_server         # or internal_server, behind a proxy you run
     # max_concurrent_streams: 100       unset: the preset's (100 or 250)
     # initial_window_size: 65535        unset: the preset's (64 KiB or 1 MiB)
@@ -445,6 +496,29 @@ error, the drain timeout) is shut down one second after it starts
 closing. A write blocked on a client that takes no bytes fails after
 `ping_timeout_seconds`, so a client that never reads cannot keep a
 connection open.
+
+WebSockets ride HTTP/2 as well (RFC 8441 extended CONNECT), with
+`extended_connect: true`, the default while HTTP/2 is on. The server
+advertises SETTINGS_ENABLE_CONNECT_PROTOCOL, and a browser that has an
+HTTP/2 connection to the app opens `new WebSocket("wss://...")` as one
+more stream on it (a CONNECT with `:protocol websocket`) instead of a new
+HTTP/1.1 connection. The stream reaches the same `websocket` routes,
+constraints, `ClientSocket` and channels as an HTTP/1.1 Upgrade; the
+handshake is answered `200` instead of `101`, and the WebSocket frames
+travel in DATA frames under HTTP/2 flow control. Closing the WebSocket
+ends the stream; the connection's other requests and WebSockets go on.
+
+The route lookup treats the handshake as the `GET` an HTTP/1.1 handshake
+is, so a socket path is held to the constraint of an HTTP route on the
+same path over both transports. `context.request.method` still reads
+`CONNECT` over HTTP/2 (and `GET` over HTTP/1.1); test
+`context.websocket?` rather than the method. A send to a WebSocket whose
+client takes no bytes (its stream window stays shut) waits at most
+`ping_timeout_seconds`; then the stream is reset and the send raises
+`IO::Error`, which a broadcast skips, so the topic's other subscribers
+still receive it. When the server shuts down, each WebSocket on an
+HTTP/2 connection is closed with 1001 (Going Away) at once, and its
+stream ends when the client answers, well before `drain_timeout_seconds`.
 
 A request with `Expect: 100-continue` gets a `100` response when the
 handler first reads its body, unless the final response has already
@@ -711,11 +785,15 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS` | `server.request_body_timeout_seconds` |
 | `AMBER_SERVER_WRITE_TIMEOUT_SECONDS` | `server.write_timeout_seconds` |
 | `AMBER_SERVER_GC_FREE_SPACE_DIVISOR` | `server.gc_free_space_divisor` |
+| `AMBER_SERVER_GC_MAX_HEAP_MIB` | `server.gc_max_heap_mib` |
+| `AMBER_SERVER_GC_INCREMENTAL` | `server.gc_incremental` |
+| `AMBER_SERVER_GC_PAUSE_TARGET_MS` | `server.gc_pause_target_ms` |
 | `AMBER_SERVER_SSL_CIPHER_SUITES` | `server.ssl.cipher_suites` (comma-separated) |
 | `AMBER_SERVER_SSL_KEY_EXCHANGE_GROUPS` | `server.ssl.key_exchange_groups` (comma-separated) |
 | `AMBER_SERVER_SSL_SESSION_TICKET_COUNT` | `server.ssl.session_ticket_count` |
 | `AMBER_SERVER_HTTP2_ENABLED` | `server.http2.enabled` |
 | `AMBER_SERVER_HTTP2_H2C` | `server.http2.h2c` |
+| `AMBER_SERVER_HTTP2_EXTENDED_CONNECT` | `server.http2.extended_connect` |
 | `AMBER_SERVER_HTTP2_LIMITS` | `server.http2.limits` |
 | `AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS` | `server.http2.max_concurrent_streams` |
 | `AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE` | `server.http2.initial_window_size` |

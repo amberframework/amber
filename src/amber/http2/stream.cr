@@ -3,11 +3,15 @@ module Amber::HTTP2
   # fields into an `HTTP::Request`, runs the app's handler on it in its own
   # fiber (`#serve`), and carries the response back to the connection.
   #
-  # A stream's handler fiber waits in one place at a time (for request body
-  # bytes, or for flow-control window or room in the outbound queue), so one
-  # wakeup channel serves it. A wakeup is a token: one sent before the fiber
-  # waits is kept, so none is lost, and a spurious one only makes the fiber
-  # check again.
+  # An ordinary handler waits in one place at a time, so its stream has
+  # one wakeup for everything (request body bytes, the end of the body,
+  # flow-control window, room in the outbound queue). A tunnel (a
+  # WebSocket) has a fiber waiting to read while another sends, and each
+  # must learn of its own event, so a stream gets a second wakeup, for its
+  # writer, when its tunnel opens (`ServeConnection#register_tunnel`). A
+  # wakeup is a token: one sent before the fiber waits is kept, so none is
+  # lost, and a spurious one only makes the fiber check again. A reset
+  # wakes both.
   class Stream
     # The connection-specific header fields RFC 9113 section 8.2.2 forbids
     # in HTTP/2; a response drops them.
@@ -18,8 +22,13 @@ module Amber::HTTP2
     getter? was_reset = false
     getter? has_sent_headers = false
     getter? has_ended_response = false
+    # The byte stream an extended CONNECT opened, once its handler accepted
+    # it; the connection tells it when it starts draining.
+    getter tunnel : StreamTunnel? = nil
 
     @wakeup = Channel(Nil).new(1)
+    # The writer's own wakeup, once a tunnel opened on the stream.
+    @send_wakeup : Channel(Nil)? = nil
     @list_of_staged_headers : Array(::Mica::HPACK::Header)? = nil
 
     def initialize(@connection : ServeConnection, @id : Int32, @list_of_request_headers : Array(::Mica::HPACK::Header), has_body : Bool)
@@ -49,6 +58,9 @@ module Amber::HTTP2
       context = ::HTTP::Server::Context.new(request, response)
       begin
         handler.call(context)
+        if (upgrade_handler = response.upgrade_handler) && request.extended_connect_protocol && response.status.success?
+          serve_tunnel(upgrade_handler)
+        end
       rescue error : ::HTTP::Server::ClientError
         Log.debug(exception: error.cause) { error.message }
       rescue error : StreamClosedError
@@ -68,6 +80,28 @@ module Amber::HTTP2
       end
       finish_response(response)
       response
+    end
+
+    # Runs the protocol an extended CONNECT request (RFC 8441) opened, such
+    # as a WebSocket, once its handler accepted it with a 2xx and
+    # `response.upgrade`: the response's HEADERS go out at once, then
+    # *upgrade_handler* reads and writes the stream through a
+    # `StreamTunnel` until it returns, and the server's side of the stream
+    # ends.
+    private def serve_tunnel(upgrade_handler : IO ->) : Nil
+      # A CONNECT that ended its side with its HEADERS sends nothing to
+      # carry; its response ends as any other.
+      body = @request_body
+      return unless body
+      tunnel = StreamTunnel.new(self, body, @connection.policy.write_timeout)
+      @connection.register_tunnel(self, tunnel)
+      begin
+        # The client waits for the 2xx before it sends a byte.
+        send_response_body(Bytes.empty, false)
+        upgrade_handler.call(tunnel)
+      ensure
+        tunnel.close
+      end
     end
 
     # Ends the response if the handler left it open. A response the core
@@ -117,9 +151,10 @@ module Amber::HTTP2
     end
 
     # Sends body bytes, waiting while flow control or the outbound queue
-    # holds them back.
-    def send_response_body(slice : Bytes, ends_stream : Bool) : Nil
-      @connection.send_response(self, slice, ends_stream)
+    # holds them back; with *stall_timeout*, at most that long without a
+    # byte leaving (see `ServeConnection#send_response`).
+    def send_response_body(slice : Bytes, ends_stream : Bool, stall_timeout : Time::Span? = nil) : Nil
+      @connection.send_response(self, slice, ends_stream, stall_timeout)
     end
 
     # Ends the response stream, sending the staged headers first when no
@@ -135,15 +170,40 @@ module Amber::HTTP2
       @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
     end
 
-    # Waits until the connection wakes this stream.
+    # Waits until request body bytes, the body's end or a reset arrive.
     def wait_for_wakeup : Nil
       @wakeup.receive
     end
 
-    # Wakes the stream's handler fiber, or leaves a token for its next wait.
+    # Waits until flow-control window, outbound queue room or a reset
+    # arrive.
+    def wait_for_send_wakeup : Nil
+      send_wakeup.receive
+    end
+
+    # Waits as `wait_for_send_wakeup` does, at most *time_limit*; returns
+    # whether it was woken.
+    def wait_for_send_wakeup(time_limit : Time::Span) : Bool
+      select
+      when send_wakeup.receive
+        true
+      when timeout(time_limit)
+        false
+      end
+    end
+
+    # Wakes the stream's reader, or leaves a token for its next wait.
     protected def wake : Nil
       select
       when @wakeup.send(nil)
+      else
+      end
+    end
+
+    # Wakes the stream's writer, or leaves a token for its next wait.
+    protected def wake_sender : Nil
+      select
+      when send_wakeup.send(nil)
       else
       end
     end
@@ -155,6 +215,22 @@ module Amber::HTTP2
       list_of_fields
     end
 
+    protected def tunnel=(@tunnel : StreamTunnel?) : StreamTunnel?
+    end
+
+    # Gives the writer its own wakeup, for a tunnel that opened on this
+    # stream. Runs under the connection's lock, before the tunnel reaches
+    # any other fiber.
+    protected def open_send_wakeup : Nil
+      @send_wakeup ||= Channel(Nil).new(1)
+    end
+
+    # The wakeup the writer waits on: its own once a tunnel opened, the
+    # stream's one wakeup otherwise.
+    private def send_wakeup : Channel(Nil)
+      @send_wakeup || @wakeup
+    end
+
     protected def mark_response_ended : Nil
       @has_ended_response = true
     end
@@ -163,6 +239,7 @@ module Amber::HTTP2
       @was_reset = true
       @request_body.try &.mark_aborted
       wake
+      wake_sender
     end
 
     # Builds the request from the header fields the core validated, or
@@ -173,6 +250,7 @@ module Amber::HTTP2
       method = nil
       path = nil
       authority = nil
+      extended_connect_protocol = nil
       list_of_fields = @list_of_request_headers
       # The core checked that pseudo-header fields come first.
       first_regular_index = list_of_fields.size
@@ -186,6 +264,7 @@ module Amber::HTTP2
         when ":method"    then method = field.value
         when ":path"      then path = field.value
         when ":authority" then authority = field.value
+        when ":protocol"  then extended_connect_protocol = field.value
         end
       end
       return nil unless method
@@ -215,6 +294,7 @@ module Amber::HTTP2
       if (body = @request_body) && self.class.expects_continue?(headers)
         body.expects_continue = true
       end
+      request.extended_connect_protocol = extended_connect_protocol
       request.remote_address = @connection.remote_address
       request.local_address = @connection.local_address
       request
