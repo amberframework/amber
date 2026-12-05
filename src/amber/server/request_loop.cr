@@ -107,7 +107,8 @@ module Amber
                 end
 
                 response.version = request.version
-                response.headers["Connection"] = "keep-alive" if keeps_alive?(request)
+                request_keeps_alive = keeps_alive?(request)
+                response.headers["Connection"] = "keep-alive" if request_keeps_alive
                 if io.responds_to?(:remote_address)
                   remote_address = io.remote_address
                 end
@@ -182,7 +183,7 @@ module Amber
                   return
                 end
 
-                break unless keeps_alive?(request)
+                break unless request_keeps_alive
 
                 # Don't continue if the handler set `Connection` header to `close`
                 break unless keeps_alive?(response)
@@ -223,23 +224,42 @@ module Amber
         # `upgrade`, HTTP/1.0 only with a `keep-alive` token. Each
         # comma-separated token counts, so `Connection: close, keep-alive`
         # closes. Stdlib 1.22.0 to 1.22.2 compare the whole header value
-        # instead, and kept such a connection open for another request.
+        # instead, and kept such a connection open for another request. The
+        # tokens are compared in place, so a request allocates nothing here.
         # collar: none, private to #process; the close-token and keep-alive cases of request_loop_spec.cr drive it on every 1.22 release
         private def keeps_alive?(message : HTTP::Request | HTTP::Server::Response) : Bool
           keeps_alive = message.version != "HTTP/1.0"
-          if list_of_values = message.headers.get?("Connection")
-            list_of_values.each do |value|
-              value.downcase.split(',') do |token|
-                case token.strip(" \t")
-                when "close", "upgrade"
-                  return false
-                when "keep-alive"
-                  keeps_alive = true
-                end
-              end
+          value = message.headers["Connection"]?
+          return keeps_alive unless value
+          bytes = value.to_slice
+          start = 0
+          while start <= bytes.size
+            stop = bytes.index(','.ord.to_u8, start) || bytes.size
+            first = start
+            last = stop
+            while first < last && (bytes[first] == ' '.ord || bytes[first] == '\t'.ord)
+              first += 1
             end
+            while last > first && (bytes[last - 1] == ' '.ord || bytes[last - 1] == '\t'.ord)
+              last -= 1
+            end
+            token = bytes[first, last - first]
+            return false if token_is?(token, "close") || token_is?(token, "upgrade")
+            keeps_alive = true if token_is?(token, "keep-alive")
+            start = stop + 1
           end
           keeps_alive
+        end
+
+        # Whether *token* is *word* (lowercase ASCII) in any letter case.
+        # collar: none, private to #keeps_alive?; the close-token and keep-alive cases of request_loop_spec.cr drive it
+        private def token_is?(token : Bytes, word : String) : Bool
+          return false unless token.size == word.bytesize
+          token.each_with_index do |byte, index|
+            lowered = 'A'.ord <= byte <= 'Z'.ord ? byte + 32 : byte
+            return false unless lowered == word.to_unsafe[index]
+          end
+          true
         end
 
         # Closes the response's current output (the compression pipe's
