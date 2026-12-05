@@ -15,7 +15,9 @@ module Amber::HTTP2
   # most. A check that raises aborts its connection, which is checked again
   # after `retry_after_failed_check` (by default the grace period a
   # connection closed by force gets), so its socket is still shut down
-  # should the client take no more bytes.
+  # should the client take no more bytes. The retry time replaces the check
+  # for now that the abort itself queues, and the fiber yields after a
+  # failed check, so a check that keeps raising cannot hold the thread.
   #
   # Lock order: a connection's lock, then the watchdog's. The watchdog never
   # holds its own lock while it checks a connection.
@@ -153,10 +155,12 @@ module Amber::HTTP2
     # that raises aborts the connection, which keeps its deadlines: it is
     # checked again after `@retry_after_failed_check`.
     private def check(connection : WatchedConnection) : Nil
+      has_failed = false
       pause = begin
         connection.check_deadlines_for_watchdog
       rescue error
         Log.error(exception: error) { "HTTP/2 connection watchdog check failed: aborting the connection" }
+        has_failed = true
         abort_after_failed_check(connection)
         @retry_after_failed_check
       end
@@ -164,8 +168,17 @@ module Amber::HTTP2
         is_forgotten = @was_forgotten_during_check
         @connection_being_checked = nil
         @was_forgotten_during_check = false
-        queue_check(connection, Time.instant + pause) if pause && !is_forgotten
+        if pause && !is_forgotten
+          # The abort queued a check for now (closing wakes the watchdog);
+          # after a failed check the retry time replaces it, or a check that
+          # keeps raising would run again at once, forever.
+          @due_at_by_connection.delete(connection) if has_failed
+          queue_check(connection, Time.instant + pause)
+        end
       end
+      # Other fibers (the connection's writer, which tears it down) run
+      # before the next check.
+      Fiber.yield if has_failed
     end
 
     private def abort_after_failed_check(connection : WatchedConnection) : Nil

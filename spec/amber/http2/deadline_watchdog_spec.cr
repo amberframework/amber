@@ -27,8 +27,12 @@ private class RecordingConnection
   # The pause each check returns (nil: the connection is over).
   @next_pause : Time::Span? = nil
   @raises_on_next_check = false
+  @raises_on_every_check = false
   # Runs inside each check, before it returns.
   @on_check : Proc(Nil)? = nil
+  # The watchdog `#abort` asks for a check now, as `ServeConnection#abort`
+  # does (closing wakes the watchdog).
+  @watchdog_woken_by_abort : Amber::HTTP2::DeadlineWatchdog? = nil
 
   def initialize(@label : String, @check_order : CheckOrder = CheckOrder.new)
   end
@@ -41,6 +45,14 @@ private class RecordingConnection
     @lock.synchronize { @raises_on_next_check = is_raising }
   end
 
+  def raises_on_every_check=(is_raising : Bool) : Nil
+    @lock.synchronize { @raises_on_every_check = is_raising }
+  end
+
+  def watchdog_woken_by_abort=(watchdog : Amber::HTTP2::DeadlineWatchdog) : Nil
+    @lock.synchronize { @watchdog_woken_by_abort = watchdog }
+  end
+
   def on_check=(hook : Proc(Nil)) : Nil
     @lock.synchronize { @on_check = hook }
   end
@@ -49,7 +61,7 @@ private class RecordingConnection
     @check_order.record(@label)
     hook, is_raising, pause = @lock.synchronize do
       @list_of_checked_at << Time.instant
-      is_raising = @raises_on_next_check
+      is_raising = @raises_on_next_check || @raises_on_every_check
       @raises_on_next_check = false
       {@on_check, is_raising, @next_pause}
     end
@@ -61,7 +73,13 @@ private class RecordingConnection
   end
 
   def abort : Nil
-    @lock.synchronize { @abort_count += 1 }
+    watchdog = @lock.synchronize do
+      @abort_count += 1
+      @watchdog_woken_by_abort
+    end
+    if watchdog
+      watchdog.check_at(self, Time.instant)
+    end
   end
 
   def abort_count : Int32
@@ -193,6 +211,7 @@ describe Amber::HTTP2::DeadlineWatchdog do
     it "aborts a connection whose check raises, and keeps checking it" do
       watchdog = Amber::HTTP2::DeadlineWatchdog.new(retry_after_failed_check: 60.milliseconds)
       connection = RecordingConnection.new("connection")
+      connection.watchdog_woken_by_abort = watchdog
       connection.raises_on_next_check = true
       connection.next_pause = nil
       raised_at = Time.instant
@@ -202,6 +221,25 @@ describe Amber::HTTP2::DeadlineWatchdog do
       (connection.list_of_checked_at[1] - connection.list_of_checked_at[0]).should be >= 60.milliseconds
       # The check after the abort found the connection over.
       watchdog_eventually { !watchdog.watches?(connection) }.should be_true
+    end
+
+    it "checks a connection whose check keeps raising only at the retry delay, and lets other fibers run" do
+      watchdog = Amber::HTTP2::DeadlineWatchdog.new(retry_after_failed_check: 50.milliseconds)
+      connection = RecordingConnection.new("connection")
+      connection.watchdog_woken_by_abort = watchdog
+      connection.raises_on_every_check = true
+      watchdog.check_at(connection, Time.instant)
+      started_at = Time.instant
+      # Before the retry delay won over the check for now that the abort
+      # queues, the watchdog fiber re-checked in a loop and this fiber never
+      # ran again.
+      10.times { sleep 20.milliseconds }
+      (Time.instant - started_at).should be < 1.second
+      list_of_checked_at = connection.list_of_checked_at
+      list_of_checked_at.size.should be >= 2
+      list_of_checked_at.size.should be <= 8
+      list_of_checked_at.each_cons_pair { |earlier, later| (later - earlier).should be >= 50.milliseconds }
+      watchdog.forget(connection)
     end
   end
 
