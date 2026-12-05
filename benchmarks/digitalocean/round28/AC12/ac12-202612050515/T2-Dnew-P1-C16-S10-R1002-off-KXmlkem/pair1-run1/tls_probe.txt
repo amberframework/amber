@@ -1,0 +1,19 @@
+$ /opt/amber-bench/h2tools/bin/openssl s_client -connect 10.160.0.4:41019 -tls1_3 -alpn h2,http/1.1 -brief
+Connecting to 10.160.0.4
+Can't use SSL_get_servername
+depth=0 CN=amber-bench
+verify error:num=18:self-signed certificate
+CONNECTION ESTABLISHED
+Protocol version: TLSv1.3
+Ciphersuite: TLS_AES_128_GCM_SHA256
+Peer certificate: CN=amber-bench
+Hash used: SHA256
+Signature type: ecdsa_secp256r1_sha256
+Verification error: self-signed certificate
+Negotiated TLS1.3 group: X25519MLKEM768
+DONE
+
+$ /opt/amber-bench/h2tools/bin/openssl s_client -connect 10.160.0.4:41019 -tls1_2 -brief (must fail)
+Connecting to 10.160.0.4
+801B79E7EC730000:error:0A00042E:SSL routines:ssl3_read_bytes:tlsv1 alert protocol version:ssl/record/rec_layer_s3.c:918:SSL alert number 70
+exit status 1 (refused, as required)

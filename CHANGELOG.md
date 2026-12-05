@@ -71,7 +71,11 @@
   A connection keeps its last request's output buffer and HPACK field list
   for its next request, while each request still gets its own response and
   output handle (a reference a handler kept raises on write and reaches no
-  later request); a response is made without the `Output` stdlib's
+  later request). With request slots off that output is a pooled one whose
+  lease the next request binds under a new generation, kept only when no
+  write of the last request was in flight, and its field list is reused
+  only once the core has encoded the fields; with request slots on every
+  stream gets a fresh output, so there is no spare. A response is made without the `Output` stdlib's
   constructor makes and drops, common response field names lowercase into
   shared Strings, and the connection uses Mica's buffer-reusing block
   forms. A request body that arrives in one

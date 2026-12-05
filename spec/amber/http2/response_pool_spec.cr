@@ -15,6 +15,44 @@ end
 
 module Amber::HTTP2
   describe ResponsePool do
+    describe "#give_back_output" do
+      it "keeps a cleanly released output for the next take" do
+        pool = ResponsePool.new
+        finished = pool.take(new_stream(1))
+        output = finished.@original_output.as(StreamResponse::PooledStreamOutput)
+        finished.retire.should eq({output, true})
+        pool.give_back_output(output)
+        pool.idle_count.should eq 1
+        pool.take(new_stream(3)).@original_output.should be(output)
+      end
+
+      context "at the boundary" do
+        it "keeps the output that fills the pool to its capacity" do
+          pool = ResponsePool.new(capacity: 1)
+          finished = pool.take(new_stream(1))
+          output = finished.@original_output.as(StreamResponse::PooledStreamOutput)
+          finished.retire
+          pool.give_back_output(output)
+          pool.idle_count.should eq 1
+        end
+      end
+
+      context "just past the boundary" do
+        it "drops an output given to a full pool" do
+          pool = ResponsePool.new(capacity: 1)
+          list_of_outputs = Array.new(2) do |offset|
+            finished = pool.take(new_stream(1 + 2 * offset))
+            output = finished.@original_output.as(StreamResponse::PooledStreamOutput)
+            finished.retire
+            output
+          end
+          list_of_outputs.each { |output| pool.give_back_output(output) }
+          pool.idle_count.should_not eq 2
+          pool.idle_count.should eq 1
+        end
+      end
+    end
+
     describe "#give_back" do
       it "leaves the finished response closed, so a later write raises" do
         pool = ResponsePool.new
@@ -91,8 +129,9 @@ module Amber::HTTP2
         pool.give_back(second)
 
         # A handler that kept a finished response resets it, as
-        # respond_with_status does.
-        first.reset
+        # respond_with_status does: the reset raises (design S4), and
+        # the output every finished response shares stays closed.
+        expect_raises(IO::Error) { first.reset }
         first.closed?.should be_true
         expect_raises(IO::Error) { first.print "written after a reset" }
         StreamResponse::ReleasedOutput::INSTANCE.closed?.should be_true

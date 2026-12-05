@@ -41,6 +41,15 @@ class Amber::HTTP2::Stream
   def spec_has_wakeup_channel? : Bool
     !@wakeup.nil?
   end
+
+  def spec_open_send_wakeup : Nil
+    @connection.synchronize { open_send_wakeup }
+  end
+
+  # As a reset, an abort or the end of `#serve` does.
+  def spec_close_wakeup : Nil
+    @connection.synchronize { close_wakeup }
+  end
 end
 
 # Runs the block in its own fiber; returns whether it finished within
@@ -130,5 +139,52 @@ describe "the wakeups of an HTTP/2 stream" do
     when timeout(1.second)
       fail "the read wait missed the wake sent while it waited"
     end
+  end
+
+  # Design AC12, section 3.5: a reset must wake every fiber waiting on the
+  # stream, a handler and any fiber it started, so each leaves its count on
+  # the output's lease.
+  it "wakes a waiting reader and writer of a tunnel stream at the close, and every later wait raises StreamClosedError" do
+    stream = new_ordinary_server_stream
+    stream.spec_open_send_wakeup
+    list_of_outcomes = Channel(String).new(2)
+    spawn do
+      stream.wait_for_wakeup
+      list_of_outcomes.send("reader woke")
+    rescue Amber::HTTP2::StreamClosedError
+      list_of_outcomes.send("reader closed")
+    end
+    spawn do
+      stream.wait_for_send_wakeup
+      list_of_outcomes.send("writer woke")
+    rescue Amber::HTTP2::StreamClosedError
+      list_of_outcomes.send("writer closed")
+    end
+    sleep 20.milliseconds
+    stream.spec_close_wakeup
+    list_of_seen = 2.times.map do
+      select
+      when outcome = list_of_outcomes.receive
+        outcome
+      when timeout(1.second)
+        "still waiting"
+      end
+    end.to_a.sort
+    list_of_seen.should eq ["reader closed", "writer closed"]
+
+    expect_raises(Amber::HTTP2::StreamClosedError) { stream.wait_for_wakeup }
+    expect_raises(Amber::HTTP2::StreamClosedError) { stream.wait_for_send_wakeup }
+    expect_raises(Amber::HTTP2::StreamClosedError) { stream.wait_for_send_wakeup(1.second) }
+  end
+
+  it "closes an ordinary stream that never waited: a wake left before the close is dropped, a later wake does nothing, and a wait raises" do
+    stream = new_ordinary_server_stream
+    stream.spec_wake
+    stream.spec_close_wakeup
+    stream.spec_has_wakeup_channel?.should be_false
+    stream.spec_wake
+    stream.spec_wake_sender
+    expect_raises(Amber::HTTP2::StreamClosedError) { stream.wait_for_wakeup }
+    expect_raises(Amber::HTTP2::StreamClosedError) { stream.wait_for_send_wakeup(1.second) }
   end
 end
