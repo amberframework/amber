@@ -52,6 +52,7 @@ private def h2ws_pipeline : Amber::Pipe::Pipeline
   register_h2ws_flood_socket
   register_h2ws_bigcast_socket
   register_h2ws_sink_socket
+  register_h2ws_stall_socket
   Amber::Server.router.draw :h2ws_spec do
     get "/h2ws/hello/:id", H2WSHelloController, :show
     websocket "/h2ws/user", UserSocket
@@ -208,6 +209,30 @@ private def register_h2ws_sink_socket : Nil
   return if Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/sink" }
   Amber::WebSockets::Server::Handler.new("/h2ws/sink") do |socket, _context|
     socket.on_binary { |bytes| H2WS_SINK_SIZES.send(bytes.size) }
+  end
+end
+
+# Lets the stall socket handler return.
+private H2WS_STALL_RELEASE = Channel(Nil).new(1)
+
+# Registers the socket route whose handler never reads: it waits for
+# `H2WS_STALL_RELEASE` (or ten seconds), so the client spends its stream
+# window and a large send waits for flow control.
+private def register_h2ws_stall_socket : Nil
+  return if Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/stall" }
+  Amber::WebSockets::Server::Handler.new("/h2ws/stall") do |_socket, _context|
+    select
+    when H2WS_STALL_RELEASE.receive
+    when timeout(10.seconds)
+    end
+  end
+end
+
+# Lets the stall socket handler of the current spec return.
+private def release_stall_socket : Nil
+  select
+  when H2WS_STALL_RELEASE.send(nil)
+  else
   end
 end
 
@@ -797,6 +822,59 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         end
         client.close
         {outcome, arrived}.should eq({"sent", "300000 bytes"})
+      end
+    end
+    it "ends a receive? waiting in another fiber as soon as the session is aborted" do
+      serving_h2ws do |_server, port|
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/sink")
+        outcome = Channel(String).new(1)
+        spawn(name: "h2ws aborted receiver") do
+          message = session.receive?
+          outcome.send(message.nil? ? "nil" : "a message")
+        rescue error : IO::Error
+          outcome.send("raised #{error.class}")
+        end
+        sleep 300.milliseconds
+        session.abort
+        receiver = select
+        when value = outcome.receive
+          value
+        when timeout(1.second)
+          "still waiting 1 s after abort"
+        end
+        receiver.should eq "nil"
+        expect_raises(IO::Error) { session.send("after abort") }
+        settled_stream_count(client).should eq 0
+        client.close
+      end
+    end
+
+    it "returns from abort at once while a send waits for flow-control window, and the send fails" do
+      serving_h2ws do |_server, port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 8.seconds)
+        session = client.open_websocket("/h2ws/stall")
+        sender_outcome = Channel(String).new(1)
+        spawn(name: "h2ws stalled sender") do
+          session.send(Bytes.new(50_000_000))
+          sender_outcome.send("sent")
+        rescue error : IO::Error
+          sender_outcome.send(error.class.name)
+        end
+        # The send spends the 64 KiB stream window, then waits.
+        sleep 1.second
+        started_at = Time.instant
+        session.abort
+        abort_duration = Time.instant - started_at
+        sender = select
+        when value = sender_outcome.receive
+          value
+        when timeout(1.second)
+          "sender still waiting 1 s after abort"
+        end
+        release_stall_socket
+        client.close
+        {abort_duration < 500.milliseconds, sender}.should eq({true, "Amber::HTTP2::Client::StreamClosedError"})
       end
     end
   end

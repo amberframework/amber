@@ -86,6 +86,12 @@ module Amber::HTTP2
       end
     end
 
+    # The client itself ended the stream (`WebSocketSession#abort`, or a
+    # request that released it) while a read or a send on it was still
+    # waiting, in this fiber or another.
+    class StreamClosedError < Error
+    end
+
     # Raised inside the client when a connection no longer takes new
     # streams (it is going away, closing, or an HTTP/1.1 connection the
     # server closed). The request had not been sent, so the client opens a

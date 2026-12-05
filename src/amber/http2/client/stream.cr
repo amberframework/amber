@@ -27,6 +27,8 @@ module Amber::HTTP2
       getter failure : Error? = nil
       # Whether the server ended the stream (END_STREAM).
       getter? has_ended = false
+      # Whether the client released the stream (`Connection#release`).
+      getter? was_released = false
 
       @list_of_chunks = Deque(Bytes).new
       # Bytes of the first chunk already read.
@@ -106,6 +108,10 @@ module Amber::HTTP2
       protected def mark_reset(error_code : ErrorCode, error_code_value : UInt32) : Nil
         @reset_code = error_code
         @reset_code_value = error_code_value
+      end
+
+      protected def mark_released : Nil
+        @was_released = true
       end
 
       protected def fail(error : Error) : Nil

@@ -41,11 +41,14 @@ module Amber::HTTP2
       end
 
       # Reads what the server sent; returns 0 once the server ended its side
-      # of the stream. Raises `StreamResetError` or `ConnectionLostError`
-      # when the stream or the connection failed first.
+      # of the stream, or once `abort` ended the read, even from another
+      # fiber while this one waits. Raises `StreamResetError` or
+      # `ConnectionLostError` when the stream or the connection failed
+      # first.
       def read(slice : Bytes) : Int32
-        return 0 if slice.empty? || @has_read_end.get
+        return 0 if slice.empty?
         loop do
+          return 0 if @has_read_end.get
           count = begin
             @connection.read_body(@stream, slice)
           rescue error : Client::Error
@@ -127,10 +130,14 @@ module Amber::HTTP2
       end
 
       # Resets the stream with CANCEL at once; later reads and writes fail.
+      # A read waiting in another fiber returns 0, and a write waiting there
+      # for flow-control window raises `StreamClosedError`.
       def abort : Nil
-        @write_lock.synchronize { @is_closed = true }
         @has_read_end.set(true)
+        # Released before the write lock is taken: a write waiting for
+        # window holds that lock, and the release is what wakes it.
         @connection.release(@stream)
+        @write_lock.synchronize { @is_closed = true }
       end
 
       private def mark_read_end : Nil

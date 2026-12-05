@@ -226,14 +226,17 @@ module Amber::HTTP2
 
       # Called once a request is done with *stream*, whether its response
       # was read to the end or not. A stream still open is reset with
-      # CANCEL; body bytes left unread are credited back to the server.
+      # CANCEL; body bytes left unread are credited back to the server. A
+      # fiber still reading or sending on it (a WebSocket session aborted
+      # from another fiber) wakes and gets `StreamClosedError`.
       def release(stream : Stream) : Nil
         @lock.synchronize do
           return unless @streams.delete(stream.id)
           @list_of_streams_waiting_to_send.delete(stream)
-          # A send waiting in another fiber (a WebSocket session) finds the
-          # stream gone at once.
-          stream.wake_sender
+          # A read or a send waiting in another fiber (a WebSocket session)
+          # finds the stream gone at once.
+          stream.mark_released
+          stream.wake_all
           unless @is_over
             begin
               if @core.stream_state(stream.id).closed?
@@ -341,6 +344,9 @@ module Amber::HTTP2
         end
         if failure = stream.failure
           raise failure
+        end
+        if stream.was_released?
+          raise StreamClosedError.new("HTTP/2 stream #{stream.id} was released by the client")
         end
       end
 
