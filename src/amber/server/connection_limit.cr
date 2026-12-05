@@ -1,6 +1,7 @@
 require "http/server"
 require "../http2"
 require "./request_processor_with_deadlines"
+require "./tcp_socket_under"
 
 module Amber
   class Server
@@ -103,16 +104,6 @@ module Amber
 
       def local_address : ::Socket::Address
         @wrapped.local_address
-      end
-    end
-
-    # The TCP socket under the IO a listener accepted: the IO itself for a
-    # plaintext connection. `amber/tls` adds the overload that looks under a
-    # Beryl TLS socket, so closing what this returns ends an HTTPS
-    # connection's reads and writes without going through its TLS layer.
-    module TCPSocketUnder
-      def self.find(io : IO) : IO
-        io
       end
     end
 
