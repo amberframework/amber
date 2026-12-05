@@ -50,9 +50,9 @@
   reads up to 64 KiB of a body the caller left; `MAX_HTTP1_DRAIN_BYTESIZE`
   is gone), when the response is not framed by a length or a complete
   chunked body, when the response body cannot be decoded, and when bytes
-  the server sent wait unread. Over TLS a session is closed after each
-  response for now, until Beryl can report the decrypted bytes it holds
-  unread (Beryl 0.2.8). An idle
+  the server sent wait unread. Over TLS a session is kept only when Beryl
+  holds no unread byte (decrypted or still encrypted), the kernel receive
+  queue is empty and the socket read buffer is empty. An idle
   connection is used again only within `http1_idle_timeout` (default 30 s)
   and after a probe of its socket that never waits (recv(2) with
   `MSG_PEEK | MSG_DONTWAIT`) finds it open and empty. A request whose
@@ -66,13 +66,17 @@
   `IO::Memory` or `File` body, which the client rewinds.
   `should_add_a_default_user_agent = false` sends no `User-Agent` when the
   caller set none.
-- **Beryl 0.2.7.** Amber depends on Beryl 0.2.7 (commit `3565fd8`, pinned by
-  checksum in `shard.lock`). An idle HTTPS connection holds less memory:
-  on a 512 MB droplet with 1,000 idle TLS 1.3 connections, process memory
-  per connection fell from 67.1 KB to 40.3 KB, because the handshake runs
-  in its own fiber and gives its deep stack pages back, and the buffers
-  sized for the handshake are released when it ends. Each handshake flight
-  goes out in one write.
+- **Beryl 0.2.8.** Amber depends on Beryl 0.2.8 (commit `d56f0d1`, release
+  tarball sha256 `70f9cec6ead34c79231f2e9be6494c5ff3b255071bc8c684ef7cbfd9c0da8eeb`,
+  pinned by checksum in `shard.lock`), up from 0.2.6. From 0.2.7, an idle
+  HTTPS connection holds less memory: on a 512 MB droplet with 1,000 idle
+  TLS 1.3 connections, process memory per connection fell from 67.1 KB to
+  40.3 KB, because the handshake runs in its own fiber and gives its deep
+  stack pages back, and the buffers sized for the handshake are released
+  when it ends. Each handshake flight goes out in one write. From 0.2.8,
+  `Beryl::TLS::Socket#holds_unread_bytes?` reports any byte the peer sent
+  that waits in the socket unread, which lets `Amber::HTTP2::Client` keep
+  TLS HTTP/1.1 connections (above).
 - **WebSocket text messages as reused bytes (Round 28, AC11).** Every
   socket connection is now an `Amber::WebSockets::Connection`, Crystal's
   `HTTP::WebSocket` with a text path that allocates nothing per message:
@@ -202,7 +206,7 @@ the same step. Notes: `RELEASE_NOTES_V2_BETA18.md`.
   on an earlier beta ignores these keys (they are read only by this release
   and later).
 - **Mica and Beryl are shard dependencies.** Amber depends on the tagged
-  Mica (0.4.0) and Beryl (0.2.7) shards, pinned by commit and checksum in
+  Mica (0.4.0) and Beryl (0.2.6) shards, pinned by commit and checksum in
   `shard.lock`, instead of carrying copies under `src/amber/vendor`. The
   vendored namespaces `Amber::Mica` and `Amber::Beryl` are gone: code that
   named them uses `Mica` and `Beryl` (for example

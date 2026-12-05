@@ -107,6 +107,14 @@ describe "Amber::HTTP2::Client over TLS" do
     outcome.value_for("http1_stray_new_connection").should eq("true"), outcome.output
   end
 
+  it "reuses a clean TLS session (reuses_a_clean_tls_session)" do
+    outcome = TLSHTTP2ClientProbe.outcome
+    ports = outcome.value_for("http1_clean_ports").to_s.split(' ')
+    ports.size.should eq(2), outcome.output
+    ports[0].should_not be_empty, outcome.output
+    ports[1].should eq(ports[0]), outcome.output
+  end
+
   it "counts the bytes a TLS session writes below the TLS layer" do
     outcome = TLSHTTP2ClientProbe.outcome
     outcome.value_for("tls_counted_bytes").should eq("true"), outcome.output

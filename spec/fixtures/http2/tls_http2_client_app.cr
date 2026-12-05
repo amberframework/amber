@@ -144,17 +144,17 @@ end
 report("http1_after_stream") { http1_client.get("/hello").body }
 http1_client.close
 
-# A response with decrypted bytes past its end (closes_a_tls_session_holding_unread_plaintext_before_reuse):
-# the next request on the client must get its own response, on a new
-# connection, never the stray bytes.
+# A clean TLS session is kept (reuses_a_clean_tls_session): two requests in
+# a row arrive from the same client port. Then a response with decrypted
+# bytes past its end (closes_a_tls_session_holding_unread_plaintext_before_reuse)
+# on that same session: the next request must get its own response, on a
+# new connection, never the stray bytes.
 stray_client = Amber::HTTP2::Client.new("localhost", http1_address.port, client_context(ca_file))
+clean_port = stray_client.get("/remote_port").body
+report("http1_clean_ports") { "#{clean_port} #{stray_client.get("/remote_port").body}" }
 report("http1_stray_first") { stray_client.get("/stray").body }
 report("http1_stray_second") { stray_client.get("/hello").body }
-report("http1_stray_new_connection") do
-  first_port = stray_client.get("/remote_port").body
-  second_port = stray_client.get("/remote_port").body
-  first_port != second_port
-end
+report("http1_stray_new_connection") { stray_client.get("/remote_port").body != clean_port }
 stray_client.close
 
 # The TCP socket under a TLS session counts the bytes Beryl writes through

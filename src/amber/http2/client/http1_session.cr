@@ -146,23 +146,31 @@ module Amber::HTTP2
         holds_no_unread_bytes?
       end
 
-      # Whether nothing the server sent waits unread: the read buffer is
-      # empty, and a probe of the receive queue that never waits finds it
-      # empty and open.
+      # Whether nothing the server sent waits unread: the TCP socket's read
+      # buffer (`IO::Buffered`) is empty, and a probe of the receive queue
+      # that never waits finds it empty and open.
       #
-      # Over TLS this is always false, so a TLS HTTP/1.1 session is closed
-      # after each response instead of kept: decrypted bytes the server sent
-      # past the response can sit in the TLS socket's own buffers, where
-      # neither the TCP read buffer nor the receive queue shows them, and the
-      # next request would read them as its response.
+      # Over TLS the TLS socket must hold no unread byte too
+      # (`Beryl::TLS::Socket#holds_unread_bytes?`: neither decrypted
+      # application data nor a received record it has not opened), because
+      # bytes the server sent past the response can sit there, where neither
+      # the TCP read buffer nor the receive queue shows them, and the next
+      # request would read them as its response. Any byte the probe finds
+      # over TLS (a late session ticket or KeyUpdate included) also closes
+      # the session; the cost is one new connection.
       def holds_no_unread_bytes? : Bool
-        # BERYL-0.2.8: once Amber pins Beryl 0.2.8, replace this line with
-        # `return tls_socket.count_of_unread_plaintext_bytes == 0 &&
-        # @tcp_socket.count_of_buffered_bytes == 0 && @tcp_socket.probe_receive_queue.empty?`
-        # for the TLS socket (`Beryl::TLS::Socket#count_of_unread_plaintext_bytes`).
-        return false unless plaintext?
+        return false unless @tcp_socket.count_of_buffered_bytes == 0
+        return false if !plaintext? && tls_socket_holds_unread_bytes?(@socket)
+        @tcp_socket.probe_receive_queue.empty?
+      end
 
-        @tcp_socket.count_of_buffered_bytes == 0 && @tcp_socket.probe_receive_queue.empty?
+      # Whether the TLS socket *socket* holds bytes the server sent that no
+      # read has taken. A socket this client cannot inspect counts as
+      # holding some, so its session is closed, never kept; `require
+      # "amber/tls"` adds the overload for Beryl's socket
+      # (`client/tls.cr`).
+      private def tls_socket_holds_unread_bytes?(socket : IO) : Bool
+        true
       end
 
       # The error to raise for *error*, raised while the request was written.
