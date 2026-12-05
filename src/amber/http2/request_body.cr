@@ -2,8 +2,10 @@ module Amber::HTTP2
   # The body of one HTTP/2 request, as the handler reads it
   # (`context.request.body`).
   #
-  # The connection's reader fiber appends each DATA frame's bytes; a read
-  # takes them in order and waits while none have arrived. Bytes the
+  # The connection's reader appends each DATA frame's bytes; a read takes
+  # them in order and waits while none have arrived (or, in the handler of
+  # a tunnel alone on its connection, reads the socket itself:
+  # `ServeConnection#wait_for_request_data`). Bytes the
   # handler has read are credited back to the client (WINDOW_UPDATE) once
   # `ACKNOWLEDGE_THRESHOLD_BYTESIZE` have gathered or the buffer runs dry,
   # so a handler that reads slowly holds the client back by flow control
@@ -47,7 +49,7 @@ module Amber::HTTP2
       loop do
         count = @connection.read_request_body(self, @stream, slice)
         return count if count
-        @stream.wait_for_wakeup
+        @connection.wait_for_request_data(@stream)
       end
     end
 

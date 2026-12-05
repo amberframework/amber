@@ -21,6 +21,11 @@ private def register_h2ws_echo_socket : Nil
     socket.on_message do |message|
       if message == "close-me"
         socket.close(HTTP::WebSocket::CloseCode::GoingAway, "server closes")
+      elsif message == "nap"
+        # Busy with its own work, away from reading, longer than any
+        # inline serve limit a spec sets.
+        sleep 2.seconds
+        socket.send("awake")
       elsif message == "big-close"
         # A close frame far over a control frame's 125 bytes.
         socket.close(HTTP::WebSocket::CloseCode::NormalClosure, "y" * 1_000_000)
@@ -54,6 +59,9 @@ private def h2ws_pipeline : Amber::Pipe::Pipeline
   register_h2ws_sink_socket
   register_h2ws_stall_socket
   register_h2ws_fiber_socket
+  register_h2ws_flood_close_socket
+  register_h2ws_napcast_socket
+  register_h2ws_lone_close_socket
   Amber::Server.router.draw :h2ws_spec do
     get "/h2ws/hello/:id", H2WSHelloController, :show
     websocket "/h2ws/user", UserSocket
@@ -73,6 +81,90 @@ private def serving_h2ws(config : Amber::Configuration::HTTP2Config = Amber::Con
     yield server, address.port
   ensure
     server.close unless server.closed?
+  end
+end
+
+# Serves every connection to a loopback port with a bare `ServeConnection`
+# of the spec pipeline whose inline serve limit is *inline_serve_limit*,
+# for the block, which gets the port. Each connection is also sent to
+# *accepted_connections*, when given.
+private def serving_h2ws_connections(inline_serve_limit : Time::Span = Amber::HTTP2::ServeConnection::INLINE_SERVE_LIMIT,
+                                     accepted_connections : Channel(Amber::HTTP2::ServeConnection)? = nil, &)
+  listener = TCPServer.new("127.0.0.1", 0)
+  handler = h2ws_pipeline
+  policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
+  spawn(name: "h2ws spec listener") do
+    while socket = listener.accept?
+      connection = Amber::HTTP2::ServeConnection.new(socket, handler, policy, inline_serve_limit: inline_serve_limit)
+      accepted_connections.try &.send(connection)
+      spawn(name: "h2ws spec connection") { connection.perform }
+    end
+  end
+  begin
+    yield listener.local_address.port
+  ensure
+    listener.close
+  end
+end
+
+# The error `H2WSFailingSocket` raises: no `IO::Error`, as a TLS layer's
+# own error need not be one.
+private class H2WSReadFailure < Exception
+end
+
+# A server-side socket whose next read, once `#fails_next_read?` is set,
+# raises `H2WSReadFailure` after the bytes arrived.
+private class H2WSFailingSocket < IO
+  property? fails_next_read = false
+
+  def initialize(@socket : TCPSocket)
+  end
+
+  def read(slice : Bytes) : Int32
+    count = @socket.read(slice)
+    if fails_next_read?
+      @fails_next_read = false
+      raise H2WSReadFailure.new("the socket read failed")
+    end
+    count
+  end
+
+  def write(slice : Bytes) : Nil
+    @socket.write(slice)
+  end
+
+  def flush : Nil
+    @socket.flush
+  end
+
+  def close : Nil
+    @socket.close
+  end
+
+  def closed? : Bool
+    @socket.closed?
+  end
+end
+
+# Serves every connection to a loopback port with a bare `ServeConnection`
+# of the spec pipeline over an `H2WSFailingSocket`, which it sends to
+# *accepted_sockets*, for the block, which gets the port.
+private def serving_failing_h2ws_connections(accepted_sockets : Channel(H2WSFailingSocket), &)
+  listener = TCPServer.new("127.0.0.1", 0)
+  handler = h2ws_pipeline
+  policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
+  spawn(name: "h2ws spec failing listener") do
+    while socket = listener.accept?
+      failing_socket = H2WSFailingSocket.new(socket)
+      accepted_sockets.send(failing_socket)
+      connection = Amber::HTTP2::ServeConnection.new(failing_socket, handler, policy)
+      spawn(name: "h2ws spec connection") { connection.perform }
+    end
+  end
+  begin
+    yield listener.local_address.port
+  ensure
+    listener.close
   end
 end
 
@@ -441,6 +533,108 @@ private def forget_flood_events : Nil
   end
 end
 
+# What the flood-close socket saw close, by close code.
+private H2WS_FLOOD_CLOSES = Channel(String).new(8)
+
+# Registers the socket route that sends 200 KB from another fiber (as a
+# broadcast does) while its handler waits in `run`, and reports its close
+# (the reproduction of amber#1537 review 1, MAJOR 1).
+private def register_h2ws_flood_close_socket : Nil
+  return if Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/flood-close" }
+  Amber::WebSockets::Server::Handler.new("/h2ws/flood-close") do |socket, _context|
+    spawn(name: "h2ws flood-close sender") do
+      begin
+        socket.send(Bytes.new(200_000))
+      rescue error
+      end
+    end
+    socket.on_close do |code, _message|
+      select
+      when H2WS_FLOOD_CLOSES.send(code.to_s)
+      else
+      end
+    end
+  end
+end
+
+# Returns the next close code the flood-close socket saw, or a note once
+# *timeout* passes.
+private def next_flood_close(timeout : Time::Span) : String
+  select
+  when code = H2WS_FLOOD_CLOSES.receive
+    code
+  when timeout(timeout)
+    "handler still running #{timeout} later"
+  end
+end
+
+# When the napcast socket's 300 KB send finished.
+private H2WS_NAPCAST_SENT = Channel(Time::Instant).new(1)
+
+# Registers the socket route that sends 300 KB from another fiber, 300 ms
+# after it opens, and whose handler works for 2 seconds on "nap".
+private def register_h2ws_napcast_socket : Nil
+  return if Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/napcast" }
+  Amber::WebSockets::Server::Handler.new("/h2ws/napcast") do |socket, _context|
+    spawn(name: "h2ws napcast sender") do
+      sleep 300.milliseconds
+      begin
+        socket.send(Bytes.new(300_000))
+        select
+        when H2WS_NAPCAST_SENT.send(Time.instant)
+        else
+        end
+      rescue error : IO::Error
+      end
+    end
+    socket.on_message do |message|
+      sleep 2.seconds if message == "nap"
+    end
+  end
+end
+
+# What the lone-close socket saw close, by close code: a channel of its
+# own, so no other spec's late close is taken for it.
+private H2WS_LONE_CLOSES = Channel(String).new(8)
+
+# Registers the socket route that echoes text as the echo socket does and
+# reports its close.
+private def register_h2ws_lone_close_socket : Nil
+  return if Amber::Server.router.socket_routes.any? { |socket_route| socket_route[:path] == "/h2ws/lone-close" }
+  Amber::WebSockets::Server::Handler.new("/h2ws/lone-close") do |socket, context|
+    socket.on_message { |message| socket.send("#{context.request.method} #{message}") }
+    socket.on_close do |code, _message|
+      select
+      when H2WS_LONE_CLOSES.send(code.to_s)
+      else
+      end
+    end
+  end
+end
+
+# Returns the next close code the lone-close socket saw, or a note once
+# *timeout* passes.
+private def next_lone_close(timeout : Time::Span = 5.seconds) : String
+  select
+  when code = H2WS_LONE_CLOSES.receive
+    code
+  when timeout(timeout)
+    "no close event"
+  end
+end
+
+# Waits until the stalled *client*'s WebSocket on the lone-close route is
+# open and its handler is back in its own socket read; returns the stream
+# id.
+private def open_lone_echo_websocket(client : HTTP2TestClient) : Int32
+  stream_id = client.send_request("CONNECT", "/h2ws/lone-close", websocket_connect_fields, sends_body_later: true)
+  send_websocket_text(client, stream_id, "hi")
+  # "CONNECT hi" in a 2-byte frame header.
+  eventually { client.received_data_bytesize.get >= 12 }.should be_true
+  sleep 50.milliseconds
+  stream_id
+end
+
 describe "WebSockets over HTTP/2 (RFC 8441)" do
   describe "the server" do
     it "advertises SETTINGS_ENABLE_CONNECT_PROTOCOL 1, and not when extended_connect is off" do
@@ -508,13 +702,175 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
-    it "serves a WebSocket alone on its connection in a handler fiber, not in the connection's reader" do
+    it "serves a WebSocket alone on its connection in the connection's own fiber, not in a handler fiber" do
       serving_h2ws do |_server, port|
         client = h2c_websocket_client(port)
         session = client.open_websocket("/h2ws/fiber")
-        next_fiber_name.should eq "amber.http2.stream"
+        fiber_name = next_fiber_name
+        fiber_name.should_not eq "no WebSocket ran"
+        fiber_name.should_not eq "amber.http2.stream"
         session.close
         client.close
+      end
+    end
+
+    it "keeps no reader fiber besides the handler for a lone idle WebSocket" do
+      with_idle_h2ws_connections(3) do
+        # The handler reads the socket itself: no stream or reader fiber.
+        eventually { live_fiber_count("amber.http2.stream") == 0 && live_fiber_count("amber.http2.reader") == 0 }.should be_true
+      end
+    end
+
+    it "hands reading back to a lone WebSocket once its send no longer waits for window" do
+      serving_h2ws do |_server, port|
+        client = h2c_websocket_client(port)
+        forget_close_events
+        session = client.open_websocket("/h2ws/echo")
+        # The 1 MiB echo waits for window, so a reader fiber takes over.
+        message = Bytes.new(1_048_576) { |index| (index % 251).to_u8 }
+        session.send(message)
+        session.receive.should eq message
+        # The next read finds the handler waiting and hands reading back.
+        session.send("after")
+        session.receive.should eq "CONNECT after"
+        eventually { live_fiber_count("amber.http2.reader") == 0 }.should be_true
+        session.send("again")
+        session.receive.should eq "CONNECT again"
+        session.close
+        session.receive?.should be_nil
+        next_close_event.should eq "NormalClosure"
+        # The connection's fiber reads on once the WebSocket is over.
+        next_session = client.open_websocket("/h2ws/echo")
+        next_session.send("next")
+        next_session.receive.should eq "CONNECT next"
+        next_session.close
+        next_session.receive?.should be_nil
+        next_close_event.should eq "NormalClosure"
+        client.close
+      end
+    end
+
+    it "ends the connection when a lone WebSocket's own socket read raises an error that is no IO::Error" do
+      accepted_sockets = Channel(H2WSFailingSocket).new(1)
+      serving_failing_h2ws_connections(accepted_sockets) do |port|
+        raw_client = raw_h2c_client(port)
+        stream_id = raw_client.send_request("CONNECT", "/h2ws/echo", websocket_connect_fields, sends_body_later: true)
+        send_websocket_text(raw_client, stream_id, "hi")
+        # "CONNECT hi" in a 2-byte frame header: the handler is back in
+        # its own socket read.
+        eventually { raw_client.received_data_bytesize.get >= 12 }.should be_true
+        accepted_sockets.receive.fails_next_read = true
+        raw_client.write_frame(H2::PingFrame.new(9_u64))
+        raw_client.wait_until_closed(3.seconds).should be_true
+        eventually { live_fiber_count("amber.http2.reader") == 0 }.should be_true
+      end
+    end
+
+    it "wakes a lone WebSocket's handler when reading comes back on a read with no tunnel data" do
+      # A long inline serve limit: no watchdog hand-off rescues a handler
+      # that was given reading back and not woken.
+      serving_h2ws_connections(inline_serve_limit: 60.seconds) do |port|
+        raw_client = stalled_h2c_client(port, initial_window_size: 16)
+        stream_id = raw_client.send_request("CONNECT", "/h2ws/echo", websocket_connect_fields, sends_body_later: true)
+        # The 30-byte echo outgrows the 16-byte stream window: the
+        # handler's send waits, and a reader fiber takes over.
+        send_websocket_text(raw_client, stream_id, "x" * 20)
+        eventually { raw_client.received_data_bytesize.get >= 16 }.should be_true
+        eventually { live_fiber_count("amber.http2.reader") == 1 }.should be_true
+        raw_client.send_window_update(stream_id, 1_000_000)
+        eventually { raw_client.received_data_bytesize.get >= 30 }.should be_true
+        received_bytesize = raw_client.received_data_bytesize.get
+        # The handler now waits for its tunnel. A PING carries no tunnel
+        # data; the read that brings it in hands reading back.
+        sleep 20.milliseconds
+        raw_client.write_frame(H2::PingFrame.new(7_u64))
+        eventually { live_fiber_count("amber.http2.reader") == 0 }.should be_true
+        # The handler reads the socket again: the next message is echoed.
+        send_websocket_text(raw_client, stream_id, "after")
+        eventually(2.seconds) { raw_client.received_data_bytesize.get >= received_bytesize + 15 }.should be_true
+        raw_client.stream(stream_id).reset_code.should be_nil
+        raw_client.close
+      end
+    end
+
+    it "reads on within the inline serve limit while a lone WebSocket's handler works after its own read" do
+      serving_h2ws_connections(inline_serve_limit: 50.milliseconds) do |port|
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/echo")
+        session.send("warm")
+        session.receive.should eq "CONNECT warm"
+        # The watchdog's look at the first inline serve has passed; its next
+        # one is a PING timeout away.
+        sleep 300.milliseconds
+        # The handler reads "nap" in its own socket read, then works for
+        # 2 seconds: the connection must hand reading off within the limit.
+        session.send("nap")
+        sleep 100.milliseconds
+        started_at = Time.instant
+        client.get("/h2ws/hello/7").body.should eq "hello 7"
+        (Time.instant - started_at).should be < 1.second
+        session.receive.should eq "awake"
+        session.close
+        client.close
+      end
+    end
+
+    it "reads on within the inline serve limit while a lone WebSocket's handler works on what came with reading back" do
+      serving_h2ws_connections(inline_serve_limit: 50.milliseconds) do |port|
+        raw_client = stalled_h2c_client(port, initial_window_size: 16)
+        stream_id = raw_client.send_request("CONNECT", "/h2ws/echo", websocket_connect_fields, sends_body_later: true)
+        # The 30-byte echo outgrows the 16-byte stream window: the handler's
+        # send waits, and a reader fiber takes over.
+        send_websocket_text(raw_client, stream_id, "x" * 20)
+        eventually { raw_client.received_data_bytesize.get >= 16 }.should be_true
+        eventually { live_fiber_count("amber.http2.reader") == 1 }.should be_true
+        raw_client.send_window_update(stream_id, 1_000_000)
+        eventually { raw_client.received_data_bytesize.get >= 30 }.should be_true
+        # The handler now waits for its tunnel, and the watchdog's look at the
+        # reader fiber's start has passed. The read that brings "nap" hands
+        # reading back, and the handler works for 2 seconds on it.
+        sleep 300.milliseconds
+        send_websocket_text(raw_client, stream_id, "nap")
+        sleep 100.milliseconds
+        started_at = Time.instant
+        get_id = raw_client.send_request("GET", "/h2ws/hello/7")
+        raw_client.response(get_id, 5.seconds).body_text.should eq "hello 7"
+        (Time.instant - started_at).should be < 1.second
+        raw_client.stream(stream_id).reset_code.should be_nil
+        raw_client.close
+      end
+    end
+
+    it "reads on while a lone WebSocket's handler works after its own read while a send from another fiber waits for window" do
+      # A long inline serve limit: only the hand-off for the waiting sender
+      # brings the WINDOW_UPDATE in while the handler works.
+      serving_h2ws_connections(inline_serve_limit: 60.seconds) do |port|
+        loop do
+          select
+          when H2WS_NAPCAST_SENT.receive
+          else
+            break
+          end
+        end
+        raw_client = stalled_h2c_client(port)
+        stream_id = raw_client.send_request("CONNECT", "/h2ws/napcast", websocket_connect_fields, sends_body_later: true)
+        # The send spends the 64 KiB stream window and waits for more.
+        eventually { raw_client.received_data_bytesize.get >= 65_535 }.should be_true
+        sleep 50.milliseconds
+        # The handler reads "nap" in its own socket read, then works for 2 s.
+        send_websocket_text(raw_client, stream_id, "nap")
+        sleep 200.milliseconds
+        raw_client.send_window_update(stream_id, 1_000_000)
+        window_opened_at = Time.instant
+        sent_at = select
+        when instant = H2WS_NAPCAST_SENT.receive
+          instant
+        when timeout(5.seconds)
+          window_opened_at + 5.seconds
+        end
+        (sent_at - window_opened_at).should be < 1.second
+        raw_client.stream(stream_id).reset_code.should be_nil
+        raw_client.close
       end
     end
 
@@ -531,14 +887,16 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
-    it "serves a WebSocket whose extended CONNECT and ended body arrive in one read in a handler fiber" do
+    it "serves a WebSocket whose extended CONNECT and ended body arrive in one read in the connection's own fiber" do
       serving_h2ws do |_server, port|
         raw_client = raw_h2c_client(port)
         raw_client.settings_received.receive
-        # A whole request alone on its connection: only its being a CONNECT
-        # keeps it from the reader.
+        # A whole request alone on its connection, a CONNECT included, is
+        # served by the reader.
         raw_client.send_request_with_body_at_once("CONNECT", "/h2ws/fiber", websocket_connect_fields, Bytes.empty)
-        next_fiber_name.should eq "amber.http2.stream"
+        fiber_name = next_fiber_name
+        fiber_name.should_not eq "no WebSocket ran"
+        fiber_name.should_not eq "amber.http2.stream"
         raw_client.close
       end
     end
@@ -837,6 +1195,81 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
     end
   end
 
+  describe "a lone WebSocket whose stream the server ends while its handler reads the socket" do
+    # amber#1537 review 1, MAJOR 1: the handler's read must not outlast the
+    # server's end of its stream.
+    it "ends the handler soon after a send from another fiber resets its stream, while the client stays silent" do
+      config = Amber::Configuration::HTTP2Config.new
+      config.ping_timeout_seconds = 1.0
+      serving_h2ws(config) do |_server, port|
+        raw_client = stalled_h2c_client(port)
+        raw_client.answers_pings = false
+        stream_id = raw_client.send_request("CONNECT", "/h2ws/flood-close", websocket_connect_fields, sends_body_later: true)
+        eventually(4.seconds) { raw_client.stream(stream_id).reset_code == H2::ErrorCode::Cancel.value }.should be_true
+        next_flood_close(3.seconds).should eq "AbnormalClosure"
+        raw_client.close
+      end
+    end
+
+    it "keeps the connection's other streams when a send resets a WebSocket that is no longer alone" do
+      config = Amber::Configuration::HTTP2Config.new
+      config.ping_timeout_seconds = 1.0
+      serving_h2ws(config) do |_server, port|
+        raw_client = stalled_h2c_client(port)
+        flood_id = raw_client.send_request("CONNECT", "/h2ws/flood-close", websocket_connect_fields, sends_body_later: true)
+        eventually { raw_client.received_data_bytesize.get >= 65_535 }.should be_true
+        echo_id = raw_client.send_request("CONNECT", "/h2ws/echo", websocket_connect_fields, sends_body_later: true)
+        eventually(4.seconds) { raw_client.stream(flood_id).reset_code == H2::ErrorCode::Cancel.value }.should be_true
+        next_flood_close(3.seconds).should eq "AbnormalClosure"
+        received_bytesize = raw_client.received_data_bytesize.get
+        send_websocket_text(raw_client, echo_id, "still here")
+        # "CONNECT still here" in a 2-byte frame header.
+        eventually(2.seconds) { raw_client.received_data_bytesize.get >= received_bytesize + 20 }.should be_true
+        raw_client.stream(echo_id).reset_code.should be_nil
+        raw_client.list_of_goaways.should be_empty
+        raw_client.close
+      end
+    end
+
+    it "ends the handler at once when the server aborts the connection, while the client keeps its socket open" do
+      accepted_connections = Channel(Amber::HTTP2::ServeConnection).new(1)
+      serving_h2ws_connections(accepted_connections: accepted_connections) do |port|
+        raw_client = stalled_h2c_client(port)
+        raw_client.closes_when_server_closes = false
+        connection = accepted_connections.receive
+        open_lone_echo_websocket(raw_client)
+        aborted_at = Time.instant
+        connection.abort
+        next_lone_close.should eq "AbnormalClosure"
+        (Time.instant - aborted_at).should be < 500.milliseconds
+        raw_client.close
+      end
+    end
+
+    it "ends the handler at once when a deadline expires, while the client keeps its socket open" do
+      config = Amber::Configuration::HTTP2Config.new
+      config.ping_timeout_seconds = 1.0
+      serving_h2ws(config) do |_server, port|
+        raw_client = stalled_h2c_client(port)
+        raw_client.closes_when_server_closes = false
+        raw_client.answers_pings = false
+        open_lone_echo_websocket(raw_client)
+        # The liveness PING goes unanswered: the PING timeout expires.
+        goaway = select
+        when frame = raw_client.goaway_received.receive
+          frame
+        when timeout(5.seconds)
+          nil
+        end
+        goaway.should_not be_nil
+        expired_at = Time.instant
+        next_lone_close.should eq "AbnormalClosure"
+        (Time.instant - expired_at).should be < 500.milliseconds
+        raw_client.close
+      end
+    end
+  end
+
   describe "a graceful drain" do
     it "sends each open WebSocket a 1001 close at once, then ends its stream" do
       serving_h2ws do |server, port|
@@ -1117,6 +1550,10 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         next_bigcast_event.should eq "sent"
         eventually { raw_client.received_data_bytesize.get >= 300_000 }.should be_true
         raw_client.stream(stream_id).reset_code.should be_nil
+        # The handler was in its socket read while the sender waited, so
+        # its read brought the WINDOW_UPDATE in: no reader fiber started,
+        # and two fibers never read the socket at once.
+        live_fiber_count("amber.http2.reader").should eq 0
         raw_client.close
       end
     end

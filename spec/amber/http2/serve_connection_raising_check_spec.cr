@@ -36,9 +36,11 @@ describe Amber::HTTP2::ServeConnection do
     ensure
       performed.send(nil)
     end
+    # Before the fix the process froze outright; 5 seconds leaves a slow CI
+    # host room for ten 20 ms sleeps.
     started_at = Time.instant
     10.times { sleep 20.milliseconds }
-    (Time.instant - started_at).should be < 1.second
+    (Time.instant - started_at).should be < 5.seconds
     # The client goes away: the reader sees the end.
     writer.close
     select
