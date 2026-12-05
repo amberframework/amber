@@ -49,7 +49,14 @@ module Amber
 
       # One frame, handled as `HTTP::WebSocket#receive?` handles it, except
       # that a complete text message is handed over as a view of
-      # `@current_message`. Returns false once the connection is closed.
+      # `@current_message`, and a close frame is read from the frame buffer.
+      # Returns false once the connection is closed.
+      #
+      # This mirrors stdlib `HTTP::WebSocket#receive?` (src/http/web_socket.cr)
+      # and reads its private state (`@ws`, `@buffer`, `@current_message`, the
+      # `@on_*` handlers, `@closed`, `do_ping`, `do_close`). It was checked
+      # against Crystal 1.20.0, 1.22.1 and crystal-alpha 1.22.3 (the CI
+      # matrix); re-diff it against `receive?` on every Crystal upgrade.
       private def receive_and_dispatch : Bool
         begin
           frame_info = @ws.receive(@buffer)
@@ -93,15 +100,21 @@ module Amber
           @current_message.clear
           @fragmented_opcode = nil
         in .close?
-          @current_message.write @buffer[0, frame_info.size]
-          return true unless frame_info.final
-          @current_message.rewind
-          code = if @current_message.size >= 2
-                   CloseCode.new(@current_message.read_bytes(UInt16, IO::ByteFormat::NetworkEndian).to_i)
+          # A control frame is never fragmented (RFC 6455 section 5.5), and its
+          # payload is read from the frame buffer, as ping and pong are, so a
+          # close that arrives between the fragments of a text message gives its
+          # own code and reason, not the partial text.
+          unless frame_info.final
+            close CloseCode::ProtocolError
+            return false
+          end
+          close_payload = IO::Memory.new(@buffer[0, frame_info.size], writable: false)
+          code = if frame_info.size >= 2
+                   CloseCode.new(close_payload.read_bytes(UInt16, IO::ByteFormat::NetworkEndian).to_i)
                  else
                    CloseCode::NoStatusReceived
                  end
-          close_message = @current_message.gets_to_end
+          close_message = close_payload.gets_to_end
           do_close(code, close_message)
           @current_message.clear
           return false

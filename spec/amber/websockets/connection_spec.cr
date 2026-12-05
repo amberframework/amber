@@ -85,6 +85,20 @@ describe Amber::WebSockets::Connection do
       close_codes.should eq [HTTP::WebSocket::CloseCode::NormalClosure]
       reply.to_slice[0].should eq 0x8a_u8 # FIN + pong
     end
+
+    it "reads a close that arrives between text fragments from the close frame" do
+      wire = IO::Memory.new
+      client = HTTP::WebSocket::Protocol.new(wire, masked: true, sync_close: false)
+      client.send("ab".to_slice, HTTP::WebSocket::Protocol::Opcode::TEXT, HTTP::WebSocket::Protocol::Flags::None)
+      client.close(HTTP::WebSocket::CloseCode::GoingAway, "leaving")
+      wire.rewind
+      list_of_closes = [] of {HTTP::WebSocket::CloseCode, String}
+      connection = server_connection(wire)
+      connection.on_text_bytes { |_payload| }
+      connection.on_close { |code, message| list_of_closes << {code, message} }
+      connection.run
+      list_of_closes.should eq [{HTTP::WebSocket::CloseCode::GoingAway, "leaving"}]
+    end
   end
 
   describe "#send_text" do
