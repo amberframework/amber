@@ -140,6 +140,25 @@ private def serving_http2(handler : HTTP::Handler, config : Amber::Configuration
   end
 end
 
+# Serves every connection to a loopback port with a bare `ServeConnection`
+# whose inline serve limit is *inline_serve_limit*, for the block, which
+# gets the port.
+private def serving_http2_connections(handler : HTTP::Handler, inline_serve_limit : Time::Span, &)
+  listener = TCPServer.new("127.0.0.1", 0)
+  policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
+  spawn(name: "http2 spec listener") do
+    while socket = listener.accept?
+      connection = Amber::HTTP2::ServeConnection.new(socket, handler, policy, inline_serve_limit: inline_serve_limit)
+      spawn(name: "http2 spec connection") { connection.perform }
+    end
+  end
+  begin
+    yield listener.local_address.port
+  ensure
+    listener.close
+  end
+end
+
 private def h2c_client(port : Int32, initial_window_size : Int32 = 65_535) : HTTP2TestClient
   socket = TCPSocket.new("127.0.0.1", port)
   socket.tcp_nodelay = true
@@ -781,21 +800,19 @@ describe Amber::HTTP2::DualProtocolServer do
     end
 
     it "hands reading off at once when it must wait for window, so the next request is not held back" do
-      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+      # The inline serve limit is far longer than the spec waits, so only the
+      # hand-off at /large's window wait lets /hello through: without it the
+      # reader stays inside /large for the whole limit.
+      serving_http2_connections(HTTP2SpecHandler.new, inline_serve_limit: 60.seconds) do |port|
         client = h2c_client(port, 0)
-        list_of_waits = [] of Time::Span
-        # A zero window: /large waits for window at its first DATA frame.
+        # A zero window: /large, served by the reader, waits for window at its
+        # first DATA frame, after its headers have left.
         large_stream_id = client.send_request("GET", "/large")
-        sleep 5.milliseconds
-        sent_at = Time.instant
+        eventually(5.seconds) { client.stream(large_stream_id).status == 200 }.should be_true
         hello_stream_id = client.send_request("GET", "/hello")
         # The window holds back its body too; its headers leave at once.
-        eventually(1.second) { client.stream(hello_stream_id).status == 200 }.should be_true
-        list_of_waits << Time.instant - sent_at
+        eventually(5.seconds) { client.stream(hello_stream_id).status == 200 }.should be_true
         client.send_reset(hello_stream_id)
-        # Without the hand-off, /hello waits for the watchdog, which hands
-        # reading off only INLINE_SERVE_LIMIT after /large began.
-        list_of_waits.first.should be < Amber::HTTP2::ServeConnection::INLINE_SERVE_LIMIT - 15.milliseconds
         client.send_reset(large_stream_id)
         client.close
       end
