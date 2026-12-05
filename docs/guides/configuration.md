@@ -389,6 +389,23 @@ ignored with a warning: there the collector learns of page writes through
 Mach exceptions, and a program in this mode spun in its first collection.
 It is off by default; measure before turning it on.
 
+Measured on a game relay in Round 28 (AC11, sessions ac11gc-202612042205
+and ac11gccmp-202612042320 in `benchmarks/digitalocean/round28/AC11/`): a
+$4 droplet (1 vCPU, 512 MiB) relaying WebSockets over TLS 1.3 for 300 and
+600 players in rooms of 4. Once the relay allocated 11 to 21 bytes per
+relayed message instead of about 4,900, its collector ran once in 18
+measured minutes at 600 players instead of 61 times a minute, and p99
+delivery fell from 31.7 ms to 6.9 ms. With so little garbage the other
+settings bought nothing: `gc_free_space_divisor: 1` and
+`gc_initial_heap_mib: 32` added 11 to 18 MiB of heap, and `gc_incremental`
+(with or without a 5 ms `gc_pause_target_ms`) added about one collection a
+minute with 9 to 17 ms pauses. The relay ships `gc_max_heap_mib: 192`,
+about four times its 50 MiB peak heap at 600 players, and leaves the rest
+at their defaults. An app that allocates per request, like that relay
+before the change (collections every second, pauses of 20 to 66 ms at 600
+players), gains more from `gc_free_space_divisor: 1`: AC5 measured 60%
+fewer collections there.
+
 Every `gc_*` setting is applied by `Amber::Server#start`, in each server
 process, before the first request. A program that binds its own listeners
 instead of calling `start` applies them with

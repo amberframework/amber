@@ -23,7 +23,10 @@
   about that length. Both are off by default.
   `Amber::Server::ApplyCollectorSettings` applies every `server.gc_*`
   setting; `Server#start` runs it, and a program that binds its own
-  listeners runs it too.
+  listeners runs it too. Measured on the game kit's relay on a $4 droplet
+  (AC11): after the change above it collected once in 18 minutes at 600
+  players, and it ships `gc_max_heap_mib: 192` with the other settings at
+  their defaults; see the configuration guide.
 
 - **HTTP/2 HPACK table size (Round 28, AC3).** `server.http2.header_table_size`
   (or `AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE`) sets the HPACK dynamic table,
