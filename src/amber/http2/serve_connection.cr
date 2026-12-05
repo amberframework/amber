@@ -116,7 +116,6 @@ module Amber::HTTP2
     @list_of_streams_waiting_for_window = Set(Stream).new
     @list_of_streams_waiting_for_queue = Set(Stream).new
     @queued_bytesize = 0
-    @outbound_copy = Bytes.empty
     # Signaled once the teardown (see `#tear_down`) is done.
     @writer_stopped = Channel(Nil).new(1)
     @reader_stopped = Channel(Nil).new(1)
@@ -994,11 +993,13 @@ module Amber::HTTP2
     # is left; then gives the right up. Returns `true` when the connection
     # is closing by then: the caller tears it down.
     private def write_queued_bytes : Bool
+      written = nil
       loop do
-        outbound, must_tear_down = take_queued_bytes
-        return must_tear_down if outbound.empty?
-        @socket.write(outbound)
+        outbound, must_tear_down = take_queued_bytes(written)
+        return must_tear_down unless outbound
+        @socket.write(outbound.to_slice)
         @socket.flush
+        written = outbound
       end
     end
 
@@ -1019,34 +1020,28 @@ module Amber::HTTP2
       @has_begun_teardown = true
     end
 
-    # Copies what the core has queued into the writer's own buffer, so the
-    # socket write runs without the lock, and lets waiting handlers queue
-    # more. With nothing queued, it gives up the right to write and returns
-    # an empty slice, with `true` when the caller must tear the connection
-    # down (see `#take_teardown`).
-    private def take_queued_bytes : {Bytes, Bool}
+    # Takes the core's buffer of queued bytes (`Mica::HTTP2::Connection#take_outbound`),
+    # so the socket write runs without the lock and without a copy, and lets
+    # waiting handlers queue more, into the core's other buffer. *written*,
+    # the buffer of the last write, goes back to the core for reuse. With
+    # nothing queued, it gives up the right to write and returns nil, with
+    # `true` when the caller must tear the connection down (see
+    # `#take_teardown`).
+    private def take_queued_bytes(written : IO::Memory?) : {IO::Memory?, Bool}
       @lock.synchronize do
-        copy = Bytes.empty
-        # The core reuses its buffer, so the bytes are copied out under the
-        # lock and written without it.
-        @core.data_to_send do |queued|
-          if @outbound_copy.size < queued.size
-            @outbound_copy = Bytes.new(Math.max(queued.size, @outbound_copy.size * 2))
-          end
-          copy = @outbound_copy[0, queued.size]
-          copy.copy_from(queued)
-        end
+        @core.give_back_outbound(written) if written
+        outbound = @core.take_outbound
         @queued_bytesize = 0
         unless @list_of_streams_waiting_for_queue.empty?
           @list_of_streams_waiting_for_queue.each(&.wake_sender)
           @list_of_streams_waiting_for_queue.clear
         end
         must_tear_down = false
-        if copy.empty?
+        unless outbound
           @is_writing = false
           must_tear_down = take_teardown
         end
-        {copy, must_tear_down}
+        {outbound, must_tear_down}
       end
     end
 

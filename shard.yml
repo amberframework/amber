@@ -12,7 +12,10 @@ license: MIT
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.6.0"
+    # The head of amberframework/mica perf/h2-outbound-handover, for
+    # Connection#take_outbound and #give_back_outbound, until a Mica release
+    # carries them.
+    commit: bf2db93d8473f253a98985da5c5c412d6fe73eed
   beryl:
     github: amberframework/beryl
     version: "0.2.8"

@@ -28,6 +28,12 @@ module Amber::HTTP2
     # `flush`: one DATA frame at the default SETTINGS_MAX_FRAME_SIZE.
     WRITE_BUFFER_BYTESIZE = 16_384
 
+    # The most bytes of buffer kept between sends: a byte under the
+    # collector's 4 KiB page, since Boehm GC adds a byte to every object
+    # (a 4,096-byte buffer would take two pages). A buffer that grew past
+    # it is swapped for one of this size once its bytes are sent.
+    KEPT_WRITE_BUFFER_BYTESIZE = 4_095
+
     @write_buffer = IO::Memory.new
     # Serializes writers, so the bytes of one flush leave together.
     @write_lock = Mutex.new
@@ -116,7 +122,11 @@ module Amber::HTTP2
       bytes = @write_buffer.to_slice
       return if bytes.empty? && !ends_stream
       @stream.send_response_body(bytes, ends_stream, @write_timeout)
-      @write_buffer.clear
+      if @write_buffer.@capacity > KEPT_WRITE_BUFFER_BYTESIZE
+        @write_buffer = IO::Memory.new(KEPT_WRITE_BUFFER_BYTESIZE)
+      else
+        @write_buffer.clear
+      end
     end
   end
 end
