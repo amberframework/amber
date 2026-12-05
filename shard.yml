@@ -12,7 +12,9 @@ license: MIT
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.6.0"
+    # Unreleased: mica#61 (branch perf/h2-websocket-memory, the frame parser
+    # parses each read in place); moves to the release tag once out.
+    commit: c239e6b4844c8fdbebb777a4922300b3a2e322b4
   beryl:
     github: amberframework/beryl
     version: "0.2.8"
