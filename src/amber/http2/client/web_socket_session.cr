@@ -99,6 +99,9 @@ module Amber::HTTP2
       # Returns the next message, or nil once the WebSocket has closed: the
       # server's close frame (answered with one, unless the client sent its
       # own first), the end of the server's side of the stream, or a reset.
+      # Raises `WebSocketProtocolError` when the server sends a masked frame
+      # or one with a reserved opcode, after closing with 1002 and releasing
+      # the stream; later calls return nil.
       def receive? : String | Bytes | Nil
         return nil if @has_received_close
         loop do
@@ -108,6 +111,13 @@ module Amber::HTTP2
             Log.debug { "HTTP/2 WebSocket on stream #{stream_id} ended: #{error.message}" }
             finish_receiving
             return nil
+          rescue error : Exception
+            # Stdlib raises a plain `Exception` for a masked frame (after
+            # sending close 1002 itself) and for a reserved opcode; any
+            # other error is not the server's.
+            raise error unless error.class == Exception
+            close_for_protocol_error
+            raise WebSocketProtocolError.new("The server broke the WebSocket protocol on stream #{stream_id}: #{error.message}")
           end
           chunk = @receive_buffer[0, frame_info.size]
           opcode = frame_info.opcode

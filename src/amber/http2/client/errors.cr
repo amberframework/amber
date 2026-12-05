@@ -92,6 +92,12 @@ module Amber::HTTP2
     class StreamClosedError < Error
     end
 
+    # The server broke the WebSocket protocol (RFC 6455): it sent a masked
+    # frame, or a frame with a reserved opcode. The client has closed the
+    # WebSocket with 1002 (protocol error) and released the stream.
+    class WebSocketProtocolError < Error
+    end
+
     # Raised inside the client when a connection no longer takes new
     # streams (it is going away, closing, or an HTTP/1.1 connection the
     # server closed). The request had not been sent, so the client opens a
