@@ -169,7 +169,10 @@ module Amber::HTTP2
     # flow control that never opens).
     # collar: none, :nodoc: called only by Stream#finish_response; its describe in stream_response_spec.cr and the two-waiter cases of request_slot_http2_fuzz_spec.cr drive it
     def close_unless_busy : Bool
-      return true if retired?
+      # A response the handler closed itself is done: with slots on its
+      # output has already returned its slot and refuses new calls, so
+      # entering it again would raise for every stream.
+      return true if retired? || closed?
       close_unless_busy_with { close }
     end
 

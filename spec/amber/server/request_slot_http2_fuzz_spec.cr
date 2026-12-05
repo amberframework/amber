@@ -116,6 +116,9 @@ require "../../support/slot_fuzz_records"
       path = request.path
       if path.starts_with?("/pair/")
         answer_pair(request, response)
+      elsif path == "/closed"
+        response.print "CLOSED-BY-THE-HANDLER"
+        response.close
       elsif path == "/keep"
         @kept_response = response
         response.print "KEPT-RESPONSE-SECRET-OF-A"
@@ -575,7 +578,29 @@ require "../../support/slot_fuzz_records"
       run_h2_fuzz(Fiber::ExecutionContext::Parallel.new("h2-slot-fuzz-writers", 4), 3_u64, several_writers: true)
     end
 
+    it "ends a stream whose handler closed its response itself without logging an error" do
+      backend = Log::MemoryBackend.new
+      Log.builder.bind("amber.http2", :warn, backend)
+      begin
+        each_h2_server do |server|
+          client = server.client
+          3.times do
+            result = client.response(client.send_request("GET", "/closed"))
+            result.status.should eq 200
+            result.reset_code.should be_nil
+            result.body_text.should eq "CLOSED-BY-THE-HANDLER"
+          end
+          client.close
+          await_pool_free(server)
+        end
+        backend.entries.map(&.message).should be_empty
+      ensure
+        Log.builder.unbind("amber.http2", :warn, backend)
+      end
+    end
+
     it "refuses every write from a kept response while the next stream holds the buffer, and leaves its bytes as they were" do
+
       each_h2_server do |server|
         client = server.client
         client.response(client.send_request("GET", "/keep")).body_text.should eq "KEPT-RESPONSE-SECRET-OF-A"
