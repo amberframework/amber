@@ -15,6 +15,22 @@
   27.7 µs for the empty-body GET and from 64.7 to 60.4 µs for schema JSON,
   against 23.1 and 53.7 µs over HTTP/1.1 on the same server.
 
+- **HTTP/2 at one stream per connection, objects reused (Round 28, AC11).**
+  A connection reuses its response for the next lone request, a response is
+  made without the `Output` stdlib's constructor makes and drops, common
+  response field names lowercase into shared Strings, and the connection
+  uses Mica's buffer-reusing block forms. A request body that arrives in one
+  DATA frame is kept as Mica hands it over, with no copy and no queue; a
+  streamed body still queues its frames. With Mica's lone-stream fast paths
+  (a spare stream object, a closed-stream ring, header blocks decoded in
+  place, and fields from the HPACK tables checked once per connection), on
+  the $4 droplet (TLS 1.3, 16 connections, h2load `-m 1`) server CPU per
+  request fell from 30.0 to 24.2 µs for the empty-body GET and from 63.6 to
+  55.7 µs for schema JSON against v2-dev, and allocation from 4,419 to
+  1,687 and from 14,279 to 10,512 bytes per request. HTTP/2 at one stream
+  is now 8-13% above HTTP/1.1 on the same server for the GET and 2-6% for
+  schema JSON, from 28% and 20%.
+
 - **HTTP/2 HPACK table size (Round 28, AC3).** `server.http2.header_table_size`
   (or `AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE`) sets the HPACK dynamic table,
   in bytes, that the server keeps for each connection's request headers and
