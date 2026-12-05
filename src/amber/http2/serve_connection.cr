@@ -583,7 +583,8 @@ module Amber::HTTP2
       ensure
         @lock.synchronize do
           @is_tunnel_reading_socket = false
-          @inline_serve_started_at = Time.instant
+          # The handler goes back to its own work with what arrived.
+          start_inline_serve_clock(Time.instant)
           unless has_read_bytes
             # The reader in this fiber stops reading once the tunnel's
             # handler returns (see `#run_reader`).
@@ -779,13 +780,24 @@ module Amber::HTTP2
         return nil unless body.has_ended?
       end
       @stream_served_inline = stream
-      @inline_serve_started_at = now
       @inline_serve_count &+= 1
-      # The watchdog must look at this serve within the inline serve limit;
-      # on a busy connection it already polls that often.
-      due_at = @watchdog_due_at
-      wake_watchdog if due_at.nil? || due_at > now + @inline_serve_limit
+      start_inline_serve_clock(now)
       stream
+    end
+
+    # Starts timing, at *now*, the reader's own work on the stream it serves
+    # inline: a new inline serve, or the inline tunnel's handler going back
+    # to its work after a read of its own. The watchdog must look at it
+    # within the inline serve limit, so it hands reading off in time, and is
+    # asked to unless it already will (on a busy connection it polls that
+    # often). Runs under the lock.
+    private def start_inline_serve_clock(now : Time::Instant) : Nil
+      @inline_serve_started_at = now
+      limit_at = now + @inline_serve_limit
+      due_at = @watchdog_due_at
+      return if due_at && due_at <= limit_at
+      DeadlineWatchdog::INSTANCE.check_at(self, limit_at)
+      @watchdog_due_at = limit_at
     end
 
     # Serves *stream* in the fiber of the reader numbered *generation*, then
@@ -848,7 +860,7 @@ module Amber::HTTP2
         return false unless @list_of_streams_waiting_for_window.empty? && @list_of_streams_waiting_for_queue.empty?
         return false if @is_closing || @is_draining || @is_over
         @stream_served_inline = tunnel
-        @inline_serve_started_at = Time.instant
+        start_inline_serve_clock(Time.instant)
         # No reader's number is current until the tunnel's fiber takes its
         # own back (`#serve_inline`).
         @reader_generation += 1
@@ -1013,9 +1025,9 @@ module Amber::HTTP2
     end
 
     # Has the process-wide watchdog check this connection now: a nearer
-    # deadline appeared (input stalls inside a frame, an inline serve starts
-    # too late for its next check, a drain starts, or closing begins). Runs
-    # under the lock.
+    # deadline appeared (input stalls inside a frame, a drain starts, or
+    # closing begins; an inline serve asks for its own check, see
+    # `#start_inline_serve_clock`). Runs under the lock.
     private def wake_watchdog : Nil
       DeadlineWatchdog::INSTANCE.check_at(self, Time.instant)
     end

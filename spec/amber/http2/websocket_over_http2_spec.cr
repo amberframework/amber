@@ -21,6 +21,11 @@ private def register_h2ws_echo_socket : Nil
     socket.on_message do |message|
       if message == "close-me"
         socket.close(HTTP::WebSocket::CloseCode::GoingAway, "server closes")
+      elsif message == "nap"
+        # Busy with its own work, away from reading, longer than any
+        # inline serve limit a spec sets.
+        sleep 2.seconds
+        socket.send("awake")
       elsif message == "big-close"
         # A close frame far over a control frame's 125 bytes.
         socket.close(HTTP::WebSocket::CloseCode::NormalClosure, "y" * 1_000_000)
@@ -675,6 +680,54 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         # The handler reads the socket again: the next message is echoed.
         send_websocket_text(raw_client, stream_id, "after")
         eventually(2.seconds) { raw_client.received_data_bytesize.get >= received_bytesize + 15 }.should be_true
+        raw_client.stream(stream_id).reset_code.should be_nil
+        raw_client.close
+      end
+    end
+
+    it "reads on within the inline serve limit while a lone WebSocket's handler works after its own read" do
+      serving_h2ws_connections(inline_serve_limit: 50.milliseconds) do |port|
+        client = h2c_websocket_client(port)
+        session = client.open_websocket("/h2ws/echo")
+        session.send("warm")
+        session.receive.should eq "CONNECT warm"
+        # The watchdog's look at the first inline serve has passed; its next
+        # one is a PING timeout away.
+        sleep 300.milliseconds
+        # The handler reads "nap" in its own socket read, then works for
+        # 2 seconds: the connection must hand reading off within the limit.
+        session.send("nap")
+        sleep 100.milliseconds
+        started_at = Time.instant
+        client.get("/h2ws/hello/7").body.should eq "hello 7"
+        (Time.instant - started_at).should be < 1.second
+        session.receive.should eq "awake"
+        session.close
+        client.close
+      end
+    end
+
+    it "reads on within the inline serve limit while a lone WebSocket's handler works on what came with reading back" do
+      serving_h2ws_connections(inline_serve_limit: 50.milliseconds) do |port|
+        raw_client = stalled_h2c_client(port, initial_window_size: 16)
+        stream_id = raw_client.send_request("CONNECT", "/h2ws/echo", websocket_connect_fields, sends_body_later: true)
+        # The 30-byte echo outgrows the 16-byte stream window: the handler's
+        # send waits, and a reader fiber takes over.
+        send_websocket_text(raw_client, stream_id, "x" * 20)
+        eventually { raw_client.received_data_bytesize.get >= 16 }.should be_true
+        eventually { live_fiber_count("amber.http2.reader") == 1 }.should be_true
+        raw_client.send_window_update(stream_id, 1_000_000)
+        eventually { raw_client.received_data_bytesize.get >= 30 }.should be_true
+        # The handler now waits for its tunnel, and the watchdog's look at the
+        # reader fiber's start has passed. The read that brings "nap" hands
+        # reading back, and the handler works for 2 seconds on it.
+        sleep 300.milliseconds
+        send_websocket_text(raw_client, stream_id, "nap")
+        sleep 100.milliseconds
+        started_at = Time.instant
+        get_id = raw_client.send_request("GET", "/h2ws/hello/7")
+        raw_client.response(get_id, 5.seconds).body_text.should eq "hello 7"
+        (Time.instant - started_at).should be < 1.second
         raw_client.stream(stream_id).reset_code.should be_nil
         raw_client.close
       end
