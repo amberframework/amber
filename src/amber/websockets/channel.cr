@@ -212,9 +212,20 @@ module Amber
 
       # Rebroadcast this message to all subscribers of the channel
       # example message: {"event" => "message", "topic" => "rooms:123", "subject" => "msg:new", "payload" => {"message" => "hello"}}
+      #
+      # A subscriber whose send fails (a closed socket, or an HTTP/2 stream
+      # reset after its client took no bytes for the write timeout) is
+      # logged and skipped; the others still receive the message.
       protected def internal_rebroadcast!(message)
         subscribers = ClientSockets.get_subscribers_for_topic(message["topic"])
-        subscribers.each_value(&.socket.send(message.to_json))
+        json = message.to_json
+        subscribers.each_value do |subscriber|
+          begin
+            subscriber.socket.send(json)
+          rescue ex : IO::Error
+            Log.error(exception: ex) { "Failed to rebroadcast to socket #{subscriber.id}" }
+          end
+        end
       end
 
       # Tracks a client socket's presence in this channel topic and broadcasts

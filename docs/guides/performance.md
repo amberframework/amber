@@ -178,7 +178,7 @@ compiled while the app builds. Its tables become read-only data in the
 binary, and its searches allocate nothing.
 
 **File: `shard.yml`, under `dependencies:`.** Amber already depends on Mica
-at exactly 0.4.0, so it is in `lib/`. Because the app requires Mica itself,
+at exactly 0.5.0, so it is in `lib/`. Because the app requires Mica itself,
 list it at Amber's exact version; a different version or commit stops the
 install with a resolution conflict against Amber's pin. Run
 `minecart install --frozen` after the lock records it.
@@ -186,7 +186,7 @@ install with a resolution conflict against Amber's pin. Run
 ```yaml
   mica:
     github: amberframework/mica
-    version: "0.4.0"
+    version: "0.5.0"
 ```
 
 **File: the class that validates the value, under `src/`.**

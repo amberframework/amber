@@ -7,7 +7,8 @@
   connection's reader fiber, as HTTP/1.1 serves a request, with no handler
   fiber and no fiber switch between request and response; when that stream
   must wait (window, outbound room) or its handler runs past 50 ms, reading
-  goes on in a new reader fiber. The writer is woken only
+  goes on in a new reader fiber. A CONNECT (a WebSocket over HTTP/2) always
+  gets its own handler fiber. The writer is woken only
   when frames are queued, a stream's wakeup channel is made at its first
   wait, the `:status` values of codes 100-599 are made once, and finished
   responses share one closed output. On the $4 droplet (TLS 1.3, 16
