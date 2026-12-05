@@ -526,23 +526,27 @@ module Amber::HTTP2
     # Waits until request body bytes, the body's end or a reset may have
     # arrived for *stream*, after `#read_request_body` found none.
     #
-    # The handler of the inline tunnel, while it holds the right to read,
-    # reads the socket itself instead (one read, fed to the core). A stream
-    # served inline that is no tunnel only reads a body that has ended, so
-    # it never waits here; were that to change, reading goes on in a reader
-    # fiber, since only a reader could bring the bytes in.
+    # The handler of the inline tunnel, while it holds the right to read and
+    # its tunnel is the connection's only stream, reads the socket itself
+    # instead (one read, fed to the core). With another stream open,
+    # reading goes on in a reader fiber, so a server-side end of the tunnel
+    # during that read (see `#end_inline_tunnel_read`) never ends another
+    # stream's connection. A stream served inline that is no tunnel only
+    # reads a body that has ended, so it never waits here; were that to
+    # change, reading goes on in a reader fiber, since only a reader could
+    # bring the bytes in.
     protected def wait_for_request_data(stream : Stream) : Nil
       must_read_socket = @lock.synchronize do
-        if !@stream_served_inline.same?(stream)
-          @is_inline_tunnel_waiting = true if @inline_tunnel.same?(stream)
-          false
-        elsif @inline_tunnel.same?(stream) && !@has_read_to_end
+        is_inline_tunnel = @inline_tunnel.same?(stream)
+        if is_inline_tunnel && @stream_served_inline.same?(stream) && !@has_read_to_end && @streams.size == 1
           @is_tunnel_reading_socket = true
           # The inline serve limit counts only the handler's own work.
           @inline_serve_started_at = nil
           true
         else
+          # A no-op unless the reader serves *stream* itself.
           hand_off_reading(stream)
+          @is_inline_tunnel_waiting = true if is_inline_tunnel
           false
         end
       end
@@ -604,12 +608,21 @@ module Amber::HTTP2
     end
 
     # Resets *stream* with *error_code*, unless it is already closed.
+    #
+    # Another fiber (a send that hit its stall timeout, say) may reset the
+    # inline tunnel while its handler waits in its own read of the socket,
+    # which only the client's next bytes or the socket's end can finish.
+    # The tunnel is then the connection's only stream, so the connection
+    # closes too (GOAWAY after the RST_STREAM) and the handler's read ends
+    # at once (see `#end_inline_tunnel_read`): its handler sees the reset
+    # as soon as it would in a fiber of its own, whatever the client does.
     protected def reset_stream(stream : Stream, error_code : ::Mica::HTTP2::ErrorCode) : Nil
       @lock.synchronize do
         return if stream.was_reset? || @is_over
         @core.reset_stream(stream.id, error_code)
         forget_stream(stream)
         stream.mark_reset
+        abort_streams_with_goaway if @is_tunnel_reading_socket && @inline_tunnel.same?(stream)
       end
       wake_writer
     end
@@ -1000,6 +1013,24 @@ module Amber::HTTP2
       end
       abort_streams
       begin_closing("streams reset", is_forced: true)
+      end_inline_tunnel_read
+    end
+
+    # Ends the inline tunnel handler's wait in its own read of the socket
+    # at once, when the server ends the tunnel's stream or the connection
+    # (a reset, an abort, an expired deadline): it shuts the read side of
+    # the TCP socket under the connection down, so the read sees the end
+    # and the handler finds its stream reset, as it would in a fiber of its
+    # own. The write side stays open for the last frames (the GOAWAY).
+    # Without this, the read would last until the client's next bytes or
+    # the writer's close after `LINGER_PERIOD`. Runs under the lock.
+    private def end_inline_tunnel_read : Nil
+      return unless @is_tunnel_reading_socket
+      tcp_socket = @tcp_socket
+      return unless tcp_socket.is_a?(::Socket)
+      tcp_socket.close_read
+    rescue error : Socket::Error
+      Log.debug { "HTTP/2 connection shutdown (read) for the inline tunnel: #{error.message}" }
     end
 
     private def wake_streams_waiting_for_window : Nil

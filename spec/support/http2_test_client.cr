@@ -72,6 +72,10 @@ class HTTP2TestClient
   property? answers_pings = true
   # Whether DATA received is credited back with WINDOW_UPDATE.
   property? opens_windows = true
+  # Whether this side closes once the server closes its side, as a browser
+  # does; a client that keeps its socket open leaves the server's lingering
+  # close to wait.
+  property? closes_when_server_closes = true
   getter? is_closed = false
 
   @streams = {} of Int32 => StreamResult
@@ -271,7 +275,7 @@ class HTTP2TestClient
     @is_closed = true
     @streams_lock.synchronize { @streams.each_value(&.finish) }
     # The server closed: close this side too, as a browser does.
-    close
+    close if closes_when_server_closes?
     @closed.send(nil)
   end
 
