@@ -690,6 +690,29 @@ describe "Amber::HTTP2::Client request lifecycle" do
       server.close
     end
 
+    it "times a trickled HTTP/1.1 head out at the response head timeout (times_out_a_trickled_http1_head_at_the_head_bound)" do
+      head_bound = 500.milliseconds
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        # One byte of the head every 0.6 x the bound: each read is within
+        # the bound, the head as a whole is not.
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".each_char do |char|
+          sleep head_bound * 0.6
+          socket << char
+          socket.flush
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 5.seconds,
+        response_head_timeout: head_bound, body_read_timeout: 5.seconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /response head timeout of/) { client.get("/") }
+      elapsed = Time.instant - started_at
+      elapsed.should be >= head_bound * 0.9
+      elapsed.should be < head_bound * 2
+      client.close
+      server.close
+    end
+
     it "times a stalled HTTP/1.1 body out at the body read timeout, not the head bound (times_out_a_stalled_http1_body_at_the_body_bound)" do
       server = serving_raw_http1 do |socket|
         read_request_head(socket)

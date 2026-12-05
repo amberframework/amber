@@ -12,10 +12,11 @@
   that types the result as `HTTP::Client::Response` keeps working.
 - **Separate timeouts for the response head and the body.**
   `Amber::HTTP2::Client#response_head_timeout` bounds the wait for a
-  response's head (the HTTP/1.1 status line and header fields, or the
-  HTTP/2 header block), and `#body_read_timeout` bounds each read of its
-  body. Both are constructor options and properties, `Time::Span?`, and
-  default to nil, which keeps `read_timeout` as the bound, as before;
+  response's whole head (the HTTP/1.1 status line and header fields
+  however many reads they take, or the HTTP/2 header block), and
+  `#body_read_timeout` bounds each read of its body. Both are constructor
+  options and properties, `Time::Span?`, and default to nil, which
+  keeps `read_timeout` as the bound, as before;
   `read_timeout` still bounds the waits while the request is sent, and
   `request_timeout` still caps the whole request. A timeout names the
   bound that ran out ("within the response head timeout of ...").
