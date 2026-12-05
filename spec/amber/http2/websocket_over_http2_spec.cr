@@ -545,6 +545,13 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         session.close
         session.receive?.should be_nil
         next_close_event.should eq "NormalClosure"
+        # The connection's fiber reads on once the WebSocket is over.
+        next_session = client.open_websocket("/h2ws/echo")
+        next_session.send("next")
+        next_session.receive.should eq "CONNECT next"
+        next_session.close
+        next_session.receive?.should be_nil
+        next_close_event.should eq "NormalClosure"
         client.close
       end
     end
