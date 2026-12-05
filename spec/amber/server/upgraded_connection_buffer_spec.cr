@@ -60,13 +60,19 @@ require "../../spec_helper"
   private def upgrade_to_web_socket(socket : TCPSocket) : String
     socket << "GET /socket HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" \
               "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
-    String.build do |head|
-      byte = Bytes.new(1)
-      until head.bytesize >= 4 && head.to_s.ends_with?("\r\n\r\n")
-        break if socket.read(byte) == 0
-        head.write(byte)
-      end
+    read_response_head(socket)
+  end
+
+  # Reads a response head from *socket* a byte at a time, so the socket
+  # buffers nothing; returns what it read when the server closes first.
+  private def read_response_head(socket : TCPSocket) : String
+    head = IO::Memory.new
+    byte = Bytes.new(1)
+    until head.bytesize >= 4 && head.to_slice[-4, 4] == "\r\n\r\n".to_slice
+      break if socket.read(byte) == 0
+      head.write(byte)
     end
+    head.to_s
   end
 
   # The bytes the collector's heap holds after two full collections.
@@ -147,14 +153,7 @@ require "../../spec_helper"
         # the waiting connection is served and the count is 2 again, not 1.
         list_of_sockets.first.close
         waiting_socket.read_timeout = 5.seconds
-        head = String.build do |text|
-          byte = Bytes.new(1)
-          until text.bytesize >= 4 && text.to_s.ends_with?("\r\n\r\n")
-            break if waiting_socket.read(byte) == 0
-            text.write(byte)
-          end
-        end
-        head.should start_with("HTTP/1.1 101")
+        read_response_head(waiting_socket).should start_with("HTTP/1.1 101")
         wait_for_upgrades { holder.upgraded_count.get == 3 }.should be_true
         limit.open_connection_count.should eq 2
       ensure
