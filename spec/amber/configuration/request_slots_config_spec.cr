@@ -54,12 +54,37 @@ module Amber::Configuration
         error.message.to_s.should contain "server.request_slots.trim_interval_seconds"
       end
 
-      it "accepts the defaults and the largest pool" do
-        config = RequestSlotsConfig.new
-        config.validate!
-        config.count = Amber::Server::RequestSlotPool::MAX_COUNT
-        config.buffer_bytesize = RequestSlotsConfig::MAX_BUFFER_BYTESIZE
-        config.validate!
+      it "accepts the defaults" do
+        RequestSlotsConfig.new.validate!.should be_nil
+      end
+
+      context "at the boundary: count 1 and 16,384, buffer_bytesize 4,096 and 1,048,576" do
+        it "accepts each edge" do
+          {1, Amber::Server::RequestSlotPool::MAX_COUNT}.each do |count|
+            {RequestSlotsConfig::MIN_BUFFER_BYTESIZE, RequestSlotsConfig::MAX_BUFFER_BYTESIZE}.each do |buffer_bytesize|
+              config = RequestSlotsConfig.new
+              config.count = count
+              config.buffer_bytesize = buffer_bytesize
+              config.validate!.should be_nil
+            end
+          end
+        end
+      end
+
+      context "just past the boundary: count 16,385, buffer_bytesize 4,095 and 1,048,577" do
+        it "raises ConfigurationError naming the setting" do
+          config = RequestSlotsConfig.new
+          config.count = Amber::Server::RequestSlotPool::MAX_COUNT + 1
+          error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+          error.message.to_s.should contain "server.request_slots.count must be between 1 and 16384, got 16385"
+
+          {RequestSlotsConfig::MIN_BUFFER_BYTESIZE - 1, RequestSlotsConfig::MAX_BUFFER_BYTESIZE + 1}.each do |buffer_bytesize|
+            config = RequestSlotsConfig.new
+            config.buffer_bytesize = buffer_bytesize
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+            error.message.to_s.should contain "server.request_slots.buffer_bytesize must be between 4096 and 1048576, got #{buffer_bytesize}"
+          end
+        end
       end
     end
 

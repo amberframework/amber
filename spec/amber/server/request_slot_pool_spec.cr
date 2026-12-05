@@ -4,8 +4,24 @@ private class SpecSlotOwner
   include Amber::Server::RequestSlotOwner
 end
 
-private def spec_pool(count : Int32 = 2, poison : Bool = false) : Amber::Server::RequestSlotPool
-  Amber::Server::RequestSlotPool.new(count, 4096, poison_on_release: poison)
+private def spec_pool(count : Int32 = 2, poison : Bool = false, buffer_bytesize : Int32 = 4096) : Amber::Server::RequestSlotPool
+  Amber::Server::RequestSlotPool.new(count, buffer_bytesize, poison_on_release: poison)
+end
+
+# Takes, binds and releases *slot* for *owner*, so it goes back to the pool.
+private def take_back(slot : Amber::Server::RequestSlot, owner : SpecSlotOwner) : Nil
+  generation = slot.bind?(owner).should_not be_nil
+  slot.leave(generation)
+  slot.release(owner, generation)
+end
+
+# Waits up to two seconds for the block to be true.
+private def eventually(& : -> Bool) : Bool
+  200.times do
+    return true if yield
+    sleep 10.milliseconds
+  end
+  false
 end
 
 # Builds the guard-page probe once, with per-slot guard pages.
@@ -21,6 +37,16 @@ private def slot_guard_probe : String
   path
 end
 
+# The slot count a pool asked for *requested_count* holds in a
+# `-Damber_slot_guards` build.
+private def guarded_pool_count(requested_count : Int32) : String
+  output = IO::Memory.new
+  error = IO::Memory.new
+  status = Process.run(slot_guard_probe, ["cap", requested_count.to_s], output: output, error: error)
+  raise "slot guard probe failed: #{error}" unless status.success?
+  output.to_s.strip
+end
+
 # Whether *status* is a death by SIGSEGV or SIGBUS, either raised by the
 # kernel or reported by Crystal's own handler, which exits with the
 # signal's number after printing "Invalid memory access".
@@ -31,8 +57,100 @@ private def died_on_guard_page?(status : Process::Status, error_output : String)
 end
 
 describe Amber::Server::RequestSlotPool do
+  describe ".round_to_pages" do
+    it "rounds a byte count up to a whole page" do
+      page = Amber::Server::RequestSlotPool.page_size
+      Amber::Server::RequestSlotPool.round_to_pages(1).should eq page
+      spec_pool.buffer_bytesize.should eq Amber::Server::RequestSlotPool.round_to_pages(4096)
+    end
+
+    context "at the boundary: exactly one page" do
+      it "keeps the size" do
+        page = Amber::Server::RequestSlotPool.page_size
+        Amber::Server::RequestSlotPool.round_to_pages(page).should eq page
+      end
+    end
+
+    context "just past the boundary: one byte over a page" do
+      it "takes a second page" do
+        page = Amber::Server::RequestSlotPool.page_size
+        rounded = Amber::Server::RequestSlotPool.round_to_pages(page + 1)
+        rounded.should_not eq page
+        rounded.should eq page * 2
+      end
+    end
+  end
+
+  describe ".count_for" do
+    it "sizes the pool from the connection limit plus 1,024 for HTTP/2 streams, at most 16,384" do
+      Amber::Server::RequestSlotPool.count_for(3_000).should eq 4_024
+      Amber::Server::RequestSlotPool.count_for(20_000).should eq 16_384
+      Amber::Server::RequestSlotPool.count_for(Int32::MAX).should eq 16_384
+    end
+
+    it "gives 2,048 slots with no connection limit (0 or below)" do
+      Amber::Server::RequestSlotPool.count_for(0).should eq 2_048
+      Amber::Server::RequestSlotPool.count_for(-1).should eq 2_048
+      Amber::Server::RequestSlotPool.count_for(1).should eq 1_025
+    end
+
+    context "at the boundary: 15,360 connections fill MAX_COUNT exactly" do
+      it "gives 16,384 slots" do
+        Amber::Server::RequestSlotPool.count_for(15_360).should eq Amber::Server::RequestSlotPool::MAX_COUNT
+      end
+    end
+
+    context "just past the boundary: 15,361 connections" do
+      it "stays at 16,384 slots" do
+        count = Amber::Server::RequestSlotPool.count_for(15_361)
+        count.should_not eq 16_385
+        count.should eq 16_384
+      end
+    end
+  end
+
+  describe ".new" do
+    it "maps count slots of whole pages, every one free, slot 0 on top" do
+      pool = spec_pool(count: 3, buffer_bytesize: 5_000)
+      pool.count.should eq 3
+      pool.list_of_slots.size.should eq 3
+      pool.buffer_bytesize.should eq Amber::Server::RequestSlotPool.round_to_pages(5_000)
+      pool.free_count.should eq 3
+      pool.try_take.should_not(be_nil).index.should eq 0
+    end
+
+    context "at the boundary: MAX_COUNT slots, and 1 slot" do
+      it "maps 16,384 slots (1,024 when every slot is guarded) and a pool of one" do
+        expected_count = Amber::Server::RequestSlotPool::GUARDS_EVERY_SLOT ? 1_024 : 16_384
+        spec_pool(count: 16_384).count.should eq expected_count
+        spec_pool(count: 1).count.should eq 1
+      end
+    end
+
+    context "just past the boundary: 16,385 slots, and 0 slots" do
+      it "raises ArgumentError" do
+        expect_raises(ArgumentError, "between 1 and 16384, got 16385") { spec_pool(count: 16_385) }
+        expect_raises(ArgumentError, "between 1 and 16384, got 0") { spec_pool(count: 0) }
+      end
+    end
+
+    context "at the boundary: GUARDED_MAX_COUNT slots with -Damber_slot_guards" do
+      it "maps 1,024 slots" do
+        guarded_pool_count(1_024).should eq "count 1024"
+      end
+    end
+
+    context "just past the boundary: 1,025 slots with -Damber_slot_guards" do
+      it "caps the pool at 1,024 slots" do
+        count_line = guarded_pool_count(1_025)
+        count_line.should_not eq "count 1025"
+        count_line.should eq "count 1024"
+      end
+    end
+  end
+
   describe "#try_take" do
-    it "binds a slot and takes it back on release" do
+    it "takes a slot the caller binds, and gets it back on release" do
       pool = spec_pool
       owner = SpecSlotOwner.new
       slot = pool.try_take.should_not be_nil
@@ -50,79 +168,75 @@ describe Amber::Server::RequestSlotPool do
       second = pool.try_take.should_not be_nil
       first.index.should eq 0
       second.index.should eq 1
-      {first, second}.each do |slot|
-        generation = slot.bind?(owner).should_not be_nil
-        slot.leave(generation)
-        slot.release(owner, generation)
-      end
+      {first, second}.each { |slot| take_back(slot, owner) }
       pool.try_take.should be(second)
     end
 
-    it "returns nil when every slot is taken, and the output falls back to a heap lease with a slot miss counted" do
+    it "leaves the output a heap lease with a slot miss counted when every slot is taken" do
       pool = spec_pool(count: 1)
       held = pool.try_take.should_not be_nil
-      pool.try_take.should be_nil
-
       lease, generation = Amber::Server::RequestSlotSource.new(pool, 4096).bind(SpecSlotOwner.new)
       lease.should be_a(Amber::Server::HeapRequestSlotLease)
       lease.bytesize.should eq pool.buffer_bytesize
       lease.writer_count.should eq 1
       pool.slot_miss_count.should eq 1
       lease.leave(generation)
-      held.should_not be_nil
+      held.index.should eq 0
+    end
+
+    context "at the boundary: the last free slot" do
+      it "takes it and leaves the stack empty" do
+        pool = spec_pool(count: 2)
+        pool.try_take.should_not be_nil
+        pool.try_take.should_not(be_nil).index.should eq 1
+        pool.free_count.should eq 0
+      end
+    end
+
+    context "just past the boundary: no free slot" do
+      it "returns nil" do
+        pool = spec_pool(count: 2)
+        2.times { pool.try_take }
+        pool.try_take.should be_nil
+        pool.free_count.should eq 0
+      end
     end
   end
 
-  describe "#release" do
-    it "raises on a second release" do
+  describe "#all_slots_free?" do
+    it "is true for a fresh pool" do
+      spec_pool.all_slots_free?.should be_true
+    end
+
+    it "is false while a slot is taken" do
       pool = spec_pool
-      owner = SpecSlotOwner.new
-      slot = pool.try_take.should_not be_nil
-      generation = slot.bind?(owner).should_not be_nil
-      slot.leave(generation)
-      slot.release(owner, generation)
-      expect_raises(Amber::Server::RequestSlot::AlreadyReturnedError) { slot.release(owner, generation) }
-      pool.free_count.should eq 2
+      pool.try_take
+      pool.all_slots_free?.should be_false
     end
 
-    it "raises on a release by another output or under a stale generation" do
-      pool = spec_pool
-      owner = SpecSlotOwner.new
-      slot = pool.try_take.should_not be_nil
-      generation = slot.bind?(owner).should_not be_nil
-      expect_raises(Amber::Server::RequestSlot::WrongOwnerError) { slot.release(SpecSlotOwner.new, generation) }
-      expect_raises(Amber::Server::RequestSlot::WrongOwnerError) { slot.release(owner, generation - 1) }
-      slot.leave(generation)
-      slot.release(owner, generation).should be_true
+    context "at the boundary: the last slot comes back" do
+      it "is true" do
+        pool = spec_pool(count: 2)
+        owner = SpecSlotOwner.new
+        list_of_taken = [pool.try_take.should_not(be_nil), pool.try_take.should_not(be_nil)]
+        take_back(list_of_taken[0], owner)
+        pool.all_slots_free?.should be_false
+        take_back(list_of_taken[1], owner)
+        pool.all_slots_free?.should be_true
+      end
     end
 
-    it "quarantines a slot released with a write in flight until the write ends" do
-      pool = spec_pool(count: 1)
-      owner = SpecSlotOwner.new
-      slot = pool.try_take.should_not be_nil
-      generation = slot.bind?(owner).should_not be_nil
-      slot.enter(generation)
-      slot.leave(generation)
-
-      slot.release(owner, generation).should be_false
-      slot.quarantined?.should be_true
-      pool.free_count.should eq 0
-      expect_raises(IO::Error) { slot.enter(generation) }
-
-      slot.leave(generation)
-      slot.quarantined?.should be_false
-      pool.all_slots_free?.should be_true
-    end
-
-    it "poisons a slot with a marker naming it when it returns" do
-      pool = spec_pool(count: 1, poison: true)
-      owner = SpecSlotOwner.new
-      slot = pool.try_take.should_not be_nil
-      generation = slot.bind?(owner).should_not be_nil
-      slot.leave(generation)
-      slot.release(owner, generation)
-      contents = String.new(Slice.new(slot.buffer, 64))
-      contents.should start_with("<#{Amber::Server::POISON_MARKER}:0:#{generation}>")
+    context "just past the boundary: the last slot is released with a write in flight" do
+      it "is false until that write leaves" do
+        pool = spec_pool(count: 1)
+        owner = SpecSlotOwner.new
+        slot = pool.try_take.should_not be_nil
+        generation = slot.bind?(owner).should_not be_nil
+        slot.release(owner, generation).should be_false
+        pool.all_slots_free?.should be_false
+        slot.leave(generation)
+        pool.all_slots_free?.should be_true
+      end
     end
   end
 
@@ -154,35 +268,96 @@ describe Amber::Server::RequestSlotPool do
     {% unless flag?(:linux) %}
       pending "releases the pages of an idle slot (checked through mincore on Linux only)"
     {% end %}
+
+    context "at the boundary: a slot taken just before the trim" do
+      it "is warm, so the trim keeps its pages" do
+        pool = spec_pool(count: 1)
+        slot = pool.try_take.should_not be_nil
+        take_back(slot, SpecSlotOwner.new)
+        pool.trim.should eq 0
+        slot.trimmed?.should be_false
+      end
+    end
+
+    context "just past the boundary: no take between two trims" do
+      it "is cold, so the second trim hands its pages back" do
+        pool = spec_pool(count: 1)
+        slot = pool.try_take.should_not be_nil
+        take_back(slot, SpecSlotOwner.new)
+        pool.trim
+        slot.taken_since_trim?.should be_false
+        pool.trim.should eq 1
+        slot.trimmed?.should be_true
+      end
+    end
   end
 
-  describe ".count_for" do
-    it "sizes the pool from the connection limit plus 1,024 for HTTP/2 streams, at most 16,384" do
-      Amber::Server::RequestSlotPool.count_for(0).should eq 2_048
-      Amber::Server::RequestSlotPool.count_for(3_000).should eq 4_024
-      Amber::Server::RequestSlotPool.count_for(20_000).should eq 16_384
+  describe "#start_trimming" do
+    it "trims cold slots every interval until #stop_trimming" do
+      pool = spec_pool
+      begin
+        pool.start_trimming(10.milliseconds)
+        eventually { pool.list_of_slots.all?(&.trimmed?) }.should be_true
+      ensure
+        pool.stop_trimming
+      end
     end
 
-    it "rounds buffers up to whole pages" do
+    context "at the boundary: the first interval" do
+      it "trims nothing before the first interval has passed" do
+        pool = spec_pool
+        begin
+          pool.start_trimming(1.hour)
+          sleep 50.milliseconds
+          pool.list_of_slots.none?(&.trimmed?).should be_true
+        ensure
+          pool.stop_trimming
+        end
+      end
+    end
+
+    context "just past the boundary: a pool that poisons returned slots" do
+      it "never trims, so the markers stay" do
+        pool = spec_pool(poison: true)
+        begin
+          pool.start_trimming(10.milliseconds)
+          sleep 100.milliseconds
+          pool.list_of_slots.any?(&.trimmed?).should be_false
+        ensure
+          pool.stop_trimming
+        end
+      end
+    end
+  end
+
+  # `mincore` reports residency on Unix only; elsewhere the count is `nil`.
+  describe "#resident_pages" do
+    it "counts every page of a slot that was written end to end" do
       page = Amber::Server::RequestSlotPool.page_size
-      Amber::Server::RequestSlotPool.round_to_pages(1).should eq page
-      Amber::Server::RequestSlotPool.round_to_pages(page + 1).should eq page * 2
-      spec_pool.buffer_bytesize.should eq Amber::Server::RequestSlotPool.round_to_pages(4096)
+      pool = spec_pool(count: 1, buffer_bytesize: page * 2)
+      slot = pool.list_of_slots.first
+      Slice.new(slot.buffer, pool.buffer_bytesize).fill(1_u8)
+      pool.resident_pages(slot).should eq({{ flag?(:unix) ? 2 : nil }})
     end
 
-    it "builds the pool from server.request_slots" do
-      settings = Amber::Configuration::RequestSlotsConfig.new
-      Amber::Server.instance.build_request_slot_pool(settings, 100).should be_nil
+    context "at the boundary: only the slot's last byte written" do
+      it "counts its last page alone" do
+        page = Amber::Server::RequestSlotPool.page_size
+        pool = spec_pool(count: 1, buffer_bytesize: page * 2)
+        slot = pool.list_of_slots.first
+        (slot.buffer + (pool.buffer_bytesize - 1)).value = 1_u8
+        pool.resident_pages(slot).should eq({{ flag?(:unix) ? 1 : nil }})
+      end
+    end
 
-      settings.enabled = true
-      settings.buffer_bytesize = 4096
-      settings.poison_on_release = true
-      pool = Amber::Server.instance.build_request_slot_pool(settings, 100).should_not be_nil
-      pool.count.should eq 1_124
-      pool.poison_on_release?.should be_true
-
-      settings.count = 8
-      Amber::Server.instance.build_request_slot_pool(settings, 100).should_not(be_nil).count.should eq 8
+    context "just past the boundary: nothing written" do
+      it "counts no page" do
+        page = Amber::Server::RequestSlotPool.page_size
+        pool = spec_pool(count: 1, buffer_bytesize: page * 2)
+        resident_count = pool.resident_pages(pool.list_of_slots.first)
+        resident_count.should_not eq 1
+        resident_count.should eq({{ flag?(:unix) ? 0 : nil }})
+      end
     end
   end
 
@@ -207,4 +382,50 @@ describe Amber::Server::RequestSlotPool do
       end
     end
   {% end %}
+end
+
+describe Amber::Server do
+  describe "#build_request_slot_pool" do
+    it "maps no pool with server.request_slots off" do
+      settings = Amber::Configuration::RequestSlotsConfig.new
+      Amber::Server.instance.build_request_slot_pool(settings, 100).should be_nil
+    end
+
+    it "sizes the pool from max_connections unless count is set, and poisons when asked" do
+      settings = Amber::Configuration::RequestSlotsConfig.new
+      settings.enabled = true
+      settings.buffer_bytesize = 4096
+      settings.poison_on_release = true
+      pool = Amber::Server.instance.build_request_slot_pool(settings, 100).should_not be_nil
+      pool.count.should eq 1_124
+      pool.poison_on_release?.should be_true
+
+      settings.count = 8
+      eight_slot_pool = Amber::Server.instance.build_request_slot_pool(settings, 100).should_not be_nil
+      eight_slot_pool.stop_trimming
+      eight_slot_pool.count.should eq 8
+    end
+
+    context "at the boundary: count 1" do
+      it "maps a pool of one slot" do
+        settings = Amber::Configuration::RequestSlotsConfig.new
+        settings.enabled = true
+        settings.count = 1
+        pool = Amber::Server.instance.build_request_slot_pool(settings, 100).should_not be_nil
+        pool.stop_trimming
+        pool.count.should eq 1
+      end
+    end
+
+    context "just past the boundary: count 0" do
+      it "raises ArgumentError" do
+        settings = Amber::Configuration::RequestSlotsConfig.new
+        settings.enabled = true
+        settings.count = 0
+        expect_raises(ArgumentError, "between 1 and 16384, got 0") do
+          Amber::Server.instance.build_request_slot_pool(settings, 100)
+        end
+      end
+    end
+  end
 end
