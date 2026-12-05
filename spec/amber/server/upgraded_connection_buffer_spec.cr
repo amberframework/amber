@@ -17,8 +17,8 @@ require "../../spec_helper"
     getter upgraded_count = Atomic(Int32).new(0)
 
     def handler : HTTP::Handler
-      HTTP::WebSocketHandler.new do |_web_socket, context|
-        context.request.path
+      # stdlib's handler keeps the context in its upgrade block.
+      HTTP::WebSocketHandler.new do |_web_socket, _context|
         @upgraded_count.add(1)
       end
     end
@@ -127,7 +127,8 @@ require "../../spec_helper"
     it "keeps holding every connection to server.max_connections, and serves the next once a WebSocket closes" do
       holder = HoldingWebSockets.new
       server, port = build_and_listen_for_upgrade(holder.handler, settings_for_upgrade(max_connections: 2))
-      limit = server.connection_limit.not_nil!
+      limit = server.connection_limit
+      fail "server.max_connections 2 built no connection limit" unless limit
       list_of_sockets = [] of TCPSocket
       begin
         2.times do
@@ -179,7 +180,8 @@ require "../../spec_helper"
     end
 
     def call(context : HTTP::Server::Context) : Nil
-      response = context.response.as(Amber::Server::SlotResponse)
+      response = context.response
+      raise "RequestLoop made a #{response.class}, not a SlotResponse" unless response.is_a?(Amber::Server::SlotResponse)
       response.status = HTTP::Status::SWITCHING_PROTOCOLS
       response.headers["Upgrade"] = "test"
       response.upgrade do |_io|
@@ -211,8 +213,9 @@ require "../../spec_helper"
         request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
-        recorder.lease_while_open.should_not be_nil
-        recorder.lease_while_open.not_nil!.free?.should be_true
+        lease_while_open = recorder.lease_while_open
+        fail "no lease was bound for the 101" unless lease_while_open
+        lease_while_open.free?.should be_true
         recorder.lease_free_during_upgrade?.should be_true
         # Bound once (generation 1) and never again.
         recorder.generation_while_open.should eq 1

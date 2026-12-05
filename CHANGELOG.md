@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **An HTTP/1.1 connection upgraded to a WebSocket no longer holds a
+  response buffer for its life.** Since #1540, `RequestLoop` with request
+  slots off (the default) kept the connection's heap buffer
+  (`server.request_slots.buffer_bytesize`, 32 KiB by default) reachable
+  while the upgrade handler ran, through the connection's buffer source
+  and through the retired response output that every WebSocket handler's
+  context keeps. A relay holding 900 players grew its heap from 57 to
+  109 MiB and its GC pause p99 from 50 to 70 ms. The loop now lets go of
+  the buffer before it hands the connection over, and a response output
+  retired with no write in flight drops its lease. The 101 response is
+  still written as a counted call on the lease, which is released exactly
+  once; with request slots on, the slot goes back to the pool as before.
+
 - **Idle HTTP/1.1 keep-alive connections close after 150 seconds by
   default, on every server and every listener (amber#1539).**
   `server.keep_alive_timeout_seconds` now defaults to 150
