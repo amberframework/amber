@@ -1,4 +1,9 @@
 require "../server/request_loop"
+require "../server/connection_limit"
+require "../server/connection_reaper"
+require "../server/connection_timeouts"
+require "../server/request_processor_with_deadlines"
+require "../server/tcp_socket_under"
 
 module Amber::HTTP2
   # The `HTTP::Server` Amber starts: it serves HTTP/2 and HTTP/1.1 on the
@@ -16,8 +21,35 @@ module Amber::HTTP2
   # requests finish), and `#listen` returns once they have closed, or once
   # `server.http2.drain_timeout_seconds` has passed and the rest were reset.
   #
+  # Every HTTP/1.1 connection, on every listener, is held to the same
+  # limits:
+  #
+  # - With a *connection_limit*, every listener takes a slot before it
+  #   accepts (`Amber::Server::ListenerWithConnectionLimit`), and the slot
+  #   comes back when the connection's fiber ends: after a normal close, a
+  #   handler that raised, a failed TLS handshake, or a deadline.
+  # - With *timeouts*, each accepted connection gets an
+  #   `Amber::Server::ConnectionDeadline`, and one
+  #   `Amber::Server::ConnectionReaper` fiber per server shuts down the TCP
+  #   socket of any connection past its deadline. HTTP/1.1 connections run
+  #   through `Amber::Server::RequestProcessorWithDeadlines`, which moves the
+  #   deadline as each request is read, handled and answered. A connection
+  #   upgraded to a WebSocket, or found to be HTTP/2, has no deadline from
+  #   this layer; `server.http2`'s own timeouts apply to HTTP/2.
+  #
+  # Built without *timeouts*, the server applies
+  # `Amber::Server::ConnectionTimeouts.framework_default`: an idle HTTP/1.1
+  # keep-alive connection is closed after
+  # `Amber::Configuration::ServerConfig::DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS`.
+  # Pass `Amber::Server::ConnectionTimeouts.new` to hold idle connections for
+  # as long as their clients keep them.
+  #
+  # To build the server from the app's `server` settings, every limit
+  # included, use `Amber::Server::BuildHTTPServer`; a process that binds
+  # more than one listener binds them all on the server it returns.
+  #
   # ```
-  # server = Amber::HTTP2::DualProtocolServer.new(handler, Amber.settings.server.http2)
+  # server = Amber::Server::BuildHTTPServer.new(handler, Amber.settings.server).perform
   # server.bind_tcp("0.0.0.0", 3000)
   # server.listen
   # ```
@@ -38,20 +70,38 @@ module Amber::HTTP2
     # with `server.request_slots` off.
     getter request_slot_pool : Amber::Server::RequestSlotPool?
 
+    # The most connections held open at once, or `nil` for no limit.
+    getter connection_limit : Amber::Server::ConnectionLimit?
+    # The HTTP/1.1 deadlines every connection is held to.
+    getter timeouts : Amber::Server::ConnectionTimeouts
+    # The reaper, when any timeout is set.
+    getter reaper : Amber::Server::ConnectionReaper?
+
     # With *request_slot_pool* each HTTP/1.1 response and each HTTP/2 stream
     # takes its buffer from it; without one each HTTP/1.1 connection keeps
     # one buffer of *buffer_bytesize*, and HTTP/2 streams take pooled
-    # outputs with buffers of that size.
+    # outputs with buffers of that size. *connection_limit* and *timeouts*
+    # are the HTTP/1.1 limits described above; the reaper scans every
+    # *reaper_interval*.
     def initialize(handler : ::HTTP::Handler, @config : Amber::Configuration::HTTP2Config,
                    @request_slot_pool : Amber::Server::RequestSlotPool? = nil,
-                   buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
+                   buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE,
+                   *, @connection_limit : Amber::Server::ConnectionLimit? = nil,
+                   @timeouts : Amber::Server::ConnectionTimeouts = Amber::Server::ConnectionTimeouts.framework_default,
+                   reaper_interval : Time::Span = Amber::Server::ConnectionReaper::DEFAULT_INTERVAL)
       super(handler)
-      # Every HTTP/1.1 request gets a fresh response through Amber's own
-      # loop (`Amber::Server::RequestLoop`); Crystal before 1.22 keeps
-      # stdlib's processor.
-      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
-        @processor = Amber::Server::RequestLoop.new(handler, @request_slot_pool, buffer_bytesize)
-      {% end %}
+      if @timeouts.any?
+        reaper = Amber::Server::ConnectionReaper.new(@timeouts, reaper_interval, @connection_limit)
+        @reaper = reaper
+        @processor = Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, @request_slot_pool, buffer_bytesize)
+      else
+        # Every HTTP/1.1 request gets a fresh response through Amber's own
+        # loop (`Amber::Server::RequestLoop`); Crystal before 1.22 keeps
+        # stdlib's processor.
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          @processor = Amber::Server::RequestLoop.new(handler, @request_slot_pool, buffer_bytesize)
+        {% end %}
+      end
       @http2_handler = handler
       @policy = ConnectionPolicy.new(@config)
       # With request slots on every HTTP/2 stream gets a fresh output whose
@@ -59,17 +109,37 @@ module Amber::HTTP2
       @response_pool = ResponsePool.new(buffer_bytesize: buffer_bytesize)
     end
 
-    # Serves until the server is closed, then waits for the HTTP/2
-    # connections to drain.
+    # Binds *socket*, through `Amber::Server::ListenerWithConnectionLimit`
+    # when there is a connection limit.
+    def bind(socket : ::Socket::Server) : Nil
+      if limit = @connection_limit
+        super(Amber::Server::ListenerWithConnectionLimit.new(socket, limit))
+      else
+        super(socket)
+      end
+    end
+
+    # Starts the reaper, serves until the server is closed, then waits for
+    # the HTTP/2 connections to drain.
     def listen : Nil
+      if reaper = @reaper
+        reaper.start
+      end
       super
       wait_for_connections_to_drain
     end
 
-    # Stops accepting connections and starts draining the HTTP/2 ones.
-    # HTTP/1.1 connections finish the request they are on, as with
-    # `HTTP::Server#close`.
+    # Stops accepting connections (releasing a listener waiting for a
+    # connection slot), stops the reaper, and starts draining the HTTP/2
+    # connections. HTTP/1.1 connections finish the request they are on, as
+    # with `HTTP::Server#close`.
     def close : Nil
+      if limit = @connection_limit
+        limit.stop
+      end
+      if reaper = @reaper
+        reaper.stop
+      end
       super
       list_of_connections = @connections_lock.synchronize { @list_of_connections.to_a }
       list_of_connections.each { |connection| drain(connection) }
@@ -90,6 +160,22 @@ module Amber::HTTP2
     # Returns how many HTTP/2 connections are open.
     def http2_connection_count : Int32
       @connections_lock.synchronize { @list_of_connections.size }
+    end
+
+    # Registers each connection with the reaper, and gives its connection
+    # slot back when its fiber ends.
+    protected def dispatch(io)
+      limit = @connection_limit
+      reaper = @reaper
+      return super unless limit || reaper
+
+      reaper.register(io, Amber::Server::TCPSocketUnder.find(io)) if reaper
+      spawn do
+        handle_client(io)
+      ensure
+        reaper.unregister(io) if reaper
+        limit.give_back_slot if limit
+      end
     end
 
     private def handle_client(io : IO)
@@ -138,8 +224,16 @@ module Amber::HTTP2
       PrefaceDetection.detect(io, @config.serves_h2c?, @policy.preface_timeout)
     end
 
+    # An HTTP/2 connection runs under `server.http2`'s own idle, header and
+    # write timeouts, and its requests run in stream fibers, so it has no
+    # deadline from the HTTP/1.1 reaper.
     # collar: none, private connection entry; driven over h2c by request_slot_http2_fuzz_spec.cr and dual_protocol_server_spec.cr
     private def serve_http2(io : IO, list_of_early_bytes : Bytes) : Nil
+      if reaper = @reaper
+        if deadline = reaper.deadline_for(io)
+          deadline.hand_off
+        end
+      end
       connection = ServeConnection.new(io, @http2_handler, @policy, @response_pool, list_of_early_bytes, request_slot_pool: @request_slot_pool)
       track(connection)
       # Untracked as soon as it is over, even while a handler it serves

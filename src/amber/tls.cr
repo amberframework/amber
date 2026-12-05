@@ -18,7 +18,7 @@ require "http/server"
 require "beryl"
 require "./server/ssl"
 require "./configuration/server_config"
-require "./server/connection_limit"
+require "./server/http_server_with_connection_limits"
 
 module Amber
   module TLS

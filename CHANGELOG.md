@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- **Idle HTTP/1.1 keep-alive connections close after 60 seconds by
+  default, on every server and every listener (amber#1539).**
+  `server.keep_alive_timeout_seconds` now defaults to 60
+  (`ServerConfig::DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS`), the value Amber CLI
+  writes into generated apps. Before, the default was 0, and
+  `Amber::Server#build_http_server` returned a `DualProtocolServer` with no
+  HTTP/1.1 limit at all unless a connection setting was above 0: idle
+  keep-alive connections were held for as long as each client kept them,
+  while the HTTP/2 side closed idle connections after
+  `server.http2.idle_timeout_seconds`. The reproduction in the issue held
+  200 of 200 idle HTTP/1.1 connections after 70 s; it now holds 0. The
+  HTTP/1.1 limits (`max_connections`, the keep-alive, head, body and write
+  deadlines, the reaper) now live in `Amber::HTTP2::DualProtocolServer`
+  itself, one implementation for HTTP/1.1-only and dual-protocol servers;
+  `DualProtocolServer.new` takes `connection_limit:` and `timeouts:`, and
+  applies `ConnectionTimeouts.framework_default` (the 60 s keep-alive
+  timeout alone) when built without timeouts. With
+  `request_head_timeout_seconds` at 0, a new connection gets the keep-alive
+  timeout for its first request, so one that connects and sends nothing is
+  closed too. The new `Amber::Server::BuildHTTPServer.new(handler,
+  server_settings).perform` builds the server from `ServerConfig` with every
+  limit, for a process that binds more than one listener on one server (as
+  amber_game_kit's `ServeOnPlainAndTlsListeners` does); `Server#start` uses
+  it. `HTTPServerWithConnectionLimits` stays as a constructor-compatible
+  subclass with nothing of its own. A connection upgraded to a WebSocket
+  and HTTP/2 connections (amber#1534, amber#1535 included) have no
+  deadline from these settings, as before. Set
+  `keep_alive_timeout_seconds: 0` to hold idle connections with no limit.
+
 - **A request can be abandoned, and a handler can tell its client has
   gone.** `Amber::HTTP2::Client#exec` (both forms) takes `abandon:`, a
   `Channel(Nil)` the caller sends on once or closes: whatever the request

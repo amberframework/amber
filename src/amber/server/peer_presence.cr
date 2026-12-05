@@ -163,9 +163,9 @@ end
 # there (`Amber::Server::PeerPresence`).
 class HTTP::Request
   # The presence of the client that sent this request: set for every
-  # HTTP/2 request, and for HTTP/1.1 requests on a server with connection
-  # timeouts (`Amber::Server::HTTPServerWithConnectionLimits`, the server Amber
-  # starts whenever a timeout is set). Nil otherwise.
+  # HTTP/2 request, and for HTTP/1.1 requests on an
+  # `Amber::HTTP2::DualProtocolServer` with connection timeouts (every server
+  # Amber builds, unless every `server` timeout is set to 0). Nil otherwise.
   getter peer_presence : Amber::Server::PeerPresence? = nil
 
   # :nodoc:
