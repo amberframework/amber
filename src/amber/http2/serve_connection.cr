@@ -176,10 +176,12 @@ module Amber::HTTP2
       socket = @socket
       socket.write_timeout = @policy.write_timeout if socket.responds_to?(:write_timeout=)
       # The reader's `ReadBuffer` is the connection's only read buffer: a
-      # buffered socket (plaintext h2c) reads straight into it instead of
-      # making its own 32 KiB buffer and copying out of it for every read
-      # under 16 KiB. Bytes it already buffered, such as those a preface
-      # check peeked at, are still read first.
+      # buffered socket (plaintext h2c on an h2-only listener) reads straight
+      # into it instead of making its own 32 KiB buffer and copying out of it
+      # for every read under 16 KiB. On a port shared with HTTP/1.1 the
+      # preface check's `peek` has already made that buffer; turning
+      # buffering off stops the copies but does not free it. Bytes it already
+      # buffered are still read first.
       socket.read_buffering = false if socket.is_a?(IO::Buffered)
     end
 
