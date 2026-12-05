@@ -1,41 +1,79 @@
 require "../../spec_helper"
 
+# The order in which the watchdog checked a set of connections. The watchdog
+# fiber may run on another thread, so every access takes the lock.
+private class CheckOrder
+  @lock = Mutex.new
+  @list_of_labels = [] of String
+
+  def record(label : String) : Nil
+    @lock.synchronize { @list_of_labels << label }
+  end
+
+  def list_of_labels : Array(String)
+    @lock.synchronize { @list_of_labels.dup }
+  end
+end
+
 # A connection stand-in that records when the watchdog checked it and
-# answers each check as the spec sets it up.
+# answers each check as the spec sets it up. The watchdog fiber may run on
+# another thread, so every access takes the lock.
 private class RecordingConnection
   include Amber::HTTP2::DeadlineWatchdog::WatchedConnection
 
-  getter label : String
-  getter list_of_checked_at = [] of Time::Instant
-  getter abort_count = 0
+  @lock = Mutex.new
+  @list_of_checked_at = [] of Time::Instant
+  @abort_count = 0
   # The pause each check returns (nil: the connection is over).
-  property next_pause : Time::Span? = nil
-  property? raises_on_next_check = false
+  @next_pause : Time::Span? = nil
+  @raises_on_next_check = false
   # Runs inside each check, before it returns.
-  property on_check : Proc(Nil)? = nil
+  @on_check : Proc(Nil)? = nil
 
-  def initialize(@label : String, @list_of_check_labels : Array(String) = [] of String)
+  def initialize(@label : String, @check_order : CheckOrder = CheckOrder.new)
+  end
+
+  def next_pause=(pause : Time::Span?) : Nil
+    @lock.synchronize { @next_pause = pause }
+  end
+
+  def raises_on_next_check=(is_raising : Bool) : Nil
+    @lock.synchronize { @raises_on_next_check = is_raising }
+  end
+
+  def on_check=(hook : Proc(Nil)) : Nil
+    @lock.synchronize { @on_check = hook }
   end
 
   def check_deadlines_for_watchdog : Time::Span?
-    @list_of_checked_at << Time.instant
-    @list_of_check_labels << @label
-    if hook = @on_check
+    @check_order.record(@label)
+    hook, is_raising, pause = @lock.synchronize do
+      @list_of_checked_at << Time.instant
+      is_raising = @raises_on_next_check
+      @raises_on_next_check = false
+      {@on_check, is_raising, @next_pause}
+    end
+    if hook
       hook.call
     end
-    if raises_on_next_check?
-      @raises_on_next_check = false
-      raise "check failed"
-    end
-    @next_pause
+    raise "check failed" if is_raising
+    pause
   end
 
   def abort : Nil
-    @abort_count += 1
+    @lock.synchronize { @abort_count += 1 }
+  end
+
+  def abort_count : Int32
+    @lock.synchronize { @abort_count }
+  end
+
+  def list_of_checked_at : Array(Time::Instant)
+    @lock.synchronize { @list_of_checked_at.dup }
   end
 
   def check_count : Int32
-    @list_of_checked_at.size
+    @lock.synchronize { @list_of_checked_at.size }
   end
 end
 
@@ -58,16 +96,16 @@ describe Amber::HTTP2::DeadlineWatchdog do
   describe "#check_at" do
     it "checks connections in the order they fall due" do
       watchdog = Amber::HTTP2::DeadlineWatchdog.new
-      list_of_check_labels = [] of String
-      late = RecordingConnection.new("late", list_of_check_labels)
-      first = RecordingConnection.new("first", list_of_check_labels)
-      middle = RecordingConnection.new("middle", list_of_check_labels)
+      check_order = CheckOrder.new
+      late = RecordingConnection.new("late", check_order)
+      first = RecordingConnection.new("first", check_order)
+      middle = RecordingConnection.new("middle", check_order)
       now = Time.instant
       watchdog.check_at(late, now + 150.milliseconds)
       watchdog.check_at(first, now + 30.milliseconds)
       watchdog.check_at(middle, now + 90.milliseconds)
-      watchdog_eventually { list_of_check_labels.size == 3 }.should be_true
-      list_of_check_labels.should eq ["first", "middle", "late"]
+      watchdog_eventually { check_order.list_of_labels.size == 3 }.should be_true
+      check_order.list_of_labels.should eq ["first", "middle", "late"]
       first.list_of_checked_at.first.should be >= now + 30.milliseconds
       late.list_of_checked_at.first.should be >= now + 150.milliseconds
       watchdog.watched_count.should eq 0
