@@ -16,10 +16,13 @@
   27.7 µs for the empty-body GET and from 64.7 to 60.4 µs for schema JSON,
   against 23.1 and 53.7 µs over HTTP/1.1 on the same server.
 - **HTTP/2 at one stream per connection, objects reused (Round 28, AC11).**
-  A connection reuses its response for the next lone request, a response is
-  made without the `Output` stdlib's constructor makes and drops, common
-  response field names lowercase into shared Strings, and the connection
-  uses Mica's buffer-reusing block forms. A request body that arrives in one
+  A connection keeps its last request's output buffer and HPACK field list
+  for its next request, while each request still gets its own response and
+  output handle (a reference a handler kept raises on write and reaches no
+  later request); a response is made without the `Output` stdlib's
+  constructor makes and drops, common response field names lowercase into
+  shared Strings, and the connection uses Mica's buffer-reusing block
+  forms. A request body that arrives in one
   DATA frame is kept as Mica hands it over, with no copy and no queue; a
   streamed body still queues its frames. With Mica 0.6.0's lone-stream fast paths
   (a spare stream object, a closed-stream ring, header blocks decoded in

@@ -10,19 +10,14 @@ module Amber::HTTP2
   # buffer leaves as HEADERS and DATA with END_STREAM in one write, and a
   # response with no body as a single HEADERS frame with END_STREAM.
   #
-  # A connection reuses its response for the next request once the last
-  # one finished cleanly, as the HTTP/1.1 server reuses one response per
-  # connection: `#reopen` clears it as stdlib's `#reset` clears a reused
-  # HTTP/1.1 response, so nothing of one request (status, headers,
-  # cookies, body, upgrade handler) shows in the next. While it waits for
-  # that request it belongs to no stream, and writing to it raises.
-  #
-  # Otherwise its output, which holds the output buffer, comes from a
-  # `ResponsePool`, and the handler never sees it: `#output` is an
-  # `OutputHandle`, which forwards to the pooled output. When the output
-  # goes back to the pool the handle is closed for good
-  # (`#release_output`), so a handler that holds on to that response or to
-  # its output writes nowhere.
+  # Each request gets its own response. Only its output, which holds the
+  # output buffer and the HPACK field list, is reused (the connection's
+  # spare, or one from a `ResponsePool`), and the handler never sees it:
+  # `#output` is an `OutputHandle` of this request alone, which forwards to
+  # the reused output. When the request is done the output goes back and
+  # the handle is closed for good (`#release_output`), so a handler that
+  # holds on to a finished response or to its output writes nowhere and
+  # reaches no later request.
   class StreamResponse < ::HTTP::Server::Response
     # Stands in for the connection the HTTP/1.1 response writes to; nothing
     # reads or writes it.
@@ -34,10 +29,6 @@ module Amber::HTTP2
     # What `#output` returns until a pipe wraps it. Nilable only because
     # stdlib's own constructor, which this class never calls, leaves it out.
     @output_handle : OutputHandle?
-
-    # The response header fields as HPACK fields, refilled for each
-    # request (see `Stream#stage_response_headers`).
-    getter list_of_header_fields = [] of ::Mica::HPACK::Header
 
     # Sets every field stdlib's constructor sets, without calling it: that
     # constructor makes an `HTTP::Server::Response::Output` this class
@@ -52,29 +43,6 @@ module Amber::HTTP2
       @original_output = output
       @output = @output_handle = OutputHandle.new(output)
       output.response = self
-    end
-
-    # Binds this response, which finished its last request cleanly and was
-    # kept by its connection (`#detach_stream`), to *stream*, cleared as
-    # stdlib's `#reset` clears a reused HTTP/1.1 response.
-    def reopen(stream : Stream) : Nil
-      @stream = stream
-      if output = @original_output.as?(StreamOutput)
-        output.attach(stream)
-      end
-      reset
-      @upgrade_handler = nil
-      @list_of_header_fields.clear
-    end
-
-    # Lets go of the stream of this finished response, which its
-    # connection keeps for the next request (`#reopen`); until then a
-    # write raises `IO::Error`.
-    def detach_stream : Nil
-      @stream = nil
-      if output = @original_output.as?(StreamOutput)
-        output.detach
-      end
     end
 
     # Takes this finished response's output, for the pool, and closes its
@@ -146,7 +114,13 @@ module Amber::HTTP2
     # Public, unlike the method it overrides, because stdlib's output calls
     # it from outside this class's namespace.
     def write_headers
-      stream.stage_response_headers(status, headers, @list_of_header_fields)
+      request_stream = stream
+      output = @original_output.as?(StreamOutput)
+      if output
+        request_stream.stage_response_headers(status, headers, output.list_of_header_fields)
+      else
+        request_stream.stage_response_headers(status, headers)
+      end
       @wrote_headers = true
     end
 
@@ -155,6 +129,14 @@ module Amber::HTTP2
     class StreamOutput < ::HTTP::Server::Response::Output
       @is_closing = false
       @stream : Stream?
+
+      # :nodoc:
+      #
+      # The response header fields as HPACK fields, refilled by each request
+      # that uses this output (see `Stream#stage_response_headers`). The
+      # core encodes them before the request ends, so the next request may
+      # clear the list.
+      getter list_of_header_fields = [] of ::Mica::HPACK::Header
 
       def initialize(@stream : Stream?)
         super(UNUSED_IO)
@@ -171,10 +153,12 @@ module Amber::HTTP2
 
       # :nodoc:
       #
-      # Lets go of the stream, leaving the output as it is (closed, for a
-      # finished request).
+      # Lets go of the stream and of the finished response, leaving the
+      # output as it is (closed), so an idle output keeps nothing of that
+      # request alive: not its headers, cookies or upgrade handler.
       def detach : Nil
         @stream = nil
+        @response = nil
       end
 
       private def stream : Stream

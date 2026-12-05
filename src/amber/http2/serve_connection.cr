@@ -152,11 +152,12 @@ module Amber::HTTP2
     @read_buffer = Bytes.empty
     # Called once the connection is over (see `#when_over`).
     @when_over : Proc(Nil)? = nil
-    # The response of the last request that finished cleanly, kept for the
-    # next one as the HTTP/1.1 server keeps its one response (see
-    # `#take_response`); nil while a stream uses it or once the connection
-    # is over.
-    @spare_response : StreamResponse? = nil
+    # The output, with its buffer, of the last request that finished
+    # cleanly, kept for the connection's next request so that request skips
+    # the server pool's lock (see `#take_response`); nil while a stream
+    # uses it or once the connection is over. Each request still gets its
+    # own `StreamResponse` and `OutputHandle`; no handler sees this output.
+    @spare_output : StreamResponse::StreamOutput? = nil
 
     def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
                    @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty,
@@ -372,36 +373,42 @@ module Amber::HTTP2
       raise StreamClosedError.new(error.message)
     end
 
-    # Returns the response for *stream*: the connection's spare one,
-    # cleared for this request, or a new one around a pooled output.
+    # Returns a new response for *stream*, around the connection's spare
+    # output when it holds one, or else around one from the server's pool.
     protected def take_response(stream : Stream) : StreamResponse
-      spare = @lock.synchronize do
-        response = @spare_response
-        @spare_response = nil
-        response
+      spare_output = @lock.synchronize do
+        output = @spare_output
+        @spare_output = nil
+        output
       end
-      if spare
-        spare.reopen(stream)
-        spare
-      else
-        @response_pool.take(stream)
-      end
+      return @response_pool.take(stream) unless spare_output
+      spare_output.attach(stream)
+      StreamResponse.new(stream, spare_output)
     end
 
-    # Takes back *response*, which finished cleanly: the connection keeps
-    # one for its next request, and the server's pool takes the output of
-    # any other (or of any once the connection is over).
+    # Takes back the output of *response*, which finished cleanly, and
+    # closes the response's handle for good (`StreamResponse#release_output`),
+    # so a reference a handler kept raises on write and reaches no later
+    # request. The connection keeps the output as its spare; the server's
+    # pool takes it when the connection already holds one or is over.
     protected def give_back_response(response : StreamResponse) : Nil
+      output = response.release_output
+      return unless output
       is_kept = @lock.synchronize do
-        if @spare_response.nil? && !@is_over
-          response.detach_stream
-          @spare_response = response
+        if @spare_output.nil? && !@is_over
+          @spare_output = output
           true
         else
           false
         end
       end
-      @response_pool.give_back(response) unless is_kept
+      @response_pool.give_back_output(output) unless is_kept
+    end
+
+    # Returns the output the connection keeps for its next request, or nil
+    # (for specs).
+    protected def spare_output : StreamResponse::StreamOutput?
+      @lock.synchronize { @spare_output }
     end
 
     # Resets *stream* with *error_code*, unless it is already closed.
@@ -776,15 +783,15 @@ module Amber::HTTP2
     rescue error : IO::Error
       Log.debug { "HTTP/2 connection write ended: #{error.message}" }
     ensure
-      spare_response = @lock.synchronize do
+      spare_output = @lock.synchronize do
         @is_over = true
         abort_streams
-        response = @spare_response
-        @spare_response = nil
-        response
+        output = @spare_output
+        @spare_output = nil
+        output
       end
-      # The spare's output and buffer go back to the server's pool.
-      @response_pool.give_back(spare_response) if spare_response
+      # The spare output and its buffer go back to the server's pool.
+      @response_pool.give_back_output(spare_output) if spare_output
       close_socket_lingering
       # The connection is over now, even while the fiber that called
       # `#perform` still serves a stream inline.
