@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Runs on a load generator (the first one is also the build machine). Usage: setup_loadgen.sh BUILDER(yes|no)
+# Runs on a load generator (the first one is also the build machine). Usage: setup_loadgen.sh BUILDER(yes|no) [COMPILERS_FILE]
+# COMPILERS_FILE (default compilers.tsv) names the generated list a builder installs; a session with
+# two Homebrew compilers builds on two load generators, each with its own file (compilers-<role>.tsv).
 set -euo pipefail
 ROOT=/opt/amber-bench
 GEN=$ROOT/harness/generated
 BUILDER="${1:-no}"
+COMPILERS_FILE="${2:-compilers.tsv}"
 cloud-init status --wait >/dev/null || true
 bash $ROOT/harness/remote/apt_pinned.sh install $GEN loadgen
 mkdir -p $ROOT/bin $ROOT/tools $ROOT/results
@@ -34,7 +37,7 @@ if [ "$BUILDER" = "yes" ]; then
       echo "installed $chain in $(( $(date +%s) - start )) s"
       ln -sfn /home/linuxbrew/.linuxbrew/bin/crystal-alpha $ROOT/toolchains/$chain/bin/crystal
     fi
-  done < $GEN/compilers.tsv
+  done < "$GEN/$COMPILERS_FILE"
 fi
 test -f /root/.ssh/target_key || ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/target_key
 # Many-connection cells (section 11a.4): ports, backlog, descriptors, and one memory map per

@@ -1,0 +1,31 @@
+name: sample_game_relay
+
+server:
+  host: 127.0.0.1
+  port: 4232
+  # Set AMBER_SERVER_SECRET_KEY_BASE in the host's app.env; reopen and seat
+  # tokens are signed with it.
+  secret_key_base: ""
+
+# The largest frame a phone may send: the smallest that carries a party_copy
+# (MessageKindSet#smallest_websocket_message_bytes: twice the party_copy limit
+# plus the envelope allowance at the default max_world_bytes), so no socket can make the relay
+# parse a bigger frame. Raise it with max_world_bytes; the relay refuses to
+# boot below it.
+params:
+  max_websocket_message_bytes: 61440
+
+static:
+  headers:
+    Cache-Control: "no-cache"
+
+logging:
+  severity: "info"
+  colorize: false
+
+webrtc:
+  enabled: true
+  list_of_stun_urls: []
+  list_of_turn_urls: []
+  turn_shared_secret: ""
+  turn_credential_seconds: 21600

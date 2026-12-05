@@ -1,0 +1,179 @@
+{
+  "sessions": [
+    {
+      "session": "ac11-202612050815",
+      "estimated_cost_usd": 0.6523,
+      "wall_hours": 1.265,
+      "droplet_hours": {
+        "p2-loadgen": 1.261,
+        "p1-loadgen": 1.26,
+        "p2-target": 1.259,
+        "p3-loadgen": 1.258,
+        "p3-target": 1.257,
+        "p1-target": 1.257
+      },
+      "droplet_sizes": {
+        "p2-loadgen": "s-8vcpu-16gb-intel",
+        "p1-loadgen": "s-8vcpu-16gb-intel",
+        "p2-target": "s-1vcpu-512mb-10gb",
+        "p3-loadgen": "s-8vcpu-16gb-intel",
+        "p3-target": "s-1vcpu-512mb-10gb",
+        "p1-target": "s-1vcpu-512mb-10gb"
+      },
+      "cleanup_listing": "ac11-202612050815/cleanup/doctl-after.txt"
+    }
+  ],
+  "pairs": 3,
+  "cells": {
+    "after-h1": {
+      "transport": "h1",
+      "pairs_measured": 3,
+      "pairs_unavailable": {
+      },
+      "held_players_by_pair": {
+        "ac11-202612050815/pair1": 900,
+        "ac11-202612050815/pair2": 900,
+        "ac11-202612050815/pair3": 600
+      },
+      "held_players_lowest": 600,
+      "held_players_median": 900,
+      "held_players_best": 900,
+      "held_players_median_when_first": 900,
+      "held_players_median_when_second": 900,
+      "transport_verified_by_pair": {
+        "ac11-202612050815/pair1": true,
+        "ac11-202612050815/pair2": true,
+        "ac11-202612050815/pair3": true
+      },
+      "held_measured_minutes": 30.13,
+      "held_p99_ms_max": 47.1,
+      "held_messages_lost": 0,
+      "held_messages_undelivered": 0,
+      "held_relay_cpu_us_per_message_handled_median": 17.99,
+      "held_relay_cpu_share_median": 0.41,
+      "held_process_kb_per_player_median": 130.83,
+      "held_machine_kb_per_player_median": 141.43,
+      "held_relay_rss_kb_median": 128584.0,
+      "held_mem_available_kb_min": 169204.0,
+      "held_gc_collections_per_minute_median": 4.0,
+      "held_gc_pause_p50_ms_median": 21.13,
+      "held_gc_pause_p99_ms_median": 33.85,
+      "held_gc_pause_p99_ms_max": 51.781,
+      "held_gc_pause_max_ms": 51.781,
+      "held_gc_stopped_share_median": 0.0016,
+      "held_wire_bytes_per_player_per_s_median": 16660,
+      "held_payload_bytes_per_player_per_s_median": 12867.65,
+      "held_loadgen_busy_share_max": 0.3214,
+      "ramp_limited_by_generator": false,
+      "errors": [
+
+      ]
+    },
+    "after-h2": {
+      "transport": "h2",
+      "pairs_measured": 3,
+      "pairs_unavailable": {
+      },
+      "held_players_by_pair": {
+        "ac11-202612050815/pair1": 0,
+        "ac11-202612050815/pair2": 0,
+        "ac11-202612050815/pair3": 600
+      },
+      "held_players_lowest": 0,
+      "held_players_median": 0,
+      "held_players_best": 600,
+      "held_players_median_when_first": 600,
+      "held_players_median_when_second": 0,
+      "transport_verified_by_pair": {
+        "ac11-202612050815/pair1": false,
+        "ac11-202612050815/pair2": true,
+        "ac11-202612050815/pair3": true
+      },
+      "held_measured_minutes": 10.02,
+      "held_p99_ms_max": 25.9,
+      "held_messages_lost": 0,
+      "held_messages_undelivered": 0,
+      "held_relay_cpu_us_per_message_handled_median": 21.83,
+      "held_relay_cpu_share_median": 0.35,
+      "held_process_kb_per_player_median": 349.36,
+      "held_machine_kb_per_player_median": 371.21,
+      "held_relay_rss_kb_median": 222034.0,
+      "held_mem_available_kb_min": 84468.0,
+      "held_gc_collections_per_minute_median": 5.0,
+      "held_gc_pause_p50_ms_median": 32.15,
+      "held_gc_pause_p99_ms_median": 64.33,
+      "held_gc_pause_p99_ms_max": 75.482,
+      "held_gc_pause_max_ms": 75.482,
+      "held_gc_stopped_share_median": 0.0032,
+      "held_wire_bytes_per_player_per_s_median": 16903,
+      "held_payload_bytes_per_player_per_s_median": 12869.45,
+      "held_loadgen_busy_share_max": 0.1408,
+      "ramp_limited_by_generator": false,
+      "errors": [
+        "ac11-202612050815/pair1: RuntimeError: failed (1): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ControlMaster=auto -o ControlPath=/root/.ssh/cm-game-%r@%h -o ControlPersist=900 root@10.160.0.6 systemctl show -p MainPID --value game-relay\nFailed to get properties: Transport endpoint is not connected\n"
+      ]
+    },
+    "before": {
+      "transport": "h1",
+      "pairs_measured": 3,
+      "pairs_unavailable": {
+      },
+      "held_players_by_pair": {
+        "ac11-202612050815/pair1": 500,
+        "ac11-202612050815/pair2": 600,
+        "ac11-202612050815/pair3": 600
+      },
+      "held_players_lowest": 500,
+      "held_players_median": 600,
+      "held_players_best": 600,
+      "held_players_median_when_first": 500,
+      "held_players_median_when_second": 600,
+      "transport_verified_by_pair": {
+        "ac11-202612050815/pair1": true,
+        "ac11-202612050815/pair2": true,
+        "ac11-202612050815/pair3": true
+      },
+      "held_measured_minutes": 30.09,
+      "held_p99_ms_max": 33.7,
+      "held_messages_lost": 0,
+      "held_messages_undelivered": 0,
+      "held_relay_cpu_us_per_message_handled_median": 22.32,
+      "held_relay_cpu_share_median": 0.35,
+      "held_process_kb_per_player_median": 183.18,
+      "held_machine_kb_per_player_median": 190.63,
+      "held_relay_rss_kb_median": 120944.0,
+      "held_mem_available_kb_min": 177248.0,
+      "held_gc_collections_per_minute_median": 33.9,
+      "held_gc_pause_p50_ms_median": 24.66,
+      "held_gc_pause_p99_ms_median": 55.93,
+      "held_gc_pause_p99_ms_max": 68.588,
+      "held_gc_pause_max_ms": 68.588,
+      "held_gc_stopped_share_median": 0.0163,
+      "held_wire_bytes_per_player_per_s_median": 16670,
+      "held_payload_bytes_per_player_per_s_median": 12874.35,
+      "held_loadgen_busy_share_max": 0.172,
+      "ramp_limited_by_generator": false,
+      "errors": [
+
+      ]
+    }
+  },
+  "pair_order": {
+    "ac11-202612050815/pair1": [
+      "before",
+      "after-h1",
+      "after-h2"
+    ],
+    "ac11-202612050815/pair2": [
+      "after-h1",
+      "after-h2",
+      "before"
+    ],
+    "ac11-202612050815/pair3": [
+      "after-h2",
+      "before",
+      "after-h1"
+    ]
+  },
+  "total_estimated_cost_usd": 0.6523
+}

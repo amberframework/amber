@@ -1,0 +1,78 @@
+{
+  "card": "AC11",
+  "pairs": 1,
+  "region": "nyc1",
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; per-step load-generator CPU (loadgen_busy_share) and the generator CPU cap prove its headroom.",
+  "purpose": "Smoke run of the AC11 pipeline: one pair, both transport cells, a 5-room and a 10-room ramp step of 20 s and a 2-minute hold of 20 s minutes.",
+  "compiler": "D-new",
+  "relay_build_flags": [
+    "--release",
+    "--mcpu=x86-64-v2",
+    "-Dwithout_mt"
+  ],
+  "relay_build_note": "-Dwithout_mt as the kit builds its production relay (tooling/build_linux_relay.rb); glibc and dynamic here instead of static musl, as the Round 28 workload server",
+  "generator_build_flags": [
+    "--release",
+    "--mcpu=x86-64-v2",
+    "-Dpreview_mt",
+    "-Dexecution_context"
+  ],
+  "kit_commit": "200f02983ebfc4b91259eeeb479b79047a0ce448",
+  "kit_commit_note": "kit main at the harness commit. Before a measured session, move this to the kit commit whose relay_load has --transport h1|h2 (and reports the transport it negotiated) and whose relay's shard.lock pins an Amber whose TLS listener serves RFC 8441 WebSockets over h2; the dry-run prints both commits.",
+  "generator_arguments": [
+    "--form",
+    "compact",
+    "--p2p",
+    "off",
+    "--workers",
+    "2",
+    "--latency-limit-ms",
+    "100000",
+    "--generator-cpu-limit",
+    "180"
+  ],
+  "generator_note": "compact positions at 6 a second per phone (web/kit/peer_motion.js POSITION_SEND_MS 167), host worlds 2.61 a second with a 2,500-byte pad (the generator defaults, measured active play), every guest relay-fed (no direct links): the relay-only worst case. The p95 limit is set out of the way so the ramp stops on the p99 rule (--strain-p99-ms) or a lost message (--strain-on-loss); Four generator processes share each step (generator_processes), 2 worker threads each, so each holds a quarter of the sockets and its own collection pauses, which it measures as delivery delay, are short (the single-process session ac5-202612040059 and the GC diagnostic ac5gc-202612040125 showed 25-41 ms generator pauses); --generator-cpu-limit 180 per process plus the 70% load-generator exclusion (PLAN 11a.3d).",
+  "generator_processes": 4,
+  "transport_cells": [
+    {
+      "label": "h1",
+      "transport": "h1",
+      "relay_environment": {
+      },
+      "generator_arguments": [
+
+      ]
+    },
+    {
+      "label": "h2",
+      "transport": "h2",
+      "relay_environment": {
+      },
+      "generator_arguments": [
+
+      ]
+    }
+  ],
+  "transport_cells_note": "Each cell runs on the relay's production YAML (the kit's sample_game/relay/config/environments/production.yml with AC5's caps lifted); relay_environment overrides it per cell with Amber's AMBER_SERVER_* variables, e.g. {\"AMBER_SERVER_GC_FREE_SPACE_DIVISOR\": \"1\"}. Add cells (h1-tuned, h2-tuned) to run tuned and default settings in one session; the order rotates by one cell per pair.",
+  "relay_gc_stats": true,
+  "relay_gc_stats_note": "GC_PRINT_STATS=1 on the relay in every phase of every cell (the same cost on both transports); the journal gives each collection's pause, counted per measured minute.",
+  "require_generator_transport_report": false,
+  "ramp_steps": [
+    5,
+    10
+  ],
+  "step_seconds": 20,
+  "warmup_seconds": 5,
+  "hold_steps": 2,
+  "hold_step_seconds": 20,
+  "hold_warmup_seconds": 5,
+  "hold_attempts": 1,
+  "p99_limit_ms": 50,
+  "memory_floor_kb": 32768,
+  "settle_seconds": 10,
+  "pair_deadline_seconds": 1500,
+  "pair_deadline_note": "two transports' worst cases (ramp of 12 steps and 3 hold attempts each, about 49 min each per the dry-run) plus margin; with about 25 min of setup and build the droplets stay under the 3-hour limit (PLAN 11a.5)",
+  "session_prefix": "ac11smoke"
+}
