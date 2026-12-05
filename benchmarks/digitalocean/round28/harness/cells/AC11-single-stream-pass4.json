@@ -24,7 +24,7 @@
       "X25519"
     ]
   },
-  "purpose": "AC11 single stream: Amber's HTTP/2 at one stream per connection against HTTP/1.1, before a601c95ff24f, after c98dee5af646, mid 11c68db00bda; D-new, TLS 1.3 (Beryl), P0 and P1, C16.",
+  "purpose": "AC11 single stream: Amber's HTTP/2 at one stream per connection against HTTP/1.1, before a601c95ff24f, after 2094f199d37c, mid 11c68db00bda; D-new, TLS 1.3 (Beryl), P0 and P1, C16.",
   "binaries": {
     "before": {
       "commit": "a601c95ff24f5de89bf3d8a5c9fb596e22f429a1",
@@ -43,7 +43,7 @@
       "note": "AC11 before: Amber at a601c95ff24f, crystal-alpha 1.22.3-incremental-8_2, shards dnew-beryl-7ae0e3b, served by Amber::HTTP2::DualProtocolServer (--http2)."
     },
     "after": {
-      "commit": "c98dee5af6464586e8f77c99b10582925f6bc561",
+      "commit": "2094f199d37cb34d424e851d77868c362d529a9c",
       "compiler": "D-new",
       "build_flags": [
         "--release",
@@ -51,12 +51,12 @@
         "-Dbenchmark_diagnostics",
         "-Dbenchmark_tls_beryl"
       ],
-      "shards": "dnew-beryl-7ae0e3b-mica-08fb3c5",
+      "shards": "dnew-beryl-7ae0e3b-mica-9dbaf3b",
       "overlay": [
         "benchmarks/schema_contract_http_server.cr"
       ],
       "tls_library": "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca (X25519MLKEM768 first), amber/tls",
-      "note": "AC11 after: Amber at c98dee5af646, crystal-alpha 1.22.3-incremental-8_2, shards dnew-beryl-7ae0e3b-mica-08fb3c5, served by Amber::HTTP2::DualProtocolServer (--http2)."
+      "note": "AC11 after: Amber at 2094f199d37c, crystal-alpha 1.22.3-incremental-8_2, shards dnew-beryl-7ae0e3b-mica-9dbaf3b, served by Amber::HTTP2::DualProtocolServer (--http2)."
     },
     "mid": {
       "commit": "11c68db00bdaf3f1bc7152d882ed834d2d63f441",
