@@ -9,8 +9,8 @@ Card AC12 of the Amber capacity program (vault `plans/week-relay-2026-11-28/chun
   - CPU: three cells miss. On/off reads **1.036 on T1 P0 C256**, **1.029 on T1 P1 C256** and **1.025 on T2 P1 C256 S10** (median of the three pairs). The two C16 HTTP/1.1 cells and T2 at C16 pass (0.993, 1.004, 1.011).
   - Peak memory at C256: met on HTTP/1.1, but **T2 P1 C256 S10 is 0.6% higher** with slots on (138,380 against 137,608 KiB).
 - **Memory with slots on (against slots off):**
-  - Idle: an idle HTTP/1.1-over-TLS connection holds 59,695 B of RssAnon instead of 84,713 B, which is 24.4 KiB less. The three pairs agree within 400 B.
-  - HTTP/1.1 under load: at 256 connections, peak RssAnon is 33.0 MiB instead of 43.6 MiB (P0) and 35.1 MiB instead of 44.1 MiB (P1). That is 20-24% lower, about 35-41 KiB per connection.
+  - Idle: an idle HTTP/1.1-over-TLS connection holds 59,695 B of RssAnon instead of 84,713 B, which is 24.4 KiB less. The three pairs agree within 500 B.
+  - HTTP/1.1 under load: at 256 connections, peak RssAnon is 32.2 MiB instead of 42.6 MiB (P0) and 34.3 MiB instead of 43.1 MiB (P1). That is 20-24% lower, about 35-41 KiB per connection.
   - HTTP/2 under load: no saving. The likely reason, not measured separately: the 2,560 streams in flight keep up to 2,048 slots (64 MiB) resident outside the collector's heap, while `off` reuses pooled outputs inside it.
 - **Why HTTP/1.1 CPU is worse at 256 connections: the collector runs more often.** With the 32 KiB output buffers out of the collector's heap, the heap stays smaller, and Boehm collects after allocating a fraction of the heap it has.
   - Collections per second rise from 6.1 to 15.8 (P0) and from 10.5 to 19.7 (P1).
@@ -202,7 +202,7 @@ None.
 | Up to 32 KiB less per connection in the collector's heap | Met. At C256, peak RssAnon falls by 10.4 MiB (P0) and 8.8 MiB (P1), which is 41 and 35 KiB per connection. Steady falls by 9.8 and 5.8 MiB. |
 | Every response takes and returns a slot (a lock and two compare-and-sets) inside CPU per request | Not visible. At C16, where the collector's pacing does not move against slots, on/off is 0.993 and 1.004. |
 | HTTP/2 about 150 B more per request (a fresh `StreamOutput`) and no 32 KiB buffer per stream in the heap | Allocation: +224 B (C16) and +229 B (C256) over `off`, about 75 B more than predicted. Memory: no saving in RssAnon. At C256, peak is 0.6% higher and steady is 0.6% higher. The likely reason, not measured separately: the slots the streams touch stay resident outside the heap, while `off` reuses up to 1,024 pooled outputs inside it. Collections per second barely move (6.78 to 7.03). |
-| Idle: about 32 KiB less RssAnon per idle HTTP/1.1 connection once the trim has run | Partly met. It is 24.4 KiB less (84,713 to 59,695 B), three pairs within 400 B. The remaining 8 KiB per connection is not explained here. |
+| Idle: about 32 KiB less RssAnon per idle HTTP/1.1 connection once the trim has run | Partly met. It is 24.4 KiB less (84,713 to 59,695 B), three pairs within 500 B. The remaining 8 KiB per connection is not explained here. |
 | CPU per request within a few percent either way; collector pacing moves | Met in direction, and it decides the default. On HTTP/1.1, on/off is 0.99-1.00 at C16 and 1.03-1.04 at C256, where collections per second rise 1.9-2.6 times. On HTTP/2 it is 1.011 and 1.025. |
 | (Not predicted) the safety fixes alone (`off`) against `base` | HTTP/1.1 +3.3% to +9.2% CPU per request; req/s from -8.4% (P1 C256) to +1.7% (P0 C256). HTTP/2 -4.5% to -6.4% CPU (rerun). These fixes ship with either setting. |
 
