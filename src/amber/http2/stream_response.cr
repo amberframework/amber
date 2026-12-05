@@ -235,6 +235,7 @@ module Amber::HTTP2
     #
     # Public, unlike the method it overrides, because stdlib's output calls
     # it from outside this class's namespace.
+    # collar: none, :nodoc: called by stdlib's output inside a counted call; the header-field cases of spare_output_safety_spec.cr drive it
     def write_headers : Bool
       request_stream = stream
       output = @original_output

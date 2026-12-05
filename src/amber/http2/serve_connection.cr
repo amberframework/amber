@@ -400,6 +400,7 @@ module Amber::HTTP2
     # Keeps *output*, released cleanly, as the connection's spare, or gives
     # it to the server's pool when the connection already holds one or is
     # over.
+    # collar: none, called only by #give_back_response; the spare cases of response_reuse_spec.cr and spare_output_safety_spec.cr drive it
     private def keep_spare_output(output : StreamResponse::PooledStreamOutput) : Nil
       is_kept = @lock.synchronize do
         if @spare_output.nil? && !@is_over
@@ -412,6 +413,7 @@ module Amber::HTTP2
       @response_pool.give_back_output(output) unless is_kept
     end
 
+    # collar: none, called only by #take_response; the spare and slot cases of spare_output_safety_spec.cr and request_slot_http2_fuzz_spec.cr drive it
     private def new_response(stream : Stream) : StreamResponse
       {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
         if pool = @request_slot_pool
@@ -841,6 +843,7 @@ module Amber::HTTP2
 
     # Writes what the core queues whenever woken, until the connection
     # closes; then closes the socket.
+    # collar: none, the writer fiber of a live connection; its end (spare returned, backstop run) is driven by spare_output_safety_spec.cr, response_reuse_spec.cr and request_slot_http2_fuzz_spec.cr
     private def run_writer : Nil
       loop do
         @writer_wakeup.receive
