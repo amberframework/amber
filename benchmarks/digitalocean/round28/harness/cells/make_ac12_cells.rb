@@ -6,9 +6,9 @@ require "json"
 # so HTTP/1.1 goes through Amber::HTTP2::DualProtocolServer as an app's does (AC12/DESIGN.md
 # section 5). Each build gets an env_tag, which names its cells; base sets no environment.
 # Three sessions so each stays near an hour of wall time; they can run --alongside each other.
-#   /usr/bin/ruby cells/make_ac12_cells.rb [AC12 commit]   # default 66d1beea1 (the preliminary sessions)
+#   /usr/bin/ruby cells/make_ac12_cells.rb [AC12 commit]   # default 1f012a5f9 (the measured sessions; the smoke ran 66d1beea1)
 #   /usr/bin/ruby cells/make_ac12_cells.rb <sha> --suffix final   # writes cells/AC12-final-*.json
-AC12_COMMIT = ARGV[0] || "66d1beea1bb8f2b2a8c9d24791456bec9582af86"
+AC12_COMMIT = ARGV[0] || "1f012a5f97a7ced9e006e92b8c91976c6fc70e3f"
 SUFFIX = (i = ARGV.index("--suffix")) ? "-" + ARGV.fetch(i + 1) : ""
 FLAGS = ["--release", "--mcpu=x86-64-v2", "-Dbenchmark_diagnostics", "-Dbenchmark_tls_beryl"]
 DNEW = {"compiler" => "D-new", "build_flags" => FLAGS, "shards" => "dnew-beryl-7ae0e3b",
