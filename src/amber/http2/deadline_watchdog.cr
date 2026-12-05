@@ -69,12 +69,14 @@ module Amber::HTTP2
     end
 
     # Stops checking *connection*. A check of it that is running now queues
-    # no next one.
+    # no next one. Once no connection is left, the fiber ends now rather
+    # than at the due time it sleeps toward.
     def forget(connection : WatchedConnection) : Nil
       @lock.synchronize do
         @due_at_by_connection.delete(connection)
         @was_forgotten_during_check = true if connection.same?(@connection_being_checked)
         compact_when_stale
+        wake_fiber if @due_at_by_connection.empty?
       end
     end
 
@@ -109,10 +111,16 @@ module Amber::HTTP2
         @is_running = true
         spawn(name: "amber.http2.watchdog") { run }
       elsif is_new_first
-        select
-        when @wakeup.send(nil)
-        else
-        end
+        wake_fiber
+      end
+    end
+
+    # Wakes the fiber from its pause, unless a wakeup already waits for it.
+    # Runs under the lock.
+    private def wake_fiber : Nil
+      select
+      when @wakeup.send(nil)
+      else
       end
     end
 

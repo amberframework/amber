@@ -48,7 +48,26 @@ private def watchdog_eventually(timeout : Time::Span = 2.seconds, &) : Bool
   true
 end
 
+private def live_watchdog_fiber_count : Int32
+  count = 0
+  Fiber.unsafe_each { |fiber| count += 1 if fiber.name == "amber.http2.watchdog" && !fiber.dead? }
+  count
+end
+
 describe Amber::HTTP2::DeadlineWatchdog do
+  it "ends its fiber once the last connection is forgotten, not at the due time it sleeps toward" do
+    count_before = live_watchdog_fiber_count
+    watchdog = Amber::HTTP2::DeadlineWatchdog.new
+    connection = RecordingConnection.new("connection")
+    watchdog.check_at(connection, Time.instant + 1.hour)
+    live_watchdog_fiber_count.should eq count_before + 1
+    # The fiber now sleeps toward the due time an hour away.
+    sleep 20.milliseconds
+    watchdog.forget(connection)
+    watchdog_eventually { live_watchdog_fiber_count == count_before }.should be_true
+    connection.check_count.should eq 0
+  end
+
   it "checks connections in the order they fall due" do
     watchdog = Amber::HTTP2::DeadlineWatchdog.new
     list_of_check_labels = [] of String
