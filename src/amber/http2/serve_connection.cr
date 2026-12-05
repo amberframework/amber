@@ -96,13 +96,21 @@ module Amber::HTTP2
     # there (`Amber::Server::PeerPresence`).
     getter tcp_socket : IO
 
-    # Where the streams of this connection take their responses.
+    # Where the streams of this connection take their responses with
+    # request slots off.
     getter response_pool : ResponsePool
+    # The slot pool every stream's fresh output takes its buffer from, or
+    # `nil` with request slots off.
+    getter request_slot_pool : Amber::Server::RequestSlotPool?
     # The limits and timeouts this connection runs under.
     getter policy : ConnectionPolicy
 
     @lock = Mutex.new
+    @request_slot_source : Amber::Server::RequestSlotSource? = nil
     @streams = {} of Int32 => Stream
+    # The responses of streams whose handler has taken one and not yet
+    # given it back; their leases are released when the connection ends.
+    @list_of_responses_in_flight = Set(StreamResponse).new
     @list_of_new_streams = [] of Stream
     # Bytes dropped so far on each stream whose handler finished before its
     # request body did.
@@ -156,17 +164,25 @@ module Amber::HTTP2
     @read_buffer = Bytes.empty
     # Called once the connection is over (see `#when_over`).
     @when_over : Proc(Nil)? = nil
-    # The output, with its buffer, of the last request that finished
-    # cleanly, kept for the connection's next request so that request skips
-    # the server pool's lock (see `#take_response`); nil while a stream
-    # uses it or once the connection is over. Each request still gets its
-    # own `StreamResponse` and `OutputHandle`; no handler sees this output.
-    @spare_output : StreamResponse::StreamOutput? = nil
+    # With request slots off: the output, with its buffer, of the last
+    # request that finished cleanly (its response closed, its lease released
+    # with no write in flight), kept for the connection's next request so
+    # that request skips the server pool's lock (see `#take_response`); nil
+    # while a stream uses it, once the connection is over, and always with
+    # request slots on. The request that takes it binds its lease under a
+    # new generation and gets its own `StreamResponse` and `OutputHandle`;
+    # no handler sees this output.
+    @spare_output : StreamResponse::PooledStreamOutput? = nil
 
+    # collar: none, a connection is driven only over a live socket; the HTTP/2 fuzz and server specs drive it (request_slot_http2_fuzz_spec.cr, dual_protocol_server_spec.cr)
     def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
                    @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty,
-                   @inline_serve_limit : Time::Span = INLINE_SERVE_LIMIT)
+                   @inline_serve_limit : Time::Span = INLINE_SERVE_LIMIT,
+                   @request_slot_pool : Amber::Server::RequestSlotPool? = nil)
       @core = ::Mica::HTTP2::Connection.new(:server, @policy.limits)
+      if pool = @request_slot_pool
+        @request_slot_source = Amber::Server::RequestSlotSource.new(pool, pool.buffer_bytesize)
+      end
       @started_at = Time.instant
       @last_received_at = @started_at
       @remote_address = self.class.remote_address_of(@socket)
@@ -196,6 +212,7 @@ module Amber::HTTP2
     end
 
     # Serves the connection; returns once it is closed.
+    # collar: none, driven only over a live socket by the HTTP/2 fuzz and server specs (request_slot_http2_fuzz_spec.cr, dual_protocol_server_spec.cr)
     def perform : Nil
       spawn(name: "amber.http2.writer") { run_writer }
       spawn(name: "amber.http2.watchdog") { run_watchdog }
@@ -205,6 +222,7 @@ module Amber::HTTP2
       @reading_ended.receive unless run_reader(0)
     ensure
       shut_down
+      release_unfinished_responses
     end
 
     # Starts a graceful drain (RFC 9113 section 6.8): GOAWAY with the largest
@@ -278,6 +296,7 @@ module Amber::HTTP2
     # is raised. A tunnel (a WebSocket, say) passes the write timeout: its
     # writer is often another stream's fiber (a broadcast), which a client
     # that never opens the stream window would otherwise hold forever.
+    # collar: none, internal to a live connection; its waits, resets and finishes are driven by request_slot_http2_fuzz_spec.cr
     protected def send_response(stream : Stream, slice : Bytes, ends_stream : Bool, stall_timeout : Time::Span? = nil) : Nil
       remaining = slice
       stalls_until : Time::Instant? = nil
@@ -287,6 +306,12 @@ module Amber::HTTP2
         writes_inline = false
         @lock.synchronize do
           check_stream_open(stream)
+          # Bytes for a response another call already ended (a fiber the
+          # handler started, still writing after the handler returned) go
+          # nowhere; the writer learns it.
+          if stream.has_ended_response? && !remaining.empty?
+            raise StreamClosedError.new("HTTP/2 stream #{stream.id} has already ended its response")
+          end
           # A lone stream writes its own frames: no other stream's frames
           # would join them, so waking the writer would only add a hop.
           writes_inline = @streams.size <= 1
@@ -346,6 +371,90 @@ module Amber::HTTP2
       raise StreamClosedError.new(error.message)
     end
 
+    # Returns the response *stream*'s handler writes: around a fresh slot
+    # output with request slots on; otherwise around the connection's spare
+    # output when it holds one, or else around one from the server's pool.
+    protected def take_response(stream : Stream) : StreamResponse
+      response = new_response(stream)
+      @lock.synchronize { @list_of_responses_in_flight << response }
+      response
+    end
+
+    # Retires the response of a finished stream, releasing its lease and
+    # closing its handle for good, so a reference a handler kept raises on
+    # write and reaches no later request. With request slots off, when
+    # *keeps_output* and no write of the request was in flight at the
+    # release, the connection keeps the output as its spare; the server's
+    # pool takes it when the connection already holds one or is over. An
+    # output with a write still in flight (quarantined) is left to the
+    # collector. Returns `true` when no write of the request was in flight
+    # at the release; a response already retired repeats nothing and
+    # returns `true`.
+    # collar: none, internal to a live connection; every path is driven by request_slot_http2_fuzz_spec.cr and response_reuse_spec.cr, the tunnel hand-off by websocket_over_http2_spec.cr
+    protected def give_back_response(response : StreamResponse, keeps_output : Bool = true) : Bool
+      @lock.synchronize { @list_of_responses_in_flight.delete(response) }
+      retired = response.retire
+      return true unless retired
+      output, released_cleanly = retired
+      if released_cleanly && keeps_output && output.is_a?(StreamResponse::PooledStreamOutput)
+        keep_spare_output(output)
+      end
+      released_cleanly
+    end
+
+    # Keeps *output*, released cleanly, as the connection's spare, or gives
+    # it to the server's pool when the connection already holds one or is
+    # over.
+    # collar: none, called only by #give_back_response; the spare cases of response_reuse_spec.cr and spare_output_safety_spec.cr drive it
+    private def keep_spare_output(output : StreamResponse::PooledStreamOutput) : Nil
+      is_kept = @lock.synchronize do
+        if @spare_output.nil? && !@is_over
+          @spare_output = output
+          true
+        else
+          false
+        end
+      end
+      @response_pool.give_back_output(output) unless is_kept
+    end
+
+    # collar: none, called only by #take_response; the spare and slot cases of spare_output_safety_spec.cr and request_slot_http2_fuzz_spec.cr drive it
+    private def new_response(stream : Stream) : StreamResponse
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        if pool = @request_slot_pool
+          source = @request_slot_source || raise Amber::Server::RequestSlotLease::StateError.new("A connection with a slot pool has no slot source")
+          return StreamResponse.new(stream, StreamResponse::SlotStreamOutput.new(stream, source))
+        end
+      {% end %}
+      spare_output = @lock.synchronize do
+        output = @spare_output
+        @spare_output = nil
+        output
+      end
+      # A spare was released cleanly, so its lease binds; one that did not
+      # would be dropped.
+      if spare_output && (generation = spare_output.bind_for(stream))
+        return StreamResponse.new(stream, spare_output, spare_output.lease, generation)
+      end
+      @response_pool.take(stream)
+    end
+
+    # Releases the lease of every response a stream still holds once the
+    # connection has ended, as a backstop to `Stream#serve`, which releases
+    # its own on every path (design AC12, section 3.5). A handler still
+    # running finds its response retired: its next write raises `IO::Error`.
+    # Runs when the writer stops, which is when the connection is over even
+    # while `#perform`'s fiber still serves a stream inline, and again when
+    # `#perform` returns, for a response a stream took meanwhile.
+    private def release_unfinished_responses : Nil
+      list_of_responses = @lock.synchronize do
+        list = @list_of_responses_in_flight.to_a
+        @list_of_responses_in_flight.clear
+        list
+      end
+      list_of_responses.each(&.retire)
+    end
+
     # Copies request body bytes of *body* into *slice*: returns the count,
     # 0 at the end of the body, or nil when the caller must wait. The first
     # read of a body whose client sent `Expect: 100-continue` and is waiting
@@ -378,41 +487,9 @@ module Amber::HTTP2
       raise StreamClosedError.new(error.message)
     end
 
-    # Returns a new response for *stream*, around the connection's spare
-    # output when it holds one, or else around one from the server's pool.
-    protected def take_response(stream : Stream) : StreamResponse
-      spare_output = @lock.synchronize do
-        output = @spare_output
-        @spare_output = nil
-        output
-      end
-      return @response_pool.take(stream) unless spare_output
-      spare_output.attach(stream)
-      StreamResponse.new(stream, spare_output)
-    end
-
-    # Takes back the output of *response*, which finished cleanly, and
-    # closes the response's handle for good (`StreamResponse#release_output`),
-    # so a reference a handler kept raises on write and reaches no later
-    # request. The connection keeps the output as its spare; the server's
-    # pool takes it when the connection already holds one or is over.
-    protected def give_back_response(response : StreamResponse) : Nil
-      output = response.release_output
-      return unless output
-      is_kept = @lock.synchronize do
-        if @spare_output.nil? && !@is_over
-          @spare_output = output
-          true
-        else
-          false
-        end
-      end
-      @response_pool.give_back_output(output) unless is_kept
-    end
-
     # Returns the output the connection keeps for its next request, or nil
     # (for specs).
-    protected def spare_output : StreamResponse::StreamOutput?
+    protected def spare_output : StreamResponse::PooledStreamOutput?
       @lock.synchronize { @spare_output }
     end
 
@@ -771,6 +848,7 @@ module Amber::HTTP2
 
     # Writes what the core queues whenever woken, until the connection
     # closes; then closes the socket.
+    # collar: none, the writer fiber of a live connection; its end (spare returned, backstop run) is driven by spare_output_safety_spec.cr, response_reuse_spec.cr and request_slot_http2_fuzz_spec.cr
     private def run_writer : Nil
       loop do
         @writer_wakeup.receive
@@ -799,7 +877,10 @@ module Amber::HTTP2
       @response_pool.give_back_output(spare_output) if spare_output
       close_socket_lingering
       # The connection is over now, even while the fiber that called
-      # `#perform` still serves a stream inline.
+      # `#perform` still serves a stream inline: that stream's handler may
+      # run on, so the backstop retires every response still held here
+      # rather than after `#perform`'s own fiber is free again.
+      release_unfinished_responses
       if when_over = @when_over
         when_over.call
       end

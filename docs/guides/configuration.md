@@ -537,6 +537,59 @@ flood, HPACK bomb, control-frame floods) inside Mica's protocol core
 `max_streams_per_connection` with a graceful GOAWAY, and clients open a
 new one.
 
+#### Request slots (`server.request_slots`)
+
+Every HTTP/1.1 request gets a fresh response object, retired when the request
+ends, so a handler (or a fiber it started) that keeps a response can neither
+write into the next request's response nor read its headers. With
+`request_slots.enabled`, the response buffers also come from a pool mapped
+once per server process, outside the collector's heap: a response holds a
+slot only while it is being written, and an idle keep-alive connection holds
+none. A response that finds the pool empty takes a heap buffer and counts a
+slot miss; nothing waits for a slot.
+
+HTTP/2 streams share the same pool: with slots on, every stream gets a fresh
+response output that takes a slot at its first write and returns it when the
+stream ends, however it ends (finished, reset by the client, failed, or cut
+off with its connection). With slots off, streams take pooled outputs, each
+bound to one request at a time, so a fiber of a finished request that wakes
+late can never write into the stream that holds the output next.
+
+```yaml
+server:
+  request_slots:
+    enabled: false            # off by default for now
+    count: 4096               # unset: max_connections + 1,024, at most 16,384 (2,048 with no limit)
+    buffer_bytesize: 32768    # 4,096 to 1,048,576, rounded up to whole pages
+    trim_interval_seconds: 10 # above 0, at most 86,400; slots no request took since the last trim give their pages back
+    poison_on_release: false  # specs only: fill each returned slot with a marker; turns trimming off
+```
+
+The server logs the slot count, the buffer size and the address space it
+reserved at start. Request slots need Crystal 1.22 or later; on 1.20 and 1.21
+`validate!` refuses `enabled: true`.
+
+The calls on one response output (`write`, `flush`, `close`) run one at a
+time, so several fibers may write the same response; each call's bytes stay
+together. A fiber the handler started that is still writing when its request
+ends does not hold the request up: the response is retired at once, the
+fiber's write raises `IO::Error`, and the connection is closed instead of
+serving another request.
+
+On Crystal 1.22 and later, with request slots on or off, `request.body` in an
+HTTP/1.1 handler is an `Amber::Server::RetirableRequestBody`, which wraps the
+body stdlib built and refuses reads once the request has ended. Code that
+branches on the body's type (`is_a?(HTTP::FixedLengthContent)`, say) should
+look at `body.wrapped_body`, which is the stdlib body type:
+
+```crystal
+body = context.request.body
+body = body.wrapped_body if body.is_a?(Amber::Server::RetirableRequestBody)
+if body.is_a?(HTTP::FixedLengthContent)
+  # ...
+end
+```
+
 ### SessionConfig
 
 ```yaml
@@ -806,6 +859,11 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_SERVER_HTTP2_IDLE_TIMEOUT_SECONDS` | `server.http2.idle_timeout_seconds` |
 | `AMBER_SERVER_HTTP2_PING_TIMEOUT_SECONDS` | `server.http2.ping_timeout_seconds` |
 | `AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS` | `server.http2.drain_timeout_seconds` |
+| `AMBER_SERVER_REQUEST_SLOTS_ENABLED` | `server.request_slots.enabled` |
+| `AMBER_SERVER_REQUEST_SLOTS_COUNT` | `server.request_slots.count` |
+| `AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE` | `server.request_slots.buffer_bytesize` |
+| `AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS` | `server.request_slots.trim_interval_seconds` |
+| `AMBER_SERVER_REQUEST_SLOTS_POISON_ON_RELEASE` | `server.request_slots.poison_on_release` |
 | `AMBER_DATABASE_URL` or `DATABASE_URL` | `database.url` |
 | `AMBER_SESSION_KEY` | `session.key` |
 | `AMBER_SESSION_STORE` | `session.store` |

@@ -133,7 +133,9 @@ def target_snapshot
     when "@gc"
       cols = rest.split("\t").map(&:to_i)
       snap["gc"] = {"unix_ms" => cols[0], "heap_size" => cols[1], "free_bytes" => cols[2], "unmapped_bytes" => cols[3],
-                    "bytes_since_gc" => cols[4], "total_bytes" => cols[5], "gc_no" => cols[6]}
+                    "bytes_since_gc" => cols[4], "total_bytes" => cols[5], "gc_no" => cols[6],
+                    # AC12: responses that found the request slot pool empty (servers before AC12 write 7 columns).
+                    "slot_miss" => cols[7]}
     end
   end
   snap
@@ -281,7 +283,8 @@ def alloc_json(pre, post, requests)
   {"method" => "GC.stats total_bytes delta divided by completed requests (includes the sampler's once-a-second stats lines)",
    "total_bytes_delta" => bytes, "collections" => post["gc"]["gc_no"] - pre["gc"]["gc_no"], "completed_requests" => requests,
    "bytes_per_request" => requests.zero? ? nil : (bytes.to_f / requests).round(1),
-   "heap_size_before" => pre["gc"]["heap_size"], "heap_size_after" => post["gc"]["heap_size"]}
+   "heap_size_before" => pre["gc"]["heap_size"], "heap_size_after" => post["gc"]["heap_size"],
+   "slot_miss_delta" => post["gc"]["slot_miss"] && pre["gc"]["slot_miss"] ? post["gc"]["slot_miss"] - pre["gc"]["slot_miss"] : nil}
 end
 
 def per_connection_json(pre, smaps_path, sockstat_path, connections)
@@ -307,7 +310,7 @@ def gc_window(start_ms, finish_ms, path)
     ms = l.to_i
     ms >= start_ms && ms <= finish_ms
   end
-  File.write(path, "unix_ms\theap_size\tfree_bytes\tunmapped_bytes\tbytes_since_gc\ttotal_bytes\tgc_no\n" + lines.join)
+  File.write(path, "unix_ms\theap_size\tfree_bytes\tunmapped_bytes\tbytes_since_gc\ttotal_bytes\tgc_no\tslot_miss (AC12 servers only)\n" + lines.join)
 end
 
 def start_sampler(pid, sampler_dir)
@@ -465,7 +468,8 @@ def measured_run(cell, run_dir, first_of_variant, captures_setup = first_of_vari
   # A full handshake, with the certificate and its signature, on the P0 cells: oha's TLS client
   # resumes sessions (most ServerHellos in handshake/tls_handshakes.pcap carry pre_shared_key;
   # analyze.rb counts the share), so the new-connection run measures mostly resumed handshakes.
-  full_handshake_run(cell, run_dir, first_of_variant) if tls?(cell) && cell["payload"] == "P0" && cell["kind"] != "soak"
+  # A cells file may turn these off ("full_handshake_runs": false, AC12) when handshakes are not what it measures.
+  full_handshake_run(cell, run_dir, first_of_variant) if tls?(cell) && cell["payload"] == "P0" && cell["kind"] != "soak" && CONFIG.fetch("full_handshake_runs", true)
   tls_proof(cell, run_dir) if tls?(cell) && first_of_variant
   http2_probe(cell, run_dir) if http2?(cell) && first_of_variant
 
@@ -555,7 +559,9 @@ end
 def idle_cell(cell, dir)
   FileUtils.mkdir_p(dir)
   serve(cell, fresh: true)
-  sleep 10
+  # AC12 settles longer ("idle_settle_seconds") so the request slots the warmup touched are
+  # trimmed before the level-0 reading.
+  sleep CONFIG.fetch("idle_settle_seconds", 10)
   levels = CONFIG.fetch("idle_levels")
   pause = CONFIG.fetch("idle_pause_seconds")
   batch = CONFIG.fetch("idle_batch", 250)
@@ -602,7 +608,8 @@ def idle_cell(cell, dir)
           end
         when "AT", "STOPPED"
           held = event[0] == "AT" ? event[2].to_i : event[1].to_i
-          sleep [pause / 2, 15].min
+          # AC12 reads after "idle_read_delay_seconds" (past the request slot trim interval).
+          sleep CONFIG.fetch("idle_read_delay_seconds", [pause / 2, 15].min)
           snap = target_snapshot
           File.open(File.join(dir, "slab.txt"), "a") { |f| f.puts "== #{event[0]} #{event[1]}", slab_text }
           rows << {"label" => "#{event[0]} #{event[1]}", "held" => held, "snapshot" => snap}
@@ -674,7 +681,7 @@ def write_idle_files(dir, rows, base, levels, pause, batch, result)
      }}
   end
   File.write(File.join(dir, "idle.json"), JSON.pretty_generate({
-    "method" => "fresh server, warmed with 15 s of P0 at 16 connections, settled 10 s; the holder opens keep-alive connections in batches of #{batch}, each completes its handshake and one GET, then idles; the harness approves each next batch only while the server is the same process and the target's MemAvailable is above the floor; at each level the target is read after half the pause (at most 15 s); per-connection bytes are (value at the level - value at level 0) / connections held",
+    "method" => "fresh server, warmed with 15 s of P0 at 16 connections, settled #{CONFIG.fetch("idle_settle_seconds", 10)} s; the holder opens keep-alive connections in batches of #{batch}, each completes its handshake and one GET, then idles; the harness approves each next batch only while the server is the same process and the target's MemAvailable is above the floor; at each level the target is read after #{CONFIG.fetch("idle_read_delay_seconds", [pause / 2, 15].min)} s; per-connection bytes are (value at the level - value at level 0) / connections held",
     "levels" => levels, "pause_seconds" => pause, "batch" => batch, "memory_floor_kb" => IDLE_MEMORY_FLOOR_KB,
     "outcome" => result["outcome"], "memory_stop" => result["memory_stop"], "server_lost" => result["server_lost"],
     "rows" => per_level}) + "\n")

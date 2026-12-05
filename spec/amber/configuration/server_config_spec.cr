@@ -432,6 +432,29 @@ module Amber::Configuration
         config.secret_key_base = "a-very-long-secret-key-that-is-at-least-32-chars"
         config.validate! # should not raise
       end
+
+      context "at the boundary: server.request_slots at its smallest and largest buffer" do
+        it "accepts buffer_bytesize 4,096 and 1,048,576 with count 16,384" do
+          {RequestSlotsConfig::MIN_BUFFER_BYTESIZE, RequestSlotsConfig::MAX_BUFFER_BYTESIZE}.each do |buffer_bytesize|
+            config = ServerConfig.new
+            config.request_slots.count = Amber::Server::RequestSlotPool::MAX_COUNT
+            config.request_slots.buffer_bytesize = buffer_bytesize
+            config.validate!.should be_nil
+          end
+        end
+      end
+
+      context "just past the boundary: server.request_slots one byte outside its buffer range" do
+        it "raises ConfigurationError naming server.request_slots.buffer_bytesize" do
+          {4_095, 1_048_577}.each do |buffer_bytesize|
+            config = ServerConfig.new
+            config.request_slots.buffer_bytesize = buffer_bytesize
+            expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
+              config.validate!
+            end
+          end
+        end
+      end
     end
   end
 
