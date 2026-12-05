@@ -15,14 +15,13 @@
   connections, h2load `-m 1`) server CPU per request fell from 30.2 to
   27.7 µs for the empty-body GET and from 64.7 to 60.4 µs for schema JSON,
   against 23.1 and 53.7 µs over HTTP/1.1 on the same server.
-
 - **HTTP/2 at one stream per connection, objects reused (Round 28, AC11).**
   A connection reuses its response for the next lone request, a response is
   made without the `Output` stdlib's constructor makes and drops, common
   response field names lowercase into shared Strings, and the connection
   uses Mica's buffer-reusing block forms. A request body that arrives in one
   DATA frame is kept as Mica hands it over, with no copy and no queue; a
-  streamed body still queues its frames. With Mica's lone-stream fast paths
+  streamed body still queues its frames. With Mica 0.6.0's lone-stream fast paths
   (a spare stream object, a closed-stream ring, header blocks decoded in
   place, and fields from the HPACK tables checked once per connection), on
   the $4 droplet (TLS 1.3, 16 connections, h2load `-m 1`) server CPU per
@@ -31,7 +30,89 @@
   1,687 and from 14,279 to 10,512 bytes per request. HTTP/2 at one stream
   is now 8-13% above HTTP/1.1 on the same server for the GET and 2-6% for
   schema JSON, from 28% and 20%.
-
+- **`Amber::HTTP2::Client` tells the caller when a request was sent
+  again.** `exec`, `get`, `post` and the other verbs now return
+  `Amber::HTTP2::Client::Response`, a subclass of `HTTP::Client::Response`,
+  and the block forms yield one; `response.was_retried?` is true when the
+  request went out more than once before this answer (the server refused
+  it with REFUSED_STREAM or above a GOAWAY's last stream id, or a reused
+  HTTP/1.1 connection turned out closed before any response byte). Code
+  that types the result as `HTTP::Client::Response` keeps working.
+- **Separate timeouts for the response head and the body.**
+  `Amber::HTTP2::Client#response_head_timeout` bounds the wait for a
+  response's whole head (the HTTP/1.1 status line and header fields
+  however many reads they take, or the HTTP/2 header block), and
+  `#body_read_timeout` bounds each read of its body. Both are constructor
+  options and properties, `Time::Span?`, and default to nil, which
+  keeps `read_timeout` as the bound, as before;
+  `read_timeout` still bounds the waits while the request is sent, and
+  `request_timeout` still caps the whole request. A timeout names the
+  bound that ran out ("within the response head timeout of ...").
+- **An HTTP/2 handler can reset its own stream.**
+  `Amber::HTTP2::StreamResponse#reset_stream_with_internal_error` sends
+  RST_STREAM INTERNAL_ERROR on that request's stream only, for a handler
+  that cannot finish a response it has begun (a proxy whose upstream
+  failed after the head went out), so the client sees the response fail
+  instead of a body that looks complete. The connection and its other
+  streams carry on.
+- **Post-quantum key exchange on the HTTPS listener.**
+  `server.ssl.key_exchange_groups` accepts `X25519MLKEM768` (the hybrid of
+  ML-KEM-768 and X25519, draft-ietf-tls-ecdhe-mlkem), and the default list
+  is now `["X25519MLKEM768", "x25519", "secp256r1"]`: a browser or
+  Cloudflare that offers the hybrid gets it. A client that supports the
+  hybrid but sent no key share for it gets one HelloRetryRequest; a client
+  that does not list it gets X25519 in the same round trip. An app that
+  wants classical groups only lists `x25519` and `secp256r1`.
+- **Idle keep-alive connections give way under pressure.**
+  `server.keep_alive_timeout_under_pressure_seconds` (or
+  `AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS`, default 0 =
+  off): while the server holds at least 90% of `max_connections` open,
+  the connection reaper closes keep-alive connections that have waited
+  longer than this for their next request, instead of waiting out
+  `keep_alive_timeout_seconds`, so idle clients cannot hold every slot
+  while new ones wait in the listen backlog.
+- **`Amber::HTTP2::Client` keeps an HTTP/1.1 connection only after a clean
+  exchange.** A connection is closed, never kept for the next request, after
+  any exception of any class while the request is sent or its head read
+  (a malformed head now raises `InvalidResponseError`), when the caller's
+  block raises or returns before the end of the body (the client no longer
+  reads up to 64 KiB of a body the caller left; `MAX_HTTP1_DRAIN_BYTESIZE`
+  is gone), when the response is not framed by a length or a complete
+  chunked body, when the response body cannot be decoded, and when bytes
+  the server sent wait unread. Over TLS a session is kept only when Beryl
+  holds no unread byte (decrypted or still encrypted), the kernel receive
+  queue is empty and the socket read buffer is empty. An idle
+  connection is used again only within `http1_idle_timeout` (default 30 s)
+  and after a probe of its socket that never waits (recv(2) with
+  `MSG_PEEK | MSG_DONTWAIT`) finds it open and empty. A request whose
+  reused connection failed before any response byte is sent once more on a
+  newly opened connection: GET, HEAD, OPTIONS, TRACE and requests carrying
+  `Idempotency-Key` or `X-Idempotency-Key` after any such failure, any
+  other method only when the connection accepted no byte of it (its first
+  write failed with `EPIPE` or `ECONNRESET`). A timeout, or a failure on a
+  new connection, is never retried. A request with a body qualifies only
+  with `should_replay_rewindable_bodies_after_stale_reuse = true` and an
+  `IO::Memory` or `File` body, which the client rewinds.
+  `should_add_a_default_user_agent = false` sends no `User-Agent` when the
+  caller set none.
+- **Beryl 0.2.8.** Amber depends on Beryl 0.2.8 (commit `d56f0d1`, release
+  tarball sha256 `70f9cec6ead34c79231f2e9be6494c5ff3b255071bc8c684ef7cbfd9c0da8eeb`,
+  pinned by checksum in `shard.lock`), up from 0.2.6. From 0.2.7, an idle
+  HTTPS connection holds less memory: on a 512 MB droplet with 1,000 idle
+  TLS 1.3 connections, process memory per connection fell from 67.1 KB to
+  40.3 KB, because the handshake runs in its own fiber and gives its deep
+  stack pages back, and the buffers sized for the handshake are released
+  when it ends. Each handshake flight goes out in one write. From 0.2.8,
+  `Beryl::TLS::Socket#holds_unread_bytes?` reports any byte the peer sent
+  that waits in the socket unread, which lets `Amber::HTTP2::Client` keep
+  TLS HTTP/1.1 connections (above).
+- **Mica 0.6.0.** Amber depends on Mica 0.6.0 (commit `f190263`, release
+  tarball sha256 `8b24cf14bed7b4fd2fcd24f8c1a3ae28ce5916deedfa368e0405bb8711744e1f`,
+  pinned by checksum in `shard.lock`), up from 0.5.0. Its HTTP/2 connection
+  core has the buffer-reusing block forms of `receive_data` and
+  `data_to_send` and the lone-stream fast paths that the object-reuse entry
+  above builds on; the forms without a block, and every existing behavior,
+  are unchanged.
 - **WebSocket text messages as reused bytes (Round 28, AC11).** Every
   socket connection is now an `Amber::WebSockets::Connection`, Crystal's
   `HTTP::WebSocket` with a text path that allocates nothing per message:

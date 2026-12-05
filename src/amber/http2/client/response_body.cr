@@ -6,8 +6,8 @@ module Amber::HTTP2
     # The connection's reader fiber hands each DATA frame's bytes to the
     # stream; a read takes them in order, credits them back to the server
     # (WINDOW_UPDATE), and waits while none have arrived, as long as the
-    # request's clock allows (the read timeout, and the request timeout
-    # when one is set). A caller that reads slowly holds the server back by flow
+    # request's clock allows (the body read timeout, and the request
+    # timeout when one is set). A caller that reads slowly holds the server back by flow
     # control, so at most the stream's window is ever buffered.
     #
     # At the end of the body the trailer fields, if any, join the
@@ -36,9 +36,9 @@ module Amber::HTTP2
             finish if count == 0
             return count
           end
-          unless @stream.wait_for_wakeup(@clock.next_wait)
+          unless @stream.wait_for_wakeup(@clock.next_wait(RequestClock::Phase::ReadingBody))
             close
-            raise @clock.timeout_error("No HTTP/2 response bytes arrived on stream #{@stream.id}")
+            raise @clock.timeout_error("No HTTP/2 response bytes arrived on stream #{@stream.id}", RequestClock::Phase::ReadingBody)
           end
         end
       end

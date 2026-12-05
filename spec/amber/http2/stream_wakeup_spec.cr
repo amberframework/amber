@@ -27,6 +27,44 @@ private def channel_bytesize : Int64
   allocated_bytes_per_call { Channel(Nil).new(1) }
 end
 
+# Spec-only access to a server stream's wakeups. The connection's reader
+# records wakes under the connection's lock; these do the same.
+class Amber::HTTP2::Stream
+  def spec_wake : Nil
+    @connection.synchronize { wake }
+  end
+
+  def spec_wake_sender : Nil
+    @connection.synchronize { wake_sender }
+  end
+
+  def spec_has_wakeup_channel? : Bool
+    !@wakeup.nil?
+  end
+end
+
+# Runs the block in its own fiber; returns whether it finished within
+# *time_limit*.
+private def finishes_within?(time_limit : Time::Span, &block : ->) : Bool
+  done = Channel(Nil).new(1)
+  spawn do
+    block.call
+    done.send(nil)
+  end
+  select
+  when done.receive
+    true
+  when timeout(time_limit)
+    false
+  end
+end
+
+private def new_ordinary_server_stream : Amber::HTTP2::Stream
+  policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
+  connection = Amber::HTTP2::ServeConnection.new(IO::Memory.new, StreamWakeupSpecHandler.new, policy)
+  Amber::HTTP2::Stream.new(connection, 1, [] of ::Mica::HPACK::Header, false)
+end
+
 describe "the wakeups of an HTTP/2 stream" do
   it "allocates no wakeup Channel for an ordinary server request stream that never waits" do
     policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
@@ -53,5 +91,44 @@ describe "the wakeups of an HTTP/2 stream" do
     per_ordinary_stream = allocated_bytes_per_call { |index| Amber::HTTP2::Client::Stream.new(index * 2 + 1) }
     per_tunnel_stream = allocated_bytes_per_call { |index| Amber::HTTP2::Client::Stream.new(index * 2 + 1, carries_tunnel: true) }
     (per_tunnel_stream - per_ordinary_stream).should be >= per_channel // 2
+  end
+
+  it "keeps a wake sent before an ordinary stream's first wait, for its read wait and its send wait" do
+    stream = new_ordinary_server_stream
+
+    stream.spec_wake
+    finishes_within?(1.second) { stream.wait_for_wakeup }.should be_true
+    stream.spec_has_wakeup_channel?.should be_false
+
+    stream.spec_wake_sender
+    woken = nil
+    finishes_within?(1.second) { woken = stream.wait_for_send_wakeup(1.second) }.should be_true
+    woken.should be_true
+    stream.spec_has_wakeup_channel?.should be_false
+  end
+
+  it "makes an ordinary stream's second wait with no wake wait for one" do
+    stream = new_ordinary_server_stream
+    stream.spec_wake
+    finishes_within?(1.second) { stream.wait_for_wakeup }.should be_true
+
+    stream.wait_for_send_wakeup(10.milliseconds).should be_false
+
+    reader_done = Channel(Nil).new(1)
+    spawn do
+      stream.wait_for_wakeup
+      reader_done.send(nil)
+    end
+    select
+    when reader_done.receive
+      fail "the read wait returned with no wake"
+    when timeout(20.milliseconds)
+    end
+    stream.spec_wake
+    select
+    when reader_done.receive
+    when timeout(1.second)
+      fail "the read wait missed the wake sent while it waited"
+    end
   end
 end

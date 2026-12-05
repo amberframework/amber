@@ -12,12 +12,10 @@ license: MIT
 dependencies:
   mica:
     github: amberframework/mica
-    # Unreleased: Mica main (mica#58 merged) plus the lone-stream fast paths (branch
-    # perf/http2-lone-stream-fast-paths); moves to the release tag once out.
-    commit: 26ee22d85cdd3f2e0c65661e534e103de6d2cbae
+    version: "0.6.0"
   beryl:
     github: amberframework/beryl
-    version: "0.2.6"
+    version: "0.2.8"
 
 development_dependencies:
   ameba:

@@ -415,6 +415,75 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
+  # Design EDGE1 gap G8, spec shortens_idle_keep_alive_under_pressure.
+  it "shortens idle keep-alive under pressure, so a new client is served while idle clients hold every slot" do
+    limit = Amber::Server::ConnectionLimit.new(10)
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, keep_alive_under_pressure: 300.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit, timeouts, reaper_interval: 50.milliseconds)
+    port = listen_on_loopback(server)
+    list_of_idle_sockets = [] of TCPSocket
+    begin
+      10.times do
+        socket = TCPSocket.new("127.0.0.1", port)
+        list_of_idle_sockets << socket
+        keep_alive_request(socket).body.should eq "ok"
+      end
+      wait_for_open_connections(limit, 10)
+
+      # Every slot is held by an idle keep-alive connection, so the new
+      # client waits in the backlog until the reaper sheds idle ones: each
+      # scan that finds at least 90% of the slots open closes every
+      # keep-alive connection idle longer than the shortened timeout. The
+      # connections went idle one after another, so a scan may close only
+      # some of them before the server drops below 90%.
+      started_at = Time.instant
+      new_socket = TCPSocket.new("127.0.0.1", port)
+      begin
+        new_socket.read_timeout = 5.seconds
+        keep_alive_request(new_socket).body.should eq "ok"
+      ensure
+        new_socket.close
+      end
+      (Time.instant - started_at).should be < 3.seconds
+
+      closed_count = list_of_idle_sockets.count do |socket|
+        socket.read_timeout = 100.milliseconds
+        begin
+          socket.gets.nil?
+        rescue IO::TimeoutError
+          false
+        end
+      end
+      closed_count.should be >= 2
+    ensure
+      list_of_idle_sockets.each(&.close)
+      server.close
+    end
+  end
+
+  it "keeps idle keep-alive connections to keep_alive while the server is below 90% of its slots" do
+    limit = Amber::Server::ConnectionLimit.new(20)
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, keep_alive_under_pressure: 100.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit, timeouts, reaper_interval: 50.milliseconds)
+    port = listen_on_loopback(server)
+    list_of_idle_sockets = [] of TCPSocket
+    begin
+      5.times do
+        socket = TCPSocket.new("127.0.0.1", port)
+        socket.read_timeout = 5.seconds
+        list_of_idle_sockets << socket
+        keep_alive_request(socket).body.should eq "ok"
+      end
+      sleep 600.milliseconds
+      list_of_idle_sockets.each do |socket|
+        keep_alive_request(socket).body.should eq "ok"
+      end
+    ensure
+      list_of_idle_sockets.each(&.close)
+      server.close
+    end
+  end
+
   it "keeps a connection open while its keep-alive requests arrive within the timeout" do
     timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 500.milliseconds, request_head: 500.milliseconds)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, nil, timeouts)
@@ -846,6 +915,43 @@ describe Amber::Server::ConnectionReaper do
     reaper.connection_count.should eq 0
   end
 
+  it "under pressure closes only connections that have waited for their next request longer than keep_alive_under_pressure" do
+    limit = Amber::Server::ConnectionLimit.new(10)
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, request_head: 1.hour, keep_alive_under_pressure: 200.milliseconds)
+    reaper = Amber::Server::ConnectionReaper.new(timeouts, connection_limit: limit)
+    idle = IO::Memory.new
+    reading_head = IO::Memory.new
+    reaper.register(idle, idle).await_next_request
+    reaper.register(reading_head, reading_head)
+
+    8.times { limit.take_slot }
+    reaper.under_pressure?.should be_false
+    reaper.close_connections_past_deadline(Time.instant + 300.milliseconds)
+    idle.closed?.should be_false
+
+    limit.take_slot
+    reaper.under_pressure?.should be_true
+    reaper.close_connections_past_deadline(Time.instant + 100.milliseconds)
+    idle.closed?.should be_false
+    reaper.close_connections_past_deadline(Time.instant + 300.milliseconds)
+    wait_until { idle.closed? }.should be_true
+    reading_head.closed?.should be_false
+  end
+
+  it "keeps the start of the wait for the next request across the response's last flush" do
+    deadline = Amber::Server::ConnectionDeadline.new(IO::Memory.new, Amber::Server::ConnectionTimeouts.new(write: 1.hour), Time.instant)
+    deadline.start_handling_request
+    deadline.await_next_request
+    sleep 50.milliseconds
+    deadline.writing_response { }
+    deadline.idle_longer_than?(20.milliseconds, Time.instant).should be_true
+  end
+
+  it "is never under pressure without a connection limit" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.millisecond))
+    reaper.under_pressure?.should be_false
+  end
+
   it "never closes a connection that has been handed off" do
     reaper = Amber::Server::ConnectionReaper.new(every_timeout(1.millisecond))
     io = IO::Memory.new
@@ -1129,6 +1235,15 @@ describe Amber::Server do
       server.timeouts.request_head.should eq 10.seconds
       server.timeouts.request_body.should eq 30.seconds
       server.timeouts.write.should eq 30.seconds
+      server.reaper.should_not be_nil
+    end
+
+    it "applies the keep-alive timeout under pressure" do
+      server_settings = Amber::Configuration::ServerConfig.new
+      server_settings.max_connections = 2_000
+      server_settings.keep_alive_timeout_under_pressure_seconds = 5
+      server = Amber::Server.instance.build_http_server(server_settings).as(Amber::Server::HTTPServerWithConnectionLimits)
+      server.timeouts.keep_alive_under_pressure.should eq 5.seconds
       server.reaper.should_not be_nil
     end
 

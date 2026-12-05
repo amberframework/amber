@@ -154,7 +154,7 @@ module Amber
                      reaper_interval : Time::Span = ConnectionReaper::DEFAULT_INTERVAL)
         super(handler, http2_settings)
         if @timeouts.any?
-          reaper = ConnectionReaper.new(@timeouts, reaper_interval)
+          reaper = ConnectionReaper.new(@timeouts, reaper_interval, @connection_limit)
           @reaper = reaper
           @processor = RequestProcessorWithDeadlines.new(handler, reaper)
         end
