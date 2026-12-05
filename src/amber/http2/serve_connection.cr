@@ -46,9 +46,6 @@ module Amber::HTTP2
   # `OUTBOUND_HIGH_WATER_BYTESIZE`, waits until the client opens the window
   # or the writer drains the queue.
   class ServeConnection
-    # Bytes read from the socket at once.
-    READ_BUFFER_BYTESIZE = 65_536
-
     # Response bytes queued in the core, not yet taken by the writer, past
     # which handlers wait: it bounds the memory a client that reads slowly
     # can hold on the server.
@@ -153,7 +150,9 @@ module Amber::HTTP2
     # Signaled when the last reader stops, for `#perform`, whose own reader
     # may have handed reading off.
     @reading_ended = Channel(Nil).new(1)
-    @read_buffer = Bytes.empty
+    # One buffer per connection: a reader that handed reading off never
+    # reads again, so its successor reads into the same one.
+    @read_buffer = ReadBuffer.new
     # Called once the connection is over (see `#when_over`).
     @when_over : Proc(Nil)? = nil
     # The output, with its buffer, of the last request that finished
@@ -482,14 +481,13 @@ module Amber::HTTP2
       if generation == 0 && !@list_of_early_bytes.empty?
         return false unless receive(@list_of_early_bytes, generation)
       end
-      # One buffer per connection: a reader that handed reading off never
-      # reads again, so its successor takes the same buffer.
-      @read_buffer = Bytes.new(READ_BUFFER_BYTESIZE) if @read_buffer.empty?
-      buffer = @read_buffer
+      read_buffer = @read_buffer
       loop do
+        buffer = read_buffer.bytes
         count = @socket.read(buffer)
         break if count == 0
         return false unless receive(buffer[0, count], generation)
+        read_buffer.record_read(count)
       end
       true
     rescue error : IO::Error
