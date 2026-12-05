@@ -559,6 +559,8 @@ def session(cells_path, alongside)
         end,
         "h2tools" => plan["h2tools"] ? true : false, "h2load_groups" => LOCK.dig("h2tools", "h2load_groups"), "h2load_threads" => plan.fetch("h2load_threads", 4),
         "max_concurrent_streams" => plan.fetch("max_concurrent_streams", 256), "full_handshake_clients" => plan.fetch("full_handshake_clients", 16),
+        "full_handshake_runs" => plan.fetch("full_handshake_runs", true),
+        "idle_settle_seconds" => plan.fetch("idle_settle_seconds", 10), "idle_read_delay_seconds" => plan.fetch("idle_read_delay_seconds", [plan.fetch("idle_pause_seconds", 30) / 2, 15].min),
       }
       ssh!(loadgen["public_ip"], "cat > /opt/amber-bench/run_config.json <<'EOF'\n#{JSON.pretty_generate(config)}\nEOF")
       log "pair#{k} cells starting"
