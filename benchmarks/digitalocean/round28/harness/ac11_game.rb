@@ -94,6 +94,11 @@ def ac11_dry_run(cells_path, kit_repo, alongside = [])
                                   .map { |name, body| "#{name} #{body[/^    version: (\S+)/, 1]}" }
     puts "Amber's runtime shards for the relay build (minecart install --frozen, sha256 #{LOCK.dig("local_tools", "minecart", "sha256")[0, 12]}...): #{runtime.empty? ? "none" : runtime.join(", ")}"
   end
+  begin
+    puts "minecart (tools.lock.json local_tools, checked before droplets): #{verified_minecart} matches its pin"
+  rescue => e
+    puts "minecart: #{e.message}  <- the session refuses before creating droplets"
+  end
   puts "compiler #{plan["compiler"]}: #{LOCK.dig("compilers", plan["compiler"], "homebrew", "compiler_version") || LOCK.dig("compilers", plan["compiler"], "download")}"
   puts "relay flags: #{plan["relay_build_flags"].join(" ")}; generator flags: #{plan["generator_build_flags"].join(" ")}"
   builder_roles(plan).each do |compiler, role|
@@ -192,6 +197,12 @@ if __FILE__ == $PROGRAM_NAME
     session_plan = JSON.parse(File.read(cells_path))
     check_transport_cells!(session_plan)
     abort "refusing to start: kit_commit is not on the kit's origin/#{session_plan["kit_commit_on_branch"]} (git fetch the kit, or set the merge commit)" unless kit_commit_on_branch?(session_plan, File.expand_path(ARGV.fetch(1)))
+    # minecart runs only after the droplets are built (install_shards); check its pin before any exist.
+    begin
+      verified_minecart
+    rescue => e
+      abort "refusing to start: #{e.message}"
+    end
     alongside_index = ARGV.index("--alongside")
     ac5_session(cells_path, ARGV.fetch(1), alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [],
                 runner: "run_ac11_cells.rb") { |plan, pair| ac11_run_config(plan, pair) }
