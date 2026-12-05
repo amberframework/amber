@@ -46,9 +46,6 @@ module Amber::HTTP2
   # `OUTBOUND_HIGH_WATER_BYTESIZE`, waits until the client opens the window
   # or the writer drains the queue.
   class ServeConnection
-    # Bytes read from the socket at once.
-    READ_BUFFER_BYTESIZE = 65_536
-
     # Response bytes queued in the core, not yet taken by the writer, past
     # which handlers wait: it bounds the memory a client that reads slowly
     # can hold on the server.
@@ -161,7 +158,9 @@ module Amber::HTTP2
     # Signaled when the last reader stops, for `#perform`, whose own reader
     # may have handed reading off.
     @reading_ended = Channel(Nil).new(1)
-    @read_buffer = Bytes.empty
+    # One buffer per connection: a reader that handed reading off never
+    # reads again, so its successor reads into the same one.
+    @read_buffer = ReadBuffer.new
     # Called once the connection is over (see `#when_over`).
     @when_over : Proc(Nil)? = nil
     # With request slots off: the output, with its buffer, of the last
@@ -192,6 +191,14 @@ module Amber::HTTP2
       # no fiber waits on such a client forever.
       socket = @socket
       socket.write_timeout = @policy.write_timeout if socket.responds_to?(:write_timeout=)
+      # The reader's `ReadBuffer` is the connection's only read buffer: a
+      # buffered socket (plaintext h2c on an h2-only listener) reads straight
+      # into it instead of making its own 32 KiB buffer and copying out of it
+      # for every read under 16 KiB. On a port shared with HTTP/1.1 the
+      # preface check's `peek` has already made that buffer; turning
+      # buffering off stops the copies but does not free it. Bytes it already
+      # buffered are still read first.
+      socket.read_buffering = false if socket.is_a?(IO::Buffered)
     end
 
     # Returns the peer address of *socket*, or nil when it has none (or lost
@@ -559,14 +566,13 @@ module Amber::HTTP2
       if generation == 0 && !@list_of_early_bytes.empty?
         return false unless receive(@list_of_early_bytes, generation)
       end
-      # One buffer per connection: a reader that handed reading off never
-      # reads again, so its successor takes the same buffer.
-      @read_buffer = Bytes.new(READ_BUFFER_BYTESIZE) if @read_buffer.empty?
-      buffer = @read_buffer
+      read_buffer = @read_buffer
       loop do
+        buffer = read_buffer.bytes
         count = @socket.read(buffer)
         break if count == 0
         return false unless receive(buffer[0, count], generation)
+        read_buffer.record_read(count)
       end
       true
     rescue error : IO::Error
