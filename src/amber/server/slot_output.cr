@@ -16,12 +16,14 @@ module Amber
       # first response.
       getter connection_lease : HeapRequestSlotLease?
 
+      # collar: none, internal (:nodoc:) source used only by SlotOutput; covered through SlotOutput and the leak fuzz
       def initialize(@pool : RequestSlotPool?, buffer_bytesize : Int32)
         @buffer_bytesize = (pool = @pool) ? pool.buffer_bytesize : buffer_bytesize
       end
 
       # Binds a lease for *owner*, which is counted on it as its first
       # writer. Returns the lease and the generation it was bound under.
+      # collar: none, internal (:nodoc:) source used only by SlotOutput; covered through SlotOutput and the leak fuzz
       def bind(owner : RequestSlotOwner) : {RequestSlotLease, UInt64}
         if pool = @pool
           if slot = pool.try_take

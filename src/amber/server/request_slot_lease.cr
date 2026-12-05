@@ -114,11 +114,19 @@ module Amber
       # Ends one write in flight under *generation*; the last writer to
       # leave a released lease returns its buffer.
       def leave(generation : UInt64) : Nil
-        previous = @word.sub(1_u64)
-        unless self.class.generation_of(previous) == generation && previous & WRITER_MASK > 0
-          raise StateError.new("Request slot left under generation #{generation} in state #{self.class.describe(previous)}")
+        current = @word.get
+        loop do
+          # Checked before the word changes, so a leave with no write in
+          # flight, or under a stale generation, raises and leaves the word
+          # as it was.
+          unless self.class.generation_of(current) == generation && current & WRITER_MASK > 0
+            raise StateError.new("Request slot left under generation #{generation} in state #{self.class.describe(current)}")
+          end
+          current, swapped = @word.compare_and_set(current, current - 1_u64)
+          next unless swapped
+          returned if current & (RELEASED_BIT | WRITER_MASK) == RELEASED_BIT | 1_u64
+          return
         end
-        returned if previous & (RELEASED_BIT | WRITER_MASK) == RELEASED_BIT | 1_u64
       end
 
       # Releases the binding *owner* made under *generation*. Returns `true`
@@ -193,6 +201,7 @@ module Amber
       # Fills *bytesize* bytes at *buffer* with a marker naming *index* and
       # *generation*, so a stale-tail bug shows up as a recognizable marker
       # in another request's bytes (design S7).
+      # collar: none, called only by RequestSlotLease#leave and #release, whose collared specs drive it (request_slot_lease_spec.cr)
       protected def self.poison(buffer : UInt8*, bytesize : Int32, index : Int32, generation : UInt64) : Nil
         marker = "<#{POISON_MARKER}:#{index}:#{generation}>".to_slice
         offset = 0
@@ -218,6 +227,7 @@ module Amber
         super(GC.malloc_atomic(bytesize.to_u32).as(UInt8*), bytesize)
       end
 
+      # collar: none, called only by RequestSlotLease#leave and #release, whose collared specs drive it (request_slot_lease_spec.cr)
       protected def returned : Nil
         RequestSlotLease.poison(buffer, bytesize, -1, generation) if @poison_on_release
       end
@@ -233,6 +243,7 @@ module Amber
         @word = Atomic(UInt64).new(0_u64)
       end
 
+      # collar: none, called only by RequestSlotLease#leave and #release, whose collared specs drive it (request_slot_lease_spec.cr)
       protected def returned : Nil
         raise StateError.new("The retired marker is never bound")
       end
@@ -255,6 +266,7 @@ module Amber
         super(buffer, bytesize)
       end
 
+      # collar: none, called only by RequestSlotLease#leave and #release, whose collared specs drive it (request_slot_lease_spec.cr)
       protected def returned : Nil
         RequestSlotLease.poison(buffer, bytesize, @index, generation) if @pool.poison_on_release?
         @pool.give_back(self)
