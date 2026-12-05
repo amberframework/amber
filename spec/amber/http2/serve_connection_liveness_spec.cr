@@ -188,10 +188,8 @@ describe Amber::HTTP2::ServeConnection do
     connection.when_over { is_over_called.send(nil) }
     performed = Channel(Nil).new(1)
     spawn(name: "liveness spec perform") do
-      begin
-        connection.perform
-      rescue
-      end
+      connection.perform
+    ensure
       performed.send(nil)
     end
     sleep 50.milliseconds
