@@ -1145,3 +1145,116 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
     end
   end
 end
+
+# Keeps the response of an extended CONNECT and, from inside the tunnel its
+# upgrade opened, tries every way the kept response could reach the stream
+# (design S4a); reports each outcome, then writes "tunnel open" to the
+# tunnel.
+private class H2KeptResponseTunnelHandler
+  include HTTP::Handler
+
+  getter list_of_outcomes = Channel(Array(String)).new(1)
+
+  def call(context : HTTP::Server::Context) : Nil
+    kept = context.response
+    kept.status = :ok
+    kept.upgrade do |io|
+      list_of_outcomes = [] of String
+      list_of_outcomes << outcome { kept.print "from the kept response"; kept.flush }
+      list_of_outcomes << outcome { kept.output.write "from the kept output".to_slice }
+      list_of_outcomes << outcome { kept.upgrade { |_io| } }
+      list_of_outcomes << outcome { kept.respond_with_status(:internal_server_error) }
+      kept_stream_response = kept.as(Amber::HTTP2::StreamResponse)
+      list_of_outcomes << outcome { kept_stream_response.reset_stream_with_internal_error }
+      @list_of_outcomes.send(list_of_outcomes)
+      io.write "tunnel open".to_slice
+      io.flush
+    end
+  end
+
+  private def outcome(&) : String
+    yield
+    "wrote"
+  rescue error : IO::Error
+    error.class.name
+  end
+end
+
+# Answers an extended CONNECT with 200 while a fiber it started is still
+# writing the response's body, held back by a stream window the client never
+# opens, and asks for an upgrade anyway (design S5a).
+private class H2UpgradeWithWriteInFlightHandler
+  include HTTP::Handler
+
+  getter has_upgrade_handler_run = Channel(Nil).new(1)
+  getter writer_outcome = Channel(String).new(1)
+
+  def call(context : HTTP::Server::Context) : Nil
+    response = context.response.as(Amber::HTTP2::StreamResponse)
+    response.status = :ok
+    spawn(name: "h2ws writer in flight") do
+      response.write(Bytes.new(200_000, 0x61_u8))
+      @writer_outcome.send("wrote")
+    rescue HTTP::Server::ClientError
+      # The reset ended the write: its wait raised StreamClosedError,
+      # which the output reports as a client error.
+      @writer_outcome.send("raised")
+    end
+    deadline = Time.instant + 5.seconds
+    until response.writes_in_flight? || Time.instant > deadline
+      sleep 1.millisecond
+    end
+    has_upgrade_handler_run = @has_upgrade_handler_run
+    response.upgrade_handler = ->(_io : IO) do
+      has_upgrade_handler_run.send(nil)
+      nil
+    end
+  end
+end
+
+describe "The response of an extended CONNECT once its tunnel opens" do
+  it "is retired before the tunnel opens: a kept response or output writes nowhere and resets no stream (design S4a)" do
+    handler = H2KeptResponseTunnelHandler.new
+    serving_h2ws(handler: handler) do |_server, port|
+      raw_client = raw_h2c_client(port)
+      stream_id = raw_client.send_request("CONNECT", "/h2ws/kept", websocket_connect_fields, sends_body_later: true)
+      list_of_outcomes = select
+      when outcomes = handler.list_of_outcomes.receive
+        outcomes
+      when timeout(5.seconds)
+        [] of String
+      end
+      list_of_outcomes.should eq ["IO::Error", "IO::Error", "IO::Error", "IO::Error", "Amber::HTTP2::StreamClosedError"]
+      result = raw_client.response(stream_id)
+      result.status.should eq 200
+      result.reset_code.should be_nil
+      result.body_text.should eq "tunnel open"
+      raw_client.close
+    end
+  end
+
+  it "resets the stream instead of opening the tunnel while a write of the response is in flight (design S5a)" do
+    handler = H2UpgradeWithWriteInFlightHandler.new
+    serving_h2ws(handler: handler) do |_server, port|
+      client = stalled_h2c_client(port)
+      stream_id = client.send_request("CONNECT", "/h2ws/in-flight", websocket_connect_fields, sends_body_later: true)
+      result = client.response(stream_id)
+      result.reset_code.should eq H2::ErrorCode::InternalError.value
+      writer_outcome = select
+      when outcome = handler.writer_outcome.receive
+        outcome
+      when timeout(5.seconds)
+        "still waiting"
+      end
+      writer_outcome.should eq "raised"
+      has_run = select
+      when handler.has_upgrade_handler_run.receive
+        true
+      when timeout(200.milliseconds)
+        false
+      end
+      has_run.should be_false
+      client.close
+    end
+  end
+end

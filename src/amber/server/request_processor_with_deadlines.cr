@@ -1,6 +1,7 @@
 require "http/server"
 require "./connection_reaper"
 require "./connection_with_deadlines"
+require "./request_loop"
 require "./tcp_socket_under"
 require "./peer_presence"
 
@@ -14,13 +15,15 @@ module Amber
     # each request is read, handled and answered. The `ConnectionReaper`
     # closes connections past their deadline.
     #
-    # It subclasses stdlib's `HTTP::Server::RequestProcessor` and leaves its
-    # request loop as it is: each connection gets its own stdlib processor,
-    # with the server's request line and header limits. Both entry points
+    # Each connection gets its own `RequestLoop` (stdlib's processor before
+    # Crystal 1.22), with the server's request line and header limits and,
+    # when `server.request_slots` is on, the server's slot pool. Both entry points
     # are overridden, because Crystal 1.20 and 1.21 call
     # `process(input, output)` and Crystal 1.22 calls `process(io)`.
     class RequestProcessorWithDeadlines < HTTP::Server::RequestProcessor
-      def initialize(@app_handler : HTTP::Handler, @reaper : ConnectionReaper)
+      def initialize(@app_handler : HTTP::Handler, @reaper : ConnectionReaper,
+                     @request_slot_pool : RequestSlotPool? = nil,
+                     @buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
         super(@app_handler)
       end
 
@@ -61,13 +64,22 @@ module Amber
       end
 
       private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines, peer_presence : PeerPresence) : Nil
-        processor = HTTP::Server::RequestProcessor.new(ApplyConnectionDeadlines.new(@app_handler, deadline, self, peer_presence))
+        processor = request_loop_for(ApplyConnectionDeadlines.new(@app_handler, deadline, self, peer_presence))
         processor.max_request_line_size = max_request_line_size
         processor.max_headers_size = max_headers_size
         {% if HTTP::Server::RequestProcessor.methods.any? { |method| method.name == "process" && method.args.size == 1 } %}
           processor.process(connection)
         {% else %}
           processor.process(connection, connection)
+        {% end %}
+      end
+
+      # Amber's loop for one connection; stdlib's processor before Crystal 1.22.
+      private def request_loop_for(handler : HTTP::Handler) : HTTP::Server::RequestProcessor
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          RequestLoop.new(handler, @request_slot_pool, @buffer_bytesize)
+        {% else %}
+          HTTP::Server::RequestProcessor.new(handler)
         {% end %}
       end
 
@@ -123,7 +135,11 @@ module Amber
           upgrade = request.headers["Upgrade"]?
           return false unless upgrade && upgrade.compare("websocket", case_insensitive: true) == 0
 
-          case body = request.body
+          body = request.body
+          # `RequestLoop` hands the app a retirable wrapper; the check judges
+          # the body stdlib built.
+          body = body.wrapped_body if body.is_a?(RetirableRequestBody)
+          case body
           when Nil                      then false
           when HTTP::FixedLengthContent then body.read_remaining > 0
           else                               true

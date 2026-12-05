@@ -1,0 +1,45 @@
+starting benchmark...
+spawning thread #0: 4 total client(s). Timing-based test with 0s of warm-up time and 30s of main duration for measurements.
+spawning thread #1: 4 total client(s). Timing-based test with 0s of warm-up time and 30s of main duration for measurements.
+spawning thread #2: 4 total client(s). Timing-based test with 0s of warm-up time and 30s of main duration for measurements.
+spawning thread #3: 4 total client(s). Timing-based test with 0s of warm-up time and 30s of main duration for measurements.
+Warm-up started for thread #Warm-up started for thread #Warm-up started for thread #312...
+
+Warm-up started for thread #0.
+
+progress: 25% of clients started
+progress: 50% of clients started
+Warm-up phase is over for thread #Warm-up phase is over for thread #2.
+Main benchmark duration is started for thread #2.
+3.
+Main benchmark duration is started for thread #3.
+progress: 75% of clients started
+Warm-up phase is over for thread #1.
+Main benchmark duration is started for thread #1.
+progress: 100% of clients started
+Warm-up phase is over for thread #0.
+Main benchmark duration is started for thread #0.
+TLS Protocol: TLSv1.3
+Cipher: TLS_AES_128_GCM_SHA256
+Certificate: ECDSA prime256v1 256 bits
+Negotiated Group: X25519MLKEM768
+Resumption: no
+Application protocol: h2
+Main benchmark duration is over for thread #0. Stopping all clients.
+Stopped all clients for thread #0
+Main benchmark duration is over for thread #3. Stopping all clients.
+Stopped all clients for thread #3
+Main benchmark duration is over for thread #2. Stopping all clients.
+Stopped all clients for thread #2
+Main benchmark duration is over for thread #1. Stopping all clients.
+Stopped all clients for thread #1
+
+finished in 30.00s, 22460.00 req/s, 3.36MB/s
+requests: 673800 total, 673960 started, 673800 done, 673800 succeeded, 0 failed, 0 errored, 0 timeout
+status codes: 673800 2xx, 0 3xx, 0 4xx, 0 5xx
+traffic: 100.89MB (105791704) total, 1.93MB (2021656) headers (space savings 94.54%), 87.39MB (91636800) data
+                 min         max         median     p95        p99        mean         sd        +/- sd
+request     :     3.84ms     26.73ms      7.24ms     8.81ms    15.57ms     7.10ms      1.72ms    83.22%
+connect     :     4.98ms     20.07ms     13.01ms    20.07ms    20.07ms    13.01ms      4.62ms    62.50%
+TTFB        :    21.28ms     41.55ms     35.67ms    41.55ms    41.55ms    34.84ms      5.97ms    75.00%
+req/s       :    1400.29     1404.65     1403.98    1404.65    1404.65    1403.72        1.10    93.75%

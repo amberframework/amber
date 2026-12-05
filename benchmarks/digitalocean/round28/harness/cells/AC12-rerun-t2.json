@@ -1,0 +1,192 @@
+{
+  "card": "AC12",
+  "pairs": 3,
+  "runs_per_cell": 5,
+  "warmup_seconds": 15,
+  "measured_seconds": 30,
+  "handshake_seconds": 5,
+  "profile_seconds": 20,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0, AC1, AC3 and AC9: the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "max_concurrent_streams": 256,
+  "h2load_threads": 4,
+  "kx_groups": {
+    "mlkem": [
+      "X25519MLKEM768",
+      "X25519"
+    ]
+  },
+  "full_handshake_runs": false,
+  "binaries": {
+    "base": {
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "shards": "dnew-beryl-7ae0e3b",
+      "tls_library": "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca (X25519MLKEM768 first), amber/tls",
+      "commit": "df7850f71f129009380d716ffe932ce836b6ac13",
+      "note": "amberframework/amber v2-dev before AC12 (merge of #1518), its own benchmark server; --http2 so HTTP/1.1 runs through DualProtocolServer"
+    },
+    "ac12": {
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "shards": "dnew-beryl-7ae0e3b",
+      "tls_library": "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca (X25519MLKEM768 first), amber/tls",
+      "commit": "32b20c27b80b4cc2520492e703380d848005bb43",
+      "note": "perf/ac12-request-slots: Amber's own request loop on HTTP/1.1, the HTTP/2 lease, request slots by AMBER_SERVER_REQUEST_SLOTS_ENABLED"
+    }
+  },
+  "purpose": "AC12 T2 (HTTP/2 over TLS 1.3, ALPN h2, h2load) P1 at 10 streams, 16 and 256 connections, base, off and on alternating run by run, profiles at 256; then memory per held idle HTTP/1.1-over-TLS connection at 1,000, read 35 s after the level is reached (past the 10 s slot trim interval twice over) for each build.",
+  "h2tools": true,
+  "full_handshake_clients": 16,
+  "idle_levels": [
+    1000
+  ],
+  "idle_pause_seconds": 60,
+  "idle_batch": 250,
+  "idle_settle_seconds": 25,
+  "idle_read_delay_seconds": 35,
+  "cells": [
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "base",
+      "kx": "mlkem",
+      "http2_server": true,
+      "env_tag": "base",
+      "streams": 10
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "ac12",
+      "kx": "mlkem",
+      "http2_server": true,
+      "env_tag": "off",
+      "server_env": {
+        "AMBER_SERVER_REQUEST_SLOTS_ENABLED": "false"
+      },
+      "streams": 10
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "ac12",
+      "kx": "mlkem",
+      "http2_server": true,
+      "env_tag": "on",
+      "server_env": {
+        "AMBER_SERVER_REQUEST_SLOTS_ENABLED": "true"
+      },
+      "streams": 10
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "base",
+      "kx": "mlkem",
+      "http2_server": true,
+      "env_tag": "base",
+      "streams": 10,
+      "profile": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "ac12",
+      "kx": "mlkem",
+      "http2_server": true,
+      "env_tag": "off",
+      "server_env": {
+        "AMBER_SERVER_REQUEST_SLOTS_ENABLED": "false"
+      },
+      "streams": 10,
+      "profile": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new",
+      "payload": "P1",
+      "connections": 256,
+      "routes": "R1002",
+      "binary": "ac12",
+      "kx": "mlkem",
+      "http2_server": true,
+      "env_tag": "on",
+      "server_env": {
+        "AMBER_SERVER_REQUEST_SLOTS_ENABLED": "true"
+      },
+      "streams": 10,
+      "profile": true
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "base",
+      "kx": "mlkem",
+      "http2_server": true,
+      "env_tag": "base",
+      "kind": "idle"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "ac12",
+      "kx": "mlkem",
+      "http2_server": true,
+      "env_tag": "off",
+      "server_env": {
+        "AMBER_SERVER_REQUEST_SLOTS_ENABLED": "false"
+      },
+      "kind": "idle"
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new",
+      "payload": null,
+      "connections": null,
+      "routes": "R1002",
+      "binary": "ac12",
+      "kx": "mlkem",
+      "http2_server": true,
+      "env_tag": "on",
+      "server_env": {
+        "AMBER_SERVER_REQUEST_SLOTS_ENABLED": "true"
+      },
+      "kind": "idle"
+    }
+  ]
+}

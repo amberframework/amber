@@ -1,0 +1,608 @@
+configure: WARNING: unrecognized options: --disable-python-bindings
+checking for gcc... gcc
+checking whether the C compiler works... yes
+checking for C compiler default output file name... a.out
+checking for suffix of executables... 
+checking whether we are cross compiling... no
+checking for suffix of object files... o
+checking whether the compiler supports GNU C... yes
+checking whether gcc accepts -g... yes
+checking for gcc option to enable C11 features... none needed
+checking whether gcc understands -c and -o together... yes
+checking for stdio.h... yes
+checking for stdlib.h... yes
+checking for string.h... yes
+checking for inttypes.h... yes
+checking for stdint.h... yes
+checking for strings.h... yes
+checking for sys/stat.h... yes
+checking for sys/types.h... yes
+checking for unistd.h... yes
+checking for wchar.h... yes
+checking for minix/config.h... no
+checking for vfork.h... no
+checking whether it is safe to define __EXTENSIONS__... yes
+checking whether _XOPEN_SOURCE should be defined... no
+checking build system type... x86_64-pc-linux-gnu
+checking host system type... x86_64-pc-linux-gnu
+checking how to print strings... printf
+checking for a sed that does not truncate output... /usr/bin/sed
+checking for grep that handles long lines and -e... /usr/bin/grep
+checking for egrep... /usr/bin/grep -E
+checking for fgrep... /usr/bin/grep -F
+checking for ld used by gcc... /usr/bin/ld
+checking if the linker (/usr/bin/ld) is GNU ld... yes
+checking for BSD- or MS-compatible name lister (nm)... /usr/bin/nm -B
+checking the name lister (/usr/bin/nm -B) interface... BSD nm
+checking whether ln -s works... yes
+checking the maximum length of command line arguments... 1572864
+checking how to convert x86_64-pc-linux-gnu file names to x86_64-pc-linux-gnu format... func_convert_file_noop
+checking how to convert x86_64-pc-linux-gnu file names to toolchain format... func_convert_file_noop
+checking for /usr/bin/ld option to reload object files... -r
+checking for file... file
+checking for objdump... objdump
+checking how to recognize dependent libraries... pass_all
+checking for dlltool... no
+checking how to associate runtime and link libraries... printf %s\n
+checking for ar... ar
+checking for archiver @FILE support... @
+checking for strip... strip
+checking for ranlib... ranlib
+checking for gawk... gawk
+checking command to parse /usr/bin/nm -B output from gcc object... ok
+checking for sysroot... no
+checking for a working dd... /usr/bin/dd
+checking how to truncate binary pipes... /usr/bin/dd bs=4096 count=1
+checking for mt... mt
+checking if mt is a manifest tool... no
+checking for dlfcn.h... yes
+checking for objdir... .libs
+checking if gcc supports -fno-rtti -fno-exceptions... no
+checking for gcc option to produce PIC... -fPIC -DPIC
+checking if gcc PIC flag -fPIC -DPIC works... yes
+checking if gcc static flag -static works... yes
+checking if gcc supports -c -o file.o... yes
+checking if gcc supports -c -o file.o... (cached) yes
+checking whether the gcc linker (/usr/bin/ld -m elf_x86_64) supports shared libraries... yes
+checking whether -lc should be explicitly linked in... no
+checking dynamic linker characteristics... GNU/Linux ld.so
+checking how to hardcode library paths into programs... immediate
+checking whether stripping libraries is possible... yes
+checking if libtool supports shared libraries... yes
+checking whether to build shared libraries... yes
+checking whether to build static libraries... yes
+checking target system type... x86_64-pc-linux-gnu
+checking for a BSD-compatible install... /usr/bin/install -c
+checking whether build environment is sane... yes
+checking for a race-free mkdir -p... /usr/bin/mkdir -p
+checking whether make sets $(MAKE)... yes
+checking whether make supports the include directive... yes (GNU style)
+checking whether make supports nested variables... yes
+checking how to create a pax tar archive... gnutar
+checking dependency style of gcc... gcc3
+checking whether make supports nested variables... (cached) yes
+checking for gcc... (cached) gcc
+checking whether the compiler supports GNU C... (cached) yes
+checking whether gcc accepts -g... (cached) yes
+checking for gcc option to enable C11 features... (cached) none needed
+checking whether gcc understands -c and -o together... (cached) yes
+checking for g++... g++
+checking whether the compiler supports GNU C++... yes
+checking whether g++ accepts -g... yes
+checking for g++ option to enable C++11 features... none needed
+checking how to run the C++ preprocessor... g++ -E
+checking for ld used by g++... /usr/bin/ld -m elf_x86_64
+checking if the linker (/usr/bin/ld -m elf_x86_64) is GNU ld... yes
+checking whether the g++ linker (/usr/bin/ld -m elf_x86_64) supports shared libraries... yes
+checking for g++ option to produce PIC... -fPIC -DPIC
+checking if g++ PIC flag -fPIC -DPIC works... yes
+checking if g++ static flag -static works... yes
+checking if g++ supports -c -o file.o... yes
+checking if g++ supports -c -o file.o... (cached) yes
+checking whether the g++ linker (/usr/bin/ld -m elf_x86_64) supports shared libraries... yes
+checking dynamic linker characteristics... (cached) GNU/Linux ld.so
+checking how to hardcode library paths into programs... immediate
+checking dependency style of g++... gcc3
+checking how to run the C preprocessor... gcc -E
+checking whether ln -s works... yes
+checking whether make sets $(MAKE)... (cached) yes
+checking for pkg-config... /usr/bin/pkg-config
+checking pkg-config is at least version 0.20... yes
+checking for a Python interpreter with version >= 3.8... python3
+checking for python3... /usr/bin/python3
+checking for python3 version... 3.12
+checking for python3 platform... linux
+checking for GNU default python3 prefix... ${prefix}
+checking for GNU default python3 exec_prefix... ${exec_prefix}
+checking for python3 script directory (pythondir)... ${PYTHON_PREFIX}/lib/python3.12/site-packages
+checking for python3 extension module directory (pyexecdir)... ${PYTHON_EXEC_PREFIX}/lib/python3.12/site-packages
+checking whether g++ supports C++20 features by default... no
+checking whether g++ supports C++20 features with -std=gnu++20... yes
+checking whether std::future is available... yes
+checking whether std::atomic<std::shared_ptr<T>> is supported... yes
+checking whether std::chrono::time_zone is available... yes
+checking for zlib >= 1.2.3... yes
+checking for library containing dlopen... none required
+checking for openssl >= 1.1.1... yes
+checking for SSL_provide_quic_data... no
+checking for g++ -std=gnu++20 options needed to detect all undeclared functions... none needed
+checking whether LIBRESSL_VERSION_NUMBER is declared... no
+checking for SSL_set_quic_tls_cbs... yes
+checking for SSL_set_quic_early_data_context... no
+checking for libcares >= 1.16.0... yes
+checking for libngtcp2 >= 1.16.0... no
+configure: Package 'libngtcp2', required by 'virtual:world', not found
+checking for libngtcp2_crypto_ossl >= 1.16.0... no
+configure: Package 'libngtcp2_crypto_ossl', required by 'virtual:world', not found
+checking for libnghttp3 >= 1.12.0... no
+configure: Package 'libnghttp3', required by 'virtual:world', not found
+checking for libevent_openssl >= 2.0.8... no
+configure: Package 'libevent_openssl', required by 'virtual:world', not found
+checking for jansson >= 2.5... no
+configure: Package 'jansson', required by 'virtual:world', not found
+checking whether to enable assertions... yes
+checking for arpa/inet.h... yes
+checking for fcntl.h... yes
+checking for inttypes.h... (cached) yes
+checking for limits.h... yes
+checking for netdb.h... yes
+checking for netinet/in.h... yes
+checking for netinet/ip.h... yes
+checking for pwd.h... yes
+checking for stddef.h... yes
+checking for stdint.h... (cached) yes
+checking for stdlib.h... (cached) yes
+checking for string.h... (cached) yes
+checking for sys/socket.h... yes
+checking for sys/time.h... yes
+checking for syslog.h... yes
+checking for unistd.h... (cached) yes
+checking for windows.h... no
+checking for size_t... yes
+checking for ssize_t... yes
+checking for uint8_t... yes
+checking for uint16_t... yes
+checking for uint32_t... yes
+checking for uint64_t... yes
+checking for int8_t... yes
+checking for int16_t... yes
+checking for int32_t... yes
+checking for int64_t... yes
+checking for off_t... yes
+checking for pid_t... yes
+checking for uid_t in sys/types.h... yes
+checking for ptrdiff_t... yes
+checking whether byte ordering is bigendian... no
+checking for inline... inline
+checking for special C compiler options needed for large files... no
+checking for _FILE_OFFSET_BITS value needed for large files... no
+checking for struct tm.tm_gmtoff... yes
+checking for struct sockaddr_in.sin_len... no
+checking for struct sockaddr_in6.sin6_len... no
+checking for working chown... yes
+checking for error_at_line... yes
+checking for fork... yes
+checking for vfork... yes
+checking for working fork... yes
+checking for working vfork... (cached) yes
+checking for gcc options needed to detect all undeclared functions... none needed
+checking whether strerror_r is declared... yes
+checking whether strerror_r returns char *... yes
+checking for working strnlen... yes
+checking for _Exit... yes
+checking for accept4... yes
+checking for clock_gettime... yes
+checking for dup2... yes
+checking for getcwd... yes
+checking for getpwnam... yes
+checking for localtime_r... yes
+checking for memchr... yes
+checking for memmove... yes
+checking for memset... yes
+checking for mkostemp... yes
+checking for pipe2... yes
+checking for socket... yes
+checking for sqrt... no
+checking for strchr... yes
+checking for strdup... yes
+checking for strerror... yes
+checking for strndup... yes
+checking for strstr... yes
+checking for strtol... yes
+checking for strtoul... yes
+checking for timegm... yes
+checking for timerfd_create... yes
+checking checking for GetTickCount64... no
+checking whether initgroups is declared... yes
+checking whether CLOCK_MONOTONIC is declared... yes
+checking whether C compiler accepts -fvisibility=hidden... yes
+checking that generated files are newer than configure... done
+configure: creating ./config.status
+config.status: creating Makefile
+config.status: creating lib/Makefile
+config.status: creating lib/libnghttp2.pc
+config.status: creating lib/includes/Makefile
+config.status: creating lib/includes/nghttp2/nghttp2ver.h
+config.status: creating tests/Makefile
+config.status: creating tests/testdata/Makefile
+config.status: creating third-party/Makefile
+config.status: creating src/Makefile
+config.status: creating src/testdata/Makefile
+config.status: creating bpf/Makefile
+config.status: creating examples/Makefile
+config.status: creating integration-tests/Makefile
+config.status: creating integration-tests/config.go
+config.status: creating integration-tests/setenv
+config.status: creating doc/Makefile
+config.status: creating doc/conf.py
+config.status: creating doc/index.rst
+config.status: creating doc/package_README.rst
+config.status: creating doc/tutorial-client.rst
+config.status: creating doc/tutorial-server.rst
+config.status: creating doc/tutorial-hpack.rst
+config.status: creating doc/nghttpx-howto.rst
+config.status: creating doc/h2load-howto.rst
+config.status: creating doc/building-android-binary.rst
+config.status: creating doc/nghttp2.h.rst
+config.status: creating doc/nghttp2ver.h.rst
+config.status: creating doc/contribute.rst
+config.status: creating contrib/Makefile
+config.status: creating config.h
+config.status: executing libtool commands
+config.status: executing depfiles commands
+configure: WARNING: unrecognized options: --disable-python-bindings
+configure: summary of build options:
+
+    Package version: 1.69.0
+    Library version: 43:4:29
+    Install prefix:  /opt/amber-bench/h2tools
+    System types:
+      Build:         x86_64-pc-linux-gnu
+      Host:          x86_64-pc-linux-gnu
+      Target:        x86_64-pc-linux-gnu
+    Compiler:
+      C compiler:     gcc
+      CFLAGS:         -g -O2
+      LDFLAGS:        -Wl,-rpath,/opt/amber-bench/h2tools/lib -L/opt/amber-bench/h2tools/lib
+      C++ compiler:   g++ -std=gnu++20
+      CXXFLAGS:       -g -O2
+      CXXCPP:         g++ -E -std=gnu++20
+      C preprocessor: gcc -E
+      CPPFLAGS:       -I/opt/amber-bench/h2tools/include
+      WARNCFLAGS:     
+      WARNCXXFLAGS:   
+      CXX1XCXXFLAGS:  
+      EXTRACFLAG:     -fvisibility=hidden
+      BPFCFLAGS:      
+      EXTRABPFCFLAGS: 
+      LIBS:           
+      DEFS:           -DHAVE_CONFIG_H
+      EXTRA_DEFS:     
+    Library:
+      Shared:         yes
+      Static:         yes
+    Libtool:
+      LIBTOOL_LDFLAGS: 
+    Python:
+      Python:         /usr/bin/python3
+      PYTHON_VERSION: 3.12
+    Test:
+      Failmalloc:     yes
+    Libs:
+      wolfSSL:        no (CFLAGS='' LIBS='')
+      OpenSSL:        yes (CFLAGS='-I/opt/amber-bench/h2tools/include ' LIBS='-L/opt/amber-bench/h2tools/lib -lssl -lcrypto ')
+      Libxml2:        no (CFLAGS='' LIBS='')
+      Libev:          yes (CFLAGS='-I/opt/amber-bench/h2tools/include' LIBS='-L/opt/amber-bench/h2tools/lib -lev')
+      Libc-ares:      yes (CFLAGS='-I/opt/amber-bench/h2tools/include ' LIBS='-L/opt/amber-bench/h2tools/lib -lcares ')
+      libngtcp2:      no (CFLAGS='' LIBS='')
+      libngtcp2_crypto_quictls: no (CFLAGS='' LIBS='')
+      libngtcp2_crypto_libressl: no (CFLAGS='' LIBS='')
+      libngtcp2_crypto_boringssl: no (CFLAGS='' LIBS='')
+      libngtcp2_crypto_ossl: no (CFLAGS='' LIBS='')
+      libnghttp3:     no (CFLAGS='' LIBS='')
+      libbpf:         no (CFLAGS='' LIBS='')
+      Libevent(SSL):  no (CFLAGS='' LIBS='')
+      Jansson:        no (CFLAGS='' LIBS='')
+      Jemalloc:       no (CFLAGS='' LIBS='')
+      Zlib:           yes (CFLAGS='' LIBS='-lz ')
+      Systemd:        no (CFLAGS='' LIBS='')
+      Libbrotlienc:   no (CFLAGS="' LIBS='')
+      Libbrotlidec:   no (CFLAGS="' LIBS='')
+    Third-party:
+      http-parser:    yes
+      MRuby:          no (CFLAGS='' LIBS='')
+      Neverbleed:     no
+    Features:
+      Applications:   yes
+      HPACK tools:    no
+      Examples:       no
+      Threading:      yes
+      HTTP/3 (EXPERIMENTAL): no
+
+make  all-recursive
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0'
+Making all in lib
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/lib'
+Making all in includes
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/lib/includes'
+make[3]: Nothing to be done for 'all'.
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/lib/includes'
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/lib'
+  CC       nghttp2_pq.lo
+  CC       nghttp2_map.lo
+  CC       nghttp2_queue.lo
+  CC       nghttp2_frame.lo
+  CC       nghttp2_buf.lo
+  CC       nghttp2_outbound_item.lo
+  CC       nghttp2_stream.lo
+  CC       nghttp2_session.lo
+  CC       nghttp2_submit.lo
+  CC       nghttp2_helper.lo
+  CC       nghttp2_alpn.lo
+  CC       nghttp2_hd.lo
+  CC       nghttp2_hd_huffman.lo
+  CC       nghttp2_hd_huffman_data.lo
+  CC       nghttp2_version.lo
+  CC       nghttp2_priority_spec.lo
+  CC       nghttp2_option.lo
+  CC       nghttp2_callbacks.lo
+  CC       nghttp2_mem.lo
+  CC       nghttp2_http.lo
+  CC       nghttp2_rcbuf.lo
+  CC       nghttp2_extpri.lo
+  CC       nghttp2_ratelim.lo
+  CC       nghttp2_time.lo
+  CC       nghttp2_debug.lo
+  CC       sfparse.lo
+  CCLD     libnghttp2.la
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/lib'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/lib'
+Making all in tests
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/tests'
+Making all in testdata
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/tests/testdata'
+make[3]: Nothing to be done for 'all'.
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/tests/testdata'
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/tests'
+make[3]: Nothing to be done for 'all-am'.
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/tests'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/tests'
+Making all in third-party
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/third-party'
+  CC       llhttp/src/libllhttp_la-api.lo
+  CC       llhttp/src/libllhttp_la-http.lo
+  CC       llhttp/src/libllhttp_la-llhttp.lo
+  CC       urlparse/urlparse.lo
+  CCLD     liburlparse.la
+  CCLD     libllhttp.la
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/third-party'
+Making all in src
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/src'
+Making all in testdata
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/src/testdata'
+make[3]: Nothing to be done for 'all'.
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/src/testdata'
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/src'
+  CXX      util.o
+  CC       timegm.o
+  CXX      app_helper.o
+  CXX      http2.o
+  CC       nghttp2_gzip.o
+  CXX      network.o
+  CXX      nghttp.o
+  CXX      tls.o
+  CXX      nghttpd.o
+  CXX      HttpServer.o
+  CXX      nghttpx-shrpx.o
+  CXX      libnghttpx_a-util.o
+  CXX      libnghttpx_a-http2.o
+  CC       libnghttpx_a-timegm.o
+  CXX      libnghttpx_a-app_helper.o
+  CXX      libnghttpx_a-tls.o
+  CXX      libnghttpx_a-network.o
+  CXX      libnghttpx_a-shrpx_config.o
+  CXX      libnghttpx_a-shrpx_accept_handler.o
+  CXX      libnghttpx_a-shrpx_connection_handler.o
+  CXX      libnghttpx_a-shrpx_client_handler.o
+  CXX      libnghttpx_a-shrpx_http2_upstream.o
+  CXX      libnghttpx_a-shrpx_https_upstream.o
+  CXX      libnghttpx_a-shrpx_downstream.o
+  CXX      libnghttpx_a-shrpx_downstream_connection.o
+  CXX      libnghttpx_a-shrpx_http_downstream_connection.o
+  CXX      libnghttpx_a-shrpx_http2_downstream_connection.o
+  CXX      libnghttpx_a-shrpx_http2_session.o
+  CXX      libnghttpx_a-shrpx_downstream_queue.o
+  CXX      libnghttpx_a-shrpx_log.o
+  CXX      libnghttpx_a-shrpx_http.o
+  CXX      libnghttpx_a-shrpx_io_control.o
+  CXX      libnghttpx_a-shrpx_tls.o
+  CXX      libnghttpx_a-shrpx_worker.o
+  CXX      libnghttpx_a-shrpx_log_config.o
+  CXX      libnghttpx_a-shrpx_connect_blocker.o
+  CXX      libnghttpx_a-shrpx_live_check.o
+  CXX      libnghttpx_a-shrpx_downstream_connection_pool.o
+  CXX      libnghttpx_a-shrpx_rate_limit.o
+  CXX      libnghttpx_a-shrpx_connection.o
+  CXX      libnghttpx_a-shrpx_memcached_dispatcher.o
+  CXX      libnghttpx_a-shrpx_memcached_connection.o
+  CXX      libnghttpx_a-shrpx_worker_process.o
+  CXX      libnghttpx_a-shrpx_signal.o
+  CXX      libnghttpx_a-shrpx_router.o
+  CXX      libnghttpx_a-shrpx_api_downstream_connection.o
+  CXX      libnghttpx_a-shrpx_health_monitor_downstream_connection.o
+  CXX      libnghttpx_a-shrpx_null_downstream_connection.o
+  CXX      libnghttpx_a-shrpx_dns_resolver.o
+  CXX      libnghttpx_a-shrpx_dual_dns_resolver.o
+  CXX      libnghttpx_a-shrpx_dns_tracker.o
+  CC       libnghttpx_a-xsi_strerror.o
+  CXX      h2load.o
+  CXX      h2load_http2_session.o
+  CXX      h2load_http1_session.o
+  CXXLD    nghttp
+  CXXLD    nghttpd
+  AR       libnghttpx.a
+ar: `u' modifier ignored since `D' is the default (see `U')
+  CXXLD    nghttpx
+  CXXLD    h2load
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/src'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/src'
+Making all in bpf
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/bpf'
+make[2]: Nothing to be done for 'all'.
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/bpf'
+Making all in examples
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/examples'
+make[2]: Nothing to be done for 'all'.
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/examples'
+Making all in integration-tests
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/integration-tests'
+make[2]: Nothing to be done for 'all'.
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/integration-tests'
+Making all in doc
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/doc'
+make[2]: Nothing to be done for 'all'.
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/doc'
+Making all in contrib
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/contrib'
+rm -f nghttpx-init nghttpx-init.tmp
+sed -e 's|@bindir[@]|/opt/amber-bench/h2tools/bin|g' nghttpx.service.in > nghttpx.service
+sed -e 's|@bindir[@]|/opt/amber-bench/h2tools/bin|g' nghttpx-upstart.conf.in > nghttpx-upstart.conf
+sed -e 's|@bindir[@]|/opt/amber-bench/h2tools/bin|g' nghttpx-init.in > nghttpx-init.tmp
+chmod +x nghttpx-init.tmp
+mv nghttpx-init.tmp nghttpx-init
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/contrib'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0'
+Making install in lib
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/lib'
+Making install in includes
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/lib/includes'
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/lib/includes'
+make[3]: Nothing to be done for 'install-exec-am'.
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/include'
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/include/nghttp2'
+ /usr/bin/install -c -m 644  nghttp2/nghttp2.h nghttp2/nghttp2ver.h '/opt/amber-bench/h2tools/include/nghttp2'
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/lib/includes'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/lib/includes'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/lib'
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/lib'
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/lib'
+ /bin/bash ../libtool   --mode=install /usr/bin/install -c   libnghttp2.la '/opt/amber-bench/h2tools/lib'
+libtool: install: /usr/bin/install -c .libs/libnghttp2.so.14.29.4 /opt/amber-bench/h2tools/lib/libnghttp2.so.14.29.4
+libtool: install: (cd /opt/amber-bench/h2tools/lib && { ln -s -f libnghttp2.so.14.29.4 libnghttp2.so.14 || { rm -f libnghttp2.so.14 && ln -s libnghttp2.so.14.29.4 libnghttp2.so.14; }; })
+libtool: install: (cd /opt/amber-bench/h2tools/lib && { ln -s -f libnghttp2.so.14.29.4 libnghttp2.so || { rm -f libnghttp2.so && ln -s libnghttp2.so.14.29.4 libnghttp2.so; }; })
+libtool: install: /usr/bin/install -c .libs/libnghttp2.lai /opt/amber-bench/h2tools/lib/libnghttp2.la
+libtool: install: /usr/bin/install -c .libs/libnghttp2.a /opt/amber-bench/h2tools/lib/libnghttp2.a
+libtool: install: chmod 644 /opt/amber-bench/h2tools/lib/libnghttp2.a
+libtool: install: ranlib /opt/amber-bench/h2tools/lib/libnghttp2.a
+libtool: finish: PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin:/sbin" ldconfig -n /opt/amber-bench/h2tools/lib
+----------------------------------------------------------------------
+Libraries have been installed in:
+   /opt/amber-bench/h2tools/lib
+
+If you ever happen to want to link against installed libraries
+in a given directory, LIBDIR, you must either use libtool, and
+specify the full pathname of the library, or use the '-LLIBDIR'
+flag during linking and do at least one of the following:
+   - add LIBDIR to the 'LD_LIBRARY_PATH' environment variable
+     during execution
+   - add LIBDIR to the 'LD_RUN_PATH' environment variable
+     during linking
+   - use the '-Wl,-rpath -Wl,LIBDIR' linker flag
+   - have your system administrator add LIBDIR to '/etc/ld.so.conf'
+
+See any operating system documentation about shared libraries for
+more information, such as the ld(1) and ld.so(8) manual pages.
+----------------------------------------------------------------------
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/lib/pkgconfig'
+ /usr/bin/install -c -m 644 libnghttp2.pc '/opt/amber-bench/h2tools/lib/pkgconfig'
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/lib'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/lib'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/lib'
+Making install in tests
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/tests'
+Making install in testdata
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/tests/testdata'
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/tests/testdata'
+make[3]: Nothing to be done for 'install-exec-am'.
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/tests/testdata'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/tests/testdata'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/tests'
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/tests'
+make[3]: Nothing to be done for 'install-exec-am'.
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/tests'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/tests'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/tests'
+Making install in third-party
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/third-party'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/third-party'
+make[2]: Nothing to be done for 'install-exec-am'.
+make[2]: Nothing to be done for 'install-data-am'.
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/third-party'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/third-party'
+Making install in src
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/src'
+Making install in testdata
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/src/testdata'
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/src/testdata'
+make[3]: Nothing to be done for 'install-exec-am'.
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/src/testdata'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/src/testdata'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/src'
+make[3]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/src'
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/bin'
+  /bin/bash ../libtool   --mode=install /usr/bin/install -c nghttp nghttpd nghttpx h2load '/opt/amber-bench/h2tools/bin'
+libtool: install: /usr/bin/install -c .libs/nghttp /opt/amber-bench/h2tools/bin/nghttp
+libtool: install: /usr/bin/install -c .libs/nghttpd /opt/amber-bench/h2tools/bin/nghttpd
+libtool: install: /usr/bin/install -c .libs/nghttpx /opt/amber-bench/h2tools/bin/nghttpx
+libtool: install: /usr/bin/install -c .libs/h2load /opt/amber-bench/h2tools/bin/h2load
+make[3]: Nothing to be done for 'install-data-am'.
+make[3]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/src'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/src'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/src'
+Making install in bpf
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/bpf'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/bpf'
+make[2]: Nothing to be done for 'install-exec-am'.
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/bpf'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/bpf'
+Making install in examples
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/examples'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/examples'
+make[2]: Nothing to be done for 'install-exec-am'.
+make[2]: Nothing to be done for 'install-data-am'.
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/examples'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/examples'
+Making install in integration-tests
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/integration-tests'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/integration-tests'
+make[2]: Nothing to be done for 'install-exec-am'.
+make[2]: Nothing to be done for 'install-data-am'.
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/integration-tests'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/integration-tests'
+Making install in doc
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/doc'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/doc'
+make[2]: Nothing to be done for 'install-exec-am'.
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/share/man/man1'
+ /usr/bin/install -c -m 644 nghttp.1 nghttpd.1 nghttpx.1 h2load.1 '/opt/amber-bench/h2tools/share/man/man1'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/doc'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/doc'
+Making install in contrib
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/contrib'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0/contrib'
+make[2]: Nothing to be done for 'install-exec-am'.
+make[2]: Nothing to be done for 'install-data-am'.
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/contrib'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0/contrib'
+make[1]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0'
+make[2]: Entering directory '/tmp/h2tools-src/nghttp2-1.69.0'
+make[2]: Nothing to be done for 'install-exec-am'.
+ /usr/bin/mkdir -p '/opt/amber-bench/h2tools/share/doc/nghttp2'
+ /usr/bin/install -c -m 644 README.rst '/opt/amber-bench/h2tools/share/doc/nghttp2'
+make[2]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0'
+make[1]: Leaving directory '/tmp/h2tools-src/nghttp2-1.69.0'

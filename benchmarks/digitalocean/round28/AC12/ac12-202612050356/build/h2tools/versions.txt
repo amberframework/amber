@@ -1,0 +1,47 @@
+== /opt/amber-bench/h2tools/bin/openssl version -a
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+built on: Sat Dec  5 04:02:24 2026 UTC
+platform: linux-x86_64
+options:  bn(64,64)
+compiler: gcc -fPIC -pthread -m64 -Wa,--noexecstack -Wall -O3 -DOPENSSL_USE_NODELETE -DL_ENDIAN -DOPENSSL_PIC -DOPENSSL_BUILDING_OPENSSL -DNDEBUG -I/opt/amber-bench/h2tools/include
+OPENSSLDIR: "/opt/amber-bench/h2tools/ssl"
+ENGINESDIR: "/opt/amber-bench/h2tools/lib/engines-3"
+MODULESDIR: "/opt/amber-bench/h2tools/lib/ossl-modules"
+Seeding source: os-specific
+CPUINFO: OPENSSL_ia32cap=0xfffa3223478bffff:0x00000018019c07a9:0x00000000a4000000:0x0000000000000000:0x0000000000000000
+== h2load --version
+h2load nghttp2/1.69.0
+== nghttp --version
+nghttp nghttp2/1.69.0
+== ldd h2load
+	linux-vdso.so.1 (0x00007fffb16d7000)
+	libnghttp2.so.14 => /opt/amber-bench/h2tools/lib/libnghttp2.so.14 (0x000079d0b911c000)
+	libev.so.4 => /opt/amber-bench/h2tools/lib/libev.so.4 (0x000079d0b910a000)
+	libssl.so.3 => /opt/amber-bench/h2tools/lib/libssl.so.3 (0x000079d0b8ff8000)
+	libcrypto.so.3 => /opt/amber-bench/h2tools/lib/libcrypto.so.3 (0x000079d0b8800000)
+	libstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x000079d0b8400000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000079d0b8f06000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000079d0b8ed8000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000079d0b8000000)
+	/lib64/ld-linux-x86-64.so.2 (0x000079d0b91a3000)
+== ldd hold_idle_connections
+	linux-vdso.so.1 (0x00007fff163ae000)
+	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007bd2915e4000)
+	libssl.so.3 => /opt/amber-bench/h2tools/lib/libssl.so.3 (0x00007bd2914d2000)
+	libcrypto.so.3 => /opt/amber-bench/h2tools/lib/libcrypto.so.3 (0x00007bd290e00000)
+	libpcre2-8.so.0 => /lib/x86_64-linux-gnu/libpcre2-8.so.0 (0x00007bd291438000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007bd290dd2000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007bd290a00000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007bd29184f000)
+== ldd run_full_handshakes
+	linux-vdso.so.1 (0x00007ffcf5353000)
+	libz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x0000786fba9e4000)
+	libssl.so.3 => /opt/amber-bench/h2tools/lib/libssl.so.3 (0x0000786fba8d2000)
+	libcrypto.so.3 => /opt/amber-bench/h2tools/lib/libcrypto.so.3 (0x0000786fba200000)
+	libpcre2-8.so.0 => /lib/x86_64-linux-gnu/libpcre2-8.so.0 (0x0000786fba838000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x0000786fba117000)
+	libgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x0000786fba0e9000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x0000786fb9e00000)
+	/lib64/ld-linux-x86-64.so.2 (0x0000786fbac3d000)
+== openssl list -tls-groups (default client offer)
+secp256r1:secp384r1:secp521r1:x25519:x448:brainpoolP256r1tls13:brainpoolP384r1tls13:brainpoolP512r1tls13:ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192:MLKEM512:MLKEM768:MLKEM1024:SecP256r1MLKEM768:X25519MLKEM768:SecP384r1MLKEM1024
