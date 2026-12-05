@@ -12,8 +12,9 @@ module Amber::HTTP2
   # slow connection holds back the others' checks by a lock hand-off at
   # most.
   class DeadlineWatchdog
-    # Superseded entries the queue may hold before it is rebuilt from the
-    # due times, on top of twice the number of connections.
+    # Superseded entries (a due time moved earlier, a connection forgotten)
+    # the queue may hold before it is rebuilt from the due times. It also
+    # bounds how many closed connections the queue keeps reachable.
     STALE_ENTRY_ALLOWANCE = 64
 
     # The one watchdog of the process.
@@ -39,7 +40,7 @@ module Amber::HTTP2
         @due_at_by_connection[connection] = due_at
         is_new_first = @list_of_due_entries.empty? || due_at < @list_of_due_entries.first.due_at
         push(DueEntry.new(due_at, connection))
-        compact if @list_of_due_entries.size > 2 * @due_at_by_connection.size + STALE_ENTRY_ALLOWANCE
+        compact_when_stale
         if !@is_running
           @is_running = true
           spawn(name: "amber.http2.watchdog") { run }
@@ -54,7 +55,10 @@ module Amber::HTTP2
 
     # Stops checking *connection*.
     def forget(connection : ServeConnection) : Nil
-      @lock.synchronize { @due_at_by_connection.delete(connection) }
+      @lock.synchronize do
+        @due_at_by_connection.delete(connection)
+        compact_when_stale
+      end
     end
 
     # Returns how many connections the watchdog checks (for specs).
@@ -144,8 +148,10 @@ module Amber::HTTP2
       end
     end
 
-    # Rebuilds the queue from the current due times, dropping stale entries.
-    private def compact : Nil
+    # Rebuilds the queue from the current due times once it holds more than
+    # `STALE_ENTRY_ALLOWANCE` stale entries. Runs under the lock.
+    private def compact_when_stale : Nil
+      return if @list_of_due_entries.size <= @due_at_by_connection.size + STALE_ENTRY_ALLOWANCE
       @list_of_due_entries.clear
       @due_at_by_connection.each { |connection, due_at| push(DueEntry.new(due_at, connection)) }
     end
