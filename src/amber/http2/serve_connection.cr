@@ -72,8 +72,9 @@ module Amber::HTTP2
     SHORTEST_WATCHDOG_PAUSE = 50.milliseconds
 
     # How long the reader may serve one stream itself before a new fiber
-    # takes over reading (see `#receive`); it is also how often the
-    # watchdog looks while the reader serves streams.
+    # takes over reading (see `#receive`), unless the connection is made
+    # with another `inline_serve_limit`; it is also how often the watchdog
+    # looks while the reader serves streams.
     INLINE_SERVE_LIMIT = SHORTEST_WATCHDOG_PAUSE
 
     # How long a connection closed by force may take to send its last
@@ -154,7 +155,8 @@ module Amber::HTTP2
     @spare_response : StreamResponse? = nil
 
     def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
-                   @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty)
+                   @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty,
+                   @inline_serve_limit : Time::Span = INLINE_SERVE_LIMIT)
       @core = ::Mica::HTTP2::Connection.new(:server, @policy.limits)
       @started_at = Time.instant
       @last_received_at = @started_at
@@ -472,9 +474,9 @@ module Amber::HTTP2
     # request in the connection's fiber: no handler fiber starts, and no
     # fiber switch separates the request from its response. Should that
     # stream have to wait (for flow-control window, room in the outbound
-    # queue, or body bytes), or its handler run longer than
-    # `INLINE_SERVE_LIMIT`, reading goes on in a new fiber, so the
-    # connection never stops reading for long. Every other request gets
+    # queue), or its handler run longer than the inline serve limit
+    # (`INLINE_SERVE_LIMIT` by default), reading goes on in a new fiber, so
+    # the connection never stops reading for long. Every other request gets
     # its own handler fiber.
     private def receive(bytes : Bytes, generation : Int32) : Bool
       has_outbound_bytes = false
@@ -522,10 +524,10 @@ module Amber::HTTP2
       @stream_served_inline = stream
       @inline_serve_started_at = now
       @inline_serve_count &+= 1
-      # The watchdog must look at this serve within `INLINE_SERVE_LIMIT`;
+      # The watchdog must look at this serve within the inline serve limit;
       # on a busy connection it already polls that often.
       due_at = @watchdog_due_at
-      wake_watchdog if due_at.nil? || due_at > now + INLINE_SERVE_LIMIT
+      wake_watchdog if due_at.nil? || due_at > now + @inline_serve_limit
       stream
     end
 
@@ -934,7 +936,7 @@ module Amber::HTTP2
         if @stream_served_inline
           # The reader has served one stream for too long: reading goes on
           # in a new fiber.
-          left = INLINE_SERVE_LIMIT - (now - inline_started_at)
+          left = @inline_serve_limit - (now - inline_started_at)
           if left <= Time::Span.zero
             hand_off_reading
           else
@@ -945,7 +947,7 @@ module Amber::HTTP2
         # next inline serve need not wake this fiber.
         if @inline_serve_count != @inline_serve_count_seen_by_watchdog
           @inline_serve_count_seen_by_watchdog = @inline_serve_count
-          wait = Math.min(wait, INLINE_SERVE_LIMIT)
+          wait = Math.min(wait, @inline_serve_limit)
         end
       end
 
