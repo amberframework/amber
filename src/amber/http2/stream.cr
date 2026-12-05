@@ -120,6 +120,7 @@ module Amber::HTTP2
     # out, *upgrade_handler* reads and writes the stream through a
     # `StreamTunnel` until it returns, and the server's side of the stream
     # ends; the tunnel is closed for good on every path.
+    # collar: none, called only by #run_handler inside #serve; the S4a and S5a cases of websocket_over_http2_spec.cr drive it
     private def hand_off_to_tunnel(upgrade_handler : IO ->, body : RequestBody, response : StreamResponse) : Nil
       unless @connection.give_back_response(response)
         @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
@@ -272,6 +273,7 @@ module Amber::HTTP2
       raise_closed
     end
 
+    # collar: none, raises for the waits only; the close cases of stream_wakeup_spec.cr drive it
     private def raise_closed : NoReturn
       raise StreamClosedError.new("HTTP/2 stream #{@id} is closed")
     end
@@ -309,6 +311,7 @@ module Amber::HTTP2
     # Wakes every fiber waiting on this stream, reader and writer, now and
     # later: each raises `StreamClosedError` from its wait. Called under
     # the connection's lock.
+    # collar: none, internal to a live connection; the close cases of stream_wakeup_spec.cr and the two-waiter cases of request_slot_http2_fuzz_spec.cr drive it
     protected def close_wakeup : Nil
       return if @is_wakeup_closed
       @is_wakeup_closed = true
@@ -335,6 +338,7 @@ module Amber::HTTP2
 
     # Returns the wakeup to wait on, or nil when a token left before the
     # wait is taken instead. Runs under the connection's lock.
+    # collar: none, internal to the waits; stream_wakeup_spec.cr drives it
     private def take_wakeup : Channel(Nil)?
       raise_closed if @is_wakeup_closed
       if @has_wakeup_token
@@ -348,6 +352,7 @@ module Amber::HTTP2
     # Returns the wakeup the writer waits on: its own once a tunnel opened,
     # the stream's one wakeup otherwise (see `#take_wakeup`). Runs under the
     # connection's lock.
+    # collar: none, internal to the waits; stream_wakeup_spec.cr drives it
     private def take_send_wakeup : Channel(Nil)?
       raise_closed if @is_wakeup_closed
       @send_wakeup || take_wakeup
