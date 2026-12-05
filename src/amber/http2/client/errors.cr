@@ -16,6 +16,11 @@ module Amber::HTTP2
     class ConnectionLostError < Error
     end
 
+    # The server sent an HTTP/1.1 response head the client cannot read: a
+    # malformed status line or header field. The connection is closed.
+    class InvalidResponseError < Error
+    end
+
     # A wait ran past its bound: the connect timeout, the read timeout (for
     # the response's header block, or for each body read), or the PING
     # timeout of a server that stopped answering.
@@ -92,10 +97,13 @@ module Amber::HTTP2
     class StreamClosedError < Error
     end
 
-    # The server broke the WebSocket protocol (RFC 6455): it sent a masked
+    # The server broke the WebSocket protocol (RFC 6455). It sent a masked
     # frame (found on Crystal 1.22 and later, whose stdlib checks the mask
-    # bit), or a frame with a reserved opcode. The client has closed the
-    # WebSocket with 1002 (protocol error) and released the stream.
+    # bit), a frame with a reserved opcode, or a control frame over 125
+    # bytes or fragmented: the client has closed the WebSocket with 1002
+    # (protocol error). Or it sent a message over the session's
+    # `max_message_bytesize`: the client has closed with 1009 (message too
+    # big). Either way the client has released the stream.
     class WebSocketProtocolError < Error
     end
 

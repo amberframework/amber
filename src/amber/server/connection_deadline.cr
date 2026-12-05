@@ -47,6 +47,9 @@ module Amber
 
       # The deadline as nanoseconds after *epoch*; `NO_DEADLINE` when none.
       @deadline_nanoseconds = Atomic(Int64).new(NO_DEADLINE)
+      # When the connection began waiting for its next request, as
+      # nanoseconds after *epoch*; `NO_DEADLINE` while it is not waiting.
+      @awaiting_next_request_since_nanoseconds = Atomic(Int64).new(NO_DEADLINE)
       @expired = Atomic(Bool).new(false)
       @body_deadline : Time::Instant? = nil
       @response_write_deadline : Time::Instant? = nil
@@ -66,6 +69,16 @@ module Amber
       # Whether the current deadline is before *now*.
       def past_deadline?(now : Time::Instant) : Bool
         @deadline_nanoseconds.get < (now - @epoch).total_nanoseconds.to_i64
+      end
+
+      # Whether the connection has waited for its next request for longer
+      # than *idle_timeout* at *now*. The reaper asks while the server is
+      # under pressure (`ConnectionTimeouts#keep_alive_under_pressure`).
+      def idle_longer_than?(idle_timeout : Time::Span, now : Time::Instant) : Bool
+        since = @awaiting_next_request_since_nanoseconds.get
+        return false if since == NO_DEADLINE
+
+        (now - @epoch).total_nanoseconds.to_i64 - since > idle_timeout.total_nanoseconds.to_i64
       end
 
       # Shuts the connection's socket down, once, in a fiber of its own: the
@@ -185,6 +198,7 @@ module Amber
       private def within(state : State, deadline : Time::Instant?, &)
         previous_state = @state
         previous_deadline = @deadline_nanoseconds.get
+        previous_awaiting_since = @awaiting_next_request_since_nanoseconds.get
         move_to(state, deadline)
         begin
           yield
@@ -193,12 +207,16 @@ module Amber
           unless @state.handed_off?
             @state = previous_state
             @deadline_nanoseconds.set(previous_deadline)
+            # The last flush of a response runs after the connection began
+            # waiting for its next request: the wait keeps its start.
+            @awaiting_next_request_since_nanoseconds.set(previous_awaiting_since)
           end
         end
       end
 
       private def move_to(state : State, deadline : Time::Instant?) : Nil
         @state = state
+        @awaiting_next_request_since_nanoseconds.set(state.awaiting_next_request? ? (Time.instant - @epoch).total_nanoseconds.to_i64 : NO_DEADLINE)
         @deadline_nanoseconds.set(deadline ? (deadline - @epoch).total_nanoseconds.to_i64 : NO_DEADLINE)
       end
 

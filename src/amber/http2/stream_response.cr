@@ -75,6 +75,26 @@ module Amber::HTTP2
       end
     end
 
+    # Ends this response's stream at once with RST_STREAM INTERNAL_ERROR,
+    # for a handler that cannot finish a response it has begun (a proxy
+    # whose upstream failed after the head went out): the client sees the
+    # response fail instead of a body that looks complete. Only this
+    # stream is reset; the connection and its other streams carry on.
+    # Body bytes still buffered, and any written later, are dropped; a
+    # later flush, or a write past the buffer, raises
+    # `HTTP::Server::ClientError`. Does nothing when the stream is already
+    # closed (reset, or its response sent in full) or the connection is
+    # over; raises `StreamClosedError` once the request is done.
+    #
+    # ```
+    # response.print "partial"
+    # response.flush
+    # response.reset_stream_with_internal_error if upstream_failed
+    # ```
+    def reset_stream_with_internal_error : Nil
+      stream.reset_with_internal_error
+    end
+
     # Returns `true` once the status and headers are decided (they leave
     # with the first body bytes or at `close`).
     def headers_sent? : Bool

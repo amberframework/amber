@@ -19,6 +19,8 @@ private class HTTP2SpecHandler
   getter counted_calls = Atomic(Int32).new(0)
   # The name of the fiber that ran the last /fiber_name request.
   property served_by_fiber_name : String? = nil
+  # Set once /reset_after_head saw a flush after its reset raise.
+  getter flush_after_reset_raised = Atomic(Int32).new(0)
   # The output a handler wrongly kept after its request (see /keep_output).
   property kept_output : IO? = nil
   # Lets /large_after_drain go once the spec has started the drain.
@@ -59,6 +61,26 @@ private class HTTP2SpecHandler
         sleep 1.millisecond
       end
       response.print "#{request.query_params["n"]?} saw #{barrier_arrived.get}"
+    when "/reset_after_head"
+      # A proxy whose upstream failed after the head went out: waits until
+      # the sibling /slow is in its handler, sends the head and some body,
+      # then resets only this stream.
+      deadline = Time.instant + 5.seconds
+      while slow_started.get == 0 && Time.instant < deadline
+        sleep 1.millisecond
+      end
+      response.content_type = "text/plain"
+      response.print "partial"
+      response.flush
+      if response.is_a?(Amber::HTTP2::StreamResponse)
+        response.reset_stream_with_internal_error
+      end
+      begin
+        response.print "more"
+        response.flush
+      rescue HTTP::Server::ClientError
+        flush_after_reset_raised.add(1)
+      end
     when "/empty"
       response.status_code = 204
     when "/fail"
@@ -864,6 +886,30 @@ describe Amber::HTTP2::DualProtocolServer do
         result = client.response(client.send_request("GET", "/informational"))
         result.reset_code.should eq ::Mica::HTTP2::ErrorCode::InternalError.value
         client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+        client.close
+      end
+    end
+
+    it "resets one stream with INTERNAL_ERROR after its head while a sibling completes (resets_one_stream_after_its_head_while_a_sibling_completes)" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        client = h2c_client(port)
+        sibling_id = client.send_request("GET", "/slow")
+        reset_id = client.send_request("GET", "/reset_after_head")
+        reset = client.response(reset_id)
+        reset.status.should eq 200
+        reset.body_text.should eq "partial"
+        reset.has_ended?.should be_false
+        reset.reset_code.should eq ::Mica::HTTP2::ErrorCode::InternalError.value
+        sibling = client.response(sibling_id)
+        sibling.status.should eq 200
+        sibling.body_text.should eq "slow done"
+        sibling.reset_code.should be_nil
+        sibling.has_ended?.should be_true
+        eventually { handler.flush_after_reset_raised.get == 1 }.should be_true
+        # The connection carries on.
+        client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+        client.list_of_goaways.should be_empty
         client.close
       end
     end

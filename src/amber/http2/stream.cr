@@ -192,6 +192,12 @@ module Amber::HTTP2
       @connection.send_response(self, Bytes.empty, true)
     end
 
+    # Resets this stream with RST_STREAM INTERNAL_ERROR, unless it is
+    # already closed; the connection and its other streams carry on.
+    def reset_with_internal_error : Nil
+      @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
+    end
+
     # Waits until request body bytes, the body's end or a reset arrive.
     def wait_for_wakeup : Nil
       wakeup = @connection.synchronize { take_wakeup }

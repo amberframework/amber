@@ -19,10 +19,18 @@ module Amber::Configuration
         config.listen_backlog.should eq 4_096
         config.max_connections.should eq 0
         config.keep_alive_timeout_seconds.should eq 0
+        config.keep_alive_timeout_under_pressure_seconds.should eq 0
         config.request_head_timeout_seconds.should eq 0
         config.request_body_timeout_seconds.should eq 0
         config.write_timeout_seconds.should eq 0
         config.gc_free_space_divisor.should eq 0
+      end
+
+      it "leaves the collector's heap uncapped and its collections whole" do
+        config = ServerConfig.new
+        config.gc_max_heap_mib.should eq 0
+        config.gc_incremental?.should be_false
+        config.gc_pause_target_ms.should eq 0
       end
 
       it "trusts only loopback proxies" do
@@ -246,16 +254,30 @@ module Amber::Configuration
 
       it "reads the keep-alive, request head, request body and write timeouts from YAML" do
         config = ServerConfig.from_yaml(<<-YAML)
+        max_connections: 2000
         keep_alive_timeout_seconds: 60
+        keep_alive_timeout_under_pressure_seconds: 5
         request_head_timeout_seconds: 10
         request_body_timeout_seconds: 30
         write_timeout_seconds: 30
         YAML
 
         config.keep_alive_timeout_seconds.should eq 60
+        config.keep_alive_timeout_under_pressure_seconds.should eq 5
         config.request_head_timeout_seconds.should eq 10
         config.request_body_timeout_seconds.should eq 30
         config.write_timeout_seconds.should eq 30
+        config.validate!
+      end
+
+      it "rejects keep_alive_timeout_under_pressure_seconds without max_connections" do
+        config = ServerConfig.new
+        config.keep_alive_timeout_under_pressure_seconds = 5
+        expect_raises(Amber::Exceptions::ConfigurationError, /keep_alive_timeout_under_pressure_seconds needs server.max_connections above 0/) do
+          config.validate!
+        end
+
+        config.max_connections = 2_000
         config.validate!
       end
 
@@ -263,6 +285,12 @@ module Amber::Configuration
         config = ServerConfig.new
         config.keep_alive_timeout_seconds = -1
         expect_raises(Amber::Exceptions::ConfigurationError, /keep_alive_timeout_seconds must be 0/) do
+          config.validate!
+        end
+
+        config = ServerConfig.new
+        config.keep_alive_timeout_under_pressure_seconds = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /keep_alive_timeout_under_pressure_seconds must be 0/) do
           config.validate!
         end
 
@@ -291,6 +319,41 @@ module Amber::Configuration
         config.max_connections = -3
         expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be 0/) do
           config.check_connection_settings!
+        end
+      end
+
+      it "reads gc_max_heap_mib, gc_incremental and gc_pause_target_ms from YAML" do
+        config = ServerConfig.from_yaml(<<-YAML)
+        gc_max_heap_mib: 320
+        gc_incremental: true
+        gc_pause_target_ms: 5
+        YAML
+
+        config.gc_max_heap_mib.should eq 320
+        config.gc_incremental?.should be_true
+        config.gc_pause_target_ms.should eq 5
+        config.validate!
+      end
+
+      it "rejects a negative gc_max_heap_mib or gc_pause_target_ms" do
+        config = ServerConfig.new
+        config.gc_max_heap_mib = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /gc_max_heap_mib must be 0 or more/) do
+          config.validate!
+        end
+        config = ServerConfig.new
+        config.gc_pause_target_ms = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /gc_pause_target_ms must be 0 or more/) do
+          config.validate!
+        end
+      end
+
+      it "rejects a gc_max_heap_mib below gc_initial_heap_mib" do
+        config = ServerConfig.new
+        config.gc_initial_heap_mib = 64
+        config.gc_max_heap_mib = 32
+        expect_raises(Amber::Exceptions::ConfigurationError, /gc_max_heap_mib \(32\) must be at least server.gc_initial_heap_mib \(64\)/) do
+          config.validate!
         end
       end
 
@@ -394,10 +457,10 @@ module Amber::Configuration
     end
 
     describe "TLS settings" do
-      it "prefers AES-128-GCM and X25519 and sends one session ticket by default" do
+      it "prefers AES-128-GCM and X25519MLKEM768 and sends one session ticket by default" do
         config = SSLConfig.new
         config.list_of_cipher_suites.first.should eq "TLS_AES_128_GCM_SHA256"
-        config.list_of_key_exchange_groups.first.should eq "x25519"
+        config.list_of_key_exchange_groups.should eq ["X25519MLKEM768", "x25519", "secp256r1"]
         config.session_ticket_count.should eq 1
         config.validate!
       end
@@ -418,6 +481,20 @@ module Amber::Configuration
         config = SSLConfig.new
         config.list_of_cipher_suites = ["TLS_RSA_WITH_AES_128_CBC_SHA"]
         expect_raises(Amber::Exceptions::ConfigurationError, /cipher_suites entry "TLS_RSA_WITH_AES_128_CBC_SHA"/) do
+          config.validate!
+        end
+      end
+
+      it "accepts X25519MLKEM768 as a key exchange group" do
+        config = SSLConfig.from_yaml(%(key_exchange_groups: ["X25519MLKEM768", "x25519"]))
+        config.list_of_key_exchange_groups.should eq ["X25519MLKEM768", "x25519"]
+        config.validate!
+      end
+
+      it "rejects a key exchange group Amber's TLS cannot run" do
+        config = SSLConfig.new
+        config.list_of_key_exchange_groups = ["x448"]
+        expect_raises(Amber::Exceptions::ConfigurationError, /key_exchange_groups entry "x448"/) do
           config.validate!
         end
       end

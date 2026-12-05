@@ -161,3 +161,27 @@ class ErrorChannel < Amber::WebSockets::Channel
     list_of_errors.push(ex)
   end
 end
+
+# Records each text message `on_text_bytes` receives, so a spec can tell
+# whether `Server.create_endpoint` handed the socket a `Connection`.
+struct BytesReadingSocket < Amber::WebSockets::ClientSocket
+  property list_of_text_byte_messages = Array(String).new
+
+  def on_text_bytes(payload : Bytes) : Nil
+    list_of_text_byte_messages << String.new(payload)
+  end
+end
+
+# Records each message `on_message` receives, so a spec can check what the
+# default `on_text_bytes` passes on. Declared inside `Amber::WebSockets`, as
+# `CleanupCountingSocket` is, so its protected override can still be called
+# from the specs that call `on_message` on any registered socket.
+module Amber::WebSockets
+  struct MessageRecordingSocket < ClientSocket
+    property list_of_messages = Array(String).new
+
+    protected def on_message(message)
+      list_of_messages << message
+    end
+  end
+end
