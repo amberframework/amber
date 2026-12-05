@@ -351,6 +351,7 @@ module Amber::HTTP2
       request.extended_connect_protocol = extended_connect_protocol
       request.remote_address = @connection.remote_address
       request.local_address = @connection.local_address
+      request.peer_presence = Amber::Server::PeerPresence.new(@connection.tcp_socket, self)
       request
     rescue error : ArgumentError
       Log.debug { "HTTP/2 stream #{@id}: #{error.message}" }
