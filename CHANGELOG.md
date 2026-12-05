@@ -11,9 +11,12 @@
   sit a byte under what Boehm GC hands out (it adds a byte to every
   object), so they cost 4 KiB and 24 KiB of heap; the old 65,536-byte
   buffer cost 72 KiB for the life of the connection. A plaintext h2c
-  socket reads straight into it (`read_buffering` is turned off), so it
-  no longer makes its own 32 KiB read buffer either. With Mica at
-  mica#61, whose frame parser parses each read where it lies, an HTTP/2
+  socket on an h2-only listener (`bind_http2_only_tcp`) reads straight
+  into it (`read_buffering` is turned off), so it no longer makes its own
+  32 KiB read buffer either. On a port shared by HTTP/1.1 and h2c, the
+  preface check's `peek` has already made that 32 KiB buffer, so such a
+  connection still keeps it (it no longer copies each read through it).
+  With Mica 0.7.0, whose frame parser parses each read where it lies, an HTTP/2
   WebSocket player costs the game kit relay about 250 KiB instead of 340
   KiB (medians of three runs, 261 and 246 KiB at 400 and 800 players,
   against 348 and 331 before). The public constant `Amber::HTTP2::ServeConnection::READ_BUFFER_BYTESIZE`
