@@ -4,11 +4,15 @@ module Amber::HTTP2
     # so far (the response's header block, body bytes, trailers) and how it
     # ended.
     #
-    # The fiber that runs the request waits in one place at a time (for a
-    # free stream slot, flow-control window, the response, or body bytes),
-    # so one wakeup channel serves it. A wakeup is a token: one sent before
-    # the fiber waits is kept, so none is lost, and a spurious one only
-    # makes the fiber check again.
+    # A request's fiber waits in one place at a time, so an ordinary stream
+    # has one wakeup for everything (the response, body bytes, the end of
+    # the stream, flow-control window). A stream that carries a tunnel (a
+    # WebSocket session) has a fiber waiting to receive while another
+    # sends, and each must learn of its own event, so it gets a second
+    # wakeup for sending. A wakeup is a token: one sent before the fiber
+    # waits is kept, so none is lost, and a spurious one only makes the
+    # fiber check again. A reset, a failed connection or the client's own
+    # release wakes both.
     #
     # Every field is guarded by the connection's lock.
     class Stream
@@ -24,13 +28,19 @@ module Amber::HTTP2
       getter failure : Error? = nil
       # Whether the server ended the stream (END_STREAM).
       getter? has_ended = false
+      # Whether the client released the stream (`Connection#release`).
+      getter? was_released = false
 
       @list_of_chunks = Deque(Bytes).new
       # Bytes of the first chunk already read.
       @first_chunk_offset = 0
       @wakeup = Channel(Nil).new(1)
+      # The sender's own wakeup, on a stream that carries a tunnel.
+      @send_wakeup : Channel(Nil)? = nil
 
-      def initialize(@id : Int32)
+      # A stream that *carries_tunnel* gets a second wakeup, for its sender.
+      def initialize(@id : Int32, carries_tunnel : Bool = false)
+        @send_wakeup = Channel(Nil).new(1) if carries_tunnel
       end
 
       # Whether the server or the client reset the stream.
@@ -48,12 +58,39 @@ module Amber::HTTP2
         end
       end
 
-      # Wakes the request's fiber, or leaves a token for its next wait.
+      # Waits for flow-control window, a reset or a failed connection;
+      # returns false when *time_limit* passes first.
+      def wait_for_send_wakeup(time_limit : Time::Span) : Bool
+        select
+        when send_wakeup.receive
+          true
+        when timeout(time_limit)
+          false
+        end
+      end
+
+      # Wakes the fiber waiting for what the server sends, or leaves a token
+      # for its next wait.
       def wake : Nil
         select
         when @wakeup.send(nil)
         else
         end
+      end
+
+      # Wakes the fiber waiting to send, or leaves a token for its next
+      # wait.
+      def wake_sender : Nil
+        select
+        when send_wakeup.send(nil)
+        else
+        end
+      end
+
+      # Wakes both fibers: the stream was reset, or its connection failed.
+      def wake_all : Nil
+        wake
+        wake_sender
       end
 
       protected def accept_response(list_of_headers : Array(HPACK::Header)) : Nil
@@ -75,6 +112,10 @@ module Amber::HTTP2
       protected def mark_reset(error_code : ErrorCode, error_code_value : UInt32) : Nil
         @reset_code = error_code
         @reset_code_value = error_code_value
+      end
+
+      protected def mark_released : Nil
+        @was_released = true
       end
 
       protected def fail(error : Error) : Nil
@@ -111,6 +152,12 @@ module Amber::HTTP2
       # Whether body bytes wait to be read.
       protected def has_buffered_body? : Bool
         !@list_of_chunks.empty?
+      end
+
+      # The wakeup a sender waits on: its own on a stream that carries a
+      # tunnel, the stream's one wakeup otherwise.
+      private def send_wakeup : Channel(Nil)
+        @send_wakeup || @wakeup
       end
     end
   end

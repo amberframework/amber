@@ -402,6 +402,7 @@ server:
   http2:
     enabled: true                 # false: HTTP/1.1 only (no h2 in ALPN, no h2c)
     h2c: true                     # prior-knowledge HTTP/2 on plaintext listeners
+    extended_connect: true        # WebSockets over HTTP/2 (RFC 8441); false: browsers use HTTP/1.1 for them
     limits: public_server         # or internal_server, behind a proxy you run
     # max_concurrent_streams: 100       unset: the preset's (100 or 250)
     # initial_window_size: 65535        unset: the preset's (64 KiB or 1 MiB)
@@ -432,6 +433,29 @@ error, the drain timeout) is shut down one second after it starts
 closing. A write blocked on a client that takes no bytes fails after
 `ping_timeout_seconds`, so a client that never reads cannot keep a
 connection open.
+
+WebSockets ride HTTP/2 as well (RFC 8441 extended CONNECT), with
+`extended_connect: true`, the default while HTTP/2 is on. The server
+advertises SETTINGS_ENABLE_CONNECT_PROTOCOL, and a browser that has an
+HTTP/2 connection to the app opens `new WebSocket("wss://...")` as one
+more stream on it (a CONNECT with `:protocol websocket`) instead of a new
+HTTP/1.1 connection. The stream reaches the same `websocket` routes,
+constraints, `ClientSocket` and channels as an HTTP/1.1 Upgrade; the
+handshake is answered `200` instead of `101`, and the WebSocket frames
+travel in DATA frames under HTTP/2 flow control. Closing the WebSocket
+ends the stream; the connection's other requests and WebSockets go on.
+
+The route lookup treats the handshake as the `GET` an HTTP/1.1 handshake
+is, so a socket path is held to the constraint of an HTTP route on the
+same path over both transports. `context.request.method` still reads
+`CONNECT` over HTTP/2 (and `GET` over HTTP/1.1); test
+`context.websocket?` rather than the method. A send to a WebSocket whose
+client takes no bytes (its stream window stays shut) waits at most
+`ping_timeout_seconds`; then the stream is reset and the send raises
+`IO::Error`, which a broadcast skips, so the topic's other subscribers
+still receive it. When the server shuts down, each WebSocket on an
+HTTP/2 connection is closed with 1001 (Going Away) at once, and its
+stream ends when the client answers, well before `drain_timeout_seconds`.
 
 A request with `Expect: 100-continue` gets a `100` response when the
 handler first reads its body, unless the final response has already
@@ -702,6 +726,7 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_SERVER_SSL_SESSION_TICKET_COUNT` | `server.ssl.session_ticket_count` |
 | `AMBER_SERVER_HTTP2_ENABLED` | `server.http2.enabled` |
 | `AMBER_SERVER_HTTP2_H2C` | `server.http2.h2c` |
+| `AMBER_SERVER_HTTP2_EXTENDED_CONNECT` | `server.http2.extended_connect` |
 | `AMBER_SERVER_HTTP2_LIMITS` | `server.http2.limits` |
 | `AMBER_SERVER_HTTP2_MAX_CONCURRENT_STREAMS` | `server.http2.max_concurrent_streams` |
 | `AMBER_SERVER_HTTP2_INITIAL_WINDOW_SIZE` | `server.http2.initial_window_size` |
