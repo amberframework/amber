@@ -18,11 +18,12 @@ module Amber::HTTP2
   # output: `#output` is an `OutputHandle` of this request alone, which
   # forwards to the output. With request slots on the output is fresh for
   # the request (`SlotStreamOutput`) and takes a slot only while bytes are
-  # being written (design AC12, section 3.5). With request slots off it
-  # comes from a `ResponsePool` (`PooledStreamOutput`), and the handle
-  # enters the output's lease under the generation this request bound, so
-  # a write of a finished request can never reach the request that holds
-  # the output next.
+  # being written (design AC12, section 3.5). With request slots off it is
+  # reused (`PooledStreamOutput`, the connection's spare or one from a
+  # `ResponsePool`), with its buffer and its HPACK field list, and the
+  # handle enters the output's lease under the generation this request
+  # bound, so a write of a finished request can never reach the request
+  # that holds the output next.
   #
   # When the request is done the response is retired (`#retire`): its
   # handle is closed for good, its lease released, and the response and its
@@ -45,14 +46,20 @@ module Amber::HTTP2
 
     # Builds the response of *stream* around *output*. A pooled output
     # passes the *lease* and *generation* this request bound, which every
-    # call through the handle enters.
+    # call through the handle enters. Sets every field stdlib's constructor
+    # sets, without calling it: that constructor makes an
+    # `HTTP::Server::Response::Output` this class would replace at once.
     def initialize(stream : Stream, output : StreamOutput,
                    lease : Amber::Server::RequestSlotLease? = nil, generation : UInt64 = 0_u64)
-      super(UNUSED_IO, "HTTP/2")
+      @io = UNUSED_IO
+      @version = "HTTP/2"
+      @headers = ::HTTP::Headers.new
+      @status = ::HTTP::Status::OK
+      @wrote_headers = false
       @stream = stream
-      output.response = self
       @original_output = output
       @output = @output_handle = OutputHandle.new(output, lease, generation)
+      output.response = self
       check_stdlib_reset_fields
     end
 
@@ -85,6 +92,7 @@ module Amber::HTTP2
       unless output.is_a?(StreamOutput)
         raise Amber::Server::RequestSlotLease::StateError.new("A StreamResponse was made with another output")
       end
+      request_stream = @stream
       released = ReleasedOutput::INSTANCE
       @original_output = released
       # The output lets go of the stream before its lease goes back: a
@@ -92,6 +100,8 @@ module Amber::HTTP2
       output.detach
       handle = @output_handle
       released_cleanly = handle ? handle.release : true
+      # Only now can no call of this request stage headers again.
+      output.let_go_of_field_list_staged_on(request_stream) if released_cleanly && output.is_a?(PooledStreamOutput)
       @output = handle || released
       @stream = nil
       {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
@@ -226,7 +236,13 @@ module Amber::HTTP2
     # Public, unlike the method it overrides, because stdlib's output calls
     # it from outside this class's namespace.
     def write_headers : Bool
-      stream.stage_response_headers(status, headers)
+      request_stream = stream
+      output = @original_output
+      if output.is_a?(StreamOutput)
+        output.stage_headers(request_stream, status, headers)
+      else
+        request_stream.stage_response_headers(status, headers)
+      end
       @wrote_headers = true
     end
 
@@ -241,6 +257,24 @@ module Amber::HTTP2
       # This output's own call lock (see `Amber::Server::OutputCallLock`).
       @call_lock = Amber::Server::OutputCallLock.new
       @stream : Stream?
+
+      # :nodoc:
+      #
+      # The response header fields as HPACK fields, refilled by each request
+      # that uses this output (see `#stage_headers`). A reused output keeps
+      # the list only while the core has encoded the fields of every request
+      # that filled it (see `PooledStreamOutput`).
+      getter list_of_header_fields = [] of ::Mica::HPACK::Header
+
+      # :nodoc:
+      #
+      # Stages the response *status* and *headers* on *stream* as HPACK
+      # fields (`Stream#stage_response_headers`), in this output's field
+      # list. An output that is not reused (a fresh `SlotStreamOutput`, one
+      # per stream) always uses its own list.
+      def stage_headers(stream : Stream, status : ::HTTP::Status, headers : ::HTTP::Headers) : Nil
+        stream.stage_response_headers(status, headers, @list_of_header_fields)
+      end
 
       def initialize(@stream : Stream?)
         super(UNUSED_IO)
@@ -257,10 +291,12 @@ module Amber::HTTP2
 
       # :nodoc:
       #
-      # Lets go of the stream, leaving the output as it is (closed, for a
-      # finished request).
+      # Lets go of the stream and of the finished response, leaving the
+      # output as it is (closed), so an idle output keeps nothing of that
+      # request alive: not its headers, cookies or upgrade handler.
       def detach : Nil
         @stream = nil
+        @response = nil
       end
 
       # The writes in flight on this output's own lease; outputs whose
@@ -413,6 +449,42 @@ module Amber::HTTP2
         synchronize_calls { super }
       end
 
+      # :nodoc:
+      #
+      # Stages the response *status* and *headers* on *stream*, in this
+      # output's field list only inside a call entered under the generation
+      # its lease is bound under now, while that binding is live, and
+      # holding the call lock all the while: the next request to bind the
+      # output clears the list only inside its own call. Anywhere else (a
+      # fiber of a finished request, or a call outside the handle) the
+      # fields go into a fresh list.
+      # collar: none, :nodoc: reached through StreamResponse#write_headers; the header-field cases of response_reuse_spec.cr drive it
+      def stage_headers(stream : Stream, status : ::HTTP::Status, headers : ::HTTP::Headers) : Nil
+        synchronize_calls do
+          if entered_under_live_generation?
+            super
+          else
+            stream.stage_response_headers(status, headers)
+          end
+        end
+      end
+
+      # :nodoc:
+      #
+      # Called once this output's lease went back with no write in flight
+      # (`StreamResponse#retire`), so no call of *stream*'s request can
+      # stage headers into the field list any more. When *stream* still
+      # holds that list staged, unsent (a stream reset before its headers
+      # went out, or a tunnel whose HEADERS leave after the response
+      # retired), the stream keeps it and the output takes a fresh list
+      # for its next request.
+      # collar: none, :nodoc: called only by StreamResponse#retire; the header-field cases of response_reuse_spec.cr drive it
+      def let_go_of_field_list_staged_on(stream : Stream?) : Nil
+        return unless stream
+        return unless stream.holds_staged_headers?(@list_of_header_fields)
+        @list_of_header_fields = [] of ::Mica::HPACK::Header
+      end
+
       # The buffer size is fixed by the lease.
       def buffer_size=(value) : NoReturn
         raise ArgumentError.new("A pooled HTTP/2 output's buffer size is fixed")
@@ -433,10 +505,15 @@ module Amber::HTTP2
       # `#counted_call`) under the generation the lease is bound under now,
       # and that binding is not released.
       private def check_entered : Nil
+        raise IO::Error.new("Closed stream") unless entered_under_live_generation?
+      end
+
+      # Whether the current call was entered (by `#counted_call`) under the
+      # generation the lease is bound under now, and that binding is not
+      # released. Read only while holding the call lock.
+      private def entered_under_live_generation? : Bool
         generation = @entered_generation
-        unless generation != 0 && @lease.generation == generation && !@lease.released?
-          raise IO::Error.new("Closed stream")
-        end
+        generation != 0 && @lease.generation == generation && !@lease.released?
       end
     end
 

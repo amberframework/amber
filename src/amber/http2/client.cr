@@ -95,11 +95,6 @@ module Amber::HTTP2
     # Bytes of a streamed request body sent at once.
     REQUEST_BODY_CHUNK_BYTESIZE = 16_384
 
-    # Idle HTTP/1.1 connections kept for later requests; more are closed.
-    # All HTTP/1.1 connections of a client, idle and busy, are capped by
-    # `max_http1_connections` (`DEFAULT_MAX_HTTP1_CONNECTIONS`).
-    MAX_IDLE_HTTP1_SESSIONS = 8
-
     # How long opening a connection (the TCP connect, then the TLS
     # handshake within Beryl's own handshake deadline) may take.
     DEFAULT_CONNECT_TIMEOUT = 10.seconds
@@ -822,9 +817,21 @@ module Amber::HTTP2
       end
     end
 
-    # Gives *session* back: kept for the next request when it is usable,
-    # no `close` overtook it, and there is room; closed otherwise.
+    # Gives *session* back: kept for the next request when it is usable and
+    # no `close` overtook it; closed otherwise. Every reusable session is
+    # kept: `max_http1_connections` already bounds the idle and busy ones
+    # together, and closing one a burst left idle means the next burst
+    # opens a new connection in its place. A client that closes the
+    # connections it opens leaves each local port in TIME_WAIT (30 s on
+    # macOS, 60 s on Linux), so under steady load that churn runs out of
+    # ephemeral ports and connecting fails with `EADDRNOTAVAIL`.
+    #
+    # Idle sessions are reused newest first, so the oldest can stay unused
+    # while load is light; each release closes those idle longer than
+    # `http1_idle_timeout`, so none holds a connection the server is about
+    # to close.
     private def release_session(session : HTTP1Session) : Nil
+      list_of_sessions_to_close = [] of HTTP1Session
       is_kept = @connection_lock.synchronize do
         is_reusable = session.usable? && session.generation == @generation
         # The request that has waited longest takes the session as it is.
@@ -832,16 +839,28 @@ module Amber::HTTP2
           true
         else
           @list_of_busy_sessions.delete(session)
-          keeps = is_reusable && @list_of_idle_sessions.size < MAX_IDLE_HTTP1_SESSIONS
-          if keeps
+          take_expired_idle_sessions(list_of_sessions_to_close)
+          if is_reusable
             session.mark_idle
             @list_of_idle_sessions << session
           end
           grant_free_http1_places
-          keeps
+          is_reusable
         end
       end
+      list_of_sessions_to_close.each(&.close)
       session.close unless is_kept
+    end
+
+    # Moves the idle sessions idle longer than `http1_idle_timeout` into
+    # *list_of_sessions_to_close*, oldest first (the idle list is in the
+    # order the sessions went idle). Runs under the connection lock.
+    private def take_expired_idle_sessions(list_of_sessions_to_close : Array(HTTP1Session)) : Nil
+      now = Time.instant
+      while (oldest_idle_session = @list_of_idle_sessions.first?) &&
+            oldest_idle_session.idle_longer_than?(now, @http1_idle_timeout)
+        list_of_sessions_to_close << @list_of_idle_sessions.shift
+      end
     end
 
     # Returns the HTTP/2 header block of *request*: the pseudo-header

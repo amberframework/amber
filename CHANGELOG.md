@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **`Amber::HTTP2::Client` keeps every idle HTTP/1.1 connection under
+  `max_http1_connections`.** It closed every connection past eight idle
+  ones, so a proxy with more than eight requests in flight closed
+  connections after each burst and opened new ones for the next. Each
+  close leaves a local port in TIME_WAIT (30 s on macOS, 60 s on Linux);
+  under steady load the ephemeral ports ran out and connects failed at once
+  with `EADDRNOTAVAIL` (`ConnectionFailedError`, a 502 from a proxy). In a
+  32-request closed loop with up to 1 ms between requests, 20 s against a
+  local HTTP::Server: 125,977 answers and 32,475 failed connects before,
+  959,814 answers and none failed after. Idle connections past
+  `http1_idle_timeout` are now closed as others are released, oldest
+  first, so they hold no connection the server is about to close. The
+  `MAX_IDLE_HTTP1_SESSIONS` constant is removed.
 - **HTTP/2 at one stream per connection costs less (Round 28, AC11).** A
   request that arrives whole while no other stream is open is served in the
   connection's reader fiber, as HTTP/1.1 serves a request, with no handler
@@ -15,6 +28,28 @@
   connections, h2load `-m 1`) server CPU per request fell from 30.2 to
   27.7 µs for the empty-body GET and from 64.7 to 60.4 µs for schema JSON,
   against 23.1 and 53.7 µs over HTTP/1.1 on the same server.
+- **HTTP/2 at one stream per connection, objects reused (Round 28, AC11).**
+  A connection keeps its last request's output buffer and HPACK field list
+  for its next request, while each request still gets its own response and
+  output handle (a reference a handler kept raises on write and reaches no
+  later request). With request slots off that output is a pooled one whose
+  lease the next request binds under a new generation, kept only when no
+  write of the last request was in flight, and its field list is reused
+  only once the core has encoded the fields; with request slots on every
+  stream gets a fresh output, so there is no spare. A response is made without the `Output` stdlib's
+  constructor makes and drops, common response field names lowercase into
+  shared Strings, and the connection uses Mica's buffer-reusing block
+  forms. A request body that arrives in one
+  DATA frame is kept as Mica hands it over, with no copy and no queue; a
+  streamed body still queues its frames. With Mica 0.6.0's lone-stream fast paths
+  (a spare stream object, a closed-stream ring, header blocks decoded in
+  place, and fields from the HPACK tables checked once per connection), on
+  the $4 droplet (TLS 1.3, 16 connections, h2load `-m 1`) server CPU per
+  request fell from 30.0 to 24.2 µs for the empty-body GET and from 63.6 to
+  55.7 µs for schema JSON against v2-dev, and allocation from 4,419 to
+  1,687 and from 14,279 to 10,512 bytes per request. HTTP/2 at one stream
+  is now 8-13% above HTTP/1.1 on the same server for the GET and 2-6% for
+  schema JSON, from 28% and 20%.
 - **`Amber::HTTP2::Client` tells the caller when a request was sent
   again.** `exec`, `get`, `post` and the other verbs now return
   `Amber::HTTP2::Client::Response`, a subclass of `HTTP::Client::Response`,
@@ -91,6 +126,13 @@
   `Beryl::TLS::Socket#holds_unread_bytes?` reports any byte the peer sent
   that waits in the socket unread, which lets `Amber::HTTP2::Client` keep
   TLS HTTP/1.1 connections (above).
+- **Mica 0.6.0.** Amber depends on Mica 0.6.0 (commit `f190263`, release
+  tarball sha256 `8b24cf14bed7b4fd2fcd24f8c1a3ae28ce5916deedfa368e0405bb8711744e1f`,
+  pinned by checksum in `shard.lock`), up from 0.5.0. Its HTTP/2 connection
+  core has the buffer-reusing block forms of `receive_data` and
+  `data_to_send` and the lone-stream fast paths that the object-reuse entry
+  above builds on; the forms without a block, and every existing behavior,
+  are unchanged.
 - **WebSocket text messages as reused bytes (Round 28, AC11).** Every
   socket connection is now an `Amber::WebSockets::Connection`, Crystal's
   `HTTP::WebSocket` with a text path that allocates nothing per message:
