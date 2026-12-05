@@ -53,6 +53,23 @@ module Amber::HTTP2
       output.response = self
       @original_output = output
       @output = @output_handle = OutputHandle.new(output, lease, generation)
+      check_stdlib_reset_fields
+    end
+
+    # The instance variables of stdlib's `HTTP::Server::Response`, which
+    # `#reset` resets by hand instead of calling `super` (it must keep the
+    # handle as the output). The build fails, naming the change, when this
+    # Crystal's response has a different set, so a field stdlib adds is
+    # never left unreset (code review 2, N5).
+    LIST_OF_STDLIB_RESPONSE_FIELDS = %w[cookies decoder encoder encoding headers io original_output output status status_message upgrade_handler version wrote_headers]
+
+    private def check_stdlib_reset_fields : Nil
+      {% begin %}
+        {% list_of_names = ::HTTP::Server::Response.instance_vars.map(&.name.stringify).sort %}
+        {% unless list_of_names == LIST_OF_STDLIB_RESPONSE_FIELDS.sort %}
+          {% raise "Amber::HTTP2::StreamResponse#reset resets the fields of HTTP::Server::Response by hand, and Crystal #{Crystal::VERSION} changed them: #{list_of_names} against #{LIST_OF_STDLIB_RESPONSE_FIELDS}" %}
+        {% end %}
+      {% end %}
     end
 
     # Retires this finished response for good, once: closes its handle,

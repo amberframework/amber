@@ -710,7 +710,9 @@ require "../../support/slot_fuzz_records"
         client.opens_windows = false
         stream_id = client.send_request("GET", "/two_waiters")
         result = client.response(stream_id)
-        result.reset_code.should be_nil
+        # Writers were still busy when the handler returned: the stream is
+        # reset, never ended with a short body.
+        result.reset_code.should eq H2SlotFuzz::INTERNAL_ERROR
         H2SlotFuzz.await("both waiters did not wake") { server.handler.list_of_waiter_endings.size == 2 }
         server.handler.list_of_waiter_endings.should eq ["raised", "raised"]
         response = server.handler.last_response.should_not be_nil

@@ -84,18 +84,18 @@ module Amber::HTTP2
     #
     # When a fiber the handler started is still running a call on the
     # output (waiting on flow control, say), the end does not wait behind
-    # it: the stream ends without the output's buffered bytes, as
-    # END_STREAM once the headers are staged and with INTERNAL_ERROR
-    # otherwise, and that fiber's call fails when it next sends.
+    # it: the stream is reset with INTERNAL_ERROR, so the client learns the
+    # response failed instead of reading a short body as complete, and
+    # that fiber's call fails when it next sends.
     # collar: none, called only by #serve; the two-waiter finish and reset cases of request_slot_http2_fuzz_spec.cr drive it
     private def finish_response(response : StreamResponse) : Nil
       return if was_reset?
       return if response.close_unless_busy
-      if response.headers_sent?
-        end_response
-      else
-        @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
-      end
+      # Another fiber is still writing this response, so its bytes may be
+      # buffered or unsent. Ending the stream would hand the client a body
+      # that looks complete but is short; a reset tells it the response
+      # failed, as closing the connection does on HTTP/1.1.
+      @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
     rescue error : ::HTTP::Server::ClientError
       Log.debug(exception: error.cause) { error.message }
     rescue error
