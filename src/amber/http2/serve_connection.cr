@@ -436,34 +436,39 @@ module Amber::HTTP2
     # arrived to the core, as a reader fiber does. Another stream that opens
     # meanwhile gets a handler fiber; reading moves to a reader fiber once
     # the tunnel's handler goes back to its work (see `#read_request_body`).
-    # The end of the socket ends the connection as it ends a reader fiber.
+    # The end of the socket ends the connection as it ends a reader fiber,
+    # and so does any other error the read or the core raises (it then
+    # reaches the handler): either way the handler leaves its socket read,
+    # so reading can be handed off again, and the teardown starts.
     private def read_socket_for_inline_tunnel : Nil
       read_buffer = @read_buffer
       buffer = read_buffer.bytes
-      count = begin
-        @socket.read(buffer)
-      rescue error : IO::Error
-        Log.debug { "HTTP/2 connection read ended: #{error.message}" }
-        0
-      end
-      if count > 0
-        receive(buffer[0, count])
-        read_buffer.record_read(count)
+      has_read_bytes = false
+      begin
+        count = begin
+          @socket.read(buffer)
+        rescue error : IO::Error
+          Log.debug { "HTTP/2 connection read ended: #{error.message}" }
+          0
+        end
+        if count > 0
+          receive(buffer[0, count])
+          read_buffer.record_read(count)
+          has_read_bytes = true
+        end
+      ensure
         @lock.synchronize do
           @is_tunnel_reading_socket = false
           @inline_serve_started_at = Time.instant
+          unless has_read_bytes
+            # The reader in this fiber stops reading once the tunnel's
+            # handler returns (see `#run_reader`).
+            @has_read_to_end = true
+            abort_streams
+            begin_closing("reading ended")
+          end
         end
-      else
-        @lock.synchronize do
-          @is_tunnel_reading_socket = false
-          @inline_serve_started_at = Time.instant
-          # The reader in this fiber stops reading once the tunnel's
-          # handler returns (see `#run_reader`).
-          @has_read_to_end = true
-          abort_streams
-          begin_closing("reading ended")
-        end
-        wake_writer
+        wake_writer unless has_read_bytes
       end
     end
 
