@@ -25,7 +25,7 @@ module Amber::HTTP2
 
     # Returns the connection limits of *config*: its preset, with the
     # stream counts, windows, header table size and header list size it
-    # sets.
+    # sets, and extended CONNECT as `extended_connect` says.
     def self.limits_for(config : Amber::Configuration::HTTP2Config) : ::Mica::HTTP2::ConnectionLimits
       preset = config.uses_internal_server_limits? ? ::Mica::HTTP2::ConnectionLimits::INTERNAL_SERVER : ::Mica::HTTP2::ConnectionLimits::PUBLIC_SERVER
       max_header_list_bytes = config.max_header_list_bytes || preset.max_header_list_bytes
@@ -51,6 +51,7 @@ module Amber::HTTP2
         max_outbound_queue_bytes: preset.max_outbound_queue_bytes,
         abuse_window: preset.abuse_window,
         abuse_window_frames: preset.abuse_window_frames,
+        allows_extended_connect: config.allows_extended_connect?,
       )
     end
   end
