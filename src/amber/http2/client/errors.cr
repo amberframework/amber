@@ -92,10 +92,13 @@ module Amber::HTTP2
     class StreamClosedError < Error
     end
 
-    # The server broke the WebSocket protocol (RFC 6455): it sent a masked
+    # The server broke the WebSocket protocol (RFC 6455). It sent a masked
     # frame (found on Crystal 1.22 and later, whose stdlib checks the mask
-    # bit), or a frame with a reserved opcode. The client has closed the
-    # WebSocket with 1002 (protocol error) and released the stream.
+    # bit), a frame with a reserved opcode, or a control frame over 125
+    # bytes or fragmented: the client has closed the WebSocket with 1002
+    # (protocol error). Or it sent a message over the session's
+    # `max_message_bytesize`: the client has closed with 1009 (message too
+    # big). Either way the client has released the stream.
     class WebSocketProtocolError < Error
     end
 
