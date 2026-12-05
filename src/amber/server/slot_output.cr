@@ -44,6 +44,14 @@ module Amber
         raise RequestSlotLease::StateError.new("A fresh heap lease was not free") unless generation
         {lease, generation}
       end
+
+      # Lets go of the connection's own buffer, so a connection handed to an
+      # upgrade handler (a WebSocket, which can stay open for hours) holds no
+      # response buffer while it runs. `RequestLoop` calls it once the last
+      # response is retired; a later `#bind` would make a fresh buffer.
+      def stop_holding_the_connection_lease : Nil
+        @connection_lease = nil
+      end
     end
 
     {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}

@@ -38,8 +38,9 @@ module Amber
         GENERATION_BITS     = (1_u64 << 48) - 1
 
         # none (`nil`), the installed lease, or `RETIRED`. A lease, once
-        # installed, stays: after retirement it is kept, released, so
-        # `#writer_count` still sees writes in flight on it.
+        # installed, stays until retirement; a retirement that quarantines it
+        # keeps it, so `#writer_count` still sees writes in flight on it, and
+        # a clean one replaces it with `RETIRED`.
         @lease = Atomic(RequestSlotLease?).new(nil)
         # The retirement state and the generation the installed lease was
         # bound under. The generation is claimed (0 to non-zero) before the
@@ -167,6 +168,11 @@ module Amber
           if !marked && lease
             released_cleanly = lease.release(self, @binding.get & GENERATION_BITS)
           end
+          # Released with no write in flight, the lease has nothing left to
+          # count: the output lets go of it, so a retired response that is
+          # kept (an upgrade handler keeps its context for the connection's
+          # life) keeps no buffer reachable.
+          @lease.set(RETIRED) if released_cleanly
           verdict = released_cleanly ? RELEASED_CLEANLY : RELEASED_QUARANTINE
           word = @binding.get
           until (swapped = @binding.compare_and_set(word, (word & GENERATION_BITS) | (verdict << STATE_SHIFT)))[1]
