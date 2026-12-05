@@ -63,6 +63,7 @@ module Amber::HTTP2
     # never left unreset (code review 2, N5).
     LIST_OF_STDLIB_RESPONSE_FIELDS = %w[cookies decoder encoder encoding headers io original_output output status status_message upgrade_handler version wrote_headers]
 
+    # collar: none, a compile-time check with no runtime behavior; changing a name in LIST_OF_STDLIB_RESPONSE_FIELDS fails the build of spec/amber/http2/stream_response_spec.cr
     private def check_stdlib_reset_fields : Nil
       {% begin %}
         {% list_of_names = ::HTTP::Server::Response.instance_vars.map(&.name.stringify).sort %}

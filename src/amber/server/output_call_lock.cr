@@ -28,7 +28,6 @@ module Amber
     #
     # The lease word, writer count and retirement stay outside the lock:
     # `#retire` never takes it.
-    # :nodoc:
     class OutputCallLock
       # Where fibers waiting for a busy lock sleep, whichever lock it is;
       # each wakes on every unlock while it waits and tries its own lock
@@ -52,7 +51,7 @@ module Amber
 
       # Runs the block holding the lock, waiting for it while another fiber
       # holds it. A call the holding fiber makes inside its own runs at once.
-      def synchronize(&)
+      def synchronize(& : -> T) : T forall T
         return yield if @holder.get.same?(Fiber.current)
         lock
         begin
