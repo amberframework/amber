@@ -1,4 +1,6 @@
 module Amber::HTTP2
+  # :nodoc:
+  #
   # Checks the deadlines of every HTTP/2 connection the server serves (see
   # `ServeConnection#check_deadlines_for_watchdog`) from one fiber, in the
   # order they fall due, instead of one sleeping fiber per connection.
@@ -10,11 +12,32 @@ module Amber::HTTP2
   #
   # A check runs under the connection's lock and never waits on I/O, so one
   # slow connection holds back the others' checks by a lock hand-off at
-  # most.
+  # most. A check that raises aborts its connection, which is checked again
+  # after `retry_after_failed_check` (by default the grace period a
+  # connection closed by force gets), so its socket is still shut down
+  # should the client take no more bytes.
+  #
+  # Lock order: a connection's lock, then the watchdog's. The watchdog never
+  # holds its own lock while it checks a connection.
   class DeadlineWatchdog
+    # :nodoc:
+    #
+    # What the watchdog checks: an HTTP/2 connection (`ServeConnection`), or
+    # a stand-in in specs.
+    module WatchedConnection
+      # Acts on every deadline that has passed and returns how long until
+      # the next check, or nil once the connection is over.
+      abstract def check_deadlines_for_watchdog : Time::Span?
+
+      # Ends the connection by force; called after its check raised.
+      abstract def abort : Nil
+    end
+
     # Superseded entries (a due time moved earlier, a connection forgotten)
-    # the queue may hold before it is rebuilt from the due times. It also
-    # bounds how many closed connections the queue keeps reachable.
+    # the queue may hold, at the least, before it is rebuilt from the due
+    # times. The queue is rebuilt once its stale entries outnumber both this
+    # and the connections watched, so a rebuild, which costs one push per
+    # connection, comes at most once per that many stale entries.
     STALE_ENTRY_ALLOWANCE = 64
 
     # The one watchdog of the process.
@@ -22,48 +45,75 @@ module Amber::HTTP2
 
     # One due time in the queue; it is stale once the connection's due time
     # moved (`@due_at_by_connection`).
-    private record DueEntry, due_at : Time::Instant, connection : ServeConnection
+    private record DueEntry, due_at : Time::Instant, connection : WatchedConnection
 
     @lock = Mutex.new
-    @due_at_by_connection = {} of ServeConnection => Time::Instant
+    @due_at_by_connection = {} of WatchedConnection => Time::Instant
     # A binary min-heap on `DueEntry#due_at`.
     @list_of_due_entries = [] of DueEntry
     @is_running = false
     @wakeup = Channel(Nil).new(1)
+    # The connection the watchdog fiber checks right now, which has no due
+    # time meanwhile, and whether `#forget` let go of it during the check:
+    # its next due time is then dropped.
+    @connection_being_checked : WatchedConnection? = nil
+    @was_forgotten_during_check = false
+
+    def initialize(@retry_after_failed_check : Time::Span = ServeConnection::CLOSE_GRACE_PERIOD)
+    end
 
     # Has *connection* checked at *due_at*, or earlier when it is already
     # due sooner.
-    def check_at(connection : ServeConnection, due_at : Time::Instant) : Nil
-      @lock.synchronize do
-        current_due_at = @due_at_by_connection[connection]?
-        return if current_due_at && current_due_at <= due_at
-        @due_at_by_connection[connection] = due_at
-        is_new_first = @list_of_due_entries.empty? || due_at < @list_of_due_entries.first.due_at
-        push(DueEntry.new(due_at, connection))
-        compact_when_stale
-        if !@is_running
-          @is_running = true
-          spawn(name: "amber.http2.watchdog") { run }
-        elsif is_new_first
-          select
-          when @wakeup.send(nil)
-          else
-          end
-        end
-      end
+    def check_at(connection : WatchedConnection, due_at : Time::Instant) : Nil
+      @lock.synchronize { queue_check(connection, due_at) }
     end
 
-    # Stops checking *connection*.
-    def forget(connection : ServeConnection) : Nil
+    # Stops checking *connection*. A check of it that is running now queues
+    # no next one.
+    def forget(connection : WatchedConnection) : Nil
       @lock.synchronize do
         @due_at_by_connection.delete(connection)
+        @was_forgotten_during_check = true if connection.same?(@connection_being_checked)
         compact_when_stale
       end
     end
 
-    # Returns how many connections the watchdog checks (for specs).
+    # Returns how many connections the watchdog has a due time for (for
+    # specs).
     def watched_count : Int32
       @lock.synchronize { @due_at_by_connection.size }
+    end
+
+    # Returns `true` while the watchdog has a due time for *connection* (for
+    # specs).
+    def watches?(connection : WatchedConnection) : Bool
+      @lock.synchronize { @due_at_by_connection.has_key?(connection) }
+    end
+
+    # Returns how many entries the queue holds, stale ones included (for
+    # specs).
+    def queued_entry_count : Int32
+      @lock.synchronize { @list_of_due_entries.size }
+    end
+
+    # Queues a check of *connection* at *due_at* unless one is due sooner,
+    # and starts or wakes the fiber. Runs under the lock.
+    private def queue_check(connection : WatchedConnection, due_at : Time::Instant) : Nil
+      current_due_at = @due_at_by_connection[connection]?
+      return if current_due_at && current_due_at <= due_at
+      @due_at_by_connection[connection] = due_at
+      is_new_first = @list_of_due_entries.empty? || due_at < @list_of_due_entries.first.due_at
+      push(DueEntry.new(due_at, connection))
+      compact_when_stale
+      if !@is_running
+        @is_running = true
+        spawn(name: "amber.http2.watchdog") { run }
+      elsif is_new_first
+        select
+        when @wakeup.send(nil)
+        else
+        end
+      end
     end
 
     private def run : Nil
@@ -76,6 +126,8 @@ module Amber::HTTP2
             @is_running = false
             return
           end
+          @connection_being_checked = connection
+          @was_forgotten_during_check = false
         end
         if connection
           check(connection)
@@ -88,20 +140,36 @@ module Amber::HTTP2
       end
     end
 
-    # Checks *connection* and queues its next check. A connection whose
-    # check raised is no longer watched, as its own watchdog fiber ended
-    # before.
-    private def check(connection : ServeConnection) : Nil
-      pause = connection.check_deadlines_for_watchdog
-      check_at(connection, Time.instant + pause) if pause
+    # Checks *connection* and queues its next check, unless it was forgotten
+    # meanwhile (its teardown ran while the check was finishing). A check
+    # that raises aborts the connection, which keeps its deadlines: it is
+    # checked again after `@retry_after_failed_check`.
+    private def check(connection : WatchedConnection) : Nil
+      pause = begin
+        connection.check_deadlines_for_watchdog
+      rescue error
+        Log.error(exception: error) { "HTTP/2 connection watchdog check failed: aborting the connection" }
+        abort_after_failed_check(connection)
+        @retry_after_failed_check
+      end
+      @lock.synchronize do
+        is_forgotten = @was_forgotten_during_check
+        @connection_being_checked = nil
+        @was_forgotten_during_check = false
+        queue_check(connection, Time.instant + pause) if pause && !is_forgotten
+      end
+    end
+
+    private def abort_after_failed_check(connection : WatchedConnection) : Nil
+      connection.abort
     rescue error
-      Log.error(exception: error) { "HTTP/2 connection watchdog check failed" }
+      Log.error(exception: error) { "HTTP/2 connection abort after a failed watchdog check failed" }
     end
 
     # Returns the first connection that is due, its due time forgotten, or
     # the pause until the next one; both nil when no connection is left.
     # Runs under the lock.
-    private def take_due_connection : {ServeConnection?, Time::Span?}
+    private def take_due_connection : {WatchedConnection?, Time::Span?}
       now = Time.instant
       while entry = @list_of_due_entries.first?
         connection = entry.connection
@@ -148,10 +216,14 @@ module Amber::HTTP2
       end
     end
 
-    # Rebuilds the queue from the current due times once it holds more than
-    # `STALE_ENTRY_ALLOWANCE` stale entries. Runs under the lock.
+    # Rebuilds the queue from the current due times once its stale entries
+    # (every entry past one per watched connection) outnumber both
+    # `STALE_ENTRY_ALLOWANCE` and the connections watched. Runs under the
+    # lock.
     private def compact_when_stale : Nil
-      return if @list_of_due_entries.size <= @due_at_by_connection.size + STALE_ENTRY_ALLOWANCE
+      live_count = @due_at_by_connection.size
+      stale_count = @list_of_due_entries.size - live_count
+      return if stale_count <= Math.max(STALE_ENTRY_ALLOWANCE, live_count)
       @list_of_due_entries.clear
       @due_at_by_connection.each { |connection, due_at| push(DueEntry.new(due_at, connection)) }
     end
