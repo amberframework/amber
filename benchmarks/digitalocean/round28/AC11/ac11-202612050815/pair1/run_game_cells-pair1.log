@@ -1,0 +1,20 @@
+2026-12-05T08:23:50Z pair1 transport cells in order: before, after-h1, after-h2; relay_load --transport present
+2026-12-05T08:23:51Z pair1 before/ramp: relay pid 3996; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T08:32:23Z pair1 before/ramp: stopped after 7 steps (g0: delivery_p99)
+2026-12-05T08:32:23Z pair1 before/hold-1-150games: relay pid 4765; settling 10 s, then 150,150,150,150,150,150,150,150,150,150 games
+2026-12-05T08:36:47Z pair1 before/hold-1-150games: stopped after 4 steps (g1: delivery_p99)
+2026-12-05T08:36:48Z pair1 before/hold-2-125games: relay pid 5167; settling 10 s, then 125,125,125,125,125,125,125,125,125,125 games
+2026-12-05T08:47:18Z pair1 before/hold-2-125games: passed after 10 steps
+2026-12-05T08:47:18Z pair1 before: ceiling 500 players
+2026-12-05T08:47:19Z pair1 after-h1/ramp: relay pid 6083; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T09:00:36Z pair1 after-h1/ramp: stopped after 10 steps (g3: delivery_p99)
+2026-12-05T09:00:36Z pair1 after-h1/hold-1-250games: relay pid 7225; settling 10 s, then 250,250,250,250,250,250,250,250,250,250 games
+2026-12-05T09:08:07Z pair1 after-h1/hold-1-250games: stopped after 7 steps (g0: delivery_p99)
+2026-12-05T09:08:07Z pair1 after-h1/hold-2-225games: relay pid 7868; settling 10 s, then 225,225,225,225,225,225,225,225,225,225 games
+2026-12-05T09:18:42Z pair1 after-h1/hold-2-225games: passed after 10 steps
+2026-12-05T09:18:42Z pair1 after-h1: ceiling 900 players
+2026-12-05T09:18:42Z pair1 after-h2/ramp: relay pid 8713; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T09:27:50Z pair1 after-h2: ERROR RuntimeError: failed (1): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ControlMaster=auto -o ControlPath=/root/.ssh/cm-game-%r@%h -o ControlPersist=900 root@10.160.0.6 systemctl show -p MainPID --value game-relay
+Failed to get properties: Transport endpoint is not connected
+2026-12-05T09:27:50Z pair1 after-h2: ceiling none players
+2026-12-05T09:29:01Z pair1 pair done: before 500, after-h1 900, after-h2 none

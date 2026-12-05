@@ -1,0 +1,66 @@
+2026-12-05T08:15:10Z created VPC amber-capacity-ac11-202612050815 1a7ea241-2917-45e7-8cc2-36b14edf7a47 10.160.0.0/20
+2026-12-05T08:15:23Z created droplet amber-capacity-ac11-202612050815-p2-loadgen-exp202612051115 id=626651082 s-8vcpu-16gb-intel public=157.230.180.100 private=10.160.0.2
+2026-12-05T08:15:28Z created droplet amber-capacity-ac11-202612050815-p1-loadgen-exp202612051115 id=626651084 s-8vcpu-16gb-intel public=198.199.77.171 private=10.160.0.5
+2026-12-05T08:15:33Z created droplet amber-capacity-ac11-202612050815-p2-target-exp202612051115 id=626651083 s-1vcpu-512mb-10gb public=161.35.101.114 private=10.160.0.4
+2026-12-05T08:15:34Z created droplet amber-capacity-ac11-202612050815-p3-loadgen-exp202612051115 id=626651085 s-8vcpu-16gb-intel public=104.248.112.157 private=10.160.0.7
+2026-12-05T08:15:38Z created droplet amber-capacity-ac11-202612050815-p3-target-exp202612051115 id=626651086 s-1vcpu-512mb-10gb public=147.182.216.223 private=10.160.0.3
+2026-12-05T08:15:39Z created droplet amber-capacity-ac11-202612050815-p1-target-exp202612051115 id=626651087 s-1vcpu-512mb-10gb public=165.22.15.245 private=10.160.0.6
+2026-12-05T08:16:56Z setting up machines
+2026-12-05T08:17:13Z p2-target set up
+2026-12-05T08:17:14Z p1-target set up
+2026-12-05T08:17:17Z p3-target set up
+2026-12-05T08:17:29Z p3-loadgen set up
+2026-12-05T08:19:00Z p1-loadgen set up
+2026-12-05T08:19:01Z p2-loadgen set up
+2026-12-05T08:19:04Z building game_relay_before at kit 6062d7f15a4b (amber c49aa6549c95) with D-new on p2-loadgen
+2026-12-05T08:20:22Z building game_relay_after and relay_load at kit ef8c142a7fdd (amber 55818547a586) with D-new-9 on p1-loadgen
+2026-12-05T08:22:45Z built: {"game_relay_before"=>"85a049af962de15fd994e6dd121aae978fd81bc8932f0feb3da792347fe59a66", "game_relay_after"=>"6d00d21898034790427d66f4ac59b3a97f0ab0f8aa9ed539facb631165aa69d1", "relay_load"=>"b13085e216761b232e29b1d57ef0ce02596273d491bab0a8ccec344e719d7473"}
+2026-12-05T08:23:49Z pair3 game cells starting
+2026-12-05T08:23:49Z pair1 game cells starting
+2026-12-05T08:23:49Z pair2 game cells starting
+2026-12-05T09:29:01Z pair1 results fetched
+2026-12-05T09:29:02Z pair2 results fetched
+2026-12-05T09:30:52Z pair3 results fetched
+2026-12-05T09:30:52Z SESSION ERROR RuntimeError: failed (1): ssh -i /Users/crimsonknight/.ssh/agentc_droplets_id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=15 -o ServerAliveInterval=30 root@198.199.77.171 bash -s
+2026-12-05T08:23:50Z pair1 transport cells in order: before, after-h1, after-h2; relay_load --transport present
+2026-12-05T08:23:51Z pair1 before/ramp: relay pid 3996; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T08:32:23Z pair1 before/ramp: stopped after 7 steps (g0: delivery_p99)
+2026-12-05T08:32:23Z pair1 before/hold-1-150games: relay pid 4765; settling 10 s, then 150,150,150,150,150,150,150,150,150,150 games
+2026-12-05T08:36:47Z pair1 before/hold-1-150games: stopped after 4 steps (g1: delivery_p99)
+2026-12-05T08:36:48Z pair1 before/hold-2-125games: relay pid 5167; settling 10 s, then 125,125,125,125,125,125,125,125,125,125 games
+2026-12-05T08:47:18Z pair1 before/hold-2-125games: passed after 10 steps
+2026-12-05T08:47:18Z pair1 before: ceiling 500 players
+2026-12-05T08:47:19Z pair1 after-h1/ramp: relay pid 6083; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T09:00:36Z pair1 after-h1/ramp: stopped after 10 steps (g3: delivery_p99)
+2026-12-05T09:00:36Z pair1 after-h1/hold-1-250games: relay pid 7225; settling 10 s, then 250,250,250,250,250,250,250,250,250,250 games
+2026-12-05T09:08:07Z pair1 after-h1/hold-1-250games: stopped after 7 steps (g0: delivery_p99)
+2026-12-05T09:08:07Z pair1 after-h1/hold-2-225games: relay pid 7868; settling 10 s, then 225,225,225,225,225,225,225,225,225,225 games
+2026-12-05T09:18:42Z pair1 after-h1/hold-2-225games: passed after 10 steps
+2026-12-05T09:18:42Z pair1 after-h1: ceiling 900 players
+2026-12-05T09:18:42Z pair1 after-h2/ramp: relay pid 8713; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T09:27:50Z pair1 after-h2: ERROR RuntimeError: failed (1): ssh -i /root/.ssh/target_key -o
+2026-12-05T09:30:52Z destroying droplets tagged amber-capacity-ac11-202612050815
+2026-12-05T09:31:04Z cleanup verified: no droplets tagged amber-capacity-ac11-202612050815, no owned VPCs
+2026-12-05T09:31:04Z session record written; estimated cost $0.6523
+session failed: RuntimeError: failed (1): ssh -i /Users/crimsonknight/.ssh/agentc_droplets_id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=15 -o ServerAliveInterval=30 root@198.199.77.171 bash -s
+2026-12-05T08:23:50Z pair1 transport cells in order: before, after-h1, after-h2; relay_load --transport present
+2026-12-05T08:23:51Z pair1 before/ramp: relay pid 3996; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T08:32:23Z pair1 before/ramp: stopped after 7 steps (g0: delivery_p99)
+2026-12-05T08:32:23Z pair1 before/hold-1-150games: relay pid 4765; settling 10 s, then 150,150,150,150,150,150,150,150,150,150 games
+2026-12-05T08:36:47Z pair1 before/hold-1-150games: stopped after 4 steps (g1: delivery_p99)
+2026-12-05T08:36:48Z pair1 before/hold-2-125games: relay pid 5167; settling 10 s, then 125,125,125,125,125,125,125,125,125,125 games
+2026-12-05T08:47:18Z pair1 before/hold-2-125games: passed after 10 steps
+2026-12-05T08:47:18Z pair1 before: ceiling 500 players
+2026-12-05T08:47:19Z pair1 after-h1/ramp: relay pid 6083; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T09:00:36Z pair1 after-h1/ramp: stopped after 10 steps (g3: delivery_p99)
+2026-12-05T09:00:36Z pair1 after-h1/hold-1-250games: relay pid 7225; settling 10 s, then 250,250,250,250,250,250,250,250,250,250 games
+2026-12-05T09:08:07Z pair1 after-h1/hold-1-250games: stopped after 7 steps (g0: delivery_p99)
+2026-12-05T09:08:07Z pair1 after-h1/hold-2-225games: relay pid 7868; settling 10 s, then 225,225,225,225,225,225,225,225,225,225 games
+2026-12-05T09:18:42Z pair1 after-h1/hold-2-225games: passed after 10 steps
+2026-12-05T09:18:42Z pair1 after-h1: ceiling 900 players
+2026-12-05T09:18:42Z pair1 after-h2/ramp: relay pid 8713; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T09:27:50Z pair1 after-h2: ERROR RuntimeError: failed (1): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ControlMaster=auto -o ControlPath=/root/.ssh/cm-game-%r@%h -o ControlPersist=900 root@10.160.0.6 systemctl show -p MainPID --value game-relay
+Failed to get properties: Transport endpoint is not connected
+2026-12-05T09:27:50Z pair1 after-h2: ceiling none players
+2026-12-05T09:29:01Z pair1 pair done: before 500, after-h1 900, after-h2 none
+driver exit 1

@@ -1,0 +1,21 @@
+2026-12-05T08:23:50Z pair3 transport cells in order: after-h2, before, after-h1; relay_load --transport present
+2026-12-05T08:23:51Z pair3 after-h2/ramp: relay pid 4091; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T08:32:33Z pair3 after-h2/ramp: stopped after 7 steps (memory floor)
+2026-12-05T08:32:33Z pair3 after-h2/hold-1-175games: relay pid 4809; settling 10 s, then 175,175,175,175,175,175,175,175,175,175 games
+2026-12-05T08:33:53Z pair3 after-h2/hold-1-175games: stopped after 1 steps (g0: delivery_p99)
+2026-12-05T08:33:54Z pair3 after-h2/hold-2-150games: relay pid 4947; settling 10 s, then 150,150,150,150,150,150,150,150,150,150 games
+2026-12-05T08:44:26Z pair3 after-h2/hold-2-150games: passed after 10 steps
+2026-12-05T08:44:26Z pair3 after-h2: ceiling 600 players
+2026-12-05T08:44:26Z pair3 before/ramp: relay pid 5736; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T08:52:57Z pair3 before/ramp: stopped after 7 steps (g0: delivery_p99)
+2026-12-05T08:52:58Z pair3 before/hold-1-150games: relay pid 6492; settling 10 s, then 150,150,150,150,150,150,150,150,150,150 games
+2026-12-05T09:03:30Z pair3 before/hold-1-150games: passed after 10 steps
+2026-12-05T09:03:30Z pair3 before: ceiling 600 players
+2026-12-05T09:03:31Z pair3 after-h1/ramp: relay pid 7371; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300 games
+2026-12-05T09:13:16Z pair3 after-h1/ramp: stopped after 7 steps (g0: delivery_p99)
+2026-12-05T09:13:16Z pair3 after-h1/hold-1-175games: relay pid 8274; settling 10 s, then 175,175,175,175,175,175,175,175,175,175 games
+2026-12-05T09:20:18Z pair3 after-h1/hold-1-175games: stopped after 6 steps (memory floor)
+2026-12-05T09:20:18Z pair3 after-h1/hold-2-150games: relay pid 8899; settling 10 s, then 150,150,150,150,150,150,150,150,150,150 games
+2026-12-05T09:30:50Z pair3 after-h1/hold-2-150games: passed after 10 steps
+2026-12-05T09:30:50Z pair3 after-h1: ceiling 600 players
+2026-12-05T09:30:50Z pair3 pair done: after-h2 600, before 600, after-h1 600
