@@ -107,6 +107,9 @@ def ac11_dry_run(cells_path, kit_repo, alongside = [])
   relay_binaries = list_of_builds.empty? ? ["game_relay"] : list_of_builds.map { |build| build["relay_binary"] }
   puts "builds (remote/build_game.sh, in sample_game/relay): #{plan.fetch("relay_entry", "src/relay.cr")} -> #{relay_binaries.map { |name| "bin/#{name}" }.join(", ")}; " \
        "lib/amber_game_kit/tooling/relay_load/relay_load_main.cr -> bin/relay_load"
+  quiet_timers = File.read(File.join(HARNESS, "remote", "quiet_timers.sh"))
+  puts "targets (remote/setup_target.sh -> quiet_timers.sh before/after): every systemd timer on the image stopped and masked, " \
+       "and #{quiet_timers[/^NAMED_SERVICES="(.*)"/, 1]}; before and after lists in session/setup-p<k>-target.log; setup fails if a timer is still scheduled"
 
   puts "\n== preflight (the session aborts on any of these)"
   begin

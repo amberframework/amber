@@ -1,0 +1,56 @@
+== read back 2026-12-05T21:19:37Z, uptime 174.06 s
+$ systemctl list-timers --all
+NEXT LEFT LAST PASSED UNIT                         ACTIVATES
+-       - -         - systemd-tmpfiles-clean.timer -
+
+1 timers listed.
+$ systemctl is-enabled / is-active of the named units
+fwupd-refresh.timer enabled=masked active=inactive
+fwupd.service enabled=masked active=inactive
+apt-daily.timer enabled=masked active=inactive
+apt-daily-upgrade.timer enabled=masked active=inactive
+unattended-upgrades.service enabled=masked active=inactive
+motd-news.timer enabled=masked active=inactive
+man-db.timer enabled=masked active=inactive
+$ systemctl start fwupd.service (a masked unit refuses)
+Failed to start fwupd.service: Unit fwupd.service is masked.
+$ running services
+  cron.service               loaded active running Regular background program processing daemon
+  dbus.service               loaded active running D-Bus System Message Bus
+  droplet-agent.service      loaded active running The DigitalOcean Droplet Agent
+  getty@tty1.service         loaded active running Getty on tty1
+  ModemManager.service       loaded active running Modem Manager
+  multipathd.service         loaded active running Device-Mapper Multipath Device Controller
+  packagekit.service         loaded active running PackageKit Daemon
+  polkit.service             loaded active running Authorization Manager
+  rsyslog.service            loaded active running System Logging Service
+  serial-getty@ttyS0.service loaded active running Serial Getty on ttyS0
+  ssh.service                loaded active running OpenBSD Secure Shell server
+  systemd-journald.service   loaded active running Journal Service
+  systemd-logind.service     loaded active running User Login Management
+  systemd-networkd.service   loaded active running Network Configuration
+  systemd-resolved.service   loaded active running Network Name Resolution
+  systemd-timesyncd.service  loaded active running Network Time Synchronization
+  systemd-udevd.service      loaded active running Rule-based Manager for Device Events and Files
+  udisks2.service            loaded active running Disk Manager
+  user@0.service             loaded active running User Manager for UID 0
+$ snap list
+No snaps are installed yet. Try 'snap install hello-world'.
+$ free -m
+               total        used        free      shared  buff/cache   available
+Mem:             458         166          66           4         249         292
+Swap:              0           0           0
+$ journalctl -b --no-pager | grep -iE "fwupd|apt-daily|unattended|oom" (last 40)
+Dec 05 21:16:58 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: Started apt-daily.timer - Daily apt download activities.
+Dec 05 21:16:58 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: Started apt-daily-upgrade.timer - Daily apt upgrade and clean activities.
+Dec 05 21:16:58 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: Started fwupd-refresh.timer - Refresh fwupd metadata regularly.
+Dec 05 21:17:00 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: Started unattended-upgrades.service - Unattended Upgrades Shutdown.
+Dec 05 21:18:19 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: apt-daily-upgrade.timer: Deactivated successfully.
+Dec 05 21:18:19 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: Stopped apt-daily-upgrade.timer - Daily apt upgrade and clean activities.
+Dec 05 21:18:20 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: apt-daily.timer: Deactivated successfully.
+Dec 05 21:18:20 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: Stopped apt-daily.timer - Daily apt download activities.
+Dec 05 21:18:23 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: fwupd-refresh.timer: Deactivated successfully.
+Dec 05 21:18:23 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: Stopped fwupd-refresh.timer - Refresh fwupd metadata regularly.
+Dec 05 21:18:57 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: Stopping unattended-upgrades.service - Unattended Upgrades Shutdown...
+Dec 05 21:18:57 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: unattended-upgrades.service: Deactivated successfully.
+Dec 05 21:18:57 amber-capacity-ac11f3check-202612052116-target-exp202612052216 systemd[1]: Stopped unattended-upgrades.service - Unattended Upgrades Shutdown.
