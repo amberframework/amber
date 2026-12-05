@@ -1152,7 +1152,9 @@ private class H2UpgradeWithWriteInFlightHandler
     spawn(name: "h2ws writer in flight") do
       response.write(Bytes.new(200_000, 0x61_u8))
       @writer_outcome.send("wrote")
-    rescue error : IO::Error
+    rescue HTTP::Server::ClientError
+      # The reset ended the write: its wait raised StreamClosedError,
+      # which the output reports as a client error.
       @writer_outcome.send("raised")
     end
     deadline = Time.instant + 5.seconds
