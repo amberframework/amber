@@ -681,6 +681,15 @@ module Amber::HTTP2
       def reset : Nil
         raise IO::Error.new("Closed stream")
       end
+
+      # Raises: a write still in flight when its response retired can reach
+      # `write_headers` after the response points here and before it drops
+      # its stream. Staging into the list every finished response shares
+      # could put one request's header fields beside another's, so a
+      # finished response stages nothing.
+      def stage_headers(stream : Stream, status : ::HTTP::Status, headers : ::HTTP::Headers) : Nil
+        raise IO::Error.new("Closed stream")
+      end
     end
   end
 end
