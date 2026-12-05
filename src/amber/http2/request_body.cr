@@ -127,7 +127,8 @@ module Amber::HTTP2
         count = Math.min(slice.size, remaining_chunk.size)
         slice.copy_from(remaining_chunk.to_unsafe, count)
         if count == remaining_chunk.size
-          @first_chunk = @list_of_later_chunks.try(&.shift?)
+          list_of_later_chunks = @list_of_later_chunks
+          @first_chunk = list_of_later_chunks ? list_of_later_chunks.shift? : nil
           @first_chunk_offset = 0
         else
           @first_chunk_offset += count
@@ -156,7 +157,9 @@ module Amber::HTTP2
     protected def discard : Int32
       count = @buffered_bytesize + @unacknowledged_bytesize
       @first_chunk = nil
-      @list_of_later_chunks.try(&.clear)
+      if list_of_later_chunks = @list_of_later_chunks
+        list_of_later_chunks.clear
+      end
       @first_chunk_offset = 0
       @buffered_bytesize = 0
       @unacknowledged_bytesize = 0
