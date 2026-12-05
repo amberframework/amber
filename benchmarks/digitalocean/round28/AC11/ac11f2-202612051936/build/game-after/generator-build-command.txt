@@ -1,0 +1,1 @@
+cd sample_game/relay && /opt/amber-bench/toolchains/D-new-9/bin/crystal build lib/amber_game_kit/tooling/relay_load/relay_load_main.cr --release --mcpu=x86-64-v2 -Dpreview_mt -Dexecution_context -o /opt/amber-bench/bin/relay_load

@@ -1,0 +1,217 @@
+{
+  "phase": "after-h1/hold-1-250games",
+  "list_of_steps": [
+    250,
+    250,
+    250,
+    250,
+    250,
+    250,
+    250,
+    250,
+    250,
+    250
+  ],
+  "step_seconds": 60,
+  "relay_pid": 5200,
+  "relay_alive_at_end": false,
+  "generator_exit_statuses": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "generator_verdict": {
+    "verdict": "strained",
+    "reason": "g0: delivery_p99",
+    "games_supported": 63,
+    "strained_at": 63
+  },
+  "memory_floor": null,
+  "steps": [
+    {
+      "games": 250,
+      "games_running": 250,
+      "players": 1000,
+      "games_refused": 0,
+      "measured_seconds": 60.04,
+      "delivery_p50_ms": 2.8,
+      "delivery_p99_ms": 35.6,
+      "delivery_max_ms": 66.1,
+      "position_p99_ms": 36.2,
+      "world_p99_ms": 34.3,
+      "delivery_samples": 1195241,
+      "messages_lost": 0,
+      "messages_undelivered": 0,
+      "games_with_lost_messages": 0,
+      "messages_out_of_order": 0,
+      "phones_gone": 0,
+      "rejoins_this_step": 0,
+      "rejoins_turned_away_since_start": 0,
+      "relay_messages_in_per_s": 6640,
+      "relay_messages_out_per_s": 19953.9,
+      "relay_cpu_share_of_one_vcpu": 0.4726,
+      "relay_cpu_us_per_message_handled": 17.77,
+      "relay_cpu_us_per_relayed_message": 71.18,
+      "machine_cpu_us_per_message_handled": 24.79,
+      "target_busy_share": 0.6644,
+      "target_softirq_share": 0.129,
+      "target_steal_share": 0.0002,
+      "loadgen_busy_share": 0.1683,
+      "relay_rss_kb_median": 186212.0,
+      "relay_anonymous_kb_median": 178348.0,
+      "relay_rss_kb_at_rest": 11860.0,
+      "process_kb_per_room": 697.4,
+      "process_kb_per_player": 174.35,
+      "kernel_slab_kb_per_player": 3.87,
+      "machine_kb_per_player": 186.48,
+      "mem_available_kb_min": 121420.0,
+      "payload_bytes_per_player_per_s": 12808.1,
+      "generator_cpu_percent": 113.2,
+      "excluded": false,
+      "fail_reasons": [
+
+      ],
+      "passed": true,
+      "gc_collections": 1,
+      "gc_collections_per_s": 0.017,
+      "gc_pause_p50_ms": 54.286,
+      "gc_pause_p99_ms": 54.286,
+      "gc_pause_max_ms": 54.286,
+      "gc_pause_total_ms": 54.286,
+      "gc_stopped_share": 0.0009,
+      "gc_heap_kib_max": 127700
+    },
+    {
+      "games": 250,
+      "games_running": 250,
+      "players": 1000,
+      "games_refused": 0,
+      "measured_seconds": 60.09,
+      "delivery_p50_ms": 3.9,
+      "delivery_p99_ms": 269.8,
+      "delivery_max_ms": 294.0,
+      "position_p99_ms": 271.2,
+      "world_p99_ms": 229.8,
+      "delivery_samples": 272695,
+      "messages_lost": 0,
+      "messages_undelivered": 16969,
+      "games_with_lost_messages": 0,
+      "messages_out_of_order": 0,
+      "phones_gone": 0,
+      "rejoins_this_step": 1000,
+      "rejoins_turned_away_since_start": 1000,
+      "relay_messages_in_per_s": 1609.1,
+      "relay_messages_out_per_s": 4544.9,
+      "relay_cpu_share_of_one_vcpu": 0.4441,
+      "relay_cpu_us_per_message_handled": 72.16,
+      "relay_cpu_us_per_relayed_message": 275.98,
+      "machine_cpu_us_per_message_handled": 130.32,
+      "target_busy_share": 0.7805,
+      "target_softirq_share": 0.1206,
+      "target_steal_share": 0.0,
+      "loadgen_busy_share": 0.05,
+      "relay_rss_kb_median": 189876.0,
+      "relay_anonymous_kb_median": 182108.0,
+      "relay_rss_kb_at_rest": 11860.0,
+      "process_kb_per_room": 712.1,
+      "process_kb_per_player": 178.02,
+      "kernel_slab_kb_per_player": 3.9,
+      "machine_kb_per_player": 192.16,
+      "mem_available_kb_min": 80732.0,
+      "payload_bytes_per_player_per_s": 2954.6,
+      "generator_cpu_percent": 33.2,
+      "excluded": false,
+      "fail_reasons": [
+        "p99 269.8 ms over 50",
+        "16969 undelivered",
+        "1000 rejoins"
+      ],
+      "passed": false,
+      "gc_collections": 0,
+      "gc_collections_per_s": 0.0,
+      "gc_pause_p50_ms": null,
+      "gc_pause_p99_ms": null,
+      "gc_pause_max_ms": null,
+      "gc_pause_total_ms": 0,
+      "gc_stopped_share": 0.0,
+      "gc_heap_kib_max": null
+    }
+  ],
+  "transport": {
+    "asked": "h1",
+    "generator_flag_passed": true,
+    "alpn": {
+      "offered_both": {
+        "alpn": "http/1.1",
+        "tls_version": "TLSv1.3",
+        "connected": true
+      },
+      "offered_http1": {
+        "alpn": "http/1.1",
+        "tls_version": "TLSv1.3",
+        "connected": true
+      },
+      "offered_h2": {
+        "alpn": null,
+        "tls_version": null,
+        "connected": true
+      }
+    },
+    "generator_reported": [
+      {
+        "key": "transport",
+        "value": "h1",
+        "transport": "h1"
+      },
+      {
+        "key": "transport",
+        "value": "h1",
+        "transport": "h1"
+      },
+      {
+        "key": "transport",
+        "value": "h1",
+        "transport": "h1"
+      },
+      {
+        "key": "transport",
+        "value": "h1",
+        "transport": "h1"
+      }
+    ],
+    "verified": true,
+    "fail_reasons": [
+
+    ],
+    "notes": [
+
+    ]
+  },
+  "phase_fail_reasons": [
+    "relay killed by the kernel's out of memory killer"
+  ],
+  "gc": {
+    "collections_in_phase": 20,
+    "journal_suppressed_lines": 0,
+    "pause_max_ms": 54.286,
+    "missing": false
+  },
+  "memory_end": {
+    "heap_ceiling_abort": false,
+    "oom_kill": true,
+    "memory_floor": false,
+    "memory_stop": "oom_kill",
+    "relay_alive_at_end": false,
+    "unit_result": "oom-kill",
+    "exec_main_code": "2",
+    "exec_main_status": "9",
+    "heap_warning_lines": 0,
+    "kernel_log_read": true,
+    "evidence": [
+      "2026-12-05T20:02:01+00:00 amber-capacity-ac11f2-202612051936-p2-target-exp202612052236 kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/system.slice/game-relay.service,task=game_relay_afte,pid=5200,uid=0",
+      "2026-12-05T20:02:01+00:00 amber-capacity-ac11f2-202612051936-p2-target-exp202612052236 kernel: Out of memory: Killed process 5200 (game_relay_afte) total-vm:16599100kB, anon-rss:182388kB, file-rss:2560kB, shmem-rss:0kB, UID:0 pgtables:8432kB oom_score_adj:0"
+    ]
+  },
+  "passed": false
+}
