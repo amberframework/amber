@@ -200,7 +200,7 @@ module Amber::HTTP2
           code = CloseCode::ProtocolError
         elsif payload.size >= 2
           code_value = IO::ByteFormat::NetworkEndian.decode(UInt16, payload).to_i
-          code = self.class.sendable_close_code?(code_value) ? CloseCode.new(code_value) : CloseCode::ProtocolError
+          code = sendable_close_code?(code_value) ? CloseCode.new(code_value) : CloseCode::ProtocolError
         end
         @close_payload.clear
         begin
@@ -214,7 +214,7 @@ module Amber::HTTP2
       # Whether *code_value* may be sent in a close frame (RFC 6455 section
       # 7.4.1): 1000-1003, 1007-1014, or 3000-4999 (registered and private
       # codes).
-      def self.sendable_close_code?(code_value : Int32) : Bool
+      private def sendable_close_code?(code_value : Int32) : Bool
         (1000..1003).includes?(code_value) || (1007..1014).includes?(code_value) || (3000..4999).includes?(code_value)
       end
 
