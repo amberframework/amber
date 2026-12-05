@@ -14,7 +14,7 @@
 # Each result is printed as `key=value`.
 require "../../../src/amber/server/ssl"
 require "../../../src/amber/tls"
-require "../../../src/amber/server/connection_limit"
+require "../../../src/amber/server/http_server_with_connection_limits"
 require "../../../src/amber/mailer"
 require "http/client/response"
 require "../../support/listen_backlog_reader"

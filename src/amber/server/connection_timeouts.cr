@@ -1,3 +1,5 @@
+require "../configuration/server_config"
+
 module Amber
   class Server
     # The wall-clock limits on an HTTP/1.1 connection, each enforced by the
@@ -14,7 +16,10 @@ module Amber
     #   time the client accepts another 64 KiB.
     # - *keep_alive* (`server.keep_alive_timeout_seconds`): how long a
     #   keep-alive connection may wait for the first byte of its next
-    #   request. Without it, that wait uses *request_head*.
+    #   request. Without it, that wait uses *request_head*. Without
+    #   *request_head*, a new connection gets this long for its whole first
+    #   request head, so a client that connects and never sends a request is
+    #   closed as an idle keep-alive connection is.
     # - *keep_alive_under_pressure*
     #   (`server.keep_alive_timeout_under_pressure_seconds`): how long a
     #   keep-alive connection may wait for its next request while the
@@ -41,6 +46,29 @@ module Amber
         )
       end
 
+      # Builds the timeouts from *server_settings*'s
+      # `keep_alive_timeout_seconds`, `request_head_timeout_seconds`,
+      # `request_body_timeout_seconds`, `write_timeout_seconds` and
+      # `keep_alive_timeout_under_pressure_seconds`.
+      def self.from_server_config(server_settings : Amber::Configuration::ServerConfig) : self
+        from_seconds(
+          server_settings.keep_alive_timeout_seconds,
+          server_settings.request_head_timeout_seconds,
+          server_settings.request_body_timeout_seconds,
+          server_settings.write_timeout_seconds,
+          server_settings.keep_alive_timeout_under_pressure_seconds
+        )
+      end
+
+      # The timeouts of the default `server` settings: a keep-alive
+      # connection idle for `Configuration::ServerConfig::DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS`
+      # is closed, and nothing else has a deadline.
+      # `Amber::HTTP2::DualProtocolServer` applies them when it is built
+      # without timeouts of its own.
+      def self.framework_default : self
+        from_server_config(Amber::Configuration::ServerConfig.new)
+      end
+
       private def self.span_or_none(seconds : Int32) : Time::Span?
         seconds > 0 ? seconds.seconds : nil
       end
@@ -52,6 +80,12 @@ module Amber
       # How long a keep-alive connection may wait for its next request.
       def wait_for_next_request : Time::Span?
         keep_alive || request_head
+      end
+
+      # How long a new connection may take to send its whole first request
+      # head, its TLS handshake and protocol detection included.
+      def wait_for_first_request : Time::Span?
+        request_head || keep_alive
       end
     end
   end

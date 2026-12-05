@@ -7,8 +7,8 @@ require "./peer_presence"
 
 module Amber
   class Server
-    # The HTTP/1.1 processor `HTTPServerWithConnectionLimits` runs when any
-    # connection timeout is set. For each connection it finds the
+    # The HTTP/1.1 processor `Amber::HTTP2::DualProtocolServer` runs when any
+    # connection timeout is set, as it is by default. For each connection it finds the
     # connection's `ConnectionDeadline` (registered at accept), reads and
     # writes through a `ConnectionWithDeadlines`, and wraps the app's handler
     # in an `ApplyConnectionDeadlines` that moves the deadline's state as

@@ -58,7 +58,7 @@ module Amber
       # *socket_to_close* is the TCP socket under the connection (under the
       # TLS layer, for an HTTPS connection); *epoch* is the reaper's clock.
       def initialize(@socket_to_close : IO, @timeouts : ConnectionTimeouts, @epoch : Time::Instant)
-        start_reading_head
+        move_to(State::ReadingHead, deadline_after(@timeouts.wait_for_first_request))
       end
 
       # Whether the reaper closed this connection.
