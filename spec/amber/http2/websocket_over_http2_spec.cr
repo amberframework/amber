@@ -155,13 +155,14 @@ end
 
 # Answers every extended CONNECT with 200, sends *list_of_frames* as raw
 # server WebSocket frames, and reports the close code the client answers
-# with (-1 when its next frame is not a close).
+# with (-1 when its next frame is not a close). With *ends_after_frames*,
+# it ends its side of the stream right after the frames instead.
 private class H2WSRawFramesHandler
   include HTTP::Handler
 
   getter echoed_close_codes = Channel(Int32).new(1)
 
-  def initialize(@list_of_frames : Array(Bytes))
+  def initialize(@list_of_frames : Array(Bytes), @ends_after_frames : Bool = false)
   end
 
   def call(context : HTTP::Server::Context) : Nil
@@ -169,6 +170,7 @@ private class H2WSRawFramesHandler
     context.response.upgrade do |io|
       @list_of_frames.each { |frame| io.write(frame) }
       io.flush
+      next if @ends_after_frames
       protocol = HTTP::WebSocket::Protocol.new(io, sync_close: false)
       buffer = Bytes.new(125)
       frame_info = protocol.receive(buffer)
@@ -258,6 +260,32 @@ private def answered_close_code(list_of_frames : Array(Bytes)) : Int32
     when timeout(5.seconds)
       0
     end
+    client.close
+  end
+  code
+end
+
+# Opens a WebSocket to a server that sends *list_of_frames*, which break
+# the protocol: the first `receive?` raises `WebSocketProtocolError`, the
+# next returns nil, and the stream is released. Returns the close code the
+# client answered with.
+private def close_code_after_protocol_error(list_of_frames : Array(Bytes),
+                                            max_message_bytesize : Int64 = Amber::HTTP2::Client::DEFAULT_MAX_RESPONSE_BODY_BYTESIZE) : Int32
+  handler = H2WSRawFramesHandler.new(list_of_frames)
+  code = 0
+  serving_h2ws(handler: handler) do |_server, port|
+    client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 10.seconds,
+      max_response_body_bytesize: max_message_bytesize)
+    session = client.open_websocket("/h2ws/raw")
+    expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+    session.receive?.should be_nil
+    code = select
+    when echoed = handler.echoed_close_codes.receive
+      echoed
+    when timeout(5.seconds)
+      0
+    end
+    settled_stream_count(client).should eq 0
     client.close
   end
   code
@@ -795,19 +823,58 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
-    it "answers a close frame over 125 bytes with 1002 and returns no message" do
+    it "raises WebSocketProtocolError for a close frame over 125 bytes, after a 1002 close, and releases the stream" do
       # 200 bytes arrive in one read; 1 MB in many, the first not final.
-      answered_close_code([server_close_frame(1000, 198)]).should eq 1002
-      answered_close_code([server_close_frame(1000, 1_000_000)]).should eq 1002
+      close_code_after_protocol_error([server_close_frame(1000, 198)]).should eq 1002
+      close_code_after_protocol_error([server_close_frame(1000, 1_000_000)]).should eq 1002
     end
 
-    it "answers the server's close with 1002 and returns nil when the server sends a 1 MB close" do
+    it "raises WebSocketProtocolError for a 200-byte ping, after a 1002 close, and releases the stream" do
+      ping_frame = Bytes.new(4 + 200, 0x70_u8)
+      ping_frame[0] = 0x89
+      ping_frame[1] = 126
+      ping_frame[2] = 0
+      ping_frame[3] = 200
+      close_code_after_protocol_error([ping_frame]).should eq 1002
+    end
+
+    it "raises WebSocketProtocolError for a fragmented ping (FIN clear), after a 1002 close, and releases the stream" do
+      close_code_after_protocol_error([Bytes[0x09, 0x01, 0x41]]).should eq 1002
+    end
+
+    it "raises WebSocketProtocolError for a message over max_message_bytesize, after a 1009 close, and releases the stream" do
+      text_frame = Bytes.new(4 + 2_000, 0x61_u8)
+      text_frame[0] = 0x81
+      text_frame[1] = 126
+      text_frame[2] = (2_000 >> 8).to_u8
+      text_frame[3] = (2_000 & 0xff).to_u8
+      close_code_after_protocol_error([text_frame], max_message_bytesize: 1_000_i64).should eq 1009
+    end
+
+    it "returns nil and releases the stream when the server ends its side inside a frame header's 16-bit or 64-bit length" do
+      # A binary frame header cut off after one byte of its 2-byte, then of
+      # its 8-byte, extended payload length.
+      {Bytes[0x82, 0x7E, 0x01], Bytes[0x82, 0x7F, 0x00, 0x00, 0x01]}.each do |cut_off_header|
+        handler = H2WSRawFramesHandler.new([cut_off_header], ends_after_frames: true)
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          session = client.open_websocket("/h2ws/raw")
+          session.receive?.should be_nil
+          session.receive?.should be_nil
+          settled_stream_count(client).should eq 0
+          client.close
+        end
+      end
+    end
+
+    it "raises WebSocketProtocolError and closes with 1002 when the server sends a 1 MB close" do
       serving_h2ws do |_server, port|
         client = h2c_websocket_client(port)
         forget_close_events
         session = client.open_websocket("/h2ws/echo")
         session.send("big-close")
-        receive_within(session).should eq "closed"
+        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+        session.receive?.should be_nil
         next_close_event.should eq "ProtocolError"
         settled_stream_count(client).should eq 0
         client.close

@@ -41,10 +41,13 @@ module Amber::HTTP2
       end
 
       # Reads what the server sent; returns 0 once the server ended its side
-      # of the stream, or once `abort` ended the read, even from another
-      # fiber while this one waits. Raises `StreamResetError` or
-      # `ConnectionLostError` when the stream or the connection failed
-      # first.
+      # of the stream, or once `abort` ended the read. Raises
+      # `StreamResetError` or `ConnectionLostError` when the stream or the
+      # connection failed first.
+      #
+      # A read waiting in another fiber when `abort` runs returns 0, or
+      # raises `StreamClosedError` (an `IO::Error`) when it reaches the
+      # connection just after the stream was released.
       def read(slice : Bytes) : Int32
         return 0 if slice.empty?
         loop do
