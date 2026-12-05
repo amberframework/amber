@@ -14,8 +14,9 @@
   socket reads straight into it (`read_buffering` is turned off), so it
   no longer makes its own 32 KiB read buffer either. With Mica at
   mica#61, whose frame parser parses each read where it lies, an HTTP/2
-  WebSocket player costs the game kit relay about 220 KiB instead of 330
-  KiB. The public constant `Amber::HTTP2::ServeConnection::READ_BUFFER_BYTESIZE`
+  WebSocket player costs the game kit relay about 250 KiB instead of 340
+  KiB (medians of three runs, 261 and 246 KiB at 400 and 800 players,
+  against 348 and 331 before). The public constant `Amber::HTTP2::ServeConnection::READ_BUFFER_BYTESIZE`
   is removed; the HTTP/2 client keeps its own.
 - **A request can be abandoned, and a handler can tell its client has
   gone.** `Amber::HTTP2::Client#exec` (both forms) takes `abandon:`, a
