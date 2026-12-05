@@ -6,6 +6,17 @@ module Amber
     # 100-continue` by writing `100 Continue` to the connection (design
     # S4b): a fiber that kept the body cannot put those bytes into the next
     # response.
+    #
+    # On Crystal 1.22 and later, `request.body` in an HTTP/1.1 handler is
+    # this type whether request slots are on or off. Code that branches on
+    # the body's type looks at `#wrapped_body`, the stdlib body
+    # (`HTTP::FixedLengthContent`, `HTTP::ChunkedContent`, ...):
+    #
+    # ```
+    # body = context.request.body
+    # body = body.wrapped_body if body.is_a?(Amber::Server::RetirableRequestBody)
+    # body.is_a?(HTTP::FixedLengthContent)
+    # ```
     class RetirableRequestBody < IO
       # The body as stdlib's request parser built it.
       getter wrapped_body : IO
