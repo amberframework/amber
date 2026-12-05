@@ -1,0 +1,708 @@
+{
+  "cells": [
+    {
+      "cell": "T1-Dnew-P0-C16-R1002-KXmlkem",
+      "session": "ac12-202612050357",
+      "kept_runs": {
+        "base": 15,
+        "off": 15,
+        "on": 15
+      },
+      "excluded_runs": [
+
+      ],
+      "requests_per_second": {
+        "base": 40009,
+        "off": 37529,
+        "on": 37888
+      },
+      "cpu_us_per_request": {
+        "base": 23.01,
+        "off": 24.48,
+        "on": 24.51
+      },
+      "cpu_us_per_pair": {
+        "pair1": {
+          "base": 20.054,
+          "off": 21.521,
+          "on": 20.449
+        },
+        "pair2": {
+          "base": 24.017,
+          "off": 25.953,
+          "on": 25.779
+        },
+        "pair3": {
+          "base": 23.007,
+          "off": 24.475,
+          "on": 24.512
+        }
+      },
+      "alloc_bytes_per_request": {
+        "base": 1491,
+        "off": 1987,
+        "on": 1986
+      },
+      "collections_per_second": {
+        "base": 20.06,
+        "off": 25.97,
+        "on": 19.29
+      },
+      "p99_ms": {
+        "base": 1.54,
+        "off": 2.06,
+        "on": 1.55
+      },
+      "peak_anonymous_kb": {
+        "base": 10288,
+        "off": 10516,
+        "on": 10888
+      },
+      "steady_anonymous_kb": {
+        "base": 9808,
+        "off": 10136,
+        "on": 10588
+      },
+      "slot_miss_per_run": {
+        "base": null,
+        "off": 0,
+        "on": 0
+      },
+      "slot_miss_total": {
+        "base": 0,
+        "off": 0,
+        "on": 0
+      },
+      "off_vs_base": {
+        "per_pair": [
+          1.073,
+          1.081,
+          1.064
+        ],
+        "median_of_pairs": 1.073,
+        "median_run_by_run": 1.065
+      },
+      "on_vs_base": {
+        "per_pair": [
+          1.02,
+          1.073,
+          1.065
+        ],
+        "median_of_pairs": 1.065,
+        "median_run_by_run": 1.049
+      },
+      "on_vs_off": {
+        "per_pair": [
+          0.95,
+          0.993,
+          1.002
+        ],
+        "median_of_pairs": 0.993,
+        "median_run_by_run": 0.988
+      }
+    },
+    {
+      "cell": "T1-Dnew-P0-C256-R1002-KXmlkem",
+      "session": "ac12-202612050357",
+      "kept_runs": {
+        "base": 15,
+        "off": 15,
+        "on": 15
+      },
+      "excluded_runs": [
+
+      ],
+      "requests_per_second": {
+        "base": 36099,
+        "off": 36705,
+        "on": 35500
+      },
+      "cpu_us_per_request": {
+        "base": 24.85,
+        "off": 25.85,
+        "on": 26.66
+      },
+      "cpu_us_per_pair": {
+        "pair1": {
+          "base": 24.231,
+          "off": 25.73,
+          "on": 26.664
+        },
+        "pair2": {
+          "base": 30.349,
+          "off": 32.061,
+          "on": 32.689
+        },
+        "pair3": {
+          "base": 24.02,
+          "off": 24.747,
+          "on": 25.804
+        }
+      },
+      "alloc_bytes_per_request": {
+        "base": 1516,
+        "off": 2012,
+        "on": 2005
+      },
+      "collections_per_second": {
+        "base": 3.29,
+        "off": 6.06,
+        "on": 15.83
+      },
+      "p99_ms": {
+        "base": 15.3,
+        "off": 15.29,
+        "on": 15.37
+      },
+      "peak_anonymous_kb": {
+        "base": 46436,
+        "off": 43636,
+        "on": 33024
+      },
+      "steady_anonymous_kb": {
+        "base": 43700,
+        "off": 36498,
+        "on": 26464
+      },
+      "slot_miss_per_run": {
+        "base": null,
+        "off": 0,
+        "on": 0
+      },
+      "slot_miss_total": {
+        "base": 0,
+        "off": 0,
+        "on": 0
+      },
+      "off_vs_base": {
+        "per_pair": [
+          1.062,
+          1.056,
+          1.03
+        ],
+        "median_of_pairs": 1.056,
+        "median_run_by_run": 1.051
+      },
+      "on_vs_base": {
+        "per_pair": [
+          1.1,
+          1.077,
+          1.074
+        ],
+        "median_of_pairs": 1.077,
+        "median_run_by_run": 1.085
+      },
+      "on_vs_off": {
+        "per_pair": [
+          1.036,
+          1.02,
+          1.043
+        ],
+        "median_of_pairs": 1.036,
+        "median_run_by_run": 1.036
+      }
+    },
+    {
+      "cell": "T1-Dnew-P1-C16-R1002-KXmlkem",
+      "session": "ac12-202612050400",
+      "kept_runs": {
+        "base": 15,
+        "off": 15,
+        "on": 15
+      },
+      "excluded_runs": [
+
+      ],
+      "requests_per_second": {
+        "base": 16222,
+        "off": 16033,
+        "on": 15349
+      },
+      "cpu_us_per_request": {
+        "base": 55.78,
+        "off": 58.31,
+        "on": 58.12
+      },
+      "cpu_us_per_pair": {
+        "pair1": {
+          "base": 50.127,
+          "off": 51.713,
+          "on": 52.788
+        },
+        "pair2": {
+          "base": 55.776,
+          "off": 58.312,
+          "on": 58.119
+        },
+        "pair3": {
+          "base": 88.522,
+          "off": 91.481,
+          "on": 91.814
+        }
+      },
+      "alloc_bytes_per_request": {
+        "base": 9942,
+        "off": 10518,
+        "on": 10518
+      },
+      "collections_per_second": {
+        "base": 45.84,
+        "off": 48.19,
+        "on": 37.45
+      },
+      "p99_ms": {
+        "base": 3.36,
+        "off": 3.41,
+        "on": 3.58
+      },
+      "peak_anonymous_kb": {
+        "base": 10520,
+        "off": 10196,
+        "on": 10880
+      },
+      "steady_anonymous_kb": {
+        "base": 10392,
+        "off": 9816,
+        "on": 10588
+      },
+      "slot_miss_per_run": {
+        "base": null,
+        "off": 0,
+        "on": 0
+      },
+      "slot_miss_total": {
+        "base": 0,
+        "off": 0,
+        "on": 0
+      },
+      "off_vs_base": {
+        "per_pair": [
+          1.032,
+          1.045,
+          1.033
+        ],
+        "median_of_pairs": 1.033,
+        "median_run_by_run": 1.035
+      },
+      "on_vs_base": {
+        "per_pair": [
+          1.053,
+          1.042,
+          1.037
+        ],
+        "median_of_pairs": 1.042,
+        "median_run_by_run": 1.038
+      },
+      "on_vs_off": {
+        "per_pair": [
+          1.021,
+          0.997,
+          1.004
+        ],
+        "median_of_pairs": 1.004,
+        "median_run_by_run": 1.005
+      }
+    },
+    {
+      "cell": "T1-Dnew-P1-C256-R1002-KXmlkem",
+      "session": "ac12-202612050400",
+      "kept_runs": {
+        "base": 15,
+        "off": 15,
+        "on": 15
+      },
+      "excluded_runs": [
+
+      ],
+      "requests_per_second": {
+        "base": 15137,
+        "off": 13872,
+        "on": 13884
+      },
+      "cpu_us_per_request": {
+        "base": 62.75,
+        "off": 68.53,
+        "on": 69.07
+      },
+      "cpu_us_per_pair": {
+        "pair1": {
+          "base": 53.778,
+          "off": 59.643,
+          "on": 61.362
+        },
+        "pair2": {
+          "base": 62.747,
+          "off": 68.525,
+          "on": 68.817
+        },
+        "pair3": {
+          "base": 74.689,
+          "off": 73.955,
+          "on": 79.396
+        }
+      },
+      "alloc_bytes_per_request": {
+        "base": 10003,
+        "off": 10585,
+        "on": 10566
+      },
+      "collections_per_second": {
+        "base": 8.22,
+        "off": 10.53,
+        "on": 19.66
+      },
+      "p99_ms": {
+        "base": 35.11,
+        "off": 41.33,
+        "on": 42.59
+      },
+      "peak_anonymous_kb": {
+        "base": 48740,
+        "off": 44104,
+        "on": 35092
+      },
+      "steady_anonymous_kb": {
+        "base": 44060,
+        "off": 37396,
+        "on": 31440
+      },
+      "slot_miss_per_run": {
+        "base": null,
+        "off": 0,
+        "on": 0
+      },
+      "slot_miss_total": {
+        "base": 0,
+        "off": 0,
+        "on": 0
+      },
+      "off_vs_base": {
+        "per_pair": [
+          1.109,
+          1.092,
+          0.99
+        ],
+        "median_of_pairs": 1.092,
+        "median_run_by_run": 1.05
+      },
+      "on_vs_base": {
+        "per_pair": [
+          1.141,
+          1.097,
+          1.063
+        ],
+        "median_of_pairs": 1.097,
+        "median_run_by_run": 1.1
+      },
+      "on_vs_off": {
+        "per_pair": [
+          1.029,
+          1.004,
+          1.074
+        ],
+        "median_of_pairs": 1.029,
+        "median_run_by_run": 1.031
+      }
+    },
+    {
+      "cell": "T2-Dnew-P1-C16-S10-R1002-KXmlkem",
+      "session": "ac12-202612050356",
+      "kept_runs": {
+        "base": 15,
+        "off": 15,
+        "on": 15
+      },
+      "excluded_runs": [
+
+      ],
+      "requests_per_second": {
+        "base": 22247,
+        "off": 22910,
+        "on": 6109
+      },
+      "cpu_us_per_request": {
+        "base": 43.56,
+        "off": 42.38,
+        "on": 86.63
+      },
+      "cpu_us_per_pair": {
+        "pair1": {
+          "base": 46.922,
+          "off": 43.814,
+          "on": 92.442
+        },
+        "pair2": {
+          "base": 40.507,
+          "off": 36.942,
+          "on": 70.545
+        },
+        "pair3": {
+          "base": 43.556,
+          "off": 42.383,
+          "on": 86.634
+        }
+      },
+      "alloc_bytes_per_request": {
+        "base": 14092,
+        "off": 14153,
+        "on": 15155
+      },
+      "collections_per_second": {
+        "base": 86.77,
+        "off": 47.24,
+        "on": 13.6
+      },
+      "p99_ms": {
+        "base": 15.89,
+        "off": 14.17,
+        "on": 51.53
+      },
+      "peak_anonymous_kb": {
+        "base": 19636,
+        "off": 23372,
+        "on": 23952
+      },
+      "steady_anonymous_kb": {
+        "base": 19046,
+        "off": 23036,
+        "on": 23724
+      },
+      "slot_miss_per_run": {
+        "base": null,
+        "off": 0,
+        "on": 0
+      },
+      "slot_miss_total": {
+        "base": 0,
+        "off": 0,
+        "on": 0
+      },
+      "off_vs_base": {
+        "per_pair": [
+          0.934,
+          0.912,
+          0.973
+        ],
+        "median_of_pairs": 0.934,
+        "median_run_by_run": 0.947
+      },
+      "on_vs_base": {
+        "per_pair": [
+          1.97,
+          1.742,
+          1.989
+        ],
+        "median_of_pairs": 1.97,
+        "median_run_by_run": 1.872
+      },
+      "on_vs_off": {
+        "per_pair": [
+          2.11,
+          1.91,
+          2.044
+        ],
+        "median_of_pairs": 2.044,
+        "median_run_by_run": 1.997
+      }
+    },
+    {
+      "cell": "T2-Dnew-P1-C256-S10-R1002-KXmlkem",
+      "session": "ac12-202612050356",
+      "kept_runs": {
+        "base": 15,
+        "off": 15,
+        "on": 15
+      },
+      "excluded_runs": [
+
+      ],
+      "requests_per_second": {
+        "base": 18669,
+        "off": 19065,
+        "on": 5363
+      },
+      "cpu_us_per_request": {
+        "base": 47.73,
+        "off": 46.51,
+        "on": 93.23
+      },
+      "cpu_us_per_pair": {
+        "pair1": {
+          "base": 49.084,
+          "off": 47.467,
+          "on": 98.002
+        },
+        "pair2": {
+          "base": 42.855,
+          "off": 39.68,
+          "on": 73.182
+        },
+        "pair3": {
+          "base": 47.727,
+          "off": 46.509,
+          "on": 93.233
+        }
+      },
+      "alloc_bytes_per_request": {
+        "base": 14377,
+        "off": 14297,
+        "on": 15620
+      },
+      "collections_per_second": {
+        "base": 8.97,
+        "off": 6.59,
+        "on": 2.53
+      },
+      "p99_ms": {
+        "base": 263.62,
+        "off": 255.16,
+        "on": 782.16
+      },
+      "peak_anonymous_kb": {
+        "base": 127588,
+        "off": 135760,
+        "on": 119824
+      },
+      "steady_anonymous_kb": {
+        "base": 126282,
+        "off": 134818,
+        "on": 118242
+      },
+      "slot_miss_per_run": {
+        "base": null,
+        "off": 0,
+        "on": 0
+      },
+      "slot_miss_total": {
+        "base": 0,
+        "off": 0,
+        "on": 0
+      },
+      "off_vs_base": {
+        "per_pair": [
+          0.967,
+          0.926,
+          0.974
+        ],
+        "median_of_pairs": 0.967,
+        "median_run_by_run": 0.959
+      },
+      "on_vs_base": {
+        "per_pair": [
+          1.997,
+          1.708,
+          1.953
+        ],
+        "median_of_pairs": 1.953,
+        "median_run_by_run": 1.943
+      },
+      "on_vs_off": {
+        "per_pair": [
+          2.065,
+          1.844,
+          2.005
+        ],
+        "median_of_pairs": 2.005,
+        "median_run_by_run": 1.985
+      }
+    }
+  ],
+  "idle": {
+    "base": {
+      "cell": "T1-Dnew-idle-R1002-base-KXmlkem",
+      "session": "ac12-202612050356",
+      "level": "AT 1000",
+      "pairs": 3,
+      "held_by_client": [
+        1000,
+        1000,
+        1000
+      ],
+      "process_anonymous_bytes_per_connection": 84943,
+      "process_rss_bytes_per_connection": 84697,
+      "process_anonymous_range": [
+        84939,
+        84984
+      ],
+      "process_rss_range": [
+        84365,
+        88048
+      ],
+      "kernel_tcp_buffers_bytes_per_connection": 0
+    },
+    "off": {
+      "cell": "T1-Dnew-idle-R1002-off-KXmlkem",
+      "session": "ac12-202612050356",
+      "level": "AT 1000",
+      "pairs": 3,
+      "held_by_client": [
+        1000,
+        1000,
+        1000
+      ],
+      "process_anonymous_bytes_per_connection": 85271,
+      "process_rss_bytes_per_connection": 85258,
+      "process_anonymous_range": [
+        85008,
+        85479
+      ],
+      "process_rss_range": [
+        85008,
+        85479
+      ],
+      "kernel_tcp_buffers_bytes_per_connection": 0
+    },
+    "on": {
+      "cell": "T1-Dnew-idle-R1002-on-KXmlkem",
+      "session": "ac12-202612050356",
+      "level": "AT 1000",
+      "pairs": 3,
+      "held_by_client": [
+        1000,
+        1000,
+        1000
+      ],
+      "process_anonymous_bytes_per_connection": 59662,
+      "process_rss_bytes_per_connection": 59662,
+      "process_anonymous_range": [
+        59281,
+        59675
+      ],
+      "process_rss_range": [
+        59257,
+        59675
+      ],
+      "kernel_tcp_buffers_bytes_per_connection": 0
+    }
+  },
+  "decision": {
+    "rule": "DESIGN section 6: on only if on/off CPU per request <= 1.02 on every cell (median of pairs), idle RssAnon per connection lower, and peak RssAnon at C256 no higher",
+    "cpu_cells_over_2_percent": [
+      {
+        "cell": "T1-Dnew-P0-C256-R1002-KXmlkem",
+        "on_vs_off": 1.036
+      },
+      {
+        "cell": "T1-Dnew-P1-C256-R1002-KXmlkem",
+        "on_vs_off": 1.029
+      },
+      {
+        "cell": "T2-Dnew-P1-C16-S10-R1002-KXmlkem",
+        "on_vs_off": 2.044
+      },
+      {
+        "cell": "T2-Dnew-P1-C256-S10-R1002-KXmlkem",
+        "on_vs_off": 2.005
+      }
+    ],
+    "idle_anonymous_bytes_per_connection": {
+      "off": 85271,
+      "on": 59662,
+      "pass": true
+    },
+    "c256_cells_with_higher_peak": [
+
+    ],
+    "default_enabled": false
+  }
+}
