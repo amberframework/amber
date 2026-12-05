@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **`Amber::HTTP2::Client` keeps every idle HTTP/1.1 connection under
+  `max_http1_connections`.** It closed every connection past eight idle
+  ones, so a proxy with more than eight requests in flight closed
+  connections after each burst and opened new ones for the next. Each
+  close leaves a local port in TIME_WAIT (30 s on macOS, 60 s on Linux);
+  under steady load the ephemeral ports ran out and connects failed at once
+  with `EADDRNOTAVAIL` (`ConnectionFailedError`, a 502 from a proxy). In a
+  32-request closed loop with up to 1 ms between requests, 20 s against a
+  local HTTP::Server: 125,977 answers and 32,475 failed connects before,
+  959,814 answers and none failed after. Idle connections past
+  `http1_idle_timeout` are now closed as others are released, oldest
+  first, so they hold no connection the server is about to close. The
+  `MAX_IDLE_HTTP1_SESSIONS` constant is removed.
 - **HTTP/2 at one stream per connection costs less (Round 28, AC11).** A
   request that arrives whole while no other stream is open is served in the
   connection's reader fiber, as HTTP/1.1 serves a request, with no handler
