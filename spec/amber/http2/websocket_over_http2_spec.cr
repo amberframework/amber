@@ -518,6 +518,13 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
+    it "keeps no writer fiber per idle WebSocket connection" do
+      with_idle_h2ws_connections(3) do
+        # A writer fiber lives only while frames wait to be written.
+        eventually { live_fiber_count("amber.http2.writer") == 0 }.should be_true
+      end
+    end
+
     it "checks the deadlines of every idle WebSocket connection from one watchdog fiber" do
       with_idle_h2ws_connections(3) do
         live_fiber_count("amber.http2.watchdog").should eq 1

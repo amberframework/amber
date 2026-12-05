@@ -9,10 +9,10 @@
 #
 # `Mica::HTTP2::Connection`, from the Mica shard (`require "mica/http2"`),
 # owns the protocol: frames, HPACK, stream states, SETTINGS and flow-control
-# windows. Amber owns the I/O around it: one reader fiber and one writer
-# fiber per connection, one watchdog fiber for every connection of the
-# process (`DeadlineWatchdog`), one handler fiber per request, the timeouts
-# and the graceful drain. See `ServeConnection`.
+# windows. Amber owns the I/O around it: one reader fiber per connection, a
+# writer fiber only while frames wait to be written, one watchdog fiber for
+# every connection of the process (`DeadlineWatchdog`), one handler fiber per
+# request, the timeouts and the graceful drain. See `ServeConnection`.
 #
 # Settings live in `server.http2` (`Amber::Configuration::HTTP2Config`).
 #
