@@ -25,6 +25,11 @@ class Amber::HTTP2::Client
     @connection_lock.synchronize { @list_of_busy_sessions.size + @http1_dial_count }
   end
 
+  # HTTP/1.1 sessions kept idle for later requests.
+  def spec_idle_http1_session_count : Int32
+    @connection_lock.synchronize { @list_of_idle_sessions.size }
+  end
+
   private def dial_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
     if spec_closes_before_dial?
       self.spec_closes_before_dial = false
@@ -372,6 +377,68 @@ describe "Amber::HTTP2::Client request lifecycle" do
         6.times { spawn { results.send(client.get("/").body) } }
         Array.new(6) { results.receive }.should eq ["done"] * 6
         most_running.get.should be <= 2
+        client.close
+      end
+    end
+
+    it "keeps every connection a burst used, so the next burst opens none" do
+      burst_size = 16
+      arrived_count = Atomic(Int32).new(0)
+      collection_of_remote_addresses = Set(String).new
+      handler = ->(context : HTTP::Server::Context) do
+        collection_of_remote_addresses << context.request.remote_address.to_s
+        # Each request waits for the rest of its burst, so the burst holds
+        # burst_size connections open at once.
+        arrival_number = arrived_count.add(1) + 1
+        burst_end = ((arrival_number - 1) // burst_size + 1) * burst_size
+        until arrived_count.get >= burst_end
+          sleep 1.millisecond
+        end
+        context.response.print "done"
+      end
+      serving_http1(handler) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 64, read_timeout: 5.seconds)
+        2.times do
+          results = Channel(String).new(burst_size)
+          burst_size.times { spawn { results.send(client.get("/").body) } }
+          Array.new(burst_size) { results.receive }.should eq ["done"] * burst_size
+          client.spec_idle_http1_session_count.should eq burst_size
+        end
+        # A client that closed the connections over a fixed idle count
+        # (8 before) opened 24 here; under load that churn exhausted the
+        # ephemeral ports and connects failed with EADDRNOTAVAIL.
+        collection_of_remote_addresses.size.should eq burst_size
+        client.close
+      end
+    end
+
+    it "closes idle connections past http1_idle_timeout as others are released" do
+      burst_size = 3
+      arrived_count = Atomic(Int32).new(0)
+      handler = ->(context : HTTP::Server::Context) do
+        arrival_number = arrived_count.add(1) + 1
+        if arrival_number <= burst_size
+          until arrived_count.get >= burst_size
+            sleep 1.millisecond
+          end
+        end
+        context.response.print "done"
+      end
+      serving_http1(handler) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 8)
+        client.http1_idle_timeout = 100.milliseconds
+        results = Channel(String).new(burst_size)
+        burst_size.times { spawn { results.send(client.get("/").body) } }
+        Array.new(burst_size) { results.receive }.should eq ["done"] * burst_size
+        client.spec_idle_http1_session_count.should eq burst_size
+        # One request at a time reuses the newest idle connection and leaves
+        # the two older ones unused until they expire.
+        started_at = Time.instant
+        while Time.instant - started_at < 250.milliseconds
+          client.get("/").body.should eq "done"
+          sleep 10.milliseconds
+        end
+        client.spec_idle_http1_session_count.should eq 1
         client.close
       end
     end

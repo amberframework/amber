@@ -141,9 +141,17 @@ module Amber::HTTP2
       # (`holds_no_unread_bytes?`).
       def ready_for_reuse?(now : Time::Instant, idle_timeout : Time::Span) : Bool
         return false unless usable?
-        idle_since = @idle_since
-        return false if idle_since && now - idle_since > idle_timeout
+        return false if idle_longer_than?(now, idle_timeout)
         holds_no_unread_bytes?
+      end
+
+      # Whether the session went idle more than *idle_timeout* before
+      # *now*. A session in use is never idle. Reads only the clock, never
+      # the socket.
+      def idle_longer_than?(now : Time::Instant, idle_timeout : Time::Span) : Bool
+        idle_since = @idle_since
+        return false unless idle_since
+        now - idle_since > idle_timeout
       end
 
       # Whether nothing the server sent waits unread: the TCP socket's read
