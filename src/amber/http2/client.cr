@@ -116,6 +116,10 @@ module Amber::HTTP2
     DEFAULT_MAX_HTTP1_CONNECTIONS = 32
     # How long an idle HTTP/1.1 connection is kept for a later request.
     DEFAULT_HTTP1_IDLE_TIMEOUT = 30.seconds
+    # A signal no one sends on or closes: what a request without an
+    # `abandon:` signal waits on in its place.
+    NEVER_SIGNALED = Channel(Nil).new
+
     # The largest body the non-block forms read into memory: 64 MiB, the
     # output bound of Mica's `HTTP_CLIENT_RESPONSE` decode limits.
     DEFAULT_MAX_RESPONSE_BODY_BYTESIZE = 67_108_864_i64
@@ -253,9 +257,20 @@ module Amber::HTTP2
     # Sends *request* and returns the response, its body read into
     # `HTTP::Client::Response#body`. A body larger than
     # `max_response_body_bytesize` raises `ResponseTooLargeError`.
-    def exec(request : ::HTTP::Request) : Response
+    #
+    # *abandon*, when given, lets the caller give the request up from
+    # another fiber: send on it once, or close it. Whatever the request
+    # waits on then ends at once (a free HTTP/1.1 connection, the server's
+    # answer, the next piece of the body), its connection is closed and
+    # never kept for another request, its place under
+    # `max_http1_connections` is given back, an HTTP/2 stream is reset with
+    # CANCEL, and `exec` raises `AbandonedError`. A proxy passes a signal
+    # that fires when its visitor has gone
+    # (`Amber::Server::PeerPresence#watch`). A signal after the request
+    # finished changes nothing.
+    def exec(request : ::HTTP::Request, *, abandon : Channel(Nil)? = nil) : Response
       settings = take_settings
-      exec_with(request, settings) do |response|
+      exec_with(request, settings, abandon) do |response|
         body_io = response.body_io?
         body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize) : nil
         Response.new(response.status, body, response.headers, response.status_message, response.version,
@@ -266,9 +281,10 @@ module Amber::HTTP2
     # Sends *request* and yields the response (a `Response`), whose body
     # streams through `HTTP::Client::Response#body_io`; returns the block's
     # value. The block runs once. The body is closed when the block
-    # returns.
-    def exec(request : ::HTTP::Request, &)
-      exec_with(request, take_settings) { |response| yield response }
+    # returns. *abandon* gives the request up as in the form without a
+    # block, the block's reads of the body included.
+    def exec(request : ::HTTP::Request, *, abandon : Channel(Nil)? = nil, &)
+      exec_with(request, take_settings, abandon) { |response| yield response }
     end
 
     # Sends a request with *method*, *path*, *headers* and *body*.
@@ -381,7 +397,7 @@ module Amber::HTTP2
         begin
           transport = take_transport(settings, clock)
           unless transport.is_a?(Connection)
-            release_session(transport)
+            release_session(transport, settings.http1_idle_timeout)
             raise ExtendedConnectUnavailableError.new("#{@host}:#{@port} speaks HTTP/1.1 to this client; a WebSocket over HTTP/2 needs h2 (TLS ALPN, or h2c: true)")
           end
           return open_websocket_on(transport, path, headers, settings, clock)
@@ -409,16 +425,25 @@ module Amber::HTTP2
     end
 
     # Sends *request* (again, while it is refused unprocessed), then yields
-    # the response once and cleans up after the block.
-    private def exec_with(request : ::HTTP::Request, settings : SettingsSnapshot, &)
-      clock = RequestClock.new(settings.read_timeout, settings.request_timeout,
-        response_head_timeout: settings.response_head_timeout, body_read_timeout: settings.body_read_timeout)
-      decodes_response = prepare(request, settings)
-      exchange = send_until_answered(request, settings, clock)
-      if exchange.is_a?(HTTP2Exchange)
-        deliver_http2(exchange, request, settings, clock, decodes_response) { |response| yield response }
-      else
-        deliver_http1(exchange, settings, clock, decodes_response) { |response| yield response }
+    # the response once and cleans up after the block. Once *abandon* has
+    # fired, whatever ended the request is raised as `AbandonedError`.
+    private def exec_with(request : ::HTTP::Request, settings : SettingsSnapshot, abandon : Channel(Nil)?, &)
+      abandonment = abandon ? RequestAbandonment.new(abandon) : nil
+      begin
+        clock = RequestClock.new(settings.read_timeout, settings.request_timeout,
+          response_head_timeout: settings.response_head_timeout, body_read_timeout: settings.body_read_timeout)
+        decodes_response = prepare(request, settings)
+        exchange = send_until_answered(request, settings, clock, abandonment)
+        if exchange.is_a?(HTTP2Exchange)
+          deliver_http2(exchange, request, settings, clock, decodes_response, abandonment) { |response| yield response }
+        else
+          deliver_http1(exchange, settings, clock, decodes_response, abandonment) { |response| yield response }
+        end
+      rescue error
+        raise error unless abandonment && abandonment.abandoned? && !error.is_a?(AbandonedError)
+        raise AbandonedError.new("#{request.method} #{request.resource} was abandoned by its caller", cause: error)
+      ensure
+        abandonment.try &.finish
       end
     end
 
@@ -429,7 +454,8 @@ module Amber::HTTP2
     # Over HTTP/1.1 the retry goes on a newly opened connection, never on
     # another idle one. The exchange records whether the request went out
     # more than once.
-    private def send_until_answered(request : ::HTTP::Request, settings : SettingsSnapshot, clock : RequestClock) : HTTP2Exchange | HTTP1Exchange
+    private def send_until_answered(request : ::HTTP::Request, settings : SettingsSnapshot, clock : RequestClock,
+                                    abandonment : RequestAbandonment?) : HTTP2Exchange | HTTP1Exchange
       body = request.body
       body_start = body.is_a?(IO::Memory) || body.is_a?(File) ? body.pos : 0
       body_bytes = replayable_body_bytes(request)
@@ -438,14 +464,16 @@ module Amber::HTTP2
       requires_new_connection = false
       loop do
         begin
-          transport = take_transport(settings, clock, requires_new_connection: requires_new_connection)
+          transport = take_transport(settings, clock, requires_new_connection: requires_new_connection, abandonment: abandonment)
           if transport.is_a?(Connection)
-            return send_on_http2(transport, request, body_bytes, clock, was_retried: attempt > 0)
+            return send_on_http2(transport, request, body_bytes, clock, abandonment, was_retried: attempt > 0)
           else
             body.pos = body_start if body.is_a?(IO::Memory) || body.is_a?(File)
-            return send_on_http1(transport, request, clock, can_send_body_again, was_retried: attempt > 0)
+            return send_on_http1(transport, request, settings, clock, can_send_body_again, abandonment, was_retried: attempt > 0)
           end
         rescue error : StreamRefusedError | UnusableConnectionError
+          # An abandoned request is never sent again.
+          raise error if abandonment && abandonment.abandoned?
           attempt += 1
           raise error if attempt > settings.max_retries
           raise error if error.is_a?(StreamRefusedError) && body && body_bytes.nil?
@@ -501,14 +529,22 @@ module Amber::HTTP2
     # never waits (`HTTP1Session#ready_for_reuse?`); any other is closed and
     # the next one tried. With *requires_new_connection* no idle connection
     # is used: the request opens a new one, closing the oldest idle one when
-    # the cap leaves no room.
+    # the cap leaves no room. Each checkout first closes the idle
+    # connections past `http1_idle_timeout`, as each release does, so a
+    # client whose traffic thinned out does not keep them. Every connection
+    # found unfit is closed after the connection lock is released.
+    #
+    # A request in line for an HTTP/1.1 connection leaves it when
+    # *abandonment* fires, raising `AbandonedError`.
     private def take_transport(settings : SettingsSnapshot, clock : RequestClock, *,
-                               requires_new_connection : Bool = false) : Connection | HTTP1Session
+                               requires_new_connection : Bool = false,
+                               abandonment : RequestAbandonment? = nil) : Connection | HTTP1Session
       deadline = Time.instant + clock.next_wait
       loop do
         pending = nil
         dial = nil
         waiter = nil
+        reused_session = nil
         list_of_sessions_to_close = [] of HTTP1Session
         @connection_lock.synchronize do
           if connection = @connection
@@ -522,15 +558,20 @@ module Amber::HTTP2
               end
             end
           else
+            take_expired_idle_sessions(list_of_sessions_to_close, settings.http1_idle_timeout)
             now = Time.instant
             while session = @list_of_idle_sessions.pop?
               if session.ready_for_reuse?(now, settings.http1_idle_timeout)
                 @list_of_busy_sessions << session
-                return session
+                reused_session = session
+                break
               end
-              session.close
+              list_of_sessions_to_close << session
             end
+            # The places the closed ones held go to requests already in line.
+            grant_free_http1_places unless list_of_sessions_to_close.empty?
           end
+          next if reused_session
           pending = @pending_dial
           unless pending
             is_http1 = @protocol.try(&.http1_1?) || false
@@ -550,13 +591,18 @@ module Amber::HTTP2
           end
         end
         list_of_sessions_to_close.each(&.close)
+        if found_session = reused_session
+          # Moving an idle session to busy frees no place: the cap counts
+          # both.
+          return found_session
+        end
         if pending
           pending.wait
           if failure = pending.failure
             raise error_for_waiter(failure)
           end
         elsif http1_waiter = waiter
-          if session = wait_for_http1_connection(http1_waiter, deadline, clock)
+          if session = wait_for_http1_connection(http1_waiter, deadline, clock, settings, abandonment)
             return session unless requires_new_connection
             # The handed-over connection is a reused one: close it and open
             # a new one in its place under the cap.
@@ -583,8 +629,12 @@ module Amber::HTTP2
     # Waits in line until *deadline* for an HTTP/1.1 connection: returns a
     # session handed over by the request that finished with it, or nil
     # when a place under the cap freed up and was counted for this request,
-    # which then opens a connection. Raises `TimeoutError` at the deadline.
-    private def wait_for_http1_connection(waiter : Channel(HTTP1Session?), deadline : Time::Instant, clock : RequestClock) : HTTP1Session?
+    # which then opens a connection. Raises `TimeoutError` at the deadline,
+    # and `AbandonedError` once *abandonment* fires, giving back a grant
+    # that came meanwhile.
+    private def wait_for_http1_connection(waiter : Channel(HTTP1Session?), deadline : Time::Instant, clock : RequestClock,
+                                          settings : SettingsSnapshot, abandonment : RequestAbandonment?) : HTTP1Session?
+      abandoned_signal = abandonment ? abandonment.abandoned_signal : NEVER_SIGNALED
       select
       when grant = waiter.receive
         grant
@@ -593,6 +643,24 @@ module Amber::HTTP2
         raise clock.timeout_error("No HTTP/1.1 connection became free") if is_still_waiting
         # Granted as the wait ran out: the grant is in the channel.
         waiter.receive
+      when abandoned_signal.receive?
+        is_still_waiting = @connection_lock.synchronize { @list_of_http1_waiters.delete(waiter) }
+        give_back_http1_grant(waiter.receive, settings) unless is_still_waiting
+        raise AbandonedError.new("The request was abandoned while it waited for an HTTP/1.1 connection")
+      end
+    end
+
+    # Gives back what a request that left the line was granted: a handed-over
+    # session goes back as a release does; a counted place goes to the next
+    # waiter, or off the count.
+    private def give_back_http1_grant(grant : HTTP1Session?, settings : SettingsSnapshot) : Nil
+      if grant
+        release_session(grant, settings.http1_idle_timeout)
+      else
+        @connection_lock.synchronize do
+          @http1_dial_count -= 1
+          grant_free_http1_places
+        end
       end
     end
 
@@ -736,14 +804,16 @@ module Amber::HTTP2
     # Opens a stream for *request*, sends its body and waits for the
     # response's header block.
     private def send_on_http2(connection : Connection, request : ::HTTP::Request, body_bytes : Bytes?, clock : RequestClock,
-                              *, was_retried : Bool) : HTTP2Exchange
+                              abandonment : RequestAbandonment?, *, was_retried : Bool) : HTTP2Exchange
       list_of_fields = request_fields(request, body_bytes)
       body = request.body
       stream = connection.open_stream(list_of_fields, body.nil?, clock)
+      abandonment.try &.attach(connection, stream)
       begin
         send_request_body(connection, stream, body, body_bytes, clock) if body
         HTTP2Exchange.new(connection, stream, connection.wait_for_response(stream, clock), was_retried)
       rescue error
+        abandonment.try &.detach
         connection.release(stream)
         raise error
       end
@@ -751,7 +821,7 @@ module Amber::HTTP2
 
     # Yields the HTTP/2 response of *exchange* once, its body streaming.
     private def deliver_http2(exchange : HTTP2Exchange, request : ::HTTP::Request, settings : SettingsSnapshot,
-                              clock : RequestClock, decodes_response : Bool, &)
+                              clock : RequestClock, decodes_response : Bool, abandonment : RequestAbandonment?, &)
       connection = exchange.connection
       stream = exchange.stream
       list_of_response_headers = exchange.list_of_response_headers
@@ -769,17 +839,20 @@ module Amber::HTTP2
       begin
         yield response
       ensure
+        abandonment.try &.detach
         body_io.try &.close
       end
     end
 
     # Sends *request* on *session* and reads the response head.
-    private def send_on_http1(session : HTTP1Session, request : ::HTTP::Request, clock : RequestClock,
-                              can_send_body_again : Bool, *, was_retried : Bool) : HTTP1Exchange
+    private def send_on_http1(session : HTTP1Session, request : ::HTTP::Request, settings : SettingsSnapshot, clock : RequestClock,
+                              can_send_body_again : Bool, abandonment : RequestAbandonment?, *, was_retried : Bool) : HTTP1Exchange
+      abandonment.try &.attach(session)
       request.headers["Host"] ||= origin_authority
       HTTP1Exchange.new(session, session.send_request(request, clock, can_send_body_again: can_send_body_again), was_retried)
     rescue error
-      release_session(session)
+      abandonment.try &.detach
+      release_session(session, settings.http1_idle_timeout)
       raise error
     end
 
@@ -792,7 +865,7 @@ module Amber::HTTP2
     # a block that raised anything, or returned before the end of the body,
     # leaves it in a state the next request must not inherit.
     private def deliver_http1(exchange : HTTP1Exchange, settings : SettingsSnapshot, clock : RequestClock,
-                              decodes_response : Bool, &)
+                              decodes_response : Bool, abandonment : RequestAbandonment?, &)
       session = exchange.session
       raw_response = exchange.response
       headers = raw_response.headers
@@ -809,11 +882,14 @@ module Amber::HTTP2
         has_block_returned = true
         value
       ensure
+        # Detached first: once the session goes back, an abandon must not
+        # shut down a connection another request may take.
+        abandonment.try &.detach
         body_io.try &.close
-        is_clean = has_block_returned && raw_response.keep_alive? &&
+        is_clean = has_block_returned && raw_response.keep_alive? && session.usable? &&
                    (raw_body.nil? || raw_body.read_to_its_end?) && session.holds_no_unread_bytes?
         session.close unless is_clean
-        release_session(session)
+        release_session(session, settings.http1_idle_timeout)
       end
     end
 
@@ -827,10 +903,11 @@ module Amber::HTTP2
     # ephemeral ports and connecting fails with `EADDRNOTAVAIL`.
     #
     # Idle sessions are reused newest first, so the oldest can stay unused
-    # while load is light; each release closes those idle longer than
+    # while load is light; each release (and each checkout) closes those
+    # idle longer than *idle_timeout*, the request's own
     # `http1_idle_timeout`, so none holds a connection the server is about
     # to close.
-    private def release_session(session : HTTP1Session) : Nil
+    private def release_session(session : HTTP1Session, idle_timeout : Time::Span) : Nil
       list_of_sessions_to_close = [] of HTTP1Session
       is_kept = @connection_lock.synchronize do
         is_reusable = session.usable? && session.generation == @generation
@@ -839,7 +916,7 @@ module Amber::HTTP2
           true
         else
           @list_of_busy_sessions.delete(session)
-          take_expired_idle_sessions(list_of_sessions_to_close)
+          take_expired_idle_sessions(list_of_sessions_to_close, idle_timeout)
           if is_reusable
             session.mark_idle
             @list_of_idle_sessions << session
@@ -852,13 +929,13 @@ module Amber::HTTP2
       session.close unless is_kept
     end
 
-    # Moves the idle sessions idle longer than `http1_idle_timeout` into
+    # Moves the idle sessions idle longer than *idle_timeout* into
     # *list_of_sessions_to_close*, oldest first (the idle list is in the
     # order the sessions went idle). Runs under the connection lock.
-    private def take_expired_idle_sessions(list_of_sessions_to_close : Array(HTTP1Session)) : Nil
+    private def take_expired_idle_sessions(list_of_sessions_to_close : Array(HTTP1Session), idle_timeout : Time::Span) : Nil
       now = Time.instant
       while (oldest_idle_session = @list_of_idle_sessions.first?) &&
-            oldest_idle_session.idle_longer_than?(now, @http1_idle_timeout)
+            oldest_idle_session.idle_longer_than?(now, idle_timeout)
         list_of_sessions_to_close << @list_of_idle_sessions.shift
       end
     end
@@ -981,6 +1058,7 @@ require "./client/protocol"
 require "./client/settings_snapshot"
 require "./client/request_clock"
 require "./client/pending_dial"
+require "./client/request_abandonment"
 require "./client/stream"
 require "./client/connection"
 require "./client/response_body"

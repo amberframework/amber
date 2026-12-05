@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **A request can be abandoned, and a handler can tell its client has
+  gone.** `Amber::HTTP2::Client#exec` (both forms) takes `abandon:`, a
+  `Channel(Nil)` the caller sends on once or closes: whatever the request
+  waits on ends at once (a free HTTP/1.1 connection, the response head, the
+  next piece of the body), its HTTP/1.1 connection is closed, never kept,
+  and its place under `max_http1_connections` given back, an HTTP/2 stream
+  is reset with CANCEL, and `exec` raises the new `AbandonedError`. Before,
+  a proxy whose visitor left kept its upstream request until the upstream
+  answered or the head timeout passed (100 s in agentc_front_door), and with
+  `max_http1_connections` equal to its slot count the abandoned requests
+  also starved the next ones. On the server side,
+  `HTTP::Request#peer_presence` (an `Amber::Server::PeerPresence`) says
+  whether the client is still there: the TCP state from `getsockopt(2)`
+  (`TCP_INFO` on Linux, `TCP_CONNECTION_INFO` on macOS), which reads
+  CLOSE_WAIT even with unread bytes queued, unlike a `MSG_PEEK` probe, and
+  over HTTP/2 the stream's reset. `PeerPresence#watch` yields a channel
+  closed once the client has gone, ready to pass as `abandon:`. It is set
+  on every HTTP/2 request and on HTTP/1.1 requests served by
+  `HTTPServerWithConnectionLimits` with timeouts. Expired idle HTTP/1.1
+  connections are now also closed at each checkout, after the connection
+  lock is released, so a client whose traffic thinned out does not keep
+  them in CLOSE_WAIT, and expiry on release reads the request's own
+  settings snapshot (amber#1531 review minors m1 and m2).
 - **`Amber::HTTP2::Client` keeps every idle HTTP/1.1 connection under
   `max_http1_connections`.** It closed every connection past eight idle
   ones, so a proxy with more than eight requests in flight closed

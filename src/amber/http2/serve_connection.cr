@@ -91,6 +91,10 @@ module Amber::HTTP2
 
     getter remote_address : Socket::Address?
     getter local_address : Socket::Address?
+    # The TCP connection under the socket (`Amber::Server::TCPSocketUnder`),
+    # whose state tells each stream's handler whether the client is still
+    # there (`Amber::Server::PeerPresence`).
+    getter tcp_socket : IO
 
     # Where the streams of this connection take their responses with
     # request slots off.
@@ -183,6 +187,7 @@ module Amber::HTTP2
       @last_received_at = @started_at
       @remote_address = self.class.remote_address_of(@socket)
       @local_address = self.class.local_address_of(@socket)
+      @tcp_socket = Amber::Server::TCPSocketUnder.find(@socket)
       # A write blocked this long on a client that takes no bytes fails, so
       # no fiber waits on such a client forever.
       socket = @socket

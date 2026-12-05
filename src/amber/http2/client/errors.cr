@@ -107,6 +107,14 @@ module Amber::HTTP2
     class WebSocketProtocolError < Error
     end
 
+    # The caller abandoned the request (`Client#exec`'s `abandon:` signal)
+    # before it finished. Its connection was closed, never kept for another
+    # request, and its place under `max_http1_connections` (or its HTTP/2
+    # stream, reset with CANCEL) was given back; the error that ended the
+    # request, when one did, is the cause.
+    class AbandonedError < Error
+    end
+
     # Raised inside the client when a connection no longer takes new
     # streams (it is going away, closing, or an HTTP/1.1 connection the
     # server closed). The request had not been sent, so the client opens a

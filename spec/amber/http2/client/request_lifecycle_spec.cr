@@ -443,6 +443,52 @@ describe "Amber::HTTP2::Client request lifecycle" do
       end
     end
 
+    it "closes idle connections past http1_idle_timeout at checkout, not only at release" do
+      burst_size = 3
+      arrived_count = Atomic(Int32).new(0)
+      probe_arrived = Channel(Nil).new(1)
+      probe_released = Channel(Nil).new(1)
+      handler = ->(context : HTTP::Server::Context) do
+        if context.request.path == "/probe"
+          # The probe holds its connection until the spec has looked at
+          # what checkout left idle, before anything is released.
+          probe_arrived.send(nil)
+          probe_released.receive
+        else
+          arrival_number = arrived_count.add(1) + 1
+          if arrival_number <= burst_size
+            until arrived_count.get >= burst_size
+              sleep 1.millisecond
+            end
+          end
+        end
+        context.response.print "done"
+      end
+      serving_http1(handler) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 8)
+        client.http1_idle_timeout = 100.milliseconds
+        results = Channel(String).new(burst_size)
+        burst_size.times { spawn { results.send(client.get("/").body) } }
+        Array.new(burst_size) { results.receive }.should eq ["done"] * burst_size
+        client.spec_idle_http1_session_count.should eq burst_size
+        # One request refreshes the newest connection; the two older ones
+        # stay idle from the burst.
+        sleep 60.milliseconds
+        client.get("/").body.should eq "done"
+        # Past the timeout for the two older ones, not for the newest: the
+        # probe reuses the newest, and its checkout closes the two expired
+        # ones while nothing has been released.
+        sleep 60.milliseconds
+        probe_body = Channel(String).new(1)
+        spawn { probe_body.send(client.get("/probe").body) }
+        probe_arrived.receive
+        client.spec_idle_http1_session_count.should eq 0
+        probe_released.send(nil)
+        probe_body.receive.should eq "done"
+        client.close
+      end
+    end
+
     it "raises TimeoutError when no connection frees up within the clock" do
       handler = ->(context : HTTP::Server::Context) do
         sleep 1.second

@@ -2,6 +2,8 @@ require "http/server"
 require "./connection_reaper"
 require "./connection_with_deadlines"
 require "./request_loop"
+require "./tcp_socket_under"
+require "./peer_presence"
 
 module Amber
   class Server
@@ -52,7 +54,8 @@ module Amber
         registered_deadline = nil
         deadline = @reaper.deadline_for(accepted_io(io)) || (registered_deadline = @reaper.register(io, io))
         begin
-          process_with(deadline, ConnectionWithDeadlines.new(io, deadline))
+          peer_presence = PeerPresence.new(TCPSocketUnder.find(accepted_io(io)))
+          process_with(deadline, ConnectionWithDeadlines.new(io, deadline), peer_presence)
         rescue error : HTTP::Server::ClientError | IO::Error
           raise error unless deadline.expired?
         ensure
@@ -60,8 +63,8 @@ module Amber
         end
       end
 
-      private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines) : Nil
-        processor = request_loop_for(ApplyConnectionDeadlines.new(@app_handler, deadline, self))
+      private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines, peer_presence : PeerPresence) : Nil
+        processor = request_loop_for(ApplyConnectionDeadlines.new(@app_handler, deadline, self, peer_presence))
         processor.max_request_line_size = max_request_line_size
         processor.max_headers_size = max_headers_size
         {% if HTTP::Server::RequestProcessor.methods.any? { |method| method.name == "process" && method.args.size == 1 } %}
@@ -90,16 +93,18 @@ module Amber
       # request its body is read under the body deadline and its response is
       # written under the write deadline; once it has answered, the
       # connection waits for its next request, or, when the app upgraded it,
-      # has no deadline from this layer.
+      # has no deadline from this layer. Each request carries the
+      # connection's `PeerPresence` (`HTTP::Request#peer_presence`).
       class ApplyConnectionDeadlines
         include HTTP::Handler
 
         def initialize(@app_handler : HTTP::Handler, @deadline : ConnectionDeadline,
-                       @processor : RequestProcessorWithDeadlines)
+                       @processor : RequestProcessorWithDeadlines, @peer_presence : PeerPresence)
         end
 
         def call(context : HTTP::Server::Context) : Nil
           @deadline.start_handling_request
+          context.request.peer_presence = @peer_presence
           if web_socket_upgrade_with_a_body?(context.request)
             refuse_upgrade_with_a_body(context.response)
             return
