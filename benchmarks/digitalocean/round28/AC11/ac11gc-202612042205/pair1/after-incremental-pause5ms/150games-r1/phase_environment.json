@@ -1,0 +1,10 @@
+{
+  "relay": {
+    "GC_PRINT_STATS": "1",
+    "AMBER_SERVER_GC_INCREMENTAL": "true",
+    "AMBER_SERVER_GC_PAUSE_TARGET_MS": "5",
+    "RELAY_COLLECTOR_RECORD": "/var/lib/amber-bench/collector-after-incremental-pause5ms-150games-r1.jsonl"
+  },
+  "generator": {
+  }
+}

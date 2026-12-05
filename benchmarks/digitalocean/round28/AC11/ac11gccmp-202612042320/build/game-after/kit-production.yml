@@ -1,0 +1,43 @@
+name: sample_game_relay
+
+server:
+  host: 127.0.0.1
+  port: 4232
+  # Set AMBER_SERVER_SECRET_KEY_BASE in the host's app.env; reopen and seat
+  # tokens are signed with it.
+  secret_key_base: ""
+  # A ceiling on the garbage collector's heap, so a relay that ever ran away
+  # stops and is restarted by its supervisor instead of the kernel's out of
+  # memory killer picking a process on the droplet. Measured in AC11 session
+  # ac11gc-202612042205 (amber benchmarks/digitalocean/round28/AC11, a $4
+  # s-1vcpu-512mb-10gb droplet, WebSockets on TLS 1.3, rooms of 4, every
+  # message relayed): the relay allocates about 11 to 21 bytes per relayed
+  # message, its heap peaked at 50 MiB at 600 players and collections were
+  # rarer than one in three minutes, so the collector's other settings stay
+  # at their defaults (a free space divisor of 1, a 32 MiB starting heap
+  # and incremental mode added memory or pauses and gained nothing). 192 MiB
+  # is about four times that peak and leaves the droplet room for the kernel.
+  gc_max_heap_mib: 192
+
+# The largest frame a phone may send: the smallest that carries a party_copy
+# (MessageKindSet#smallest_websocket_message_bytes: twice the party_copy limit
+# plus the envelope allowance at the default max_world_bytes), so no socket can make the relay
+# parse a bigger frame. Raise it with max_world_bytes; the relay refuses to
+# boot below it.
+params:
+  max_websocket_message_bytes: 61440
+
+static:
+  headers:
+    Cache-Control: "no-cache"
+
+logging:
+  severity: "info"
+  colorize: false
+
+webrtc:
+  enabled: true
+  list_of_stun_urls: []
+  list_of_turn_urls: []
+  turn_shared_secret: ""
+  turn_credential_seconds: 21600

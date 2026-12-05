@@ -1,0 +1,24 @@
+$ echo | timeout 10 openssl s_client -connect 10.161.0.4:8443 -tls1_3 -alpn h2,http/1.1 -CAfile /opt/amber-bench/tls/game.crt 2>&1
+verify return:1
+CONNECTED(00000003)
+Verification: OK
+New, TLSv1.3, Cipher is TLS_AES_128_GCM_SHA256
+ALPN protocol: http/1.1
+Verify return code: 0 (ok)
+
+$ echo | timeout 10 openssl s_client -connect 10.161.0.4:8443 -tls1_3 -alpn http/1.1 -CAfile /opt/amber-bench/tls/game.crt 2>&1
+verify return:1
+CONNECTED(00000003)
+Verification: OK
+New, TLSv1.3, Cipher is TLS_AES_128_GCM_SHA256
+ALPN protocol: http/1.1
+Verify return code: 0 (ok)
+
+$ echo | timeout 10 openssl s_client -connect 10.161.0.4:8443 -tls1_3 -alpn h2 -CAfile /opt/amber-bench/tls/game.crt 2>&1
+40B72A0617770000:error:0A000460:SSL routines:ssl3_read_bytes:reason(1120):../ssl/record/rec_layer_s3.c:1599:SSL alert number 120
+CONNECTED(00000003)
+Verification: OK
+New, (NONE), Cipher is (NONE)
+No ALPN negotiated
+Verify return code: 0 (ok)
+

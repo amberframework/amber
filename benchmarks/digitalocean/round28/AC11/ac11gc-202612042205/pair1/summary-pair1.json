@@ -1,0 +1,380 @@
+{
+  "pair": 1,
+  "p99_limit_ms": 50,
+  "memory_floor_kb": 32768,
+  "transport_order": [
+    "before-default",
+    "after-default",
+    "before-divisor1",
+    "after-divisor1",
+    "after-incremental",
+    "after-incremental-pause5ms",
+    "after-divisor1-heap32mib",
+    "after-divisor1-heap32mib-max256mib"
+  ],
+  "generator_has_transport_flag": false,
+  "transports": {
+    "before-default": {
+      "label": "before-default",
+      "transport": "h1",
+      "kit": "before",
+      "position": 1,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "before-default/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 185,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 32.781,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            5.9,
+            5.5,
+            11.8
+          ]
+        },
+        {
+          "phase": "before-default/150games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 214,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 52.201,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            26.3,
+            29.0,
+            25.9
+          ]
+        }
+      ]
+    },
+    "after-default": {
+      "label": "after-default",
+      "transport": "h1",
+      "kit": "after",
+      "position": 2,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "after-default/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 13,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 8.809,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            1.2,
+            1.3,
+            1.3
+          ]
+        },
+        {
+          "phase": "after-default/150games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 16,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 22.901,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            3.0,
+            3.9,
+            4.3
+          ]
+        }
+      ]
+    },
+    "before-divisor1": {
+      "label": "before-divisor1",
+      "transport": "h1",
+      "kit": "before",
+      "position": 3,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "GC_FREE_SPACE_DIVISOR": "1"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "before-divisor1/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 53,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 30.457,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            1.7,
+            2.1,
+            2.0
+          ]
+        },
+        {
+          "phase": "before-divisor1/150games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 69,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 56.298,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            11.7,
+            16.5,
+            14.1
+          ]
+        }
+      ]
+    },
+    "after-divisor1": {
+      "label": "after-divisor1",
+      "transport": "h1",
+      "kit": "after",
+      "position": 4,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "AMBER_SERVER_GC_FREE_SPACE_DIVISOR": "1"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "after-divisor1/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 8,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 12.14,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            1.2,
+            1.4,
+            1.7
+          ]
+        },
+        {
+          "phase": "after-divisor1/150games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 9,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 23.267,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            2.5,
+            3.5,
+            4.4
+          ]
+        }
+      ]
+    },
+    "after-incremental": {
+      "label": "after-incremental",
+      "transport": "h1",
+      "kit": "after",
+      "position": 5,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "AMBER_SERVER_GC_INCREMENTAL": "true"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "after-incremental/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 5,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 1.128,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            1.3,
+            1.4,
+            1.6
+          ]
+        },
+        {
+          "phase": "after-incremental/150games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 5,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 1.331,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            2.6,
+            3.3,
+            4.7
+          ]
+        }
+      ]
+    },
+    "after-incremental-pause5ms": {
+      "label": "after-incremental-pause5ms",
+      "transport": "h1",
+      "kit": "after",
+      "position": 6,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "AMBER_SERVER_GC_INCREMENTAL": "true",
+        "AMBER_SERVER_GC_PAUSE_TARGET_MS": "5"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "after-incremental-pause5ms/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 5,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 1.008,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            1.4,
+            1.5,
+            1.5
+          ]
+        },
+        {
+          "phase": "after-incremental-pause5ms/150games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 5,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 1.064,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            2.5,
+            3.6,
+            3.8
+          ]
+        }
+      ]
+    },
+    "after-divisor1-heap32mib": {
+      "label": "after-divisor1-heap32mib",
+      "transport": "h1",
+      "kit": "after",
+      "position": 7,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "AMBER_SERVER_GC_FREE_SPACE_DIVISOR": "1",
+        "AMBER_SERVER_GC_INITIAL_HEAP_MIB": "32"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "after-divisor1-heap32mib/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 5,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 9.957,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            1.2,
+            1.5,
+            1.7
+          ]
+        },
+        {
+          "phase": "after-divisor1-heap32mib/150games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 7,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 21.445,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            2.1,
+            3.5,
+            4.1
+          ]
+        }
+      ]
+    },
+    "after-divisor1-heap32mib-max256mib": {
+      "label": "after-divisor1-heap32mib-max256mib",
+      "transport": "h1",
+      "kit": "after",
+      "position": 8,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "AMBER_SERVER_GC_FREE_SPACE_DIVISOR": "1",
+        "AMBER_SERVER_GC_INITIAL_HEAP_MIB": "32",
+        "AMBER_SERVER_GC_MAX_HEAP_MIB": "256"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "after-divisor1-heap32mib-max256mib/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 5,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 9.151,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            1.5,
+            1.5,
+            1.5
+          ]
+        },
+        {
+          "phase": "after-divisor1-heap32mib-max256mib/150games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 6,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 19.089,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            3.2,
+            4.0,
+            4.3
+          ]
+        }
+      ]
+    }
+  }
+}
