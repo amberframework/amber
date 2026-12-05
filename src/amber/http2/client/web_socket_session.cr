@@ -32,6 +32,10 @@ module Amber::HTTP2
       # Bytes read from the stream at once.
       RECEIVE_BUFFER_BYTESIZE = 4_096
 
+      # The largest payload a control frame (close, ping, pong) may carry
+      # (RFC 6455 section 5.5).
+      MAX_CONTROL_PAYLOAD_BYTESIZE = 125
+
       # The server's response to the extended CONNECT, such as the
       # `Sec-WebSocket-Protocol` it chose.
       getter response_headers : ::HTTP::Headers
@@ -107,6 +111,13 @@ module Amber::HTTP2
           end
           chunk = @receive_buffer[0, frame_info.size]
           opcode = frame_info.opcode
+          if control_opcode?(opcode) && (!frame_info.final || chunk.size > MAX_CONTROL_PAYLOAD_BYTESIZE)
+            # A control frame carries at most 125 bytes and is never
+            # fragmented (RFC 6455 section 5.5); stdlib reads a larger one
+            # in chunks whose tail looks like data.
+            close_for_protocol_error
+            return nil
+          end
           if opcode.ping?
             answer_ping(chunk)
           elsif opcode.close?
@@ -168,18 +179,43 @@ module Amber::HTTP2
       end
 
       # Echoes the server's close code (RFC 6455 section 5.5.1), unless the
-      # client already sent its close frame. A code outside 0..4999 is
-      # answered with 1002 (protocol error).
+      # client already sent its close frame. A code an endpoint may not send
+      # (RFC 6455 section 7.4: 0-999, 1004-1006, 1015 and up to 2999, or
+      # over 4999), or a one-byte payload, is answered with 1002 (protocol
+      # error).
       private def answer_close : Nil
         payload = @close_payload.to_slice
         code = CloseCode::NormalClosure
-        if payload.size >= 2
+        if payload.size == 1
+          code = CloseCode::ProtocolError
+        elsif payload.size >= 2
           code_value = IO::ByteFormat::NetworkEndian.decode(UInt16, payload).to_i
-          code = code_value <= 4999 ? CloseCode.new(code_value) : CloseCode::ProtocolError
+          code = self.class.sendable_close_code?(code_value) ? CloseCode.new(code_value) : CloseCode::ProtocolError
         end
         @close_payload.clear
         begin
           close(code)
+        rescue error : IO::Error
+          Log.debug { "HTTP/2 WebSocket on stream #{stream_id}: the close frame could not be sent: #{error.message}" }
+        end
+        finish_receiving
+      end
+
+      # Whether *code_value* may be sent in a close frame (RFC 6455 section
+      # 7.4.1): 1000-1003, 1007-1014, or 3000-4999 (registered and private
+      # codes).
+      def self.sendable_close_code?(code_value : Int32) : Bool
+        (1000..1003).includes?(code_value) || (1007..1014).includes?(code_value) || (3000..4999).includes?(code_value)
+      end
+
+      private def control_opcode?(opcode : Opcode) : Bool
+        opcode.close? || opcode.ping? || opcode.pong?
+      end
+
+      # Closes with 1002 (protocol error) and ends the stream.
+      private def close_for_protocol_error : Nil
+        begin
+          close(CloseCode::ProtocolError)
         rescue error : IO::Error
           Log.debug { "HTTP/2 WebSocket on stream #{stream_id}: the close frame could not be sent: #{error.message}" }
         end

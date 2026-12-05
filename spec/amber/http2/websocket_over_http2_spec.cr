@@ -746,6 +746,34 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
+    it "answers a close frame over 125 bytes with 1002 and returns no message" do
+      # 200 bytes arrive in one read; 1 MB in many, the first not final.
+      answered_close_code([server_close_frame(1000, 198)]).should eq 1002
+      answered_close_code([server_close_frame(1000, 1_000_000)]).should eq 1002
+    end
+
+    it "answers the server's close with 1002 and returns nil when the server sends a 1 MB close" do
+      serving_h2ws do |_server, port|
+        client = h2c_websocket_client(port)
+        forget_close_events
+        session = client.open_websocket("/h2ws/echo")
+        session.send("big-close")
+        receive_within(session).should eq "closed"
+        next_close_event.should eq "ProtocolError"
+        settled_stream_count(client).should eq 0
+        client.close
+      end
+    end
+
+    it "answers a close code the protocol forbids sending with 1002, and echoes a valid one" do
+      {0, 999, 1004, 1005, 1006, 1015, 1016, 2999, 5000}.each do |forbidden_code|
+        answered_close_code([server_close_frame(forbidden_code)]).should eq 1002
+      end
+      {1000, 1001, 1003, 1007, 1014, 3000, 4999}.each do |valid_code|
+        answered_close_code([server_close_frame(valid_code)]).should eq valid_code
+      end
+    end
+
     it "completes a 300 KB send while another fiber waits in receive?" do
       serving_h2ws do |_server, port|
         client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 3.seconds)
