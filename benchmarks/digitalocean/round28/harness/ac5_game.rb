@@ -27,15 +27,24 @@ require "securerandom"
 RELAY_PORT = 8443
 PLAIN_RELAY_PORT = 4232
 LIFTED = 1_000_000
+# server.max_connections (Amber v2-dev from #1540; amber_game_kit#23 ships 2,000) is set out of reach
+# wherever the kit's YAML sets it: production's connection limit and its reaper stay on the code
+# path but never bind, and its 90% pressure point (90,000) never arrives. 100,000 plus Amber's 256
+# spare descriptors fits under the relay unit's LimitNOFILE=200000, so Amber keeps it as written.
+# A YAML without the key (AC5's relay, whose Amber predates the setting) is left exactly as it was.
+SERVER_MAX_CONNECTIONS = 100_000
 
 def kit_production_settings(kit_repo, kit_commit)
   YAML.safe_load(run!("git", "-C", kit_repo, "show", "#{kit_commit}:sample_game/relay/config/environments/production.yml")) || {}
 end
 
-# The kit's production settings with the caps lifted and the TLS listener on TARGET_PRIVATE.
+# The kit's production settings with the caps lifted (server.max_connections too, where the YAML
+# sets it) and the TLS listener on TARGET_PRIVATE.
 def relay_settings(base, target_private)
   settings = Marshal.load(Marshal.dump(base))
-  settings["server"] = (settings["server"] || {}).merge("host" => "127.0.0.1", "port" => PLAIN_RELAY_PORT, "secret_key_base" => "")
+  server = (settings["server"] || {}).merge("host" => "127.0.0.1", "port" => PLAIN_RELAY_PORT, "secret_key_base" => "")
+  server["max_connections"] = SERVER_MAX_CONNECTIONS if server.key?("max_connections")
+  settings["server"] = server
   settings["logging"] = (settings["logging"] || {}).merge("severity" => "warn", "colorize" => false)
   limits = settings["game_limits"] || {}
   %w[max_active_games max_rooms_in_memory max_connections_per_network max_new_rooms_per_network_per_hour].each { |key| limits[key] = LIFTED }

@@ -104,6 +104,39 @@ module Ac11Measures
     list_of_events
   end
 
+  # How a phase met the target's memory, three causes recorded apart (any may be true together):
+  #   heap_ceiling_abort  the relay stopped itself at server.gc_max_heap_mib: its own journal lines
+  #                       ("<ident>[PID]: ...") carry Crystal's GC.oom message ("Out of memory: failed
+  #                       to allocate N bytes", then exit 1), or Boehm's "GC Warning: Out of Memory!"
+  #                       with the relay gone and no kernel kill
+  #   oom_kill            the kernel's out of memory killer took the relay: the unit's Result is
+  #                       oom-kill, or the kernel log names PID ("Killed process PID", "pid=PID,")
+  #   memory_floor        the harness stopped the generator on the target's MemAvailable floor
+  # UNIT_JOURNAL is the unit's journal (every start of the unit; only PID's lines count), KERNEL_LOG
+  # `journalctl -k` since the relay started (nil when the target could not be read), ACCOUNTING
+  # `systemctl show` key=value lines. "memory_stop" names the first cause in that order, or nil.
+  def memory_end(unit_journal:, kernel_log:, accounting:, pid:, memory_floor:, relay_alive:)
+    relay_lines = unit_journal.to_s.lines.select { |line| line.include?("[#{pid}]: ") }
+    failed_allocation = relay_lines.grep(/Out of memory: failed to allocate/)
+    heap_warnings = relay_lines.grep(/GC Warning: Out of Memory!/)
+    fields = accounting.to_s.lines.map { |line| line.chomp.split("=", 2) }.select { |pair| pair.size == 2 }.to_h
+    kernel_kills = kernel_log.to_s.lines.select do |line|
+      line.match?(/Killed process #{pid}\b/) || (line.include?("oom-kill") && line.match?(/\bpid=#{pid}\b/))
+    end
+    is_oom_killed = fields["Result"] == "oom-kill" || !kernel_kills.empty?
+    is_heap_ceiling = !failed_allocation.empty? || (!heap_warnings.empty? && !relay_alive && !is_oom_killed)
+    is_memory_floor = !memory_floor.nil?
+    cause = if is_heap_ceiling then "heap_ceiling_abort"
+            elsif is_oom_killed then "oom_kill"
+            elsif is_memory_floor then "memory_floor"
+            end
+    {"heap_ceiling_abort" => is_heap_ceiling, "oom_kill" => is_oom_killed, "memory_floor" => is_memory_floor,
+     "memory_stop" => cause, "relay_alive_at_end" => relay_alive, "unit_result" => fields["Result"],
+     "exec_main_code" => fields["ExecMainCode"], "exec_main_status" => fields["ExecMainStatus"],
+     "heap_warning_lines" => heap_warnings.size, "kernel_log_read" => !kernel_log.nil?,
+     "evidence" => (failed_allocation.first(2) + heap_warnings.first(2) + kernel_kills.first(3)).map(&:strip)}
+  end
+
   # Nearest-rank percentile (the value at rank ceil(q * n)).
   def percentile(list_of_values, quantile)
     sorted = list_of_values.compact.sort

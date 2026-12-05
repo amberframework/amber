@@ -77,6 +77,24 @@ def generator_reports(dir)
   end
 end
 
+# Whether the phase met the relay's heap ceiling, the kernel's out of memory killer or the
+# MemAvailable floor (Ac11Measures.memory_end), each recorded apart in steps.json "memory_end" and
+# kernel_log.txt. A target that no longer answers (pair 1's after-h2 ramp in ac11-202612050815) gives
+# a nil kernel log, recorded as kernel_log_read false.
+def add_memory_end(record, dir)
+  started = (JSON.parse(File.read(File.join(dir, "relay_start.json")))["at"] rescue nil)
+  since = started ? "--since @#{Time.parse(started).to_i - 5}" : "-b"
+  kernel_log = (on_target("journalctl -k #{since} -o short-iso --no-pager 2>&1 | grep -iE 'out of memory|oom|killed process' ; true") rescue nil)
+  File.write(File.join(dir, "kernel_log.txt"), kernel_log || "target unreachable\n")
+  journal = File.exist?(File.join(dir, "relay_journal.txt")) ? File.read(File.join(dir, "relay_journal.txt")) : ""
+  accounting = File.exist?(File.join(dir, "relay_accounting.txt")) ? File.read(File.join(dir, "relay_accounting.txt")) : ""
+  memory_end = Ac11Measures.memory_end(unit_journal: journal, kernel_log: kernel_log, accounting: accounting, pid: record.fetch("relay_pid"),
+                                       memory_floor: record["memory_floor"], relay_alive: record["relay_alive_at_end"])
+  record["memory_end"] = memory_end
+  (record["phase_fail_reasons"] ||= []) << "relay stopped at its heap ceiling (server.gc_max_heap_mib)" if memory_end["heap_ceiling_abort"]
+  (record["phase_fail_reasons"] ||= []) << "relay killed by the kernel's out of memory killer" if memory_end["oom_kill"]
+end
+
 # The relay's collections for its pid from the journal, per step.
 def add_gc_figures(record, dir)
   text = on_target("journalctl -u #{UNIT} _PID=#{record.fetch("relay_pid")} -o short-unix --no-pager 2>&1")
@@ -124,6 +142,7 @@ def phase_options(cell, has_flag, record_path = nil)
                            "generator_reported" => reports}.merge(check)
     (record["phase_fail_reasons"] ||= []).concat(check["fail_reasons"])
     add_gc_figures(record, dir) if IS_COLLECTING_GC
+    add_memory_end(record, dir)
     if record_path
       run!(*SCP, "root@#{TARGET}:#{record_path}", File.join(dir, "collector.jsonl")) rescue (record["phase_fail_reasons"] ||= []) << "no collector record"
     end

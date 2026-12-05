@@ -65,6 +65,16 @@ def cell_figures(session_dir, pair, label)
   figures["ramp_last_passing_players"] = (ramp["steps"] || []).take_while { |step| step["passed"] }.map { |step| step["players"] }.last
   figures["ramp_stop"] = ramp.dig("generator_verdict", "reason")
   figures["holds"] = Array(result["holds"]).map { |hold| "#{hold["phase"].to_s.split("/").last} #{hold["passed"] ? "held" : "failed"}" }
+  # Each phase's memory stop, recorded apart (remote/run_ac11_cells.rb add_memory_end): the relay's
+  # heap ceiling (server.gc_max_heap_mib), the kernel's out of memory killer, or the MemAvailable floor.
+  list_of_phases = [ramp, *Array(result["holds"])].reject(&:empty?)
+  figures["memory_end_recorded"] = !list_of_phases.empty? && list_of_phases.all? { |phase| phase.key?("memory_end") }
+  figures["memory_stops"] = list_of_phases.map do |phase|
+    # A session before memory_end recorded only the floor; heap ceiling and OOM kill read as unknown.
+    memory_end = phase["memory_end"] || {"memory_floor" => !phase["memory_floor"].nil?}
+    causes = %w[heap_ceiling_abort oom_kill memory_floor].select { |cause| memory_end[cause] }
+    causes.empty? ? nil : "#{phase["phase"].to_s.split("/").last}: #{causes.join("+")}"
+  end.compact
   figures["alpn"] = ramp.dig("transport", "alpn")
   figures["transport_verified_every_phase"] = [ramp, *Array(result["holds"])].all? { |phase| phase.dig("transport", "verified") }
   held = Array(result["holds"]).find { |hold| hold["passed"] }
@@ -126,6 +136,8 @@ rows.each do |row|
            "#{shown(row["gc_collections_per_minute"])} | #{shown(row["steal_share_max"] && row["steal_share_max"] * 100, 2)}% | #{shown(row["loadgen_busy_share_max"] && row["loadgen_busy_share_max"] * 100)}% | #{row["generator_errors"]} | " \
            "#{row["generator_transports"].join("/")} (#{row["sockets_over_h1_max"]}/#{row["sockets_over_h2_max"]})#{row["transport_verified_every_phase"] ? ", verified" : ", NOT verified"} |\n"
 end
+table << "\n## Memory stops per pair and cell (heap ceiling abort, kernel OOM kill and MemAvailable floor, each apart)\n\n| Pair | Cell | Phases stopped by memory |\n|---|---|---|\n"
+rows.each { |row| table << "| #{row["pair"]} | #{row["label"]} | #{Array(row["memory_stops"]).empty? ? "none" : row["memory_stops"].join("; ")}#{row["memory_end_recorded"] ? "" : " (heap ceiling and OOM kill not recorded in this session)"} |\n" }
 table << "\n## Medians over pairs (held holds)\n\n| Cell | Relay CPU µs per relayed message | per message handled | KiB per player (above rest) | KiB per player (gross) | GC pause p99 ms | Collections per minute | Worst minute p99 ms |\n|---|---:|---:|---:|---:|---:|---:|---:|\n"
 per_cell.each do |cell|
   cell_medians = cell["medians_over_pairs"]

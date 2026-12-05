@@ -1,0 +1,122 @@
+{
+  "card": "AC11",
+  "pairs": 3,
+  "region": "nyc1",
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; per-step load-generator CPU (loadgen_busy_share) and the generator CPU cap prove its headroom.",
+  "purpose": "AC11 final comparison 2: co-op players held on one $4 droplet, three cells on the same droplet pairs on one day with AC5's pass rule: before (AC5's relay exactly as AC5 measured it and as session ac11-202612050815 ran it: kit 6062d7f, Amber c49aa654, compiler D-new, HTTP/1.1), after-h1 (amber_game_kit#23 merged on main: Amber v2-dev 52cd265c with #1534/#1535/#1537 HTTP/2 memory work and #1540 HTTP/1.1 limits through BuildHTTPServer, Mica 0.7.0; production.yml as shipped, http2 off, WebSockets over HTTP/1.1 + TLS 1.3) and after-h2 (the same binary and YAML with AMBER_SERVER_HTTP2_ENABLED=true, WebSockets over HTTP/2 extended CONNECT (RFC 8441) + TLS 1.3, one phone per connection); each pair runs all three (ramp to 1,500 players and 10-minute holds, every phase on a fresh relay), the order rotating by one cell per pair.",
+  "compiler": "D-new-9",
+  "compiler_note": "crystal-alpha 1.22.3-incremental-9 (tools.lock.json D-new-9), the kit's own toolchain.lock.json compiler, for the after relay and relay_load. The before relay names its own compiler (kit_builds) and builds on p2-loadgen (builder_roles: one Homebrew prefix holds one agent-crystal version).",
+  "relay_build_flags": [
+    "--release",
+    "--mcpu=x86-64-v2",
+    "-Dwithout_mt"
+  ],
+  "relay_build_note": "-Dwithout_mt as the kit builds its production relay (tooling/build_linux_relay.rb); glibc and dynamic here instead of static musl, as the Round 28 workload server",
+  "generator_build_flags": [
+    "--release",
+    "--mcpu=x86-64-v2",
+    "-Dpreview_mt",
+    "-Dexecution_context"
+  ],
+  "kit_commit": "a0e4e99817c8fd7251a013aadcaf7c0e02abf6fd",
+  "kit_commit_note": "PLACEHOLDER until amber_game_kit#23 merges: a0e4e99 is the PR head, used only for the dry-run; the session refuses it (kit_commit_on_branch main). Set kit_commit and kit_builds[after].kit_commit to the merge commit of #23 on main, whose relay shard.lock pins Amber v2-dev 52cd265c.",
+  "kit_builds": [
+    {
+      "label": "before",
+      "kit_commit": "6062d7f15a4be82fe608b48e93314133e312b683",
+      "compiler": "D-new"
+    },
+    {
+      "label": "after",
+      "kit_commit": "a0e4e99817c8fd7251a013aadcaf7c0e02abf6fd"
+    }
+  ],
+  "kit_builds_note": "before: AC5's measured kit 6062d7f (branch bench/ac5-players-per-droplet), whose relay shard.lock pins Amber c49aa654, built with AC5's compiler D-new (crystal-alpha 1.22.3-incremental-8_2) and AC5's flags; its production.yml is AC5's and has no server.max_connections, so its relay settings are the last session's byte for byte. after: the #23 merge commit with D-new-9. relay_load is built once, from after (generator_kit), from the same kit commit, and drives all three cells.",
+  "generator_kit": "after",
+  "generator_arguments": [
+    "--form",
+    "compact",
+    "--p2p",
+    "off",
+    "--workers",
+    "2",
+    "--latency-limit-ms",
+    "100000",
+    "--generator-cpu-limit",
+    "180"
+  ],
+  "generator_note": "compact positions at 6 a second per phone (web/kit/peer_motion.js POSITION_SEND_MS 167), host worlds 2.61 a second with a 2,500-byte pad (the generator defaults, measured active play), every guest relay-fed (no direct links): the relay-only worst case. The p95 limit is set out of the way so the ramp stops on the p99 rule (--strain-p99-ms) or a lost message (--strain-on-loss); Four generator processes share each step (generator_processes), 2 worker threads each, so each holds a quarter of the sockets and its own collection pauses, which it measures as delivery delay, are short (the single-process session ac5-202612040059 and the GC diagnostic ac5gc-202612040125 showed 25-41 ms generator pauses); --generator-cpu-limit 180 per process plus the 70% load-generator exclusion (PLAN 11a.3d).",
+  "generator_processes": 4,
+  "transport_cells": [
+    {
+      "label": "before",
+      "transport": "h1",
+      "kit": "before",
+      "relay_environment": {
+      },
+      "generator_arguments": [
+
+      ]
+    },
+    {
+      "label": "after-h1",
+      "transport": "h1",
+      "kit": "after",
+      "relay_environment": {
+      },
+      "generator_arguments": [
+
+      ]
+    },
+    {
+      "label": "after-h2",
+      "transport": "h2",
+      "kit": "after",
+      "relay_environment": {
+        "AMBER_SERVER_HTTP2_ENABLED": "true"
+      },
+      "generator_arguments": [
+        "--phones-per-connection",
+        "1"
+      ]
+    }
+  ],
+  "transport_cells_note": "Each cell runs on its build's production YAML (sample_game/relay/config/environments/production.yml at that kit commit) with AC5's caps lifted, the whole tls_listener block lifted (max_open_connections 1,000,000), and server.max_connections set to 100,000 where the YAML sets it (ac5_game.rb SERVER_MAX_CONNECTIONS: production's connection limit and reaper stay on the code path but never bind). Every other server key is as shipped: keep_alive 905 s, under-pressure 5 s, head 10 s, body 30 s, write 30 s, gc_max_heap_mib 192, http2.enabled false with extended_connect true. after-h2 turns HTTP/2 on with AMBER_SERVER_HTTP2_ENABLED=true (the kit's documented switch, no rebuild) and runs one phone per HTTP/2 connection (--phones-per-connection 1, relay_load's default, passed explicitly): AC5's phone model is one browser tab per phone. The order rotates by one cell per pair: pair 1 before, after-h1, after-h2; pair 2 after-h1, after-h2, before; pair 3 after-h2, before, after-h1.",
+  "relay_gc_stats": true,
+  "relay_gc_stats_note": "GC_PRINT_STATS=1 on the relay in every phase of every cell, the before cell included (the same cost in every cell; AC5's headline sessions ran without it, its GC side sessions with it); the journal gives each collection's pause, counted per measured minute.",
+  "require_generator_transport_report": true,
+  "ramp_steps": [
+    25,
+    50,
+    75,
+    100,
+    125,
+    150,
+    175,
+    200,
+    225,
+    250,
+    275,
+    300,
+    325,
+    350,
+    375
+  ],
+  "step_seconds": 60,
+  "warmup_seconds": 10,
+  "hold_steps": 10,
+  "hold_step_seconds": 60,
+  "hold_warmup_seconds": 5,
+  "hold_attempts": 3,
+  "p99_limit_ms": 50,
+  "memory_floor_kb": 32768,
+  "settle_seconds": 10,
+  "pair_deadline_seconds": 9600,
+  "pair_deadline_note": "three cells' worst cases (a 15-step ramp and 3 ten-minute hold attempts each: 52.3 min per cell by Ac11Measures.worst_case_seconds, 157 min) plus 3 min; session ac11-202612050815 took 8.7 min from start to the pairs starting, so the worst case ends near 2 h 49 min of droplet time, under the 3-hour expiry (PLAN 11a.5).",
+  "ramp_note": "25-room (100-player) steps to 375 rooms (1,500 players), past after-h1's 1,000-player step in ac11-202612050815 and up to the kit's 1,500-player sizing (kit#23 review 1, rerun settings 3).",
+  "session_prefix": "ac11f2",
+  "kit_commit_on_branch": "main",
+  "memory_end_note": "Every phase records memory_end in steps.json (remote/run_ac11_cells.rb add_memory_end): heap_ceiling_abort (the relay stopped itself at gc_max_heap_mib 192: Crystal's 'Out of memory: failed to allocate' in its journal), oom_kill (the unit's Result oom-kill or the kernel log naming its pid, kernel_log.txt) and memory_floor (MemAvailable under 32 MiB), each apart; analyze_ac11_final.rb tables them."
+}

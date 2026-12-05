@@ -33,6 +33,15 @@ def ac11_run_config(plan, pair)
   config
 end
 
+# Whether the cells file's kit commit is on the kit's KIT_BRANCH (the plan's "kit_commit_on_branch",
+# e.g. "main"): the final session measures merged kit code only. Checked against the kit checkout's
+# origin/<branch>, so fetch it first. True when the plan names no branch.
+def kit_commit_on_branch?(plan, kit_repo)
+  branch = plan["kit_commit_on_branch"] or return true
+  commit = run!("git", "-C", kit_repo, "rev-parse", plan.fetch("kit_commit")).strip
+  system("git", "-C", kit_repo, "merge-base", "--is-ancestor", commit, "origin/#{branch}", err: File::NULL)
+end
+
 def check_transport_cells!(plan)
   list_of_cells = plan.fetch("transport_cells")
   abort "transport_cells is empty" if list_of_cells.empty?
@@ -66,6 +75,9 @@ def ac11_dry_run(cells_path, kit_repo, alongside = [])
   kit_help = run!("git", "-C", kit_repo, "show", "#{kit_commit}:tooling/relay_load/relay_load_main.cr")
   puts "harness commit: #{harness_commit}"
   puts "kit: amberframework/amber_game_kit #{kit_commit}; relay_load --transport at this commit: #{kit_help.include?("--transport") ? "yes" : "NO (the h2 cell will record \"transport unavailable\")"}"
+  if plan["kit_commit_on_branch"]
+    puts "kit commit on origin/#{plan["kit_commit_on_branch"]}: #{kit_commit_on_branch?(plan, kit_repo) ? "yes" : "NO (the session refuses: set kit_commit to the merge commit)"}"
+  end
   puts "relay's Amber (shard.lock): #{amber_for_relay} #{has_relay_amber ? "(in this repository)" : "(MISSING here: the session refuses; git fetch it)"}"
   list_of_builds = plan["kit_builds"] ? list_of_kit_builds(plan, kit_repo) : []
   list_of_builds.each do |build|
@@ -177,7 +189,9 @@ if __FILE__ == $PROGRAM_NAME
     ac11_dry_run(ARGV.fetch(0), ARGV.fetch(1), alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [])
   when "session"
     cells_path = ARGV.fetch(0)
-    check_transport_cells!(JSON.parse(File.read(cells_path)))
+    session_plan = JSON.parse(File.read(cells_path))
+    check_transport_cells!(session_plan)
+    abort "refusing to start: kit_commit is not on the kit's origin/#{session_plan["kit_commit_on_branch"]} (git fetch the kit, or set the merge commit)" unless kit_commit_on_branch?(session_plan, File.expand_path(ARGV.fetch(1)))
     alongside_index = ARGV.index("--alongside")
     ac5_session(cells_path, ARGV.fetch(1), alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [],
                 runner: "run_ac11_cells.rb") { |plan, pair| ac11_run_config(plan, pair) }

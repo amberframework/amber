@@ -81,6 +81,41 @@ check("pause p50, p99 and max of the minute (nearest rank)", minute.values_at("g
 check("stopped share of the minute", minute["gc_stopped_share"], 0.00101)
 check("an empty minute has no pauses", Ac11Measures.gc_figures(events, 1796349480.0, 1796349540.0).values_at("gc_collections", "gc_pause_p99_ms"), [0, nil])
 
+# --- memory end: heap ceiling abort, kernel OOM kill and MemAvailable floor, recorded apart ---------
+unit_journal = <<~JOURNAL
+  2026-12-05T09:20:01+0000 target game_relay_afte[4100]: Out of memory: failed to allocate 65536 bytes
+  2026-12-05T09:28:01+0000 target game_relay_afte[8713]: GC Warning: Out of Memory! Heap size: 191 MiB. Returning NULL!
+  2026-12-05T09:28:01+0000 target game_relay_afte[8713]: Out of memory: failed to allocate 4096 bytes
+  2026-12-05T09:28:01+0000 target systemd[1]: amber-game-relay.service: Main process exited, code=exited, status=1/FAILURE
+JOURNAL
+heap = Ac11Measures.memory_end(unit_journal: unit_journal, kernel_log: "", accounting: "Result=exit-code\nExecMainCode=1\nExecMainStatus=1\n",
+                               pid: 8713, memory_floor: nil, relay_alive: false)
+check("Crystal's GC.oom line of this pid is a heap ceiling abort, not an OOM kill",
+      heap.values_at("heap_ceiling_abort", "oom_kill", "memory_floor", "memory_stop", "exec_main_status"), [true, false, false, "heap_ceiling_abort", "1"])
+check("another start's lines in the unit journal are not this phase's", heap["evidence"].none? { |line| line.include?("[4100]") }, true)
+kernel = "2026-12-05T09:29:01+0000 target kernel: Out of memory: Killed process 8713 (game_relay_afte) total-vm:300000kB, anon-rss:201728kB\n"
+killed = Ac11Measures.memory_end(unit_journal: "", kernel_log: kernel, accounting: "Result=oom-kill\n", pid: 8713, memory_floor: nil, relay_alive: false)
+check("a kernel kill of this pid is an OOM kill, not a heap ceiling abort",
+      killed.values_at("heap_ceiling_abort", "oom_kill", "memory_stop"), [false, true, "oom_kill"])
+other_pid = Ac11Measures.memory_end(unit_journal: "", kernel_log: kernel, accounting: "Result=success\n", pid: 9000, memory_floor: nil, relay_alive: true)
+check("a kernel kill of another pid is not this relay's", other_pid.values_at("oom_kill", "memory_stop"), [false, nil])
+floor = Ac11Measures.memory_end(unit_journal: "", kernel_log: "", accounting: "Result=success\n", pid: 8713,
+                                memory_floor: {"mem_available_kb" => 30_000}, relay_alive: true)
+check("the MemAvailable floor alone is a memory floor stop", floor.values_at("heap_ceiling_abort", "oom_kill", "memory_floor", "memory_stop"), [false, false, true, "memory_floor"])
+survived = Ac11Measures.memory_end(unit_journal: "x game_relay_afte[8713]: GC Warning: Out of Memory! Heap size: 191 MiB. Returning NULL!\n",
+                                   kernel_log: nil, accounting: "Result=success\n", pid: 8713, memory_floor: nil, relay_alive: true)
+check("a Boehm warning the relay survived is counted, not called an abort; an unread kernel log is marked",
+      survived.values_at("heap_ceiling_abort", "heap_warning_lines", "kernel_log_read"), [false, 1, false])
+
+# --- relay settings: server.max_connections lifted where the kit sets it ----------------------------
+require_relative "../ac5_game"
+after_settings = relay_settings({"server" => {"max_connections" => 2000, "gc_max_heap_mib" => 192, "write_timeout_seconds" => 30}}, "10.0.0.2")
+check("the kit's max_connections 2000 becomes 100,000; the other server keys stay as shipped",
+      after_settings["server"].values_at("max_connections", "gc_max_heap_mib", "write_timeout_seconds"), [100_000, 192, 30])
+before_settings = relay_settings({"server" => {"host" => "0.0.0.0"}}, "10.0.0.2")
+check("a YAML without max_connections (AC5's relay) gets none", before_settings["server"].key?("max_connections"), false)
+check("the whole TLS listener block stays lifted", after_settings["tls_listener"]["max_open_connections"], LIFTED)
+
 # --- combine_ac11.rb on a two-pair session --------------------------------------------------------
 FileUtils.rm_rf(FOLDER)
 session = File.join(FOLDER, "ac11-202612050000")
@@ -95,7 +130,7 @@ end
 
 def cell(transport, position, players, p99_gc, cpu, verified: true)
   proof = {"transport" => {"verified" => verified}}
-  hold = proof.merge("passed" => true, "steps" => [step(players, p99_gc, cpu)] * 10,
+  hold = proof.merge("phase" => "#{transport}/hold-1-#{players / 4}games", "passed" => true, "steps" => [step(players, p99_gc, cpu)] * 10,
                      "wire" => {"phase_seconds" => 600.0, "target_rx_bytes" => 600 * players * 500, "target_tx_bytes" => 600 * players * 1500})
   {"label" => transport, "transport" => transport, "position" => position, "ceiling_players" => players,
    "ramp" => proof.merge("steps" => []), "holds" => [hold]}
@@ -118,6 +153,14 @@ check("wire bytes per player per second", result.dig("cells", "h1", "held_wire_b
 check("unproven transport shows in the table", table.include?("| ac11-202612050000/pair2 | h2 then h1 | 300 | 400 | yes | **no** |"), true)
 check("cost summed from session.json", result["total_estimated_cost_usd"], 0.61)
 check("files written", %w[combined.json combined_table.md].all? { |name| File.exist?(File.join(FOLDER, name)) }, true)
+transports_with_stop = JSON.parse(File.read(File.join(session, "pair2", "summary-pair2.json")))
+transports_with_stop["transports"]["h2"]["ramp"]["memory_end"] = {"heap_ceiling_abort" => false, "oom_kill" => true, "memory_floor" => true}
+transports_with_stop["transports"]["h2"]["ramp"]["phase"] = "h2/ramp"
+transports_with_stop["transports"]["h2"]["holds"][0]["memory_end"] = {"heap_ceiling_abort" => false, "oom_kill" => false, "memory_floor" => false}
+File.write(File.join(session, "pair2", "summary-pair2.json"), JSON.generate(transports_with_stop))
+analyzer_output = `/usr/bin/ruby #{File.join(__dir__, "..", "analyze_ac11_final.rb")} #{session} 2>&1`
+check("analyze_ac11_final.rb tables each memory stop apart", analyzer_output.include?("| 2 | h2 | ramp: oom_kill+memory_floor |"), true)
+check("a cell with no memory stop says so", analyzer_output.include?("| 1 | h1 | none (heap ceiling and OOM kill not recorded in this session) |"), true)
 FileUtils.rm_rf(FOLDER)
 
 puts

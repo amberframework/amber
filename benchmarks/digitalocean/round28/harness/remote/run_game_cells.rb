@@ -103,7 +103,7 @@ def start_relay(dir, extra_environment = {}, relay_build = nil)
 end
 
 def stop_relay(dir)
-  on_target("systemctl show #{UNIT} --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent,Result > /tmp/game-relay-accounting.txt; " \
+  on_target("systemctl show #{UNIT} --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent,Result,ExecMainCode,ExecMainStatus >/tmp/game-relay-accounting.txt; " \
             "journalctl -u #{UNIT} --no-pager -o short-iso > /tmp/game-relay-journal.txt; systemctl stop #{UNIT} 2>/dev/null; true")
   run!(*SCP, "root@#{TARGET}:/tmp/game-relay-accounting.txt", File.join(dir, "relay_accounting.txt"))
   run!(*SCP, "root@#{TARGET}:/tmp/game-relay-journal.txt", File.join(dir, "relay_journal.txt"))
