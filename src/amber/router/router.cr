@@ -91,8 +91,13 @@ module Amber
         @socket_routes.map(&.[:path]).includes?(request.path)
       end
 
+      # Matches *request* by its method and path. A WebSocket handshake over
+      # HTTP/2 (an extended CONNECT, RFC 8441) is matched as the GET an
+      # HTTP/1.1 handshake is, so it reaches the same HTTP route and is held
+      # to the same request constraint.
       def match_by_request(request)
-        match(request.method, request.path, request)
+        http_verb = request.opens_websocket_over_http2? ? "GET" : request.method
+        match(http_verb, request.path, request)
       end
 
       def match_by_controller_action(controller, action)

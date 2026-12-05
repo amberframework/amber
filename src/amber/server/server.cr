@@ -87,11 +87,10 @@ module Amber
     def start
       check_listener_settings!
       time = Time.local
-      # Each process grows its own heap: a worker started by `run` reaches
+      # Each process applies its own collector settings: a worker started by `run` reaches
       # this method too.
       server_settings = settings.server
-      GrowHeapToStartingSize.new(server_settings.gc_initial_heap_mib).perform
-      SetCollectorFreeSpaceDivisor.new(server_settings.gc_free_space_divisor).perform
+      ApplyCollectorSettings.new(server_settings).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
       handler.prepare_pipelines
       server = build_http_server(server_settings)
@@ -145,7 +144,8 @@ module Amber
         server_settings.keep_alive_timeout_seconds,
         server_settings.request_head_timeout_seconds,
         server_settings.request_body_timeout_seconds,
-        server_settings.write_timeout_seconds
+        server_settings.write_timeout_seconds,
+        server_settings.keep_alive_timeout_under_pressure_seconds
       )
       Log.info { describe_connection_settings(max_connections, server_settings.listen_backlog, timeouts) }
       request_slots = server_settings.request_slots
@@ -223,7 +223,8 @@ module Amber
       request_head = timeouts.request_head.try { |span| "#{span.total_seconds.to_i}s" } || "none"
       request_body = timeouts.request_body.try { |span| "#{span.total_seconds.to_i}s" } || "none"
       write = timeouts.write.try { |span| "#{span.total_seconds.to_i}s" } || "none"
-      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive}, request head deadline #{request_head}, request body deadline #{request_body}, response write deadline #{write}"
+      keep_alive_under_pressure = timeouts.keep_alive_under_pressure.try { |span| "#{span.total_seconds.to_i}s" } || "none"
+      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive} (#{keep_alive_under_pressure} at #{ConnectionReaper::PRESSURE_PERCENT}% of the limit), request head deadline #{request_head}, request body deadline #{request_body}, response write deadline #{write}"
     end
 
     def host_url

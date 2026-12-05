@@ -291,8 +291,20 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_GC_FREE_SPACE_DIVISOR"]?
         config.gc_free_space_divisor = v.to_i
       end
+      if v = ENV["AMBER_SERVER_GC_MAX_HEAP_MIB"]?
+        config.gc_max_heap_mib = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_GC_INCREMENTAL"]?
+        config.gc_incremental = parse_bool(v)
+      end
+      if v = ENV["AMBER_SERVER_GC_PAUSE_TARGET_MS"]?
+        config.gc_pause_target_ms = v.to_i
+      end
       if v = ENV["AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS"]?
         config.keep_alive_timeout_seconds = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS"]?
+        config.keep_alive_timeout_under_pressure_seconds = v.to_i
       end
       if v = ENV["AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS"]?
         config.request_head_timeout_seconds = v.to_i
@@ -330,6 +342,9 @@ module Amber::Configuration
       end
       if v = ENV["AMBER_SERVER_HTTP2_H2C"]?
         config.serves_h2c = parse_bool(v)
+      end
+      if v = ENV["AMBER_SERVER_HTTP2_EXTENDED_CONNECT"]?
+        config.allows_extended_connect = parse_bool(v)
       end
       if v = ENV["AMBER_SERVER_HTTP2_LIMITS"]?
         config.limits = v.strip

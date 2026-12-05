@@ -100,6 +100,26 @@ describe "Amber::HTTP2::Client over TLS" do
     outcome.value_for("http1_stream").should eq("100000"), outcome.output
     outcome.value_for("http1_after_stream").should eq("hello HTTP/1.1"), outcome.output
   end
+  it "closes a TLS session holding unread plaintext before reuse (closes_a_tls_session_holding_unread_plaintext_before_reuse)" do
+    outcome = TLSHTTP2ClientProbe.outcome
+    outcome.value_for("http1_stray_first").should eq("ok"), outcome.output
+    outcome.value_for("http1_stray_second").should eq("hello HTTP/1.1"), outcome.output
+    outcome.value_for("http1_stray_new_connection").should eq("true"), outcome.output
+  end
+
+  it "reuses a clean TLS session (reuses_a_clean_tls_session)" do
+    outcome = TLSHTTP2ClientProbe.outcome
+    ports = outcome.value_for("http1_clean_ports").to_s.split(' ')
+    ports.size.should eq(2), outcome.output
+    ports[0].should_not be_empty, outcome.output
+    ports[1].should eq(ports[0]), outcome.output
+  end
+
+  it "counts the bytes a TLS session writes below the TLS layer" do
+    outcome = TLSHTTP2ClientProbe.outcome
+    outcome.value_for("tls_counted_bytes").should eq("true"), outcome.output
+  end
+
   it "closes at once while a request is blocked writing its body over TLS" do
     outcome = TLSHTTP2ClientProbe.outcome
     closed_after = outcome.value_for("http1_close_while_writing_ms").try(&.to_i) || Int32::MAX

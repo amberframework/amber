@@ -140,8 +140,11 @@ module Amber::HTTP2
 
     # collar: none, private connection entry; driven over h2c by request_slot_http2_fuzz_spec.cr and dual_protocol_server_spec.cr
     private def serve_http2(io : IO, list_of_early_bytes : Bytes) : Nil
-      connection = ServeConnection.new(io, @http2_handler, @policy, @response_pool, list_of_early_bytes, @request_slot_pool)
+      connection = ServeConnection.new(io, @http2_handler, @policy, @response_pool, list_of_early_bytes, request_slot_pool: @request_slot_pool)
       track(connection)
+      # Untracked as soon as it is over, even while a handler it serves
+      # inline still runs; untracking twice is harmless.
+      connection.when_over { untrack(connection) }
       begin
         connection.perform
       ensure

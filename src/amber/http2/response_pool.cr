@@ -55,15 +55,18 @@ module Amber::HTTP2
     # Retires *response*, whose request is finished, and keeps its output
     # for a later request when its lease went back with no write in
     # flight. An output with a write still in flight is left to the
-    # collector. *response* keeps a closed output.
-    def give_back(response : StreamResponse) : Nil
+    # collector. *response* keeps a closed output. Returns `true` when no
+    # write of the request was in flight at the release, and for a response
+    # already retired.
+    def give_back(response : StreamResponse) : Bool
       retired = response.retire
-      return unless retired
+      return true unless retired
       output, released_cleanly = retired
-      return unless released_cleanly && output.is_a?(StreamResponse::PooledStreamOutput)
+      return released_cleanly unless released_cleanly && output.is_a?(StreamResponse::PooledStreamOutput)
       @lock.synchronize do
         @list_of_idle_outputs << output if @list_of_idle_outputs.size < @capacity
       end
+      true
     end
 
     # Returns how many idle outputs the pool holds.

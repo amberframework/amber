@@ -10,11 +10,19 @@ module Amber::Configuration
   # as HTTP/2 ("prior knowledge" h2c, as a proxy such as Caddy speaks it),
   # and any other connection as HTTP/1.1 (`h2c: false` turns that off).
   #
+  # WebSockets run over HTTP/2 too (RFC 8441 extended CONNECT): the server
+  # advertises SETTINGS_ENABLE_CONNECT_PROTOCOL, and a browser opens each
+  # WebSocket as one stream of its HTTP/2 connection, reaching the same
+  # socket routes and channels as an HTTP/1.1 Upgrade
+  # (`extended_connect: false` turns that off, and browsers then open
+  # WebSockets on a separate HTTP/1.1 connection).
+  #
   # ```yaml
   # server:
   #   http2:
   #     enabled: true
   #     h2c: true
+  #     extended_connect: true
   #     limits: public_server
   #     max_concurrent_streams: 100
   #     idle_timeout_seconds: 300
@@ -57,6 +65,14 @@ module Amber::Configuration
     # HTTP/2 preface is served as HTTP/2.
     @[YAML::Field(key: "h2c")]
     property? serves_h2c : Bool = true
+
+    # Whether HTTP/2 connections take WebSockets (RFC 8441 extended CONNECT):
+    # the server sends SETTINGS_ENABLE_CONNECT_PROTOCOL 1 and serves a
+    # CONNECT stream with `:protocol websocket` through the app's socket
+    # routes. With `false`, a CONNECT with `:protocol` is reset with
+    # PROTOCOL_ERROR and clients fall back to an HTTP/1.1 Upgrade.
+    @[YAML::Field(key: "extended_connect")]
+    property? allows_extended_connect : Bool = true
 
     # The preset the per-connection limits start from: `"public_server"`
     # (the default) or `"internal_server"`.

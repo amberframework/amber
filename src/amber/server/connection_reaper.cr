@@ -8,8 +8,18 @@ module Amber
     # A connection is registered when it is accepted and removed when its
     # fiber ends, so the lock is taken twice per connection, never per
     # request.
+    #
+    # With a *connection_limit* and `ConnectionTimeouts#keep_alive_under_pressure`,
+    # each scan that finds at least `PRESSURE_PERCENT` of `max_connections`
+    # open also shuts down every keep-alive connection that has waited longer
+    # than that for its next request, so idle clients cannot hold every slot
+    # while new ones wait in the listen backlog.
     class ConnectionReaper
       DEFAULT_INTERVAL = 250.milliseconds
+
+      # The share of `max_connections`, in percent, at which the server is
+      # under pressure.
+      PRESSURE_PERCENT = 90
 
       getter interval : Time::Span
       getter epoch : Time::Instant = Time.instant
@@ -18,7 +28,8 @@ module Amber
       @deadline_by_connection = {} of UInt64 => ConnectionDeadline
       @running = Atomic(Bool).new(false)
 
-      def initialize(@timeouts : ConnectionTimeouts, @interval : Time::Span = DEFAULT_INTERVAL)
+      def initialize(@timeouts : ConnectionTimeouts, @interval : Time::Span = DEFAULT_INTERVAL,
+                     @connection_limit : ConnectionLimit? = nil)
       end
 
       # Starts the reaper's fiber, once.
@@ -61,9 +72,23 @@ module Amber
 
       def close_connections_past_deadline(now : Time::Instant = Time.instant) : Nil
         list_of_deadlines = @lock.synchronize { @deadline_by_connection.values }
+        idle_timeout_under_pressure = under_pressure? ? @timeouts.keep_alive_under_pressure : nil
         list_of_deadlines.each do |deadline|
-          deadline.expire if deadline.past_deadline?(now)
+          if deadline.past_deadline?(now)
+            deadline.expire
+          elsif idle_timeout_under_pressure && deadline.idle_longer_than?(idle_timeout_under_pressure, now)
+            deadline.expire
+          end
         end
+      end
+
+      # Whether the open connections have reached `PRESSURE_PERCENT` of the
+      # connection limit. Always false without a limit.
+      def under_pressure? : Bool
+        limit = @connection_limit
+        return false unless limit
+
+        limit.open_connection_count * 100 >= limit.max_connections * PRESSURE_PERCENT
       end
     end
   end

@@ -155,7 +155,7 @@ module Amber
                      request_slot_pool : RequestSlotPool? = nil, buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
         super(handler, http2_settings, request_slot_pool, buffer_bytesize)
         if @timeouts.any?
-          reaper = ConnectionReaper.new(@timeouts, reaper_interval)
+          reaper = ConnectionReaper.new(@timeouts, reaper_interval, @connection_limit)
           @reaper = reaper
           @processor = RequestProcessorWithDeadlines.new(handler, reaper, request_slot_pool, buffer_bytesize)
         end

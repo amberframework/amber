@@ -17,6 +17,9 @@
 #   cbor_decode_typed  T.from_cbor into an Amber::Schema::CBOR::Serializable struct (AC7)
 #   cbor_encode_typed  T#to_cbor from the struct (AC7)
 require "json"
+# Amber::Schema::CBOR rescues HTTP::Server::ClientError (a body read past its deadline), so the
+# standard library's HTTP server comes first.
+require "http/server"
 require "../../src/amber/exceptions/exceptions"
 require "../../src/amber/schema/errors"
 require "../../src/amber/schema/cbor"

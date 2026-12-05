@@ -85,7 +85,7 @@ module Amber::HTTP2
       unless output.is_a?(StreamOutput)
         raise Amber::Server::RequestSlotLease::StateError.new("A StreamResponse was made with another output")
       end
-      released = ReleasedOutput.new
+      released = ReleasedOutput::INSTANCE
       @original_output = released
       # The output lets go of the stream before its lease goes back: a
       # pooled output can belong to another stream the moment it does.
@@ -193,6 +193,26 @@ module Amber::HTTP2
     def respond_with_status(status : ::HTTP::Status, message : String? = nil) : Nil
       raise IO::Error.new("Closed stream: this response's request has finished") if retired?
       super
+    end
+
+    # Ends this response's stream at once with RST_STREAM INTERNAL_ERROR,
+    # for a handler that cannot finish a response it has begun (a proxy
+    # whose upstream failed after the head went out): the client sees the
+    # response fail instead of a body that looks complete. Only this
+    # stream is reset; the connection and its other streams carry on.
+    # Body bytes still buffered, and any written later, are dropped; a
+    # later flush, or a write past the buffer, raises
+    # `HTTP::Server::ClientError`. Does nothing when the stream is already
+    # closed (reset, or its response sent in full) or the connection is
+    # over; raises `StreamClosedError` once the request is done.
+    #
+    # ```
+    # response.print "partial"
+    # response.flush
+    # response.reset_stream_with_internal_error if upstream_failed
+    # ```
+    def reset_stream_with_internal_error : Nil
+      stream.reset_with_internal_error
     end
 
     # Returns `true` once the status and headers are decided (they leave
@@ -567,13 +587,19 @@ module Amber::HTTP2
 
     # The output a finished response keeps: closed from the start, with no
     # stream and no buffer, so every write raises `IO::Error`.
+    #
+    # It holds no state of any request, so every finished response shares
+    # `INSTANCE`.
     class ReleasedOutput < StreamOutput
+      INSTANCE = new
+
       def initialize
         super(nil)
         unbuffered_close
       end
 
-      # A finished response's output stays closed.
+      # Stays closed, and raises: a finished response's output is the one
+      # every finished response shares, which nothing may open again.
       def reset : Nil
         raise IO::Error.new("Closed stream")
       end

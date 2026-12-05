@@ -1,4 +1,5 @@
 require "http/client"
+require "http/web_socket/protocol"
 require "socket"
 require "uri"
 require "mica/http2"
@@ -10,9 +11,10 @@ require "../server/ssl"
 module Amber::HTTP2
   # An HTTP client for one origin that speaks HTTP/2 when the server does,
   # shaped like stdlib `HTTP::Client` so an app can switch with few edits:
-  # `exec`, `get`, `post` and the other verbs return an
-  # `HTTP::Client::Response`, and their block forms stream the body through
-  # `response.body_io`.
+  # `exec`, `get`, `post` and the other verbs return a `Client::Response`
+  # (an `HTTP::Client::Response` that also tells whether the request was
+  # sent more than once, `#was_retried?`), and their block forms stream the
+  # body through `response.body_io`.
   #
   # ```
   # client = Amber::HTTP2::Client.new("example.com", tls: true)
@@ -98,18 +100,13 @@ module Amber::HTTP2
     # `max_http1_connections` (`DEFAULT_MAX_HTTP1_CONNECTIONS`).
     MAX_IDLE_HTTP1_SESSIONS = 8
 
-    # The rest of an HTTP/1.1 body read after the caller is done with it,
-    # so the connection can serve the next request: a known rest of at most
-    # this many bytes, or a chunked body that ends within it. A larger or
-    # unknown rest closes the connection instead.
-    MAX_HTTP1_DRAIN_BYTESIZE = 65_536
-
     # How long opening a connection (the TCP connect, then the TLS
     # handshake within Beryl's own handshake deadline) may take.
     DEFAULT_CONNECT_TIMEOUT = 10.seconds
     # How long each wait of a request may take: for a free stream, for a
     # flow-control window, for the response's header block, for each read
-    # of its body.
+    # of its body (the last two unless `response_head_timeout` or
+    # `body_read_timeout` is set).
     DEFAULT_READ_TIMEOUT = 60.seconds
     # How long an HTTP/2 connection with no open request stays open (Go's
     # `net/http` keeps idle connections as long).
@@ -122,6 +119,8 @@ module Amber::HTTP2
     DEFAULT_MAX_RETRIES = 3
     # How many HTTP/1.1 connections, busy and idle, a client keeps at once.
     DEFAULT_MAX_HTTP1_CONNECTIONS = 32
+    # How long an idle HTTP/1.1 connection is kept for a later request.
+    DEFAULT_HTTP1_IDLE_TIMEOUT = 30.seconds
     # The largest body the non-block forms read into memory: 64 MiB, the
     # output bound of Mica's `HTTP_CLIENT_RESPONSE` decode limits.
     DEFAULT_MAX_RESPONSE_BODY_BYTESIZE = 67_108_864_i64
@@ -144,8 +143,23 @@ module Amber::HTTP2
     property connect_timeout : Time::Span
     # How long each wait of a request may take: for a free stream or
     # flow-control window, for the response's header block, for each read
-    # of its body. Set before the first request.
+    # of its body. `response_head_timeout` and `body_read_timeout`, when
+    # set, take the place of this bound for the head and for the body. Set
+    # before the first request.
     property read_timeout : Time::Span
+    # How long the wait for a response's head may take, counted from when
+    # the request was sent, for the whole head: the HTTP/2 header block, or
+    # the HTTP/1.1 status line and header fields however many reads they
+    # take, so a head that arrives a byte at a time still times out at this
+    # bound. Nil (the default) uses `read_timeout`. A proxy
+    # sets it to bound how long an upstream may think before it answers.
+    # Set before the first request.
+    property response_head_timeout : Time::Span?
+    # How long each read of a response's body may wait for bytes. Nil (the
+    # default) uses `read_timeout`. A proxy sets it to bound how long a
+    # streaming upstream may fall silent mid-body. Set before the first
+    # request.
+    property body_read_timeout : Time::Span?
     # How long a whole request may take, from its start through the last
     # read of its body; nil (the default) bounds only each wait, by
     # `read_timeout`. Set before the first request.
@@ -173,6 +187,22 @@ module Amber::HTTP2
     # Whether the client asks for coded responses and decodes them (when the
     # caller sets no `Accept-Encoding`). Set before the first request.
     property? decompress : Bool = true
+    # How long an idle HTTP/1.1 connection is kept for a later request: one
+    # idle longer is closed instead of used. Keep it under the server's own
+    # keep-alive timeout, so the client lets a connection go before the
+    # server does. Set before the first request.
+    property http1_idle_timeout : Time::Span = DEFAULT_HTTP1_IDLE_TIMEOUT
+    # Whether a request with a body may be sent again after a reused
+    # HTTP/1.1 connection failed before any response byte, when its body is
+    # an `IO::Memory` or a `File` the client can rewind. Which requests
+    # qualify is `HTTP1Session#send_request`'s rule; a request without a
+    # body follows it whatever this says. Set before the first request.
+    property? should_replay_rewindable_bodies_after_stale_reuse : Bool = false
+    # Whether a request without a `User-Agent` gets `User-Agent: Crystal`,
+    # as stdlib `HTTP::Client` sends. A proxy sets it to false, so the
+    # upstream sees the visitor's own field or none. Set before the first
+    # request.
+    property? should_add_a_default_user_agent : Bool = true
 
     @connection_lock = Mutex.new
     @connection : Connection? = nil
@@ -199,6 +229,7 @@ module Amber::HTTP2
                    @limits : H2::ConnectionLimits = H2::ConnectionLimits::CLIENT,
                    @connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT, @read_timeout : Time::Span = DEFAULT_READ_TIMEOUT,
                    @request_timeout : Time::Span? = nil,
+                   @response_head_timeout : Time::Span? = nil, @body_read_timeout : Time::Span? = nil,
                    @idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT, @ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT,
                    @max_retries : Int32 = DEFAULT_MAX_RETRIES,
                    @max_response_body_bytesize : Int64 = DEFAULT_MAX_RESPONSE_BODY_BYTESIZE,
@@ -227,24 +258,26 @@ module Amber::HTTP2
     # Sends *request* and returns the response, its body read into
     # `HTTP::Client::Response#body`. A body larger than
     # `max_response_body_bytesize` raises `ResponseTooLargeError`.
-    def exec(request : ::HTTP::Request) : ::HTTP::Client::Response
+    def exec(request : ::HTTP::Request) : Response
       settings = take_settings
       exec_with(request, settings) do |response|
         body_io = response.body_io?
         body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize) : nil
-        ::HTTP::Client::Response.new(response.status, body, response.headers, response.status_message, response.version)
+        Response.new(response.status, body, response.headers, response.status_message, response.version,
+          was_retried: response.was_retried?)
       end
     end
 
-    # Sends *request* and yields the response, whose body streams through
-    # `HTTP::Client::Response#body_io`; returns the block's value. The block
-    # runs once. The body is closed when the block returns.
+    # Sends *request* and yields the response (a `Response`), whose body
+    # streams through `HTTP::Client::Response#body_io`; returns the block's
+    # value. The block runs once. The body is closed when the block
+    # returns.
     def exec(request : ::HTTP::Request, &)
       exec_with(request, take_settings) { |response| yield response }
     end
 
     # Sends a request with *method*, *path*, *headers* and *body*.
-    def exec(method : String, path : String, headers : ::HTTP::Headers? = nil, body : ::HTTP::Client::BodyType = nil) : ::HTTP::Client::Response
+    def exec(method : String, path : String, headers : ::HTTP::Headers? = nil, body : ::HTTP::Client::BodyType = nil) : Response
       exec(::HTTP::Request.new(method, path, headers, body))
     end
 
@@ -256,7 +289,7 @@ module Amber::HTTP2
 
     {% for method in %w(get post put head delete patch options) %}
       # Sends a {{ method.upcase.id }} request for *path*.
-      def {{ method.id }}(path : String, headers : ::HTTP::Headers? = nil, body : ::HTTP::Client::BodyType = nil) : ::HTTP::Client::Response
+      def {{ method.id }}(path : String, headers : ::HTTP::Headers? = nil, body : ::HTTP::Client::BodyType = nil) : Response
         exec({{ method.upcase }}, path, headers, body)
       end
 
@@ -324,22 +357,67 @@ module Amber::HTTP2
       Log.debug { "HTTP/2 client shutdown: #{error.message}" }
     end
 
+    # Opens a WebSocket on *path* as one stream of the client's HTTP/2
+    # connection (RFC 8441 extended CONNECT: `:protocol websocket`,
+    # `sec-websocket-version: 13`) and returns it once the server has
+    # answered 2xx. *headers* join the request (`Origin`, `Cookie`, or
+    # `Sec-WebSocket-Protocol` to offer subprotocols); `Host` becomes
+    # `:authority`.
+    #
+    # Opening waits for the server's SETTINGS, and raises
+    # `ExtendedConnectUnavailableError` when the connection is HTTP/1.1 or
+    # the server does not offer extended CONNECT, and
+    # `WebSocketRefusedError` when it answers with another status. A stream
+    # the server refused unprocessed is opened again, up to `max_retries`
+    # times, as a request is.
+    #
+    # ```
+    # client = Amber::HTTP2::Client.new("127.0.0.1", 3000, h2c: true)
+    # session = client.open_websocket("/socket")
+    # session.send("hello")
+    # session.receive # => "hello" from an echo socket
+    # session.close
+    # ```
+    def open_websocket(path : String, headers : ::HTTP::Headers? = nil) : WebSocketSession
+      settings = take_settings
+      clock = RequestClock.new(settings.read_timeout, settings.request_timeout)
+      attempt = 0
+      loop do
+        begin
+          transport = take_transport(settings, clock)
+          unless transport.is_a?(Connection)
+            release_session(transport)
+            raise ExtendedConnectUnavailableError.new("#{@host}:#{@port} speaks HTTP/1.1 to this client; a WebSocket over HTTP/2 needs h2 (TLS ALPN, or h2c: true)")
+          end
+          return open_websocket_on(transport, path, headers, settings, clock)
+        rescue error : StreamRefusedError | UnusableConnectionError
+          attempt += 1
+          raise error if attempt > settings.max_retries
+          Log.debug { "HTTP/2 client opens the WebSocket #{path} again (#{attempt}): #{error.message}" }
+        end
+      end
+    end
+
     # Reads the client's settings for one request, under the connection
     # lock.
     private def take_settings : SettingsSnapshot
       @connection_lock.synchronize do
         SettingsSnapshot.new(limits: @limits, connect_timeout: @connect_timeout, read_timeout: @read_timeout,
-          request_timeout: @request_timeout, idle_timeout: @idle_timeout, ping_timeout: @ping_timeout,
+          request_timeout: @request_timeout, response_head_timeout: @response_head_timeout,
+          body_read_timeout: @body_read_timeout, idle_timeout: @idle_timeout, ping_timeout: @ping_timeout,
           max_retries: @max_retries, decompresses: @decompress, max_response_body_bytesize: @max_response_body_bytesize,
           deflate_decode_limits: @deflate_decode_limits, brotli_decode_limits: @brotli_decode_limits,
-          max_http1_connections: @max_http1_connections)
+          max_http1_connections: @max_http1_connections, http1_idle_timeout: @http1_idle_timeout,
+          replays_rewindable_bodies: @should_replay_rewindable_bodies_after_stale_reuse,
+          adds_a_default_user_agent: @should_add_a_default_user_agent)
       end
     end
 
     # Sends *request* (again, while it is refused unprocessed), then yields
     # the response once and cleans up after the block.
     private def exec_with(request : ::HTTP::Request, settings : SettingsSnapshot, &)
-      clock = RequestClock.new(settings.read_timeout, settings.request_timeout)
+      clock = RequestClock.new(settings.read_timeout, settings.request_timeout,
+        response_head_timeout: settings.response_head_timeout, body_read_timeout: settings.body_read_timeout)
       decodes_response = prepare(request, settings)
       exchange = send_until_answered(request, settings, clock)
       if exchange.is_a?(HTTP2Exchange)
@@ -353,24 +431,30 @@ module Amber::HTTP2
     # exchange. A request refused unprocessed, or one whose connection
     # turned out unusable before it was sent, goes again, up to
     # `max_retries` times; nothing after the response's head is retried.
+    # Over HTTP/1.1 the retry goes on a newly opened connection, never on
+    # another idle one. The exchange records whether the request went out
+    # more than once.
     private def send_until_answered(request : ::HTTP::Request, settings : SettingsSnapshot, clock : RequestClock) : HTTP2Exchange | HTTP1Exchange
       body = request.body
-      body_start = body.is_a?(IO::Memory) ? body.pos : 0
+      body_start = body.is_a?(IO::Memory) || body.is_a?(File) ? body.pos : 0
       body_bytes = replayable_body_bytes(request)
+      can_send_body_again = body.nil? || (settings.replays_rewindable_bodies? && (body.is_a?(IO::Memory) || body.is_a?(File)))
       attempt = 0
+      requires_new_connection = false
       loop do
         begin
-          transport = take_transport(settings, clock)
+          transport = take_transport(settings, clock, requires_new_connection: requires_new_connection)
           if transport.is_a?(Connection)
-            return send_on_http2(transport, request, body_bytes, clock)
+            return send_on_http2(transport, request, body_bytes, clock, was_retried: attempt > 0)
           else
-            body.pos = body_start if body.is_a?(IO::Memory)
-            return send_on_http1(transport, request, clock)
+            body.pos = body_start if body.is_a?(IO::Memory) || body.is_a?(File)
+            return send_on_http1(transport, request, clock, can_send_body_again, was_retried: attempt > 0)
           end
         rescue error : StreamRefusedError | UnusableConnectionError
           attempt += 1
           raise error if attempt > settings.max_retries
           raise error if error.is_a?(StreamRefusedError) && body && body_bytes.nil?
+          requires_new_connection = error.is_a?(UnusableConnectionError)
           Log.debug { "HTTP/2 client sends #{request.method} #{request.resource} again (#{attempt}): #{error.message}" }
         end
       end
@@ -381,7 +465,7 @@ module Amber::HTTP2
     # Returns whether the response is decoded.
     private def prepare(request : ::HTTP::Request, settings : SettingsSnapshot) : Bool
       headers = request.headers
-      headers["User-Agent"] ||= "Crystal"
+      headers["User-Agent"] ||= "Crystal" if settings.adds_a_default_user_agent?
       decodes_response = settings.decompresses? && !headers.has_key?("Accept-Encoding")
       headers["Accept-Encoding"] = ACCEPT_ENCODING if decodes_response
       decodes_response
@@ -416,23 +500,41 @@ module Amber::HTTP2
     # `max_http1_connections` in use waits in line for one, until one
     # deadline set when it first asks (see `RequestClock#next_wait`). The
     # connection lock is never held while a connection opens.
-    private def take_transport(settings : SettingsSnapshot, clock : RequestClock) : Connection | HTTP1Session
+    #
+    # An idle HTTP/1.1 connection is used only when it has been idle at
+    # most `http1_idle_timeout` and holds no unread bytes, by a probe that
+    # never waits (`HTTP1Session#ready_for_reuse?`); any other is closed and
+    # the next one tried. With *requires_new_connection* no idle connection
+    # is used: the request opens a new one, closing the oldest idle one when
+    # the cap leaves no room.
+    private def take_transport(settings : SettingsSnapshot, clock : RequestClock, *,
+                               requires_new_connection : Bool = false) : Connection | HTTP1Session
       deadline = Time.instant + clock.next_wait
       loop do
         pending = nil
         dial = nil
         waiter = nil
+        list_of_sessions_to_close = [] of HTTP1Session
         @connection_lock.synchronize do
           if connection = @connection
             return connection if connection.accepting_streams?
             @connection = nil
           end
-          while session = @list_of_idle_sessions.pop?
-            if session.usable?
-              @list_of_busy_sessions << session
-              return session
+          if requires_new_connection
+            if http1_connection_count >= settings.max_http1_connections
+              if oldest_idle_session = @list_of_idle_sessions.shift?
+                list_of_sessions_to_close << oldest_idle_session
+              end
             end
-            session.close
+          else
+            now = Time.instant
+            while session = @list_of_idle_sessions.pop?
+              if session.ready_for_reuse?(now, settings.http1_idle_timeout)
+                @list_of_busy_sessions << session
+                return session
+              end
+              session.close
+            end
           end
           pending = @pending_dial
           unless pending
@@ -452,6 +554,7 @@ module Amber::HTTP2
             end
           end
         end
+        list_of_sessions_to_close.each(&.close)
         if pending
           pending.wait
           if failure = pending.failure
@@ -459,7 +562,14 @@ module Amber::HTTP2
           end
         elsif http1_waiter = waiter
           if session = wait_for_http1_connection(http1_waiter, deadline, clock)
-            return session
+            return session unless requires_new_connection
+            # The handed-over connection is a reused one: close it and open
+            # a new one in its place under the cap.
+            @connection_lock.synchronize do
+              @list_of_busy_sessions.delete(session)
+              @http1_dial_count += 1
+            end
+            session.close
           end
           # A free place under the cap, already counted for this request.
           return dial_transport(PendingDial.new(@connection_lock.synchronize { @generation }, is_counted_toward_http1_cap: true), settings)
@@ -592,8 +702,8 @@ module Amber::HTTP2
       end
     end
 
-    private def connect_tcp(connect_timeout : Time::Span) : TCPSocket
-      tcp_socket = TCPSocket.new(dns_host, @port, connect_timeout: connect_timeout)
+    private def connect_tcp(connect_timeout : Time::Span) : UpstreamSocket
+      tcp_socket = UpstreamSocket.new(dns_host, @port, connect_timeout: connect_timeout)
       tcp_socket.tcp_nodelay = true
       tcp_socket.sync = false
       tcp_socket
@@ -630,13 +740,14 @@ module Amber::HTTP2
 
     # Opens a stream for *request*, sends its body and waits for the
     # response's header block.
-    private def send_on_http2(connection : Connection, request : ::HTTP::Request, body_bytes : Bytes?, clock : RequestClock) : HTTP2Exchange
+    private def send_on_http2(connection : Connection, request : ::HTTP::Request, body_bytes : Bytes?, clock : RequestClock,
+                              *, was_retried : Bool) : HTTP2Exchange
       list_of_fields = request_fields(request, body_bytes)
       body = request.body
       stream = connection.open_stream(list_of_fields, body.nil?, clock)
       begin
         send_request_body(connection, stream, body, body_bytes, clock) if body
-        HTTP2Exchange.new(connection, stream, connection.wait_for_response(stream, clock))
+        HTTP2Exchange.new(connection, stream, connection.wait_for_response(stream, clock), was_retried)
       rescue error
         connection.release(stream)
         raise error
@@ -659,7 +770,7 @@ module Amber::HTTP2
         connection.release(stream)
       end
       body_io = raw_body ? decoded(raw_body, headers, decodes_response, settings, closes_raw_body: true) : nil
-      response = ::HTTP::Client::Response.new(status, nil, headers, nil, "HTTP/2", body_io)
+      response = Response.new(status, nil, headers, nil, "HTTP/2", body_io, was_retried: exchange.was_retried?)
       begin
         yield response
       ensure
@@ -668,35 +779,45 @@ module Amber::HTTP2
     end
 
     # Sends *request* on *session* and reads the response head.
-    private def send_on_http1(session : HTTP1Session, request : ::HTTP::Request, clock : RequestClock) : HTTP1Exchange
+    private def send_on_http1(session : HTTP1Session, request : ::HTTP::Request, clock : RequestClock,
+                              can_send_body_again : Bool, *, was_retried : Bool) : HTTP1Exchange
       request.headers["Host"] ||= origin_authority
-      HTTP1Exchange.new(session, session.send_request(request, clock))
+      HTTP1Exchange.new(session, session.send_request(request, clock, can_send_body_again: can_send_body_again), was_retried)
     rescue error
       release_session(session)
       raise error
     end
 
     # Yields the HTTP/1.1 response of *exchange* once, its body streaming;
-    # then skips what is left of the body and keeps the connection for the
-    # next request when the server allows.
+    # then keeps the connection for the next request only after a clean
+    # exchange: the block returned normally, the body was read to its end
+    # (a length or a complete chunked body, no payload byte left unread),
+    # the server allows keep-alive, and nothing unread waits on the
+    # connection. Otherwise the connection is closed, without draining it:
+    # a block that raised anything, or returned before the end of the body,
+    # leaves it in a state the next request must not inherit.
     private def deliver_http1(exchange : HTTP1Exchange, settings : SettingsSnapshot, clock : RequestClock,
                               decodes_response : Bool, &)
       session = exchange.session
       raw_response = exchange.response
       headers = raw_response.headers
       raw_body = raw_response.body_io?.try { |stdlib_body| HTTP1Body.new(session, stdlib_body) }
-      body_io = raw_body ? decoded(raw_body, headers, decodes_response, settings, closes_raw_body: false) : nil
-      response = ::HTTP::Client::Response.new(raw_response.status, nil, headers, raw_response.status_message,
-        raw_response.version, body_io)
+      body_io = nil
+      has_block_returned = false
       begin
-        yield response
+        # Inside the begin: a body the decoder refuses (`DecodingError`)
+        # still closes the session and gives it back.
+        body_io = raw_body ? decoded(raw_body, headers, decodes_response, settings, closes_raw_body: false) : nil
+        response = Response.new(raw_response.status, nil, headers, raw_response.status_message,
+          raw_response.version, body_io, was_retried: exchange.was_retried?)
+        value = yield response
+        has_block_returned = true
+        value
       ensure
         body_io.try &.close
-        # A small rest is read so the connection serves the next request; a
-        # large or unknown one would hold this caller, so the connection
-        # closes instead.
-        has_read_body = raw_body.nil? || raw_body.drain_rest(MAX_HTTP1_DRAIN_BYTESIZE)
-        session.close unless has_read_body && raw_response.keep_alive?
+        is_clean = has_block_returned && raw_response.keep_alive? &&
+                   (raw_body.nil? || raw_body.read_to_its_end?) && session.holds_no_unread_bytes?
+        session.close unless is_clean
         release_session(session)
       end
     end
@@ -712,7 +833,10 @@ module Amber::HTTP2
         else
           @list_of_busy_sessions.delete(session)
           keeps = is_reusable && @list_of_idle_sessions.size < MAX_IDLE_HTTP1_SESSIONS
-          @list_of_idle_sessions << session if keeps
+          if keeps
+            session.mark_idle
+            @list_of_idle_sessions << session
+          end
           grant_free_http1_places
           keeps
         end
@@ -744,6 +868,48 @@ module Amber::HTTP2
           list_of_fields << HPACK::Header.new("content-length", "0")
         end
       end
+      list_of_fields
+    end
+
+    # Opens the extended CONNECT stream of a WebSocket on *connection* and
+    # waits for the server's answer.
+    private def open_websocket_on(connection : Connection, path : String, headers : ::HTTP::Headers?,
+                                  settings : SettingsSnapshot, clock : RequestClock) : WebSocketSession
+      unless connection.allows_extended_connect?(clock)
+        raise ExtendedConnectUnavailableError.new("#{@host}:#{@port} did not send SETTINGS_ENABLE_CONNECT_PROTOCOL 1")
+      end
+      stream = connection.open_stream(websocket_fields(path, headers), false, clock, carries_tunnel: true)
+      begin
+        list_of_response_headers = connection.wait_for_response(stream, clock)
+        status = ::HTTP::Status.new(list_of_response_headers.first.value.to_i)
+        raise WebSocketRefusedError.new(status) unless status.success?
+        response_headers = ::HTTP::Headers.new
+        Client.add_fields(response_headers, list_of_response_headers)
+        WebSocketSession.new(StreamTunnel.new(connection, stream, settings.read_timeout), response_headers,
+          settings.max_response_body_bytesize)
+      rescue error
+        connection.release(stream)
+        raise error
+      end
+    end
+
+    # Returns the header block of a WebSocket's extended CONNECT (RFC 8441
+    # section 5): the five pseudo-header fields, `sec-websocket-version`,
+    # then *headers* with lowercase names, less the ones HTTP/2 leaves out
+    # and the HTTP/1.1 handshake's `sec-websocket-key`.
+    private def websocket_fields(path : String, headers : ::HTTP::Headers?) : Array(HPACK::Header)
+      authority = headers.try(&.["Host"]?) || origin_authority
+      list_of_fields = [HPACK::Header.new(":method", "CONNECT"), HPACK::Header.new(":protocol", "websocket"),
+                        HPACK::Header.new(":scheme", uses_tls? ? "https" : "http"),
+                        HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path.presence || "/")]
+      has_version = false
+      headers.try &.each do |name, values|
+        field_name = name.downcase
+        next if LIST_OF_DROPPED_FIELD_NAMES.includes?(field_name) || field_name == "sec-websocket-key"
+        has_version = true if field_name == "sec-websocket-version"
+        values.each { |value| list_of_fields << HPACK::Header.new(field_name, value) }
+      end
+      list_of_fields << HPACK::Header.new("sec-websocket-version", ::HTTP::WebSocket::Protocol::VERSION) unless has_version
       list_of_fields
     end
 
@@ -800,7 +966,11 @@ require "./client/stream"
 require "./client/connection"
 require "./client/response_body"
 require "./client/decoded_body"
+require "./client/upstream_socket"
 require "./client/http1_session"
 require "./client/clocked_io"
 require "./client/http1_body"
 require "./client/exchange"
+require "./client/response"
+require "./client/stream_tunnel"
+require "./client/web_socket_session"

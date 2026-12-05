@@ -316,6 +316,14 @@ module Amber::Configuration
         end
       end
 
+      it "overrides the keep-alive timeout under pressure from AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS" do
+        with_env({"AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS" => "5"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.keep_alive_timeout_under_pressure_seconds.should eq 5
+        end
+      end
+
       it "overrides the TLS settings from AMBER_SERVER_SSL_CIPHER_SUITES, _KEY_EXCHANGE_GROUPS and _SESSION_TICKET_COUNT" do
         with_env({"AMBER_SERVER_SSL_CIPHER_SUITES"        => "TLS_AES_256_GCM_SHA384, TLS_AES_128_GCM_SHA256",
                   "AMBER_SERVER_SSL_KEY_EXCHANGE_GROUPS"  => "secp256r1",
@@ -333,6 +341,16 @@ module Amber::Configuration
           config = AppConfig.new
           EnvOverride.apply_all(config)
           config.server.tcp_nodelay?.should be_false
+        end
+      end
+
+      it "overrides the collector settings from AMBER_SERVER_GC_MAX_HEAP_MIB, _GC_INCREMENTAL and _GC_PAUSE_TARGET_MS" do
+        with_env({"AMBER_SERVER_GC_MAX_HEAP_MIB" => "320", "AMBER_SERVER_GC_INCREMENTAL" => "true", "AMBER_SERVER_GC_PAUSE_TARGET_MS" => "5"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.gc_max_heap_mib.should eq 320
+          config.server.gc_incremental?.should be_true
+          config.server.gc_pause_target_ms.should eq 5
         end
       end
 

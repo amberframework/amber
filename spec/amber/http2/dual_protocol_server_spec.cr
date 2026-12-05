@@ -17,6 +17,10 @@ private class HTTP2SpecHandler
   getter hang_started = Atomic(Int32).new(0)
   getter fail_late_started = Atomic(Int32).new(0)
   getter counted_calls = Atomic(Int32).new(0)
+  # The name of the fiber that ran the last /fiber_name request.
+  property served_by_fiber_name : String? = nil
+  # Set once /reset_after_head saw a flush after its reset raise.
+  getter flush_after_reset_raised = Atomic(Int32).new(0)
   # The output a handler wrongly kept after its request (see /keep_output).
   property kept_output : IO? = nil
   # Lets /large_after_drain go once the spec has started the drain.
@@ -57,6 +61,26 @@ private class HTTP2SpecHandler
         sleep 1.millisecond
       end
       response.print "#{request.query_params["n"]?} saw #{barrier_arrived.get}"
+    when "/reset_after_head"
+      # A proxy whose upstream failed after the head went out: waits until
+      # the sibling /slow is in its handler, sends the head and some body,
+      # then resets only this stream.
+      deadline = Time.instant + 5.seconds
+      while slow_started.get == 0 && Time.instant < deadline
+        sleep 1.millisecond
+      end
+      response.content_type = "text/plain"
+      response.print "partial"
+      response.flush
+      if response.is_a?(Amber::HTTP2::StreamResponse)
+        response.reset_stream_with_internal_error
+      end
+      begin
+        response.print "more"
+        response.flush
+      rescue HTTP::Server::ClientError
+        flush_after_reset_raised.add(1)
+      end
     when "/empty"
       response.status_code = 204
     when "/fail"
@@ -107,6 +131,9 @@ private class HTTP2SpecHandler
       # is still this request's own.
       response.respond_with_status(:bad_request)
       self.kept_output = response.output
+    when "/fiber_name"
+      self.served_by_fiber_name = Fiber.current.name
+      response.print "served"
     when "/counted"
       counted_calls.add(1)
       response.print "counted"
@@ -140,6 +167,25 @@ private def serving_http2(handler : HTTP::Handler, config : Amber::Configuration
     yield server, address.port, listen_returned
   ensure
     server.close unless server.closed?
+  end
+end
+
+# Serves every connection to a loopback port with a bare `ServeConnection`
+# whose inline serve limit is *inline_serve_limit*, for the block, which
+# gets the port.
+private def serving_http2_connections(handler : HTTP::Handler, inline_serve_limit : Time::Span, &)
+  listener = TCPServer.new("127.0.0.1", 0)
+  policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
+  spawn(name: "http2 spec listener") do
+    while socket = listener.accept?
+      connection = Amber::HTTP2::ServeConnection.new(socket, handler, policy, inline_serve_limit: inline_serve_limit)
+      spawn(name: "http2 spec connection") { connection.perform }
+    end
+  end
+  begin
+    yield listener.local_address.port
+  ensure
+    listener.close
   end
 end
 
@@ -758,6 +804,89 @@ describe Amber::HTTP2::DualProtocolServer do
     end
   end
 
+  describe "a lone request" do
+    it "is served by the connection's reader, with no handler fiber of its own" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        client = h2c_client(port)
+        client.response(client.send_request("GET", "/fiber_name")).body_text.should eq "served"
+        handler.served_by_fiber_name.should_not eq "amber.http2.stream"
+        client.close
+      end
+    end
+
+    it "lets the connection go on reading while its handler works" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        client = h2c_client(port)
+        # /hang (2 seconds) is alone, so the reader serves it itself.
+        hang_stream_id = client.send_request("GET", "/hang")
+        eventually { handler.hang_started.get == 1 }.should be_true
+        hello_stream_id = client.send_request("GET", "/hello")
+        client.response(hello_stream_id, timeout: 1.second).body_text.should eq "hello"
+        client.response(hang_stream_id).body_text.should eq "hang done"
+        client.close
+      end
+    end
+
+    it "hands reading off at once when it must wait for window, so the next request is not held back" do
+      # The inline serve limit is far longer than the spec waits, so only the
+      # hand-off at /large's window wait lets /hello through: without it the
+      # reader stays inside /large for the whole limit.
+      serving_http2_connections(HTTP2SpecHandler.new, inline_serve_limit: 60.seconds) do |port|
+        client = h2c_client(port, 0)
+        # A zero window: /large, served by the reader, waits for window at its
+        # first DATA frame, after its headers have left.
+        large_stream_id = client.send_request("GET", "/large")
+        eventually(5.seconds) { client.stream(large_stream_id).status == 200 }.should be_true
+        hello_stream_id = client.send_request("GET", "/hello")
+        # The window holds back its body too; its headers leave at once.
+        eventually(5.seconds) { client.stream(hello_stream_id).status == 200 }.should be_true
+        client.send_reset(hello_stream_id)
+        client.send_reset(large_stream_id)
+        client.close
+      end
+    end
+
+    it "tears the connection down at once when the client leaves while a lone request waits for window" do
+      config = http2_config(&.ping_timeout_seconds = 30.0)
+      serving_http2(HTTP2SpecHandler.new, config) do |server, port|
+        client = h2c_client(port, 0)
+        client.send_request("GET", "/large")
+        sleep 300.milliseconds
+        server.http2_connection_count.should eq 1
+        client.close
+        eventually(1.second) { server.http2_connection_count == 0 }.should be_true
+      end
+    end
+
+    it "stops counting the connection once the client leaves, while a lone request's handler still runs" do
+      config = http2_config(&.ping_timeout_seconds = 30.0)
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler, config) do |server, port|
+        client = h2c_client(port)
+        client.send_request("GET", "/hang")
+        eventually { handler.hang_started.get == 1 }.should be_true
+        sleep 200.milliseconds
+        client.close
+        # /hang sleeps 2 seconds; the connection is gone well before.
+        eventually(1.second) { server.http2_connection_count == 0 }.should be_true
+      end
+    end
+
+    it "serves a request whose body arrives after its headers in a handler fiber" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        stream_id = client.send_request("POST", "/echo", sends_body_later: true)
+        sleep 50.milliseconds
+        client.send_body(stream_id, "late body".to_slice)
+        result = client.response(stream_id)
+        result.body_text.should eq "POST late body"
+        client.close
+      end
+    end
+  end
+
   describe "streams" do
     it "resets the stream with INTERNAL_ERROR when the final status is informational" do
       serving_http2(HTTP2SpecHandler.new) do |_server, port|
@@ -765,6 +894,30 @@ describe Amber::HTTP2::DualProtocolServer do
         result = client.response(client.send_request("GET", "/informational"))
         result.reset_code.should eq ::Mica::HTTP2::ErrorCode::InternalError.value
         client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+        client.close
+      end
+    end
+
+    it "resets one stream with INTERNAL_ERROR after its head while a sibling completes (resets_one_stream_after_its_head_while_a_sibling_completes)" do
+      handler = HTTP2SpecHandler.new
+      serving_http2(handler) do |_server, port|
+        client = h2c_client(port)
+        sibling_id = client.send_request("GET", "/slow")
+        reset_id = client.send_request("GET", "/reset_after_head")
+        reset = client.response(reset_id)
+        reset.status.should eq 200
+        reset.body_text.should eq "partial"
+        reset.has_ended?.should be_false
+        reset.reset_code.should eq ::Mica::HTTP2::ErrorCode::InternalError.value
+        sibling = client.response(sibling_id)
+        sibling.status.should eq 200
+        sibling.body_text.should eq "slow done"
+        sibling.reset_code.should be_nil
+        sibling.has_ended?.should be_true
+        eventually { handler.flush_after_reset_raised.get == 1 }.should be_true
+        # The connection carries on.
+        client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
+        client.list_of_goaways.should be_empty
         client.close
       end
     end

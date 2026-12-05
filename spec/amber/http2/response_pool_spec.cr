@@ -83,6 +83,24 @@ module Amber::HTTP2
         taken.closed?.should be_false
       end
 
+      it "keeps a finished response closed after a reset, though every finished response shares one closed output" do
+        pool = ResponsePool.new
+        first = pool.take(new_stream(1))
+        second = pool.take(new_stream(3))
+        pool.give_back(first)
+        pool.give_back(second)
+
+        # A handler that kept a finished response resets it, as
+        # respond_with_status does: the reset raises (design S4), and
+        # the output every finished response shares stays closed.
+        expect_raises(IO::Error) { first.reset }
+        first.closed?.should be_true
+        expect_raises(IO::Error) { first.print "written after a reset" }
+        StreamResponse::ReleasedOutput::INSTANCE.closed?.should be_true
+        second.closed?.should be_true
+        expect_raises(IO::Error) { second.print "written after the other's reset" }
+      end
+
       it "takes an output back only once" do
         pool = ResponsePool.new
         response = pool.take(new_stream(1))

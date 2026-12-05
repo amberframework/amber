@@ -62,6 +62,10 @@ class HTTP2TestClient
   getter list_of_goaways = [] of H2::GoawayFrame
   getter list_of_unanswered_pings = [] of UInt64
   getter goaway_received = Channel(H2::GoawayFrame).new(8)
+  # Every SETTINGS parameter the server sent, in order.
+  getter list_of_peer_settings = [] of H2::Setting
+  # Receives once for each SETTINGS frame (not acknowledgments) the server sent.
+  getter settings_received = Channel(Nil).new(8)
   # DATA bytes received on all streams.
   getter received_data_bytesize = Atomic(Int32).new(0)
   # Whether the server's PINGs are answered as they arrive.
@@ -119,6 +123,33 @@ class HTTP2TestClient
       @io.flush
     end
     send_body(stream_id, body) if body
+    stream_id
+  end
+
+  # Sends a request whose HEADERS frame and one DATA frame carrying *body*
+  # with END_STREAM are encoded into one buffer and written at once, so the
+  # server reads the whole request together; returns the stream id. *body*
+  # fits in one frame and the initial windows.
+  def send_request_with_body_at_once(method : String, path : String, list_of_fields : Array({String, String}), body : Bytes) : Int32
+    stream_id = 0
+    @write_lock.synchronize do
+      stream_id = @next_stream_id
+      @next_stream_id += 2
+      @streams_lock.synchronize { @streams[stream_id] = StreamResult.new }
+      list_of_headers = [HPACK::Header.new(":method", method), HPACK::Header.new(":scheme", "http"),
+                         HPACK::Header.new(":authority", "localhost"), HPACK::Header.new(":path", path)]
+      list_of_fields.each { |(name, value)| list_of_headers << HPACK::Header.new(name, value) }
+      block = @encoder.encode(list_of_headers)
+      @window_lock.synchronize do
+        @stream_send_windows[stream_id] = @peer_initial_window - body.size
+        @connection_send_window -= body.size
+      end
+      both_frames = IO::Memory.new
+      both_frames.write(H2::HeadersFrame.new(stream_id.to_u32, block, end_stream: false, end_headers: true).to_slice(max_frame_size: 16_384))
+      both_frames.write(H2::DataFrame.new(stream_id.to_u32, body, end_stream: true).to_slice(max_frame_size: 16_384))
+      @io.write(both_frames.to_slice)
+      @io.flush
+    end
     stream_id
   end
 
@@ -273,6 +304,7 @@ class HTTP2TestClient
       result.finish
     elsif frame.is_a?(H2::SettingsFrame)
       unless frame.ack?
+        @list_of_peer_settings.concat(frame.list_of_settings)
         frame.list_of_settings.each do |setting|
           next unless setting.id.initial_window_size?
           @window_lock.synchronize do
@@ -282,6 +314,10 @@ class HTTP2TestClient
           end
         end
         write_frame_quietly(H2::SettingsFrame.new(ack: true))
+        select
+        when settings_received.send(nil)
+        else
+        end
       end
     elsif frame.is_a?(H2::WindowUpdateFrame)
       @window_lock.synchronize do
