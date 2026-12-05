@@ -125,15 +125,25 @@ module Amber
                   Log.debug(exception: ex.cause) { ex.message }
                 rescue ex
                   Log.error(exception: ex) { "Unhandled exception on HTTP::Handler" }
-                  unless response.closed?
-                    unless response.headers_written?
-                      response.respond_with_status(:internal_server_error)
+                  # Not while a fiber the handler started is still writing:
+                  # the connection ends below either way.
+                  response.slot_output.try_synchronize_calls do
+                    unless response.closed?
+                      unless response.headers_written?
+                        response.respond_with_status(:internal_server_error)
+                      end
                     end
                   end
                   return
                 ensure
                   closed_cleanly = close_output(response)
                 end
+
+                # Read once, before the response retires: a handler set after
+                # this read (by a fiber kept from the request) is never used,
+                # and once the response retires the setter raises (review 1,
+                # finding M2).
+                upgrade_handler = response.upgrade_handler
 
                 # The original output, whatever wraps it, releases its lease
                 # here; the body ends with the request (design S4b).
@@ -149,7 +159,7 @@ module Amber
 
                 # If there is an upgrade handler, hand over
                 # the connection to it and return
-                if upgrade_handler = response.upgrade_handler
+                if upgrade_handler
                   # Ensure that the original request body has been entirely consumed,
                   # by skipping to the end of it.
                   # Otherwise the upgraded connection would contain unconsumed parts of
@@ -209,11 +219,15 @@ module Amber
         end
 
         # Closes the response's current output (the compression pipe's
-        # wrapper, when there is one). Returns `false` when the close raised;
-        # the caller then ends the connection.
+        # wrapper, when there is one). Returns `false` when the close raised,
+        # or when a fiber the handler started is still running a call on the
+        # output: the loop does not wait behind it (it may be stuck on a slow
+        # connection), and the caller retires the output, which quarantines
+        # that call's lease, and ends the connection.
         private def close_output(response : SlotResponse) : Bool
-          response.output.close
-          true
+          closed = response.slot_output.try_synchronize_calls { response.output.close }
+          Log.debug { "Response output still busy at the end of its request" } unless closed
+          closed
         rescue error : IO::Error | HTTP::Server::ClientError
           Log.debug(exception: error) { "Response output did not close cleanly" }
           false

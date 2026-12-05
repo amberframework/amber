@@ -1,4 +1,5 @@
 require "../server/request_slot_counted_output"
+require "../server/output_call_lock"
 require "../server/slot_output"
 
 module Amber::HTTP2
@@ -104,21 +105,68 @@ module Amber::HTTP2
     end
 
     # Clears the status, headers, cookies and body as stdlib does (as
-    # `#respond_with_status` does), then puts back the request's
-    # `OutputHandle`: stdlib would set `#output` to the output itself, which
-    # a handler could keep past the request. Raises `IO::Error` once the
-    # request has finished.
+    # `#respond_with_status` does), as one counted call through the
+    # request's `OutputHandle`. Unlike stdlib's, it never sets `#output` to
+    # the output itself, which a handler could keep past the request
+    # (review 1, minor finding 1). Raises `IO::Error` once the request has
+    # finished.
     def reset : Nil
-      raise IO::Error.new("Closed stream: this response's request has finished") if retired?
-      super
-      if handle = @output_handle
+      handle = open_handle
+      handle.counted_call do
+        raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+        @headers.clear
+        @cookies = nil
+        @status = ::HTTP::Status::OK
+        @status_message = nil
+        @wrote_headers = false
         @output = handle
+        handle.reset_output
       end
     end
 
+    # Stages the status and headers and sets the upgrade handler as stdlib
+    # does, as one counted call through the request's `OutputHandle`
+    # (review 1, finding M2). Raises `IO::Error` once the request has
+    # finished.
     def upgrade(&block : IO ->) : Nil
+      handle = open_handle
+      handle.counted_call do
+        raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+        super(&block)
+      end
+    end
+
+    # Sets the upgrade handler. Raises `IO::Error` once the request has
+    # finished.
+    def upgrade_handler=(handler : (IO ->)?) : (IO ->)?
       raise IO::Error.new("Closed stream: this response's request has finished") if retired?
-      super(&block)
+      super
+    end
+
+    # :nodoc:
+    #
+    # Closes the response unless a fiber the handler started is still
+    # running a call on its output; returns whether it closed it. The end
+    # of a stream does not wait behind such a call (it may be waiting on
+    # flow control that never opens).
+    # collar: none, :nodoc: called only by Stream#finish_response; its describe in stream_response_spec.cr and the two-waiter cases of request_slot_http2_fuzz_spec.cr drive it
+    def close_unless_busy : Bool
+      return true if retired?
+      close_unless_busy_with { close }
+    end
+
+    # :nodoc:
+    #
+    # Runs the block as one counted call through the request's
+    # `OutputHandle` and returns `true`, unless another fiber is running a
+    # call on the output: then returns `false` at once.
+    def close_unless_busy_with(&) : Bool
+      open_handle.try_counted_call { yield }
+    end
+
+    private def open_handle : OutputHandle
+      raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+      @output_handle || raise IO::Error.new("Closed stream: this response has no output")
     end
 
     def respond_with_status(status : ::HTTP::Status, message : String? = nil) : Nil
@@ -149,6 +197,8 @@ module Amber::HTTP2
       include Amber::Server::RequestSlotOwner
 
       @is_closing = false
+      # This output's own call lock (see `Amber::Server::OutputCallLock`).
+      @call_lock = Amber::Server::OutputCallLock.new
       @stream : Stream?
 
       def initialize(@stream : Stream?)
@@ -176,6 +226,31 @@ module Amber::HTTP2
       # writes are counted by their `OutputHandle` report 0.
       def writer_count : Int32
         0
+      end
+
+      # Runs the block holding the output's call lock (see
+      # `Amber::Server::OutputCallLock#synchronize`).
+      def synchronize_calls(& : -> T) : T forall T
+        @call_lock.synchronize { yield }
+      end
+
+      # Runs the block holding the output's call lock unless another fiber
+      # holds it (see `Amber::Server::OutputCallLock#try_synchronize`).
+      def try_synchronize_calls(&) : Bool
+        @call_lock.try_synchronize { yield }
+      end
+
+      private def call_lock : Amber::Server::OutputCallLock
+        @call_lock
+      end
+
+      # :nodoc:
+      #
+      # Runs the block as one call on this output for the request bound
+      # under *generation*: holding the output's call lock, and, where the
+      # output has a lease, counted on it. Subclasses with a lease enter it.
+      def counted_call(generation : UInt64, &)
+        synchronize_calls { yield }
       end
 
       private def stream : Stream
@@ -221,6 +296,9 @@ module Amber::HTTP2
     class PooledStreamOutput < StreamOutput
       # The output's buffer and its lease word.
       getter lease : Amber::Server::HeapRequestSlotLease
+      # The generation the running call entered under; 0 outside a call.
+      # Changed only by the holder of the call lock.
+      @entered_generation = 0_u64
 
       def initialize(stream : Stream?, buffer_bytesize : Int32)
         super(stream)
@@ -236,8 +314,62 @@ module Amber::HTTP2
         return nil unless generation
         # The binder was counted; no write is in flight yet.
         @lease.leave(generation)
-        attach(stream)
+        synchronize_calls { attach(stream) }
         generation
+      end
+
+      # :nodoc:
+      #
+      # Runs the block as one call of the request bound under *generation*:
+      # holding the output's call lock and entered on its lease under that
+      # generation. Only inside such a call do the output's own `#write`,
+      # `#write_byte`, `#flush` and `#close` reach its buffer or stream.
+      # collar: none, :nodoc: reached through OutputHandle#counted_call, #write and #flush, whose collared specs drive it (stream_response_spec.cr)
+      def counted_call(generation : UInt64, &)
+        synchronize_calls do
+          @lease.enter(generation)
+          outer_generation = @entered_generation
+          @entered_generation = generation
+          begin
+            yield
+          ensure
+            @entered_generation = outer_generation
+            @lease.leave(generation)
+          end
+        end
+      end
+
+      def write(slice : Bytes) : Nil
+        synchronize_calls do
+          check_entered
+          super
+        end
+      end
+
+      def write_byte(byte : UInt8) : Nil
+        synchronize_calls do
+          check_entered
+          super
+        end
+      end
+
+      def flush : self
+        synchronize_calls do
+          check_entered
+          super
+        end
+      end
+
+      def close : Nil
+        synchronize_calls do
+          return if closed?
+          check_entered
+          super
+        end
+      end
+
+      def reset : Nil
+        synchronize_calls { super }
       end
 
       # The buffer size is fixed by the lease.
@@ -245,12 +377,25 @@ module Amber::HTTP2
         raise ArgumentError.new("A pooled HTTP/2 output's buffer size is fixed")
       end
 
-      # The lease's buffer, only while its binding is live: a write that
-      # reaches here after its request released the lease copies nothing.
+      # The lease's buffer, only inside a call entered under the generation
+      # the lease is bound under now, while that binding is live: a write
+      # that reaches here after its request released the lease, or outside
+      # a call of the current request, copies nothing.
       # collar: none, private buffer of PooledStreamOutput, reached only through OutputHandle#write, whose collared specs drive it (stream_response_spec.cr)
       private def out_buffer : UInt8*
-        raise IO::Error.new("Closed stream") if closed? || @lease.released?
+        check_entered
+        raise IO::Error.new("Closed stream") if closed?
         @lease.buffer
+      end
+
+      # Raises `IO::Error` unless the current call was entered (by
+      # `#counted_call`) under the generation the lease is bound under now,
+      # and that binding is not released.
+      private def check_entered : Nil
+        generation = @entered_generation
+        unless generation != 0 && @lease.generation == generation && !@lease.released?
+          raise IO::Error.new("Closed stream")
+        end
       end
     end
 
@@ -268,6 +413,13 @@ module Amber::HTTP2
         def initialize(stream : Stream, @source : Amber::Server::RequestSlotSource)
           super(stream)
           @buffer_size = @source.buffer_bytesize
+        end
+
+        # :nodoc:
+        #
+        # A fresh slot output counts its own calls; *generation* is unused.
+        def counted_call(generation : UInt64, &)
+          counted { yield }
         end
 
         private def bind_lease : {Amber::Server::RequestSlotLease, UInt64}
@@ -303,18 +455,47 @@ module Amber::HTTP2
 
       def write(slice : Bytes) : Nil
         output = open_output
-        counted { output.write(slice) }
+        output.counted_call(@generation) { output.write(slice) }
       end
 
       def flush : Nil
         output = open_output
-        counted { output.flush }
+        output.counted_call(@generation) { output.flush }
       end
 
       # Ends the response; does nothing once the request is done.
       def close : Nil
         return if released?
-        counted { @output.close }
+        @output.counted_call(@generation) { @output.close }
+      end
+
+      # :nodoc:
+      #
+      # Runs the block as one call of this handle's request on its output:
+      # holding the output's call lock and counted on the lease under the
+      # request's generation. Raises `IO::Error` once the request is done.
+      def counted_call(&)
+        output = open_output
+        output.counted_call(@generation) { yield }
+      end
+
+      # :nodoc:
+      #
+      # As `#counted_call`, but returns `false` at once, without running the
+      # block, when another fiber is running a call on the output.
+      def try_counted_call(&) : Bool
+        output = open_output
+        output.try_synchronize_calls do
+          output.counted_call(@generation) { yield }
+        end
+      end
+
+      # :nodoc:
+      #
+      # Opens the output again with an empty buffer, as stdlib's
+      # `Response#reset` does; called inside `#counted_call` only.
+      def reset_output : Nil
+        open_output.reset
       end
 
       def closed? : Bool
@@ -360,20 +541,6 @@ module Amber::HTTP2
       private def open_output : StreamOutput
         raise IO::Error.new("Closed stream") if released?
         @output
-      end
-
-      # Runs the block entered on the request's lease, when the handle has
-      # one; a fresh slot output counts its own calls.
-      private def counted(&)
-        lease = @lease
-        return yield unless lease
-        generation = @generation
-        lease.enter(generation)
-        begin
-          yield
-        ensure
-          lease.leave(generation)
-        end
       end
     end
 

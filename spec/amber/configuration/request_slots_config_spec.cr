@@ -86,6 +86,26 @@ module Amber::Configuration
           end
         end
       end
+
+      context "at the boundary: trim_interval_seconds 86,400 (one day)" do
+        it "accepts it" do
+          config = RequestSlotsConfig.new
+          config.trim_interval_seconds = RequestSlotsConfig::MAX_TRIM_INTERVAL_SECONDS
+          config.validate!.should be_nil
+          config.trim_interval.should eq 1.day
+        end
+      end
+
+      context "just past the boundary: trim_interval_seconds above 86,400, infinite or not a number" do
+        it "raises ConfigurationError naming the setting instead of failing at boot" do
+          {86_400.5, Float64::INFINITY, Float64::NAN, 1e300}.each do |seconds|
+            config = RequestSlotsConfig.new
+            config.trim_interval_seconds = seconds
+            error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+            error.message.to_s.should contain "server.request_slots.trim_interval_seconds must be a number above 0 and at most 86400"
+          end
+        end
+      end
     end
 
     describe "environment overrides" do

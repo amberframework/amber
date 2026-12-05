@@ -292,6 +292,40 @@ describe Amber::Server::RequestSlotPool do
     end
   end
 
+  describe "#reuse_advice_count" do
+    it "counts a trimmed slot advised back into use when it is taken again (macOS only)" do
+      pool = spec_pool(count: 1)
+      # Never taken, so the first trim finds it cold.
+      pool.trim.should eq 1
+      slot = pool.try_take.should_not be_nil
+      slot.trimmed?.should be_false
+      {% if flag?(:darwin) %}
+        pool.reuse_advice_count.should eq 1
+      {% else %}
+        pool.reuse_advice_count.should eq 0
+      {% end %}
+      take_back(slot, SpecSlotOwner.new)
+    end
+
+    context "at the boundary: the trimmed slot taken a second time with no trim between" do
+      it "advises it once only" do
+        pool = spec_pool(count: 1)
+        pool.trim
+        owner = SpecSlotOwner.new
+        2.times { take_back(pool.try_take.should_not(be_nil), owner) }
+        pool.reuse_advice_count.should eq({{ flag?(:darwin) ? 1 : 0 }})
+      end
+    end
+
+    context "just past the boundary: a slot that was never trimmed" do
+      it "is not advised" do
+        pool = spec_pool(count: 1)
+        take_back(pool.try_take.should_not(be_nil), SpecSlotOwner.new)
+        pool.reuse_advice_count.should eq 0
+      end
+    end
+  end
+
   describe "#start_trimming" do
     it "trims cold slots every interval until #stop_trimming" do
       pool = spec_pool
@@ -397,7 +431,12 @@ describe Amber::Server do
       settings.buffer_bytesize = 4096
       settings.poison_on_release = true
       pool = Amber::Server.instance.build_request_slot_pool(settings, 100).should_not be_nil
-      pool.count.should eq 1_124
+      # `-Damber_slot_guards` caps a pool at RequestSlotPool::GUARDED_MAX_COUNT.
+      {% if flag?(:amber_slot_guards) %}
+        pool.count.should eq Amber::Server::RequestSlotPool::GUARDED_MAX_COUNT
+      {% else %}
+        pool.count.should eq 1_124
+      {% end %}
       pool.poison_on_release?.should be_true
 
       settings.count = 8
@@ -425,6 +464,79 @@ describe Amber::Server do
         expect_raises(ArgumentError, "between 1 and 16384, got 0") do
           Amber::Server.instance.build_request_slot_pool(settings, 100)
         end
+      end
+    end
+  end
+end
+
+describe Amber::Server::RequestSlotSource do
+  describe ".new" do
+    it "takes the pool's buffer size, whole pages, over the one it is given" do
+      pool = spec_pool(count: 1, buffer_bytesize: 5000)
+      Amber::Server::RequestSlotSource.new(pool, 4096).buffer_bytesize.should eq pool.buffer_bytesize
+      pool.buffer_bytesize.should be >= 5000
+    end
+
+    context "at the boundary: no pool (request slots off)" do
+      it "keeps the buffer size it is given and has no connection lease yet" do
+        source = Amber::Server::RequestSlotSource.new(nil, 4096)
+        source.buffer_bytesize.should eq 4096
+        source.connection_lease.should be_nil
+      end
+    end
+
+    context "just past the boundary: a pool, and a buffer size one byte over it" do
+      it "ignores the size it is given" do
+        pool = spec_pool(count: 1)
+        Amber::Server::RequestSlotSource.new(pool, pool.buffer_bytesize + 1).buffer_bytesize.should_not eq pool.buffer_bytesize + 1
+      end
+    end
+  end
+
+  describe "#bind" do
+    it "binds a free pool slot for the owner, counted as its first writer" do
+      pool = spec_pool(count: 2)
+      owner = SpecSlotOwner.new
+      lease, generation = Amber::Server::RequestSlotSource.new(pool, 4096).bind(owner)
+      lease.should be(pool.list_of_slots[0])
+      lease.writer_count.should eq 1
+      lease.leave(generation)
+      lease.release(owner, generation).should be_true
+      pool.all_slots_free?.should be_true
+    end
+
+    context "at the boundary: request slots off, the connection lease is free" do
+      it "binds the connection lease again for each response" do
+        source = Amber::Server::RequestSlotSource.new(nil, 4096)
+        owner = SpecSlotOwner.new
+        first, first_generation = source.bind(owner)
+        first.leave(first_generation)
+        first.release(owner, first_generation)
+        second, second_generation = source.bind(owner)
+        second.should be(first)
+        second.should be(source.connection_lease)
+        second_generation.should eq first_generation + 1
+        second.leave(second_generation)
+      end
+    end
+
+    context "just past the boundary: the connection lease is still bound, or the pool is empty" do
+      it "binds a fresh heap lease" do
+        source = Amber::Server::RequestSlotSource.new(nil, 4096)
+        owner = SpecSlotOwner.new
+        held, held_generation = source.bind(owner)
+        fresh, fresh_generation = source.bind(owner)
+        fresh.should_not be(held)
+        fresh.should be_a(Amber::Server::HeapRequestSlotLease)
+        {held.leave(held_generation), fresh.leave(fresh_generation)}
+
+        pool = spec_pool(count: 1)
+        taken = pool.try_take.should_not be_nil
+        fallback, fallback_generation = Amber::Server::RequestSlotSource.new(pool, 4096).bind(owner)
+        fallback.should be_a(Amber::Server::HeapRequestSlotLease)
+        pool.slot_miss_count.should eq 1
+        fallback.leave(fallback_generation)
+        taken.index.should eq 0
       end
     end
   end

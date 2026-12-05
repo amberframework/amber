@@ -64,7 +64,9 @@ module Amber::HTTP2
         Log.error(exception: error) { "Unhandled exception on HTTP::Handler" }
         if !response.closed? && !response.headers_sent?
           begin
-            response.respond_with_status(:internal_server_error)
+            # Not while a fiber the handler started is still writing; the
+            # stream then ends in `#finish_response`.
+            response.close_unless_busy_with { response.respond_with_status(:internal_server_error) }
           rescue client_error : ::HTTP::Server::ClientError
             # The client reset the stream meanwhile.
             Log.debug(exception: client_error.cause) { client_error.message }
@@ -79,8 +81,21 @@ module Amber::HTTP2
     # Ends the response if the handler left it open. A response the core
     # refuses to end (an informational status as the final one, say) resets
     # the stream with INTERNAL_ERROR, so the client is never left waiting.
+    #
+    # When a fiber the handler started is still running a call on the
+    # output (waiting on flow control, say), the end does not wait behind
+    # it: the stream ends without the output's buffered bytes, as
+    # END_STREAM once the headers are staged and with INTERNAL_ERROR
+    # otherwise, and that fiber's call fails when it next sends.
+    # collar: none, called only by #serve; the two-waiter finish and reset cases of request_slot_http2_fuzz_spec.cr drive it
     private def finish_response(response : StreamResponse) : Nil
-      response.close unless was_reset?
+      return if was_reset?
+      return if response.close_unless_busy
+      if response.headers_sent?
+        end_response
+      else
+        @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
+      end
     rescue error : ::HTTP::Server::ClientError
       Log.debug(exception: error.cause) { error.message }
     rescue error

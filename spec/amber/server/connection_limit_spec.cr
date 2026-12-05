@@ -1157,7 +1157,12 @@ describe Amber::Server do
         pool = server.request_slot_pool.should_not be_nil
         pool.stop_trimming
         server.should be_a(Amber::Server::HTTPServerWithConnectionLimits)
-        pool.count.should eq 1_025
+        # `-Damber_slot_guards` caps a pool at RequestSlotPool::GUARDED_MAX_COUNT.
+        {% if flag?(:amber_slot_guards) %}
+          pool.count.should eq Amber::Server::RequestSlotPool::GUARDED_MAX_COUNT
+        {% else %}
+          pool.count.should eq 1_025
+        {% end %}
       end
     end
 
@@ -1170,7 +1175,12 @@ describe Amber::Server do
         pool = server.request_slot_pool.should_not be_nil
         pool.stop_trimming
         server.is_a?(Amber::Server::HTTPServerWithConnectionLimits).should be_false
-        pool.count.should eq 2_048
+        # `-Damber_slot_guards` caps a pool at RequestSlotPool::GUARDED_MAX_COUNT.
+        {% if flag?(:amber_slot_guards) %}
+          pool.count.should eq Amber::Server::RequestSlotPool::GUARDED_MAX_COUNT
+        {% else %}
+          pool.count.should eq 2_048
+        {% end %}
       end
     end
   end

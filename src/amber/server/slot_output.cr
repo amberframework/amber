@@ -1,6 +1,7 @@
 require "http/server"
 require "./request_slot_pool"
 require "./request_slot_counted_output"
+require "./output_call_lock"
 
 module Amber
   class Server
@@ -9,21 +10,21 @@ module Amber
     # miss, when the pool is empty), or, with request slots off, the one
     # heap lease the connection rebinds for each request (a fresh one in the
     # rare case it is still bound).
-    # :nodoc:
     class RequestSlotSource
       getter buffer_bytesize : Int32
       # With request slots off, the connection's own buffer, made at its
       # first response.
       getter connection_lease : HeapRequestSlotLease?
+      # The call lock the connection's response outputs share (see
+      # `OutputCallLock`).
+      getter call_lock = OutputCallLock.new
 
-      # collar: none, internal (:nodoc:) source used only by SlotOutput; covered through SlotOutput and the leak fuzz
       def initialize(@pool : RequestSlotPool?, buffer_bytesize : Int32)
         @buffer_bytesize = (pool = @pool) ? pool.buffer_bytesize : buffer_bytesize
       end
 
       # Binds a lease for *owner*, which is counted on it as its first
       # writer. Returns the lease and the generation it was bound under.
-      # collar: none, internal (:nodoc:) source used only by SlotOutput; covered through SlotOutput and the leak fuzz
       def bind(owner : RequestSlotOwner) : {RequestSlotLease, UInt64}
         if pool = @pool
           if slot = pool.try_take
@@ -70,11 +71,20 @@ module Amber
         end
 
         private def bind_lease : {RequestSlotLease, UInt64}
+          slot_response.source.bind(self)
+        end
+
+        # The connection's, shared by its responses (see `OutputCallLock`).
+        private def call_lock : OutputCallLock
+          slot_response.source.call_lock
+        end
+
+        private def slot_response : SlotResponse
           owner_response = response
           unless owner_response.is_a?(SlotResponse)
             raise RequestSlotLease::StateError.new("A SlotOutput writes only for a SlotResponse")
           end
-          owner_response.source.bind(self)
+          owner_response
         end
 
         # Fails the build, naming what changed, when this Crystal's

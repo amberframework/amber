@@ -22,8 +22,10 @@ module Amber::Configuration
   class RequestSlotsConfig
     include YAML::Serializable
 
-    MIN_BUFFER_BYTESIZE =     4_096
-    MAX_BUFFER_BYTESIZE = 1_048_576
+    MIN_BUFFER_BYTESIZE = 4_096
+    # The longest trim interval, one day; longer values cannot be a `Time::Span` safely.
+    MAX_TRIM_INTERVAL_SECONDS =  86_400.0
+    MAX_BUFFER_BYTESIZE       = 1_048_576
 
     # Whether responses take their buffers from the slot pool.
     @[YAML::Field(key: "enabled")]
@@ -64,8 +66,8 @@ module Amber::Configuration
       unless @buffer_bytesize.in?(MIN_BUFFER_BYTESIZE..MAX_BUFFER_BYTESIZE)
         list_of_errors << "server.request_slots.buffer_bytesize must be between #{MIN_BUFFER_BYTESIZE} and #{MAX_BUFFER_BYTESIZE}, got #{@buffer_bytesize}"
       end
-      unless @trim_interval_seconds > 0
-        list_of_errors << "server.request_slots.trim_interval_seconds must be positive, got #{@trim_interval_seconds}"
+      unless @trim_interval_seconds.finite? && @trim_interval_seconds > 0 && @trim_interval_seconds <= MAX_TRIM_INTERVAL_SECONDS
+        list_of_errors << "server.request_slots.trim_interval_seconds must be a number above 0 and at most #{MAX_TRIM_INTERVAL_SECONDS.to_i} (one day), got #{@trim_interval_seconds}"
       end
       {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
         if @enabled

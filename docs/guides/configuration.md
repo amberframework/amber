@@ -474,13 +474,34 @@ server:
     enabled: false            # off by default for now
     count: 4096               # unset: max_connections + 1,024, at most 16,384 (2,048 with no limit)
     buffer_bytesize: 32768    # 4,096 to 1,048,576, rounded up to whole pages
-    trim_interval_seconds: 10 # slots no request took since the last trim give their pages back
+    trim_interval_seconds: 10 # above 0, at most 86,400; slots no request took since the last trim give their pages back
     poison_on_release: false  # specs only: fill each returned slot with a marker; turns trimming off
 ```
 
 The server logs the slot count, the buffer size and the address space it
 reserved at start. Request slots need Crystal 1.22 or later; on 1.20 and 1.21
 `validate!` refuses `enabled: true`.
+
+The calls on one response output (`write`, `flush`, `close`) run one at a
+time, so several fibers may write the same response; each call's bytes stay
+together. A fiber the handler started that is still writing when its request
+ends does not hold the request up: the response is retired at once, the
+fiber's write raises `IO::Error`, and the connection is closed instead of
+serving another request.
+
+On Crystal 1.22 and later, with request slots on or off, `request.body` in an
+HTTP/1.1 handler is an `Amber::Server::RetirableRequestBody`, which wraps the
+body stdlib built and refuses reads once the request has ended. Code that
+branches on the body's type (`is_a?(HTTP::FixedLengthContent)`, say) should
+look at `body.wrapped_body`, which is the stdlib body type:
+
+```crystal
+body = context.request.body
+body = body.wrapped_body if body.is_a?(Amber::Server::RetirableRequestBody)
+if body.is_a?(HTTP::FixedLengthContent)
+  # ...
+end
+```
 
 ### SessionConfig
 

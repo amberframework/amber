@@ -1,4 +1,5 @@
 require "./request_slot_lease"
+require "./output_call_lock"
 
 module Amber
   class Server
@@ -8,9 +9,12 @@ module Amber
       # 3.3): HTTP/1.1's `SlotOutput` and HTTP/2's
       # `Amber::HTTP2::StreamResponse::SlotStreamOutput` include it.
       #
-      # Every `#write`, `#write_byte`, `#flush` and `#close` is counted on
-      # the lease for the whole call; the first counted call binds one
-      # (`#bind_lease`, which the including output supplies). `#retire`
+      # Every `#write`, `#write_byte`, `#flush` and `#close` holds the
+      # output's call lock (an `OutputCallLock`, which the including output
+      # supplies as `#call_lock`) and is counted on the lease for the whole
+      # call, so
+      # one output runs one call at a time; the first counted call binds a
+      # lease (`#bind_lease`, which the including output supplies). `#retire`
       # releases the lease and closes the output for good: later writes
       # raise `IO::Error`, and a release while writes are in flight leaves
       # the lease quarantined until the last of them leaves.
@@ -46,6 +50,21 @@ module Amber
         # first writer. Returns the lease and its generation.
         private abstract def bind_lease : {RequestSlotLease, UInt64}
 
+        # The lock this output's calls hold.
+        private abstract def call_lock : OutputCallLock
+
+        # Runs the block holding the output's call lock (see
+        # `OutputCallLock#synchronize`).
+        def synchronize_calls(&)
+          call_lock.synchronize { yield }
+        end
+
+        # Runs the block holding the output's call lock unless another fiber
+        # holds it (see `OutputCallLock#try_synchronize`).
+        def try_synchronize_calls(&) : Bool
+          call_lock.try_synchronize { yield }
+        end
+
         # Whether the output is closed for good.
         def retired? : Bool
           @binding.get >> STATE_SHIFT != OPEN
@@ -75,16 +94,22 @@ module Amber
         # A no-op once the output is closed.
         def flush : self
           return self if closed?
-          counted { super }
+          synchronize_calls do
+            # Another call may have closed it while this one waited.
+            counted { super } unless closed?
+          end
           self
         end
 
         # Flushes and closes the output, then retires it, which releases its
-        # lease.
+        # lease. A close that waited for another call that closed the output
+        # does nothing more.
         def close : Nil
           return if closed?
           begin
-            counted { super }
+            synchronize_calls do
+              counted { super } unless closed?
+            end
           ensure
             retire
           end
@@ -92,8 +117,20 @@ module Amber
 
         # A retired output cannot be reopened.
         def reset : Nil
-          raise IO::Error.new("Closed stream") if retired?
-          super
+          synchronize_calls do
+            raise IO::Error.new("Closed stream") if retired?
+            super
+          end
+        end
+
+        # :nodoc:
+        #
+        # Runs the block as one counted call on the output: holding its call
+        # lock and counted on its lease, so a `#retire` meanwhile quarantines
+        # the lease. Raises `IO::Error` once the output is retired. The
+        # response's `upgrade` writes its headers this way.
+        def counted_call(&)
+          counted { yield }
         end
 
         # The buffer size is fixed by the lease.
@@ -147,14 +184,19 @@ module Amber
           lease.buffer
         end
 
-        # Runs the block counted on the lease, binding one first if there is
-        # none, and leaves exactly the lease and generation it entered.
+        # Runs the block holding the call lock and counted on the lease,
+        # binding one first if there is none, and leaves exactly the lease
+        # and generation it entered. The lock comes first: a call still
+        # waiting for it is not counted, so a `#retire` meanwhile releases
+        # cleanly and the waiting call then fails at its entry.
         private def counted(&)
-          lease, generation = enter
-          begin
-            yield
-          ensure
-            lease.leave(generation)
+          synchronize_calls do
+            lease, generation = enter
+            begin
+              yield
+            ensure
+              lease.leave(generation)
+            end
           end
         end
 

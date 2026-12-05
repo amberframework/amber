@@ -5,12 +5,18 @@
     {% if flag?(:linux) %}
       # Reserve no swap for the region: untouched slots cost address space only.
       MAP_NORESERVE = 0x4000
-      # Hands a cold slot's pages back to the kernel; the next touch reads zeros.
+      # Hands a cold slot's pages back to the kernel; on Linux the next
+      # touch reads zeros.
       MADV_TRIM = 4 # MADV_DONTNEED
     {% elsif flag?(:darwin) %}
       MAP_NORESERVE = 0
-      # macOS's reusable-pages advice; best effort, not measured.
+      # macOS's reusable-pages advice; best effort, not measured. The pages
+      # may keep their old bytes, which is safe: only `[0, @out_count)` is
+      # ever sent.
       MADV_TRIM = 7 # MADV_FREE_REUSABLE
+      # Tells macOS a trimmed slot's pages are in use again, so the task's
+      # footprint counts them (pairs with `MADV_TRIM`).
+      MADV_REUSE = 8 # MADV_FREE_REUSE
     {% else %}
       MAP_NORESERVE = 0
       MADV_TRIM     = LibC::MADV_DONTNEED
@@ -22,6 +28,11 @@
 
 module Amber
   class Server
+    # What a lease is bound to: an output object (`SlotOutput`, and on HTTP/2
+    # `StreamOutput`), never a fiber (design S6).
+    module RequestSlotOwner
+    end
+
     # The lease state of one response buffer (a pooled `RequestSlot` or a
     # `HeapRequestSlotLease`), held in one `Atomic(UInt64)` word changed only
     # by compare-and-set: a 48-bit generation, one released bit and a 15-bit
@@ -38,11 +49,6 @@ module Amber
     # Exactly one party sees the move to "released with no writers", so the
     # buffer is returned exactly once and never while a write can still read
     # it.
-    # What a lease is bound to: an output object (`SlotOutput`, and on HTTP/2
-    # `StreamOutput`), never a fiber (design S6).
-    module RequestSlotOwner
-    end
-
     abstract class RequestSlotLease
       # A return presented by an output that does not own the lease, or with
       # a generation it was not bound under (design S6).
