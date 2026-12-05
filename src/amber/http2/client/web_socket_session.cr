@@ -100,8 +100,8 @@ module Amber::HTTP2
       # server's close frame (answered with one, unless the client sent its
       # own first), the end of the server's side of the stream, or a reset.
       # Raises `WebSocketProtocolError` when the server sends a masked frame
-      # or one with a reserved opcode, after closing with 1002 and releasing
-      # the stream; later calls return nil.
+      # (on Crystal 1.22 and later) or one with a reserved opcode, after
+      # closing with 1002 and releasing the stream; later calls return nil.
       def receive? : String | Bytes | Nil
         return nil if @has_received_close
         loop do

@@ -878,25 +878,29 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
-    it "raises WebSocketProtocolError for a masked server frame, after a 1002 close, and releases the stream" do
-      # A masked text frame "hi": a server never masks (RFC 6455 section 5.1).
-      handler = H2WSRawFramesHandler.new([Bytes[0x81, 0x82, 0x01, 0x02, 0x03, 0x04, 0x69 ^ 0x01, 0x69 ^ 0x02]])
-      serving_h2ws(handler: handler) do |_server, port|
-        client = h2c_websocket_client(port)
-        session = client.open_websocket("/h2ws/raw")
-        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
-        session.receive?.should be_nil
-        echoed_code = select
-        when code = handler.echoed_close_codes.receive
-          code
-        when timeout(5.seconds)
-          0
+    # Stdlib checks the mask bit of a received frame from Crystal 1.22.0
+    # on; 1.20 and 1.21 unmask a server frame and return it as a message.
+    {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+      it "raises WebSocketProtocolError for a masked server frame, after a 1002 close, and releases the stream" do
+        # A masked text frame "hi": a server never masks (RFC 6455 section 5.1).
+        handler = H2WSRawFramesHandler.new([Bytes[0x81, 0x82, 0x01, 0x02, 0x03, 0x04, 0x69 ^ 0x01, 0x69 ^ 0x02]])
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          session = client.open_websocket("/h2ws/raw")
+          expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+          session.receive?.should be_nil
+          echoed_code = select
+          when code = handler.echoed_close_codes.receive
+            code
+          when timeout(5.seconds)
+            0
+          end
+          echoed_code.should eq 1002
+          settled_stream_count(client).should eq 0
+          client.close
         end
-        echoed_code.should eq 1002
-        settled_stream_count(client).should eq 0
-        client.close
       end
-    end
+    {% end %}
 
     it "raises WebSocketProtocolError for a reserved opcode, after a 1002 close, and releases the stream" do
       # Opcode 0x3 is reserved for further non-control frames.
