@@ -79,144 +79,320 @@ module Amber::HTTP2
       end
     end
 
-    {% for name in ["reset", "upgrade", "respond_with_status"] %}
-      describe {{ "#" + name }} do
-        it "works on an open response" do
+    describe "#reset" do
+      it "works on an open response" do
+        response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+        response.headers["X-Before"] = "yes"
+        response.reset
+        response.headers.has_key?("X-Before").should be_false
+      end
+
+      context "at the boundary: the response is open until it retires" do
+        it "is not retired" do
+          ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1)).retired?.should be_false
+        end
+      end
+
+      context "just past the boundary: the response retired" do
+        it "raises IO::Error" do
           response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
-          response.headers["X-Before"] = "yes"
-          response.reset
-          response.headers.has_key?("X-Before").should be_false
-        end
-
-        context "at the boundary: the response is open until it retires" do
-          it "is not retired" do
-            ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1)).retired?.should be_false
-          end
-        end
-
-        context "just past the boundary: the response retired" do
-          it "raises IO::Error" do
-            response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
-            response.retire
-            expect_raises(IO::Error) do
-              {% if name == "reset" %}
-                response.reset
-              {% elsif name == "upgrade" %}
-                response.upgrade { |_io| }
-              {% else %}
-                response.respond_with_status(:ok)
-              {% end %}
-            end
+          response.retire
+          expect_raises(IO::Error) do
+            response.reset
           end
         end
       end
-    {% end %}
+    end
 
-    describe StreamResponse::PooledStreamOutput do
-      describe "#bind_for" do
-        it "binds a free lease under a new generation" do
+    describe "#upgrade" do
+      it "works on an open response" do
+        response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+        response.headers["X-Before"] = "yes"
+        response.reset
+        response.headers.has_key?("X-Before").should be_false
+      end
+
+      context "at the boundary: the response is open until it retires" do
+        it "is not retired" do
+          ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1)).retired?.should be_false
+        end
+      end
+
+      context "just past the boundary: the response retired" do
+        it "raises IO::Error" do
+          response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+          response.retire
+          expect_raises(IO::Error) do
+            response.upgrade { |_io| }
+          end
+        end
+      end
+    end
+
+    describe "#respond_with_status" do
+      it "works on an open response" do
+        response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+        response.headers["X-Before"] = "yes"
+        response.reset
+        response.headers.has_key?("X-Before").should be_false
+      end
+
+      context "at the boundary: the response is open until it retires" do
+        it "is not retired" do
+          ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1)).retired?.should be_false
+        end
+      end
+
+      context "just past the boundary: the response retired" do
+        it "raises IO::Error" do
+          response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+          response.retire
+          expect_raises(IO::Error) do
+            response.respond_with_status(:ok)
+          end
+        end
+      end
+    end
+  end
+
+  describe Amber::HTTP2::StreamResponse::PooledStreamOutput do
+    describe "#bind_for" do
+      it "binds a free lease under a new generation" do
+        output = StreamResponse::PooledStreamOutput.new(nil, 4096)
+        first = output.bind_for(spec_stream(1)).should_not be_nil
+        output.lease.release(output, first)
+        second = output.bind_for(spec_stream(3)).should_not be_nil
+        second.should eq first + 1
+      end
+
+      context "at the boundary: the lease was released with no writer" do
+        it "binds" do
           output = StreamResponse::PooledStreamOutput.new(nil, 4096)
-          first = output.bind_for(spec_stream(1)).should_not be_nil
-          output.lease.release(output, first)
-          second = output.bind_for(spec_stream(3)).should_not be_nil
-          second.should eq first + 1
-        end
-
-        context "at the boundary: the lease was released with no writer" do
-          it "binds" do
-            output = StreamResponse::PooledStreamOutput.new(nil, 4096)
-            generation = output.bind_for(spec_stream(1)).should_not be_nil
-            output.lease.release(output, generation).should be_true
-            output.bind_for(spec_stream(3)).should_not be_nil
-          end
-        end
-
-        context "just past the boundary: a writer is still in flight" do
-          it "returns nil, and the late writer cannot enter the next binding" do
-            output = StreamResponse::PooledStreamOutput.new(nil, 4096)
-            generation = output.bind_for(spec_stream(1)).should_not be_nil
-            output.lease.enter(generation)
-            output.lease.release(output, generation).should be_false
-            output.bind_for(spec_stream(3)).should be_nil
-            output.lease.leave(generation)
-            expect_raises(IO::Error) { output.lease.enter(generation) }
-          end
+          generation = output.bind_for(spec_stream(1)).should_not be_nil
+          output.lease.release(output, generation).should be_true
+          output.bind_for(spec_stream(3)).should_not be_nil
         end
       end
 
-      describe "#buffer_size=" do
-        it "keeps the lease's size" do
-          StreamResponse::PooledStreamOutput.new(nil, 4096).buffer_size.should eq 4096
-        end
-
-        context "at the boundary: the same size" do
-          it "still raises, since the size belongs to the lease" do
-            expect_raises(ArgumentError) { StreamResponse::PooledStreamOutput.new(nil, 4096).buffer_size = 4096 }
-          end
-        end
-
-        context "just past the boundary: another size" do
-          it "raises" do
-            expect_raises(ArgumentError) { StreamResponse::PooledStreamOutput.new(nil, 4096).buffer_size = 8192 }
-          end
+      context "just past the boundary: a writer is still in flight" do
+        it "returns nil, and the late writer cannot enter the next binding" do
+          output = StreamResponse::PooledStreamOutput.new(nil, 4096)
+          generation = output.bind_for(spec_stream(1)).should_not be_nil
+          output.lease.enter(generation)
+          output.lease.release(output, generation).should be_false
+          output.bind_for(spec_stream(3)).should be_nil
+          output.lease.leave(generation)
+          expect_raises(IO::Error) { output.lease.enter(generation) }
         end
       end
     end
 
-    describe StreamResponse::OutputHandle do
-      {% for name in ["write", "flush", "close", "closed?", "writes_in_flight?"] %}
-        describe {{ "#" + name }} do
-          it "forwards to the request's output while the request runs" do
-            response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
-            handle = response.output.as(StreamResponse::OutputHandle)
-            handle.write("in time".to_slice)
-            handle.closed?.should be_false
-            handle.writes_in_flight?.should be_false
-          end
+    describe "#buffer_size=" do
+      it "keeps the lease's size" do
+        StreamResponse::PooledStreamOutput.new(nil, 4096).buffer_size.should eq 4096
+      end
 
-          context "at the boundary: the handle's request has just been released" do
-            it "is closed" do
-              response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
-              handle = response.output.as(StreamResponse::OutputHandle)
-              handle.release.should be_true
-              handle.closed?.should be_true
-              handle.close
-            end
-          end
-
-          context "just past the boundary: the output serves the next request" do
-            it "refuses the late write and flush" do
-              pool = ResponsePool.new(buffer_bytesize: 4096)
-              finished = pool.take(spec_stream(1))
-              handle = finished.output.as(StreamResponse::OutputHandle)
-              pool.give_back(finished)
-              taken = pool.take(spec_stream(3))
-              expect_raises(IO::Error) { handle.write("late".to_slice) }
-              expect_raises(IO::Error) { handle.flush }
-              handle.writes_in_flight?.should be_false
-              taken.closed?.should be_false
-            end
-          end
+      context "at the boundary: the same size" do
+        it "still raises, since the size belongs to the lease" do
+          expect_raises(ArgumentError) { StreamResponse::PooledStreamOutput.new(nil, 4096).buffer_size = 4096 }
         end
-      {% end %}
+      end
+
+      context "just past the boundary: another size" do
+        it "raises" do
+          expect_raises(ArgumentError) { StreamResponse::PooledStreamOutput.new(nil, 4096).buffer_size = 8192 }
+        end
+      end
+    end
+  end
+
+  describe Amber::HTTP2::StreamResponse::OutputHandle do
+    describe "#write" do
+      it "forwards to the request's output while the request runs" do
+        response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+        handle = response.output.as(StreamResponse::OutputHandle)
+        handle.write("in time".to_slice)
+        handle.closed?.should be_false
+        handle.writes_in_flight?.should be_false
+      end
+
+      context "at the boundary: the handle's request has just been released" do
+        it "is closed" do
+          response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+          handle = response.output.as(StreamResponse::OutputHandle)
+          handle.release.should be_true
+          handle.closed?.should be_true
+          handle.close
+        end
+      end
+
+      context "just past the boundary: the output serves the next request" do
+        it "refuses the late write and flush" do
+          pool = ResponsePool.new(buffer_bytesize: 4096)
+          finished = pool.take(spec_stream(1))
+          handle = finished.output.as(StreamResponse::OutputHandle)
+          pool.give_back(finished)
+          taken = pool.take(spec_stream(3))
+          expect_raises(IO::Error) { handle.write("late".to_slice) }
+          expect_raises(IO::Error) { handle.flush }
+          handle.writes_in_flight?.should be_false
+          taken.closed?.should be_false
+        end
+      end
     end
 
-    describe StreamResponse::ReleasedOutput do
-      describe "#reset" do
-        it "is closed from the start" do
-          StreamResponse::ReleasedOutput.new.closed?.should be_true
-        end
+    describe "#flush" do
+      it "forwards to the request's output while the request runs" do
+        response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+        handle = response.output.as(StreamResponse::OutputHandle)
+        handle.write("in time".to_slice)
+        handle.closed?.should be_false
+        handle.writes_in_flight?.should be_false
+      end
 
-        context "at the boundary: a write" do
-          it "raises" do
-            expect_raises(IO::Error) { StreamResponse::ReleasedOutput.new.print "x" }
-          end
+      context "at the boundary: the handle's request has just been released" do
+        it "is closed" do
+          response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+          handle = response.output.as(StreamResponse::OutputHandle)
+          handle.release.should be_true
+          handle.closed?.should be_true
+          handle.close
         end
+      end
 
-        context "just past the boundary: a reset that would reopen it" do
-          it "raises" do
-            expect_raises(IO::Error) { StreamResponse::ReleasedOutput.new.reset }
-          end
+      context "just past the boundary: the output serves the next request" do
+        it "refuses the late write and flush" do
+          pool = ResponsePool.new(buffer_bytesize: 4096)
+          finished = pool.take(spec_stream(1))
+          handle = finished.output.as(StreamResponse::OutputHandle)
+          pool.give_back(finished)
+          taken = pool.take(spec_stream(3))
+          expect_raises(IO::Error) { handle.write("late".to_slice) }
+          expect_raises(IO::Error) { handle.flush }
+          handle.writes_in_flight?.should be_false
+          taken.closed?.should be_false
+        end
+      end
+    end
+
+    describe "#close" do
+      it "forwards to the request's output while the request runs" do
+        response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+        handle = response.output.as(StreamResponse::OutputHandle)
+        handle.write("in time".to_slice)
+        handle.closed?.should be_false
+        handle.writes_in_flight?.should be_false
+      end
+
+      context "at the boundary: the handle's request has just been released" do
+        it "is closed" do
+          response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+          handle = response.output.as(StreamResponse::OutputHandle)
+          handle.release.should be_true
+          handle.closed?.should be_true
+          handle.close
+        end
+      end
+
+      context "just past the boundary: the output serves the next request" do
+        it "refuses the late write and flush" do
+          pool = ResponsePool.new(buffer_bytesize: 4096)
+          finished = pool.take(spec_stream(1))
+          handle = finished.output.as(StreamResponse::OutputHandle)
+          pool.give_back(finished)
+          taken = pool.take(spec_stream(3))
+          expect_raises(IO::Error) { handle.write("late".to_slice) }
+          expect_raises(IO::Error) { handle.flush }
+          handle.writes_in_flight?.should be_false
+          taken.closed?.should be_false
+        end
+      end
+    end
+
+    describe "#closed?" do
+      it "forwards to the request's output while the request runs" do
+        response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+        handle = response.output.as(StreamResponse::OutputHandle)
+        handle.write("in time".to_slice)
+        handle.closed?.should be_false
+        handle.writes_in_flight?.should be_false
+      end
+
+      context "at the boundary: the handle's request has just been released" do
+        it "is closed" do
+          response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+          handle = response.output.as(StreamResponse::OutputHandle)
+          handle.release.should be_true
+          handle.closed?.should be_true
+          handle.close
+        end
+      end
+
+      context "just past the boundary: the output serves the next request" do
+        it "refuses the late write and flush" do
+          pool = ResponsePool.new(buffer_bytesize: 4096)
+          finished = pool.take(spec_stream(1))
+          handle = finished.output.as(StreamResponse::OutputHandle)
+          pool.give_back(finished)
+          taken = pool.take(spec_stream(3))
+          expect_raises(IO::Error) { handle.write("late".to_slice) }
+          expect_raises(IO::Error) { handle.flush }
+          handle.writes_in_flight?.should be_false
+          taken.closed?.should be_false
+        end
+      end
+    end
+
+    describe "#writes_in_flight?" do
+      it "forwards to the request's output while the request runs" do
+        response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+        handle = response.output.as(StreamResponse::OutputHandle)
+        handle.write("in time".to_slice)
+        handle.closed?.should be_false
+        handle.writes_in_flight?.should be_false
+      end
+
+      context "at the boundary: the handle's request has just been released" do
+        it "is closed" do
+          response = ResponsePool.new(buffer_bytesize: 4096).take(spec_stream(1))
+          handle = response.output.as(StreamResponse::OutputHandle)
+          handle.release.should be_true
+          handle.closed?.should be_true
+          handle.close
+        end
+      end
+
+      context "just past the boundary: the output serves the next request" do
+        it "refuses the late write and flush" do
+          pool = ResponsePool.new(buffer_bytesize: 4096)
+          finished = pool.take(spec_stream(1))
+          handle = finished.output.as(StreamResponse::OutputHandle)
+          pool.give_back(finished)
+          taken = pool.take(spec_stream(3))
+          expect_raises(IO::Error) { handle.write("late".to_slice) }
+          expect_raises(IO::Error) { handle.flush }
+          handle.writes_in_flight?.should be_false
+          taken.closed?.should be_false
+        end
+      end
+    end
+  end
+
+  describe Amber::HTTP2::StreamResponse::ReleasedOutput do
+    describe "#reset" do
+      it "is closed from the start" do
+        StreamResponse::ReleasedOutput.new.closed?.should be_true
+      end
+
+      context "at the boundary: a write" do
+        it "raises" do
+          expect_raises(IO::Error) { StreamResponse::ReleasedOutput.new.print "x" }
+        end
+      end
+
+      context "just past the boundary: a reset that would reopen it" do
+        it "raises" do
+          expect_raises(IO::Error) { StreamResponse::ReleasedOutput.new.reset }
         end
       end
     end

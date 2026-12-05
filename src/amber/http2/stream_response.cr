@@ -247,6 +247,7 @@ module Amber::HTTP2
 
       # The lease's buffer, only while its binding is live: a write that
       # reaches here after its request released the lease copies nothing.
+      # collar: none, private buffer of PooledStreamOutput, reached only through OutputHandle#write, whose collared specs drive it (stream_response_spec.cr)
       private def out_buffer : UInt8*
         raise IO::Error.new("Closed stream") if closed? || @lease.released?
         @lease.buffer
@@ -335,6 +336,7 @@ module Amber::HTTP2
       # bound. Returns `true` when no write of the request was in flight, so
       # a pooled output may serve another request; the first call decides,
       # later calls repeat its answer.
+      # collar: none, :nodoc: called only by StreamResponse#retire, whose collared specs drive it (stream_response_spec.cr)
       def release : Bool
         _, claimed = @release_state.compare_and_set(OPEN, RELEASING)
         unless claimed

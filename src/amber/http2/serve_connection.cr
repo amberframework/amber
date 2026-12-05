@@ -120,6 +120,7 @@ module Amber::HTTP2
     # `#write_outbound`).
     @is_writing = false
 
+    # collar: none, a connection is driven only over a live socket; the HTTP/2 fuzz and server specs drive it (request_slot_http2_fuzz_spec.cr, dual_protocol_server_spec.cr)
     def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
                    @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty,
                    @request_slot_pool : Amber::Server::RequestSlotPool? = nil)
@@ -155,6 +156,7 @@ module Amber::HTTP2
     end
 
     # Serves the connection; returns once it is closed.
+    # collar: none, driven only over a live socket by the HTTP/2 fuzz and server specs (request_slot_http2_fuzz_spec.cr, dual_protocol_server_spec.cr)
     def perform : Nil
       spawn(name: "amber.http2.writer") { run_writer }
       spawn(name: "amber.http2.watchdog") { run_watchdog }
@@ -208,6 +210,7 @@ module Amber::HTTP2
     # sending the stream's staged headers first. Waits while flow control or
     # the outbound queue holds the bytes back. Raises `StreamClosedError`
     # when the stream was reset or the connection closed.
+    # collar: none, internal to a live connection; its waits, resets and finishes are driven by request_slot_http2_fuzz_spec.cr
     protected def send_response(stream : Stream, slice : Bytes, ends_stream : Bool) : Nil
       remaining = slice
       loop do
@@ -277,6 +280,7 @@ module Amber::HTTP2
     # Retires the response of a finished stream, releasing its lease; with
     # request slots off its output goes back to the pool when no write of the
     # request is still in flight.
+    # collar: none, internal to a live connection; every path is driven by request_slot_http2_fuzz_spec.cr
     protected def give_back_response(response : StreamResponse) : Nil
       @lock.synchronize { @list_of_responses_in_flight.delete(response) }
       if @request_slot_pool

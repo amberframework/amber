@@ -138,6 +138,7 @@ module Amber::HTTP2
       PrefaceDetection.detect(io, @config.serves_h2c?, @policy.preface_timeout)
     end
 
+    # collar: none, private connection entry; driven over h2c by request_slot_http2_fuzz_spec.cr and dual_protocol_server_spec.cr
     private def serve_http2(io : IO, list_of_early_bytes : Bytes) : Nil
       connection = ServeConnection.new(io, @http2_handler, @policy, @response_pool, list_of_early_bytes, @request_slot_pool)
       track(connection)

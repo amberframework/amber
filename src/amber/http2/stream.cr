@@ -36,6 +36,7 @@ module Amber::HTTP2
     # exception after headers, a connection abort, and an error between the
     # take and the handler. The wakeup channel closes at the end, so every
     # fiber still waiting on the stream wakes (design AC12, section 3.5).
+    # collar: none, runs only in a live connection's stream fiber; every finish path is driven by request_slot_http2_fuzz_spec.cr
     def serve(handler : ::HTTP::Handler) : Nil
       request = build_request
       unless request
@@ -50,6 +51,7 @@ module Amber::HTTP2
       close_wakeup
     end
 
+    # collar: none, called only by #serve; see request_slot_http2_fuzz_spec.cr
     private def run_handler(handler : ::HTTP::Handler, request : ::HTTP::Request, response : StreamResponse) : Nil
       context = ::HTTP::Server::Context.new(request, response)
       begin
@@ -135,6 +137,7 @@ module Amber::HTTP2
 
     # Waits until the connection wakes this stream. Raises
     # `StreamClosedError` once the stream was reset, aborted or finished.
+    # collar: none, waits only inside a live connection; the two-waiter reset and finish cases of request_slot_http2_fuzz_spec.cr drive it
     def wait_for_wakeup : Nil
       @wakeup.receive
     rescue Channel::ClosedError
@@ -142,6 +145,7 @@ module Amber::HTTP2
     end
 
     # Wakes the stream's handler fiber, or leaves a token for its next wait.
+    # collar: none, internal to a live connection; driven by request_slot_http2_fuzz_spec.cr
     protected def wake : Nil
       select
       when @wakeup.send(nil)
