@@ -16,6 +16,14 @@ module Amber
     # limit.open_connection_count # => 1
     # limit.give_back_slot
     # ```
+    #
+    # A `ListenerWithConnectionLimit` takes its slot before it accepts, so
+    # each bound listener holds one slot while it waits for a client. The
+    # slot a listener holds becomes its next connection's, but every other
+    # idle listener keeps one parked: with several listeners on one limit, a
+    # busy listener can serve `max_connections` minus the number of other
+    # listeners at once. `Amber::HTTP2::DualProtocolServer#bind` refuses more
+    # limited listeners than `max_connections`, which would park every slot.
     class ConnectionLimit
       getter max_connections : Int32
 
@@ -23,7 +31,8 @@ module Amber
       # channel holds `max_connections` values.
       @list_of_slots : Channel(Nil)
       @stopped = Channel(Nil).new
-      @open_connection_count = Atomic(Int32).new(0)
+      @taken_slot_count = Atomic(Int32).new(0)
+      @waiting_listener_count = Atomic(Int32).new(0)
 
       def initialize(@max_connections : Int32)
         raise ArgumentError.new("max_connections must be at least 1, got #{@max_connections}") unless @max_connections >= 1
@@ -35,7 +44,7 @@ module Amber
       def take_slot : Bool
         select
         when @list_of_slots.send(nil)
-          @open_connection_count.add(1)
+          @taken_slot_count.add(1)
           true
         when @stopped.receive?
           false
@@ -45,7 +54,7 @@ module Amber
       # Gives back the slot of a connection that has closed.
       def give_back_slot : Nil
         @list_of_slots.receive
-        @open_connection_count.sub(1)
+        @taken_slot_count.sub(1)
         nil
       end
 
@@ -55,10 +64,27 @@ module Amber
         @stopped.close
       end
 
-      # How many slots are taken now: one per open connection, plus one for
-      # a listener that holds a slot while it waits to accept.
+      # Counts the slot a listener took as held by a waiting listener, not by
+      # a connection, while the block waits to accept.
+      def hold_slot_while_waiting_to_accept(&)
+        @waiting_listener_count.add(1)
+        begin
+          yield
+        ensure
+          @waiting_listener_count.sub(1)
+        end
+      end
+
+      # How many connections hold a slot now. Slots held by listeners waiting
+      # to accept are not counted, so the pressure figure
+      # (`ConnectionReaper#under_pressure?`) counts connections only.
       def open_connection_count : Int32
-        @open_connection_count.get
+        Math.max(@taken_slot_count.get - @waiting_listener_count.get, 0)
+      end
+
+      # How many listeners hold a slot while they wait to accept.
+      def waiting_listener_count : Int32
+        @waiting_listener_count.get
       end
     end
 
@@ -85,7 +111,7 @@ module Amber
         return nil unless @connection_limit.take_slot
 
         begin
-          io = @wrapped.accept?
+          io = @connection_limit.hold_slot_while_waiting_to_accept { @wrapped.accept? }
         rescue error
           @connection_limit.give_back_slot
           raise error

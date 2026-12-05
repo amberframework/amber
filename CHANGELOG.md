@@ -51,6 +51,16 @@
   WebSocket and HTTP/2 connections (amber#1534, amber#1535 included) have
   no deadline from these settings, as before.
 
+  Each listener bound under a connection limit holds one slot while it
+  waits to accept, so every idle listener but the one accepting keeps a
+  slot parked. `DualProtocolServer#bind` now raises
+  `Amber::Exceptions::ConfigurationError` when a server would have more
+  limited listeners than `max_connections`; before, the idle listeners held
+  every slot and the busy listener stopped accepting. `ConnectionLimit#open_connection_count`
+  no longer counts the slots waiting listeners hold, so
+  `keep_alive_timeout_under_pressure_seconds` starts at 90% of
+  `max_connections` in open connections, not that minus one per listener;
+  `ConnectionLimit#waiting_listener_count` reports them.
 - **A request can be abandoned, and a handler can tell its client has
   gone.** `Amber::HTTP2::Client#exec` (both forms) takes `abandon:`, a
   `Channel(Nil)` the caller sends on once or closes: whatever the request

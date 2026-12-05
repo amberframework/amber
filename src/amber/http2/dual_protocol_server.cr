@@ -27,7 +27,10 @@ module Amber::HTTP2
   # - With a *connection_limit*, every listener takes a slot before it
   #   accepts (`Amber::Server::ListenerWithConnectionLimit`), and the slot
   #   comes back when the connection's fiber ends: after a normal close, a
-  #   handler that raised, a failed TLS handshake, or a deadline.
+  #   handler that raised, a failed TLS handshake, or a deadline. A listener
+  #   waiting to accept holds a slot too, so each listener beyond the first
+  #   keeps one slot parked while it is idle, and `#bind` refuses more
+  #   limited listeners than `max_connections`.
   # - With *timeouts*, each accepted connection gets an
   #   `Amber::Server::ConnectionDeadline`, and one
   #   `Amber::Server::ConnectionReaper` fiber per server shuts down the TCP
@@ -65,6 +68,9 @@ module Amber::HTTP2
     # The local ports of listeners bound with `#bind_http2_only_tcp`. Set
     # before `#listen`, read-only after.
     @list_of_http2_only_ports : Array(Int32) = [] of Int32
+    # How many listeners `#bind` wrapped in the connection limit. Set before
+    # `#listen`, read-only after.
+    @limited_listener_count : Int32 = 0
 
     # The slot pool HTTP/1.1 and HTTP/2 responses take their buffers from, or `nil`
     # with `server.request_slots` off.
@@ -111,12 +117,30 @@ module Amber::HTTP2
 
     # Binds *socket*, through `Amber::Server::ListenerWithConnectionLimit`
     # when there is a connection limit.
+    #
+    # Each limited listener holds one connection slot while it waits to
+    # accept, so every idle listener but the one accepting keeps a slot
+    # parked. With more listeners than `max_connections`, the idle ones
+    # would hold every slot and a busy listener would never accept again, so
+    # binding one more listener than `max_connections` closes *socket* and
+    # raises `Amber::Exceptions::ConfigurationError`.
     def bind(socket : ::Socket::Server) : Nil
-      if limit = @connection_limit
-        super(Amber::Server::ListenerWithConnectionLimit.new(socket, limit))
-      else
+      limit = @connection_limit
+      unless limit
         super(socket)
+        return
       end
+
+      limited_listener_count = @limited_listener_count + 1
+      if limited_listener_count > limit.max_connections
+        socket.close if socket.responds_to?(:close)
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.max_connections (#{limit.max_connections}) must be at least the number of listeners bound to one server " \
+          "(#{limited_listener_count} with this one): each listener holds one connection slot while it waits to accept, " \
+          "so the idle listeners would hold every slot and the busy one could not accept")
+      end
+      @limited_listener_count = limited_listener_count
+      super(Amber::Server::ListenerWithConnectionLimit.new(socket, limit))
     end
 
     # Starts the reaper, serves until the server is closed, then waits for

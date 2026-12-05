@@ -19,7 +19,12 @@ module Amber
     # `Server#start` runs it. A program that binds its own listeners, such as
     # a plain listener and a TLS listener in one process, runs it too and
     # binds every listener on the one server it returns, so each listener is
-    # held to the same limits.
+    # held to the same limits. With `max_connections` above 0, each bound
+    # listener holds one connection slot while it waits to accept: every
+    # idle listener but the one accepting keeps a slot parked, so with k
+    # listeners a busy one serves at most `max_connections - (k - 1)`
+    # connections at once, and binding more listeners than
+    # `max_connections` raises `Amber::Exceptions::ConfigurationError`.
     #
     # ```
     # server = Amber::Server::BuildHTTPServer.new(handler, Amber.settings.server).perform

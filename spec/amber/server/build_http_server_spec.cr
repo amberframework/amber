@@ -307,3 +307,72 @@ describe Amber::HTTP2::DualProtocolServer do
     end
   end
 end
+
+# Opens a connection to *port*, sends one GET that asks to close, and
+# returns its status code, or 0 when no answer comes within four seconds.
+private def status_of_one_get(port : Int32) : Int32
+  socket = TCPSocket.new("127.0.0.1", port)
+  begin
+    socket.read_timeout = 4.seconds
+    socket << "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    socket.flush
+    HTTP::Client::Response.from_io(socket).status_code
+  rescue IO::TimeoutError
+    0
+  ensure
+    socket.close
+  end
+end
+
+describe "listeners sharing one connection limit" do
+  it "refuses to bind more listeners than server.max_connections, and closes the refused listener" do
+    server_settings = settings_for_build
+    server_settings.max_connections = 1
+    server = Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, server_settings).perform
+    Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true)
+    refused_listener = TCPServer.new("127.0.0.1", 0)
+    begin
+      error = expect_raises(Amber::Exceptions::ConfigurationError) { server.bind(refused_listener) }
+      error.message.to_s.should contain "server.max_connections (1) must be at least the number of listeners"
+      refused_listener.closed?.should be_true
+    ensure
+      refused_listener.close unless refused_listener.closed?
+      server.close
+    end
+  end
+
+  it "serves a busy listener in turn while another listener sits idle, with as many slots as listeners" do
+    server_settings = settings_for_build
+    server_settings.max_connections = 2
+    server = Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, server_settings).perform
+    busy_port = Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true).port
+    Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true)
+    spawn { server.listen }
+    begin
+      Array.new(3) { status_of_one_get(busy_port) }.should eq [200, 200, 200]
+    ensure
+      server.close
+    end
+  end
+
+  it "leaves the slots idle listeners hold out of the open connection count" do
+    server_settings = settings_for_build
+    server_settings.max_connections = 4
+    server = Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, server_settings).perform
+    Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true)
+    Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true)
+    spawn { server.listen }
+    limit = server.connection_limit
+    begin
+      fail "BuildHTTPServer built no connection limit for max_connections 4" unless limit
+      200.times do
+        break if limit.waiting_listener_count == 2
+        sleep 10.milliseconds
+      end
+      limit.waiting_listener_count.should eq 2
+      limit.open_connection_count.should eq 0
+    ensure
+      server.close
+    end
+  end
+end

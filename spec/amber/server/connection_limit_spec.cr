@@ -1511,3 +1511,29 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 end
+
+describe Amber::Server::ConnectionLimit do
+  it "counts a slot held by a listener waiting to accept as no open connection" do
+    limit = Amber::Server::ConnectionLimit.new(3)
+    limit.take_slot
+    limit.take_slot
+    limit.hold_slot_while_waiting_to_accept do
+      limit.open_connection_count.should eq 1
+      limit.waiting_listener_count.should eq 1
+    end
+    limit.open_connection_count.should eq 2
+    limit.waiting_listener_count.should eq 0
+  end
+
+  it "is not under pressure because of the slots idle listeners hold" do
+    limit = Amber::Server::ConnectionLimit.new(10)
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.second), connection_limit: limit)
+    10.times { limit.take_slot }
+    limit.hold_slot_while_waiting_to_accept do
+      limit.hold_slot_while_waiting_to_accept do
+        reaper.under_pressure?.should be_false
+      end
+    end
+    reaper.under_pressure?.should be_true
+  end
+end

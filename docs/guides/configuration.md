@@ -419,7 +419,15 @@ server.listen
 `BuildHTTPServer` checks the connection settings, raises the open file
 limit for `max_connections`, maps the request slot pool, logs the limits,
 and returns the server; one connection limit covers every listener bound
-to it. `DualProtocolServer.new(handler, http2_settings)` built directly
+to it. Each listener holds one connection slot while it waits to accept, so
+every idle listener but the one accepting keeps a slot parked: with k
+listeners, a busy one serves at most `max_connections - (k - 1)`
+connections at once. `max_connections` must be at least the number of
+listeners; binding more listeners than that raises
+`Amber::Exceptions::ConfigurationError`, because the idle ones would hold
+every slot. Slots that waiting listeners hold do not count toward the 90%
+that turns on `keep_alive_timeout_under_pressure_seconds`.
+`DualProtocolServer.new(handler, http2_settings)` built directly
 applies the default keep-alive timeout alone; pass
 `timeouts: Amber::Server::ConnectionTimeouts.new` for none. A closed connection's slot comes back at once. The app's own work
 on a request has no deadline. A connection upgraded to a WebSocket has no
