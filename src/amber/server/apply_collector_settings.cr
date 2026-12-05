@@ -5,7 +5,8 @@ module Amber
     # (`gc_initial_heap_mib`), the free space divisor
     # (`gc_free_space_divisor`), the heap ceiling (`gc_max_heap_mib`), and
     # incremental collection with its pause target (`gc_incremental`,
-    # `gc_pause_target_ms`).
+    # `gc_pause_target_ms`). A pause target set while `gc_incremental` is
+    # off does nothing, and a warning says so.
     #
     # `Server#start` runs it. A program that binds its own listeners instead
     # of calling `start` runs it too, so the settings hold on every path.
@@ -23,7 +24,11 @@ module Amber
         GrowHeapToStartingSize.new(server_settings.gc_initial_heap_mib).perform
         SetCollectorFreeSpaceDivisor.new(server_settings.gc_free_space_divisor).perform
         CapCollectorHeap.new(server_settings.gc_max_heap_mib).perform
-        EnableIncrementalCollection.new(server_settings.gc_pause_target_ms).perform if server_settings.gc_incremental?
+        if server_settings.gc_incremental?
+          EnableIncrementalCollection.new(server_settings.gc_pause_target_ms).perform
+        elsif server_settings.gc_pause_target_ms > 0
+          Log.warn { "server.gc_pause_target_ms (#{server_settings.gc_pause_target_ms}) does nothing while server.gc_incremental is off" }
+        end
       end
     end
   end

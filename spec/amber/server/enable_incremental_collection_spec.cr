@@ -21,18 +21,24 @@ require "../../spec_helper"
     LibC._exit(0)
   end
 
+  # This spec binary, run again to turn incremental mode on in a fresh process.
+  private def spec_binary_path : String
+    Process.executable_path || raise "this platform does not report the spec binary's path"
+  end
+
   describe Amber::Server::EnableIncrementalCollection do
     describe "#perform" do
       it "turns on incremental collection with the pause target, and the program keeps working" do
         output = IO::Memory.new
-        status = Process.run(Process.executable_path.not_nil!, env: {"AMBER_SPEC_ENABLE_INCREMENTAL_COLLECTION" => "5"}, output: output)
+        status = Process.run(spec_binary_path, env: {"AMBER_SPEC_ENABLE_INCREMENTAL_COLLECTION" => "5"}, output: output)
         status.success?.should be_true
         output.to_s.should eq "incremental=true time_limit=5 strings=20000\n"
       end
 
       it "keeps the collector's own pause target when the setting is 0" do
         output = IO::Memory.new
-        Process.run(Process.executable_path.not_nil!, env: {"AMBER_SPEC_ENABLE_INCREMENTAL_COLLECTION" => "0"}, output: output)
+        status = Process.run(spec_binary_path, env: {"AMBER_SPEC_ENABLE_INCREMENTAL_COLLECTION" => "0"}, output: output)
+        status.success?.should be_true
         output.to_s.should start_with "incremental=true time_limit=#{LibAmberGC.get_time_limit} "
       end
     end

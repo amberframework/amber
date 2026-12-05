@@ -1,3 +1,4 @@
+require "log/spec"
 require "../../spec_helper"
 
 {% skip_file if flag?(:gc_none) %}
@@ -15,6 +16,22 @@ describe Amber::Server::ApplyCollectorSettings do
     ensure
       LibAmberGC.set_free_space_divisor(divisor_before) if divisor_before
       LibAmberGC.set_max_heap_size(LibGC::Word.new(0))
+    end
+
+    it "warns that gc_pause_target_ms does nothing while gc_incremental is off" do
+      server_settings = Amber::Configuration::ServerConfig.new
+      server_settings.gc_pause_target_ms = 5
+      Log.capture("amber.server", :warn) do |logs|
+        Amber::Server::ApplyCollectorSettings.new(server_settings).perform
+        logs.check(:warn, /gc_pause_target_ms.*gc_incremental is off/)
+      end
+    end
+
+    it "stays quiet about the pause target when it is 0" do
+      Log.capture("amber.server", :warn) do |logs|
+        Amber::Server::ApplyCollectorSettings.new(Amber::Configuration::ServerConfig.new).perform
+        logs.empty
+      end
     end
 
     it "leaves the collector as it is when every setting is 0" do
