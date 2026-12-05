@@ -8,6 +8,7 @@
 # Built with `--release`, the servers do not poison returned slots.
 require "../../spec_helper"
 require "../../support/http2_test_client"
+require "../../support/slot_fuzz_records"
 
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   private module H2SlotFuzz
@@ -106,6 +107,8 @@ require "../../support/http2_test_client"
     # Lets /backstop write once its connection has ended.
     getter backstop_gate = Channel(Nil).new(1)
     getter backstop_ending = Channel(String).new(1)
+    # Writes of several writers after which `@out_count` exceeded the buffer.
+    getter out_count_overflows = Atomic(Int32).new(0)
 
     def call(context : HTTP::Server::Context) : Nil
       request = context.request
@@ -164,6 +167,12 @@ require "../../support/http2_test_client"
       seen = H2FuzzSeen.new(request.path, request.query || "", secret, body, response)
       @lock.synchronize { @seen[token] = seen }
 
+      writers = request.headers["x-writers"]?.try(&.to_i) || 1
+      if writers > 1
+        answer_with_writers(response, secret, writers)
+        return
+      end
+
       length = request.headers["x-length"].to_i
       raise_at = request.headers["x-raise-at"]?.try(&.to_i)
       content = H2SlotFuzz.content(secret, length)
@@ -176,6 +185,25 @@ require "../../support/http2_test_client"
         written += count
         raise "fuzz handler raised after #{written} bytes" if raise_at && written >= raise_at
       end
+    end
+
+    # *writers* fibers, started in the handler's execution context (4
+    # threads in the threaded runs), write `SlotFuzzRecords` to the one
+    # response at once, through its `OutputHandle`; the handler returns when
+    # all of them are done.
+    private def answer_with_writers(response : Amber::HTTP2::StreamResponse, secret : String, writers : Int32) : Nil
+      output = response.@original_output
+      done = Channel(Nil).new(writers)
+      writers.times do |writer|
+        spawn do
+          SlotFuzzRecords.write_records(response, secret, writer) do
+            out_count_overflows.add(1) if output.@out_count > output.buffer_size
+          end
+        ensure
+          done.send(nil)
+        end
+      end
+      writers.times { done.receive }
     end
 
     # Two fibers the handler starts each write a slice larger than the
@@ -257,8 +285,11 @@ require "../../support/http2_test_client"
     getter secret : String
     getter length : Int32
     getter raise_at : Int32?
+    # Fibers writing the response at once; with more than one, the body is
+    # their `SlotFuzzRecords`.
+    getter writers : Int32
 
-    def initialize(@token, @secret, @length, @raise_at)
+    def initialize(@token, @secret, @length, @raise_at, @writers = 1)
     end
 
     def path : String
@@ -270,6 +301,7 @@ require "../../support/http2_test_client"
       if raise_at = @raise_at
         list << {"x-raise-at", raise_at.to_s}
       end
+      list << {"x-writers", @writers.to_s} if @writers > 1
       list
     end
   end
@@ -289,7 +321,9 @@ require "../../support/http2_test_client"
   private class H2FuzzRun
     getter pairs_run = 0
 
-    def initialize(@list_of_servers : Array(H2FuzzServer), @random : Random)
+    # With *several_writers*, every request's response is written by 2 to 4
+    # fibers at once.
+    def initialize(@list_of_servers : Array(H2FuzzServer), @random : Random, @several_writers : Bool = false)
       @connections = {} of {H2FuzzServer, Int32} => H2FuzzConnection
     end
 
@@ -312,6 +346,9 @@ require "../../support/http2_test_client"
     private def fuzz_request(token : String, long : Bool) : H2FuzzRequest
       buffer = H2SlotFuzz::BUFFER_BYTESIZE
       length = long ? 1 + @random.rand(3 * buffer) : 1 + @random.rand(buffer // 4)
+      if @several_writers
+        return H2FuzzRequest.new(token, H2SlotFuzz.secret(@random), length, nil, 2 + @random.rand(3))
+      end
       raise_at = @random.rand(5) == 0 ? @random.rand(length) + 1 : nil
       H2FuzzRequest.new(token, H2SlotFuzz.secret(@random), length, raise_at)
     end
@@ -405,7 +442,13 @@ require "../../support/http2_test_client"
       else
         fail(server, request, "reset with code #{result.reset_code}") if result.reset_code
         fail(server, request, "status #{result.status}") unless result.status == 200
-        fail(server, request, "body differs from its own bytes (#{body.bytesize} of #{request.length})") unless body == content
+        if request.writers > 1
+          if mismatch = SlotFuzzRecords.mismatch(request.secret, request.writers, body)
+            fail(server, request, "body is not its #{request.writers} writers' records: #{mismatch}")
+          end
+        else
+          fail(server, request, "body differs from its own bytes (#{body.bytesize} of #{request.length})") unless body == content
+        end
       end
     end
 
@@ -434,9 +477,9 @@ require "../../support/http2_test_client"
     ]
   end
 
-  private def run_h2_fuzz(context : Fiber::ExecutionContext? = nil, seed_offset : UInt64 = 0_u64) : Nil
+  private def run_h2_fuzz(context : Fiber::ExecutionContext? = nil, seed_offset : UInt64 = 0_u64, several_writers : Bool = false) : Nil
     list_of_servers = h2_fuzz_servers(context)
-    run = H2FuzzRun.new(list_of_servers, Random::PCG32.new(H2SlotFuzz.seed &+ seed_offset))
+    run = H2FuzzRun.new(list_of_servers, Random::PCG32.new(H2SlotFuzz.seed &+ seed_offset), several_writers)
     started_at = Time.instant
     begin
       run.run(H2SlotFuzz.pair_count)
@@ -451,9 +494,11 @@ require "../../support/http2_test_client"
       end
     end
     threads = context ? " on 4 threads" : ""
+    threads += ", several writers per response" if several_writers
     STDOUT.puts "\nHTTP/2 fuzz#{threads}: #{run.pairs_run} pairs in #{elapsed_seconds} s; #{list_of_misses.join(", ")}"
     run.pairs_run.should eq H2SlotFuzz.pair_count
     list_of_servers.each do |server|
+      server.handler.out_count_overflows.get.should eq 0
       if pool = server.pool
         H2SlotFuzz.await_all_slots_free(pool)
       end
@@ -524,6 +569,10 @@ require "../../support/http2_test_client"
 
     it "keeps every pair's bytes apart with the servers on 4 threads" do
       run_h2_fuzz(Fiber::ExecutionContext::Parallel.new("h2-slot-fuzz", 4), 1_u64)
+    end
+
+    it "keeps every response's bytes its own with several writers per response, with the servers on 4 threads" do
+      run_h2_fuzz(Fiber::ExecutionContext::Parallel.new("h2-slot-fuzz-writers", 4), 3_u64, several_writers: true)
     end
 
     it "refuses every write from a kept response while the next stream holds the buffer, and leaves its bytes as they were" do

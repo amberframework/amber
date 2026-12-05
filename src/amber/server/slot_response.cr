@@ -8,8 +8,11 @@ module Amber
       # request's headers and output (design S1). Its output is a
       # `SlotOutput`. At the end of its request `#retire` closes it for good:
       # its output and its own connection reference become `RetiredIO`, and
-      # `#reset`, `#upgrade` and `#respond_with_status` raise `IO::Error`, so
-      # no method of a kept response can reach the connection (design S4a).
+      # `#reset`, `#upgrade`, `#upgrade_handler=` and `#respond_with_status`
+      # raise `IO::Error`, so no method of a kept response can reach the
+      # connection (design S4a). `#upgrade` writes its headers as a counted
+      # call on the output, so a `#retire` while it writes quarantines the
+      # lease and `RequestLoop` ends the connection.
       # :nodoc:
       class SlotResponse < HTTP::Server::Response
         # Where the response's output takes its buffer.
@@ -59,9 +62,25 @@ module Amber
           super
         end
 
+        # Writes the status line and headers to the connection and sets the
+        # handler `RequestLoop` hands the connection to, as one counted call
+        # on the output (review 1, finding M2). Raises `IO::Error` once the
+        # response's request has finished.
         def upgrade(&block : IO ->) : Nil
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
-          super(&block)
+          slot_output.counted_call do
+            raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+            super(&block)
+          end
+        end
+
+        # Sets the handler `RequestLoop` hands the connection to. Raises
+        # `IO::Error` once the response's request has finished. The loop
+        # reads the handler once, before it retires the response, so a
+        # handler set after that read is never used.
+        def upgrade_handler=(handler : (IO ->)?) : (IO ->)?
+          raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+          super
         end
 
         def respond_with_status(status : HTTP::Status, message : String? = nil) : Nil

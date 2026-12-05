@@ -6,6 +6,7 @@
 # unset); `AMBER_SLOT_FUZZ_SEED` replays a run, whose seed every run prints.
 # Built with `--release`, the servers do not poison returned slots.
 require "../../spec_helper"
+require "../../support/slot_fuzz_records"
 
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   private module SlotFuzz
@@ -63,6 +64,8 @@ require "../../spec_helper"
 
     @lock = Mutex.new
     @seen = {} of String => SlotFuzzSeen
+    # Writes of several writers after which `@out_count` exceeded the buffer.
+    getter out_count_overflows = Atomic(Int32).new(0)
 
     def call(context : HTTP::Server::Context) : Nil
       request = context.request
@@ -72,6 +75,12 @@ require "../../spec_helper"
       body = request.body.try(&.gets_to_end) || ""
       seen = SlotFuzzSeen.new(request.path, request.query || "", secret, body, response.slot_output)
       @lock.synchronize { @seen[token] = seen }
+
+      writers = request.headers["X-Writers"]?.try(&.to_i) || 1
+      if writers > 1
+        answer_with_writers(response, secret, writers)
+        return
+      end
 
       length = request.headers["X-Length"].to_i
       raise_at = request.headers["X-Raise-At"]?.try(&.to_i)
@@ -89,6 +98,24 @@ require "../../spec_helper"
 
     def take(token : String) : SlotFuzzSeen?
       @lock.synchronize { @seen.delete(token) }
+    end
+
+    # *writers* fibers, started in the handler's execution context (4
+    # threads in the threaded runs), write `SlotFuzzRecords` to the one
+    # response at once; the handler returns when all of them are done.
+    private def answer_with_writers(response : Amber::Server::SlotResponse, secret : String, writers : Int32) : Nil
+      output = response.slot_output
+      done = Channel(Nil).new(writers)
+      writers.times do |writer|
+        spawn do
+          SlotFuzzRecords.write_records(response, secret, writer) do
+            out_count_overflows.add(1) if output.@out_count > output.buffer_size
+          end
+        ensure
+          done.send(nil)
+        end
+      end
+      writers.times { done.receive }
     end
   end
 
@@ -161,12 +188,22 @@ require "../../spec_helper"
     getter secret : String
     getter length : Int32
     getter raise_at : Int32?
+    # Fibers writing the response at once; with more than one, the body is
+    # their `SlotFuzzRecords`.
+    getter writers : Int32
 
-    def initialize(@token, @secret, @length, @raise_at)
+    def initialize(@token, @secret, @length, @raise_at, @writers = 1)
+    end
+
+    # Whether *response* carries exactly this request's own bytes.
+    def own_body?(response : SlotFuzzResponse) : Bool
+      return response.body == expected_body(response) if @writers == 1
+      SlotFuzzRecords.mismatch(@secret, @writers, response.body).nil?
     end
 
     def to_wire : String
       raise_header = (raise_at = @raise_at) ? "X-Raise-At: #{raise_at}\r\n" : ""
+      raise_header += "X-Writers: #{@writers}\r\n" if @writers > 1
       "POST /pair/#{@token}/#{@secret}?q=#{@secret} HTTP/1.1\r\nHost: fuzz\r\nX-Token: #{@token}\r\nX-Secret: #{@secret}\r\n" \
       "X-Length: #{@length}\r\n#{raise_header}Content-Length: #{@secret.bytesize}\r\n\r\n#{@secret}"
     end
@@ -222,7 +259,9 @@ require "../../spec_helper"
   private class SlotFuzzRun
     getter pairs_run = 0
 
-    def initialize(@list_of_servers : Array(SlotFuzzServer), @random : Random)
+    # With *several_writers*, every request's response is written by 2 to 4
+    # fibers at once.
+    def initialize(@list_of_servers : Array(SlotFuzzServer), @random : Random, @several_writers : Bool = false)
       @idle_connections = {} of SlotFuzzServer => Array(TCPSocket)
     end
 
@@ -245,6 +284,9 @@ require "../../spec_helper"
     private def fuzz_request(token : String, long : Bool) : SlotFuzzRequest
       buffer = 16_384
       length = long ? 1 + @random.rand(3 * buffer) : 1 + @random.rand(buffer // 4)
+      if @several_writers
+        return SlotFuzzRequest.new(token, SlotFuzz.secret(@random), length, nil, 2 + @random.rand(3))
+      end
       raise_at = @random.rand(5) == 0 ? @random.rand(length) + 1 : nil
       SlotFuzzRequest.new(token, SlotFuzz.secret(@random), length, raise_at)
     end
@@ -327,7 +369,7 @@ require "../../spec_helper"
         other_pair = list_of_results.find { |candidate, _| !candidate.same?(request) }
         fail(server, request, "the pair has no other request") unless other_pair
         other = other_pair[0]
-        fail(server, request, "body differs from its own bytes (status #{response.status})") unless response.body == request.expected_body(response)
+        fail(server, request, "body differs from its own bytes (status #{response.status}, #{request.writers} writers)") unless request.own_body?(response)
         # The body matched its own bytes exactly above; the head is scanned.
         fail(server, request, "the other request's secret is in its response head") if SlotFuzz.leaks?(other.secret, response.head)
         fail(server, request, "a poison marker is in its response") if response.raw.includes?(Amber::Server::POISON_MARKER)
@@ -385,9 +427,9 @@ require "../../spec_helper"
     ]
   end
 
-  private def run_fuzz(context : Fiber::ExecutionContext? = nil, seed_offset : UInt64 = 0_u64) : Nil
+  private def run_fuzz(context : Fiber::ExecutionContext? = nil, seed_offset : UInt64 = 0_u64, several_writers : Bool = false) : Nil
     list_of_servers = fuzz_servers(context)
-    run = SlotFuzzRun.new(list_of_servers, Random::PCG32.new(SlotFuzz.seed &+ seed_offset))
+    run = SlotFuzzRun.new(list_of_servers, Random::PCG32.new(SlotFuzz.seed &+ seed_offset), several_writers)
     begin
       run.run(SlotFuzz.pair_count)
     ensure
@@ -395,6 +437,7 @@ require "../../spec_helper"
     end
     run.pairs_run.should eq SlotFuzz.pair_count
     list_of_servers.each do |server|
+      server.handler.out_count_overflows.get.should eq 0
       if pool = server.pool
         await_all_slots_free(pool)
       end
@@ -486,6 +529,10 @@ require "../../spec_helper"
       run_fuzz(Fiber::ExecutionContext::Parallel.new("slot-fuzz", 4), 1_u64)
     end
 
+    it "keeps every response's bytes its own with several writers per response, with the servers on 4 threads" do
+      run_fuzz(Fiber::ExecutionContext::Parallel.new("slot-fuzz-writers", 4), 3_u64, several_writers: true)
+    end
+
     it "refuses every write and every connection write from a kept response, and leaves the next response's bytes as they were" do
       pool = poisoned_pool(1)
       kept_channel = Channel(HTTP::Server::Response).new(1)
@@ -504,6 +551,7 @@ require "../../spec_helper"
             -> { kept.upgrade { |_io| } },
             -> { kept.respond_with_status(:ok) },
             -> { kept.reset },
+            -> { kept.upgrade_handler = ->(_io : IO) { }; nil },
           }.each do |attempt|
             attempt.call
             list_of_refusals << "accepted"
@@ -520,7 +568,7 @@ require "../../spec_helper"
       output = IO::Memory.new
       loop.process(IO::Memory.new("GET /a HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\n\r\n"), output)
 
-      results.receive.should eq ["refused", "refused", "refused", "refused"]
+      results.receive.should eq ["refused", "refused", "refused", "refused", "refused"]
       wire = IO::Memory.new(output.to_s)
       read_framed_response(wire).body.should eq "a"
       second = read_framed_response(wire)
@@ -529,6 +577,50 @@ require "../../spec_helper"
       second.raw.should_not contain("X-Leak")
       wire.gets_to_end.should eq ""
       pool.all_slots_free?.should be_true
+    end
+
+    it "refuses an upgrade from a fiber kept from the request while the loop is flushing its response, so nothing reaches the wire after it and the connection is not handed off" do
+      pool = poisoned_pool(1)
+      call_upgrade = Channel(Nil).new(1)
+      upgrade_ending = Channel(String).new(1)
+      handed_off = Atomic(Bool).new(false)
+      loop = Amber::Server::RequestLoop.new(pool) do |context|
+        response = context.response
+        if context.request.path == "/a"
+          spawn do
+            call_upgrade.receive
+            response.upgrade { |_io| handed_off.set(true) }
+            upgrade_ending.send("upgraded")
+          rescue IO::Error
+            upgrade_ending.send("refused")
+          end
+          # Written at the close, where the connection holds it at its gate.
+          response.print "SUSPEND-BODY-OF-A"
+        else
+          response.print "b"
+        end
+      end
+      connection = GatedConnection.new("GET /a HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\n\r\n")
+      process_done = Channel(Nil).new(1)
+      spawn do
+        loop.process(connection)
+        process_done.send(nil)
+      end
+      connection.reached_gate.receive
+      call_upgrade.send(nil)
+      sleep 20.milliseconds
+      connection.gate.send(nil)
+      upgrade_ending.receive.should eq "refused"
+      process_done.receive
+
+      handed_off.get.should be_false
+      wire = IO::Memory.new(connection.output.to_s)
+      read_framed_response(wire).body.should eq "SUSPEND-BODY-OF-A"
+      second = read_framed_response(wire)
+      second.body.should eq "b"
+      second.raw.should_not contain("SUSPEND")
+      wire.gets_to_end.should eq ""
+      await_all_slots_free(pool)
     end
 
     {false, true}.each do |exhausted|
