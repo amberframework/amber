@@ -131,6 +131,8 @@ module Amber::HTTP2
     @list_of_streams_waiting_for_window = Set(Stream).new
     @list_of_streams_waiting_for_queue = Set(Stream).new
     @queued_bytesize = 0
+    # The writer's copy of what the core queued, borrowed from `BufferPool`
+    # while the writer holds the right to write; empty otherwise.
     @outbound_copy = Bytes.empty
     # Signaled once the teardown (see `#tear_down`) is done.
     @writer_stopped = Channel(Nil).new(1)
@@ -183,8 +185,9 @@ module Amber::HTTP2
     @is_inline_tunnel_waiting = false
     # Set once a read of the inline tunnel's handler saw the socket end.
     @has_read_to_end = false
-    # One buffer per connection: a reader that handed reading off never
-    # reads again, so its successor reads into the same one.
+    # One buffer per connection, for a socket that cannot be waited on
+    # without one (see `#read_socket`): a reader that handed reading off
+    # never reads again, so its successor reads into the same one.
     @read_buffer = ReadBuffer.new
     # Called once the connection is over (see `#when_over`).
     @when_over : Proc(Nil)? = nil
@@ -594,20 +597,15 @@ module Amber::HTTP2
     # reaches the handler): either way the handler leaves its socket read,
     # so reading can be handed off again, and the teardown starts.
     private def read_socket_for_inline_tunnel : Nil
-      read_buffer = @read_buffer
-      buffer = read_buffer.bytes
       has_read_bytes = false
       begin
-        count = begin
-          @socket.read(buffer)
+        begin
+          read_socket do |bytes|
+            receive(bytes)
+            has_read_bytes = true
+          end
         rescue error : IO::Error
           Log.debug { "HTTP/2 connection read ended: #{error.message}" }
-          0
-        end
-        if count > 0
-          receive(buffer[0, count])
-          read_buffer.record_read(count)
-          has_read_bytes = true
         end
       ensure
         @lock.synchronize do
@@ -623,6 +621,37 @@ module Amber::HTTP2
           end
         end
         wake_writer unless has_read_bytes
+      end
+    end
+
+    # Reads the socket once and yields the bytes that arrived; returns their
+    # count, 0 at the end of the stream (without yielding). A socket that
+    # can wait without a buffer (TLS: `PlaintextWait`) is waited on first,
+    # and the bytes are read into a buffer borrowed from `BufferPool` and
+    # given back once the block returns, so a connection waiting for its
+    # client holds no read buffer. Any other socket reads into the
+    # connection's own `ReadBuffer`. The core keeps no view of the bytes
+    # (Mica copies the part of a frame still incomplete).
+    private def read_socket(& : Bytes ->) : Int32
+      if waiting_bytesize = PlaintextWait.wait_for_plaintext(@socket)
+        return 0 if waiting_bytesize == 0
+        buffer = BufferPool::INSTANCE.take(Math.min(waiting_bytesize, BufferPool::LARGE_BYTESIZE))
+        begin
+          count = @socket.read(buffer[0, Math.min(waiting_bytesize, buffer.size)])
+          yield buffer[0, count] if count > 0
+          count
+        ensure
+          BufferPool::INSTANCE.give_back(buffer)
+        end
+      else
+        read_buffer = @read_buffer
+        buffer = read_buffer.bytes
+        count = @socket.read(buffer)
+        if count > 0
+          yield buffer[0, count]
+          read_buffer.record_read(count)
+        end
+        count
       end
     end
 
@@ -709,15 +738,12 @@ module Amber::HTTP2
           return false unless serve_inline(stream, generation)
         end
       end
-      read_buffer = @read_buffer
       loop do
         # The inline tunnel's handler, reading in this fiber, saw the end.
         break if @has_read_to_end
-        buffer = read_buffer.bytes
-        count = @socket.read(buffer)
+        stream = nil
+        count = read_socket { |bytes| stream = receive(bytes) }
         break if count == 0
-        stream = receive(buffer[0, count])
-        read_buffer.record_read(count)
         if stream
           return false unless serve_inline(stream, generation)
         elsif hand_reading_back_to_inline_tunnel
@@ -1211,7 +1237,8 @@ module Amber::HTTP2
         # lock and written without it.
         @core.data_to_send do |queued|
           if @outbound_copy.size < queued.size
-            @outbound_copy = Bytes.new(Math.max(queued.size, @outbound_copy.size * 2))
+            give_back_outbound_copy
+            @outbound_copy = BufferPool::INSTANCE.take(queued.size)
           end
           copy = @outbound_copy[0, queued.size]
           copy.copy_from(queued)
@@ -1224,10 +1251,21 @@ module Amber::HTTP2
         must_tear_down = false
         if copy.empty?
           @is_writing = false
+          # The writer lets go of its buffer with the right to write, so a
+          # connection at rest keeps none.
+          give_back_outbound_copy
           must_tear_down = take_teardown
         end
         {copy, must_tear_down}
       end
+    end
+
+    # Gives the writer's buffer back to `BufferPool`. Runs under the lock,
+    # in the fiber that holds the right to write.
+    private def give_back_outbound_copy : Nil
+      return if @outbound_copy.empty?
+      BufferPool::INSTANCE.give_back(@outbound_copy)
+      @outbound_copy = Bytes.empty
     end
 
     # Half-closes the connection (a TCP or UNIX socket shuts down its write

@@ -10,7 +10,10 @@ module Amber::HTTP2
   # window as the request body does, and a write waits while the client's
   # window or the connection's outbound queue is full. Writes gather in a
   # buffer that leaves at `flush` (a WebSocket frame's header and payload go
-  # out as one DATA frame) or once it holds `WRITE_BUFFER_BYTESIZE`.
+  # out as one DATA frame) or once it holds `WRITE_BUFFER_BYTESIZE`. The
+  # buffer is borrowed from `BufferPool` at the first write after a flush
+  # and given back once its bytes left, so a tunnel between messages holds
+  # none.
   # `close` sends what is buffered with END_STREAM, ending the server's side
   # of the stream; the client's side ends with its own END_STREAM, which a
   # read sees as the end of the stream.
@@ -28,7 +31,10 @@ module Amber::HTTP2
     # `flush`: one DATA frame at the default SETTINGS_MAX_FRAME_SIZE.
     WRITE_BUFFER_BYTESIZE = 16_384
 
-    @write_buffer = IO::Memory.new
+    # The borrowed buffer and how many of its bytes wait for `flush`;
+    # empty between messages.
+    @write_buffer = Bytes.empty
+    @buffered_bytesize = 0
     # Serializes writers, so the bytes of one flush leave together.
     @write_lock = Mutex.new
     @is_closed = false
@@ -79,8 +85,8 @@ module Amber::HTTP2
       return if slice.empty?
       @write_lock.synchronize do
         raise IO::Error.new("Closed stream") if @is_closed
-        @write_buffer.write(slice)
-        send_buffered(ends_stream: false) if @write_buffer.bytesize >= WRITE_BUFFER_BYTESIZE
+        hold(slice)
+        send_buffered(ends_stream: false) if @buffered_bytesize >= WRITE_BUFFER_BYTESIZE
       end
     end
 
@@ -113,10 +119,33 @@ module Amber::HTTP2
     # Sends the buffered bytes on the stream, waiting for flow control. Runs
     # under the write lock.
     private def send_buffered(ends_stream : Bool) : Nil
-      bytes = @write_buffer.to_slice
+      bytes = @write_buffer[0, @buffered_bytesize]
       return if bytes.empty? && !ends_stream
+      # The core copies the bytes into its outbound queue before this
+      # returns, so the buffer can go back at once.
       @stream.send_response_body(bytes, ends_stream, @write_timeout)
-      @write_buffer.clear
+      @buffered_bytesize = 0
+      give_back_write_buffer
+    end
+
+    # Copies *slice* after the buffered bytes, first borrowing a buffer large
+    # enough for both. Runs under the write lock.
+    private def hold(slice : Bytes) : Nil
+      needed = @buffered_bytesize + slice.size
+      if needed > @write_buffer.size
+        grown = BufferPool::INSTANCE.take(needed)
+        grown.to_unsafe.copy_from(@write_buffer.to_unsafe, @buffered_bytesize)
+        give_back_write_buffer
+        @write_buffer = grown
+      end
+      (@write_buffer + @buffered_bytesize).copy_from(slice)
+      @buffered_bytesize = needed
+    end
+
+    private def give_back_write_buffer : Nil
+      return if @write_buffer.empty?
+      BufferPool::INSTANCE.give_back(@write_buffer)
+      @write_buffer = Bytes.empty
     end
   end
 end
