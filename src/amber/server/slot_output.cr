@@ -51,6 +51,7 @@ module Amber
       # WebSocket, which can stay open for hours) holds no response buffer
       # while it runs. `RequestLoop` calls it once the last response is
       # retired; a later `#bind` would make a fresh buffer.
+      # :nodoc:
       def stop_holding_the_connection_lease : Nil
         connection_lease = @connection_lease
         @connection_lease = nil

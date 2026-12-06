@@ -249,6 +249,12 @@ module Amber
       # connection's fiber stack can keep the lease from ever being collected
       # while the WebSocket runs. Nulling the lease's own pointer leaves that
       # word holding only the small lease object.
+      #
+      # Only `RequestSlotSource#stop_holding_the_connection_lease` and
+      # `SlotOutput#let_go_of_its_heap_buffer` call it, once the response
+      # that wrote on the lease is retired; a lease an output may still
+      # write on keeps its buffer.
+      # :nodoc:
       def let_go_of_the_buffer_unless_bound : Bool
         current = @word.get
         return false unless current & (RELEASED_BIT | WRITER_MASK) == RELEASED_BIT
