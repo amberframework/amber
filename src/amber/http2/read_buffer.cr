@@ -31,18 +31,27 @@ module Amber::HTTP2
     # go: a large body sent in pieces keeps it.
     SMALL_READS_BEFORE_SHRINKING = 16
 
-    # The buffer the next read goes into.
-    getter bytes : Bytes = Bytes.new(SMALL_BYTESIZE)
+    @bytes = Bytes.empty
+
+    # The buffer the next read goes into, made at the first read: a
+    # connection on a TLS socket reads into buffers it borrows (see
+    # `ServeConnection#read_socket`) and never makes this one.
+    def bytes : Bytes
+      @bytes = Bytes.new(SMALL_BYTESIZE) if @bytes.empty?
+      @bytes
+    end
 
     @small_reads_in_a_row = 0
 
     # Sizes the buffer for the next read from *count*, the bytes the last
     # read put in `#bytes`.
     def record_read(count : Int32) : Nil
-      if count == @bytes.size && @bytes.size < LARGE_BYTESIZE
+      # A buffer not made yet is the small one.
+      bytesize = @bytes.empty? ? SMALL_BYTESIZE : @bytes.size
+      if count == bytesize && bytesize < LARGE_BYTESIZE
         @bytes = Bytes.new(LARGE_BYTESIZE)
         @small_reads_in_a_row = 0
-      elsif @bytes.size > SMALL_BYTESIZE
+      elsif bytesize > SMALL_BYTESIZE
         if count > SMALL_BYTESIZE
           @small_reads_in_a_row = 0
         else

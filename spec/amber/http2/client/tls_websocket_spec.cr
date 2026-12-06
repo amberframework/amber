@@ -69,4 +69,9 @@ describe "Amber::HTTP2::Client#open_websocket over TLS 1.3" do
     outcome = TLSWebSocketProbe.outcome
     outcome.value_for("ws_with_gets").should eq("echo n0,echo n1,echo n2 hello 1"), outcome.output
   end
+
+  it "holds no read, outbound or tunnel buffer on a lone WebSocket between messages" do
+    outcome = TLSWebSocketProbe.outcome
+    outcome.value_for("ws_at_rest").should eq("read=0 outbound_copy=0 core_outbound=0 parser=0 tunnel=0 streams=1"), outcome.output
+  end
 end

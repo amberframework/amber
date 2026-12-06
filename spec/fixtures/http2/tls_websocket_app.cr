@@ -40,6 +40,31 @@ private class TLSWebSocketEchoHandler
   end
 end
 
+# Records each connection the server serves, so the fixture can look at
+# what a connection holds between messages.
+class Amber::HTTP2::ServeConnection
+  class_getter list_of_served_connections = [] of Amber::HTTP2::ServeConnection
+
+  def perform : Nil
+    self.class.list_of_served_connections << self
+    previous_def
+  end
+
+  # The bytes of each buffer the connection holds now.
+  def held_buffer_report : String
+    tunnel_bytesize = 0
+    @streams.each_value do |stream|
+      if tunnel = stream.tunnel
+        tunnel_bytesize += tunnel.@write_buffer.size
+      end
+    end
+    core_outbound = @core.@outbound
+    core_outbound_bytesize = core_outbound ? core_outbound.@capacity : 0
+    "read=#{@read_buffer.@bytes.size} outbound_copy=#{@outbound_copy.size} core_outbound=#{core_outbound_bytesize} " \
+    "parser=#{@core.@parser.retained_bytesize} tunnel=#{tunnel_bytesize} streams=#{@streams.size}"
+  end
+end
+
 def client_context(ca_file : String) : ::Beryl::TLS::Context::Client
   context = ::Beryl::TLS::Context::Client.new
   context.ca_certificates = ca_file
@@ -84,4 +109,19 @@ report("ws_with_gets") do
   "#{replies.join(",")} #{hello} #{server.http2_connection_count}"
 end
 client.close
+
+# A lone WebSocket between messages: the connection waits on Beryl's
+# plaintext and holds no read, outbound or tunnel buffer.
+rest_client = Amber::HTTP2::Client.new("localhost", address.port, client_context(ca_file))
+report("ws_at_rest") do
+  session = rest_client.open_websocket("/echo")
+  session.send("rest " + "x" * 3_000)
+  session.receive
+  # The server's handler goes back to waiting for the next message.
+  sleep 100.milliseconds
+  report = Amber::HTTP2::ServeConnection.list_of_served_connections.last.held_buffer_report
+  session.close
+  report
+end
+rest_client.close
 server.close
