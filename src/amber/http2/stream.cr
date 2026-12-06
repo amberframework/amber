@@ -138,7 +138,9 @@ module Amber::HTTP2
     # ends; the tunnel is closed for good on every path.
     # collar: none, called only by #run_handler inside #serve; the S4a and S5a cases of websocket_over_http2_spec.cr drive it
     private def hand_off_to_tunnel(upgrade_handler : IO ->, body : RequestBody, response : StreamResponse) : Nil
-      unless @connection.give_back_response(response)
+      # The tunnel writes no response: its output goes back to the server's
+      # pool now, not to the connection as a spare it would keep for hours.
+      unless @connection.give_back_response_before_tunnel(response)
         @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
         return
       end
