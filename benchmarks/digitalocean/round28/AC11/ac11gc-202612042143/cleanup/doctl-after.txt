@@ -1,0 +1,24 @@
+checked_at 2026-12-04T22:13:59Z
+
+$ doctl compute droplet list --tag-name amber-capacity-ac11gc-202612042143
+ID    Name    Status
+
+this session's VPC remaining: none
+
+for reference, every droplet tagged amber-capacity (other running sessions' included):
+$ doctl compute droplet list --tag-name amber-capacity
+ID           Name                                                             Status    Tags
+626523171    amber-capacity-ac11gc-202612042205-p1-target-exp202612050105     active    amber-capacity,amber-capacity-ac11gc-202612042205
+626523172    amber-capacity-ac11gc-202612042205-p1-loadgen-exp202612050105    active    amber-capacity,amber-capacity-ac11gc-202612042205
+626522941    amber-capacity-ac6-202612042204-p2-target-exp202612050104        active    amber-capacity,amber-capacity-ac6-202612042204
+626522933    amber-capacity-ac6-202612042204-p3-loadgen-exp202612050104       active    amber-capacity,amber-capacity-ac6-202612042204
+626522930    amber-capacity-ac6-202612042204-calibration-exp202612050104      active    amber-capacity,amber-capacity-ac6-202612042204
+626522937    amber-capacity-ac6-202612042204-p3-target-exp202612050104        active    amber-capacity,amber-capacity-ac6-202612042204
+626522932    amber-capacity-ac6-202612042204-p1-target-exp202612050104        active    amber-capacity,amber-capacity-ac6-202612042204
+626522934    amber-capacity-ac6-202612042204-p2-loadgen-exp202612050104       active    amber-capacity,amber-capacity-ac6-202612042204
+626522927    amber-capacity-ac6-202612042204-p1-loadgen-exp202612050104       active    amber-capacity,amber-capacity-ac6-202612042204
+626515118    amber-capacity-ac11-202612042137-p2-loadgen-exp202612050037      active    amber-capacity,amber-capacity-ac11-202612042137
+626515116    amber-capacity-ac11-202612042137-p2-target-exp202612050037       active    amber-capacity,amber-capacity-ac11-202612042137
+626515117    amber-capacity-ac11-202612042137-p1-loadgen-exp202612050037      active    amber-capacity,amber-capacity-ac11-202612042137
+626515114    amber-capacity-ac11-202612042137-p1-target-exp202612050037       active    amber-capacity,amber-capacity-ac11-202612042137
+

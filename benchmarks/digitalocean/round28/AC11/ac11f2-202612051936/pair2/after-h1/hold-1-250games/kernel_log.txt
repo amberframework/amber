@@ -1,0 +1,7 @@
+2026-12-05T20:02:01+00:00 amber-capacity-ac11f2-202612051936-p2-target-exp202612052236 kernel: systemd invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0
+2026-12-05T20:02:01+00:00 amber-capacity-ac11f2-202612051936-p2-target-exp202612052236 kernel:  oom_kill_process+0x118/0x280
+2026-12-05T20:02:01+00:00 amber-capacity-ac11f2-202612051936-p2-target-exp202612052236 kernel:  ? oom_evaluate_task+0x143/0x1e0
+2026-12-05T20:02:01+00:00 amber-capacity-ac11f2-202612051936-p2-target-exp202612052236 kernel:  __alloc_pages_may_oom+0x10c/0x1d0
+2026-12-05T20:02:01+00:00 amber-capacity-ac11f2-202612051936-p2-target-exp202612052236 kernel: [  pid  ]   uid  tgid total_vm      rss rss_anon rss_file rss_shmem pgtables_bytes swapents oom_score_adj name
+2026-12-05T20:02:01+00:00 amber-capacity-ac11f2-202612051936-p2-target-exp202612052236 kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/system.slice/game-relay.service,task=game_relay_afte,pid=5200,uid=0
+2026-12-05T20:02:01+00:00 amber-capacity-ac11f2-202612051936-p2-target-exp202612052236 kernel: Out of memory: Killed process 5200 (game_relay_afte) total-vm:16599100kB, anon-rss:182388kB, file-rss:2560kB, shmem-rss:0kB, UID:0 pgtables:8432kB oom_score_adj:0

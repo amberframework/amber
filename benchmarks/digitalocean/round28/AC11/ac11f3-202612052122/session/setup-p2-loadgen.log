@@ -1,0 +1,23 @@
+Failed to stop iperf3.service: Unit iperf3.service not loaded.
+
+Running kernel seems to be up-to-date.
+
+Restarting services...
+ /etc/needrestart/restart.d/systemd-manager
+ systemctl restart packagekit.service ssh.service systemd-journald.service systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-udevd.service udisks2.service
+
+Service restarts being deferred:
+ systemctl restart systemd-logind.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ user manager service: systemd[2826]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+apt pinned install ok: 78 packages
+verified oha 6fc16b5f9901fd2266b1a2b49b1689f76f91ddc7c96f2d0d08b161a870f7ef18
+verified flamegraph-stackcollapse-perf 74faa47a29d8df07cb06731dfd8bb94dc4c165b9d811ac6b4c9449eea2ac25d8
+verified flamegraph-svg 088f82e6848a4f12a56e1e8e8170ee6761fccf12e5615cd64630f6b087c99ea7
+installed D-new in 163 s
+loadgen ready builder=yes

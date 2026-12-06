@@ -1,0 +1,934 @@
+1796503036.016403 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 256 KiB after 0 bytes allocated
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew heap sections array to 32 elements
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Number of processors: 1
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Will retry suspend and restart signals if necessary
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Single marker thread, turning off parallel marking
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #1 after 0 allocated bytes
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #1 freed 0 bytes, heap 256 KiB (+ 0 KiB unmapped + 768 KiB internal)
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 0 ms 92791 ns (0 ms in average)
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 0% (0 KiB pointers + 0 KiB other)
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization entries; 0/0 short/long disappearing links alive
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 1115 ns + 0 ms 7890 ns
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 0 ms 135151 ns
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 3 granules (48 bytes)
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 4 granules (64 bytes)
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 2 granules (32 bytes)
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 2 entries
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 10 granules (160 bytes)
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 16 granules (256 bytes)
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 1 granules (16 bytes)
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 17 granules (272 bytes)
+1796503036.017384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 0 granules (0 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 42 granules (672 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 9 granules (144 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 5 granules (80 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 4 entries
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 14 granules (224 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 8 entries
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 7 granules (112 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 16 entries
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 13 granules (208 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 28 granules (448 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 50 granules (800 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 128 granules (2048 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 84 granules (1344 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 23 granules (368 bytes)
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 512 KiB after 112192 bytes allocated
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew dl table to 2 entries
+1796503036.019345 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 844 KiB after 278256 bytes allocated
+1796503036.021253 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 19 granules (304 bytes)
+1796503036.021608 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 64 granules (1024 bytes)
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 8 granules (128 bytes)
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 6 granules (96 bytes)
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #2 after 858528 allocated bytes
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #2 freed 0 bytes, heap 844 KiB (+ 0 KiB unmapped + 768 KiB internal)
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 0 ms 131469 ns (0 ms in average)
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 59% (244 KiB pointers + 260 KiB other)
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 16 finalization entries; 1/0 short/long disappearing links alive
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 1659 ns + 0 ms 27224 ns
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 0 ms 219721 ns
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 32 entries
+1796503036.022235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew dl table to 4 entries
+1796503036.024238 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew dl table to 8 entries
+1796503036.024238 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 1188 KiB after 281120 bytes allocated
+1796503036.024238 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 1848 KiB after 652240 bytes allocated
+1796503036.027107 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503036.027296 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #3 after 1535712 allocated bytes
+1796503036.027537 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #3 freed 165712 bytes, heap 1848 KiB (+ 0 KiB unmapped + 768 KiB internal)
+1796503036.027621 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 0 ms 328784 ns (0 ms in average)
+1796503036.027722 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 55% (283 KiB pointers + 746 KiB other)
+1796503036.028235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 21 finalization entries; 6/0 short/long disappearing links alive
+1796503036.028235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503036.028235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 2599 ns + 0 ms 108309 ns
+1796503036.028235 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 0 ms 577496 ns
+1796503036.029936 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 11 granules (176 bytes)
+1796503036.030082 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 21 granules (336 bytes)
+1796503036.031241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 2504 KiB after 596912 bytes allocated
+1796503036.031706 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew dl table to 16 entries
+1796503036.031912 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew dl table to 32 entries
+1796503036.032241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 64 entries
+1796503036.032241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 12 granules (192 bytes)
+1796503036.033239 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 15 granules (240 bytes)
+1796503036.033652 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503036.033790 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #4 after 1487712 allocated bytes
+1796503036.034094 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #4 freed 567664 bytes, heap 2504 KiB (+ 0 KiB unmapped + 768 KiB internal)
+1796503036.034189 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 0 ms 400058 ns (0 ms in average)
+1796503036.034310 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 59% (394 KiB pointers + 1096 KiB other)
+1796503036.035237 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 43 finalization entries; 23/0 short/long disappearing links alive
+1796503036.035237 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 1 finalization-ready objects; 0/0 short/long links cleared
+1796503036.035237 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 5108 ns + 0 ms 116481 ns
+1796503036.035237 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 0 ms 678146 ns
+1796503036.036265 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 3340 KiB after 981680 bytes allocated
+1796503036.036605 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 22 granules (352 bytes)
+1796503036.036750 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 32 granules (512 bytes)
+1796503036.036833 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 20 granules (320 bytes)
+1796503036.037192 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 2026-12-05T20:37:16.036217Z   INFO - amber.web_sockets.server: Socket listening at /sample_game/ws
+1796503046.772195 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503046.772195 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #5 after 1815024 allocated bytes
+1796503046.772195 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #5 freed 791952 bytes, heap 3340 KiB (+ 0 KiB unmapped + 768 KiB internal)
+1796503046.772195 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 0 ms 559064 ns (0 ms in average)
+1796503046.772195 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 70% (886 KiB pointers + 1468 KiB other)
+1796503046.772195 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 51 finalization entries; 23/0 short/long disappearing links alive
+1796503046.772195 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 11 finalization-ready objects; 0/0 short/long links cleared
+1796503046.772195 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 8949 ns + 0 ms 37625 ns
+1796503046.772195 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 0 ms 694436 ns
+1796503046.780339 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 4488 KiB after 357456 bytes allocated
+1796503046.780876 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Adding block map for size of 18 granules (288 bytes)
+1796503046.784584 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 128 entries
+1796503046.790272 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503046.790533 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #6 after 1477072 allocated bytes
+1796503046.791541 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #6 freed 512736 bytes, heap 4488 KiB (+ 0 KiB unmapped + 1024 KiB internal)
+1796503046.791654 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 1 ms 123507 ns (0 ms in average)
+1796503046.791802 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 66% (985 KiB pointers + 1992 KiB other)
+1796503046.791931 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 71 finalization entries; 25/0 short/long disappearing links alive
+1796503046.792051 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 8 finalization-ready objects; 0/0 short/long links cleared
+1796503046.792254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 17168 ns + 0 ms 187223 ns
+1796503046.792254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 1 ms 695730 ns
+1796503046.797764 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 5988 KiB after 687792 bytes allocated
+1796503046.810256 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503046.810256 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #7 after 2109216 allocated bytes
+1796503046.811639 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #7 freed 770272 bytes, heap 5988 KiB (+ 0 KiB unmapped + 1024 KiB internal)
+1796503046.811834 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 1 ms 999099 ns (0 ms in average)
+1796503046.812064 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 65% (1129 KiB pointers + 2821 KiB other)
+1796503046.813356 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 82 finalization entries; 25/0 short/long disappearing links alive
+1796503046.813356 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 14 finalization-ready objects; 0/0 short/long links cleared
+1796503046.813356 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 13142 ns + 0 ms 230473 ns
+1796503046.813356 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 2 ms 474781 ns
+1796503046.813356 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 8020 KiB after 47680 bytes allocated
+1796503046.832029 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503046.832624 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #8 after 2764544 allocated bytes
+1796503046.834622 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #8 freed 973792 bytes, heap 8020 KiB (+ 0 KiB unmapped + 1280 KiB internal)
+1796503046.835250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 2 ms 196504 ns (0 ms in average)
+1796503046.835250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 64% (1311 KiB pointers + 3891 KiB other)
+1796503046.835250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 99 finalization entries; 25/0 short/long disappearing links alive
+1796503046.835250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 15 finalization-ready objects; 0/0 short/long links cleared
+1796503046.835250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 14509 ns + 0 ms 84382 ns
+1796503046.835250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 2 ms 563864 ns
+1796503046.838243 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 10728 KiB after 326080 bytes allocated
+1796503046.852931 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 256 entries
+1796503046.857432 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503046.857796 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #9 after 3745841 allocated bytes
+1796503046.859842 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #9 freed 1266944 bytes, heap 10728 KiB (+ 0 KiB unmapped + 1280 KiB internal)
+1796503046.859985 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 2 ms 195399 ns (0 ms in average)
+1796503046.860187 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 63% (1560 KiB pointers + 5304 KiB other)
+1796503046.861024 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 118 finalization entries; 25/0 short/long disappearing links alive
+1796503046.861024 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 20 finalization-ready objects; 0/0 short/long links cleared
+1796503046.861024 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 17782 ns + 0 ms 241273 ns
+1796503046.861024 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 2 ms 743234 ns
+1796503046.865262 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 14340 KiB after 401840 bytes allocated
+1796503046.892742 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503046.894245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #10 after 4965104 allocated bytes
+1796503046.895413 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 4096 entries
+1796503046.895802 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 4096 entries
+1796503046.897748 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Recycle 61440/65536 scratch-allocated bytes at 0x76cd6e4b9020
+1796503046.897906 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew mark stack to 8192 frames
+1796503046.901241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #10 freed 1736272 bytes, heap 14400 KiB (+ 0 KiB unmapped + 1476 KiB internal)
+1796503046.901241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 7 ms 448578 ns (1 ms in average)
+1796503046.901241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 65% (1891 KiB pointers + 7609 KiB other)
+1796503046.901241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 138 finalization entries; 25/0 short/long disappearing links alive
+1796503046.901241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 21 finalization-ready objects; 0/0 short/long links cleared
+1796503046.901241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 27239 ns + 0 ms 151027 ns
+1796503046.901241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 7 ms 934536 ns
+1796503046.906860 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 19236 KiB after 985872 bytes allocated
+1796503047.829283 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503047.829283 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #11 after 6100224 allocated bytes
+1796503047.833621 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #11 freed 1820928 bytes, heap 19236 KiB (+ 0 KiB unmapped + 1732 KiB internal)
+1796503047.833814 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 5 ms 144768 ns (1 ms in average)
+1796503047.834177 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 63% (2246 KiB pointers + 9914 KiB other)
+1796503047.834464 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 159 finalization entries; 25/0 short/long disappearing links alive
+1796503047.834464 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 21 finalization-ready objects; 0/0 short/long links cleared
+1796503047.834464 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 24766 ns + 0 ms 382089 ns
+1796503047.834464 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 5 ms 987797 ns
+1796503051.472630 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 25652 KiB after 2171040 bytes allocated
+1796503060.359248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503060.359248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #12 after 7365088 allocated bytes
+1796503060.390553 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #12 freed 1908832 bytes, heap 25652 KiB (+ 0 KiB unmapped + 2500 KiB internal)
+1796503060.390553 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 4 ms 684046 ns (1 ms in average)
+1796503060.390553 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 46% (2226 KiB pointers + 9722 KiB other)
+1796503060.390553 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 159 finalization entries; 25/0 short/long disappearing links alive
+1796503060.390553 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503060.390553 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 14327 ns + 0 ms 363102 ns
+1796503060.390553 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 5 ms 485572 ns
+1796503073.368247 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503073.368247 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #13 after 7552864 allocated bytes
+1796503073.373450 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #13 freed 7553104 bytes, heap 25652 KiB (+ 0 KiB unmapped + 2500 KiB internal)
+1796503073.373701 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 6 ms 183658 ns (2 ms in average)
+1796503073.375248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 46% (2211 KiB pointers + 9592 KiB other)
+1796503073.375248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 159 finalization entries; 25/0 short/long disappearing links alive
+1796503073.375248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503073.375248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 22334 ns + 0 ms 426897 ns
+1796503073.375248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 7 ms 286330 ns
+1796503086.566248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503086.566248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #14 after 7695136 allocated bytes
+1796503086.570474 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #14 freed 7720224 bytes, heap 25652 KiB (+ 0 KiB unmapped + 2500 KiB internal)
+1796503086.570697 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 4 ms 819035 ns (2 ms in average)
+1796503086.571121 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 45% (2225 KiB pointers + 9525 KiB other)
+1796503086.571698 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 159 finalization entries; 25/0 short/long disappearing links alive
+1796503086.571698 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503086.571698 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 18045 ns + 0 ms 507720 ns
+1796503086.571698 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 6 ms 13766 ns
+1796503099.823244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503099.823244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #15 after 7750624 allocated bytes
+1796503099.826870 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #15 freed 7750080 bytes, heap 25652 KiB (+ 0 KiB unmapped + 2500 KiB internal)
+1796503099.827062 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 4 ms 777105 ns (2 ms in average)
+1796503099.827505 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 45% (2224 KiB pointers + 9535 KiB other)
+1796503099.827677 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 159 finalization entries; 25/0 short/long disappearing links alive
+1796503099.827751 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503099.828289 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 17957 ns + 0 ms 509815 ns
+1796503099.828289 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 6 ms 26245 ns
+1796503113.105317 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503113.105317 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #16 after 7737840 allocated bytes
+1796503113.109636 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #16 freed 7743632 bytes, heap 25652 KiB (+ 0 KiB unmapped + 2500 KiB internal)
+1796503113.109856 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 5 ms 487969 ns (2 ms in average)
+1796503113.110411 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 45% (2216 KiB pointers + 9418 KiB other)
+1796503113.110592 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 159 finalization entries; 25/0 short/long disappearing links alive
+1796503113.111557 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503113.111557 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 19226 ns + 0 ms 602656 ns
+1796503113.111557 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 6 ms 906967 ns
+1796503117.968269 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503117.968269 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #17 after 9427888 allocated bytes
+1796503117.974484 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #17 freed 8803728 bytes, heap 25652 KiB (+ 0 KiB unmapped + 2500 KiB internal)
+1796503117.975242 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 6 ms 551344 ns (2 ms in average)
+1796503117.975242 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 57% (2669 KiB pointers + 12123 KiB other)
+1796503117.975242 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 193 finalization entries; 25/0 short/long disappearing links alive
+1796503117.975242 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 33 finalization-ready objects; 0/0 short/long links cleared
+1796503117.975242 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 32184 ns + 0 ms 317050 ns
+1796503117.975242 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 7 ms 440717 ns
+1796503117.986926 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 34236 KiB after 1647184 bytes allocated
+1796503118.015252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 512 entries
+1796503118.071248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503118.072243 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #18 after 13355393 allocated bytes
+1796503118.080293 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 8192 entries
+1796503118.080293 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 8192 entries
+1796503118.080293 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 8192 entries
+1796503118.080293 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 8192 entries
+1796503118.080833 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 8192 entries
+1796503118.082524 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 8192 entries
+1796503118.082882 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 8192 entries
+1796503118.083311 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 8192 entries
+1796503118.091297 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Recycle 126976/131072 scratch-allocated bytes at 0x76cd696a22f0
+1796503118.091561 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew mark stack to 16384 frames
+1796503118.106857 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #18 freed 5584880 bytes, heap 34360 KiB (+ 0 KiB unmapped + 2888 KiB internal)
+1796503118.108421 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 36 ms 310303 ns (4 ms in average)
+1796503118.109100 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 61% (3534 KiB pointers + 17657 KiB other)
+1796503118.111245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 257 finalization entries; 25/0 short/long disappearing links alive
+1796503118.111245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 65 finalization-ready objects; 0/0 short/long links cleared
+1796503118.111245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 71208 ns + 0 ms 656827 ns
+1796503118.111245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 37 ms 842800 ns
+1796503120.589512 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 45816 KiB after 4154832 bytes allocated
+1796503129.279246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503129.279819 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #19 after 14189056 allocated bytes
+1796503129.288268 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #19 freed 4048928 bytes, heap 45816 KiB (+ 0 KiB unmapped + 3912 KiB internal)
+1796503129.289245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 9 ms 329611 ns (4 ms in average)
+1796503129.289245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 46% (3554 KiB pointers + 17781 KiB other)
+1796503129.289480 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 259 finalization entries; 25/0 short/long disappearing links alive
+1796503129.289621 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 2 finalization-ready objects; 0/0 short/long links cleared
+1796503129.289701 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 33542 ns + 0 ms 874268 ns
+1796503129.289798 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 11 ms 343754 ns
+1796503141.013248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503141.013248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #20 after 13513632 allocated bytes
+1796503141.020801 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #20 freed 13597648 bytes, heap 45816 KiB (+ 0 KiB unmapped + 3912 KiB internal)
+1796503141.021087 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 8 ms 501258 ns (5 ms in average)
+1796503141.021917 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 46% (3549 KiB pointers + 17658 KiB other)
+1796503141.022099 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 259 finalization entries; 25/0 short/long disappearing links alive
+1796503141.023312 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503141.023312 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 38141 ns + 0 ms 845258 ns
+1796503141.023312 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 10 ms 447846 ns
+1796503152.865259 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503152.867253 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #21 after 13649232 allocated bytes
+1796503152.876364 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #21 freed 13662816 bytes, heap 45816 KiB (+ 0 KiB unmapped + 3912 KiB internal)
+1796503152.876649 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 10 ms 172850 ns (5 ms in average)
+1796503152.877705 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 46% (3561 KiB pointers + 17568 KiB other)
+1796503152.877965 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 259 finalization entries; 25/0 short/long disappearing links alive
+1796503152.879245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503152.879245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 37428 ns + 1 ms 149208 ns
+1796503152.879245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 13 ms 219518 ns
+1796503164.814246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503164.814246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #22 after 13707088 allocated bytes
+1796503164.821782 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #22 freed 13726528 bytes, heap 45816 KiB (+ 0 KiB unmapped + 3912 KiB internal)
+1796503164.822050 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 8 ms 88907 ns (5 ms in average)
+1796503164.822788 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 45% (3554 KiB pointers + 17479 KiB other)
+1796503164.822981 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 259 finalization entries; 25/0 short/long disappearing links alive
+1796503164.824308 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503164.824308 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 28073 ns + 0 ms 804525 ns
+1796503164.824308 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 9 ms 910820 ns
+1796503176.801583 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503176.804254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #23 after 13805008 allocated bytes
+1796503176.813574 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #23 freed 13808704 bytes, heap 45816 KiB (+ 0 KiB unmapped + 3912 KiB internal)
+1796503176.813913 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 10 ms 361579 ns (5 ms in average)
+1796503176.815264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 45% (3561 KiB pointers + 17436 KiB other)
+1796503176.815264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 259 finalization entries; 25/0 short/long disappearing links alive
+1796503176.815264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503176.815264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 35046 ns + 1 ms 40151 ns
+1796503176.815264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 12 ms 682673 ns
+1796503188.856246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503188.856246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #24 after 13813424 allocated bytes
+1796503188.863827 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #24 freed 13810848 bytes, heap 45816 KiB (+ 0 KiB unmapped + 3912 KiB internal)
+1796503188.864050 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 8 ms 290681 ns (5 ms in average)
+1796503188.864810 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 45% (3560 KiB pointers + 17389 KiB other)
+1796503188.865014 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 259 finalization entries; 25/0 short/long disappearing links alive
+1796503188.865092 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503188.865153 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 28254 ns + 0 ms 846825 ns
+1796503188.865256 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 10 ms 491368 ns
+1796503189.295058 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503189.297243 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #25 after 16377488 allocated bytes
+1796503189.304561 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 16384 entries
+1796503189.309292 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Recycle 262144/262144 scratch-allocated bytes at 0x76cd16487000
+1796503189.309476 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew mark stack to 32768 frames
+1796503189.318244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #25 freed 15700720 bytes, heap 46072 KiB (+ 0 KiB unmapped + 4168 KiB internal)
+1796503189.318244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 21 ms 508282 ns (6 ms in average)
+1796503189.318244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 61% (4600 KiB pointers + 23700 KiB other)
+1796503189.318244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 338 finalization entries; 25/0 short/long disappearing links alive
+1796503189.318244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 79 finalization-ready objects; 0/0 short/long links cleared
+1796503189.318244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 51837 ns + 0 ms 413946 ns
+1796503189.318244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 22 ms 765120 ns
+1796503189.338633 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 61464 KiB after 3041552 bytes allocated
+1796503197.892244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503197.893169 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #26 after 19940992 allocated bytes
+1796503197.907397 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #26 freed 6452256 bytes, heap 61464 KiB (+ 0 KiB unmapped + 4936 KiB internal)
+1796503197.908359 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 14 ms 410367 ns (6 ms in average)
+1796503197.909075 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 49% (4937 KiB pointers + 25776 KiB other)
+1796503197.909300 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 359 finalization entries; 25/0 short/long disappearing links alive
+1796503197.909410 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 21 finalization-ready objects; 0/0 short/long links cleared
+1796503197.910253 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 55535 ns + 1 ms 673543 ns
+1796503197.910253 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 18 ms 306622 ns
+1796503207.286247 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503207.286247 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #27 after 15488816 allocated bytes
+1796503207.297725 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #27 freed 15693440 bytes, heap 61464 KiB (+ 0 KiB unmapped + 4936 KiB internal)
+1796503207.297972 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 11 ms 901383 ns (6 ms in average)
+1796503207.300251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 49% (4920 KiB pointers + 25653 KiB other)
+1796503207.300251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 359 finalization entries; 25/0 short/long disappearing links alive
+1796503207.300251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503207.300251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 36467 ns + 0 ms 944194 ns
+1796503207.300251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 14 ms 242190 ns
+1796503216.731262 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503216.732512 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #28 after 15673504 allocated bytes
+1796503216.744012 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #28 freed 15639936 bytes, heap 61464 KiB (+ 0 KiB unmapped + 4936 KiB internal)
+1796503216.745243 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 11 ms 767917 ns (6 ms in average)
+1796503216.745243 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 49% (4915 KiB pointers + 25639 KiB other)
+1796503216.745525 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 359 finalization entries; 25/0 short/long disappearing links alive
+1796503216.745613 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503216.745683 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 36690 ns + 1 ms 218036 ns
+1796503216.745763 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 15 ms 236148 ns
+1796503226.268254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503226.268254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #29 after 15720752 allocated bytes
+1796503226.293252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #29 freed 15707248 bytes, heap 61464 KiB (+ 0 KiB unmapped + 4936 KiB internal)
+1796503226.293558 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 26 ms 479980 ns (7 ms in average)
+1796503226.295814 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 49% (4923 KiB pointers + 25618 KiB other)
+1796503226.297241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 359 finalization entries; 25/0 short/long disappearing links alive
+1796503226.298239 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503226.298239 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 40653 ns + 2 ms 328861 ns
+1796503226.298239 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 31 ms 532393 ns
+1796503235.730139 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503235.733274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #30 after 15769456 allocated bytes
+1796503235.745767 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #30 freed 15739968 bytes, heap 61464 KiB (+ 0 KiB unmapped + 4936 KiB internal)
+1796503235.745989 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 13 ms 546725 ns (7 ms in average)
+1796503235.748286 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 49% (4930 KiB pointers + 25467 KiB other)
+1796503235.748286 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 359 finalization entries; 25/0 short/long disappearing links alive
+1796503235.748286 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503235.748286 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 44939 ns + 1 ms 203792 ns
+1796503235.748286 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 16 ms 496206 ns
+1796503245.132255 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503245.132255 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #31 after 15911264 allocated bytes
+1796503245.144794 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #31 freed 15913920 bytes, heap 61464 KiB (+ 0 KiB unmapped + 4936 KiB internal)
+1796503245.145035 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 13 ms 48522 ns (7 ms in average)
+1796503245.146165 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 49% (4926 KiB pointers + 25417 KiB other)
+1796503245.146513 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 359 finalization entries; 25/0 short/long disappearing links alive
+1796503245.146623 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503245.146698 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 53588 ns + 1 ms 254812 ns
+1796503245.146774 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 16 ms 141456 ns
+1796503254.732283 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503254.732998 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #32 after 15897360 allocated bytes
+1796503254.745488 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #32 freed 15938848 bytes, heap 61464 KiB (+ 0 KiB unmapped + 4936 KiB internal)
+1796503254.745700 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 12 ms 712745 ns (8 ms in average)
+1796503254.746799 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 49% (4923 KiB pointers + 25402 KiB other)
+1796503254.747103 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 359 finalization entries; 25/0 short/long disappearing links alive
+1796503254.747204 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503254.748237 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 33475 ns + 1 ms 258122 ns
+1796503254.748237 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 16 ms 333911 ns
+1796503260.445270 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503260.446535 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #33 after 18818736 allocated bytes
+1796503260.461251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #33 freed 18140080 bytes, heap 61464 KiB (+ 0 KiB unmapped + 4936 KiB internal)
+1796503260.461251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 13 ms 887663 ns (8 ms in average)
+1796503260.461620 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 56% (5509 KiB pointers + 29024 KiB other)
+1796503260.461862 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 407 finalization entries; 25/0 short/long disappearing links alive
+1796503260.461961 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 48 finalization-ready objects; 0/0 short/long links cleared
+1796503260.462071 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 43715 ns + 1 ms 412246 ns
+1796503260.463326 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 17 ms 573467 ns
+1796503260.924431 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503260.926905 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #34 after 13093152 allocated bytes
+1796503260.961253 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #34 freed 12811792 bytes, heap 61464 KiB (+ 0 KiB unmapped + 4936 KiB internal)
+1796503260.961518 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 34 ms 635839 ns (8 ms in average)
+1796503260.963684 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 65% (6261 KiB pointers + 34037 KiB other)
+1796503260.965241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 460 finalization entries; 25/0 short/long disappearing links alive
+1796503260.965241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 51 finalization-ready objects; 0/0 short/long links cleared
+1796503260.965241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 64003 ns + 2 ms 318051 ns
+1796503260.965241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 39 ms 336166 ns
+1796503263.050114 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 77848 KiB after 4718288 bytes allocated
+1796503269.414589 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503269.417124 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #35 after 18511392 allocated bytes
+1796503269.433323 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #35 freed 4653376 bytes, heap 77848 KiB (+ 0 KiB unmapped + 5960 KiB internal)
+1796503269.434246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 16 ms 373475 ns (9 ms in average)
+1796503269.434910 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 51% (6233 KiB pointers + 33751 KiB other)
+1796503269.436245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 460 finalization entries; 25/0 short/long disappearing links alive
+1796503269.436245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503269.436245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 41973 ns + 1 ms 612031 ns
+1796503269.436245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 19 ms 740719 ns
+1796503278.035246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503278.036498 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #36 after 18762016 allocated bytes
+1796503278.052047 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #36 freed 18790048 bytes, heap 77848 KiB (+ 0 KiB unmapped + 5960 KiB internal)
+1796503278.052291 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 15 ms 812960 ns (9 ms in average)
+1796503278.053573 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 51% (6218 KiB pointers + 33655 KiB other)
+1796503278.054282 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 460 finalization entries; 25/0 short/long disappearing links alive
+1796503278.054282 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503278.054282 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 42206 ns + 1 ms 357438 ns
+1796503278.054282 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 19 ms 687045 ns
+1796503286.772299 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503286.773892 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #37 after 18828624 allocated bytes
+1796503286.790248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #37 freed 18875696 bytes, heap 77848 KiB (+ 0 KiB unmapped + 5960 KiB internal)
+1796503286.790248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 15 ms 235488 ns (9 ms in average)
+1796503286.790659 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 51% (6214 KiB pointers + 33584 KiB other)
+1796503286.790915 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 460 finalization entries; 25/0 short/long disappearing links alive
+1796503286.791015 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503286.791090 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 32731 ns + 1 ms 763825 ns
+1796503286.791170 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 19 ms 718756 ns
+1796503295.512248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503295.513809 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #38 after 18952320 allocated bytes
+1796503295.529311 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #38 freed 18918016 bytes, heap 77848 KiB (+ 0 KiB unmapped + 5960 KiB internal)
+1796503295.530245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 15 ms 763915 ns (9 ms in average)
+1796503295.530906 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 51% (6226 KiB pointers + 33539 KiB other)
+1796503295.531159 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 460 finalization entries; 25/0 short/long disappearing links alive
+1796503295.531270 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503295.531350 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 44057 ns + 1 ms 556388 ns
+1796503295.531432 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 19 ms 984625 ns
+1796503304.286244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503304.289249 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #39 after 18988064 allocated bytes
+1796503304.303381 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #39 freed 18994752 bytes, heap 77848 KiB (+ 0 KiB unmapped + 5960 KiB internal)
+1796503304.303598 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 15 ms 470768 ns (9 ms in average)
+1796503304.304819 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 51% (6222 KiB pointers + 33521 KiB other)
+1796503304.306255 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 460 finalization entries; 25/0 short/long disappearing links alive
+1796503304.306255 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503304.306255 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 39707 ns + 1 ms 374749 ns
+1796503304.306255 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 19 ms 379579 ns
+1796503313.076254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503313.078584 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #40 after 18995440 allocated bytes
+1796503313.096201 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #40 freed 19015040 bytes, heap 77848 KiB (+ 0 KiB unmapped + 5960 KiB internal)
+1796503313.097243 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 17 ms 925136 ns (9 ms in average)
+1796503313.098094 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 50% (6225 KiB pointers + 33463 KiB other)
+1796503313.098349 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 460 finalization entries; 25/0 short/long disappearing links alive
+1796503313.098457 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503313.098529 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 54845 ns + 1 ms 785839 ns
+1796503313.098631 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 22 ms 660068 ns
+1796503321.927250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503321.928447 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #41 after 19059344 allocated bytes
+1796503321.943537 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #41 freed 19033776 bytes, heap 77848 KiB (+ 0 KiB unmapped + 5960 KiB internal)
+1796503321.943750 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 15 ms 320721 ns (10 ms in average)
+1796503321.945030 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 50% (6220 KiB pointers + 33414 KiB other)
+1796503321.946241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 460 finalization entries; 25/0 short/long disappearing links alive
+1796503321.946241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503321.946241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 37785 ns + 1 ms 415456 ns
+1796503321.946241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 19 ms 135906 ns
+1796503330.778682 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503330.781085 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #42 after 19167408 allocated bytes
+1796503330.796542 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #42 freed 19119200 bytes, heap 77848 KiB (+ 0 KiB unmapped + 5960 KiB internal)
+1796503330.796776 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 15 ms 725204 ns (10 ms in average)
+1796503330.798172 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 50% (6216 KiB pointers + 33343 KiB other)
+1796503330.798512 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 459 finalization entries; 25/0 short/long disappearing links alive
+1796503330.798685 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 1 finalization-ready objects; 0/0 short/long links cleared
+1796503330.798792 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 40182 ns + 1 ms 591915 ns
+1796503330.798883 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 19 ms 513808 ns
+1796503331.714269 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 1024 entries
+1796503331.845567 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503331.847973 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #43 after 22404785 allocated bytes
+1796503331.871124 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #43 freed 21231984 bytes, heap 77848 KiB (+ 0 KiB unmapped + 5960 KiB internal)
+1796503331.872371 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 23 ms 401125 ns (10 ms in average)
+1796503331.872973 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 62% (7472 KiB pointers + 41292 KiB other)
+1796503331.873289 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 554 finalization entries; 25/0 short/long disappearing links alive
+1796503331.873459 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 95 finalization-ready objects; 0/0 short/long links cleared
+1796503331.873583 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 199630 ns + 1 ms 718929 ns
+1796503331.875254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 27 ms 506465 ns
+1796503331.898011 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 94232 KiB after 1491920 bytes allocated
+1796503339.929132 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503339.932001 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #44 after 22758304 allocated bytes
+1796503339.952247 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #44 freed 8771600 bytes, heap 94232 KiB (+ 0 KiB unmapped + 6728 KiB internal)
+1796503339.952247 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 19 ms 769617 ns (10 ms in average)
+1796503339.955252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (7532 KiB pointers + 41823 KiB other)
+1796503339.955252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 559 finalization entries; 25/0 short/long disappearing links alive
+1796503339.955252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 5 finalization-ready objects; 0/0 short/long links cleared
+1796503339.955252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 59267 ns + 1 ms 922331 ns
+1796503339.955252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 23 ms 832627 ns
+1796503348.303693 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503348.306270 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #45 after 21418048 allocated bytes
+1796503348.326463 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #45 freed 21516800 bytes, heap 94232 KiB (+ 0 KiB unmapped + 6728 KiB internal)
+1796503348.327239 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 20 ms 490451 ns (10 ms in average)
+1796503348.328314 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (7527 KiB pointers + 41680 KiB other)
+1796503348.329274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 559 finalization entries; 25/0 short/long disappearing links alive
+1796503348.329274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503348.329274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 74318 ns + 1 ms 765015 ns
+1796503348.329274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 24 ms 321434 ns
+1796503356.627250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503356.631873 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #46 after 21634464 allocated bytes
+1796503356.678253 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #46 freed 21582416 bytes, heap 94232 KiB (+ 0 KiB unmapped + 6728 KiB internal)
+1796503356.680246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 46 ms 720289 ns (11 ms in average)
+1796503356.682539 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (7513 KiB pointers + 41637 KiB other)
+1796503356.682924 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 559 finalization entries; 25/0 short/long disappearing links alive
+1796503356.684256 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503356.684256 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 99462 ns + 4 ms 240281 ns
+1796503356.684256 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 55 ms 330417 ns
+1796503364.860245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503364.864372 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #47 after 21733200 allocated bytes
+1796503364.882796 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #47 freed 21716256 bytes, heap 94232 KiB (+ 0 KiB unmapped + 6728 KiB internal)
+1796503364.883043 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 20 ms 983102 ns (11 ms in average)
+1796503364.884824 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (7527 KiB pointers + 41580 KiB other)
+1796503364.886263 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 559 finalization entries; 25/0 short/long disappearing links alive
+1796503364.886263 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503364.886263 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 75927 ns + 1 ms 959492 ns
+1796503364.886263 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 26 ms 181875 ns
+1796503373.171247 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503373.172995 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #48 after 21803120 allocated bytes
+1796503373.193945 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #48 freed 21786336 bytes, heap 94232 KiB (+ 0 KiB unmapped + 6728 KiB internal)
+1796503373.194275 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 21 ms 297079 ns (12 ms in average)
+1796503373.195881 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (7522 KiB pointers + 41542 KiB other)
+1796503373.196188 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 559 finalization entries; 25/0 short/long disappearing links alive
+1796503373.196296 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503373.196371 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 57920 ns + 1 ms 786467 ns
+1796503373.196448 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 26 ms 252534 ns
+1796503381.636545 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503381.640248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #49 after 21756576 allocated bytes
+1796503381.659991 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #49 freed 21840656 bytes, heap 94232 KiB (+ 0 KiB unmapped + 6728 KiB internal)
+1796503381.661259 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 20 ms 854310 ns (12 ms in average)
+1796503381.662164 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 51% (7544 KiB pointers + 41456 KiB other)
+1796503381.662570 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 559 finalization entries; 25/0 short/long disappearing links alive
+1796503381.662666 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503381.662736 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 69737 ns + 2 ms 173951 ns
+1796503381.662811 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 25 ms 761406 ns
+1796503390.122268 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503390.124639 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #50 after 21837344 allocated bytes
+1796503390.147258 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #50 freed 21797424 bytes, heap 94232 KiB (+ 0 KiB unmapped + 6728 KiB internal)
+1796503390.147258 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 22 ms 39132 ns (12 ms in average)
+1796503390.148440 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 51% (7522 KiB pointers + 41456 KiB other)
+1796503390.148818 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 559 finalization entries; 25/0 short/long disappearing links alive
+1796503390.148903 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503390.150299 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 42367 ns + 2 ms 112659 ns
+1796503390.150299 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 27 ms 529122 ns
+1796503398.416250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503398.418406 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #51 after 21965712 allocated bytes
+1796503398.437287 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #51 freed 21864128 bytes, heap 94232 KiB (+ 0 KiB unmapped + 6728 KiB internal)
+1796503398.439268 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 19 ms 165955 ns (12 ms in average)
+1796503398.439268 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 51% (7522 KiB pointers + 41428 KiB other)
+1796503398.439549 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 559 finalization entries; 25/0 short/long disappearing links alive
+1796503398.439643 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503398.439720 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 62117 ns + 1 ms 917728 ns
+1796503398.439808 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 24 ms 290844 ns
+1796503403.239269 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503403.246265 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #52 after 25996336 allocated bytes
+1796503403.295697 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #52 freed 25332608 bytes, heap 94232 KiB (+ 0 KiB unmapped + 6728 KiB internal)
+1796503403.298316 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 52 ms 605893 ns (13 ms in average)
+1796503403.301254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 57% (8449 KiB pointers + 46157 KiB other)
+1796503403.301778 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 626 finalization entries; 25/0 short/long disappearing links alive
+1796503403.301938 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 64 finalization-ready objects; 0/0 short/long links cleared
+1796503403.302023 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 156665 ns + 4 ms 304484 ns
+1796503403.302113 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 64 ms 149194 ns
+1796503403.388284 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 110616 KiB after 7208752 bytes allocated
+1796503410.898004 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503410.904788 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #53 after 31870896 allocated bytes
+1796503410.937279 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 32768 entries
+1796503410.938241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 32768 entries
+1796503410.938241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 32768 entries
+1796503410.939315 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Mark stack overflow; current size: 32768 entries
+1796503410.965569 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Recycle 524288/524288 scratch-allocated bytes at 0x76cc9cb00000
+1796503410.967370 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew mark stack to 65536 frames
+1796503411.018632 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #53 freed 18122720 bytes, heap 111128 KiB (+ 0 KiB unmapped + 8264 KiB internal)
+1796503411.021368 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 115 ms 613065 ns (15 ms in average)
+1796503411.025262 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (9024 KiB pointers + 49918 KiB other)
+1796503411.025837 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 659 finalization entries; 25/0 short/long disappearing links alive
+1796503411.025994 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 36 finalization-ready objects; 0/0 short/long links cleared
+1796503411.026080 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 100031 ns + 5 ms 333924 ns
+1796503411.028243 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 125 ms 895689 ns
+1796503419.068277 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503419.072257 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #54 after 24843040 allocated bytes
+1796503419.098889 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #54 freed 24556192 bytes, heap 111128 KiB (+ 0 KiB unmapped + 8264 KiB internal)
+1796503419.099295 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 27 ms 691521 ns (15 ms in average)
+1796503419.102264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (9016 KiB pointers + 49771 KiB other)
+1796503419.102264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 659 finalization entries; 25/0 short/long disappearing links alive
+1796503419.102264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503419.102264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 97753 ns + 2 ms 561434 ns
+1796503419.102264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 34 ms 538052 ns
+1796503427.378257 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503427.388254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #55 after 24925360 allocated bytes
+1796503427.445274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #55 freed 25002512 bytes, heap 111128 KiB (+ 0 KiB unmapped + 8264 KiB internal)
+1796503427.445511 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 60 ms 735755 ns (16 ms in average)
+1796503427.449264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (8997 KiB pointers + 49678 KiB other)
+1796503427.449693 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 659 finalization entries; 25/0 short/long disappearing links alive
+1796503427.449768 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503427.451292 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 68707 ns + 4 ms 32596 ns
+1796503427.451292 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 71 ms 39472 ns
+1796503435.617254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503435.620275 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #56 after 25095744 allocated bytes
+1796503435.648044 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #56 freed 25067696 bytes, heap 111128 KiB (+ 0 KiB unmapped + 8264 KiB internal)
+1796503435.649256 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 28 ms 84037 ns (16 ms in average)
+1796503435.650199 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (9014 KiB pointers + 49645 KiB other)
+1796503435.650560 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 659 finalization entries; 25/0 short/long disappearing links alive
+1796503435.650646 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503435.650722 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 63684 ns + 2 ms 173605 ns
+1796503435.650803 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 34 ms 488920 ns
+1796503444.000248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503444.004249 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #57 after 25044608 allocated bytes
+1796503444.052408 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #57 freed 25103296 bytes, heap 111128 KiB (+ 0 KiB unmapped + 8264 KiB internal)
+1796503444.054297 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 48 ms 786413 ns (16 ms in average)
+1796503444.057260 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (9014 KiB pointers + 49561 KiB other)
+1796503444.059333 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 659 finalization entries; 25/0 short/long disappearing links alive
+1796503444.059333 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503444.059333 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 70537 ns + 3 ms 75420 ns
+1796503444.059333 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 59 ms 447158 ns
+1796503452.343275 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503452.346064 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #58 after 25210896 allocated bytes
+1796503452.373274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #58 freed 25142464 bytes, heap 111128 KiB (+ 0 KiB unmapped + 8264 KiB internal)
+1796503452.373274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 26 ms 664672 ns (17 ms in average)
+1796503452.375239 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (9019 KiB pointers + 49561 KiB other)
+1796503452.375606 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 659 finalization entries; 25/0 short/long disappearing links alive
+1796503452.376238 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503452.376238 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 60496 ns + 2 ms 824122 ns
+1796503452.376238 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 33 ms 344749 ns
+1796503460.637274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503460.639837 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #59 after 25254000 allocated bytes
+1796503460.664990 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #59 freed 25170448 bytes, heap 111128 KiB (+ 0 KiB unmapped + 8264 KiB internal)
+1796503460.666248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 25 ms 483772 ns (17 ms in average)
+1796503460.667316 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (9015 KiB pointers + 49524 KiB other)
+1796503460.667730 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 659 finalization entries; 25/0 short/long disappearing links alive
+1796503460.667833 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503460.667922 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 73979 ns + 2 ms 346295 ns
+1796503460.668025 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 31 ms 555787 ns
+1796503469.031280 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503469.033367 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #60 after 25290928 allocated bytes
+1796503469.055716 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #60 freed 25297296 bytes, heap 111128 KiB (+ 0 KiB unmapped + 8264 KiB internal)
+1796503469.055939 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 22 ms 586709 ns (17 ms in average)
+1796503469.057896 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 52% (9014 KiB pointers + 49484 KiB other)
+1796503469.058304 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 659 finalization entries; 25/0 short/long disappearing links alive
+1796503469.059288 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503469.059288 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 63134 ns + 2 ms 215201 ns
+1796503469.059288 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 28 ms 232396 ns
+1796503474.506271 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503474.511063 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #61 after 29209008 allocated bytes
+1796503474.565278 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #61 freed 28235680 bytes, heap 111128 KiB (+ 0 KiB unmapped + 8264 KiB internal)
+1796503474.565498 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 54 ms 455592 ns (17 ms in average)
+1796503474.569245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 57% (9768 KiB pointers + 54232 KiB other)
+1796503474.571328 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 719 finalization entries; 25/0 short/long disappearing links alive
+1796503474.571328 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 60 finalization-ready objects; 0/0 short/long links cleared
+1796503474.571328 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 101965 ns + 3 ms 989432 ns
+1796503474.571328 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 64 ms 756914 ns
+1796503474.791820 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 127512 KiB after 7929184 bytes allocated
+1796503482.353248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503482.355317 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #62 after 36051152 allocated bytes
+1796503482.382916 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #62 freed 22239280 bytes, heap 127512 KiB (+ 0 KiB unmapped + 9288 KiB internal)
+1796503482.383150 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 27 ms 846314 ns (18 ms in average)
+1796503482.385455 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (10325 KiB pointers + 57785 KiB other)
+1796503482.385923 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 759 finalization entries; 25/0 short/long disappearing links alive
+1796503482.386013 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 40 finalization-ready objects; 0/0 short/long links cleared
+1796503482.387261 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 98434 ns + 2 ms 537727 ns
+1796503482.387261 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 34 ms 512207 ns
+1796503490.659261 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503490.661799 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #63 after 28254192 allocated bytes
+1796503490.689462 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #63 freed 28462176 bytes, heap 127512 KiB (+ 0 KiB unmapped + 9288 KiB internal)
+1796503490.690293 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 27 ms 921817 ns (18 ms in average)
+1796503490.691895 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (10309 KiB pointers + 57730 KiB other)
+1796503490.692393 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 759 finalization entries; 25/0 short/long disappearing links alive
+1796503490.692534 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503490.693279 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 79203 ns + 2 ms 594171 ns
+1796503490.693279 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 34 ms 455164 ns
+1796503499.094252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503499.097312 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #64 after 28213632 allocated bytes
+1796503499.137252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #64 freed 28327232 bytes, heap 127512 KiB (+ 0 KiB unmapped + 9288 KiB internal)
+1796503499.137252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 38 ms 937298 ns (18 ms in average)
+1796503499.138717 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (10291 KiB pointers + 57664 KiB other)
+1796503499.139207 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 759 finalization entries; 25/0 short/long disappearing links alive
+1796503499.139387 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503499.139482 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 110250 ns + 2 ms 867087 ns
+1796503499.139590 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 46 ms 144449 ns
+1796503507.515250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503507.519279 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #65 after 28379552 allocated bytes
+1796503507.550375 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #65 freed 28337808 bytes, heap 127512 KiB (+ 0 KiB unmapped + 9288 KiB internal)
+1796503507.550641 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 31 ms 391540 ns (18 ms in average)
+1796503507.552887 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (10324 KiB pointers + 57644 KiB other)
+1796503507.553432 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 759 finalization entries; 25/0 short/long disappearing links alive
+1796503507.553532 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503507.554250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 73850 ns + 2 ms 614608 ns
+1796503507.554250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 39 ms 103359 ns
+1796503516.077859 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503516.082246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #66 after 28293584 allocated bytes
+1796503516.108384 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #66 freed 28370736 bytes, heap 127512 KiB (+ 0 KiB unmapped + 9288 KiB internal)
+1796503516.109380 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 26 ms 820497 ns (18 ms in average)
+1796503516.110856 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (10315 KiB pointers + 57510 KiB other)
+1796503516.111299 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 759 finalization entries; 25/0 short/long disappearing links alive
+1796503516.111417 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503516.112282 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 66956 ns + 2 ms 686169 ns
+1796503516.112282 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 32 ms 911627 ns
+1796503524.476123 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503524.481248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #67 after 28611696 allocated bytes
+1796503524.508549 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #67 freed 28488816 bytes, heap 127512 KiB (+ 0 KiB unmapped + 9288 KiB internal)
+1796503524.508772 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 28 ms 711952 ns (18 ms in average)
+1796503524.510923 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (10330 KiB pointers + 57575 KiB other)
+1796503524.511369 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 759 finalization entries; 25/0 short/long disappearing links alive
+1796503524.511467 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503524.512325 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 73826 ns + 2 ms 423076 ns
+1796503524.512325 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 34 ms 771784 ns
+1796503532.835714 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503532.840244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #68 after 28522960 allocated bytes
+1796503532.865004 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #68 freed 28493360 bytes, heap 127512 KiB (+ 0 KiB unmapped + 9288 KiB internal)
+1796503532.865250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 25 ms 972434 ns (19 ms in average)
+1796503532.867599 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (10323 KiB pointers + 57510 KiB other)
+1796503532.868241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 759 finalization entries; 25/0 short/long disappearing links alive
+1796503532.868241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503532.868241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 69776 ns + 2 ms 525616 ns
+1796503532.868241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 31 ms 713251 ns
+1796503541.296252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503541.304249 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #69 after 28552352 allocated bytes
+1796503541.360785 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #69 freed 28588480 bytes, heap 127512 KiB (+ 0 KiB unmapped + 9288 KiB internal)
+1796503541.362261 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 58 ms 235755 ns (19 ms in average)
+1796503541.366254 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (10311 KiB pointers + 57431 KiB other)
+1796503541.368347 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 759 finalization entries; 25/0 short/long disappearing links alive
+1796503541.368347 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503541.368347 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 72639 ns + 5 ms 544968 ns
+1796503541.368347 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 71 ms 683449 ns
+1796503546.017250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503546.019910 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #70 after 32907920 allocated bytes
+1796503546.051265 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #70 freed 31517136 bytes, heap 127512 KiB (+ 0 KiB unmapped + 9288 KiB internal)
+1796503546.051265 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 30 ms 66755 ns (19 ms in average)
+1796503546.052239 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 58% (11281 KiB pointers + 63657 KiB other)
+1796503546.052632 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 837 finalization entries; 25/0 short/long disappearing links alive
+1796503546.052809 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 76 finalization-ready objects; 0/0 short/long links cleared
+1796503546.052894 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 108431 ns + 2 ms 570968 ns
+1796503546.052968 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 36 ms 587159 ns
+1796503546.125278 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grow heap to 143896 KiB after 5644256 bytes allocated
+1796503554.064266 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503554.068795 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #71 after 36412624 allocated bytes
+1796503554.104671 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #71 freed 22892432 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503554.104896 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 36 ms 129932 ns (20 ms in average)
+1796503554.107243 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (11643 KiB pointers + 65899 KiB other)
+1796503554.108237 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 859 finalization entries; 25/0 short/long disappearing links alive
+1796503554.108237 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 24 finalization-ready objects; 0/0 short/long links cleared
+1796503554.108237 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 89693 ns + 2 ms 671839 ns
+1796503554.108237 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 44 ms 837479 ns
+1796503562.386249 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503562.390392 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #72 after 30990192 allocated bytes
+1796503562.424262 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #72 freed 31195776 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503562.424262 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 33 ms 312062 ns (20 ms in average)
+1796503562.426218 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (11636 KiB pointers + 65788 KiB other)
+1796503562.427240 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 859 finalization entries; 25/0 short/long disappearing links alive
+1796503562.427240 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503562.427240 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 66627 ns + 2 ms 969495 ns
+1796503562.427240 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 41 ms 48063 ns
+1796503570.780623 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503570.785242 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #73 after 31076080 allocated bytes
+1796503570.817141 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #73 freed 31102416 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503570.818379 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 32 ms 827513 ns (20 ms in average)
+1796503570.820145 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (11628 KiB pointers + 65628 KiB other)
+1796503570.820646 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 859 finalization entries; 25/0 short/long disappearing links alive
+1796503570.820755 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503570.821258 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 79505 ns + 3 ms 254623 ns
+1796503570.821258 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 39 ms 693613 ns
+1796503579.235329 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503579.240245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #74 after 31262704 allocated bytes
+1796503579.272410 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #74 freed 31272640 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503579.272634 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 33 ms 76609 ns (20 ms in average)
+1796503579.274973 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (11647 KiB pointers + 65626 KiB other)
+1796503579.275552 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 859 finalization entries; 25/0 short/long disappearing links alive
+1796503579.275667 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503579.275744 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 90926 ns + 2 ms 673528 ns
+1796503579.276248 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 39 ms 841931 ns
+1796503587.777213 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503587.781927 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #75 after 31182608 allocated bytes
+1796503587.816063 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #75 freed 31249632 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503587.817417 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 34 ms 465798 ns (20 ms in average)
+1796503587.819206 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (11638 KiB pointers + 65640 KiB other)
+1796503587.819715 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 859 finalization entries; 25/0 short/long disappearing links alive
+1796503587.819836 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503587.819927 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 106777 ns + 3 ms 215607 ns
+1796503587.820013 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 42 ms 142409 ns
+1796503596.369246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503596.372173 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #76 after 31217504 allocated bytes
+1796503596.401628 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #76 freed 31216976 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503596.402252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 29 ms 731732 ns (20 ms in average)
+1796503596.404195 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (11650 KiB pointers + 65524 KiB other)
+1796503596.405314 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 859 finalization entries; 25/0 short/long disappearing links alive
+1796503596.405314 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503596.405314 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 75351 ns + 2 ms 640267 ns
+1796503596.405314 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 36 ms 528193 ns
+1796503605.008338 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503605.020295 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #77 after 31330864 allocated bytes
+1796503605.099247 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #77 freed 31300672 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503605.099490 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 82 ms 362301 ns (21 ms in average)
+1796503605.104244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (11656 KiB pointers + 65521 KiB other)
+1796503605.104889 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 859 finalization entries; 25/0 short/long disappearing links alive
+1796503605.105234 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503605.105234 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 97291 ns + 5 ms 225261 ns
+1796503605.105234 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 94 ms 676271 ns
+1796503613.728250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503613.739256 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #78 after 31277616 allocated bytes
+1796503613.795274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #78 freed 31307328 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503613.795510 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 59 ms 308145 ns (22 ms in average)
+1796503613.798251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 53% (11619 KiB pointers + 65441 KiB other)
+1796503613.798251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 859 finalization entries; 25/0 short/long disappearing links alive
+1796503613.798251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503613.798251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 80117 ns + 2 ms 493502 ns
+1796503613.798251 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 71 ms 46397 ns
+1796503617.462263 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Grew fo table to 2048 entries
+1796503617.514245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503617.516191 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #79 after 36246497 allocated bytes
+1796503617.551952 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #79 freed 34373728 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503617.552172 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 35 ms 999577 ns (22 ms in average)
+1796503617.554243 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12907 KiB pointers + 73634 KiB other)
+1796503617.554960 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 955 finalization entries; 25/0 short/long disappearing links alive
+1796503617.554960 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 96 finalization-ready objects; 0/0 short/long links cleared
+1796503617.554960 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 163775 ns + 2 ms 442007 ns
+1796503617.554960 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 42 ms 168362 ns
+1796503622.206595 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503622.210637 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #80 after 20205968 allocated bytes
+1796503622.283275 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #80 freed 20494592 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503622.283275 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 71 ms 83581 ns (22 ms in average)
+1796503622.287521 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12966 KiB pointers + 73956 KiB other)
+1796503622.289322 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503622.291358 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 4 finalization-ready objects; 0/0 short/long links cleared
+1796503622.291358 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 101229 ns + 7 ms 506791 ns
+1796503622.291358 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 82 ms 154949 ns
+1796503627.095300 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503627.103309 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #81 after 19056512 allocated bytes
+1796503627.190258 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #81 freed 19190128 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503627.190258 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 85 ms 191935 ns (23 ms in average)
+1796503627.193617 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12954 KiB pointers + 73857 KiB other)
+1796503627.195267 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503627.195402 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503627.195476 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 112912 ns + 5 ms 569140 ns
+1796503627.195554 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 99 ms 738989 ns
+1796503631.947262 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503631.950753 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #82 after 19755488 allocated bytes
+1796503631.992000 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #82 freed 19786352 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503631.993244 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 41 ms 545763 ns (23 ms in average)
+1796503631.994795 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12954 KiB pointers + 73736 KiB other)
+1796503631.995517 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503631.995517 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503631.995517 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 120587 ns + 2 ms 872357 ns
+1796503631.995517 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 49 ms 3798 ns
+1796503636.853268 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503636.863256 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #83 after 19867184 allocated bytes
+1796503636.936277 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #83 freed 19915792 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503636.936505 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 76 ms 353787 ns (24 ms in average)
+1796503636.940579 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12941 KiB pointers + 73654 KiB other)
+1796503636.941093 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503636.942318 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503636.943241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 151142 ns + 4 ms 360114 ns
+1796503636.943241 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 90 ms 565432 ns
+1796503641.833754 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503641.838246 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #84 after 19668832 allocated bytes
+1796503641.875871 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #84 freed 19691968 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503641.877245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 38 ms 532550 ns (24 ms in average)
+1796503641.878635 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12936 KiB pointers + 73587 KiB other)
+1796503641.879144 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503641.879343 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503641.879510 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 140875 ns + 2 ms 820290 ns
+1796503641.881239 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 45 ms 309188 ns
+1796503646.849987 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503646.853924 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #85 after 19488224 allocated bytes
+1796503646.889870 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #85 freed 19531472 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503646.890150 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 36 ms 245669 ns (24 ms in average)
+1796503646.892745 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12921 KiB pointers + 73506 KiB other)
+1796503646.893610 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503646.894070 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503646.894070 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 311116 ns + 3 ms 26682 ns
+1796503646.894070 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 43 ms 115515 ns
+1796503651.894250 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503651.901286 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #86 after 19797088 allocated bytes
+1796503651.982252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #86 freed 19792096 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503651.982252 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 80 ms 595067 ns (25 ms in average)
+1796503651.989436 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12950 KiB pointers + 73462 KiB other)
+1796503651.991330 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503651.991330 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503651.991330 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 162148 ns + 8 ms 880394 ns
+1796503651.991330 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 97 ms 464985 ns
+1796503656.974295 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503656.977359 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #87 after 19464432 allocated bytes
+1796503657.014506 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #87 freed 19510944 bytes, heap 143896 KiB (+ 0 KiB unmapped + 10056 KiB internal)
+1796503657.014733 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 37 ms 395012 ns (25 ms in average)
+1796503657.016750 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12944 KiB pointers + 73413 KiB other)
+1796503657.017274 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503657.018310 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503657.018310 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 102643 ns + 2 ms 299529 ns
+1796503657.018310 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 44 ms 331220 ns
+1796503662.079701 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503662.084218 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #88 after 19760416 allocated bytes
+1796503662.160969 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #88 freed 19740384 bytes, heap 143836 KiB (+ 60 KiB unmapped + 10056 KiB internal)
+1796503662.163278 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 78 ms 177702 ns (26 ms in average)
+1796503662.166584 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12953 KiB pointers + 73452 KiB other)
+1796503662.168288 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503662.168507 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503662.169242 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 119782 ns + 4 ms 613742 ns
+1796503662.169242 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 88 ms 155456 ns
+1796503667.201270 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503667.208693 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #89 after 19693072 allocated bytes
+1796503667.242948 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #89 freed 19689056 bytes, heap 143836 KiB (+ 60 KiB unmapped + 10056 KiB internal)
+1796503667.243287 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 37 ms 914230 ns (26 ms in average)
+1796503667.246249 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12961 KiB pointers + 73381 KiB other)
+1796503667.246249 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503667.246249 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503667.246249 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 115572 ns + 2 ms 268958 ns
+1796503667.246249 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 45 ms 168549 ns
+1796503672.314249 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503672.319264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #90 after 19805696 allocated bytes
+1796503672.358559 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #90 freed 19785712 bytes, heap 143604 KiB (+ 292 KiB unmapped + 10056 KiB internal)
+1796503672.358809 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 40 ms 661953 ns (26 ms in average)
+1796503672.361062 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12961 KiB pointers + 73413 KiB other)
+1796503672.361832 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503672.361927 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503672.363239 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 135357 ns + 2 ms 783372 ns
+1796503672.363239 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 48 ms 129813 ns
+1796503677.376264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503677.384267 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #91 after 20220976 allocated bytes
+1796503677.461878 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #91 freed 20131536 bytes, heap 143448 KiB (+ 448 KiB unmapped + 10056 KiB internal)
+1796503677.463403 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 80 ms 851211 ns (26 ms in average)
+1796503677.468245 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12950 KiB pointers + 73397 KiB other)
+1796503677.468932 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503677.469052 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503677.469110 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 148498 ns + 5 ms 270946 ns
+1796503677.469169 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 94 ms 774583 ns
+1796503682.439261 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503682.442816 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #92 after 20091744 allocated bytes
+1796503682.479286 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #92 freed 20000544 bytes, heap 143636 KiB (+ 260 KiB unmapped + 10056 KiB internal)
+1796503682.479286 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 35 ms 527746 ns (27 ms in average)
+1796503682.480343 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12944 KiB pointers + 73399 KiB other)
+1796503682.480830 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503682.480908 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503682.480970 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 86381 ns + 2 ms 423652 ns
+1796503682.481048 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 42 ms 485858 ns
+1796503687.386280 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Initiating full world-stop collection!
+1796503687.390355 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: --> Marking for collection #93 after 20617984 allocated bytes
+1796503687.432264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: GC #93 freed 20386608 bytes, heap 143636 KiB (+ 260 KiB unmapped + 10056 KiB internal)
+1796503687.432264 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: World-stopped marking took 41 ms 466566 ns (27 ms in average)
+1796503687.434076 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: In-use heap: 60% (12951 KiB pointers + 73381 KiB other)
+1796503687.434628 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 959 finalization entries; 25/0 short/long disappearing links alive
+1796503687.435275 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: 0 finalization-ready objects; 0/0 short/long links cleared
+1796503687.435275 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Finalize and initiate sweep took 0 ms 126793 ns + 2 ms 695030 ns
+1796503687.435275 amber-capacity-ac11f2-202612051936-p1-target-exp202612052236 game_relay_after[8629]: Complete collection took 49 ms 409392 ns

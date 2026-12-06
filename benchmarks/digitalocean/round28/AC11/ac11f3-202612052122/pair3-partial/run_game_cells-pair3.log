@@ -1,0 +1,9 @@
+2026-12-05T21:35:26Z pair3 transport cells in order: after-h2, before, after-h1; relay_load --transport present
+2026-12-05T21:35:27Z pair3 after-h2/ramp: relay pid 10336; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300,325,350,375 games
+2026-12-05T21:42:46Z pair3 after-h2/ramp: stopped after 6 steps (g0: delivery_p99)
+2026-12-05T21:42:46Z pair3 after-h2/hold-1-125games: relay pid 11373; settling 10 s, then 125,125,125,125,125,125,125,125,125,125 games
+2026-12-05T21:47:09Z pair3 after-h2/hold-1-125games: stopped after 4 steps (g0: delivery_p99)
+2026-12-05T21:47:10Z pair3 after-h2/hold-2-100games: relay pid 11987; settling 10 s, then 100,100,100,100,100,100,100,100,100,100 games
+2026-12-05T21:57:40Z pair3 after-h2/hold-2-100games: passed after 10 steps
+2026-12-05T21:57:40Z pair3 after-h2: ceiling 400 players
+2026-12-05T21:57:41Z pair3 before/ramp: relay pid 13390; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300,325,350,375 games

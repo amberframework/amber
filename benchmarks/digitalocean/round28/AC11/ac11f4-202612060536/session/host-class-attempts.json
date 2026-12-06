@@ -1,0 +1,74 @@
+[
+  {
+    "role": "p3-loadgen",
+    "attempt": 1,
+    "droplet_id": 626888359,
+    "name": "amber-capacity-ac11f4-202612060536-p3-loadgen-exp202612060836",
+    "size": "s-8vcpu-16gb-intel",
+    "model_name": "DO-Premium-Intel",
+    "bogomips": 4200.0,
+    "verdict": "recorded (not gated)",
+    "created_at": "2026-12-06T05:36:28Z",
+    "destroyed_at": null
+  },
+  {
+    "role": "p1-loadgen",
+    "attempt": 1,
+    "droplet_id": 626888360,
+    "name": "amber-capacity-ac11f4-202612060536-p1-loadgen-exp202612060836",
+    "size": "s-8vcpu-16gb-intel",
+    "model_name": "DO-Premium-Intel",
+    "bogomips": 3990.62,
+    "verdict": "recorded (not gated)",
+    "created_at": "2026-12-06T05:36:28Z",
+    "destroyed_at": null
+  },
+  {
+    "role": "p2-loadgen",
+    "attempt": 1,
+    "droplet_id": 626888358,
+    "name": "amber-capacity-ac11f4-202612060536-p2-loadgen-exp202612060836",
+    "size": "s-8vcpu-16gb-intel",
+    "model_name": "DO-Premium-Intel",
+    "bogomips": 3990.62,
+    "verdict": "recorded (not gated)",
+    "created_at": "2026-12-06T05:36:28Z",
+    "destroyed_at": null
+  },
+  {
+    "role": "p3-target",
+    "attempt": 1,
+    "droplet_id": 626888357,
+    "name": "amber-capacity-ac11f4-202612060536-p3-target-exp202612060836",
+    "size": "s-1vcpu-512mb-10gb",
+    "model_name": "DO-Regular",
+    "bogomips": 5387.32,
+    "verdict": "accepted",
+    "created_at": "2026-12-06T05:36:33Z",
+    "destroyed_at": null
+  },
+  {
+    "role": "p1-target",
+    "attempt": 1,
+    "droplet_id": 626888361,
+    "name": "amber-capacity-ac11f4-202612060536-p1-target-exp202612060836",
+    "size": "s-1vcpu-512mb-10gb",
+    "model_name": "DO-Regular",
+    "bogomips": 5387.34,
+    "verdict": "accepted",
+    "created_at": "2026-12-06T05:36:39Z",
+    "destroyed_at": null
+  },
+  {
+    "role": "p2-target",
+    "attempt": 1,
+    "droplet_id": 626888362,
+    "name": "amber-capacity-ac11f4-202612060536-p2-target-exp202612060836",
+    "size": "s-1vcpu-512mb-10gb",
+    "model_name": "DO-Regular",
+    "bogomips": 5387.34,
+    "verdict": "accepted",
+    "created_at": "2026-12-06T05:36:40Z",
+    "destroyed_at": null
+  }
+]

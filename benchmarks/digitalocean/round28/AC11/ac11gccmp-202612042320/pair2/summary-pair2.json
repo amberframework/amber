@@ -1,0 +1,220 @@
+{
+  "pair": 2,
+  "p99_limit_ms": 50,
+  "memory_floor_kb": 32768,
+  "transport_order": [
+    "after-tuned",
+    "before-default"
+  ],
+  "generator_has_transport_flag": false,
+  "transports": {
+    "after-tuned": {
+      "label": "after-tuned",
+      "transport": "h1",
+      "kit": "after",
+      "position": 1,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "after-tuned/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 13,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 10.194,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            1.4,
+            2.3,
+            3.3
+          ]
+        },
+        {
+          "phase": "after-tuned/150games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 16,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 18.82,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            6.9,
+            9.4,
+            7.9
+          ]
+        },
+        {
+          "phase": "after-tuned/75games-r2",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 12,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 12.375,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            1.7,
+            2.8,
+            3.4
+          ]
+        },
+        {
+          "phase": "after-tuned/150games-r2",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 16,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 18.242,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            6.7,
+            8.5,
+            12.6
+          ]
+        },
+        {
+          "phase": "after-tuned/75games-r3",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 12,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 12.757,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            1.7,
+            2.6,
+            2.5
+          ]
+        },
+        {
+          "phase": "after-tuned/150games-r3",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 15,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 24.369,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            6.6,
+            13.5,
+            14.8
+          ]
+        }
+      ]
+    },
+    "before-default": {
+      "label": "before-default",
+      "transport": "h1",
+      "kit": "before",
+      "position": 2,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "before-default/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 184,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 26.497,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            6.4,
+            7.8,
+            10.0
+          ]
+        },
+        {
+          "phase": "before-default/150games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 213,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 72.156,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            33.9,
+            41.7,
+            48.2
+          ]
+        },
+        {
+          "phase": "before-default/75games-r2",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 185,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 35.849,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            8.0,
+            7.3,
+            13.8
+          ]
+        },
+        {
+          "phase": "before-default/150games-r2",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 212,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 64.097,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            29.0,
+            32.5,
+            30.9
+          ]
+        },
+        {
+          "phase": "before-default/75games-r3",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 186,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 30.68,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            8.5,
+            9.9,
+            8.4
+          ]
+        },
+        {
+          "phase": "before-default/150games-r3",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 212,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 70.227,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            35.7,
+            30.1,
+            35.2
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+checked_at 2026-12-06T05:35:59Z
+$ doctl compute droplet list --format ID,Name,Status,Tags
+ID           Name                     Status    Tags
+581922959    agentc-demo-server-02    active    
+598263977    agentc-agency-01         active    agentc-agency
+622627881    agentc-mdm-dev           active    agentc-mdm-dev
+
+$ doctl vpcs list --format Name,IPRange
+Name                       IP Range
+default-nyc2               10.100.0.0/20
+amber-rb-2026-11-du-vpc    10.153.0.0/20
+default-nyc3               10.108.0.0/20
+default-nyc1               10.116.0.0/20
+
+$ doctl account get
+Droplet Limit    Status
+25               active

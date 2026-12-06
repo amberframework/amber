@@ -1,0 +1,27 @@
+2026-12-05T19:47:10Z pair1 transport cells in order: before, after-h1, after-h2; relay_load --transport present
+2026-12-05T19:47:11Z pair1 before/ramp: relay pid 4172; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300,325,350,375 games
+2026-12-05T19:56:54Z pair1 before/ramp: stopped after 8 steps (g0: delivery_p99)
+2026-12-05T19:56:55Z pair1 before/hold-1-175games: relay pid 5042; settling 10 s, then 175,175,175,175,175,175,175,175,175,175 games
+2026-12-05T19:58:15Z pair1 before/hold-1-175games: stopped after 1 steps (g0: delivery_p99)
+2026-12-05T19:58:15Z pair1 before/hold-2-150games: relay pid 5200; settling 10 s, then 150,150,150,150,150,150,150,150,150,150 games
+2026-12-05T20:08:47Z pair1 before/hold-2-150games: passed after 10 steps
+2026-12-05T20:08:47Z pair1 before: ceiling 600 players
+2026-12-05T20:08:48Z pair1 after-h1/ramp: relay pid 6098; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300,325,350,375 games
+2026-12-05T20:20:56Z pair1 after-h1/ramp: stopped after 9 steps (g0: delivery_p99)
+2026-12-05T20:20:57Z pair1 after-h1/hold-1-225games: relay pid 7199; settling 10 s, then 225,225,225,225,225,225,225,225,225,225 games
+2026-12-05T20:22:17Z pair1 after-h1/hold-1-225games: stopped after 1 steps (g0: delivery_p99)
+2026-12-05T20:22:18Z pair1 after-h1/hold-2-200games: relay pid 7352; settling 10 s, then 200,200,200,200,200,200,200,200,200,200 games
+2026-12-05T20:26:42Z pair1 after-h1/hold-2-200games: stopped after 4 steps (g0: delivery_p99)
+2026-12-05T20:26:43Z pair1 after-h1/hold-3-175games: relay pid 7738; settling 10 s, then 175,175,175,175,175,175,175,175,175,175 games
+2026-12-05T20:37:15Z pair1 after-h1/hold-3-175games: passed after 10 steps
+2026-12-05T20:37:15Z pair1 after-h1: ceiling 700 players
+2026-12-05T20:37:16Z pair1 after-h2/ramp: relay pid 8629; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300,325,350,375 games
+2026-12-05T20:48:11Z pair1 after-h2/ramp: stopped after 8 steps (g0: delivery_p99)
+2026-12-05T20:48:12Z pair1 after-h2/hold-1-200games: relay pid 9563; settling 10 s, then 200,200,200,200,200,200,200,200,200,200 games
+2026-12-05T20:49:32Z pair1 after-h2/hold-1-200games: stopped after 1 steps (g0: delivery_p99)
+2026-12-05T20:49:32Z pair1 after-h2/hold-2-175games: relay pid 9711; settling 10 s, then 175,175,175,175,175,175,175,175,175,175 games
+2026-12-05T20:55:59Z pair1 after-h2/hold-2-175games: stopped after 6 steps (g0: delivery_p99)
+2026-12-05T20:56:00Z pair1 after-h2/hold-3-150games: relay pid 10264; settling 10 s, then 150,150,150,150,150,150,150,150,150,150 games
+2026-12-05T21:06:32Z pair1 after-h2/hold-3-150games: passed after 10 steps
+2026-12-05T21:06:32Z pair1 after-h2: ceiling 600 players
+2026-12-05T21:06:32Z pair1 pair done: before 600, after-h1 700, after-h2 600

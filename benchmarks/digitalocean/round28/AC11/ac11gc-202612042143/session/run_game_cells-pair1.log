@@ -1,0 +1,22 @@
+2026-12-04T21:51:08Z pair1 transport cells in order: before-default, after-default, before-divisor1, after-divisor1, after-incremental, after-incremental-pause5ms, after-divisor1-heap32mib, after-divisor1-heap32mib-max256mib; relay_load --transport absent
+2026-12-04T21:51:09Z pair1 before-default/75games-r1: relay pid 4158; settling 10 s, then 75,75,75 games
+2026-12-04T21:54:36Z pair1 before-default/75games-r1: passed after 3 steps
+2026-12-04T21:55:41Z pair1 after-default/75games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T21:55:41Z pair1 before-divisor1/75games-r1: relay pid 4564; settling 10 s, then 75,75,75 games
+2026-12-04T21:59:08Z pair1 before-divisor1/75games-r1: passed after 3 steps
+2026-12-04T22:00:12Z pair1 after-divisor1/75games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:01:17Z pair1 after-incremental/75games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:02:21Z pair1 after-incremental-pause5ms/75games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:03:26Z pair1 after-divisor1-heap32mib/75games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:04:30Z pair1 after-divisor1-heap32mib-max256mib/75games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:04:30Z pair1 before-default/150games-r1: relay pid 5189; settling 10 s, then 150,150,150 games
+2026-12-04T22:05:54Z pair1 before-default/150games-r1: stopped after 1 steps (g0: delivery_p99)
+2026-12-04T22:06:58Z pair1 after-default/150games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:06:59Z pair1 before-divisor1/150games-r1: relay pid 5358; settling 10 s, then 150,150,150 games
+2026-12-04T22:08:24Z pair1 before-divisor1/150games-r1: stopped after 1 steps (g3: delivery_p99)
+2026-12-04T22:09:28Z pair1 after-divisor1/150games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:10:32Z pair1 after-incremental/150games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:11:37Z pair1 after-incremental-pause5ms/150games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:12:41Z pair1 after-divisor1-heap32mib/150games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:13:45Z pair1 after-divisor1-heap32mib-max256mib/150games-r1: ERROR the relay never answered https://10.161.0.2:8443/sample_game/health
+2026-12-04T22:13:45Z pair1 pair done: before-default none, after-default none, before-divisor1 none, after-divisor1 none, after-incremental none, after-incremental-pause5ms none, after-divisor1-heap32mib none, after-divisor1-heap32mib-max256mib none

@@ -1,0 +1,38 @@
+{
+  "before": {
+    "target": {
+      "rx_bytes": 3783870548,
+      "tx_bytes": 4502841041,
+      "rx_packets": 9020509,
+      "tx_packets": 8503512,
+      "time": 1796427739.5025606,
+      "MemTotal": 469220,
+      "MemAvailable": 307708
+    },
+    "loadgen": {
+      "rx_bytes": 4638533279,
+      "tx_bytes": 3797272445,
+      "rx_packets": 8857998,
+      "tx_packets": 8677316
+    },
+    "unix_s": 1796427739.5102768
+  },
+  "after": {
+    "target": {
+      "rx_bytes": 4010360688,
+      "tx_bytes": 5246490071,
+      "rx_packets": 10423729,
+      "tx_packets": 9850821,
+      "time": 1796427935.5560386,
+      "MemTotal": 469220,
+      "MemAvailable": 268472
+    },
+    "loadgen": {
+      "rx_bytes": 5385803795,
+      "tx_bytes": 4022911515,
+      "rx_packets": 10260178,
+      "tx_packets": 10067641
+    },
+    "unix_s": 1796427935.564554
+  }
+}

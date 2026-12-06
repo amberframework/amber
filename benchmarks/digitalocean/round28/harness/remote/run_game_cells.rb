@@ -73,15 +73,18 @@ end
 
 # Starts the relay as a transient unit in its home (config/environments/production.yml written
 # by the driver: the kit's production settings with the caps lifted and the TLS listener on the
-# private address), waits for its TLS health route, and returns its pid.
-def start_relay(dir, extra_environment = {})
+# private address), waits for its TLS health route, and returns its pid. RELAY_BUILD (AC11's
+# before/after sessions) names another binary and home: {"binary" => ..., "home" => ...}.
+def start_relay(dir, extra_environment = {}, relay_build = nil)
+  binary = relay_build ? relay_build.fetch("binary") : "/opt/amber-bench/bin/game_relay"
+  home = relay_build ? relay_build.fetch("home") : RELAY_HOME
   on_target("systemctl stop #{UNIT} 2>/dev/null; systemctl reset-failed #{UNIT} 2>/dev/null; true")
   started = Time.now
   env = CONFIG.fetch("relay_environment").merge(extra_environment).map { |k, v| "--setenv=#{k}=#{v}" }.join(" ")
   # The relay's secret_key_base (seat and reopen tokens) is made on the target for each start
   # and never leaves it.
-  on_target("systemd-run --unit=#{UNIT} --property=LimitNOFILE=200000 --working-directory=#{RELAY_HOME} #{env} " \
-            "--setenv=AMBER_SERVER_SECRET_KEY_BASE=$(openssl rand -hex 32) /opt/amber-bench/bin/game_relay >/dev/null")
+  on_target("systemd-run --unit=#{UNIT} --property=LimitNOFILE=200000 --working-directory=#{home} #{env} " \
+            "--setenv=AMBER_SERVER_SECRET_KEY_BASE=$(openssl rand -hex 32) #{binary} >/dev/null")
   health = "https://#{TARGET}:#{RELAY_PORT}/sample_game/health"
   ready = false
   240.times do
@@ -94,13 +97,13 @@ def start_relay(dir, extra_environment = {})
   raise "the relay never answered #{health}" unless ready
   pid = on_target("systemctl show -p MainPID --value #{UNIT}").strip.to_i
   raise "the relay has no pid" if pid.zero?
-  File.write(File.join(dir, "relay_start.json"), JSON.pretty_generate({"pid" => pid, "seconds_until_healthy_including_ssh" => (Time.now - started).round(2),
+  File.write(File.join(dir, "relay_start.json"), JSON.pretty_generate({"pid" => pid, "binary" => binary, "home" => home, "seconds_until_healthy_including_ssh" => (Time.now - started).round(2),
                                                                      "health" => health, "at" => Time.now.utc.iso8601}))
   pid
 end
 
 def stop_relay(dir)
-  on_target("systemctl show #{UNIT} --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent,Result > /tmp/game-relay-accounting.txt; " \
+  on_target("systemctl show #{UNIT} --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent,Result,ExecMainCode,ExecMainStatus >/tmp/game-relay-accounting.txt; " \
             "journalctl -u #{UNIT} --no-pager -o short-iso > /tmp/game-relay-journal.txt; systemctl stop #{UNIT} 2>/dev/null; true")
   run!(*SCP, "root@#{TARGET}:/tmp/game-relay-accounting.txt", File.join(dir, "relay_accounting.txt"))
   run!(*SCP, "root@#{TARGET}:/tmp/game-relay-journal.txt", File.join(dir, "relay_journal.txt"))
@@ -197,10 +200,10 @@ def watch_memory(list_of_generator_pids, stop, verdict)
   end
 end
 
-def generator_command(list_of_steps, step_seconds, warmup_seconds, report)
+def generator_command(list_of_steps, step_seconds, warmup_seconds, report, extra_arguments = [])
   ["/opt/amber-bench/bin/relay_load", "--url", "wss://#{TARGET}:#{RELAY_PORT}/sample_game/ws", "--ca-file", CONFIG.fetch("ca_file"),
    "--report", report, "--steps", list_of_steps.join(","), "--step-seconds", step_seconds.to_s, "--warmup-seconds", warmup_seconds.to_s,
-   "--strain-p99-ms", CONFIG.fetch("p99_limit_ms").to_s, "--strain-on-loss"] + CONFIG.fetch("generator_arguments")
+   "--strain-p99-ms", CONFIG.fetch("p99_limit_ms").to_s, "--strain-on-loss"] + CONFIG.fetch("generator_arguments") + extra_arguments
 end
 
 # What openssl's client negotiates with the relay's TLS listener, and that TLS 1.2 is refused.
@@ -223,12 +226,17 @@ def record_clocks(dir)
 end
 
 # One relay, one generator run over LIST_OF_STEPS, everything sampled; returns the phase record.
-def phase(name, list_of_steps, step_seconds, warmup_seconds, relay_environment: {}, generator_environment: {})
+# AC11 adds GENERATOR_ARGUMENTS (its --transport), AFTER_START (dir; probes the started relay
+# before the generator runs) and ANNOTATE (record, dir; adds figures and phase_fail_reasons,
+# any of which fails the phase) and RELAY_BUILD (start_relay's).
+def phase(name, list_of_steps, step_seconds, warmup_seconds, relay_environment: {}, generator_environment: {},
+          generator_arguments: [], after_start: nil, annotate: nil, relay_build: nil)
   dir = File.join(OUT, name)
   FileUtils.mkdir_p(dir)
-  pid = start_relay(dir, relay_environment)
+  pid = start_relay(dir, relay_environment, relay_build)
   File.write(File.join(dir, "phase_environment.json"), JSON.pretty_generate({"relay" => relay_environment, "generator" => generator_environment}))
   tls_proof(dir) if name == "ramp"
+  after_start&.call(dir)
   log "#{name}: relay pid #{pid}; settling #{CONFIG.fetch("settle_seconds")} s, then #{list_of_steps.join(",")} games"
   start_sampler(pid)
   record_clocks(dir)
@@ -243,7 +251,7 @@ def phase(name, list_of_steps, step_seconds, warmup_seconds, relay_environment: 
   list_of_reports = (0...GENERATOR_PROCESSES).map { |index| File.join(dir, "relay_load.g#{index}.jsonl") }
   list_of_generator_pids = list_of_reports.each_with_index.map do |report, index|
     steps = list_of_steps.map { |games| games / GENERATOR_PROCESSES + (index < games % GENERATOR_PROCESSES ? 1 : 0) }
-    command = generator_command(steps, step_seconds, warmup_seconds, report) + ["--game-offset", (index * 1_000_000).to_s]
+    command = generator_command(steps, step_seconds, warmup_seconds, report, generator_arguments) + ["--game-offset", (index * 1_000_000).to_s]
     File.open(File.join(dir, "generator_command.txt"), "a") { |file| file.puts(command.join(" ")) }
     Process.spawn(generator_environment, *command, out: [File.join(dir, "generator.g#{index}.out"), "w"], err: [:child, :out],
                   rlimit_nofile: [GENERATOR_OPEN_FILES, GENERATOR_OPEN_FILES])
@@ -267,8 +275,9 @@ def phase(name, list_of_steps, step_seconds, warmup_seconds, relay_environment: 
             "relay_alive_at_end" => relay_alive, "generator_exit_statuses" => status,
             "generator_verdict" => verdict_line, "memory_floor" => verdict[:memory_floor],
             "steps" => step_lines.each_with_index.map { |line, index| step_figures(line, index.zero? ? nil : step_lines[index - 1], dir) }}
+  annotate&.call(record, dir)
   record["passed"] = record["steps"].size == list_of_steps.size && verdict_line.nil? && verdict[:memory_floor].nil? && relay_alive &&
-                     record["steps"].all? { |s| s["passed"] }
+                     record["steps"].all? { |s| s["passed"] } && Array(record["phase_fail_reasons"]).empty?
   File.write(File.join(dir, "steps.json"), JSON.pretty_generate(record))
   log "#{name}: #{record["passed"] ? "passed" : "stopped"} after #{record["steps"].size} steps#{verdict_line ? " (#{verdict_line["reason"]})" : ""}#{verdict[:memory_floor] ? " (memory floor)" : ""}"
   record
@@ -384,45 +393,48 @@ def wire_figures(dir, record)
    "target_rx_packets" => delta.("target", "rx_packets"), "target_tx_packets" => delta.("target", "tx_packets")}
 end
 
-FileUtils.mkdir_p(OUT)
-File.write(File.join(OUT, "environment-pair#{CONFIG["pair"]}.json"), JSON.pretty_generate(CONFIG.fetch("environment").merge("run_config" => CONFIG.reject { |k, _| %w[environment target_private].include?(k) })))
-summary = {"pair" => CONFIG["pair"], "p99_limit_ms" => CONFIG["p99_limit_ms"], "memory_floor_kb" => MEMORY_FLOOR_KB}
-begin
-  # Diagnostic sessions name their phases (each a fresh relay, its own steps and environment
-  # variables for the relay and the generator) instead of the ramp and hold.
-  if (list_of_diagnostics = CONFIG["diagnostic_phases"])
-    summary["diagnostics"] = list_of_diagnostics.map do |spec|
-      phase(spec.fetch("name"), spec.fetch("steps"), spec.fetch("step_seconds"), spec.fetch("warmup_seconds"),
-            relay_environment: spec.fetch("relay_environment", {}), generator_environment: spec.fetch("generator_environment", {}))
+# remote/run_ac11_cells.rb requires this file for its phases and runs its own main.
+if __FILE__ == $PROGRAM_NAME
+  FileUtils.mkdir_p(OUT)
+  File.write(File.join(OUT, "environment-pair#{CONFIG["pair"]}.json"), JSON.pretty_generate(CONFIG.fetch("environment").merge("run_config" => CONFIG.reject { |k, _| %w[environment target_private].include?(k) })))
+  summary = {"pair" => CONFIG["pair"], "p99_limit_ms" => CONFIG["p99_limit_ms"], "memory_floor_kb" => MEMORY_FLOOR_KB}
+  begin
+    # Diagnostic sessions name their phases (each a fresh relay, its own steps and environment
+    # variables for the relay and the generator) instead of the ramp and hold.
+    if (list_of_diagnostics = CONFIG["diagnostic_phases"])
+      summary["diagnostics"] = list_of_diagnostics.map do |spec|
+        phase(spec.fetch("name"), spec.fetch("steps"), spec.fetch("step_seconds"), spec.fetch("warmup_seconds"),
+              relay_environment: spec.fetch("relay_environment", {}), generator_environment: spec.fetch("generator_environment", {}))
+      end
+      raise StopIteration
     end
-    raise StopIteration
-  end
-  ramp = phase("ramp", CONFIG.fetch("ramp_steps"), CONFIG.fetch("step_seconds"), CONFIG.fetch("warmup_seconds"))
-  ramp["wire"] = wire_figures(File.join(OUT, "ramp"), ramp)
-  summary["ramp"] = ramp
-  passing = ramp["steps"].take_while { |s| s["passed"] }.map { |s| s["games"] }
-  # A ramp the generator stopped (its own CPU) has not found the relay's limit.
-  summary["ramp_limited_by_generator"] = ramp.dig("generator_verdict", "reason").to_s.end_with?("generator_cpu") || ramp["steps"].any? { |s| s["excluded"] }
-  candidates = CONFIG.fetch("ramp_steps").select { |g| g <= (passing.last || 0) }.reverse
-  candidates = [CONFIG.fetch("ramp_steps").first] if candidates.empty?
-  summary["holds"] = []
-  candidates.first(CONFIG.fetch("hold_attempts")).each_with_index do |games, attempt|
-    hold = phase("hold-#{attempt + 1}-#{games}games", [games] * CONFIG.fetch("hold_steps"), CONFIG.fetch("hold_step_seconds"), CONFIG.fetch("hold_warmup_seconds"))
-    hold["wire"] = wire_figures(File.join(OUT, hold["phase"]), hold)
-    summary["holds"] << hold
-    if hold["passed"]
-      summary["ceiling_games"] = games
-      summary["ceiling_players"] = games * PHONES_PER_GAME
-      break
+    ramp = phase("ramp", CONFIG.fetch("ramp_steps"), CONFIG.fetch("step_seconds"), CONFIG.fetch("warmup_seconds"))
+    ramp["wire"] = wire_figures(File.join(OUT, "ramp"), ramp)
+    summary["ramp"] = ramp
+    passing = ramp["steps"].take_while { |s| s["passed"] }.map { |s| s["games"] }
+    # A ramp the generator stopped (its own CPU) has not found the relay's limit.
+    summary["ramp_limited_by_generator"] = ramp.dig("generator_verdict", "reason").to_s.end_with?("generator_cpu") || ramp["steps"].any? { |s| s["excluded"] }
+    candidates = CONFIG.fetch("ramp_steps").select { |g| g <= (passing.last || 0) }.reverse
+    candidates = [CONFIG.fetch("ramp_steps").first] if candidates.empty?
+    summary["holds"] = []
+    candidates.first(CONFIG.fetch("hold_attempts")).each_with_index do |games, attempt|
+      hold = phase("hold-#{attempt + 1}-#{games}games", [games] * CONFIG.fetch("hold_steps"), CONFIG.fetch("hold_step_seconds"), CONFIG.fetch("hold_warmup_seconds"))
+      hold["wire"] = wire_figures(File.join(OUT, hold["phase"]), hold)
+      summary["holds"] << hold
+      if hold["passed"]
+        summary["ceiling_games"] = games
+        summary["ceiling_players"] = games * PHONES_PER_GAME
+        break
+      end
     end
+  rescue StopIteration
+  rescue => e
+    summary["error"] = "#{e.class}: #{e.message}"
+    log "ERROR #{summary["error"][0, 2000]}"
+  ensure
+    on_target("systemctl stop #{UNIT} 2>/dev/null; true") rescue nil
+    File.write(File.join(OUT, "summary-pair#{CONFIG["pair"]}.json"), JSON.pretty_generate(summary))
+    log "pair done: ceiling #{summary["ceiling_players"] || "none"} players"
   end
-rescue StopIteration
-rescue => e
-  summary["error"] = "#{e.class}: #{e.message}"
-  log "ERROR #{summary["error"][0, 2000]}"
-ensure
-  on_target("systemctl stop #{UNIT} 2>/dev/null; true") rescue nil
-  File.write(File.join(OUT, "summary-pair#{CONFIG["pair"]}.json"), JSON.pretty_generate(summary))
-  log "pair done: ceiling #{summary["ceiling_players"] || "none"} players"
+  exit(summary["error"] ? 1 : 0)
 end
-exit(summary["error"] ? 1 : 0)

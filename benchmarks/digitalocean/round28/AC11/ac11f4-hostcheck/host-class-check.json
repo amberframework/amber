@@ -1,0 +1,76 @@
+{
+  "scope": "ac11f4check-202612060354",
+  "gate": {
+    "tolerance": 0.01,
+    "max_attempts": 2,
+    "bogomips": 5387
+  },
+  "started_at": "2026-12-06T03:54:04Z",
+  "host_class_attempts": [
+    {
+      "role": "p1-target",
+      "attempt": 1,
+      "droplet_id": 626870711,
+      "name": "amber-capacity-ac11f4check-202612060354-p1-target-exp202612060454",
+      "size": "s-1vcpu-512mb-10gb",
+      "model_name": "DO-Regular",
+      "bogomips": 4988.28,
+      "verdict": "rejected",
+      "created_at": "2026-12-06T03:54:22Z",
+      "destroyed_at": "2026-12-06T03:55:51Z"
+    },
+    {
+      "role": "p1-target",
+      "attempt": 2,
+      "droplet_id": 626871008,
+      "name": "amber-capacity-ac11f4check-202612060354-p1-target-exp202612060454",
+      "size": "s-1vcpu-512mb-10gb",
+      "model_name": "DO-Regular",
+      "bogomips": 5387.34,
+      "verdict": "accepted",
+      "created_at": "2026-12-06T03:56:19Z",
+      "destroyed_at": null
+    }
+  ],
+  "rejected_droplets": [
+    {
+      "name": "amber-capacity-ac11f4check-202612060354-p1-target-exp202612060454",
+      "id": 626870711,
+      "size": "s-1vcpu-512mb-10gb",
+      "region": "nyc1",
+      "image_id": 255376831,
+      "public_ip": "68.183.126.101",
+      "vpc_ip": "10.160.0.2",
+      "created_at": "2026-12-06T03:54:22Z",
+      "destroyed_at": "2026-12-06T03:55:51Z"
+    }
+  ],
+  "accepted": {
+    "name": "amber-capacity-ac11f4check-202612060354-p1-target-exp202612060454",
+    "id": 626871008,
+    "size": "s-1vcpu-512mb-10gb",
+    "region": "nyc1",
+    "image_id": 255376831,
+    "public_ip": "137.184.56.183",
+    "vpc_ip": "10.160.0.3",
+    "created_at": "2026-12-06T03:56:19Z",
+    "model_name": "DO-Regular",
+    "bogomips": 5387.34
+  },
+  "gate_passed_at": "2026-12-06T03:57:38Z",
+  "target_journals": [
+    "p1-target.dmesg.txt.gz",
+    "p1-target.journal.txt.gz"
+  ],
+  "destroyed_at": "2026-12-06T03:57:53Z",
+  "timeline": [
+    "2026-12-06T03:54:04Z created VPC amber-capacity-ac11f4check-202612060354 2cb5f504-6706-4710-89b0-cc4ea8c3cf0f 10.160.0.0/20",
+    "2026-12-06T03:54:22Z created droplet amber-capacity-ac11f4check-202612060354-p1-target-exp202612060454 id=626870711 s-1vcpu-512mb-10gb public=68.183.126.101 private=10.160.0.2",
+    "2026-12-06T03:55:39Z p1-target attempt 1: droplet 626870711 DO-Regular BogoMIPS 4988.28 -> rejected",
+    "2026-12-06T03:56:19Z created droplet amber-capacity-ac11f4check-202612060354-p1-target-exp202612060454 id=626871008 s-1vcpu-512mb-10gb public=137.184.56.183 private=10.160.0.3",
+    "2026-12-06T03:57:38Z p1-target attempt 2: droplet 626871008 DO-Regular BogoMIPS 5387.34 -> accepted",
+    "2026-12-06T03:57:40Z p1-target journal and dmesg saved",
+    "2026-12-06T03:57:40Z destroying droplets tagged amber-capacity-ac11f4check-202612060354",
+    "2026-12-06T03:57:53Z cleanup verified: no droplets tagged amber-capacity-ac11f4check-202612060354, no owned VPCs"
+  ]
+}

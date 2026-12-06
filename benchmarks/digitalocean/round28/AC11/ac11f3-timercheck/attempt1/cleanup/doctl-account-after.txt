@@ -1,0 +1,9 @@
+checked_at 2026-12-05T21:15:23Z
+$ doctl compute droplet list
+ID           Name                     Status    Tags
+581922959    agentc-demo-server-02    active    
+598263977    agentc-agency-01         active    agentc-agency
+622627881    agentc-mdm-dev           active    agentc-mdm-dev
+
+$ doctl vpcs list (amber-capacity-*)
+

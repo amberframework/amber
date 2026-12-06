@@ -1,0 +1,208 @@
+{
+  "pair": 1,
+  "p99_limit_ms": 50,
+  "memory_floor_kb": 32768,
+  "transport_order": [
+    "before-default",
+    "after-default",
+    "before-divisor1",
+    "after-divisor1",
+    "after-incremental",
+    "after-incremental-pause5ms",
+    "after-divisor1-heap32mib",
+    "after-divisor1-heap32mib-max256mib"
+  ],
+  "generator_has_transport_flag": false,
+  "transports": {
+    "before-default": {
+      "label": "before-default",
+      "transport": "h1",
+      "kit": "before",
+      "position": 1,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "before-default/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 183,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 39.859,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            14.2,
+            16.2,
+            15.1
+          ]
+        },
+        {
+          "phase": "before-default/150games-r1",
+          "passed": false,
+          "gc": {
+            "collections_in_phase": 89,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 77.603,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            76.4
+          ]
+        }
+      ]
+    },
+    "after-default": {
+      "label": "after-default",
+      "transport": "h1",
+      "kit": "after",
+      "position": 2,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1"
+      },
+      "generator_arguments": [
+
+      ],
+      "phase_errors": [
+        "after-default/75games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health",
+        "after-default/150games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health"
+      ]
+    },
+    "before-divisor1": {
+      "label": "before-divisor1",
+      "transport": "h1",
+      "kit": "before",
+      "position": 3,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "GC_FREE_SPACE_DIVISOR": "1"
+      },
+      "generator_arguments": [
+
+      ],
+      "phases": [
+        {
+          "phase": "before-divisor1/75games-r1",
+          "passed": true,
+          "gc": {
+            "collections_in_phase": 53,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 48.44,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            2.9,
+            6.0,
+            5.9
+          ]
+        },
+        {
+          "phase": "before-divisor1/150games-r1",
+          "passed": false,
+          "gc": {
+            "collections_in_phase": 30,
+            "journal_suppressed_lines": 0,
+            "pause_max_ms": 104.594,
+            "missing": false
+          },
+          "delivery_p99_ms": [
+            51.1
+          ]
+        }
+      ]
+    },
+    "after-divisor1": {
+      "label": "after-divisor1",
+      "transport": "h1",
+      "kit": "after",
+      "position": 4,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "AMBER_SERVER_GC_FREE_SPACE_DIVISOR": "1"
+      },
+      "generator_arguments": [
+
+      ],
+      "phase_errors": [
+        "after-divisor1/75games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health",
+        "after-divisor1/150games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health"
+      ]
+    },
+    "after-incremental": {
+      "label": "after-incremental",
+      "transport": "h1",
+      "kit": "after",
+      "position": 5,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "AMBER_SERVER_GC_INCREMENTAL": "true"
+      },
+      "generator_arguments": [
+
+      ],
+      "phase_errors": [
+        "after-incremental/75games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health",
+        "after-incremental/150games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health"
+      ]
+    },
+    "after-incremental-pause5ms": {
+      "label": "after-incremental-pause5ms",
+      "transport": "h1",
+      "kit": "after",
+      "position": 6,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "AMBER_SERVER_GC_INCREMENTAL": "true",
+        "AMBER_SERVER_GC_PAUSE_TARGET_MS": "5"
+      },
+      "generator_arguments": [
+
+      ],
+      "phase_errors": [
+        "after-incremental-pause5ms/75games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health",
+        "after-incremental-pause5ms/150games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health"
+      ]
+    },
+    "after-divisor1-heap32mib": {
+      "label": "after-divisor1-heap32mib",
+      "transport": "h1",
+      "kit": "after",
+      "position": 7,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "AMBER_SERVER_GC_FREE_SPACE_DIVISOR": "1",
+        "AMBER_SERVER_GC_INITIAL_HEAP_MIB": "32"
+      },
+      "generator_arguments": [
+
+      ],
+      "phase_errors": [
+        "after-divisor1-heap32mib/75games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health",
+        "after-divisor1-heap32mib/150games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health"
+      ]
+    },
+    "after-divisor1-heap32mib-max256mib": {
+      "label": "after-divisor1-heap32mib-max256mib",
+      "transport": "h1",
+      "kit": "after",
+      "position": 8,
+      "relay_environment": {
+        "GC_PRINT_STATS": "1",
+        "AMBER_SERVER_GC_FREE_SPACE_DIVISOR": "1",
+        "AMBER_SERVER_GC_INITIAL_HEAP_MIB": "32",
+        "AMBER_SERVER_GC_MAX_HEAP_MIB": "256"
+      },
+      "generator_arguments": [
+
+      ],
+      "phase_errors": [
+        "after-divisor1-heap32mib-max256mib/75games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health",
+        "after-divisor1-heap32mib-max256mib/150games-r1: RuntimeError: the relay never answered https://10.161.0.2:8443/sample_game/health"
+      ]
+    }
+  }
+}

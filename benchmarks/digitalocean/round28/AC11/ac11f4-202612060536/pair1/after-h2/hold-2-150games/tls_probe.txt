@@ -1,0 +1,15 @@
+$ openssl s_client -connect 10.160.0.6:8443 -tls1_3 -brief -CAfile /opt/amber-bench/tls/game.crt
+Can't use SSL_get_servername
+CONNECTION ESTABLISHED
+Protocol version: TLSv1.3
+Ciphersuite: TLS_AES_128_GCM_SHA256
+Peer certificate: CN = amber-game-bench
+Hash used: SHA256
+Signature type: ECDSA
+Verification: OK
+Server Temp Key: X25519, 253 bits
+DONE
+
+$ openssl s_client -connect 10.160.0.6:8443 -tls1_2 -brief (must fail)
+403740B0A2710000:error:0A00042E:SSL routines:ssl3_read_bytes:tlsv1 alert protocol version:../ssl/record/rec_layer_s3.c:1599:SSL alert number 70
+exit status 1 (refused, as required)

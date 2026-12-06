@@ -1,0 +1,103 @@
+{
+  "phase": "before/hold-1-175games",
+  "list_of_steps": [
+    175,
+    175,
+    175,
+    175,
+    175,
+    175,
+    175,
+    175,
+    175,
+    175
+  ],
+  "step_seconds": 60,
+  "relay_pid": 7004,
+  "relay_alive_at_end": true,
+  "generator_exit_statuses": [
+    -1,
+    0,
+    -1,
+    0
+  ],
+  "generator_verdict": {
+    "verdict": "strained",
+    "reason": "g1: delivery_p99",
+    "games_supported": 0,
+    "strained_at": 44
+  },
+  "memory_floor": null,
+  "steps": [
+
+  ],
+  "transport": {
+    "asked": "h1",
+    "generator_flag_passed": true,
+    "alpn": {
+      "offered_both": {
+        "alpn": "http/1.1",
+        "tls_version": "TLSv1.3",
+        "connected": true
+      },
+      "offered_http1": {
+        "alpn": "http/1.1",
+        "tls_version": "TLSv1.3",
+        "connected": true
+      },
+      "offered_h2": {
+        "alpn": null,
+        "tls_version": null,
+        "connected": true
+      }
+    },
+    "generator_reported": [
+      null,
+      {
+        "key": "transport",
+        "value": "h1",
+        "transport": "h1"
+      },
+      null,
+      {
+        "key": "transport",
+        "value": "h1",
+        "transport": "h1"
+      }
+    ],
+    "verified": false,
+    "fail_reasons": [
+      "generator g0 did not report its transport",
+      "generator g2 did not report its transport"
+    ],
+    "notes": [
+
+    ]
+  },
+  "phase_fail_reasons": [
+    "generator g0 did not report its transport",
+    "generator g2 did not report its transport"
+  ],
+  "gc": {
+    "collections_in_phase": 66,
+    "journal_suppressed_lines": 0,
+    "pause_max_ms": 69.988,
+    "missing": false
+  },
+  "memory_end": {
+    "heap_ceiling_abort": false,
+    "oom_kill": false,
+    "memory_floor": false,
+    "memory_stop": null,
+    "relay_alive_at_end": true,
+    "unit_result": "success",
+    "exec_main_code": "0",
+    "exec_main_status": "0",
+    "heap_warning_lines": 0,
+    "kernel_log_read": true,
+    "evidence": [
+
+    ]
+  },
+  "passed": false
+}

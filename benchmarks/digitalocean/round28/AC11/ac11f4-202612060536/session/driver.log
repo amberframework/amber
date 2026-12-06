@@ -1,0 +1,37 @@
+2026-12-06T05:36:10Z created VPC amber-capacity-ac11f4-202612060536 d29b4e86-02d1-4584-91f6-7a718cf2cec3 10.160.0.0/20
+2026-12-06T05:36:10Z creating machines; targets gated on BogoMIPS 5387 ± 1.0%, at most 6 droplets each
+2026-12-06T05:36:28Z created droplet amber-capacity-ac11f4-202612060536-p2-loadgen-exp202612060836 id=626888358 s-8vcpu-16gb-intel public=159.223.174.16 private=10.160.0.2
+2026-12-06T05:36:28Z created droplet amber-capacity-ac11f4-202612060536-p1-loadgen-exp202612060836 id=626888360 s-8vcpu-16gb-intel public=137.184.206.206 private=10.160.0.3
+2026-12-06T05:36:28Z created droplet amber-capacity-ac11f4-202612060536-p3-loadgen-exp202612060836 id=626888359 s-8vcpu-16gb-intel public=167.172.146.60 private=10.160.0.4
+2026-12-06T05:36:33Z created droplet amber-capacity-ac11f4-202612060536-p3-target-exp202612060836 id=626888357 s-1vcpu-512mb-10gb public=147.182.135.202 private=10.160.0.5
+2026-12-06T05:36:39Z created droplet amber-capacity-ac11f4-202612060536-p1-target-exp202612060836 id=626888361 s-1vcpu-512mb-10gb public=64.227.26.140 private=10.160.0.6
+2026-12-06T05:36:40Z created droplet amber-capacity-ac11f4-202612060536-p2-target-exp202612060836 id=626888362 s-1vcpu-512mb-10gb public=167.99.234.193 private=10.160.0.7
+2026-12-06T05:37:20Z p3-loadgen attempt 1: droplet 626888359 DO-Premium-Intel BogoMIPS 4200.0 -> recorded (not gated)
+2026-12-06T05:37:21Z p1-loadgen attempt 1: droplet 626888360 DO-Premium-Intel BogoMIPS 3990.62 -> recorded (not gated)
+2026-12-06T05:37:21Z p2-loadgen attempt 1: droplet 626888358 DO-Premium-Intel BogoMIPS 3990.62 -> recorded (not gated)
+2026-12-06T05:37:47Z p3-loadgen set up
+2026-12-06T05:37:48Z p3-target attempt 1: droplet 626888357 DO-Regular BogoMIPS 5387.32 -> accepted
+2026-12-06T05:38:04Z p1-target attempt 1: droplet 626888361 DO-Regular BogoMIPS 5387.34 -> accepted
+2026-12-06T05:38:08Z p2-target attempt 1: droplet 626888362 DO-Regular BogoMIPS 5387.34 -> accepted
+2026-12-06T05:38:54Z p3-target set up
+2026-12-06T05:39:27Z p1-loadgen set up
+2026-12-06T05:39:31Z p2-loadgen set up
+2026-12-06T05:39:35Z p1-target set up
+2026-12-06T05:39:35Z p2-target set up
+2026-12-06T05:39:38Z building game_relay_before at kit 6062d7f15a4b (amber c49aa6549c95) with D-new on p2-loadgen
+2026-12-06T05:40:59Z building game_relay_after and relay_load at kit b81ae43ea650 (amber cba54b08ccbc) with D-new-9 on p1-loadgen
+2026-12-06T05:43:25Z built: {"game_relay_before"=>"85a049af962de15fd994e6dd121aae978fd81bc8932f0feb3da792347fe59a66", "game_relay_after"=>"e895fa1760f0adc6d6aaef91f49418175121fb8a03b534240c85b532880b6398", "relay_load"=>"07f4555a17fd3b8d1041616ab86f9c4fc5135882e58c9d835f66c621eed5dc7f"}
+2026-12-06T05:44:28Z pair3 game cells starting
+2026-12-06T05:44:28Z pair1 game cells starting
+2026-12-06T05:44:28Z pair2 game cells starting
+2026-12-06T06:54:43Z pair1 results fetched
+2026-12-06T06:56:26Z pair3 results fetched
+2026-12-06T06:58:41Z pair2 results fetched
+2026-12-06T06:58:43Z p3-target journal and dmesg saved
+2026-12-06T06:58:44Z p1-target journal and dmesg saved
+2026-12-06T06:58:44Z p2-target journal and dmesg saved
+2026-12-06T06:58:44Z destroying droplets tagged amber-capacity-ac11f4-202612060536
+2026-12-06T06:58:57Z cleanup verified: no droplets tagged amber-capacity-ac11f4-202612060536, no owned VPCs
+2026-12-06T06:58:57Z session record written; estimated cost $0.712
+/Users/crimsonknight/.claude/jobs/14740c3f/tmp/ac11f4-launch/benchmarks/digitalocean/round28/AC11/ac11f4-202612060536
+session exit=0

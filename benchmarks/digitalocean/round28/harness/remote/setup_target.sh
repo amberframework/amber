@@ -3,7 +3,11 @@
 set -euo pipefail
 ROOT=/opt/amber-bench
 cloud-init status --wait >/dev/null || true
+# Ubuntu's background timers (fwupd-refresh, apt-daily, unattended-upgrades, ...) stopped and masked,
+# their before and after lists printed into this log (session/setup-p<k>-target.log).
+bash $ROOT/harness/remote/quiet_timers.sh before
 bash $ROOT/harness/remote/apt_pinned.sh install $ROOT/harness/generated target
+bash $ROOT/harness/remote/quiet_timers.sh after
 mkdir -p $ROOT/bin $ROOT/tls /var/lib/amber-bench
 # Many-connection cells (PLAN 11a.4): listen backlog, SYN backlog, and one memory map per
 # connection fiber's stack (50,000 idle connections need about 100,000 maps).
