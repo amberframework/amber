@@ -642,6 +642,11 @@ module Amber::HTTP2
           end
           body.mark_aborted
         end
+        # The request was built from these fields before the handler ran;
+        # the core decodes the next header block into the same list.
+        if list_of_request_headers = stream.take_list_of_request_headers
+          @core.give_back_header_list(list_of_request_headers) unless @is_over
+        end
         forget_stream(stream)
         close_when_idle
         # A stream whose handler wrote its own frames leaves nothing queued;

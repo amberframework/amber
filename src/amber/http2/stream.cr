@@ -57,8 +57,13 @@ module Amber::HTTP2
     # of `#serve` closed the wakeups for good.
     @is_wakeup_closed = false
     @list_of_staged_headers : Array(::Mica::HPACK::Header)? = nil
+    # The request's header fields as the core decoded them; nil once the
+    # stream gave the list back to the core for the next header block
+    # (`#take_list_of_request_headers`).
+    @list_of_request_headers : Array(::Mica::HPACK::Header)?
 
-    def initialize(@connection : ServeConnection, @id : Int32, @list_of_request_headers : Array(::Mica::HPACK::Header), has_body : Bool)
+    def initialize(@connection : ServeConnection, @id : Int32, list_of_request_headers : Array(::Mica::HPACK::Header), has_body : Bool)
+      @list_of_request_headers = list_of_request_headers
       @request_body = has_body ? RequestBody.new(@connection, self) : nil
     end
 
@@ -182,8 +187,10 @@ module Amber::HTTP2
     # WebSocket (RFC 8441): the tunnel it opens lasts as long as the client
     # keeps it open.
     def asks_for_a_tunnel? : Bool
+      list_of_fields = @list_of_request_headers
+      return false unless list_of_fields
       # The core checked that pseudo-header fields come first.
-      @list_of_request_headers.each do |field|
+      list_of_fields.each do |field|
         name = field.name
         break unless name.starts_with?(':')
         return field.value == "CONNECT" if name == ":method"
@@ -388,6 +395,16 @@ module Amber::HTTP2
       @send_wakeup || take_wakeup
     end
 
+    # Takes the request's header fields from the stream, once its handler is
+    # done (the request was built from them long before), so the connection
+    # can give the list back to the core (`Mica::HTTP2::Connection#give_back_header_list`).
+    # Returns nil when it was taken already. Runs under the connection's lock.
+    protected def take_list_of_request_headers : Array(::Mica::HPACK::Header)?
+      list_of_fields = @list_of_request_headers
+      @list_of_request_headers = nil
+      list_of_fields
+    end
+
     protected def mark_response_ended : Nil
       @has_ended_response = true
     end
@@ -408,6 +425,7 @@ module Amber::HTTP2
       authority = nil
       extended_connect_protocol = nil
       list_of_fields = @list_of_request_headers
+      return nil unless list_of_fields
       # The core checked that pseudo-header fields come first.
       first_regular_index = list_of_fields.size
       list_of_fields.each_with_index do |field, index|
@@ -431,23 +449,31 @@ module Amber::HTTP2
       headers = request.headers
       # Crystal 1.20 sets `Content-Length: 0` on a bodiless POST or PUT here;
       # the request carries only the fields the client sent.
-      headers.delete("Content-Length")
+      headers.delete("Content-Length") unless headers.empty?
       list_of_cookies = nil
+      # HTTP/2 field names are lowercase (the core refused any other), so
+      # `host` and `expect` are found by an exact compare here, not by a
+      # case-insensitive lookup in the headers afterward.
+      has_host_field = false
+      expectation = nil
       (first_regular_index...list_of_fields.size).each do |index|
         field = list_of_fields[index]
-        if field.name == "cookie"
+        name = field.name
+        if name == "cookie"
           (list_of_cookies ||= [] of String) << field.value
         else
-          headers.add(field.name, field.value)
+          headers.add(name, field.value)
+          has_host_field = true if name == "host"
+          expectation ||= field.value if name == "expect"
         end
       end
-      if authority && !headers.has_key?("Host")
+      if authority && !has_host_field
         headers["Host"] = authority
       end
       if list_of_cookies
         headers["Cookie"] = list_of_cookies.size == 1 ? list_of_cookies.first : list_of_cookies.join("; ")
       end
-      if (body = @request_body) && self.class.expects_continue?(headers)
+      if (body = @request_body) && expectation && expectation.compare("100-continue", case_insensitive: true) == 0
         body.expects_continue = true
       end
       request.extended_connect_protocol = extended_connect_protocol
