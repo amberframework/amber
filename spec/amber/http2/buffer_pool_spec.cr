@@ -21,14 +21,32 @@ describe Amber::HTTP2::BufferPool do
     pool.count_of_idle_buffers.should eq({0, 0})
   end
 
-  it "keeps neither a buffer of another size nor more than MAX_IDLE_BUFFERS_PER_SIZE" do
+  it "keeps neither a buffer of another size nor more than its idle cap of each size" do
     pool = Amber::HTTP2::BufferPool.new
     pool.give_back(Bytes.new(100))
     pool.give_back(pool.take(Amber::HTTP2::BufferPool::LARGE_BYTESIZE + 1))
     pool.count_of_idle_buffers.should eq({0, 0})
-    list_of_buffers = Array.new(Amber::HTTP2::BufferPool::MAX_IDLE_BUFFERS_PER_SIZE + 2) { Bytes.new(Amber::HTTP2::BufferPool::SMALL_BYTESIZE) }
-    list_of_buffers.each { |buffer| pool.give_back(buffer) }
-    pool.count_of_idle_buffers.should eq({Amber::HTTP2::BufferPool::MAX_IDLE_BUFFERS_PER_SIZE, 0})
+    list_of_small = Array.new(Amber::HTTP2::BufferPool::MAX_IDLE_SMALL_BUFFERS + 2) { Bytes.new(Amber::HTTP2::BufferPool::SMALL_BYTESIZE) }
+    list_of_large = Array.new(Amber::HTTP2::BufferPool::MAX_IDLE_LARGE_BUFFERS + 2) { Bytes.new(Amber::HTTP2::BufferPool::LARGE_BYTESIZE) }
+    (list_of_small + list_of_large).each { |buffer| pool.give_back(buffer) }
+    pool.count_of_idle_buffers.should eq({Amber::HTTP2::BufferPool::MAX_IDLE_SMALL_BUFFERS, Amber::HTTP2::BufferPool::MAX_IDLE_LARGE_BUFFERS})
+  end
+
+  it "makes no new buffer in a steady load once a burst as large as its idle cap went back" do
+    pool = Amber::HTTP2::BufferPool.new
+    burst = Amber::HTTP2::BufferPool::MAX_IDLE_SMALL_BUFFERS
+    3.times do
+      list_of_in_flight = Array.new(burst) { pool.take(60) }
+      list_of_in_flight.each { |buffer| pool.give_back(buffer) }
+    end
+    # Only the first burst made buffers; the next two reused all of them.
+    pool.count_of_buffers_made.should eq burst
+  end
+
+  it "bounds the idle memory it keeps to 7 MiB" do
+    idle_bytesize = Amber::HTTP2::BufferPool::MAX_IDLE_SMALL_BUFFERS * (Amber::HTTP2::BufferPool::SMALL_BYTESIZE + 1) +
+                    Amber::HTTP2::BufferPool::MAX_IDLE_LARGE_BUFFERS * (Amber::HTTP2::BufferPool::LARGE_BYTESIZE + 1)
+    idle_bytesize.should eq 7 * 1024 * 1024
   end
 end
 
