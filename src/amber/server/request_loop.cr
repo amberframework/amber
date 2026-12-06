@@ -20,7 +20,8 @@
 # request, retired at the request's end; the request body wrapped in a
 # `RetirableRequestBody`; the connection ends after a request whose output
 # was quarantined or did not close cleanly; the original output's lease is
-# released on every path.
+# released on every path; a connection handed to an upgrade handler keeps no
+# response buffer.
 
 require "http/server"
 require "./slot_response"
@@ -36,7 +37,8 @@ module Amber
       # response can neither write into request B's response nor read B's
       # headers. With a `RequestSlotPool` each response's buffer is a pool
       # slot bound only while it is written; without one each connection
-      # rebinds one heap buffer for each request.
+      # rebinds one heap buffer for each request, and frees it when it
+      # hands the connection to an upgrade handler.
       #
       # When a request's output is released with writes still in flight, or
       # its close raises, the connection ends after that response instead of
@@ -179,6 +181,12 @@ module Amber
                     return
                   end
 
+                  # The connection may stay upgraded for hours: it keeps no
+                  # response buffer while the handler runs, neither its own
+                  # nor the heap lease the 101 was written on, which the
+                  # retired output the handler keeps still points to.
+                  source.stop_holding_the_connection_lease
+                  response.slot_output.free_its_heap_buffer
                   upgrade_handler.call(io)
                   return
                 end

@@ -44,6 +44,19 @@ module Amber
         raise RequestSlotLease::StateError.new("A fresh heap lease was not free") unless generation
         {lease, generation}
       end
+
+      # Lets go of the connection's own lease and, when no response has it
+      # bound, frees its buffer (`HeapRequestSlotLease#free_the_buffer_unless_bound`),
+      # so a connection handed to an upgrade handler (a
+      # WebSocket, which can stay open for hours) holds no response buffer
+      # while it runs. `RequestLoop` calls it once the last response is
+      # retired; a later `#bind` would make a fresh buffer.
+      # :nodoc:
+      def stop_holding_the_connection_lease : Nil
+        connection_lease = @connection_lease
+        @connection_lease = nil
+        connection_lease.free_the_buffer_unless_bound if connection_lease
+      end
     end
 
     {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
@@ -68,6 +81,20 @@ module Amber
           super(io)
           check_stdlib_internals
           @buffer_size = source.buffer_bytesize
+        end
+
+        # Frees the buffer of the heap lease this output wrote on (a
+        # pool miss's fallback lease with request slots on, or a fresh lease
+        # with them off), so the retired output a WebSocket handler keeps
+        # holds no buffer for the connection's life. A pool slot is left
+        # alone: it is back in the pool. Returns whether it freed it; an output
+        # that is still open, or quarantined, keeps its buffer.
+        # `RequestLoop` calls it before it hands the connection to an upgrade
+        # handler.
+        def free_its_heap_buffer : Bool
+          installed_lease = @lease.get
+          return false unless installed_lease.is_a?(HeapRequestSlotLease)
+          installed_lease.free_the_buffer_unless_bound
         end
 
         private def bind_lease : {RequestSlotLease, UInt64}

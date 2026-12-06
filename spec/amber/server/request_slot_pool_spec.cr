@@ -540,4 +540,42 @@ describe Amber::Server::RequestSlotSource do
       end
     end
   end
+
+  describe "#stop_holding_the_connection_lease" do
+    it "lets go of a free connection lease and frees its buffer, and the next bind makes a fresh one" do
+      source = Amber::Server::RequestSlotSource.new(nil, 4096)
+      owner = SpecSlotOwner.new
+      lease, generation = source.bind(owner)
+      lease.leave(generation)
+      lease.release(owner, generation)
+      source.stop_holding_the_connection_lease
+      source.connection_lease.should be_nil
+      lease.buffer.null?.should be_true
+      fresh, fresh_generation = source.bind(owner)
+      fresh.should_not be(lease)
+      fresh.buffer.null?.should be_false
+      fresh.leave(fresh_generation)
+    end
+
+    context "at the boundary: request slots off and no response has made the connection lease yet" do
+      it "does nothing" do
+        source = Amber::Server::RequestSlotSource.new(nil, 4096)
+        source.stop_holding_the_connection_lease
+        source.connection_lease.should be_nil
+      end
+    end
+
+    context "just past the boundary: the connection lease is still bound" do
+      it "lets go of it but leaves its buffer to the writer that holds it" do
+        source = Amber::Server::RequestSlotSource.new(nil, 4096)
+        owner = SpecSlotOwner.new
+        lease, generation = source.bind(owner)
+        source.stop_holding_the_connection_lease
+        source.connection_lease.should be_nil
+        lease.buffer.null?.should be_false
+        lease.leave(generation)
+        lease.release(owner, generation).should be_true
+      end
+    end
+  end
 end

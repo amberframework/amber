@@ -263,3 +263,48 @@ describe Amber::Server::RequestSlotLease do
     end
   end
 end
+
+describe Amber::Server::HeapRequestSlotLease do
+  describe "#free_the_buffer_unless_bound" do
+    it "frees a free lease's buffer and leaves the lease unbindable" do
+      lease = Amber::Server::HeapRequestSlotLease.new(4096)
+      lease.free_the_buffer_unless_bound.should be_true
+      lease.buffer.null?.should be_true
+      lease.bytesize.should eq 0
+      lease.bind?(SpecSlotOwner.new).should be_nil
+      expect_raises(IO::Error) { lease.enter(1_u64) }
+    end
+
+    it "frees nothing the second time" do
+      lease = Amber::Server::HeapRequestSlotLease.new(4096)
+      lease.free_the_buffer_unless_bound.should be_true
+      lease.free_the_buffer_unless_bound.should be_false
+    end
+
+    context "at the boundary: released, its last write has just left" do
+      it "frees the buffer" do
+        owner = SpecSlotOwner.new
+        lease = Amber::Server::HeapRequestSlotLease.new(4096)
+        generation = lease.bind?(owner).should_not be_nil
+        lease.release(owner, generation).should be_false
+        lease.leave(generation)
+        lease.free_the_buffer_unless_bound.should be_true
+      end
+    end
+
+    context "just past the boundary: released with that write still in flight (quarantined), or bound" do
+      it "keeps the buffer for the writer" do
+        owner = SpecSlotOwner.new
+        lease = Amber::Server::HeapRequestSlotLease.new(4096)
+        generation = lease.bind?(owner).should_not be_nil
+        lease.free_the_buffer_unless_bound.should be_false
+        lease.release(owner, generation).should be_false
+        lease.quarantined?.should be_true
+        lease.free_the_buffer_unless_bound.should be_false
+        lease.buffer.null?.should be_false
+        lease.leave(generation)
+        lease.free?.should be_true
+      end
+    end
+  end
+end
