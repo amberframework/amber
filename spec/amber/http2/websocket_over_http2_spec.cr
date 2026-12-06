@@ -1695,3 +1695,26 @@ describe "The response of an extended CONNECT once its tunnel opens" do
     end
   end
 end
+
+module Amber::HTTP2
+  describe ServeConnection do
+    describe "#give_back_response_before_tunnel" do
+      it "keeps no response output on a connection once its stream became a WebSocket tunnel" do
+        accepted_connections = Channel(ServeConnection).new(1)
+        serving_h2ws_connections(accepted_connections: accepted_connections) do |port|
+          client = h2c_websocket_client(port)
+          session = client.open_websocket("/h2ws/echo")
+          connection = accepted_connections.receive
+          session.send("lease")
+          session.receive.should eq "CONNECT lease"
+          # The 32 KiB output went back to the server's pool at the hand-off
+          # (HTTP/1.1 frees its own before the upgrade handler runs).
+          connection.spare_output.should be_nil
+          connection.@response_pool.idle_count.should eq 1
+          session.close
+          client.close
+        end
+      end
+    end
+  end
+end

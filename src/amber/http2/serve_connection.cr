@@ -424,15 +424,40 @@ module Amber::HTTP2
     # collector. Returns `true` when no write of the request was in flight
     # at the release; a response already retired repeats nothing and
     # returns `true`.
-    # collar: none, internal to a live connection; every path is driven by request_slot_http2_fuzz_spec.cr and response_reuse_spec.cr, the tunnel hand-off by websocket_over_http2_spec.cr
+    # collar: none, internal to a live connection; every path is driven by request_slot_http2_fuzz_spec.cr and response_reuse_spec.cr
     protected def give_back_response(response : StreamResponse, keeps_output : Bool = true) : Bool
+      retire_response(response) do |output|
+        keep_spare_output(output) if keeps_output
+      end
+    end
+
+    # Retires the response of a stream that becomes a tunnel, as
+    # `#give_back_response` does, and gives its output, released with no
+    # write in flight, back to the server's pool instead of keeping it as the
+    # connection's spare. A tunnel can run for hours and never writes a
+    # response, so the connection would otherwise hold a response buffer
+    # (32 KiB with the default `server.request_slots.buffer_bytesize`) it
+    # never uses; HTTP/1.1 likewise lets go of its buffer before the upgrade
+    # handler runs (`Amber::Server::RequestLoop`). A stream that opens later
+    # takes an output from the pool, as any connection's first stream does.
+    # collar: none, called only by Stream#hand_off_to_tunnel; the tunnel hand-off case of response_reuse_spec.cr and websocket_over_http2_spec.cr drive it
+    protected def give_back_response_before_tunnel(response : StreamResponse) : Bool
+      retire_response(response) do |output|
+        @response_pool.give_back_output(output)
+      end
+    end
+
+    # Retires *response* once, forgetting it as in flight, and yields its
+    # output when it is a pooled one released with no write in flight.
+    # Returns whether no write was in flight; `true` for a response already
+    # retired.
+    # collar: none, called only by #give_back_response and #give_back_response_before_tunnel, whose specs drive it
+    private def retire_response(response : StreamResponse, & : StreamResponse::PooledStreamOutput ->) : Bool
       @lock.synchronize { @list_of_responses_in_flight.delete(response) }
       retired = response.retire
       return true unless retired
       output, released_cleanly = retired
-      if released_cleanly && keeps_output && output.is_a?(StreamResponse::PooledStreamOutput)
-        keep_spare_output(output)
-      end
+      yield output if released_cleanly && output.is_a?(StreamResponse::PooledStreamOutput)
       released_cleanly
     end
 
