@@ -11,19 +11,21 @@
   context keeps. A relay holding 900 players grew its heap from 57 to 109
   MiB and its GC pause p99 from 50 to 70 ms. Dropping the reference alone
   does not free it: a stale word on the connection fiber's stack keeps the
-  lease reachable while the WebSocket runs. The loop now lets go of the
-  buffer before it calls the upgrade handler: once its lease is released
-  with no write in flight, the lease drops its own pointer to the buffer
-  and can never be bound again, so the collector reclaims the buffer at
-  its next cycle. The same holds for the heap lease the 101 was written on
-  when it is not the connection's own (a pool miss's fallback lease with
-  request slots on, or a fresh lease with them off): the retired output
-  the WebSocket handler keeps no longer keeps its buffer. The 101 response
-  is still written as a counted call on the lease, which is released
-  exactly once; with request slots on, the slot goes back to the pool as
-  before. An idle keep-alive connection with request slots off still keeps
-  its one buffer between requests, so it is reused rather than allocated
-  for every request.
+  lease reachable while the WebSocket runs. The loop now frees the buffer
+  (`GC.free`) before it calls the upgrade handler, once its lease is
+  released with no write in flight; the lease can never be bound again and
+  its pointer is null. Nulling the pointer and leaving the buffer to the
+  collector is not enough either: at 1,000 idle WebSockets it kept about
+  31 KiB more per connection, most likely through stale stack words that
+  point at the buffer itself. The same holds for the heap lease the 101
+  was written on when it is not the connection's own (a pool miss's
+  fallback lease with request slots on, or a fresh lease with them off):
+  the retired output the WebSocket handler keeps no longer keeps its
+  buffer, and the buffer is freed. The 101 response is still written as a
+  counted call on the lease, which is released exactly once; with request
+  slots on, the slot goes back to the pool as before. An idle keep-alive
+  connection with request slots off still keeps its one buffer between
+  requests, so it is reused rather than allocated for every request.
 
 - **Idle HTTP/1.1 keep-alive connections close after 150 seconds by
   default, on every server and every listener (amber#1539).**

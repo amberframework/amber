@@ -70,7 +70,11 @@ module Amber
       # Writes in flight one lease admits; an entry past it raises `IO::Error`.
       MAX_WRITERS = WRITER_MASK
 
-      # The buffer's first byte.
+      # The buffer's first byte. Read it only inside a counted call (after
+      # `#enter` or `#bind?` succeeded and before the matching `#leave`): a
+      # `HeapRequestSlotLease` handed to an upgrade handler frees its buffer
+      # (`HeapRequestSlotLease#free_the_buffer_unless_bound`), and its pointer
+      # is null from then on.
       getter buffer : UInt8*
       # The buffer's size in bytes.
       getter bytesize : Int32
@@ -238,31 +242,34 @@ module Amber
         RequestSlotLease.poison(buffer, bytesize, -1, generation) if @poison_on_release
       end
 
-      # Lets go of the buffer when the lease is free: the lease becomes
-      # unbindable (generation 0, not released) and drops its only pointer to
-      # the buffer, so the collector reclaims the buffer at its next cycle and
-      # no write can reach it afterward. Returns whether it let go; a bound or
-      # quarantined lease keeps the buffer for its writer.
+      # Frees the buffer at once when the lease is free, and leaves the lease
+      # unbindable (generation 0, not released) with a null buffer pointer, so
+      # no write can reach the buffer afterward: `#bind?` needs the released
+      # bit and `#enter` needs a bound generation. Returns whether it freed the
+      # buffer; a bound or quarantined lease keeps it for its writer.
       #
-      # Dropping the last reference to the lease is not enough for a
-      # connection handed to an upgrade handler: a stale word on that
-      # connection's fiber stack can keep the lease from ever being collected
-      # while the WebSocket runs. Nulling the lease's own pointer leaves that
-      # word holding only the small lease object.
+      # Dropping the references is not enough for a connection handed to an
+      # upgrade handler, and neither is nulling the lease's pointer: stale
+      # words on that connection's fiber stack can point at the lease or at
+      # the buffer itself, and keep the buffer from ever being collected while
+      # the WebSocket runs. At 1,000 idle WebSockets, leaving the buffer to the
+      # collector kept about 31 KiB more per connection than freeing it.
       #
       # Only `RequestSlotSource#stop_holding_the_connection_lease` and
-      # `SlotOutput#let_go_of_its_heap_buffer` call it, once the response
-      # that wrote on the lease is retired; a lease an output may still
-      # write on keeps its buffer.
+      # `SlotOutput#free_its_heap_buffer` call it, once the response that
+      # wrote on the lease is retired. Every read of `#buffer` happens inside
+      # a counted call, which the compare-and-set to generation 0 shuts out.
       # :nodoc:
-      def let_go_of_the_buffer_unless_bound : Bool
+      def free_the_buffer_unless_bound : Bool
         current = @word.get
         return false unless current & (RELEASED_BIT | WRITER_MASK) == RELEASED_BIT
         _, swapped = @word.compare_and_set(current, 0_u64)
         return false unless swapped
 
+        freed_buffer = @buffer
         @buffer = Pointer(UInt8).null
         @bytesize = 0
+        GC.free(freed_buffer.as(Void*))
         true
       end
     end

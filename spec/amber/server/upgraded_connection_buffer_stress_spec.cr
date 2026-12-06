@@ -1,7 +1,7 @@
 require "../../spec_helper"
 require "http/web_socket"
 
-# Review 1 of #1544: many WebSocket upgrades, each of which lets go of the
+# Review 1 of #1544: many WebSocket upgrades, each of which frees the
 # buffer its 101 was written on, run alongside full collections, keep-alive
 # traffic whose bodies are checked byte for byte, WebSocket echoes, and a
 # fiber kept from each upgrade request that keeps writing to the retired
@@ -118,7 +118,7 @@ require "http/web_socket"
   rescue IO::Error | Socket::Error
   end
 
-  describe "HTTP/1.1 upgrades letting go of their response buffers under load" do
+  describe "HTTP/1.1 upgrades freeing their response buffers under load" do
     {false, true}.each do |request_slots_on|
       context "with request slots #{request_slots_on ? "on and every slot taken" : "off"}" do
         it "never lets a kept fiber's write land, and never changes a response or an echo" do

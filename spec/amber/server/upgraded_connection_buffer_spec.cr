@@ -194,7 +194,7 @@ require "../../spec_helper"
     getter generation_while_open = 0_u64
     getter? lease_bound_while_open = false
     getter? lease_free_during_upgrade = false
-    getter? buffer_let_go_during_upgrade = false
+    getter? buffer_freed_during_upgrade = false
     getter generation_during_upgrade = 0_u64
     getter? source_holds_lease_during_upgrade = true
     getter writer_count_during_upgrade = -1
@@ -211,7 +211,7 @@ require "../../spec_helper"
       response.upgrade do |_io|
         if lease = @lease_while_open
           @lease_free_during_upgrade = lease.free?
-          @buffer_let_go_during_upgrade = lease.buffer.null?
+          @buffer_freed_during_upgrade = lease.buffer.null?
           @generation_during_upgrade = lease.generation
         end
         @source_holds_lease_during_upgrade = !response.source.connection_lease.nil?
@@ -234,7 +234,7 @@ require "../../spec_helper"
 
   describe "Amber::Server::RequestLoop handing a connection to an upgrade handler" do
     context "with request slots off" do
-      it "counts the 101 on the connection's lease, releases it once, and lets go of its buffer before the handler runs" do
+      it "counts the 101 on the connection's lease, releases it once, and frees its buffer before the handler runs" do
         recorder = UpgradingAndRecordingLeases.new(nil)
         request_loop = Amber::Server::RequestLoop.new(nil, 4096) { |context| recorder.call(context) }
         output = IO::Memory.new
@@ -244,10 +244,10 @@ require "../../spec_helper"
         recorder.lease_while_open.should_not be_nil
         recorder.lease_bound_while_open?.should be_true
         # Bound once (generation 1); released once with no write in flight,
-        # the only state in which its buffer is let go, and the lease can
+        # the only state in which its buffer is freed, and the lease can
         # never be bound again (generation 0).
         recorder.generation_while_open.should eq 1
-        recorder.buffer_let_go_during_upgrade?.should be_true
+        recorder.buffer_freed_during_upgrade?.should be_true
         recorder.generation_during_upgrade.should eq 0
         recorder.writer_count_during_upgrade.should eq 0
         recorder.source_holds_lease_during_upgrade?.should be_false
@@ -255,7 +255,7 @@ require "../../spec_helper"
     end
 
     context "with request slots on and the pool empty" do
-      it "writes the 101 on a heap fallback lease and lets go of its buffer before the handler runs" do
+      it "writes the 101 on a heap fallback lease and frees its buffer before the handler runs" do
         pool = Amber::Server::RequestSlotPool.new(1, 4096)
         taken = pool.try_take.should_not be_nil
         held_lease : Amber::Server::RequestSlotLease? = nil
@@ -295,7 +295,7 @@ require "../../spec_helper"
         recorder.lease_bound_while_open?.should be_true
         recorder.generation_while_open.should eq 1
         recorder.lease_free_during_upgrade?.should be_true
-        recorder.buffer_let_go_during_upgrade?.should be_false
+        recorder.buffer_freed_during_upgrade?.should be_false
         recorder.generation_during_upgrade.should eq 1
         recorder.writer_count_during_upgrade.should eq 0
         recorder.pool_free_count_during_upgrade.should eq 1

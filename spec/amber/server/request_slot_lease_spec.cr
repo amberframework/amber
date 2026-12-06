@@ -265,30 +265,30 @@ describe Amber::Server::RequestSlotLease do
 end
 
 describe Amber::Server::HeapRequestSlotLease do
-  describe "#let_go_of_the_buffer_unless_bound" do
-    it "lets go of a free lease's buffer and leaves the lease unbindable" do
+  describe "#free_the_buffer_unless_bound" do
+    it "frees a free lease's buffer and leaves the lease unbindable" do
       lease = Amber::Server::HeapRequestSlotLease.new(4096)
-      lease.let_go_of_the_buffer_unless_bound.should be_true
+      lease.free_the_buffer_unless_bound.should be_true
       lease.buffer.null?.should be_true
       lease.bytesize.should eq 0
       lease.bind?(SpecSlotOwner.new).should be_nil
       expect_raises(IO::Error) { lease.enter(1_u64) }
     end
 
-    it "lets go of nothing the second time" do
+    it "frees nothing the second time" do
       lease = Amber::Server::HeapRequestSlotLease.new(4096)
-      lease.let_go_of_the_buffer_unless_bound.should be_true
-      lease.let_go_of_the_buffer_unless_bound.should be_false
+      lease.free_the_buffer_unless_bound.should be_true
+      lease.free_the_buffer_unless_bound.should be_false
     end
 
     context "at the boundary: released, its last write has just left" do
-      it "lets go of the buffer" do
+      it "frees the buffer" do
         owner = SpecSlotOwner.new
         lease = Amber::Server::HeapRequestSlotLease.new(4096)
         generation = lease.bind?(owner).should_not be_nil
         lease.release(owner, generation).should be_false
         lease.leave(generation)
-        lease.let_go_of_the_buffer_unless_bound.should be_true
+        lease.free_the_buffer_unless_bound.should be_true
       end
     end
 
@@ -297,10 +297,10 @@ describe Amber::Server::HeapRequestSlotLease do
         owner = SpecSlotOwner.new
         lease = Amber::Server::HeapRequestSlotLease.new(4096)
         generation = lease.bind?(owner).should_not be_nil
-        lease.let_go_of_the_buffer_unless_bound.should be_false
+        lease.free_the_buffer_unless_bound.should be_false
         lease.release(owner, generation).should be_false
         lease.quarantined?.should be_true
-        lease.let_go_of_the_buffer_unless_bound.should be_false
+        lease.free_the_buffer_unless_bound.should be_false
         lease.buffer.null?.should be_false
         lease.leave(generation)
         lease.free?.should be_true

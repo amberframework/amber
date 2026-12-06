@@ -542,7 +542,7 @@ describe Amber::Server::RequestSlotSource do
   end
 
   describe "#stop_holding_the_connection_lease" do
-    it "lets go of a free connection lease and its buffer, and the next bind makes a fresh one" do
+    it "lets go of a free connection lease and frees its buffer, and the next bind makes a fresh one" do
       source = Amber::Server::RequestSlotSource.new(nil, 4096)
       owner = SpecSlotOwner.new
       lease, generation = source.bind(owner)

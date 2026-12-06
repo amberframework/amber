@@ -37,7 +37,7 @@ module Amber
       # response can neither write into request B's response nor read B's
       # headers. With a `RequestSlotPool` each response's buffer is a pool
       # slot bound only while it is written; without one each connection
-      # rebinds one heap buffer for each request, and lets go of it when it
+      # rebinds one heap buffer for each request, and frees it when it
       # hands the connection to an upgrade handler.
       #
       # When a request's output is released with writes still in flight, or
@@ -186,7 +186,7 @@ module Amber
                   # nor the heap lease the 101 was written on, which the
                   # retired output the handler keeps still points to.
                   source.stop_holding_the_connection_lease
-                  response.slot_output.let_go_of_its_heap_buffer
+                  response.slot_output.free_its_heap_buffer
                   upgrade_handler.call(io)
                   return
                 end
