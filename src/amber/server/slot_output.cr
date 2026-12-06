@@ -45,15 +45,16 @@ module Amber
         {lease, generation}
       end
 
-      # Lets go of the connection's own buffer and, when no response has it
-      # bound, frees it, so a connection handed to an upgrade handler (a
+      # Lets go of the connection's own lease and, when no response has it
+      # bound, of its buffer (`HeapRequestSlotLease#let_go_of_the_buffer_unless_bound`),
+      # so a connection handed to an upgrade handler (a
       # WebSocket, which can stay open for hours) holds no response buffer
       # while it runs. `RequestLoop` calls it once the last response is
       # retired; a later `#bind` would make a fresh buffer.
       def stop_holding_the_connection_lease : Nil
         connection_lease = @connection_lease
         @connection_lease = nil
-        connection_lease.free_the_buffer_unless_bound if connection_lease
+        connection_lease.let_go_of_the_buffer_unless_bound if connection_lease
       end
     end
 
