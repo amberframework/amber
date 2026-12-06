@@ -613,7 +613,7 @@ module Amber::HTTP2
         @lock.synchronize do
           @is_tunnel_reading_socket = false
           # The handler goes back to its own work with what arrived.
-          start_inline_serve_clock(Time.instant)
+          start_inline_tunnel_clock(Time.instant)
           unless has_read_bytes
             # The reader in this fiber stops reading once the tunnel's
             # handler returns (see `#run_reader`).
@@ -814,6 +814,7 @@ module Amber::HTTP2
       return nil if stream.was_reset?
       if stream.asks_for_a_tunnel?
         @inline_tunnel = stream
+        InlineTunnelSweep::INSTANCE.watch(self)
       elsif body = stream.request_body
         return nil unless body.has_ended?
       end
@@ -838,6 +839,42 @@ module Amber::HTTP2
       @watchdog_due_at = limit_at
     end
 
+    # Starts timing, at *now*, the inline tunnel's handler going back to its
+    # work after a read of its own. Unlike `#start_inline_serve_clock` it
+    # queues no watchdog check of this connection: the handler goes back to
+    # its work after almost every read, one per inbound WebSocket message,
+    # and a check per read cost a queue push, a watchdog wakeup and a timer
+    # syscall each. `InlineTunnelSweep` looks at the clock instead
+    # (`#check_inline_tunnel_clock`), so reading is still handed off once
+    # the handler works past the inline serve limit, at most
+    # `InlineTunnelSweep::INTERVAL` late. Runs under the lock.
+    private def start_inline_tunnel_clock(now : Time::Instant) : Nil
+      @inline_serve_started_at = now
+      InlineTunnelSweep::INSTANCE.keep_sweeping
+    end
+
+    # Called by `InlineTunnelSweep`: hands reading off when the inline
+    # tunnel's handler has worked past the inline serve limit since its last
+    # read of its own. Returns `true` while the handler is at work within the
+    # limit, so the sweep looks again.
+    # collar: none, called only by InlineTunnelSweep#check_deadlines_for_watchdog; the inline serve limit cases of websocket_over_http2_spec.cr drive it
+    protected def check_inline_tunnel_clock : Bool
+      @lock.synchronize do
+        started_at = @inline_serve_started_at
+        return false unless started_at && @inline_tunnel && @stream_served_inline && !@is_over
+        return false if @is_tunnel_reading_socket
+        return true if Time.instant - started_at < @inline_serve_limit
+        hand_off_reading
+        false
+      end
+    end
+
+    # Returns the time the watchdog will next check this connection, or nil
+    # (for specs).
+    protected def watchdog_due_at : Time::Instant?
+      @lock.synchronize { @watchdog_due_at }
+    end
+
     # Serves *stream* in the fiber of the reader numbered *generation*, then
     # clears the inline mark. Returns `true` when this fiber still holds the
     # right to read: no hand-off happened, or the right came back to the
@@ -852,7 +889,10 @@ module Amber::HTTP2
         Log.error(exception: error) { "HTTP/2 stream #{stream.id}: serving failed" }
       end
       @lock.synchronize do
-        @inline_tunnel = nil if @inline_tunnel.same?(stream)
+        if @inline_tunnel.same?(stream)
+          @inline_tunnel = nil
+          InlineTunnelSweep::INSTANCE.forget(self)
+        end
         @is_inline_tunnel_waiting = false
         if @stream_served_inline.same?(stream)
           @stream_served_inline = nil
@@ -1299,6 +1339,7 @@ module Amber::HTTP2
       end
       @writer_stopped.receive
       DeadlineWatchdog::INSTANCE.forget(self)
+      InlineTunnelSweep::INSTANCE.forget(self)
     end
 
     # :nodoc:

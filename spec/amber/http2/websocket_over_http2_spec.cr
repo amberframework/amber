@@ -1716,5 +1716,34 @@ module Amber::HTTP2
         end
       end
     end
+
+    describe "#start_inline_tunnel_clock" do
+      it "queues no watchdog check when a lone WebSocket's handler reads the socket, and the sweep stops once the handler waits" do
+        accepted_connections = Channel(ServeConnection).new(1)
+        serving_h2ws_connections(inline_serve_limit: 50.milliseconds, accepted_connections: accepted_connections) do |port|
+          client = h2c_websocket_client(port)
+          session = client.open_websocket("/h2ws/echo")
+          connection = accepted_connections.receive
+          session.send("warm")
+          session.receive.should eq "CONNECT warm"
+          # The watchdog's looks at the first inline serve have passed; its
+          # next one is a PING timeout away.
+          sleep 300.milliseconds
+          due_at = connection.watchdog_due_at.should_not be_nil
+          InlineTunnelSweep::INSTANCE.watches?(connection).should be_true
+          3.times do |index|
+            session.send("read #{index}")
+            session.receive.should eq "CONNECT read #{index}"
+            sleep 60.milliseconds
+          end
+          # Each read stamped the handler's clock and queued no check.
+          connection.watchdog_due_at.should eq due_at
+          eventually { !InlineTunnelSweep::INSTANCE.queued? }.should be_true
+          session.close
+          client.close
+          eventually { !InlineTunnelSweep::INSTANCE.watches?(connection) }.should be_true
+        end
+      end
+    end
   end
 end
