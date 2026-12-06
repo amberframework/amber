@@ -1,0 +1,161 @@
+{
+  "phase": "before/hold-1-175games",
+  "list_of_steps": [
+    175,
+    175,
+    175,
+    175,
+    175,
+    175,
+    175,
+    175,
+    175,
+    175
+  ],
+  "step_seconds": 60,
+  "relay_pid": 14721,
+  "relay_alive_at_end": true,
+  "generator_exit_statuses": [
+    -1,
+    -1,
+    -1,
+    0
+  ],
+  "generator_verdict": {
+    "verdict": "strained",
+    "reason": "g3: delivery_p99",
+    "games_supported": 43,
+    "strained_at": 43
+  },
+  "memory_floor": null,
+  "steps": [
+    {
+      "games": 175,
+      "games_running": 175,
+      "players": 700,
+      "games_refused": 0,
+      "measured_seconds": 60.01,
+      "delivery_p50_ms": 1.8,
+      "delivery_p99_ms": 44.0,
+      "delivery_max_ms": 80.6,
+      "position_p99_ms": 44.5,
+      "world_p99_ms": 40.1,
+      "delivery_samples": 837623,
+      "messages_lost": 0,
+      "messages_undelivered": 0,
+      "games_with_lost_messages": 0,
+      "messages_out_of_order": 0,
+      "phones_gone": 0,
+      "rejoins_this_step": 0,
+      "rejoins_turned_away_since_start": 0,
+      "relay_messages_in_per_s": 4653.1,
+      "relay_messages_out_per_s": 13983.7,
+      "relay_cpu_share_of_one_vcpu": 0.4651,
+      "relay_cpu_us_per_message_handled": 24.96,
+      "relay_cpu_us_per_relayed_message": 99.96,
+      "machine_cpu_us_per_message_handled": 34.02,
+      "target_busy_share": 0.6355,
+      "target_softirq_share": 0.1228,
+      "target_steal_share": 0.0003,
+      "loadgen_busy_share": 0.1136,
+      "relay_rss_kb_median": 128400.0,
+      "relay_anonymous_kb_median": 121220.0,
+      "relay_rss_kb_at_rest": 10840.0,
+      "process_kb_per_room": 671.8,
+      "process_kb_per_player": 167.94,
+      "kernel_slab_kb_per_player": 3.51,
+      "machine_kb_per_player": 173.69,
+      "mem_available_kb_min": 194528.0,
+      "payload_bytes_per_player_per_s": 12818.4,
+      "generator_cpu_percent": 81.7,
+      "excluded": false,
+      "fail_reasons": [
+
+      ],
+      "passed": true,
+      "gc_collections": 47,
+      "gc_collections_per_s": 0.783,
+      "gc_pause_p50_ms": 29.659,
+      "gc_pause_p99_ms": 67.631,
+      "gc_pause_max_ms": 67.631,
+      "gc_pause_total_ms": 1568.803,
+      "gc_stopped_share": 0.02614,
+      "gc_heap_kib_max": 61992
+    }
+  ],
+  "transport": {
+    "asked": "h1",
+    "generator_flag_passed": true,
+    "alpn": {
+      "offered_both": {
+        "alpn": "http/1.1",
+        "tls_version": "TLSv1.3",
+        "connected": true
+      },
+      "offered_http1": {
+        "alpn": "http/1.1",
+        "tls_version": "TLSv1.3",
+        "connected": true
+      },
+      "offered_h2": {
+        "alpn": null,
+        "tls_version": null,
+        "connected": true
+      }
+    },
+    "generator_reported": [
+      {
+        "key": "transport",
+        "value": "h1",
+        "transport": "h1"
+      },
+      {
+        "key": "transport",
+        "value": "h1",
+        "transport": "h1"
+      },
+      {
+        "key": "transport",
+        "value": "h1",
+        "transport": "h1"
+      },
+      {
+        "key": "transport",
+        "value": "h1",
+        "transport": "h1"
+      }
+    ],
+    "verified": true,
+    "fail_reasons": [
+
+    ],
+    "notes": [
+
+    ]
+  },
+  "phase_fail_reasons": [
+
+  ],
+  "gc": {
+    "collections_in_phase": 116,
+    "journal_suppressed_lines": 0,
+    "pause_max_ms": 81.464,
+    "missing": false
+  },
+  "memory_end": {
+    "heap_ceiling_abort": false,
+    "oom_kill": false,
+    "memory_floor": false,
+    "memory_stop": null,
+    "relay_alive_at_end": true,
+    "unit_result": "success",
+    "exec_main_code": "0",
+    "exec_main_status": "0",
+    "heap_warning_lines": 0,
+    "kernel_log_read": true,
+    "evidence": [
+
+    ]
+  },
+  "passed": false
+}
