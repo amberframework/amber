@@ -224,16 +224,6 @@ module Amber::HTTP2
       100 <= code <= 599 ? LIST_OF_STATUS_VALUES[code - 100] : code.to_s
     end
 
-    # Returns `true` when *headers* ask for a 100 (Continue) response before
-    # the client sends the body (RFC 9110 section 10.1.1).
-    def self.expects_continue?(headers : ::HTTP::Headers) : Bool
-      if expectation = headers["Expect"]?
-        expectation.compare("100-continue", case_insensitive: true) == 0
-      else
-        false
-      end
-    end
-
     # Returns *name* in lowercase, without copying a name that already is,
     # and as a shared String for a common response field name.
     def self.lowercase_name(name : String) : String

@@ -1043,6 +1043,27 @@ describe Amber::HTTP2::DualProtocolServer do
       end
     end
 
+    it "decodes each request on a connection into the list the one before gave back, keeping only its own fields" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        list_of_bodies = [
+          [{"x-first", "1"}, {"accept", "a"}, {"accept", "b"}, {"x-only-first", "yes"}],
+          [{"x-second", "2"}],
+          [] of {String, String},
+          [{"accept", "c"}, {"x-third", "3"}],
+        ].map do |list_of_fields|
+          client.response(client.send_request("GET", "/request_fields", list_of_fields)).body_text.lines.sort
+        end
+        list_of_bodies.should eq [
+          ["Host=localhost", "accept=a|b", "x-first=1", "x-only-first=yes"],
+          ["Host=localhost", "x-second=2"],
+          ["Host=localhost"],
+          ["Host=localhost", "accept=c", "x-third=3"],
+        ]
+        client.close
+      end
+    end
+
     it "refuses a field HTTP/2 allows but HTTP/1.1 does not, as before" do
       serving_http2(HTTP2SpecHandler.new) do |_server, port|
         client = h2c_client(port)
