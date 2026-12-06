@@ -321,6 +321,23 @@ module Amber
           response.status_code.should eq 404
           response.headers["X-Frame-Options"].should eq Amber.settings.security_headers.frame_options
         end
+
+        it "adds the headers to the JSON 404 when the app's :api pipeline plugs the pipe" do
+          pipeline = Pipeline.new
+          pipeline.build :api do
+            plug Error.new
+            plug SecurityHeaders.new
+          end
+          pipeline.prepare_pipelines
+          request = HTTP::Request.new("GET", "/api/v1/securityheaders-missing", HTTP::Headers{"Accept" => "application/json"})
+
+          response = create_request_and_return_io(pipeline, request)
+
+          response.status_code.should eq 404
+          response.headers["Content-Type"].should eq "application/json"
+          response.headers["X-Content-Type-Options"].should eq "nosniff"
+          response.headers["X-Frame-Options"].should eq "DENY"
+        end
       end
 
       context "for a WebSocket handshake" do
