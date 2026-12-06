@@ -415,6 +415,19 @@ module Amber::HTTP2
       close_wakeup
     end
 
+    # Adds *field* to *headers*. A field the core marked
+    # `Mica::HPACK::Header#fits_http1_field_syntax?` (most are: every
+    # static-table field, and each literal the decoder checked as it read
+    # it) is added without `HTTP::Headers#add` checking its bytes again;
+    # any other is added by `#add`, which refuses the bytes HTTP/1.1 does.
+    private def add_request_field(headers : ::HTTP::Headers, field : ::Mica::HPACK::Header) : Nil
+      if field.fits_http1_field_syntax?
+        headers.add_field_checked_by_http2_core(field.name, field.value)
+      else
+        headers.add(field.name, field.value)
+      end
+    end
+
     # Builds the request from the header fields the core validated, or
     # returns nil when one is still unusable (a method or path stdlib
     # refuses). Cookie fields, which HTTP/2 may split, are joined with "; "
@@ -423,6 +436,7 @@ module Amber::HTTP2
       method = nil
       path = nil
       authority = nil
+      authority_field_fits_http1_syntax = false
       extended_connect_protocol = nil
       list_of_fields = @list_of_request_headers
       return nil unless list_of_fields
@@ -435,10 +449,12 @@ module Amber::HTTP2
           break
         end
         case name
-        when ":method"    then method = field.value
-        when ":path"      then path = field.value
-        when ":authority" then authority = field.value
-        when ":protocol"  then extended_connect_protocol = field.value
+        when ":method" then method = field.value
+        when ":path"   then path = field.value
+        when ":authority"
+          authority = field.value
+          authority_field_fits_http1_syntax = field.fits_http1_field_syntax?
+        when ":protocol" then extended_connect_protocol = field.value
         end
       end
       return nil unless method
@@ -456,24 +472,35 @@ module Amber::HTTP2
       # case-insensitive lookup in the headers afterward.
       has_host_field = false
       expectation = nil
+      expect_field_count = 0
       (first_regular_index...list_of_fields.size).each do |index|
         field = list_of_fields[index]
         name = field.name
         if name == "cookie"
           (list_of_cookies ||= [] of String) << field.value
-        else
-          headers.add(name, field.value)
-          has_host_field = true if name == "host"
-          expectation ||= field.value if name == "expect"
+          next
+        end
+        add_request_field(headers, field)
+        has_host_field = true if name == "host"
+        if name == "expect"
+          expectation = field.value
+          expect_field_count += 1
         end
       end
       if authority && !has_host_field
-        headers["Host"] = authority
+        if authority_field_fits_http1_syntax
+          headers.add_field_checked_by_http2_core("Host", authority)
+        else
+          headers["Host"] = authority
+        end
       end
       if list_of_cookies
         headers["Cookie"] = list_of_cookies.size == 1 ? list_of_cookies.first : list_of_cookies.join("; ")
       end
-      if (body = @request_body) && expectation && expectation.compare("100-continue", case_insensitive: true) == 0
+      # A repeated `expect` reads as its values joined, which is not
+      # "100-continue", as on HTTP/1.1 (`HTTP.expect_continue?`).
+      if (body = @request_body) && expect_field_count == 1 && expectation &&
+         expectation.compare("100-continue", case_insensitive: true) == 0
         body.expects_continue = true
       end
       request.extended_connect_protocol = extended_connect_protocol
