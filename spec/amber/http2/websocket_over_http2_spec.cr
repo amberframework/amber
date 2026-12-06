@@ -1720,7 +1720,7 @@ module Amber::HTTP2
           # Each read stamped the handler's clock and queued no check of the
           # connection; the sweep dropped it once its handler waited again.
           connection.watchdog_due_at.should eq due_at
-          InlineTunnelSweep::INSTANCE.lists_at_work?(connection).should be_false
+          eventually { !InlineTunnelSweep::INSTANCE.lists_at_work?(connection) }.should be_true
           eventually { !InlineTunnelSweep::INSTANCE.queued? }.should be_true
           session.close
           client.close

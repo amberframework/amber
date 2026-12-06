@@ -11,6 +11,9 @@ private class SweptTunnel
   @is_at_work = false
   @is_listed = false
   @check_count = 0
+  @abort_count = 0
+  # Whether the next check raises.
+  property? raises_on_next_check = false
 
   def initialize(@sweep : Amber::HTTP2::InlineTunnelSweep)
   end
@@ -34,12 +37,22 @@ private class SweptTunnel
   def check_inline_tunnel_clock : Bool
     @lock.synchronize do
       @check_count += 1
+      if @raises_on_next_check
+        @raises_on_next_check = false
+        @is_listed = false
+        raise "check failed (spec)"
+      end
       @is_listed = false unless @is_at_work
       @is_at_work
     end
   end
 
   def abort : Nil
+    @lock.synchronize { @abort_count += 1 }
+  end
+
+  def abort_count : Int32
+    @lock.synchronize { @abort_count }
   end
 
   def check_count : Int32
@@ -125,6 +138,24 @@ module Amber::HTTP2
       sweep.queued?.should be_true
       eventually { tunnel.check_count >= 3 }.should be_true
       tunnel.wait_on_socket
+      eventually { !sweep.queued? }.should be_true
+    end
+
+    it "aborts a connection whose check raised, drops it, and goes on looking at the others" do
+      watchdog = DeadlineWatchdog.new
+      sweep = InlineTunnelSweep.new(watchdog)
+      failing_tunnel = SweptTunnel.new(sweep)
+      busy_tunnel = SweptTunnel.new(sweep)
+      failing_tunnel.raises_on_next_check = true
+      failing_tunnel.go_back_to_work
+      busy_tunnel.go_back_to_work
+
+      eventually { busy_tunnel.check_count >= 3 }.should be_true
+      failing_tunnel.abort_count.should eq 1
+      failing_tunnel.check_count.should eq 1
+      sweep.lists_at_work?(failing_tunnel).should be_false
+      busy_tunnel.abort_count.should eq 0
+      busy_tunnel.wait_on_socket
       eventually { !sweep.queued? }.should be_true
     end
   end
