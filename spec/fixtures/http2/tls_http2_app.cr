@@ -20,6 +20,11 @@ require "http/client/response"
 
 private alias BerylTLS = ::Beryl::TLS
 
+# Every buffer given back to the pool is filled with a marker byte, so a
+# connection that gave back a read buffer its request bodies still view
+# (see /echo_late) serves the marker instead of the body.
+Amber::HTTP2::BufferPool::INSTANCE.poisons_returned_buffers = true
+
 # The directory make_spec_chain.sh wrote the chain into.
 chain_directory = ARGV[0]
 ca_file = File.join(chain_directory, "ca.pem")

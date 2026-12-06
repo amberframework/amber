@@ -63,6 +63,19 @@ module Amber::HTTP2
     @list_of_idle_large_buffers = [] of Bytes
     @count_of_buffers_made = 0_i64
 
+    # :nodoc:
+    #
+    # For specs: fills every buffer given back with `POISON_BYTE`, so a
+    # borrower that gives back a buffer something still views (a request
+    # body reading lent DATA) reads the marker, not its bytes. Off by
+    # default; specs and spec fixtures turn it on.
+    property? poisons_returned_buffers : Bool = false
+
+    # :nodoc:
+    #
+    # The byte `#poisons_returned_buffers?` fills returned buffers with.
+    POISON_BYTE = 'X'.ord.to_u8
+
     # Returns a buffer of at least *bytesize* bytes: a pooled one up to
     # `LARGE_BYTESIZE`, a new one of exactly *bytesize* beyond it.
     def take(bytesize : Int32) : Bytes
@@ -78,6 +91,7 @@ module Amber::HTTP2
     # Takes back a buffer `#take` returned. One of another size is left to
     # the collector, and so is one past the idle limit.
     def give_back(bytes : Bytes) : Nil
+      bytes.fill(POISON_BYTE) if poisons_returned_buffers?
       if bytes.size == SMALL_BYTESIZE
         keep_idle(@list_of_idle_small_buffers, bytes, MAX_IDLE_SMALL_BUFFERS)
       elsif bytes.size == LARGE_BYTESIZE
