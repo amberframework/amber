@@ -86,8 +86,11 @@ module Amber::Pipe
 
         it "clears a stored flash that holds no messages, as before" do
           with_session_store(store) do
+            # Only the Session pipe serves the first request, so the empty
+            # flash stays in the session it writes.
             first_context = create_context(HTTP::Request.new("GET", "/"))
-            web_pipes_ending_in { |context| context.session[Flash::PARAM_KEY] = "{}" }.call(first_context)
+            first_context.session[Flash::PARAM_KEY] = "{}"
+            Session.new.call(first_context)
 
             second_context = create_context(HTTP::Request.new("GET", "/", browser_headers_after(first_context.response.headers)))
             web_pipes_ending_in { |_context| }.call(second_context)
