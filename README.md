@@ -7,6 +7,18 @@
 </a>
 </p>
 
+> [!CAUTION]
+> **Amber 1.x is hard deprecated. This branch no longer accepts changes.**
+>
+> This `master` branch holds Amber 1.x. Its final release is [v1.5.0](https://github.com/amberframework/amber/releases/tag/v1.5.0). Thank you to everyone who built it with us.
+>
+> **Amber V2 is the current Amber.** It lives on the [`v2-dev`](https://github.com/amberframework/amber/tree/v2-dev) branch.
+>
+> - **Start a new app:** [Install Amber V2](https://amberframework.org/docs/v2/getting-started/installation)
+> - **Upgrade a 1.x app:** [Migration guide](https://github.com/amberframework/amber/blob/v2-dev/docs/migration-guide.md)
+> - **Contribute:** [V2 contributing guide](https://github.com/amberframework/amber/blob/v2-dev/.github/CONTRIBUTING.md), with pull requests opened against `v2-dev`
+> - **Models and databases:** V2 uses [Grant](https://github.com/crimson-knight/grant) in place of Granite
+
 **Productivity. Performance. Happiness.**
 
 _Amber makes building web applications fast, simple, and enjoyable - with fewer bugs and blazing fast performance._
@@ -45,7 +57,7 @@ Read Amber documentation on https://docs.amberframework.org/amber
 
 ## Installation & Usage
 
-> This branch is Amber 1.x, which takes only fixes for apps that stop compiling or running. New work uses Amber V2: start with the [onboarding guide](https://github.com/amberframework/amber_cli/blob/main/docs/ONBOARDING.md).
+> These steps install Amber 1.x, which is hard deprecated. For a new app, [install Amber V2](https://amberframework.org/docs/v2/getting-started/installation) instead, or start with the V2 [onboarding guide](https://github.com/amberframework/amber_cli/blob/main/docs/ONBOARDING.md).
 
 #### Homebrew (macOS/Linux)
 
@@ -125,14 +137,7 @@ Code Triage? Join us on [codetriage](https://www.codetriage.com/amberframework/a
 
 [![Open Source Contributors](https://www.codetriage.com/amberframework/amber/badges/users.svg)](https://www.codetriage.com/amberframework/amber)
 
-Amber is a community effort and we want You to be part of it. [Join Amber Community!](https://github.com/amberframework/amber/blob/master/.github/CONTRIBUTING.md)
-
-1. Fork it https://github.com/amberframework/amber/fork
-2. Create your feature branch `git checkout -b my-new-feature`
-3. Write and execute specs and formatting checks `./bin/amber_spec`
-4. Commit your changes `git commit -am 'Add some feature'`
-5. Push to the branch `git push origin my-new-feature`
-6. Create a new Pull Request
+Amber 1.x accepts no new pull requests. All contributions go to Amber V2: please read the [V2 contributing guide](https://github.com/amberframework/amber/blob/v2-dev/.github/CONTRIBUTING.md) and open your pull request against the [`v2-dev`](https://github.com/amberframework/amber/tree/v2-dev) branch.
 
 ## Contributors
 

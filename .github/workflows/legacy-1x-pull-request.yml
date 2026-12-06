@@ -1,0 +1,54 @@
+# Amber 1.x (master) is hard deprecated and accepts no changes.
+# Every new pull request against master gets a thank-you note pointing to
+# v2-dev and the legacy-1x label.
+#
+# pull_request_target runs this file from master with a token that can
+# comment on pull requests from forks. It never checks out or runs the
+# pull request's code: the only command is the preinstalled gh CLI, and the
+# only input taken from the event is the pull request number.
+name: Legacy 1.x pull request notice
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+    branches: [master]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  notice:
+    name: Point the pull request to v2-dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Comment and label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          marker='<!-- amber-legacy-1x-notice -->'
+          if gh pr view "$PR_NUMBER" --json comments --jq '.comments[].body' | grep -qF "$marker"; then
+            echo "Notice already posted on #$PR_NUMBER."
+          else
+            body_file="$(mktemp)"
+            cat > "$body_file" <<'EOF'
+          <!-- amber-legacy-1x-notice -->
+          Thank you for taking the time to send this!
+
+          Amber 1.x, the `master` branch, is **hard deprecated and no longer accepts changes**. Its final release is [v1.5.0](https://github.com/amberframework/amber/releases/tag/v1.5.0). All new work happens in **Amber V2** on the [`v2-dev`](https://github.com/amberframework/amber/tree/v2-dev) branch.
+
+          We would love to have this contribution in V2:
+
+          1. Check whether V2 still needs the change; much of 1.x was rewritten.
+          2. Follow the [V2 contributing guide](https://github.com/amberframework/amber/blob/v2-dev/.github/CONTRIBUTING.md) and open a new pull request against `v2-dev`.
+
+          New to V2? Start with the [installation guide](https://amberframework.org/docs/v2/getting-started/installation), and see the [migration guide](https://github.com/amberframework/amber/blob/v2-dev/docs/migration-guide.md) for moving a 1.x app.
+          EOF
+            gh pr comment "$PR_NUMBER" --body-file "$body_file"
+          fi
+          gh pr edit "$PR_NUMBER" --add-label legacy-1x
