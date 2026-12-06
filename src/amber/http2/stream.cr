@@ -245,6 +245,13 @@ module Amber::HTTP2
       @connection.send_response(self, slice, ends_stream, stall_timeout)
     end
 
+    # Queues *head* and *body* as one DATA frame of the response when it can
+    # leave now without waiting; returns whether it did. See
+    # `ServeConnection#send_response_as_one_frame`.
+    def send_response_message(head : Bytes, body : Bytes) : Bool
+      @connection.send_response_as_one_frame(self, head, body)
+    end
+
     # Ends the response stream, sending the staged headers first when no
     # body bytes have gone out.
     def end_response : Nil

@@ -84,6 +84,21 @@ module Amber::HTTP2
       end
     end
 
+    # Sends *head* and then *body* (a WebSocket frame's header and payload)
+    # and flushes, as `write(head)`, `write(body)` and `flush` would. When
+    # nothing is buffered and the message fits one DATA frame the client's
+    # windows take now, the connection encodes it straight into its
+    # outbound buffer: one frame, with no copy into this tunnel's buffer.
+    def write_message(head : Bytes, body : Bytes) : Nil
+      @write_lock.synchronize do
+        raise IO::Error.new("Closed stream") if @is_closed
+        return if @write_buffer.size == 0 && @stream.send_response_message(head, body)
+        @write_buffer.write(head)
+        @write_buffer.write(body)
+        send_buffered(ends_stream: false)
+      end
+    end
+
     def flush : Nil
       @write_lock.synchronize do
         send_buffered(ends_stream: false) unless @is_closed

@@ -12,7 +12,9 @@ license: MIT
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.7.0"
+    # H2F E1 prototype: Mica 0.7.0 plus exchange_outbound and
+    # send_data_as_one_frame (branch experiment/h2f-e1-single-write).
+    commit: 2f2d56f3955ca7fde5fd9e54d5fe934da60f2f75
   beryl:
     github: amberframework/beryl
     version: "0.2.8"

@@ -131,7 +131,12 @@ module Amber::HTTP2
     @list_of_streams_waiting_for_window = Set(Stream).new
     @list_of_streams_waiting_for_queue = Set(Stream).new
     @queued_bytesize = 0
-    @outbound_copy = Bytes.empty
+    # The writer's second outbound buffer: `#take_queued_bytes` swaps it
+    # with the core's (`exchange_outbound`), so a turn's frames go to the
+    # socket from the buffer they were encoded into, with no copy. Only the
+    # fiber holding the right to write touches it; nil while that fiber
+    # writes the buffer it took.
+    @idle_outbound : IO::Memory? = IO::Memory.new
     # Signaled once the teardown (see `#tear_down`) is done.
     @writer_stopped = Channel(Nil).new(1)
     @reader_stopped = Channel(Nil).new(1)
@@ -224,6 +229,11 @@ module Amber::HTTP2
       # buffering off stops the copies but does not free it. Bytes it already
       # buffered are still read first.
       socket.read_buffering = false if socket.is_a?(IO::Buffered)
+      # The writer hands the socket each turn's frames in one write, so the
+      # socket's own write buffer would only copy them: unbuffered, a TLS
+      # socket seals that write straight into one record (per 16 KiB) and
+      # one system call.
+      socket.sync = true if socket.is_a?(IO::Buffered)
     end
 
     # Returns the peer address of *socket*, or nil when it has none (or lost
@@ -401,6 +411,33 @@ module Amber::HTTP2
         end
         stream.wait_for_send_wakeup
       end
+    rescue error : ::Mica::HTTP2::ConnectionStateError
+      raise StreamClosedError.new(error.message)
+    end
+
+    # Queues *head* and *body* (a WebSocket frame's header and payload) as
+    # one DATA frame on *stream*, encoded straight into the core's outbound
+    # buffer, and writes or wakes the writer as `#send_response` does.
+    # Returns `false`, queuing nothing, when the frame must wait (the
+    # outbound queue is past its high-water mark, or the client's windows or
+    # SETTINGS_MAX_FRAME_SIZE are too small for it) or the headers have not
+    # gone out; the caller then sends through `#send_response`, which waits.
+    # collar: none, internal to a live connection; the WebSocket cases of websocket_over_http2_spec.cr drive it
+    protected def send_response_as_one_frame(stream : Stream, head : Bytes, body : Bytes) : Bool
+      writes_inline = false
+      @lock.synchronize do
+        check_stream_open(stream)
+        return false unless stream.has_sent_headers?
+        if stream.has_ended_response?
+          raise StreamClosedError.new("HTTP/2 stream #{stream.id} has already ended its response")
+        end
+        return false if @queued_bytesize >= OUTBOUND_HIGH_WATER_BYTESIZE
+        return false unless @core.send_data_as_one_frame(stream.id, head, body)
+        @queued_bytesize += head.size + body.size
+        writes_inline = @streams.size <= 1
+      end
+      writes_inline ? write_outbound : wake_writer
+      true
     rescue error : ::Mica::HTTP2::ConnectionStateError
       raise StreamClosedError.new(error.message)
     end
@@ -1151,10 +1188,20 @@ module Amber::HTTP2
     private def write_queued_bytes : Bool
       loop do
         outbound, must_tear_down = take_queued_bytes
-        return must_tear_down if outbound.empty?
-        @socket.write(outbound)
+        return must_tear_down unless outbound
+        @socket.write(outbound.to_slice)
         @socket.flush
+        keep_idle_outbound(outbound)
       end
+    end
+
+    # Keeps *outbound*, written, as the writer's idle buffer for the next
+    # swap; a buffer a burst grew past the core's retained size is let go,
+    # as the core lets go of its own.
+    private def keep_idle_outbound(outbound : IO::Memory) : Nil
+      return if outbound.size > ::Mica::HTTP2::Connection::RETAINED_BUFFER_BYTESIZE
+      outbound.clear
+      @idle_outbound = outbound
     end
 
     # Gives up the right to write after a failed write and closes the
@@ -1174,22 +1221,19 @@ module Amber::HTTP2
       @has_begun_teardown = true
     end
 
-    # Copies what the core has queued into the writer's own buffer, so the
-    # socket write runs without the lock, and lets waiting handlers queue
-    # more. With nothing queued, it gives up the right to write and returns
-    # an empty slice, with `true` when the caller must tear the connection
-    # down (see `#take_teardown`).
-    private def take_queued_bytes : {Bytes, Bool}
+    # Takes the core's outbound buffer, with every frame queued so far, in
+    # exchange for the writer's idle one, so the socket write runs without
+    # the lock and with no copy, and lets waiting handlers queue more. With
+    # nothing queued, it gives up the right to write and returns nil, with
+    # `true` when the caller must tear the connection down (see
+    # `#take_teardown`).
+    private def take_queued_bytes : {IO::Memory?, Bool}
       @lock.synchronize do
-        copy = Bytes.empty
-        # The core reuses its buffer, so the bytes are copied out under the
-        # lock and written without it.
-        @core.data_to_send do |queued|
-          if @outbound_copy.size < queued.size
-            @outbound_copy = Bytes.new(Math.max(queued.size, @outbound_copy.size * 2))
-          end
-          copy = @outbound_copy[0, queued.size]
-          copy.copy_from(queued)
+        taken = nil
+        if @core.outbound_bytes > 0
+          idle_outbound = @idle_outbound || IO::Memory.new
+          @idle_outbound = nil
+          taken = @core.exchange_outbound(idle_outbound)
         end
         @queued_bytesize = 0
         unless @list_of_streams_waiting_for_queue.empty?
@@ -1197,11 +1241,11 @@ module Amber::HTTP2
           @list_of_streams_waiting_for_queue.clear
         end
         must_tear_down = false
-        if copy.empty?
+        unless taken
           @is_writing = false
           must_tear_down = take_teardown
         end
-        {copy, must_tear_down}
+        {taken, must_tear_down}
       end
     end
 
