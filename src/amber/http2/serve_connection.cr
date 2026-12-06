@@ -808,10 +808,10 @@ module Amber::HTTP2
     # Starts timing, at *now*, the reader's own work on the stream it serves
     # inline: a new inline serve, or reading handed back to the inline
     # tunnel's handler (its returns to work after a read of its own are
-    # timed by `#start_inline_tunnel_clock` instead). The watchdog must look at it
-    # within the inline serve limit, so it hands reading off in time, and is
-    # asked to unless it already will (on a busy connection it polls that
-    # often). Runs under the lock.
+    # timed by `#start_inline_tunnel_clock` instead). The watchdog must look
+    # at it within the inline serve limit, so it hands reading off in time,
+    # and is asked to unless it already will (on a busy connection it polls
+    # that often). Runs under the lock.
     private def start_inline_serve_clock(now : Time::Instant) : Nil
       @inline_serve_started_at = now
       limit_at = now + @inline_serve_limit
@@ -838,14 +838,14 @@ module Amber::HTTP2
       InlineTunnelSweep::INSTANCE.list_at_work(self)
     end
 
+    # :nodoc:
+    #
     # Called by `InlineTunnelSweep`: hands reading off when the inline
     # tunnel's handler has worked past the inline serve limit since its last
     # read of its own. Returns `true` while the handler is at work within the
     # limit, so the sweep keeps the connection listed; otherwise marks the
     # connection unlisted, under the lock, so its handler's next return to
     # work lists it again.
-    #
-    # :nodoc:
     # collar: none, called only by InlineTunnelSweep#check_deadlines_for_watchdog; the inline serve limit cases of websocket_over_http2_spec.cr drive it
     def check_inline_tunnel_clock : Bool
       @lock.synchronize do
