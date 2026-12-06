@@ -135,6 +135,79 @@ require "../../spec_helper"
       end
     end
 
+    describe "#let_go_of_its_heap_buffer" do
+      it "lets go of the buffer of the fresh heap lease a retired output wrote on, and leaves the connection's lease alone" do
+        source = Amber::Server::RequestSlotSource.new(nil, 4096)
+        # An open response keeps the connection's own lease bound, so the
+        # next response's output writes on a fresh heap lease.
+        open_response = Amber::Server::SlotResponse.new(IO::Memory.new, source)
+        open_response.print("a")
+        connection_lease = source.connection_lease.should_not be_nil
+        response = Amber::Server::SlotResponse.new(IO::Memory.new, source)
+        response.print("b")
+        response.retire.should be_true
+        fresh_lease = response.slot_output.@lease.get.should be_a(Amber::Server::HeapRequestSlotLease)
+        fresh_lease.should_not be(connection_lease)
+
+        response.slot_output.let_go_of_its_heap_buffer.should be_true
+        fresh_lease.buffer.null?.should be_true
+        connection_lease.buffer.null?.should be_false
+        response.slot_output.let_go_of_its_heap_buffer.should be_false
+        open_response.retire.should be_true
+      end
+
+      it "leaves a pool slot, which is back in the pool, alone" do
+        pool = Amber::Server::RequestSlotPool.new(1, 4096)
+        response = Amber::Server::SlotResponse.new(IO::Memory.new, Amber::Server::RequestSlotSource.new(pool, 4096))
+        response.print("a")
+        response.retire.should be_true
+        response.slot_output.let_go_of_its_heap_buffer.should be_false
+        slot = pool.list_of_slots.first
+        slot.free?.should be_true
+        slot.buffer.null?.should be_false
+      end
+
+      context "at the boundary: the output retired just as its last write left" do
+        it "lets go of the pool miss's fallback buffer" do
+          pool = Amber::Server::RequestSlotPool.new(1, 4096)
+          pool.try_take.should_not be_nil
+          response = Amber::Server::SlotResponse.new(IO::Memory.new, Amber::Server::RequestSlotSource.new(pool, 4096))
+          response.print("a")
+          response.retire.should be_true
+          pool.slot_miss_count.should eq 1
+          fallback_lease = response.slot_output.@lease.get.should be_a(Amber::Server::HeapRequestSlotLease)
+          response.slot_output.let_go_of_its_heap_buffer.should be_true
+          fallback_lease.buffer.null?.should be_true
+        end
+      end
+
+      context "just past the boundary: the output is still open, or retired with a write in flight (quarantined)" do
+        it "keeps the buffer for the writer" do
+          pool = Amber::Server::RequestSlotPool.new(1, 4096)
+          pool.try_take.should_not be_nil
+          response = Amber::Server::SlotResponse.new(IO::Memory.new, Amber::Server::RequestSlotSource.new(pool, 4096))
+          response.print("a")
+          fallback_lease = response.slot_output.@lease.get.should be_a(Amber::Server::HeapRequestSlotLease)
+          response.slot_output.let_go_of_its_heap_buffer.should be_false
+
+          writing = Channel(Nil).new
+          release = Channel(Nil).new
+          spawn do
+            response.slot_output.counted_call do
+              writing.send(nil)
+              release.receive
+            end
+          rescue IO::Error
+          end
+          writing.receive
+          response.retire.should be_false
+          response.slot_output.let_go_of_its_heap_buffer.should be_false
+          fallback_lease.buffer.null?.should be_false
+          release.send(nil)
+        end
+      end
+    end
+
     describe "#try_synchronize_calls" do
       it "runs the block and returns true when no call is running" do
         spec_slot_response.slot_output.try_synchronize_calls { }.should be_true

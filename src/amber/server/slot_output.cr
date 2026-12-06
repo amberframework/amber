@@ -82,6 +82,20 @@ module Amber
           @buffer_size = source.buffer_bytesize
         end
 
+        # Lets go of the buffer of the heap lease this output wrote on (a
+        # pool miss's fallback lease with request slots on, or a fresh lease
+        # with them off), so the retired output a WebSocket handler keeps
+        # holds no buffer for the connection's life. A pool slot is left
+        # alone: it is back in the pool. Returns whether it let go; an output
+        # that is still open, or quarantined, keeps its buffer.
+        # `RequestLoop` calls it before it hands the connection to an upgrade
+        # handler.
+        def let_go_of_its_heap_buffer : Bool
+          installed_lease = @lease.get
+          return false unless installed_lease.is_a?(HeapRequestSlotLease)
+          installed_lease.let_go_of_the_buffer_unless_bound
+        end
+
         private def bind_lease : {RequestSlotLease, UInt64}
           slot_response.source.bind(self)
         end

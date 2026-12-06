@@ -15,11 +15,15 @@
   buffer before it calls the upgrade handler: once its lease is released
   with no write in flight, the lease drops its own pointer to the buffer
   and can never be bound again, so the collector reclaims the buffer at
-  its next cycle. The 101 response is still written as a counted call on
-  the lease, which is released exactly once; with request slots on, the
-  slot goes back to the pool as before. An idle keep-alive connection with
-  request slots off still keeps its one buffer between requests, so it is
-  reused rather than allocated for every request.
+  its next cycle. The same holds for the heap lease the 101 was written on
+  when it is not the connection's own (a pool miss's fallback lease with
+  request slots on, or a fresh lease with them off): the retired output
+  the WebSocket handler keeps no longer keeps its buffer. The 101 response
+  is still written as a counted call on the lease, which is released
+  exactly once; with request slots on, the slot goes back to the pool as
+  before. An idle keep-alive connection with request slots off still keeps
+  its one buffer between requests, so it is reused rather than allocated
+  for every request.
 
 - **Idle HTTP/1.1 keep-alive connections close after 150 seconds by
   default, on every server and every listener (amber#1539).**

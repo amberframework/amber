@@ -130,6 +130,29 @@ require "../../spec_helper"
       end
     end
 
+    context "with request slots on and every slot taken, so each 101 is written on a heap fallback lease" do
+      it "holds no response buffer for the WebSocket's life" do
+        holder = HoldingWebSockets.new
+        server, port = build_and_listen_for_upgrade(holder.handler, settings_for_upgrade(request_slots_on: true))
+        pool = server.request_slot_pool
+        fail "request slots on built no pool" unless pool
+        list_of_taken_slots = [] of Amber::Server::RequestSlot
+        while slot = pool.try_take
+          list_of_taken_slots << slot
+        end
+        list_of_sockets = [] of TCPSocket
+        begin
+          bytes_per_upgrade = heap_bytes_per_upgrade(port, holder, 32, list_of_sockets)
+          bytes_per_upgrade.should be < UPGRADE_SPEC_BUFFER_BYTESIZE // 4
+          pool.slot_miss_count.should eq 32
+          list_of_taken_slots.size.should eq 4
+        ensure
+          list_of_sockets.each(&.close)
+          server.close
+        end
+      end
+    end
+
     it "keeps holding every connection to server.max_connections, and serves the next once a WebSocket closes" do
       holder = HoldingWebSockets.new
       server, port = build_and_listen_for_upgrade(holder.handler, settings_for_upgrade(max_connections: 2))
@@ -228,6 +251,34 @@ require "../../spec_helper"
         recorder.generation_during_upgrade.should eq 0
         recorder.writer_count_during_upgrade.should eq 0
         recorder.source_holds_lease_during_upgrade?.should be_false
+      end
+    end
+
+    context "with request slots on and the pool empty" do
+      it "writes the 101 on a heap fallback lease and lets go of its buffer before the handler runs" do
+        pool = Amber::Server::RequestSlotPool.new(1, 4096)
+        taken = pool.try_take.should_not be_nil
+        held_lease : Amber::Server::RequestSlotLease? = nil
+        held_buffer_is_null = false
+        request_loop = Amber::Server::RequestLoop.new(pool) do |context|
+          response = context.response.as?(Amber::Server::SlotResponse)
+          raise "RequestLoop made a #{context.response.class}, not a SlotResponse" unless response
+          response.status = HTTP::Status::SWITCHING_PROTOCOLS
+          response.headers["Upgrade"] = "test"
+          response.upgrade do |_io|
+            installed_lease = response.slot_output.@lease.get
+            held_lease = installed_lease
+            held_buffer_is_null = installed_lease.nil? || installed_lease.buffer.null?
+          end
+        end
+        output = IO::Memory.new
+        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
+
+        output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
+        pool.slot_miss_count.should eq 1
+        held_lease.should be_a(Amber::Server::HeapRequestSlotLease)
+        held_buffer_is_null.should be_true
+        taken.free?.should be_true
       end
     end
 

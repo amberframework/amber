@@ -182,8 +182,11 @@ module Amber
                   end
 
                   # The connection may stay upgraded for hours: it keeps no
-                  # response buffer while the handler runs.
+                  # response buffer while the handler runs, neither its own
+                  # nor the heap lease the 101 was written on, which the
+                  # retired output the handler keeps still points to.
                   source.stop_holding_the_connection_lease
+                  response.slot_output.let_go_of_its_heap_buffer
                   upgrade_handler.call(io)
                   return
                 end
