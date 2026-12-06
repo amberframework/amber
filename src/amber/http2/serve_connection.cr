@@ -191,12 +191,12 @@ module Amber::HTTP2
     @read_buffer = ReadBuffer.new
     # The request bodies that hold DATA payloads Mica lent from the last
     # read (see `RequestBody#append`), copied before the next socket read
-    # (`#keep_lent_bytes_before_read`). Only the fiber that holds the right
-    # to read changes it.
+    # (`#keep_lent_bytes_before_read`). Changed under the lock.
     @list_of_bodies_holding_lent_bytes = [] of RequestBody
     # The buffer borrowed for the last read while request bodies still view
     # payloads Mica lent from it; it goes back to `BufferPool` once they
     # copied what they had not read (`#keep_lent_bytes_before_read`).
+    # Changed under the lock.
     @lent_read_buffer : Bytes? = nil
     # Called once the connection is over (see `#when_over`).
     @when_over : Proc(Nil)? = nil
@@ -645,25 +645,19 @@ module Amber::HTTP2
     # what the request bodies have not read yet, and only then gives back
     # (or overwrites) the buffer those payloads view
     # (`#keep_lent_bytes_before_read`). A borrowed buffer that lent no
-    # payload goes back as soon as the block returns.
+    # payload goes back as soon as the block returns, even when the block
+    # raises (`#hold_or_give_back_read_buffer`).
     private def read_socket(& : Bytes ->) : Int32
       keep_lent_bytes_before_read
       if waiting_bytesize = PlaintextWait.wait_for_plaintext(@socket)
         return 0 if waiting_bytesize == 0
         buffer = BufferPool::INSTANCE.take(Math.min(waiting_bytesize, BufferPool::LARGE_BYTESIZE))
-        is_lent = false
         begin
           count = @socket.read(buffer[0, Math.min(waiting_bytesize, buffer.size)])
           yield buffer[0, count] if count > 0
-          # Only this fiber, which holds the right to read, fills the list.
-          is_lent = !@list_of_bodies_holding_lent_bytes.empty?
           count
         ensure
-          if is_lent
-            @lent_read_buffer = buffer
-          else
-            BufferPool::INSTANCE.give_back(buffer)
-          end
+          hold_or_give_back_read_buffer(buffer)
         end
       else
         read_buffer = @read_buffer
@@ -681,14 +675,39 @@ module Amber::HTTP2
     # Mica lent from the last read, then gives back the borrowed buffer they
     # viewed, if any. Runs in the fiber that holds the right to read, before
     # it reads the socket again.
+    #
+    # Under the lock, as `#hold_or_give_back_read_buffer` is: a reader that
+    # handed reading off (the watchdog may do that while it is still in
+    # `#read_socket`'s block) and its successor can both get here.
     private def keep_lent_bytes_before_read : Nil
-      unless @list_of_bodies_holding_lent_bytes.empty?
-        @lock.synchronize { keep_lent_request_bytes }
-      end
-      if lent_read_buffer = @lent_read_buffer
+      lent_read_buffer = @lock.synchronize do
+        keep_lent_request_bytes
+        held = @lent_read_buffer
         @lent_read_buffer = nil
-        BufferPool::INSTANCE.give_back(lent_read_buffer)
+        held
       end
+      BufferPool::INSTANCE.give_back(lent_read_buffer) if lent_read_buffer
+    end
+
+    # Decides, after a read into *buffer* borrowed from `BufferPool`, from
+    # the list of bodies itself, whether request bodies still view payloads
+    # Mica lent from it. If they do, the connection holds the buffer until
+    # `#keep_lent_bytes_before_read` copied what they had not read; if not,
+    # it goes back to the pool at once. Runs in an `ensure`, so a block that
+    # raised after a lent DATA frame (a fiber that could not spawn, say)
+    # never gives back a buffer a handler still reads from. A buffer
+    # already held by a reader that handed reading off is left to the
+    # collector, never to the pool.
+    private def hold_or_give_back_read_buffer(buffer : Bytes) : Nil
+      is_viewed = @lock.synchronize do
+        if @list_of_bodies_holding_lent_bytes.empty?
+          false
+        else
+          @lent_read_buffer = buffer
+          true
+        end
+      end
+      BufferPool::INSTANCE.give_back(buffer) unless is_viewed
     end
 
     # Returns the output the connection keeps for its next request, or nil
@@ -1024,7 +1043,10 @@ module Amber::HTTP2
       body = stream.try &.request_body
       padding_bytesize = event.flow_controlled_length - event.data.size
       if stream && body && body.accepts_data?
-        @list_of_bodies_holding_lent_bytes << body unless body.holds_lent_bytes?
+        unless body.listed_for_lent_bytes?
+          body.listed_for_lent_bytes = true
+          @list_of_bodies_holding_lent_bytes << body
+        end
         body.append(event.data)
         @core.acknowledge_received_data(stream_id, padding_bytesize) if padding_bytesize > 0
         body.mark_ended if event.end_stream?
@@ -1042,7 +1064,10 @@ module Amber::HTTP2
     private def keep_lent_request_bytes : Nil
       list_of_bodies = @list_of_bodies_holding_lent_bytes
       return if list_of_bodies.empty?
-      list_of_bodies.each(&.keep_lent_bytes)
+      list_of_bodies.each do |body|
+        body.keep_lent_bytes
+        body.listed_for_lent_bytes = false
+      end
       list_of_bodies.clear
     end
 
@@ -1262,6 +1287,9 @@ module Amber::HTTP2
     private def give_up_writing(error : Exception) : Bool
       @lock.synchronize do
         @is_writing = false
+        # The right to write is given up here, so the writer's buffer goes
+        # back with it.
+        give_back_outbound_copy
         begin_closing("write failed: #{error.message}", is_forced: true)
         take_teardown
       end

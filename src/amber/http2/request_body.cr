@@ -28,6 +28,10 @@ module Amber::HTTP2
     # How many of the newest chunks are lent by the connection's read
     # buffer (see `#append`), until `#keep_lent_bytes` copies them.
     @lent_chunk_count = 0
+    # Whether the connection lists this body among those whose lent bytes it
+    # copies before its next read (`ServeConnection#keep_lent_request_bytes`),
+    # so it is listed once however its count of lent chunks changes.
+    protected property? listed_for_lent_bytes : Bool = false
     @buffered_bytesize = 0
     @unacknowledged_bytesize = 0
     @has_ended = false

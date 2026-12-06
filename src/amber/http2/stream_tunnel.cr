@@ -103,11 +103,18 @@ module Amber::HTTP2
       @write_lock.synchronize do
         return if @is_closed
         @is_closed = true
-        return if @stream.was_reset? || @stream.has_ended_response?
         begin
-          send_buffered(ends_stream: true)
-        rescue error : StreamClosedError
-          Log.debug { "HTTP/2 stream #{@stream.id}: the tunnel could not end: #{error.message}" }
+          return if @stream.was_reset? || @stream.has_ended_response?
+          begin
+            send_buffered(ends_stream: true)
+          rescue error : StreamClosedError
+            Log.debug { "HTTP/2 stream #{@stream.id}: the tunnel could not end: #{error.message}" }
+          end
+        ensure
+          # Closed, so nothing sends what is still buffered (a send that
+          # failed left it there): the buffer goes back to the pool.
+          @buffered_bytesize = 0
+          give_back_write_buffer
         end
       end
     end
