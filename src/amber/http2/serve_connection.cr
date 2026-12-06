@@ -186,6 +186,11 @@ module Amber::HTTP2
     # One buffer per connection: a reader that handed reading off never
     # reads again, so its successor reads into the same one.
     @read_buffer = ReadBuffer.new
+    # The request bodies that hold DATA payloads Mica lent from
+    # `@read_buffer` (see `RequestBody#append`), copied before the next
+    # socket read into it (`#keep_lent_request_bytes`). Only the fiber that
+    # holds the right to read changes it.
+    @list_of_bodies_holding_lent_bytes = [] of RequestBody
     # Called once the connection is over (see `#when_over`).
     @when_over : Proc(Nil)? = nil
     # With request slots off: the output, with its buffer, of the last
@@ -565,6 +570,7 @@ module Amber::HTTP2
         is_inline_tunnel = @inline_tunnel.same?(stream)
         if is_inline_tunnel && @stream_served_inline.same?(stream) && !@has_read_to_end && @streams.size == 1
           @is_tunnel_reading_socket = true
+          keep_lent_request_bytes
           # The inline serve limit counts only the handler's own work.
           @inline_serve_started_at = nil
           true
@@ -713,6 +719,8 @@ module Amber::HTTP2
       loop do
         # The inline tunnel's handler, reading in this fiber, saw the end.
         break if @has_read_to_end
+        # Read without the lock first: only this fiber fills the list.
+        @lock.synchronize { keep_lent_request_bytes } unless @list_of_bodies_holding_lent_bytes.empty?
         buffer = read_buffer.bytes
         count = @socket.read(buffer)
         break if count == 0
@@ -1002,6 +1010,7 @@ module Amber::HTTP2
       body = stream.try &.request_body
       padding_bytesize = event.flow_controlled_length - event.data.size
       if stream && body && body.accepts_data?
+        @list_of_bodies_holding_lent_bytes << body unless body.holds_lent_bytes?
         body.append(event.data)
         @core.acknowledge_received_data(stream_id, padding_bytesize) if padding_bytesize > 0
         body.mark_ended if event.end_stream?
@@ -1009,6 +1018,18 @@ module Amber::HTTP2
       else
         discard_request_data(stream_id, event.flow_controlled_length, event.end_stream?)
       end
+    end
+
+    # Copies what the request bodies have not read yet of the DATA payloads
+    # Mica lent from the read buffer, before the next socket read
+    # overwrites it. A body its handler drained (a WebSocket's, read
+    # message by message) copies nothing. Runs under the lock, in the fiber
+    # that holds the right to read.
+    private def keep_lent_request_bytes : Nil
+      list_of_bodies = @list_of_bodies_holding_lent_bytes
+      return if list_of_bodies.empty?
+      list_of_bodies.each(&.keep_lent_bytes)
+      list_of_bodies.clear
     end
 
     # Credits back DATA nobody will read. A stream whose handler finished

@@ -40,6 +40,13 @@ private class HTTP2SpecHandler
       response.content_type = "text/plain"
       response.headers["X-Method"] = request.method
       response.print "#{request.method} #{body}"
+    when "/echo_late"
+      # Reads the body only after the client sent all of it in separate
+      # reads, so the connection keeps every DATA payload past the next
+      # socket read into the buffer Mica lent it from.
+      sleep 150.milliseconds
+      body = request.body.try(&.gets_to_end) || ""
+      response.print "#{request.method} #{body}"
     when "/headers"
       response.print "host=#{request.headers["Host"]?} cookie=#{request.headers["Cookie"]?} remote=#{!request.remote_address.nil?}"
     when "/large"
@@ -460,6 +467,20 @@ describe Amber::HTTP2::DualProtocolServer do
         result.has_ended?.should be_true
         result.body.size.should eq HTTP2SpecHandler::LARGE_BODY_BYTESIZE
         handler.large_chunks_written.get.should eq HTTP2SpecHandler::LARGE_BODY_BYTESIZE // HTTP2SpecHandler::LARGE_CHUNK_BYTESIZE
+        client.close
+      end
+    end
+
+    it "keeps a request body its handler reads only after later socket reads reused the read buffer" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        stream_id = client.send_request("POST", "/echo_late", sends_body_later: true)
+        list_of_parts = ["first ", "second ", "third"]
+        list_of_parts.each_with_index do |part, index|
+          sleep 30.milliseconds
+          client.write_frame(::Mica::HTTP2::DataFrame.new(stream_id.to_u32, part.to_slice, end_stream: index == list_of_parts.size - 1))
+        end
+        client.response(stream_id).body_text.should eq "POST first second third"
         client.close
       end
     end

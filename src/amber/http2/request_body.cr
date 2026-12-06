@@ -25,6 +25,9 @@ module Amber::HTTP2
     @list_of_later_chunks : Deque(Bytes)? = nil
     # Bytes of the first chunk already read.
     @first_chunk_offset = 0
+    # How many of the newest chunks are lent by the connection's read
+    # buffer (see `#append`), until `#keep_lent_bytes` copies them.
+    @lent_chunk_count = 0
     @buffered_bytesize = 0
     @unacknowledged_bytesize = 0
     @has_ended = false
@@ -90,12 +93,17 @@ module Amber::HTTP2
       !@has_received_data && !@has_ended && !@was_aborted
     end
 
-    # Keeps *received_bytes*, a DATA frame's payload. It is kept, not
-    # copied: Mica gives each `DataReceived` its own bytes, which stay
-    # unchanged after the core reads on.
+    # Keeps *received_bytes*, a DATA frame's payload, without copying it.
+    # Mica lends it (`Mica::HTTP2::DataReceived#data` from the block form
+    # of `receive_data`): it may view the connection's read buffer, which
+    # the next socket read overwrites. The connection calls
+    # `#keep_lent_bytes` before that read, which copies only what the
+    # handler has not read yet; a handler that reads each payload before
+    # the next socket read (a WebSocket's) copies nothing.
     protected def append(received_bytes : Bytes) : Nil
       @has_received_data = true
       return if received_bytes.empty?
+      @lent_chunk_count += 1
       if @first_chunk.nil?
         @first_chunk = received_bytes
       else
@@ -110,6 +118,34 @@ module Amber::HTTP2
     protected def holds_later_chunks? : Bool
       list_of_later_chunks = @list_of_later_chunks
       !list_of_later_chunks.nil? && !list_of_later_chunks.empty?
+    end
+
+    # Returns `true` while the body holds lent chunks `#keep_lent_bytes`
+    # has not copied yet.
+    protected def holds_lent_bytes? : Bool
+      @lent_chunk_count > 0
+    end
+
+    # Copies the unread part of every lent chunk, so the body keeps its
+    # bytes after the connection reads its socket into the buffer they
+    # view. The lent chunks are the newest ones: the last of the later
+    # chunks, and the first chunk too once no more later chunks are left
+    # than were lent.
+    protected def keep_lent_bytes : Nil
+      lent_count = @lent_chunk_count
+      return if lent_count == 0
+      @lent_chunk_count = 0
+      later_count = 0
+      if list_of_later_chunks = @list_of_later_chunks
+        later_count = list_of_later_chunks.size
+        (Math.max(later_count - lent_count, 0)...later_count).each do |index|
+          list_of_later_chunks[index] = list_of_later_chunks[index].dup
+        end
+      end
+      if lent_count > later_count && (chunk = @first_chunk)
+        @first_chunk = (chunk + @first_chunk_offset).dup
+        @first_chunk_offset = 0
+      end
     end
 
     protected def mark_ended : Nil
@@ -163,6 +199,7 @@ module Amber::HTTP2
         list_of_later_chunks.clear
       end
       @first_chunk_offset = 0
+      @lent_chunk_count = 0
       @buffered_bytesize = 0
       @unacknowledged_bytesize = 0
       count
