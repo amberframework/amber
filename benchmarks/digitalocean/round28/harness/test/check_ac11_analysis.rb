@@ -163,6 +163,25 @@ check("analyze_ac11_final.rb tables each memory stop apart", analyzer_output.inc
 check("a cell with no memory stop says so", analyzer_output.include?("| 1 | h1 | none (heap ceiling and OOM kill not recorded in this session) |"), true)
 FileUtils.rm_rf(FOLDER)
 
+# --- host class gate (doctl, ssh and rsync stubbed; test/check_host_class_gate.rb) ----------------
+gate_output = `/usr/bin/ruby #{File.join(__dir__, "check_host_class_gate.rb")} 2>&1`
+gate_passed = $?.success?
+puts gate_output.lines.grep(/^(ok|FAIL) /).map { |line| "  gate #{line}" }.join
+check("host class gate checks pass with doctl stubbed", [gate_passed, gate_output.lines.last.to_s.strip], [true, "all host class checks passed"])
+host_session = File.join(FOLDER, "ac11f4-202612060000")
+FileUtils.mkdir_p(File.join(host_session, "session"))
+FileUtils.mkdir_p(File.join(host_session, "pair1"))
+File.write(File.join(host_session, "pair1", "summary-pair1.json"), JSON.generate({"pair" => 1, "transport_order" => %w[h1], "transports" => {"h1" => cell("h1", 1, 200, 30.0, 20.0)}}))
+File.write(File.join(host_session, "session", "session.json"), JSON.generate({"target_host_class" => {"bogomips" => 5387, "tolerance" => 0.01, "max_attempts" => 6},
+  "rejected_droplets_cost_usd" => 0.0003, "host_class_attempts" => [
+    {"role" => "p1-target", "attempt" => 1, "droplet_id" => 11, "model_name" => "DO-Regular", "bogomips" => 4988.28, "verdict" => "rejected", "created_at" => "2026-12-06T00:00:00Z", "destroyed_at" => "2026-12-06T00:03:00Z"},
+    {"role" => "p1-target", "attempt" => 2, "droplet_id" => 12, "model_name" => "DO-Regular", "bogomips" => 5387.34, "verdict" => "accepted", "created_at" => "2026-12-06T00:03:10Z", "destroyed_at" => nil},
+    {"role" => "p1-loadgen", "attempt" => 1, "droplet_id" => 13, "model_name" => "DO-Premium-Intel", "bogomips" => 4200.0, "verdict" => "recorded (not gated)", "created_at" => "2026-12-06T00:00:00Z", "destroyed_at" => nil}]}))
+host_output = `/usr/bin/ruby #{File.join(__dir__, "..", "analyze_ac11_final.rb")} #{host_session} 2>&1`
+check("analyze_ac11_final.rb tables each host class attempt", host_output.include?("| p1-target | 1 | 11 | DO-Regular | 4988.28 | rejected |") && host_output.include?("| p1-loadgen | 1 | 13 | DO-Premium-Intel | 4200.0 | recorded (not gated) |"), true)
+check("the host class table names the gate", host_output.include?("gate: BogoMIPS 5387 ± 1.0%, at most 6 droplets per target; 1 target replaced"), true)
+FileUtils.rm_rf(FOLDER)
+
 puts
 puts $failures.empty? ? "all checks passed" : "#{$failures.size} FAILED: #{$failures.join("; ")}"
 exit($failures.empty? ? 0 : 1)

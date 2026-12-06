@@ -21,6 +21,7 @@
 # Machines, tags, expiry names, pinned tools, the D-new compiler install, iperf3/ping, and the
 # ensure-step cleanup with its doctl proof are round28.rb's (required below).
 require_relative "round28"
+require_relative "host_class_gate"
 require "yaml"
 require "securerandom"
 
@@ -156,26 +157,29 @@ def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb
   record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_harness_commit" => amber_commit,
             "kit_repository" => "amberframework/amber_game_kit", "kit_commit" => kit_commit, "relay_amber_commit" => amber_for_relay,
             "kit_builds" => list_of_builds, "cells_file" => File.basename(cells_path), "plan" => plan, "lock" => LOCK,
-            "prices" => prices([plan["target_size"], plan["loadgen_size"]].uniq), "droplets" => {}}
+            "prices" => prices([plan["target_size"], plan["loadgen_size"]].uniq), "droplets" => {},
+            "target_host_class" => host_class_gate(plan), "host_class_attempts" => [], "rejected_droplets" => []}
+  gate = record["target_host_class"]
   begin
     vpc = create_vpc(session_id, plan.fetch("region"))
     record["vpc"] = {"id" => vpc["id"], "name" => vpc["name"], "ip_range" => vpc["ip_range"]}
     pairs = (1..plan.fetch("pairs")).to_a
     specs = pairs.flat_map { |k| [["p#{k}-target", plan["target_size"]], ["p#{k}-loadgen", plan["loadgen_size"]]] }
-    in_threads(specs) do |role, size|
-      droplet = create_droplet("#{TAG}-#{session_id}-#{role}-exp#{expiry}", size, plan["region"], vpc["id"])
-      $mutex.synchronize { record["droplets"][role] = droplet }
-    end
+    log "creating machines#{gate ? "; targets gated on BogoMIPS #{gate["bogomips"]} ± #{(gate["tolerance"] * 100).round(2)}%, at most #{gate["max_attempts"]} droplets each" : ""}"
+    # One pipeline per machine: create (a target replaced until it lands on the host class,
+    # host_class_gate.rb), push the harness, set up. Load generators set up while targets are gated.
     droplets = record["droplets"]
-    in_threads(droplets.values) { |d| wait_for_ssh(d); push_harness(d, generated) }
-    log "setting up machines"
-    in_threads(droplets.keys) do |role|
-      droplet = droplets[role]
+    in_threads(specs) do |role, size|
+      droplet = create_droplet_on_host_class(role, "#{TAG}-#{session_id}-#{role}-exp#{expiry}", size, plan["region"], vpc["id"],
+                                             role.end_with?("target") ? gate : nil, record["host_class_attempts"], record["rejected_droplets"])
+      $mutex.synchronize { droplets[role] = droplet }
+      push_harness(droplet, generated)
       builds_here = builder_roles(plan).value?(role)
       script = role.end_with?("loadgen") ? "bash /opt/amber-bench/harness/remote/setup_loadgen.sh #{builds_here ? "yes compilers-#{role}.tsv" : "no"}" : "bash /opt/amber-bench/harness/remote/setup_target.sh"
       File.write(File.join(out_dir, "session", "setup-#{role}.log"), ssh!(droplet["public_ip"], script))
       log "#{role} set up"
     end
+    File.write(File.join(out_dir, "session", "host-class-attempts.json"), JSON.pretty_generate(record["host_class_attempts"]) + "\n")
 
     # Build: the kit at its commit and the relay's pinned amber, both from git archive (a commit
     # names its content), each on its compiler's builder (builder_roles: p1-loadgen for the cells
@@ -296,6 +300,12 @@ def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb
     log "SESSION ERROR #{record["error"][0, 2000]}"
   ensure
     begin
+      record["target_journals"] = save_target_journals(record["droplets"], out_dir)
+    rescue => e
+      log "journals not saved: #{e.message[0, 200]}"
+    end
+    File.write(File.join(out_dir, "session", "host-class-attempts.json"), JSON.pretty_generate(record["host_class_attempts"]) + "\n")
+    begin
       destroy_everything(out_dir)
     rescue => e
       record["cleanup_error"] = e.message
@@ -305,7 +315,9 @@ def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb
     record["droplet_hours"] = record["droplets"].to_h do |role, d|
       [role, ((Time.parse(record["destroyed_at"]) - Time.parse(d["created_at"])) / 3600.0).round(3)]
     end
-    record["estimated_cost_usd"] = record["droplets"].sum { |role, d| record["droplet_hours"][role] * record["prices"].dig(d["size"], "hourly_usd").to_f }.round(4)
+    record["rejected_droplets_cost_usd"] = rejected_droplet_cost(record["rejected_droplets"], record["prices"]).round(4)
+    record["estimated_cost_usd"] = (record["droplets"].sum { |role, d| record["droplet_hours"][role] * record["prices"].dig(d["size"], "hourly_usd").to_f } +
+                                    record["rejected_droplets_cost_usd"]).round(4)
     record["wall_hours"] = ((Time.parse(record["destroyed_at"]) - started) / 3600.0).round(3)
     record["timeline"] = $timeline
     File.write(File.join(out_dir, "session", "session.json"), JSON.pretty_generate(record) + "\n")

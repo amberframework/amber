@@ -144,5 +144,28 @@ per_cell.each do |cell|
   table << "| #{cell["label"]} | #{shown(cell_medians["relay_cpu_us_per_relayed_message"])} | #{shown(cell_medians["relay_cpu_us_per_message_handled"])} | #{shown(cell_medians["relay_kib_per_player"])} | #{shown(cell_medians["relay_rss_kib_per_player_gross"])} | " \
            "#{shown(cell_medians["gc_pause_p99_ms"])} | #{shown(cell_medians["gc_collections_per_minute"])} | #{shown(cell_medians["delivery_p99_ms_worst_minute"])} |\n"
 end
+
+# Host class: every droplet attempt the gate recorded (session.json host_class_attempts), or, for a
+# session from before the gate, the CPU model and BogoMIPS in pairs/pair<k>/{target,loadgen}-host.txt.
+session_record_path = File.join(session_dir, "session", "session.json")
+session_record = File.exist?(session_record_path) ? JSON.parse(File.read(session_record_path)) : {}
+table << "\n## Host class (CPU model and BogoMIPS of every droplet)\n\n"
+if session_record["host_class_attempts"]
+  gate = session_record["target_host_class"]
+  replaced = session_record["host_class_attempts"].count { |attempt| attempt["verdict"] == "rejected" }
+  table << (gate ? "gate: BogoMIPS #{gate["bogomips"]} ± #{(gate["tolerance"] * 100).round(2)}%, at most #{gate["max_attempts"]} droplets per target; " \
+                   "#{replaced} target#{replaced == 1 ? "" : "s"} replaced, $#{session_record["rejected_droplets_cost_usd"] || 0} for the replaced droplets\n\n"
+                : "no gate in this session; recorded only\n\n")
+  table << "| Role | Attempt | Droplet id | CPU model | BogoMIPS | Verdict |\n|---|---:|---:|---|---:|---|\n"
+  session_record["host_class_attempts"].sort_by { |attempt| [attempt["role"], attempt["attempt"]] }.each do |attempt|
+    table << "| #{attempt["role"]} | #{attempt["attempt"]} | #{attempt["droplet_id"]} | #{attempt["model_name"] || "unread"} | #{attempt["bogomips"] || "unread"} | #{attempt["verdict"]} |\n"
+  end
+else
+  table << "no host class gate in this session; from pairs/pair<k>/*-host.txt\n\n| Role | CPU model | BogoMIPS |\n|---|---|---:|\n"
+  Dir[File.join(session_dir, "pairs", "pair*", "*-host.txt")].sort.each do |path|
+    text = File.read(path)
+    table << "| p#{path[/pair(\d+)/, 1]}-#{File.basename(path, "-host.txt")} | #{text[/^Model name:\s*(.+)$/, 1]&.strip} | #{text[/^BogoMIPS:\s*([\d.]+)/, 1]} |\n"
+  end
+end
 File.write(File.join(session_dir, "final_table.md"), table)
 puts table

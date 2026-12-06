@@ -110,6 +110,15 @@ def ac11_dry_run(cells_path, kit_repo, alongside = [])
   quiet_timers = File.read(File.join(HARNESS, "remote", "quiet_timers.sh"))
   puts "targets (remote/setup_target.sh -> quiet_timers.sh before/after): every systemd timer on the image stopped and masked, " \
        "and #{quiet_timers[/^NAMED_SERVICES="(.*)"/, 1]}; before and after lists in session/setup-p<k>-target.log; setup fails if a timer is still scheduled"
+  if (gate = host_class_gate(plan))
+    low, high = host_class_range(gate)
+    puts "target host class gate (host_class_gate.rb): after each target boots and before setup, lscpu's BogoMIPS must be #{gate["bogomips"]} ± #{(gate["tolerance"] * 100).round(2)}% " \
+         "(#{low.round(2)} to #{high.round(2)}); otherwise the target is destroyed and recreated in the session VPC, at most #{gate["max_attempts"]} droplets per target, " \
+         "then the session fails and destroys every droplet; load generators are read and recorded, not gated; every attempt in session/host-class-attempts.json and session.json host_class_attempts"
+  else
+    puts "target host class gate: OFF (no target_host_class in the cells file); targets are recorded in pairs/pair<k>/target-host.txt only"
+  end
+  puts "ensure step, before destruction: each target's journalctl -b and dmesg saved gzip-compressed to target-journals/p<k>-target.{journal,dmesg}.txt.gz (300 s bound)"
 
   puts "\n== preflight (the session aborts on any of these)"
   begin
@@ -170,6 +179,17 @@ def ac11_dry_run(cells_path, kit_repo, alongside = [])
     hourly = pairs.sum { |_| list_of_prices.dig(plan["target_size"], "hourly_usd").to_f + list_of_prices.dig(plan["loadgen_size"], "hourly_usd").to_f }
     list_of_prices.each { |slug, price| puts "price #{slug}: $#{price["hourly_usd"]}/h ($#{price["monthly_usd"]}/month)" }
     puts "estimated cost: $#{(hourly * expected_hours).round(2)} worst case, $#{(hourly * MAX_DROPLET_HOURS).round(2)} if every droplet lived to its expiry"
+    if (gate = host_class_gate(plan))
+      # A replaced target costs its own few minutes, and the build starts only when every machine is
+      # set up, so churn past the load generators' setup holds every droplet (counted in full here).
+      churn_minutes = HOST_CLASS_MINUTES_PER_ATTEMPT * (gate["max_attempts"] - 1)
+      target_rate = list_of_prices.dig(plan["target_size"], "hourly_usd").to_f
+      rejected = pairs.size * (gate["max_attempts"] - 1) * target_rate * HOST_CLASS_MINUTES_PER_ATTEMPT / 60.0
+      no_match = hourly * gate["max_attempts"] * HOST_CLASS_MINUTES_PER_ATTEMPT / 60.0 + rejected
+      puts "host class churn: about #{HOST_CLASS_MINUTES_PER_ATTEMPT} min per target attempt (create, boot, read, delete). Worst case #{gate["max_attempts"] - 1} replacements: " \
+           "#{churn_minutes} min more for all #{pairs.size * 2} droplets ($#{(hourly * churn_minutes / 60.0).round(2)}) plus the rejected targets ($#{rejected.round(3)}); " \
+           "a session that finds no match fails after about #{gate["max_attempts"] * HOST_CLASS_MINUTES_PER_ATTEMPT} min, about $#{no_match.round(2)}"
+    end
   end
 
   base_settings = kit_production_settings(kit_repo, kit_commit)
