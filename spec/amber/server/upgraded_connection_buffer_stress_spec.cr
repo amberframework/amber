@@ -7,8 +7,8 @@ require "http/web_socket"
 # fiber kept from each upgrade request that keeps writing to the retired
 # response while its buffer is reclaimed and the memory is handed to other
 # connections. No write from a kept fiber may land, and no response or echo
-# may change. With request slots on, the pool is smaller than the traffic,
-# so pool misses write on heap fallback leases too.
+# may change. With request slots on, every pool slot is taken first, so every
+# response, each 101 included, is written on a heap fallback lease.
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   UPGRADE_STRESS_SMALL_BODY            = String.build { |io| 1500.times { |index| io << ('a' + (index % 26)) } }
   UPGRADE_STRESS_LARGE_BODY            = String.build { |io| 70_000.times { |index| io << ('A' + (index % 26)) } }
@@ -120,17 +120,22 @@ require "http/web_socket"
 
   describe "HTTP/1.1 upgrades letting go of their response buffers under load" do
     {false, true}.each do |request_slots_on|
-      context "with request slots #{request_slots_on ? "on (a pool smaller than the traffic)" : "off"}" do
+      context "with request slots #{request_slots_on ? "on and every slot taken" : "off"}" do
         it "never lets a kept fiber's write land, and never changes a response or an echo" do
           server_settings = Amber::Configuration::ServerConfig.new
           server_settings.keep_alive_timeout_seconds = 0
           server_settings.max_connections = 0
           if request_slots_on
             server_settings.request_slots.enabled = true
-            server_settings.request_slots.count = 2
           end
           app = UpgradeStressApp.new
           server = Amber::Server::BuildHTTPServer.new(app, server_settings).perform
+          list_of_taken_slots = [] of Amber::Server::RequestSlot
+          if pool = server.request_slot_pool
+            while slot = pool.try_take
+              list_of_taken_slots << slot
+            end
+          end
           port = Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true).port
           spawn { server.listen }
 
@@ -163,6 +168,7 @@ require "http/web_socket"
           app.kept_writes_accepted_count.get.should eq 0
           app.kept_writes_refused_count.get.should eq UPGRADE_STRESS_ROUNDS * UPGRADE_STRESS_WEB_SOCKETS_PER_ROUND * UPGRADE_STRESS_KEPT_WRITES
           if pool = server.request_slot_pool
+            list_of_taken_slots.size.should eq pool.list_of_slots.size
             pool.slot_miss_count.should be > 0
           end
         end
