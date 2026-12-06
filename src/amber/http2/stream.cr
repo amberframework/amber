@@ -89,9 +89,7 @@ module Amber::HTTP2
     ensure
       # Only the output of a response that closed is reused: one the
       # handler left open (a reset stream, say) goes to the collector.
-      @connection.give_back_response(response, keeps_output: response.closed?) if response
-      @connection.release_stream(self)
-      @connection.synchronize { close_wakeup }
+      @connection.finish_stream(self, response, keeps_output: response ? response.closed? : false)
     end
 
     # collar: none, called only by #serve; see request_slot_http2_fuzz_spec.cr and websocket_over_http2_spec.cr
