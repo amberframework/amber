@@ -189,6 +189,15 @@ module Amber::HTTP2
     # without one (see `#read_socket`): a reader that handed reading off
     # never reads again, so its successor reads into the same one.
     @read_buffer = ReadBuffer.new
+    # The request bodies that hold DATA payloads Mica lent from the last
+    # read (see `RequestBody#append`), copied before the next socket read
+    # (`#keep_lent_bytes_before_read`). Only the fiber that holds the right
+    # to read changes it.
+    @list_of_bodies_holding_lent_bytes = [] of RequestBody
+    # The buffer borrowed for the last read while request bodies still view
+    # payloads Mica lent from it; it goes back to `BufferPool` once they
+    # copied what they had not read (`#keep_lent_bytes_before_read`).
+    @lent_read_buffer : Bytes? = nil
     # Called once the connection is over (see `#when_over`).
     @when_over : Proc(Nil)? = nil
     # With request slots off: the output, with its buffer, of the last
@@ -627,21 +636,34 @@ module Amber::HTTP2
     # Reads the socket once and yields the bytes that arrived; returns their
     # count, 0 at the end of the stream (without yielding). A socket that
     # can wait without a buffer (TLS: `PlaintextWait`) is waited on first,
-    # and the bytes are read into a buffer borrowed from `BufferPool` and
-    # given back once the block returns, so a connection waiting for its
-    # client holds no read buffer. Any other socket reads into the
-    # connection's own `ReadBuffer`. The core keeps no view of the bytes
-    # (Mica copies the part of a frame still incomplete).
+    # and the bytes are read into a buffer borrowed from `BufferPool`, so a
+    # connection waiting for its client holds no read buffer. Any other
+    # socket reads into the connection's own `ReadBuffer`.
+    #
+    # Mica lends the DATA payloads it parses from these bytes (see
+    # `RequestBody#append`): before it reads again, the connection copies
+    # what the request bodies have not read yet, and only then gives back
+    # (or overwrites) the buffer those payloads view
+    # (`#keep_lent_bytes_before_read`). A borrowed buffer that lent no
+    # payload goes back as soon as the block returns.
     private def read_socket(& : Bytes ->) : Int32
+      keep_lent_bytes_before_read
       if waiting_bytesize = PlaintextWait.wait_for_plaintext(@socket)
         return 0 if waiting_bytesize == 0
         buffer = BufferPool::INSTANCE.take(Math.min(waiting_bytesize, BufferPool::LARGE_BYTESIZE))
+        is_lent = false
         begin
           count = @socket.read(buffer[0, Math.min(waiting_bytesize, buffer.size)])
           yield buffer[0, count] if count > 0
+          # Only this fiber, which holds the right to read, fills the list.
+          is_lent = !@list_of_bodies_holding_lent_bytes.empty?
           count
         ensure
-          BufferPool::INSTANCE.give_back(buffer)
+          if is_lent
+            @lent_read_buffer = buffer
+          else
+            BufferPool::INSTANCE.give_back(buffer)
+          end
         end
       else
         read_buffer = @read_buffer
@@ -652,6 +674,20 @@ module Amber::HTTP2
           read_buffer.record_read(count)
         end
         count
+      end
+    end
+
+    # Copies what the request bodies have not read yet of the DATA payloads
+    # Mica lent from the last read, then gives back the borrowed buffer they
+    # viewed, if any. Runs in the fiber that holds the right to read, before
+    # it reads the socket again.
+    private def keep_lent_bytes_before_read : Nil
+      unless @list_of_bodies_holding_lent_bytes.empty?
+        @lock.synchronize { keep_lent_request_bytes }
+      end
+      if lent_read_buffer = @lent_read_buffer
+        @lent_read_buffer = nil
+        BufferPool::INSTANCE.give_back(lent_read_buffer)
       end
     end
 
@@ -988,6 +1024,7 @@ module Amber::HTTP2
       body = stream.try &.request_body
       padding_bytesize = event.flow_controlled_length - event.data.size
       if stream && body && body.accepts_data?
+        @list_of_bodies_holding_lent_bytes << body unless body.holds_lent_bytes?
         body.append(event.data)
         @core.acknowledge_received_data(stream_id, padding_bytesize) if padding_bytesize > 0
         body.mark_ended if event.end_stream?
@@ -995,6 +1032,18 @@ module Amber::HTTP2
       else
         discard_request_data(stream_id, event.flow_controlled_length, event.end_stream?)
       end
+    end
+
+    # Copies what the request bodies have not read yet of the DATA payloads
+    # Mica lent from the read buffer, before the next socket read
+    # overwrites it. A body its handler drained (a WebSocket's, read
+    # message by message) copies nothing. Runs under the lock, in the fiber
+    # that holds the right to read.
+    private def keep_lent_request_bytes : Nil
+      list_of_bodies = @list_of_bodies_holding_lent_bytes
+      return if list_of_bodies.empty?
+      list_of_bodies.each(&.keep_lent_bytes)
+      list_of_bodies.clear
     end
 
     # Credits back DATA nobody will read. A stream whose handler finished

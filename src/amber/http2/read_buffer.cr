@@ -17,8 +17,11 @@ module Amber::HTTP2
   # 24,575 all cost 24 KiB, and 24,576 costs 32 KiB.
   #
   # The reader calls `#record_read` after the bytes of each read were fed to
-  # the core, which keeps no view of them (Mica copies the part of a frame
-  # still incomplete), so the next `#bytes` may be a new buffer.
+  # the core, so the next `#bytes` may be a new buffer. The core itself
+  # keeps no view of them (Mica copies the part of a frame still
+  # incomplete); the DATA payloads Mica lends view them until the request
+  # bodies that hold them copy what is still unread, before the next read
+  # into the buffer (`ServeConnection#keep_lent_bytes_before_read`).
   class ReadBuffer
     # Bytes held while reads stay small: one collector page.
     SMALL_BYTESIZE = 4_095

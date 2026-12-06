@@ -75,6 +75,11 @@ describe "HTTP/2 over TLS" do
     outcome.value_for("h2_post_body_start").should eq "POST /echo p"
   end
 
+  it "keeps a request body its handler reads only after later reads borrowed the pooled read buffer again" do
+    outcome = TLSHTTP2AppProbe.outcome
+    outcome.value_for("h2_late_body").should eq("POST /echo_late first second third"), outcome.output
+  end
+
   it "serves HTTP/1.1 on the same listener to a client that offers only http/1.1" do
     outcome = TLSHTTP2AppProbe.outcome
     outcome.value_for("http1_alpn").should eq "http/1.1"
