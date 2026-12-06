@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **A WebSocket over HTTP/2 holds about what one over HTTP/1.1 holds.**
+  Three changes cut what each tunnel connection keeps between messages:
+  - The 32 KiB response output a stream retires when it becomes a tunnel
+    goes back to the server's `ResponsePool` at the hand-off, instead of
+    staying on the connection as its spare output for the connection's
+    life.
+  - `Amber::HTTP2::BufferPool`: read, write and tunnel buffers are borrowed
+    per use from one process-wide pool (4,095 and 24,575-byte buffers) and
+    given back as soon as the read, write or message is done. It keeps at
+    most 1,024 small and 128 large idle buffers: at most 7 MiB idle, and
+    only after a burst had that many in flight. `PlaintextWait` lets a TLS
+    connection wait on Beryl's plaintext (`peek`) without a buffer, so it
+    borrows one only once a record has arrived; an h2c connection keeps
+    its own `ReadBuffer`. The writer's copy and a `StreamTunnel`'s write
+    buffer go back on error paths too.
+  - Request bodies keep the DATA payloads Mica lends instead of copies.
+    Mica 0.8.0 changes the `DataReceived#data` contract: from the block
+    form of `receive_data` a payload that lay whole in the read views the
+    read buffer. Amber requires that contract and handles it: before the
+    next socket read reuses or gives back the buffer, the connection copies
+    only what a request body has not read yet (a WebSocket handler reads
+    each message first, so it copies nothing), and a pooled TLS read buffer
+    that bodies still view stays with the connection until then, even when
+    the read's handling raised. Amber moves its Mica pin to 0.8.0 with
+    this change.
+
 - **An HTTP/1.1 connection upgraded to a WebSocket no longer holds a
   response buffer for its life.** Since #1540, `RequestLoop` with request
   slots off (the default) kept the connection's heap buffer
