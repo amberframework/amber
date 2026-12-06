@@ -47,7 +47,7 @@ Our Philosophy? [Read Amber Philosophy H.R.T.](.github/AMBER_PHILOSOPHY.md)
 
 ## Documentation
 
-Read Amber documentation on https://docs.amberframework.org/amber
+Read the [Amber V2 documentation](https://amberframework.org/docs/v2). The deprecated [Amber 1.x documentation](https://amberframework.org/docs/v1.5) stays available.
 
 ## Benchmarks
 
@@ -97,11 +97,7 @@ dependencies:
     github: amberframework/amber
 ```
 
-[Read Amber quick start guide](https://docs.amberframework.org/amber/getting-started)
-
-[Read Amber CLI commands usage](https://docs.amberframework.org/amber/cli)
-
-[Read more about Amber CLI installation guide](https://docs.amberframework.org/amber/guides/installation)
+[Read the Amber 1.x docs](https://amberframework.org/docs/v1.5) (deprecated; new apps should follow the [Amber V2 docs](https://amberframework.org/docs/v2))
 
 ## Have an Amber-based Project?
 

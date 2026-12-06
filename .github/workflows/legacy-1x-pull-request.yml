@@ -1,5 +1,5 @@
 # Amber 1.x (master) is hard deprecated and accepts no changes.
-# Every new pull request against master gets a thank-you note pointing to
+# Every new pull request against master (or one retargeted to master) gets a thank-you note pointing to
 # v2-dev and the legacy-1x label.
 #
 # pull_request_target runs this file from master with a token that can
@@ -10,7 +10,7 @@ name: Legacy 1.x pull request notice
 
 on:
   pull_request_target:
-    types: [opened, reopened]
+    types: [opened, reopened, edited]
     branches: [master]
 
 permissions:

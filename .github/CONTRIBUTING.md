@@ -9,7 +9,7 @@
 > 2. Branch from [`v2-dev`](https://github.com/amberframework/amber/tree/v2-dev) and open your pull request against `v2-dev`.
 > 3. If your change fixes something in 1.x, check whether V2 still has the problem and send the fix there.
 >
-> A pull request opened against `master` gets an automatic note pointing here and the `legacy-1x` label. The guidelines below are kept for history.
+> A pull request opened against `master` gets an automatic note pointing to `v2-dev` and the `legacy-1x` label. The guidelines below are kept for history.
 
 First thank you for taking the time to contribute and making our community great!
 
