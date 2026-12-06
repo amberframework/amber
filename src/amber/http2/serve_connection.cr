@@ -88,7 +88,10 @@ module Amber::HTTP2
     # How long the reader may serve one stream itself before a new fiber
     # takes over reading (see `#receive`), unless the connection is made
     # with another `inline_serve_limit`; it is also how often the watchdog
-    # looks while the reader serves streams.
+    # looks while the reader serves streams. The handler of an inline tunnel
+    # that goes back to its work after a read of its own is timed by
+    # `InlineTunnelSweep`, which hands reading off between this limit and
+    # the limit plus `InlineTunnelSweep::INTERVAL`.
     INLINE_SERVE_LIMIT = SHORTEST_WATCHDOG_PAUSE
 
     # How long a connection closed by force may take to send its last
@@ -828,8 +831,9 @@ module Amber::HTTP2
     end
 
     # Starts timing, at *now*, the reader's own work on the stream it serves
-    # inline: a new inline serve, or the inline tunnel's handler going back
-    # to its work after a read of its own. The watchdog must look at it
+    # inline: a new inline serve, or reading handed back to the inline
+    # tunnel's handler (its returns to work after a read of its own are
+    # timed by `#start_inline_tunnel_clock` instead). The watchdog must look at it
     # within the inline serve limit, so it hands reading off in time, and is
     # asked to unless it already will (on a busy connection it polls that
     # often). Runs under the lock.
@@ -865,17 +869,24 @@ module Amber::HTTP2
     # limit, so the sweep keeps the connection listed; otherwise marks the
     # connection unlisted, under the lock, so its handler's next return to
     # work lists it again.
+    #
+    # :nodoc:
     # collar: none, called only by InlineTunnelSweep#check_deadlines_for_watchdog; the inline serve limit cases of websocket_over_http2_spec.cr drive it
     def check_inline_tunnel_clock : Bool
       @lock.synchronize do
+        # Unlisted first, so a check that raises (the sweep then drops the
+        # connection) leaves the connection free to list itself again.
+        @is_listed_in_inline_tunnel_sweep = false
         started_at = @inline_serve_started_at
         # The handler is at work: it serves its tunnel inline and is not
         # back in its own socket read.
         if started_at && @inline_tunnel && @stream_served_inline && !@is_over && !@is_tunnel_reading_socket
-          return true if Time.instant - started_at < @inline_serve_limit
+          if Time.instant - started_at < @inline_serve_limit
+            @is_listed_in_inline_tunnel_sweep = true
+            return true
+          end
           hand_off_reading
         end
-        @is_listed_in_inline_tunnel_sweep = false
         false
       end
     end

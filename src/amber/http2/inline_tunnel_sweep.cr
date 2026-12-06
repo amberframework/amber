@@ -21,6 +21,12 @@ module Amber::HTTP2
   # went back to work since the last look, never to the tunnels open, and
   # the sweep stops once the list is empty.
   #
+  # While any handler is at work, as on a busy server, the sweep stays
+  # queued and an inbound message costs at most one push onto the list. On
+  # an otherwise quiet server, a message that arrives after the sweep
+  # stopped queues it again: one watchdog check per such message, as
+  # before this sweep, never more.
+  #
   # A handler that works too long is handed off at most `INTERVAL` after
   # its limit. A connection that is over is dropped at the next look, since
   # its check finds no tunnel at work.
