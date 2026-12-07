@@ -94,11 +94,22 @@ module Amber::Schema
 
       enforce_schema_content_type!(schema_entry.schema_class)
 
-      data = merge_request_data(schema_entry.schema_class)
-      schema = schema_entry.factory.call(data)
+      schema_class = schema_entry.schema_class
+      declared_source_data = read_request_data_by_declared_source(schema_class)
+      schema = schema_entry.factory.call(declared_source_data.data)
       result = schema.validate
       @validated_schema = schema
-      result
+      return result if schema_class.additional_properties? || declared_source_data.list_of_shadowing_body_keys.empty?
+
+      # A closed schema rejects every body key it does not read. A key that
+      # carries the name of a declared field without being that field's source
+      # is such a key, although the field's name itself is declared.
+      list_of_errors = result.errors.dup
+      declared_source_data.list_of_shadowing_body_keys.each do |body_key|
+        next if list_of_errors.any? { |error| error.field == body_key && error.code == "unexpected_field" }
+        list_of_errors << Amber::Schema::UnexpectedFieldError.new(body_key)
+      end
+      Amber::Schema::LegacyResult.failure(list_of_errors)
     rescue ex : Amber::Schema::RequestParseError
       Amber::Schema::LegacyResult.failure([ex] of Amber::Schema::Error)
     rescue ex : Amber::Schema::SchemaDefinitionError
@@ -329,10 +340,31 @@ module Amber::Schema
       response.close
     end
 
-    # Merge request data from all sources (body, query params, path params)
-    private def merge_request_data(schema_class : Amber::Schema::Definition.class | Nil = nil) : Hash(String, JSON::Any)
+    # Request data with no schema bound: path, query and body values in one
+    # hash, the body winning.
+    private def merge_request_data : Hash(String, JSON::Any)
+      merge_unscoped_request_data(parse_request_body(nil))
+    end
+
+    # What a bound schema is given to validate, plus the body keys that were
+    # kept away from it.
+    private record RequestDataByDeclaredSource,
+      data : Hash(String, JSON::Any),
+      list_of_shadowing_body_keys : Array(String)
+
+    # Reads each declared field from its declared source and from nowhere
+    # else: a `Header` field from the header named by its `source_name`, a
+    # `Path` field from the route, a `Query` field from the query string, a
+    # `Cookie` field from the cookie, and a body field from the body key named
+    # by its `source_name`.
+    #
+    # Body keys no field reads are additional properties and are passed on
+    # under their own name. The exception is a body key that carries the name
+    # of a declared field: passing it on would let the request body supply a
+    # value for a field declared to come from somewhere else, so it is held
+    # back and listed in `list_of_shadowing_body_keys`.
+    private def read_request_data_by_declared_source(schema_class : Amber::Schema::Definition.class) : RequestDataByDeclaredSource
       body_data = parse_request_body(schema_class)
-      return merge_unscoped_request_data(body_data) unless schema_class
 
       route_data = {} of String => JSON::Any
       begin
@@ -365,10 +397,16 @@ module Amber::Schema
                 end
         data[name] = value if value
       end
+      list_of_shadowing_body_keys = [] of String
       body_data.each do |name, value|
-        data[name] = value unless consumed_body_fields.includes?(name)
+        next if consumed_body_fields.includes?(name)
+        if schema_class.fields.has_key?(name)
+          list_of_shadowing_body_keys << name
+        else
+          data[name] = value
+        end
       end
-      data
+      RequestDataByDeclaredSource.new(data, list_of_shadowing_body_keys)
     end
 
     private def merge_unscoped_request_data(body_data : Hash(String, JSON::Any)) : Hash(String, JSON::Any)
