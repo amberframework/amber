@@ -57,7 +57,8 @@ module Amber
             connection_id: client_socket.connection_id,
             disconnected_at: Time.utc,
             list_of_subscribed_topics: Array(String).new,
-            list_of_buffered_messages: Array(String).new
+            list_of_buffered_messages: Array(String).new,
+            recovery_identity: client_socket.recovery_identity
           )
         end
 
@@ -87,17 +88,36 @@ module Amber
         end
       end
 
-      # Attempts to recover a disconnected connection. Returns the buffered
-      # messages if the connection_id is found and still within the reconnection
-      # window, otherwise returns nil.
-      def recover_connection(connection_id : String) : DisconnectedConnection?
+      # Takes the entry of a disconnected connection, with its buffered
+      # messages, for the client that reconnects. Returns the entry when
+      # *connection_id* is found, is still within the reconnection window and
+      # was recorded for *recovery_identity* (see
+      # `ClientSocket#recovery_identity`); otherwise returns nil. An entry
+      # recorded for another identity is left as it is, for its owner. Call it
+      # only for a connection that `on_connect` has accepted.
+      def recover_connection(connection_id : String, recovery_identity : String? = nil) : DisconnectedConnection?
         @@disconnected_mutex.synchronize do
-          if entry = @@disconnected_connections.delete(connection_id)
-            if Time.utc - entry.disconnected_at < @@reconnect_window
-              return entry
-            end
+          entry = @@disconnected_connections[connection_id]?
+          return nil unless entry
+          if Time.utc - entry.disconnected_at >= @@reconnect_window
+            @@disconnected_connections.delete(connection_id)
+            return nil
           end
-          nil
+          return nil unless entry.recovery_identity == recovery_identity
+
+          @@disconnected_connections.delete(connection_id)
+          entry
+        end
+      end
+
+      # Returns whether *connection_id* names a disconnected connection that
+      # is still within the reconnection window. Nothing is taken or changed.
+      def has_recoverable_connection?(connection_id : String) : Bool
+        @@disconnected_mutex.synchronize do
+          entry = @@disconnected_connections[connection_id]?
+          return false unless entry
+
+          Time.utc - entry.disconnected_at < @@reconnect_window
         end
       end
 
@@ -131,6 +151,9 @@ module Amber
       connection_id : String,
       disconnected_at : Time,
       list_of_subscribed_topics : Array(String),
-      list_of_buffered_messages : Array(String)
+      list_of_buffered_messages : Array(String),
+      # Who the connection belonged to, as its socket's `recovery_identity`
+      # gave it when it disconnected; nil for a socket that names no owner.
+      recovery_identity : String? = nil
   end
 end

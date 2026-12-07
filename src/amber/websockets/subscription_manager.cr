@@ -54,7 +54,12 @@ module Amber
       # the cleanup has started, the join is undone, and nothing a
       # disconnecting socket adds outlives it.
       private def add_subscription(client_socket, topic : String, channel : Channel, message) : Nil
-        channel.subscribe_to_channel(client_socket, message)
+        if join_error = channel.error_refusing_join(client_socket, message)
+          # Refused by the channel's `handle_joined`: the socket stays
+          # unsubscribed, and its own error hook hears about it.
+          client_socket.handle_error(join_error, "channel_join")
+          return
+        end
         subscriptions[topic] = channel
         return unless client_socket.disconnecting?
 

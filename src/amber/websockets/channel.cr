@@ -43,7 +43,9 @@ module Amber
 
       abstract def handle_message(client_socket, msg)
 
-      # Authorization can happen here
+      # Authorization happens here: raise to refuse the join. A refused
+      # socket is not subscribed to the topic, and the error goes to
+      # `on_error` and to the socket's `handle_error`.
       def handle_joined(client_socket, message); end
 
       def handle_leave(client_socket); end
@@ -67,13 +69,34 @@ module Amber
 
       def initialize(@topic_path); end
 
-      # Called when a socket subscribes to a channel
-      def subscribe_to_channel(client_socket, message)
-        handle_joined(client_socket, message)
-        track_presence(client_socket)
-        after_join(client_socket)
-      rescue ex : Exception
-        on_error(ex, client_socket)
+      # Called when a socket subscribes to a channel. Returns whether the
+      # socket joined: a `handle_joined` that raises refuses the join.
+      def subscribe_to_channel(client_socket, message) : Bool
+        error_refusing_join(client_socket, message).nil?
+      end
+
+      # Runs the join and returns nil when the socket joined, or the error
+      # that refused it. `handle_joined` is where a channel authorizes a
+      # join, by raising: the socket is then not subscribed, its presence is
+      # not tracked and `after_join` does not run. An error raised after
+      # `handle_joined` accepted (by `after_join`, say) is reported to
+      # `on_error` and the socket stays joined, as before.
+      #
+      # :nodoc:
+      def error_refusing_join(client_socket, message) : Exception?
+        begin
+          handle_joined(client_socket, message)
+        rescue ex : Exception
+          on_error(ex, client_socket)
+          return ex
+        end
+        begin
+          track_presence(client_socket)
+          after_join(client_socket)
+        rescue ex : Exception
+          on_error(ex, client_socket)
+        end
+        nil
       end
 
       # Called when a socket unsubscribes from a channel

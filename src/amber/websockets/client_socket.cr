@@ -168,6 +168,13 @@ module Amber
         end
       end
 
+      # Replaces the `connection_id` a client presented with a new one, for a
+      # connection that was not allowed to recover the one it named, so its
+      # own later disconnect is recorded under an id of its own.
+      protected def take_new_connection_id : Nil
+        @connection_id = UUID.random.to_s
+      end
+
       # Authentication and authorization can happen here
       def on_connect : Bool
         true
@@ -175,6 +182,25 @@ module Amber
 
       # On socket disconnect functionality
       def on_disconnect; end
+
+      # Who this connection belongs to, for connection recovery: the signed-in
+      # user's id, for example. A reconnecting client recovers an earlier
+      # connection (its `connection_id` and buffered messages) only when
+      # `on_connect` accepts the new connection and this value equals the one
+      # the earlier connection had when it disconnected.
+      #
+      # ```
+      # def recovery_identity : String?
+      #   session["user_id"]?
+      # end
+      # ```
+      #
+      # The default, nil, names no owner: then the `connection_id` alone,
+      # presented on a connection `on_connect` accepts, recovers it. Override
+      # this in any socket whose connections belong to users.
+      def recovery_identity : String?
+        nil
+      end
 
       # Called when a previously disconnected socket reconnects within the
       # reconnection window. Override to restore channel state, send missed

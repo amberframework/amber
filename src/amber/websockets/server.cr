@@ -7,21 +7,33 @@ module Amber
       def create_endpoint(path, app_socket)
         Log.info { "Socket listening at #{path}" }
         Handler.new(path) do |socket, context|
-          # Check for a reconnection attempt via query parameter
+          # A client that reconnects names its earlier connection in the query.
+          # The entry is only looked at here: it is taken (below) once this
+          # connection is authorized and its owner matches.
           reconnection_id = context.request.query_params["connection_id"]?
-          recovered = nil
-
-          if reconnection_id
-            recovered = ClientSockets.recover_connection(reconnection_id)
-          end
-
-          if recovered && reconnection_id
-            instance = app_socket.new(socket, context, reconnection_id.not_nil!)
+          if reconnection_id && ClientSockets.has_recoverable_connection?(reconnection_id)
+            instance = app_socket.new(socket, context, reconnection_id)
           else
+            reconnection_id = nil
             instance = app_socket.new(socket, context)
           end
 
-          socket.close && next unless instance.authorized?
+          # A refused connection is closed and nothing else happens to it: it
+          # is never registered, reads no message, recovers nothing and gets
+          # no `on_disconnect`.
+          unless connection_authorized?(instance)
+            socket.close(HTTP::WebSocket::CloseCode::PolicyViolation, "Unauthorized")
+            next
+          end
+
+          recovered = nil
+          if reconnection_id
+            recovered = ClientSockets.recover_connection(reconnection_id, instance.recovery_identity)
+            # Not this client's to recover (another owner, or another
+            # connection took it first): it continues as a new connection
+            # under an id of its own, and the entry stays for its owner.
+            instance.take_new_connection_id unless recovered
+          end
 
           ClientSockets.add_client_socket(instance)
 
@@ -55,6 +67,17 @@ module Amber
             instance.clean_up_after_disconnect
           end
         end
+      end
+
+      # Whether *instance*'s `on_connect` accepts the connection. An
+      # `on_connect` that raises refuses it, and the error goes to the
+      # socket's `handle_error`.
+      private def connection_authorized?(instance) : Bool
+        instance.authorized? ? true : false
+      rescue ex : Exception
+        Log.error(exception: ex) { "on_connect raised; the connection is refused" }
+        instance.handle_error(ex, "on_connect")
+        false
       end
 
       # Upgrades socket routes like `HTTP::WebSocketHandler`, but reads every
