@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 2.0.0-beta.19 (2026-12-07)
+
+Amber 2.0.0-beta.19 is a security release. HTTP method names are now
+case-sensitive: a request whose method is not uppercase, such as a browser
+`fetch()` with `method: "patch"`, matches no route and gets 404. Eleven
+security fixes, reported by Renich Bon Ciric (@renich), come with upgrade
+notes. The release also fixes header and media-type `api_version` routing
+(#1557), `Amber::Jobs` (#1565) and `respond_with` content negotiation
+(#1560); runs WebSockets over HTTP/2; and brings an HTTP/2 request and
+tunnel close to HTTP/1.1's cost. Amber moves to Mica 0.10.1 and Beryl
+0.2.9, and Grant 0.31.0 is the Grant release that pairs with this beta.
+Amber CLI 2.0.21 still pins 2.0.0-beta.17. Notes:
+`RELEASE_NOTES_V2_BETA19.md`.
+
 - **Security hardening release for V2: eleven fixes.**
 
   ### Security
@@ -78,6 +92,63 @@
   - `Amber::Support::MessageVerifier#verify` and `#verify_raw` raise `Amber::Exceptions::InvalidSignature` for a message with no separator (it was `IndexError`); code that rescued `IndexError` rescues `InvalidSignature`. Messages the verifier generated are unaffected.
   - A parameter key with dots and an unmatched bracket is held to `params.max_nesting_depth`; a key made only of brackets is read as a plain key.
   - An application `name` with `: `, `#`, quotes or a line break loads as one value.
+
+- **`api_version` blocks on the same path reach every version (#1557).**
+  Each `api_version` block with `strategy: :header` or `:media_type` draws
+  the same path inside a constraint block, and a request the first-drawn
+  route's constraint refused was answered 404, so every later version was
+  unreachable. A refused request now falls through to the routes drawn
+  after it on the same path (same verb, same path as written), in drawn
+  order: the first whose constraint accepts it, or that has none, answers;
+  when none does, the answer is 404 as before. A route on another path is
+  never tried, and a lookup that does not fall through allocates what it
+  did. A path that ends in a response extension (`/export.json`) does not
+  fall through yet; the route audit reports the later versions there as
+  `Duplicate` errors, and the routing guide states the limit.
+  `RouteAudit` no longer reports the second version on a shared path as a
+  duplicate.
+
+  `Constraints::Accept.new("application/json")` compiles: without a
+  version, the constraint matches the media type, `type/*` for its type
+  and `*/*`, and not a suffixed type such as `application/ld+json`. The
+  constraint reads each comma-separated entry of the `Accept` header in
+  place, ignoring case, and matches the whole media type: the type itself,
+  or the type followed by a `+suffix`. With a version, `v1` no longer
+  matches `application/vnd.myapp.v10+json`, and
+  `application/vnd.myapp.v1.compact+json` no longer reaches v1; a
+  versioned constraint never matches a wildcard. An entry with `q=0`
+  refuses the type.
+
+- **`Amber::Jobs`: custom adapters, registration, envelopes, dead letters,
+  settings and backoff (#1565).**
+  - `QueueAdapter#promote_due_jobs` is new and abstract: delayed jobs
+    (`enqueue(delay:)`) and retries now reach the adapter through
+    `schedule`, and `Scheduler#tick` calls `promote_due_jobs` to move due
+    jobs into their queues. **A custom adapter must implement it**; one
+    whose `dequeue` already returns due scheduled jobs implements it as an
+    empty method. The compiler reports an adapter that lacks it.
+  - `QueueAdapter` gives `mark_dead(id, error)` a default that calls
+    `mark_failed`, so a custom adapter without it compiles with `Worker`.
+  - The worker hands the adapter the envelope it ran, through the new
+    `record_completed_job(envelope)` and `record_dead_job(envelope, error)`
+    (by default they forward to `mark_completed(id)` and
+    `mark_dead(id, error)`, so an existing override still receives the id).
+    `MemoryQueueAdapter` keeps each job's attempts, status and last error,
+    a job that cannot be deserialized goes only to the dead set, and a dead
+    job is recorded once.
+  - A job class declared inside a module is registered under its fully
+    qualified name, the name its envelope records, so it deserializes.
+  - `Amber::Jobs.configuration` is built from the `jobs:` YAML section and
+    its `AMBER_JOBS_*` overrides; changes in code still win. It is
+    validated: fewer than one worker, an interval that is not positive, or
+    an `adapter` other than `memory` raises
+    `Amber::Exceptions::ConfigurationError`. `auto_start: true` starts the
+    workers from `Server#start`. A start that raises leaves the system
+    stopped, with no worker running, so a later `start` works.
+  - The default exponential backoff is capped at 2^20 seconds (about 12
+    days) from attempt 20 on; attempt 31 used to raise `OverflowError`. A
+    job's own `retry_backoff` that raises is logged, and the default
+    backoff is used.
 
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When
@@ -543,6 +614,27 @@
   advertises as `SETTINGS_HEADER_TABLE_SIZE`, from 0 to 65,536. `0` turns the
   table off: less state per connection, larger request headers on the wire.
   Unset, the preset's 4,096 stays, and the SETTINGS frame is unchanged.
+
+- **WebSockets over HTTP/2 (RFC 8441, #1520).** The server sends
+  `SETTINGS_ENABLE_CONNECT_PROTOCOL` (`server.http2.extended_connect`,
+  `AMBER_SERVER_HTTP2_EXTENDED_CONNECT`, default true). An extended CONNECT
+  with `:protocol websocket` reaches the same socket routes, constraints,
+  pipeline, `ClientSocket` and channels as an HTTP/1.1 Upgrade, and runs
+  over its stream under HTTP/2 flow control. `Amber::HTTP2::Client#open_websocket`
+  opens one on a stream of the shared connection.
+
+- **Request slots and cross-request safety fixes (Round 28, AC12, #1529).**
+  `server.request_slots` (off by default) serves response buffers from one
+  region outside the collector. With slots off too, a response a handler
+  kept can no longer write into the next request's response on the same
+  connection, a finished HTTP/2 stream's output is not handed to a new
+  stream while a writer of the old one can still resume, and two writers on
+  one response on different threads cannot overrun its buffer.
+
+- **Benchmarks: the Round 28 Rails app's Gemfile drops the unpinned
+  `tzinfo-data` gem (#1588).** The gem had no version and no checksum and
+  was never resolved for the benchmark's one platform; no locked gem or
+  checksum changes.
 
 ## 2.0.0-beta.18 (2026-12-04)
 
