@@ -30,7 +30,8 @@ module Amber::HTTP2
   #   has no writer fiber. A WebSocket message on a tunnel takes the right
   #   itself when nothing is queued and writes its frame straight from its
   #   own buffers (`#send_frame_directly`), giving the right up without the
-  #   lock. Any error while writing (not only an `IO::Error`) gives up the
+  #   lock; a lone stream's response does the same with its HEADERS and
+  #   DATA when they fit one frame and the windows (`#send_response`). Any error while writing (not only an `IO::Error`) gives up the
   #   right to write and closes the connection;
   # - the process-wide `DeadlineWatchdog`: enforces the preface, idle,
   #   header and PING timeouts, moves a drain to its second GOAWAY, and
@@ -74,6 +75,12 @@ module Amber::HTTP2
     # The longest head a direct send (`#send_frame_directly`) takes: a
     # WebSocket frame header with a 64-bit length and a masking key.
     DIRECT_SEND_MAX_HEAD_BYTESIZE = 14
+
+    # The most bytes a response's direct send (see `#send_response`) writes
+    # before its payload: the response's HEADERS frame, when it goes out
+    # with the payload, and the DATA frame's header. A response whose header
+    # block is larger is queued instead.
+    DIRECT_SEND_MAX_LEADING_BYTESIZE = 1_024
 
     # The opaque data of the PING that times the drain's round trip.
     DRAIN_PING_OPAQUE = "amberGOA".to_slice
@@ -172,10 +179,13 @@ module Amber::HTTP2
     # that gives the right up without the lock sees that bytes or a close
     # wait for a writer; cleared by the fiber that takes the right.
     @is_write_pending = Atomic(Bool).new(false)
-    # Where a direct send (`#send_frame_directly`) builds the DATA frame's
-    # header and the WebSocket frame's header, to write them as one slice;
-    # used only by the fiber that holds the right to write, and empty
-    # until the connection's first direct send.
+    # Where a direct send builds what it writes before its payload, to write
+    # it as one slice: the DATA frame's header and the WebSocket frame's
+    # header (`#send_frame_directly`), or a response's HEADERS frame and the
+    # DATA frame's header (`#send_response`). Used only by the fiber that
+    # holds the right to write; empty until the connection's first direct
+    # send, and grown to the largest head sent, at most
+    # `DIRECT_SEND_MAX_LEADING_BYTESIZE`.
     @direct_send_head = Bytes.empty
     # Set once a writer took the last right to write of a closing
     # connection, to close its socket (see `#tear_down`).
@@ -368,7 +378,17 @@ module Amber::HTTP2
     # is raised. A tunnel (a WebSocket, say) passes the write timeout: its
     # writer is often another stream's fiber (a broadcast), which a client
     # that never opens the stream window would otherwise hold forever.
-    # collar: none, internal to a live connection; its waits, resets and finishes are driven by request_slot_http2_fuzz_spec.cr
+    #
+    # A lone stream whose bytes fit one DATA frame and the send windows, on
+    # a connection with nothing queued and no writer, sends them directly:
+    # under the same take of the lock it takes the right to write, copies
+    # its HEADERS frame (when it sends them now) out of the core and takes
+    # the DATA frame's header from the core
+    # (`Mica::HTTP2::Connection#take_data_frame_header_for_direct_send`);
+    # outside the lock it writes those, then *slice* from the caller's
+    # buffer, and gives the right up as `#send_frame_directly` does. The
+    # payload is copied only by the socket, as on HTTP/1.1.
+    # collar: none, internal to a live connection; its waits, resets and finishes are driven by request_slot_http2_fuzz_spec.cr, its direct sends by response_direct_send_spec.cr
     protected def send_response(stream : Stream, slice : Bytes, ends_stream : Bool, stall_timeout : Time::Span? = nil) : Nil
       remaining = slice
       stalls_until : Time::Instant? = nil
@@ -376,6 +396,10 @@ module Amber::HTTP2
         sent_bytesize = 0
         must_wait = false
         writes_inline = false
+        # What a direct send writes before its payload; empty when this
+        # pass does not hold the right to write.
+        direct_head = Bytes.empty
+        sends_payload_directly = false
         @lock.synchronize do
           check_stream_open(stream)
           # Bytes for a response another call already ended (a fiber the
@@ -387,12 +411,21 @@ module Amber::HTTP2
           # A lone stream writes its own frames: no other stream's frames
           # would join them, so waking the writer would only add a hop.
           writes_inline = @streams.size <= 1
+          # Checked before the headers are queued: the core's queue must
+          # hold nothing of another sender's.
+          can_send_directly = writes_inline && can_send_response_directly?(stream, remaining)
           unless stream.has_sent_headers?
             headers_end_stream = ends_stream && remaining.empty?
             @core.send_headers(stream.id, stream.take_staged_headers, headers_end_stream)
             stream.mark_response_ended if headers_end_stream
           end
-          if stream.has_ended_response?
+          if can_send_directly
+            direct_head, sends_payload_directly = take_direct_response_head(stream, remaining.size, ends_stream)
+          end
+          if sends_payload_directly
+            sent_bytesize = remaining.size
+            stream.mark_response_ended if ends_stream
+          elsif stream.has_ended_response?
             # Done: the headers carried END_STREAM.
           elsif remaining.empty?
             if ends_stream
@@ -421,8 +454,17 @@ module Amber::HTTP2
           # A stream the reader serves itself waits on what only a reader
           # brings in (WINDOW_UPDATE) or takes out (the writer's drain).
           hand_off_reading(stream) if must_wait
+          # Frames the core queued meanwhile (a WINDOW_UPDATE as the stream
+          # closes) go out when the direct sender gives the right up.
+          @is_write_pending.set(true) if !direct_head.empty? && @core.outbound_bytes > 0
         end
-        writes_inline ? write_outbound : wake_writer
+        if !direct_head.empty?
+          write_directly(direct_head, sends_payload_directly ? remaining : Bytes.empty)
+        elsif writes_inline
+          write_outbound
+        else
+          wake_writer
+        end
         remaining += sent_bytesize
         return unless must_wait
         if stall_timeout
@@ -479,32 +521,95 @@ module Amber::HTTP2
         check_stream_open(stream)
         return false if @is_closing || @has_begun_teardown || @is_writing.get || @streams.size > 1
         return false if stream.has_ended_response? || !stream.has_sent_headers?
-        frame_head = direct_send_head
+        frame_head = direct_send_head(::Mica::HTTP2::FRAME_HEADER_SIZE + head.size)
         return false unless @core.take_data_frame_header_for_direct_send(stream.id, data_bytesize.to_i32, frame_head)
-        @is_writing.set(true)
-        @is_write_pending.set(false)
+        take_right_to_write_directly
       end
       (frame_head + ::Mica::HTTP2::FRAME_HEADER_SIZE).copy_from(head)
+      write_directly(frame_head[0, ::Mica::HTTP2::FRAME_HEADER_SIZE + head.size], payload)
+      true
+    rescue error : ::Mica::HTTP2::ConnectionStateError
+      raise StreamClosedError.new(error.message)
+    end
+
+    # Returns whether *payload*, the next bytes of *stream*'s response, can
+    # go to the socket directly (see `#send_response`): the connection is
+    # not closing or draining, no fiber holds the right to write, nothing is
+    # queued in the core, and the payload is not empty and fits one DATA
+    # frame and both send windows, so the core will take its frame header.
+    # Several streams, queued control frames, a spent window or a drain
+    # send it through the queue. The caller checks the stream is the
+    # connection's only one. Runs under the lock, before the stream's
+    # headers are queued.
+    private def can_send_response_directly?(stream : Stream, payload : Bytes) : Bool
+      return false if payload.empty? || stream.has_ended_response?
+      return false if @is_closing || @is_draining || @has_begun_teardown || @is_writing.get
+      return false if @core.outbound_bytes > 0
+      payload.size <= @core.peer_max_frame_size && payload.size <= @core.local_flow_control_window(stream.id)
+    end
+
+    # Takes the right to write for a direct send of *payload_bytesize*
+    # bytes on *stream* (see `#send_response`), and returns what to write
+    # before the payload, with `true` when the payload goes out directly.
+    # The core's queue holds only *stream*'s HEADERS frame, when it sent
+    # them just now (`#can_send_response_directly?` held before they were
+    # queued); it is copied out, so the core's queue is empty and the core
+    # gives the DATA frame's header, written after it.
+    #
+    # Returns an empty slice, having changed nothing, when the queued
+    # header block is too large for `DIRECT_SEND_MAX_LEADING_BYTESIZE`:
+    # the bytes are queued. Should the core refuse the frame header
+    # (`#can_send_response_directly?` rules that out), the headers already
+    # copied out are returned alone, with `false`: the caller holds the
+    # right to write and writes them, and the payload is queued behind them.
+    # Runs under the lock.
+    private def take_direct_response_head(stream : Stream, payload_bytesize : Int32, ends_stream : Bool) : {Bytes, Bool}
+      queued_bytesize = @core.outbound_bytes
+      head = direct_send_head(queued_bytesize + ::Mica::HTTP2::FRAME_HEADER_SIZE)
+      return {Bytes.empty, false} if head.empty?
+      @core.data_to_send { |queued| head.copy_from(queued) }
+      take_right_to_write_directly
+      frame_head = head + queued_bytesize
+      unless @core.take_data_frame_header_for_direct_send(stream.id, payload_bytesize, frame_head, ends_stream)
+        return {head[0, queued_bytesize], false}
+      end
+      {head[0, queued_bytesize + ::Mica::HTTP2::FRAME_HEADER_SIZE], true}
+    end
+
+    # Takes the right to write for a direct sender, which checked no fiber
+    # holds it. Runs under the lock.
+    private def take_right_to_write_directly : Nil
+      @is_writing.set(true)
+      @is_write_pending.set(false)
+    end
+
+    # Writes *head*, then *payload*, and flushes once (on TLS, one record
+    # and one socket write), holding the right to write a direct sender
+    # took; then gives the right up. A write that fails gives up the right
+    # to write and closes the connection, as on the queued path, and raises
+    # to the caller.
+    private def write_directly(head : Bytes, payload : Bytes) : Nil
       begin
-        @socket.write(frame_head[0, ::Mica::HTTP2::FRAME_HEADER_SIZE + head.size])
-        @socket.write(payload)
+        @socket.write(head)
+        @socket.write(payload) unless payload.empty?
         @socket.flush
       rescue error
         spawn(name: "amber.http2.writer") { tear_down } if give_up_writing(error)
         raise error
       end
       give_up_right_to_write_after_direct_send
-      true
-    rescue error : ::Mica::HTTP2::ConnectionStateError
-      raise StreamClosedError.new(error.message)
     end
 
-    # Returns the buffer a direct send builds its frame header in, made at
-    # the connection's first direct send. Runs under the lock.
-    private def direct_send_head : Bytes
+    # Returns the buffer a direct send builds its head in, at least
+    # *bytesize* bytes, or an empty slice when *bytesize* is past
+    # `DIRECT_SEND_MAX_LEADING_BYTESIZE`. Made at the connection's first
+    # direct send and grown to the next power of two a larger head needs.
+    # Runs under the lock.
+    private def direct_send_head(bytesize : Int32) : Bytes
+      return Bytes.empty if bytesize > DIRECT_SEND_MAX_LEADING_BYTESIZE
       head = @direct_send_head
-      return head unless head.empty?
-      @direct_send_head = Bytes.new(::Mica::HTTP2::FRAME_HEADER_SIZE + DIRECT_SEND_MAX_HEAD_BYTESIZE)
+      return head if head.size >= bytesize
+      @direct_send_head = Bytes.new(Math.pw2ceil(Math.max(bytesize, ::Mica::HTTP2::FRAME_HEADER_SIZE + DIRECT_SEND_MAX_HEAD_BYTESIZE)))
     end
 
     # Gives up the right to write after a direct send, without the lock in
