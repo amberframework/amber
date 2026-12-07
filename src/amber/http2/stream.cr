@@ -57,8 +57,13 @@ module Amber::HTTP2
     # of `#serve` closed the wakeups for good.
     @is_wakeup_closed = false
     @list_of_staged_headers : Array(::Mica::HPACK::Header)? = nil
+    # The request's header fields as the core decoded them; nil once the
+    # stream gave the list back to the core for the next header block
+    # (`#take_list_of_request_headers`).
+    @list_of_request_headers : Array(::Mica::HPACK::Header)?
 
-    def initialize(@connection : ServeConnection, @id : Int32, @list_of_request_headers : Array(::Mica::HPACK::Header), has_body : Bool)
+    def initialize(@connection : ServeConnection, @id : Int32, list_of_request_headers : Array(::Mica::HPACK::Header), has_body : Bool)
+      @list_of_request_headers = list_of_request_headers
       @request_body = has_body ? RequestBody.new(@connection, self) : nil
     end
 
@@ -84,9 +89,7 @@ module Amber::HTTP2
     ensure
       # Only the output of a response that closed is reused: one the
       # handler left open (a reset stream, say) goes to the collector.
-      @connection.give_back_response(response, keeps_output: response.closed?) if response
-      @connection.release_stream(self)
-      @connection.synchronize { close_wakeup }
+      @connection.finish_stream(self, response, keeps_output: response ? response.closed? : false)
     end
 
     # collar: none, called only by #serve; see request_slot_http2_fuzz_spec.cr and websocket_over_http2_spec.cr
@@ -184,8 +187,10 @@ module Amber::HTTP2
     # WebSocket (RFC 8441): the tunnel it opens lasts as long as the client
     # keeps it open.
     def asks_for_a_tunnel? : Bool
+      list_of_fields = @list_of_request_headers
+      return false unless list_of_fields
       # The core checked that pseudo-header fields come first.
-      @list_of_request_headers.each do |field|
+      list_of_fields.each do |field|
         name = field.name
         break unless name.starts_with?(':')
         return field.value == "CONNECT" if name == ":method"
@@ -217,16 +222,6 @@ module Amber::HTTP2
     # from 100 to 599, a new one otherwise.
     def self.status_value(code : Int32) : String
       100 <= code <= 599 ? LIST_OF_STATUS_VALUES[code - 100] : code.to_s
-    end
-
-    # Returns `true` when *headers* ask for a 100 (Continue) response before
-    # the client sends the body (RFC 9110 section 10.1.1).
-    def self.expects_continue?(headers : ::HTTP::Headers) : Bool
-      if expectation = headers["Expect"]?
-        expectation.compare("100-continue", case_insensitive: true) == 0
-      else
-        false
-      end
     end
 
     # Returns *name* in lowercase, without copying a name that already is,
@@ -390,6 +385,16 @@ module Amber::HTTP2
       @send_wakeup || take_wakeup
     end
 
+    # Takes the request's header fields from the stream, once its handler is
+    # done (the request was built from them long before), so the connection
+    # can give the list back to the core (`Mica::HTTP2::Connection#give_back_header_list`).
+    # Returns nil when it was taken already. Runs under the connection's lock.
+    protected def take_list_of_request_headers : Array(::Mica::HPACK::Header)?
+      list_of_fields = @list_of_request_headers
+      @list_of_request_headers = nil
+      list_of_fields
+    end
+
     protected def mark_response_ended : Nil
       @has_ended_response = true
     end
@@ -400,6 +405,19 @@ module Amber::HTTP2
       close_wakeup
     end
 
+    # Adds *field* to *headers*. A field the core marked
+    # `Mica::HPACK::Header#fits_http1_field_syntax?` (most are: every
+    # static-table field, and each literal the decoder checked as it read
+    # it) is added without `HTTP::Headers#add` checking its bytes again;
+    # any other is added by `#add`, which refuses the bytes HTTP/1.1 does.
+    private def add_request_field(headers : ::HTTP::Headers, field : ::Mica::HPACK::Header) : Nil
+      if field.fits_http1_field_syntax?
+        headers.add_field_checked_by_http2_core(field.name, field.value)
+      else
+        headers.add(field.name, field.value)
+      end
+    end
+
     # Builds the request from the header fields the core validated, or
     # returns nil when one is still unusable (a method or path stdlib
     # refuses). Cookie fields, which HTTP/2 may split, are joined with "; "
@@ -408,8 +426,10 @@ module Amber::HTTP2
       method = nil
       path = nil
       authority = nil
+      authority_field_fits_http1_syntax = false
       extended_connect_protocol = nil
       list_of_fields = @list_of_request_headers
+      return nil unless list_of_fields
       # The core checked that pseudo-header fields come first.
       first_regular_index = list_of_fields.size
       list_of_fields.each_with_index do |field, index|
@@ -419,10 +439,12 @@ module Amber::HTTP2
           break
         end
         case name
-        when ":method"    then method = field.value
-        when ":path"      then path = field.value
-        when ":authority" then authority = field.value
-        when ":protocol"  then extended_connect_protocol = field.value
+        when ":method" then method = field.value
+        when ":path"   then path = field.value
+        when ":authority"
+          authority = field.value
+          authority_field_fits_http1_syntax = field.fits_http1_field_syntax?
+        when ":protocol" then extended_connect_protocol = field.value
         end
       end
       return nil unless method
@@ -433,23 +455,42 @@ module Amber::HTTP2
       headers = request.headers
       # Crystal 1.20 sets `Content-Length: 0` on a bodiless POST or PUT here;
       # the request carries only the fields the client sent.
-      headers.delete("Content-Length")
+      headers.delete("Content-Length") unless headers.empty?
       list_of_cookies = nil
+      # HTTP/2 field names are lowercase (the core refused any other), so
+      # `host` and `expect` are found by an exact compare here, not by a
+      # case-insensitive lookup in the headers afterward.
+      has_host_field = false
+      expectation = nil
+      expect_field_count = 0
       (first_regular_index...list_of_fields.size).each do |index|
         field = list_of_fields[index]
-        if field.name == "cookie"
+        name = field.name
+        if name == "cookie"
           (list_of_cookies ||= [] of String) << field.value
-        else
-          headers.add(field.name, field.value)
+          next
+        end
+        add_request_field(headers, field)
+        has_host_field = true if name == "host"
+        if name == "expect"
+          expectation = field.value
+          expect_field_count += 1
         end
       end
-      if authority && !headers.has_key?("Host")
-        headers["Host"] = authority
+      if authority && !has_host_field
+        if authority_field_fits_http1_syntax
+          headers.add_field_checked_by_http2_core("Host", authority)
+        else
+          headers["Host"] = authority
+        end
       end
       if list_of_cookies
         headers["Cookie"] = list_of_cookies.size == 1 ? list_of_cookies.first : list_of_cookies.join("; ")
       end
-      if (body = @request_body) && self.class.expects_continue?(headers)
+      # A repeated `expect` reads as its values joined, which is not
+      # "100-continue", as on HTTP/1.1 (`HTTP.expect_continue?`).
+      if (body = @request_body) && expect_field_count == 1 && expectation &&
+         expectation.compare("100-continue", case_insensitive: true) == 0
         body.expects_continue = true
       end
       request.extended_connect_protocol = extended_connect_protocol

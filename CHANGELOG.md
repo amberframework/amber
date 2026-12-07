@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **One HTTP/2 request costs about what an HTTP/1.1 request costs.** On
+  Mica 0.9.0, which Amber now pins:
+  - Each stream gives its request header list back to Mica's core when it
+    ends, so the next request decodes into it instead of a new list.
+  - A request field Mica marked `fits_http1_field_syntax?` (checked in the
+    same pass as its HTTP/2 rules) goes into `HTTP::Headers` without a
+    second byte check and with one key lookup instead of two
+    (`HTTP::Headers#add_field_checked_by_http2_core`, internal). Any other
+    field, and any pseudo-header name, still goes through `#add`, which
+    refuses what HTTP/1.1 refuses.
+  - `host` and `expect` are found while the request is built. A repeated
+    `expect` asks for no 100 (Continue), as on HTTP/1.1.
+  - A finished stream retires its response, releases its body, gives its
+    header list back and closes its wakeups under one hold of the
+    connection's lock instead of four.
+  Measured on an empty response with TLS and 16 connections, an HTTP/2
+  request one at a time allocates 1,729 B against HTTP/1.1's 1,809 B and
+  takes 4.47 µs of CPU against 4.37 µs (v2-dev: 2,145 B and 4.75 µs); on
+  a validated JSON request, 9,795 B against 10,274 B and 12.33 µs against
+  12.37 µs.
 - **An HTTP/2 tunnel's reads take the connection's lock once per DATA
   frame, not once per read.** A WebSocket decoder makes 3-6 small reads per
   message; `Amber::HTTP2::RequestBody` now moves the rest of a DATA frame

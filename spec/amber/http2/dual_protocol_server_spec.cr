@@ -49,6 +49,9 @@ private class HTTP2SpecHandler
       response.print "#{request.method} #{body}"
     when "/headers"
       response.print "host=#{request.headers["Host"]?} cookie=#{request.headers["Cookie"]?} remote=#{!request.remote_address.nil?}"
+    when "/request_fields"
+      # Each request field as the handler sees it, one name=values line each.
+      request.headers.each { |name, list_of_values| response.print "#{name}=#{list_of_values.join("|")}\n" }
     when "/large"
       chunk = Bytes.new(LARGE_CHUNK_BYTESIZE, 'a'.ord.to_u8)
       (LARGE_BODY_BYTESIZE // LARGE_CHUNK_BYTESIZE).times do
@@ -1032,6 +1035,75 @@ describe Amber::HTTP2::DualProtocolServer do
         result = client.response(stream_id)
         result.list_of_statuses.should eq [100, 200]
         result.body_text.should eq "POST ping"
+        client.close
+      end
+    end
+  end
+
+  describe "request fields" do
+    it "answers a repeated Expect: 100-continue as HTTP/1.1 does, with no 100" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        stream_id = client.send_request("POST", "/echo", [{"expect", "100-continue"}, {"expect", "100-continue"}], sends_body_later: true)
+        client.send_body(stream_id, "ping".to_slice)
+        result = client.response(stream_id)
+        result.list_of_statuses.should eq [200]
+        result.body_text.should eq "POST ping"
+        client.close
+      end
+    end
+
+    it "keeps every value of a repeated field in order, and :authority as Host" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        list_of_fields = [{"accept", "text/html"}, {"x-trace", "a"}, {"accept", "*/*"}, {"accept", "text/plain"}]
+        result = client.response(client.send_request("GET", "/request_fields", list_of_fields, authority: "example.test"))
+        result.status.should eq 200
+        result.body_text.lines.sort.should eq ["Host=example.test", "accept=text/html|*/*|text/plain", "x-trace=a"]
+        client.close
+      end
+    end
+
+    it "decodes each request on a connection into the list the one before gave back, keeping only its own fields" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        list_of_bodies = [
+          [{"x-first", "1"}, {"accept", "a"}, {"accept", "b"}, {"x-only-first", "yes"}],
+          [{"x-second", "2"}],
+          [] of {String, String},
+          [{"accept", "c"}, {"x-third", "3"}],
+        ].map do |list_of_fields|
+          client.response(client.send_request("GET", "/request_fields", list_of_fields)).body_text.lines.sort
+        end
+        list_of_bodies.should eq [
+          ["Host=localhost", "accept=a|b", "x-first=1", "x-only-first=yes"],
+          ["Host=localhost", "x-second=2"],
+          ["Host=localhost"],
+          ["Host=localhost", "accept=c", "x-third=3"],
+        ]
+        client.close
+      end
+    end
+
+    it "refuses a field HTTP/2 allows exactly when HTTP::Headers#add refuses it, as before" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        {"x(name" => "v", "x-control" => "a\u0001b"}.each do |name, value|
+          # Crystal 1.20's #add takes the non-token name and refuses the control byte; later versions refuse both.
+          is_refused_by_add = begin
+            HTTP::Headers.new.add(name, value)
+            false
+          rescue ArgumentError
+            true
+          end
+          result = client.response(client.send_request("GET", "/hello", [{name, value}]))
+          if is_refused_by_add
+            result.reset_code.should eq Mica::HTTP2::ErrorCode::ProtocolError.value
+          else
+            result.body_text.should eq "hello"
+          end
+        end
+        client.response(client.send_request("GET", "/hello")).body_text.should eq "hello"
         client.close
       end
     end
