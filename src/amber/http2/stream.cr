@@ -242,6 +242,14 @@ module Amber::HTTP2
       @connection.send_response(self, slice, ends_stream, stall_timeout)
     end
 
+    # Writes *head* and *payload* to the socket as one DATA frame at once,
+    # when nothing (flow control, queued frames, another writer) holds them
+    # back, and returns `true`; otherwise sends nothing and returns `false`
+    # (see `ServeConnection#send_frame_directly`).
+    def send_frame_directly(head : Bytes, payload : Bytes) : Bool
+      @connection.send_frame_directly(self, head, payload)
+    end
+
     # Ends the response stream, sending the staged headers first when no
     # body bytes have gone out.
     def end_response : Nil

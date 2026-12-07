@@ -10,7 +10,9 @@ module Amber::HTTP2
   # window as the request body does, and a write waits while the client's
   # window or the connection's outbound queue is full. Writes gather in a
   # buffer that leaves at `flush` (a WebSocket frame's header and payload go
-  # out as one DATA frame) or once it holds `WRITE_BUFFER_BYTESIZE`. The
+  # out as one DATA frame) or once it holds `WRITE_BUFFER_BYTESIZE`; a
+  # whole message given to `write_message` goes to the socket without the
+  # buffer when nothing holds it back. The
   # buffer is borrowed from `BufferPool` at the first write after a flush
   # and given back once its bytes left, so a tunnel between messages holds
   # none.
@@ -87,6 +89,28 @@ module Amber::HTTP2
         raise IO::Error.new("Closed stream") if @is_closed
         hold(slice)
         send_buffered(ends_stream: false) if @buffered_bytesize >= WRITE_BUFFER_BYTESIZE
+      end
+    end
+
+    # Writes one whole message, *head* then *payload* (a WebSocket frame's
+    # header and payload), and flushes it, as `write(head)`,
+    # `write(payload)` and `flush` would, under one take of the write lock.
+    #
+    # With nothing buffered, the connection writes the message to the
+    # socket as one DATA frame straight from *head* and *payload* when
+    # flow control, the outbound queue and the right to write allow (see
+    # `ServeConnection#send_frame_directly`); the payload is not copied
+    # into the tunnel's buffer or the connection's queue. Otherwise the
+    # message is buffered after what is already buffered and sent the
+    # usual way, waiting for flow control, so the bytes of the stream keep
+    # their order.
+    def write_message(head : Bytes, payload : Bytes) : Nil
+      @write_lock.synchronize do
+        raise IO::Error.new("Closed stream") if @is_closed
+        return if @buffered_bytesize == 0 && @stream.send_frame_directly(head, payload)
+        hold(head)
+        hold(payload)
+        send_buffered(ends_stream: false)
       end
     end
 

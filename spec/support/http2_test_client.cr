@@ -66,6 +66,8 @@ class HTTP2TestClient
   getter list_of_peer_settings = [] of H2::Setting
   # Receives once for each SETTINGS frame (not acknowledgments) the server sent.
   getter settings_received = Channel(Nil).new(8)
+  # PING acknowledgments received from the server.
+  getter ping_acknowledgment_count = Atomic(Int32).new(0)
   # WINDOW_UPDATE frames received, the connection's and every stream's.
   getter count_of_window_updates_received = Atomic(Int32).new(0)
   # DATA bytes received on all streams.
@@ -346,7 +348,9 @@ class HTTP2TestClient
       else
       end
     elsif frame.is_a?(H2::PingFrame)
-      unless frame.ack?
+      if frame.ack?
+        @ping_acknowledgment_count.add(1)
+      else
         if answers_pings?
           write_frame_quietly(H2::PingFrame.new(frame.opaque_data, ack: true))
         else

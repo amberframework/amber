@@ -2,8 +2,32 @@
 
 ## Unreleased
 
+- **An outbound WebSocket message over HTTP/2 is copied twice and takes
+  two locks, as over HTTP/1.1.** `BoundedProtocol` hands a flushed server
+  frame (header and payload) to `StreamTunnel#write_message` in one call;
+  with nothing buffered in the tunnel and no other stream open on the
+  connection, `ServeConnection#send_frame_directly` takes the connection's
+  lock once, checks the stream, the right to write and the outbound queue,
+  and has Mica's new `Connection#take_data_frame_header_for_direct_send`
+  (Mica 0.10.0) debit both send
+  windows and write the DATA frame header. The sender then writes the
+  frame header with the WebSocket header, then the payload, straight to
+  the socket and flushes once (one TLS record, one write). The payload is
+  copied only by Beryl (pending plaintext, then the seal); the right to
+  write is given up without the lock: an atomic flag, which every fiber
+  that wants the writer sets before it looks at the right, tells the
+  direct sender to write what queued meanwhile. A message that does not
+  fit the windows or the peer's frame size, or arrives while frames are
+  queued, another fiber writes or another stream shares the connection,
+  takes the buffered path as before, so a broadcast never waits on the
+  socket of a connection it shares with other streams.
+  Measured on a loopback TLS tunnel (`benchmarks/h2_tunnel_send_count.cr`),
+  per 2,508-byte message: lock takes outside Beryl 15 to 2, payload
+  copies 5 to 2; per 36-byte message: 14 to 2 and 6 to 3 (Beryl's AES-GCM
+  copies a short record once more, on HTTP/1.1 too). Amber now depends on
+  Mica at exactly 0.10.0.
 - **One HTTP/2 request costs about what an HTTP/1.1 request costs.** On
-  Mica 0.9.0, which Amber now pins:
+  Mica 0.9.0 and later (Amber now pins 0.10.0):
   - Each stream gives its request header list back to Mica's core when it
     ends, so the next request decodes into it instead of a new list.
   - A request field Mica marked `fits_http1_field_syntax?` (checked in the
