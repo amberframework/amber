@@ -515,7 +515,14 @@ describe Amber::HTTP2::ServeConnection do
           stream_id = client.send_request("GET", "/late")
           client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
           observed_socket.direct_response_send_count.should eq sends_before + 1
-          error = ResponseDirectSendSpec.late_write_errors.receive || fail("the late write raised nothing")
+          # Without the guard the late write waits for window forever.
+          error = nil
+          select
+          when error = ResponseDirectSendSpec.late_write_errors.receive
+          when timeout(5.seconds)
+            fail "the late write never returned"
+          end
+          error || fail("the late write raised nothing")
           error.should be_a(Amber::HTTP2::StreamClosedError)
           error.message.should eq "HTTP/2 stream #{stream_id} has already ended its response"
         end
