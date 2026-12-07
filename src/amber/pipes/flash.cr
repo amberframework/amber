@@ -6,6 +6,9 @@ module Amber
     # when the session still holds a flash that is now empty and must be
     # cleared. A request that never sets a flash leaves the session unchanged,
     # so a visitor without a session cookie is given no session.
+    #
+    # A request that never asked for its flash, on a session that holds none,
+    # has nothing to carry: the pipe then parses no JSON and builds no flash.
     class Flash < Base
       PARAM_KEY = "_flash"
 
@@ -19,6 +22,11 @@ module Amber
       end
 
       private def carry_flash_to_next_request(context : HTTP::Server::Context) : Nil
+        if context.loaded_flash.nil?
+          return if context.session_untouched_and_absent?
+          return unless context.session.has_key?(PARAM_KEY)
+        end
+
         session = context.session
         flash_json = context.flash.to_session
 
