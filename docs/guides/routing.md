@@ -195,7 +195,7 @@ end
 | `Amber::Pipe::Session` | Session management |
 | `Amber::Pipe::Flash` | Flash messages |
 | `Amber::Pipe::CSRF` | CSRF protection |
-| `Amber::Pipe::CORS` | Cross-Origin Resource Sharing |
+| `Amber::Pipe::CORS` | Cross-Origin Resource Sharing, as the Fetch standard's CORS protocol: `origins:` lists the origins that may read responses (`"*"` for any), a string is compared with the whole origin and a `Regex` must match the whole origin (as if written between `\A` and `\z`), a preflight passes only when its method and every header it names are allowed (`GET`, `HEAD` and `POST` are always allowed, and a preflight may name no headers), and `credentials: true` needs listed origins (with `"*"` or `"null"` it raises `ArgumentError`). The origin is read from the `Origin` header only |
 | `Amber::Pipe::SecurityHeaders` | Browser security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Content-Security-Policy: frame-ancestors`, `Referrer-Policy`, `Strict-Transport-Security` on HTTPS requests, and opt-in `Permissions-Policy` and `Cross-Origin-Opener-Policy`); values from the `security_headers` settings section |
 | `Amber::Pipe::Static` | Static file serving |
 | `Amber::Pipe::PoweredByAmber` | Adds X-Powered-By header |
