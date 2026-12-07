@@ -1,5 +1,33 @@
 require "../../spec_helper"
 
+class TopLevelDSLValidatesSchema < Amber::Schema::Definition
+  include Amber::Schema::DSL
+
+  field :price, String
+  field :kind, String
+  field :note, String
+
+  validates :price do |value|
+    !value.to_s.empty?
+  end
+
+  validates :note do
+    true
+  end
+
+  validates do |context|
+    if context.field_value("kind").try(&.as_s?) == "forbidden"
+      context.add_error(Amber::Schema::CustomValidationError.new("kind", "Kind is forbidden"))
+    end
+  end
+
+  validates_if context.field_value("kind").try(&.as_s?) == "special" do |context|
+    if context.field_value("note").try(&.as_s?).to_s.empty?
+      context.add_error(Amber::Schema::CustomValidationError.new("note", "Note is required for special kind"))
+    end
+  end
+end
+
 module Amber::Schema::DSLSpec
   class ShorthandSchema < Definition
     include DSL
@@ -74,6 +102,36 @@ module Amber::Schema::DSLSpec
 
       result.failure?.should be_true
       result.errors.map(&.field).should contain("previous_addresses[1].city")
+    end
+
+    it "supports validates with a field and block argument, without block arguments, and with validates_if" do
+      valid = TopLevelDSLValidatesSchema.new({
+        "price" => JSON::Any.new("12.30"),
+        "kind"  => JSON::Any.new("standard"),
+        "note"  => JSON::Any.new("ok"),
+      }).validate
+      valid.success?.should be_true
+
+      empty_price = TopLevelDSLValidatesSchema.new({
+        "price" => JSON::Any.new(""),
+        "kind"  => JSON::Any.new("standard"),
+      }).validate
+      empty_price.failure?.should be_true
+      empty_price.errors.map(&.field).should contain("price")
+
+      forbidden_kind = TopLevelDSLValidatesSchema.new({
+        "price" => JSON::Any.new("12.30"),
+        "kind"  => JSON::Any.new("forbidden"),
+      }).validate
+      forbidden_kind.failure?.should be_true
+      forbidden_kind.errors.map(&.field).should contain("kind")
+
+      missing_special_note = TopLevelDSLValidatesSchema.new({
+        "price" => JSON::Any.new("12.30"),
+        "kind"  => JSON::Any.new("special"),
+      }).validate
+      missing_special_note.failure?.should be_true
+      missing_special_note.errors.map(&.field).should contain("note")
     end
   end
 end

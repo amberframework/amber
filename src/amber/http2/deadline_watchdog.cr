@@ -19,8 +19,11 @@ module Amber::HTTP2
   # for now that the abort itself queues, and the fiber yields after a
   # failed check, so a check that keeps raising cannot hold the thread.
   #
-  # Lock order: a connection's lock, then the watchdog's. The watchdog never
-  # holds its own lock while it checks a connection.
+  # Besides the connections, it checks `InlineTunnelSweep`, which times the
+  # handlers of inline tunnels at work.
+  #
+  # Lock order: a connection's lock, then the sweep's, then the watchdog's.
+  # The watchdog never holds its own lock while it checks a connection.
   class DeadlineWatchdog
     # :nodoc:
     #

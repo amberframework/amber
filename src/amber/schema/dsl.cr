@@ -69,10 +69,10 @@ module Amber::Schema
     end
 
     macro validates(field = nil, &block)
-      {% block_argument = block.args.first? %}
+      {% block_argument = block.args.empty? ? nil : block.args.first %}
       {% if field %}
-        @@validators << Validator::Custom.new do |context|
-          if %value = context.field_value({{field.id.stringify}})
+        @@validators << ::Amber::Schema::Validator::Custom.new do |%context|
+          if %value = %context.field_value({{field.id.stringify}})
             {% if block_argument %}
               {{block_argument.id}} = %value
             {% end %}
@@ -80,7 +80,7 @@ module Amber::Schema
               {{block.body}}
             end
             if %valid == false
-              context.add_error(CustomValidationError.new(
+              %context.add_error(::Amber::Schema::CustomValidationError.new(
                 {{field.id.stringify}},
                 "Field '#{{{field.id.stringify}}}' failed custom validation"
               ))
@@ -88,10 +88,7 @@ module Amber::Schema
           end
         end
       {% else %}
-        @@validators << Validator::Custom.new do |context|
-          {% if block_argument %}
-            {{block_argument.id}} = context
-          {% end %}
+        @@validators << ::Amber::Schema::Validator::Custom.new do |{% if block_argument %}{{block_argument.id}}{% else %}context{% end %}|
           {{block.body}}
         end
       {% end %}
@@ -128,13 +125,10 @@ module Amber::Schema
     end
 
     macro validates_if(condition, &block)
-      {% block_argument = block.args.first? %}
-      @@validators << Validator::Conditional.new(
-        ->(context : Validator::Context) { {{condition}} },
-        Validator::Custom.new do |context|
-          {% if block_argument %}
-            {{block_argument.id}} = context
-          {% end %}
+      {% block_argument = block.args.empty? ? nil : block.args.first %}
+      @@validators << ::Amber::Schema::Validator::Conditional.new(
+        ->(context : ::Amber::Schema::Validator::Context) { {{condition}} },
+        ::Amber::Schema::Validator::Custom.new do |{% if block_argument %}{{block_argument.id}}{% else %}context{% end %}|
           {{block.body}}
         end
       )
