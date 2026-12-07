@@ -117,14 +117,12 @@ module Amber::Pipe
     it "reaches no route when it is not an HTTP token" do
       override_pipeline
       ["GE\u{0166}", "\u{212A}GET", "GET ", ""].each do |method|
-        request = begin
-          HTTP::Request.new(method, "/csrf_override/account")
-        rescue ArgumentError
-          nil
-        end
-        next if request.nil?
-
-        Amber::Server.router.match_by_request(request).found?.should be_false
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          expect_raises(ArgumentError) { HTTP::Request.new(method, "/csrf_override/account") }
+        {% else %}
+          request = HTTP::Request.new(method, "/csrf_override/account")
+          Amber::Server.router.match_by_request(request).found?.should be_false
+        {% end %}
       end
     end
 

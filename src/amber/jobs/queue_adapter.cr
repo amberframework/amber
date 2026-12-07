@@ -24,6 +24,7 @@ module Amber::Jobs
   #   end
   #
   #   def schedule(envelope : JobEnvelope, at : Time) : Nil
+  #     envelope.scheduled_at = at
   #     @redis.zadd("scheduled", at.to_unix.to_f, envelope.to_json)
   #   end
   #

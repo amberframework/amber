@@ -1,5 +1,19 @@
 require "../../spec_helper"
 
+# Runs one action against a fresh context and returns the status code, the
+# Content-Type and the body.
+private def negotiate(action : String, accept : String)
+  request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => accept})
+  context = create_context(request)
+  controller = ResponsesController.new(context)
+  body = case action
+         when "show"     then controller.show
+         when "markdown" then controller.markdown_response
+         else                 controller.html_only
+         end
+  {context.response.status_code, context.response.headers["Content-Type"]?, body}
+end
+
 module Amber::Controller
   describe Helpers::Responders::Content do
     it "preserves first declaration order when a response type is overwritten" do
@@ -51,6 +65,21 @@ module Amber::Controller
       content.type.should eq "text/markdown; charset=utf-8"
     end
 
+    it "sends each format as its media type and parameters" do
+      {
+        Helpers::Responders::Content::TYPE[:html],
+        Helpers::Responders::Content::TYPE[:xml],
+        Helpers::Responders::Content::TYPE[:js],
+        Helpers::Responders::Content::TYPE[:json],
+        Helpers::Responders::Content::TYPE[:text],
+        Helpers::Responders::Content::TYPE[:markdown],
+      }.each_with_index do |content_type, id|
+        media_type = Helpers::Responders::Content::MEDIA_TYPES[id]
+        parameters = Helpers::Responders::Content::MEDIA_TYPE_PARAMETERS[id]
+        content_type.should eq(parameters.empty? ? media_type : "#{media_type}; #{parameters}")
+      end
+    end
+
     it "selects every one of six declared formats by its media type" do
       {
         "text/html"        => "<p>hi</p>",
@@ -75,94 +104,141 @@ module Amber::Controller
   end
 
   describe "#respond_with Accept negotiation (RFC 9110)" do
-    # Runs one action against a fresh context and returns the status code,
-    # the Content-Type and the body.
-    negotiate = ->(action : String, accept : String) do
-      request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => accept})
-      context = create_context(request)
-      controller = ResponsesController.new(context)
-      body = action == "show" ? controller.show : controller.html_only
-      {context.response.status_code, context.response.headers["Content-Type"]?, body}
-    end
-
     it "answers 406 when the only listed type is not offered" do
-      status, _, body = negotiate.call("html_only", "application/xml")
+      status, _, body = negotiate("html_only", "application/xml")
       status.should eq 406
       body.should eq "Response Not Acceptable."
     end
 
     it "answers 406 when none of several listed types is offered" do
-      status, _, body = negotiate.call("html_only", "application/xml, text/plain")
+      status, _, body = negotiate("html_only", "application/xml, text/plain")
       status.should eq 406
       body.should eq "Response Not Acceptable."
     end
 
     it "answers the offered type when one of several listed types is offered" do
-      negotiate.call("show", "application/xml, application/json")
+      negotiate("show", "application/xml, application/json")
         .should eq({200, "application/json; charset=utf-8", %({"type":"json","name":"Amberator"})})
     end
 
     it "answers the first offered type for */* among unoffered types" do
-      status, content_type, _ = negotiate.call("show", "application/xml, */*")
+      status, content_type, _ = negotiate("show", "application/xml, */*")
       status.should eq 200
       content_type.should eq "text/html"
     end
 
     it "skips a type the client refuses with q=0" do
-      status, content_type, _ = negotiate.call("show", "text/html;q=0, application/json;q=1")
+      status, content_type, _ = negotiate("show", "text/html;q=0, application/json;q=1")
       status.should eq 200
       content_type.should eq "application/json; charset=utf-8"
     end
 
     it "answers 406 when the only offered type is refused with q=0" do
-      status, _, _ = negotiate.call("html_only", "text/html;q=0")
+      status, _, _ = negotiate("html_only", "text/html;q=0")
       status.should eq 406
     end
 
     it "answers a type with the smallest quality above 0 (q=0.001)" do
-      status, content_type, _ = negotiate.call("html_only", "text/html;q=0.001")
+      status, content_type, _ = negotiate("html_only", "text/html;q=0.001")
       status.should eq 200
       content_type.should eq "text/html"
     end
 
     it "lets a refusal of a named type override */*" do
-      status, content_type, _ = negotiate.call("show", "text/html;q=0, */*")
+      status, content_type, _ = negotiate("show", "text/html;q=0, */*")
       status.should eq 200
       content_type.should eq "application/json; charset=utf-8"
     end
 
     it "answers 406 when */* is refused with q=0" do
-      status, _, _ = negotiate.call("html_only", "*/*;q=0")
+      status, _, _ = negotiate("html_only", "*/*;q=0")
       status.should eq 406
     end
 
     it "prefers the type with the higher quality over Accept order" do
-      status, content_type, _ = negotiate.call("show", "application/json;q=0.4, text/html")
+      status, content_type, _ = negotiate("show", "application/json;q=0.4, text/html")
       status.should eq 200
       content_type.should eq "text/html"
     end
 
     it "compares qualities to the third decimal" do
-      status, content_type, _ = negotiate.call("show", "application/json;q=0.949, text/html;q=0.95")
+      status, content_type, _ = negotiate("show", "application/json;q=0.949, text/html;q=0.95")
       status.should eq 200
       content_type.should eq "text/html"
     end
 
     it "treats an unreadable quality as a refusal" do
-      status, _, _ = negotiate.call("html_only", "text/html;q=high")
+      status, _, _ = negotiate("html_only", "text/html;q=high")
       status.should eq 406
     end
 
     it "matches a type/* range" do
-      status, content_type, _ = negotiate.call("show", "application/*")
+      status, content_type, _ = negotiate("show", "application/*")
       status.should eq 200
       content_type.should eq "application/json; charset=utf-8"
     end
 
     it "compares media types without regard to case" do
-      status, content_type, _ = negotiate.call("show", "Application/JSON")
+      status, content_type, _ = negotiate("show", "Application/JSON")
       status.should eq 200
       content_type.should eq "application/json; charset=utf-8"
+    end
+
+    it "prefers the more specific range when qualities tie (type/* over */*)" do
+      status, content_type, _ = negotiate("show", "*/*, text/*")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "lets a bare range govern its type over the same type with parameters" do
+      status, content_type, _ = negotiate("show", "text/html;level=1;q=0, text/html, application/json;q=0.5")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "does not refuse a type because the same type with parameters has q=0" do
+      status, content_type, _ = negotiate("html_only", "text/html;level=1;q=0, text/html")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "still matches a parameterized range when no bare range names the type" do
+      status, content_type, _ = negotiate("show", "application/json; charset=utf-8")
+      status.should eq 200
+      content_type.should eq "application/json; charset=utf-8"
+    end
+
+    it "ignores parameters after the weight" do
+      status, content_type, _ = negotiate("show", "text/html;q=0;charset=utf-8, application/json")
+      status.should eq 200
+      content_type.should eq "application/json; charset=utf-8"
+    end
+
+    it "lets a range with the parameters json is sent with refuse json over a bare range" do
+      status, content_type, _ = negotiate("show", "application/json;charset=utf-8;q=0, application/json, text/html;q=0.5")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "compares parameter names and values without regard to case or quotes" do
+      status, content_type, _ = negotiate("show", %(application/json; Charset="UTF-8"; q=0, application/json, text/html;q=0.5))
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "answers 406 when markdown's own charset range refuses it over a bare range" do
+      status, _, _ = negotiate("markdown", "text/markdown;charset=utf-8;q=0, text/markdown")
+      status.should eq 406
+    end
+
+    it "lets type/* govern a type over a range with a parameter the format lacks" do
+      status, _, _ = negotiate("html_only", "text/html;level=1, text/*;q=0")
+      status.should eq 406
+    end
+
+    it "answers 406 for a partial type name" do
+      status, _, _ = negotiate("html_only", "html")
+      status.should eq 406
     end
   end
 

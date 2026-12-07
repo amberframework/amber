@@ -40,7 +40,7 @@
   - A preflight passes only when every header it names is allowed. `GET`, `HEAD` and `POST` preflights pass without being listed in `methods:`.
   - An `OPTIONS` request with `Origin` and no `Access-Control-Request-Method` reaches the application. Responses through a pipe with listed origins carry `Vary: Origin`. A refusal's 403 keeps the response's other headers.
   - `X-Origin` is no longer read as the request's origin. `Amber::Pipe::Origin#request_origin`, `Amber::Pipe::Preflight.process` and `Amber::Pipe::Headers::X_ORIGIN` are removed; `Origin#of(request)` returns the origin.
-- `CORS#initialize` is protected and takes keyword arguments; `CORS.new` keeps its positional order, and a subclass that calls `super` passes keywords. `origins=` and `credentials=` raise `ArgumentError` for a combination the constructor refuses.
+  - `CORS#initialize` is protected and takes keyword arguments; `CORS.new` keeps its positional order, and a subclass that calls `super` passes keywords. `origins=` and `credentials=` raise `ArgumentError` for a combination the constructor refuses.
 
   **4. WebSockets.**
   - **Origin check.** A handshake whose `Origin` is not the application's own is answered 403. List other origins under `websockets.allowed_origins`. Behind a proxy that rewrites `Host`, list the public origin or pass `Host` through. A handshake with no `Origin` is accepted unless `websockets.origin_required` is true.
@@ -78,6 +78,27 @@
   - `Amber::Support::MessageVerifier#verify` and `#verify_raw` raise `Amber::Exceptions::InvalidSignature` for a message with no separator (it was `IndexError`); code that rescued `IndexError` rescues `InvalidSignature`. Messages the verifier generated are unaffected.
   - A parameter key with dots and an unmatched bracket is held to `params.max_nesting_depth`; a key made only of brackets is read as a plain key.
   - An application `name` with `: `, `#`, quotes or a line break loads as one value.
+
+- **`respond_with` ranks `type/*` above `*/*` and compares media range
+  parameters with the format's own (follow-up to #1584, #1560).** When
+  qualities tie, a format matched by `type/*` now beats one matched only
+  by `*/*`, so `Accept: */*, text/*` serves HTML, as it did before #1584
+  and as jshttp/negotiator does. A media range whose parameters the format
+  is sent with (`application/json;charset=utf-8` for `json`,
+  `text/markdown;charset=utf-8` for `markdown`) is the most specific match
+  for that format, so `application/json;charset=utf-8;q=0` refuses JSON
+  even when a bare `application/json` is also listed. A range with a
+  parameter the format lacks (`text/html;level=1`) yields to the bare
+  type, `type/*` and `*/*`, per the example in RFC 9110 section 12.5.1:
+  `text/html;level=1;q=0, text/html, application/json;q=0.5` serves HTML,
+  and `text/html;level=1, text/*;q=0` answers `406`. Such a range still
+  applies when nothing else matches.
+
+  #1584 also changed two answers that its entry below does not name. A
+  malformed `q` value (`q=high`, `q=0.5x`, `q=""`, an empty `q=`) now
+  counts as a refusal, and a partial type name (`Accept: json`, `text` or
+  `html`) no longer matches by substring. Both requests used to get `200`
+  and now get `406` when nothing else in the header is acceptable.
 
 - **`respond_with` negotiates the `Accept` header as RFC 9110 says (#1560).**
   A block that declares all six formats answers the sixth (`markdown`)
