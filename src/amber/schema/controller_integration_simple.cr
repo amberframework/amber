@@ -99,15 +99,16 @@ module Amber::Schema
       schema = schema_entry.factory.call(declared_source_data.data)
       result = schema.validate
       @validated_schema = schema
-      return result if schema_class.additional_properties? || declared_source_data.list_of_shadowing_body_keys.empty?
+      return result if schema_class.additional_properties? || declared_source_data.list_of_shadowing_keys.empty?
 
-      # A closed schema rejects every body key it does not read. A key that
-      # carries the name of a declared field without being that field's source
-      # is such a key, although the field's name itself is declared.
+      # A closed schema rejects every body or query key it does not read. A
+      # key that carries the name of a declared field without being that
+      # field's source is such a key, although the field's name itself is
+      # declared.
       list_of_errors = result.errors.dup
-      declared_source_data.list_of_shadowing_body_keys.each do |body_key|
-        next if list_of_errors.any? { |error| error.field == body_key && error.code == "unexpected_field" }
-        list_of_errors << Amber::Schema::UnexpectedFieldError.new(body_key)
+      declared_source_data.list_of_shadowing_keys.each do |shadowing_key|
+        next if list_of_errors.any? { |error| error.field == shadowing_key && error.code == "unexpected_field" }
+        list_of_errors << Amber::Schema::UnexpectedFieldError.new(shadowing_key)
       end
       Amber::Schema::LegacyResult.failure(list_of_errors)
     rescue ex : Amber::Schema::RequestParseError
@@ -346,11 +347,11 @@ module Amber::Schema
       merge_unscoped_request_data(parse_request_body(nil))
     end
 
-    # What a bound schema is given to validate, plus the body keys that were
-    # kept away from it.
+    # What a bound schema is given to validate, plus the body and query keys
+    # that were kept away from it.
     private record RequestDataByDeclaredSource,
       data : Hash(String, JSON::Any),
-      list_of_shadowing_body_keys : Array(String)
+      list_of_shadowing_keys : Array(String)
 
     # Reads each declared field from its declared source and from nowhere
     # else: a `Header` field from the header named by its `source_name`, a
@@ -362,30 +363,28 @@ module Amber::Schema
     # under their own name. The exception is a body key that carries the name
     # of a declared field: passing it on would let the request body supply a
     # value for a field declared to come from somewhere else, so it is held
-    # back and listed in `list_of_shadowing_body_keys`.
+    # back and listed in `list_of_shadowing_keys`. A query key that carries
+    # the name of a declared field without being a `Query` field's source is
+    # listed there too; it was never passed on.
     private def read_request_data_by_declared_source(schema_class : Amber::Schema::Definition.class) : RequestDataByDeclaredSource
       body_data = parse_request_body(schema_class)
 
       route_data = {} of String => JSON::Any
-      begin
-        if request.valid_route?
-          request.route.params.each { |key, value| route_data[key] = JSON::Any.new(value) }
-        end
-      rescue
-        # Unit-created request contexts may not have a resolved route.
-      end
+      route_params_of_this_request.each { |key, value| route_data[key] = JSON::Any.new(value) }
 
       query_data = {} of String => JSON::Any
       request.query_params.each { |key, value| query_data[key] = JSON::Any.new(value) }
 
       data = {} of String => JSON::Any
       consumed_body_fields = Set(String).new
+      consumed_query_keys = Set(String).new
       schema_class.fields.each do |name, field|
         source_name = field.options["source_name"]?.try(&.as_s?) || name
         value = case field.source
                 when Amber::Schema::ParamSource::Path
                   route_data[source_name]?
                 when Amber::Schema::ParamSource::Query
+                  consumed_query_keys << source_name
                   query_data[source_name]?
                 when Amber::Schema::ParamSource::Header
                   request.headers[source_name]?.try { |header| JSON::Any.new(header) }
@@ -397,26 +396,33 @@ module Amber::Schema
                 end
         data[name] = value if value
       end
-      list_of_shadowing_body_keys = [] of String
+      list_of_shadowing_keys = [] of String
       body_data.each do |name, value|
         next if consumed_body_fields.includes?(name)
         if schema_class.fields.has_key?(name)
-          list_of_shadowing_body_keys << name
+          list_of_shadowing_keys << name
         else
           data[name] = value
         end
       end
-      RequestDataByDeclaredSource.new(data, list_of_shadowing_body_keys)
+      query_data.each_key do |name|
+        next if consumed_query_keys.includes?(name) || list_of_shadowing_keys.includes?(name)
+        list_of_shadowing_keys << name if schema_class.fields.has_key?(name)
+      end
+      RequestDataByDeclaredSource.new(data, list_of_shadowing_keys)
+    end
+
+    # The path parameters of the matched route, or none when the request
+    # matched no route.
+    private def route_params_of_this_request : Hash(String, String)
+      route = request.matched_route.payload?
+      return {} of String => String unless route
+      request.matched_route.params
     end
 
     private def merge_unscoped_request_data(body_data : Hash(String, JSON::Any)) : Hash(String, JSON::Any)
       data = {} of String => JSON::Any
-      begin
-        if request.valid_route?
-          request.route.params.each { |key, value| data[key] = JSON::Any.new(value) }
-        end
-      rescue
-      end
+      route_params_of_this_request.each { |key, value| data[key] = JSON::Any.new(value) }
       request.query_params.each { |key, value| data[key] = JSON::Any.new(value) }
       data.merge!(body_data)
       data
