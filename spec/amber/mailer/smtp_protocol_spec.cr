@@ -270,12 +270,14 @@ describe "Amber::Mailer::SMTPAdapter and server replies" do
   it "fails after the read timeout when the server stops answering" do
     with_recording_server do |server|
       server.ehlo_reply = ""
-      started_at = Time.monotonic
+      result = Amber::Mailer::DeliveryResult.new
 
-      result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
+      elapsed = Time.measure do
+        result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
+      end
 
       result.is_successful.should be_false
-      (Time.monotonic - started_at).should be < 1.5.seconds
+      elapsed.should be < 1.5.seconds
     end
   end
 
