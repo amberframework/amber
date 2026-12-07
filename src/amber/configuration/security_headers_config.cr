@@ -88,18 +88,30 @@ module Amber::Configuration
       validate!
     end
 
+    # Yields each always-sent header name with its configured value, in the
+    # order they are written, leaving out the headers whose value is empty.
+    # It builds no list, so `Amber::Pipe::SecurityHeaders` can call it on
+    # every request.
+    #
+    # ```
+    # config = Amber::Configuration::SecurityHeadersConfig.new
+    # config.each_header { |header_name, value| puts "#{header_name}: #{value}" }
+    # ```
+    def each_header(& : String, String ->) : Nil
+      yield "X-Content-Type-Options", content_type_options unless content_type_options.empty?
+      yield "X-Frame-Options", frame_options unless frame_options.empty?
+      yield "Content-Security-Policy", content_security_policy unless content_security_policy.empty?
+      yield "Referrer-Policy", referrer_policy unless referrer_policy.empty?
+      yield "Permissions-Policy", permissions_policy unless permissions_policy.empty?
+      yield "Cross-Origin-Opener-Policy", cross_origin_opener_policy unless cross_origin_opener_policy.empty?
+    end
+
     # Returns each always-sent header name paired with its configured value,
     # leaving out the headers whose value is empty.
     def list_of_headers : Array(Tuple(String, String))
-      list_of_named_values = [
-        {"X-Content-Type-Options", content_type_options},
-        {"X-Frame-Options", frame_options},
-        {"Content-Security-Policy", content_security_policy},
-        {"Referrer-Policy", referrer_policy},
-        {"Permissions-Policy", permissions_policy},
-        {"Cross-Origin-Opener-Policy", cross_origin_opener_policy},
-      ]
-      list_of_named_values.reject { |_header_name, value| value.empty? }
+      list_of_named_values = [] of Tuple(String, String)
+      each_header { |header_name, value| list_of_named_values << {header_name, value} }
+      list_of_named_values
     end
 
     # Returns `true` when `Strict-Transport-Security` has a value to send.

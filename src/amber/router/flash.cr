@@ -12,7 +12,12 @@ module Amber
         @store : Hash(String, String)
         forward_missing_to @store
 
+        # The session form of a flash with no messages.
+        EMPTY_SESSION_JSON = "{}"
+
         def self.from_session(json)
+          return new if json == EMPTY_SESSION_JSON
+
           flash = new
           values = JSON.parse(json)
           values.as_h.each { |k, v| flash[k.to_s] = v.to_s }
@@ -95,6 +100,8 @@ module Amber
         end
 
         def to_session
+          return EMPTY_SESSION_JSON if @store.empty?
+
           reject { |key, _| @read.includes? key }.reject { |key, _| @now.includes? key }.to_json
         end
       end

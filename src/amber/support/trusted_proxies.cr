@@ -49,8 +49,14 @@ module Amber::Support
     def trusts?(peer : Socket::Address?) : Bool
       return false unless peer
       return trusts_unix_socket_peers? if peer.is_a?(Socket::UNIXAddress)
+      return false unless peer.is_a?(Socket::IPAddress)
 
-      list_of_networks.any?(&.includes?(peer))
+      # The peer's address is read once and compared with every network.
+      parsed_address = TrustedProxyNetwork.address_bytes?(peer.address)
+      return false unless parsed_address
+
+      peer_bytes, _is_ipv4 = parsed_address
+      list_of_networks.any?(&.includes_address_bytes?(peer_bytes))
     end
   end
 end
