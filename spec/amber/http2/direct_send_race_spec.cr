@@ -44,10 +44,14 @@ module DirectSendRaceSpec
   # Lets the handler of "/hold" finish.
   class_getter held_request_release = Channel(Nil).new(1)
 
-  # Four threads for the parallel examples, made once.
-  class_getter parallel_context : Fiber::ExecutionContext::Parallel do
-    Fiber::ExecutionContext::Parallel.new("direct-send-race", 4)
-  end
+  # Four threads for the parallel examples, made once. Execution contexts
+  # arrived in Crystal 1.22; on the lowest Crystal shard.yml declares, the
+  # parallel examples are left out, as the slot fuzz specs are.
+  {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+    class_getter parallel_context : Fiber::ExecutionContext::Parallel do
+      Fiber::ExecutionContext::Parallel.new("direct-send-race", 4)
+    end
+  {% end %}
 
   # The size of the server's tunnel message number *index*: mostly small,
   # every fifth past one DATA frame, so some messages wait for flow control
@@ -251,20 +255,22 @@ module DirectSendRaceSpec
     end
   end
 
-  # Runs the block in `parallel_context`, so the fibers it starts run on
-  # four threads, and raises what the block raised.
-  def self.in_parallel_context(&block : ->) : Nil
-    finished = Channel(Exception?).new(1)
-    parallel_context.spawn(name: "direct send race parallel") do
-      block.call
-      finished.send(nil)
-    rescue error
-      finished.send(error)
+  {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+    # Runs the block in `parallel_context`, so the fibers it starts run on
+    # four threads, and raises what the block raised.
+    def self.in_parallel_context(&block : ->) : Nil
+      finished = Channel(Exception?).new(1)
+      parallel_context.spawn(name: "direct send race parallel") do
+        block.call
+        finished.send(nil)
+      rescue error
+        finished.send(error)
+      end
+      if error = finished.receive
+        raise error
+      end
     end
-    if error = finished.receive
-      raise error
-    end
-  end
+  {% end %}
 
   # Returns the numbers of the binary WebSocket frames in *bytes*, checking
   # each frame's size.
@@ -413,42 +419,44 @@ describe Amber::HTTP2::ServeConnection do
       end
     end
 
-    it "delivers every tunnel message in order with the connection on four threads" do
-      DirectSendRaceSpec.in_parallel_context do
-        DirectSendRaceSpec.serving(->(socket : TCPSocket) { DirectSendRaceSpec::ObservedSocket.new(socket) }) do |port, accepted|
-          DirectSendRaceSpec.race_and_check_every_frame(port)
-          accepted.receive[0].direct_send_count.should be > 0
-        end
-      end
-    end
-
-    it "writes every PING acknowledgment raced against a direct send, on four threads, with nothing else to wake a writer" do
-      DirectSendRaceSpec.in_parallel_context do
-        wrap = ->(socket : TCPSocket) { DirectSendRaceSpec::ObservedSocket.new(socket) }
-        DirectSendRaceSpec.serving(wrap, 1.hour) do |port, accepted|
-          client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port), initial_window_size: Int32::MAX)
-          client.send_window_update(0, Int32::MAX - 65_535)
-          client.opens_windows = false
-          observed_socket, _connection = accepted.receive
-          tunnel_id = DirectSendRaceSpec.open_tunnel(client, "/answer")
-          message = DirectSendRaceSpec.client_message(1)
-          DirectSendRaceSpec::PARALLEL_ROUND_COUNT.times do |round|
-            # The answer goes out directly while the reader queues the
-            # PING's acknowledgment and wants a writer.
-            client.send_body(tunnel_id, message, ends_stream: false)
-            client.write_frame(H2::PingFrame.new(round.to_u64, ack: false))
-            has_arrived = DirectSendRaceSpec.wait_until(2.seconds) do
-              client.ping_acknowledgment_count.get == round + 1 &&
-                client.received_data_bytesize.get == (round + 1) * (DirectSendRaceSpec::ANSWER_BYTESIZE + 2)
-            end
-            fail "round #{round}: #{client.ping_acknowledgment_count.get} acknowledgments, " \
-                 "#{client.received_data_bytesize.get} answer bytes" unless has_arrived
+    {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+      it "delivers every tunnel message in order with the connection on four threads" do
+        DirectSendRaceSpec.in_parallel_context do
+          DirectSendRaceSpec.serving(->(socket : TCPSocket) { DirectSendRaceSpec::ObservedSocket.new(socket) }) do |port, accepted|
+            DirectSendRaceSpec.race_and_check_every_frame(port)
+            accepted.receive[0].direct_send_count.should be > 0
           end
-          observed_socket.direct_send_count.should be > 0
-          client.close
         end
       end
-    end
+
+      it "writes every PING acknowledgment raced against a direct send, on four threads, with nothing else to wake a writer" do
+        DirectSendRaceSpec.in_parallel_context do
+          wrap = ->(socket : TCPSocket) { DirectSendRaceSpec::ObservedSocket.new(socket) }
+          DirectSendRaceSpec.serving(wrap, 1.hour) do |port, accepted|
+            client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port), initial_window_size: Int32::MAX)
+            client.send_window_update(0, Int32::MAX - 65_535)
+            client.opens_windows = false
+            observed_socket, _connection = accepted.receive
+            tunnel_id = DirectSendRaceSpec.open_tunnel(client, "/answer")
+            message = DirectSendRaceSpec.client_message(1)
+            DirectSendRaceSpec::PARALLEL_ROUND_COUNT.times do |round|
+              # The answer goes out directly while the reader queues the
+              # PING's acknowledgment and wants a writer.
+              client.send_body(tunnel_id, message, ends_stream: false)
+              client.write_frame(H2::PingFrame.new(round.to_u64, ack: false))
+              has_arrived = DirectSendRaceSpec.wait_until(2.seconds) do
+                client.ping_acknowledgment_count.get == round + 1 &&
+                  client.received_data_bytesize.get == (round + 1) * (DirectSendRaceSpec::ANSWER_BYTESIZE + 2)
+              end
+              fail "round #{round}: #{client.ping_acknowledgment_count.get} acknowledgments, " \
+                   "#{client.received_data_bytesize.get} answer bytes" unless has_arrived
+            end
+            observed_socket.direct_send_count.should be > 0
+            client.close
+          end
+        end
+      end
+    {% end %}
 
     it "writes a frame queued while a direct sender held the right to write once that sender gives the right up" do
       DirectSendRaceSpec.with_held_direct_send do |client, gated_socket, connection|
