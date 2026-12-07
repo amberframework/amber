@@ -32,6 +32,110 @@ module Amber::Router::Constraints
         request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/vnd.myapp.v1+xml"})
         constraint.matches?(request).should be_true
       end
+
+      it "matches the version it names and not a longer version that starts with it" do
+        constraint = Accept.new("application/vnd.myapp", "v1")
+        exact = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/vnd.myapp.v1+json"})
+        longer = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/vnd.myapp.v10+json"})
+        constraint.matches?(exact).should be_true
+        constraint.matches?(longer).should be_false
+      end
+
+      it "matches a versioned media type with no suffix" do
+        constraint = Accept.new("application/vnd.myapp", "v1")
+        request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/vnd.myapp.v1"})
+        constraint.matches?(request).should be_true
+      end
+
+      it "finds the versioned media type in a list with parameters" do
+        constraint = Accept.new("application/vnd.myapp", "v2")
+        request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "text/html, Application/VND.myapp.v2+json; q=0.9"})
+        constraint.matches?(request).should be_true
+      end
+
+      it "requires a suffix after +" do
+        constraint = Accept.new("application/vnd.myapp", "v1")
+        with_suffix = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/vnd.myapp.v1+j"})
+        bare_plus = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/vnd.myapp.v1+"})
+        constraint.matches?(with_suffix).should be_true
+        constraint.matches?(bare_plus).should be_false
+      end
+
+      it "takes a weight above zero and refuses a weight of zero" do
+        constraint = Accept.new("application/vnd.myapp", "v1")
+        lowest_weight = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/vnd.myapp.v1+json;q=0.001"})
+        zero_weight = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/vnd.myapp.v1+json; Q = 0.000"})
+        constraint.matches?(lowest_weight).should be_true
+        constraint.matches?(zero_weight).should be_false
+      end
+
+      it "does not match a wildcard range, since a client names the version it wants" do
+        constraint = Accept.new("application/vnd.myapp", "v1")
+        constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "*/*"})).should be_false
+        constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/*"})).should be_false
+      end
+
+      it "reads the header without allocating" do
+        constraint = Accept.new("application/vnd.myapp", "v2")
+        request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "text/html;q=0.9, application/vnd.myapp.v1+json, application/vnd.myapp.v2+json;q=0.5"})
+        constraint.matches?(request).should be_true
+        bytes_with_checks = 0_u64
+        bytes_without_checks = 0_u64
+        2.times do
+          GC.collect
+          before = GC.stats.total_bytes
+          10_000.times { constraint.matches?(request) }
+          bytes_with_checks = GC.stats.total_bytes - before
+          GC.collect
+          before = GC.stats.total_bytes
+          10_000.times { }
+          bytes_without_checks = GC.stats.total_bytes - before
+        end
+        # One allocation takes at least 16 bytes, so fewer bytes than checks
+        # means no check allocates. (The collector's own bookkeeping adds a
+        # few dozen bytes now and then.)
+        (bytes_with_checks.to_i64 - bytes_without_checks.to_i64).should be < 10_000
+      end
+
+      describe "with a media type and no version" do
+        it "is built from the media type alone" do
+          constraint = Accept.new("application/json")
+          request = HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "application/json"})
+          constraint.matches?(request).should be_true
+        end
+
+        it "matches the media type it names and not a longer one that starts with it" do
+          constraint = Accept.new("application/json")
+          exact = HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "text/html, application/json;q=0.8"})
+          longer = HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "application/jsonp"})
+          constraint.matches?(exact).should be_true
+          constraint.matches?(longer).should be_false
+        end
+
+        it "refuses a weight of zero" do
+          constraint = Accept.new("application/json")
+          refused = HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "application/json;q=0, text/html"})
+          constraint.matches?(refused).should be_false
+        end
+
+        it "matches */* and the range for its own type, not a range for another type" do
+          constraint = Accept.new("application/json")
+          constraint.matches?(HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "*/*"})).should be_true
+          constraint.matches?(HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "text/html, application/*;q=0.2"})).should be_true
+          constraint.matches?(HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "text/*"})).should be_false
+          constraint.matches?(HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "*/*;q=0"})).should be_false
+        end
+
+        it "does not match a type with a suffix" do
+          constraint = Accept.new("application/json")
+          constraint.matches?(HTTP::Request.new("GET", "/data", HTTP::Headers{"Accept" => "application/ld+json"})).should be_false
+        end
+
+        it "does not match when the Accept header is missing" do
+          constraint = Accept.new("application/json")
+          constraint.matches?(HTTP::Request.new("GET", "/data")).should be_false
+        end
+      end
     end
   end
 end

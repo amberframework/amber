@@ -77,6 +77,21 @@ module Amber::Router
       @terminal_segment.not_nil!
     end
 
+    # :nodoc:
+    # Takes *other*'s route parameters, which a result on the same tree path
+    # shares.
+    def copy_params_from(other : RoutedResult(T)) : Nil
+      if materialized = other.@params
+        @params = materialized.dup
+      end
+      @param_key = other.@param_key
+      @param_value = other.@param_value
+      @param_source = other.@param_source
+      @param_byte_offset = other.@param_byte_offset
+      @param_bytesize = other.@param_bytesize
+      @param_collapse_slashes = other.@param_collapse_slashes
+    end
+
     def path
       if found?
         terminal_segment.full_path
