@@ -1,0 +1,76 @@
+{
+  "name": "go-nethttp",
+  "build_exit": 0,
+  "build_seconds": 14,
+  "tarball": "/opt/amber-bench/fw-out/go-nethttp/go-nethttp.tar.gz",
+  "tarball_sha256": "b1324af2c52b5b5fd02775000fc62aa81a46fe004e9daca8129d74fcc770a26a",
+  "tarball_bytes": 5801200,
+  "build_json": {
+    "name": "go-nethttp",
+    "tarball": "go-nethttp.tar.gz",
+    "tarball_sha256": "b1324af2c52b5b5fd02775000fc62aa81a46fe004e9daca8129d74fcc770a26a",
+    "tarball_bytes": 5801200,
+    "toolchain": {
+      "go": "go1.27.4"
+    },
+    "build_command": "CGO_ENABLED=0 go build -trimpath -o bin/go-nethttp .",
+    "source_commit": null,
+    "source_tree_clean": null,
+    "built_at": "2026-12-04T06:41:14Z",
+    "build_host": "Linux 6.8.0-149-generic x86_64"
+  },
+  "build_json_names_tarball_sha256": true,
+  "framework_json": {
+    "name": "go-nethttp",
+    "display_name": "Go net/http",
+    "language": "Go",
+    "runtime": {
+      "name": "go",
+      "version": "1.27.4"
+    },
+    "framework": {
+      "name": "net/http (standard library)",
+      "version": "1.27.4"
+    },
+    "server": {
+      "name": "net/http + crypto/tls (standard library)",
+      "version": "1.27.4"
+    },
+    "pins": {
+      "downloads": {
+        "go": {
+          "version": "1.27.4",
+          "url": "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz",
+          "sha256": "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+        }
+      },
+      "apt": [
+
+      ]
+    },
+    "production_guides": [
+      {
+        "title": "net/http package documentation: Server fields (timeouts, MaxHeaderBytes, ErrorLog, Protocols)",
+        "url": "https://pkg.go.dev/net/http#Server",
+        "what_we_applied": "ReadHeaderTimeout 10 s, MaxHeaderBytes 64 KiB, IdleTimeout 10 min (idle cells hold connections for minutes), ErrorLog discarded (no per-connection logging), Protocols HTTP/1.1 only; request bodies capped at 1 MiB with http.MaxBytesReader"
+      },
+      {
+        "title": "crypto/tls package documentation: Config",
+        "url": "https://pkg.go.dev/crypto/tls#Config",
+        "what_we_applied": "MinVersion and MaxVersion TLS 1.3, CurvePreferences X25519 then P-256; TLS 1.3 cipher order is Go's own (AES-128-GCM first on AES hardware), session tickets on by default"
+      },
+      {
+        "title": "A Guide to the Go Garbage Collector",
+        "url": "https://go.dev/doc/gc-guide",
+        "what_we_applied": "GOGC and GOMEMLIMIT left at their defaults; GOMAXPROCS left at its default"
+      },
+      {
+        "title": "Security Best Practices for Go Developers",
+        "url": "https://go.dev/doc/security/best-practices",
+        "what_we_applied": "latest stable patch release (1.27.4), standard library only, so no third-party modules to audit"
+      }
+    ],
+    "process_model": "1 Go process, GOMAXPROCS at its default (the CPUs the process may use), goroutine per connection"
+  },
+  "run_dir": "/opt/r28/go-nethttp"
+}

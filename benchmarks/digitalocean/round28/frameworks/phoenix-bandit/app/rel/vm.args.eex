@@ -1,0 +1,8 @@
+## VM flags for the 1-vCPU, 512 MB target (reasons in ../README.md).
+## Schedulers are left to the VM: it counts the CPUs it may run on (1 on the target), so it
+## starts 1 scheduler and 1 dirty CPU scheduler; nothing is forced here.
+## Scheduler busy-waiting off: with one shared vCPU, a scheduler that spins waiting for work
+## burns CPU the host bills to the process without serving a request (Erlang erl(1) +sbwt).
++sbwt none
++sbwtdcpu none
++sbwtdio none

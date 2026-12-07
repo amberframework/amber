@@ -1,0 +1,337 @@
+Dec 04 08:29:14 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 08:29:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: Puma starting in single mode...
+Dec 04 08:29:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 08:29:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 08:29:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: *  Min threads: 3
+Dec 04 08:29:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: *  Max threads: 3
+Dec 04 08:29:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: *  Environment: production
+Dec 04 08:29:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: *          PID: 4368
+Dec 04 08:29:18 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: * Listening on ssl://10.162.0.2:41019?cert=%2Fopt%2Famber-bench%2Ftls%2Fcert.pem&key=%2Fopt%2Famber-bench%2Ftls%2Fkey.pem&ssl_ciphersuites=TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384&verify_mode=none&no_tlsv1_1=true&low_latency=true
+Dec 04 08:29:18 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: Use Ctrl-C to stop
+Dec 04 08:29:20 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: 2026-12-04 08:29:20 +0000 SSL error, peer: 10.162.0.3, peer cert: : #<Puma::MiniSSL::SSLError: OpenSSL error: error:0A000102:SSL routines::unsupported protocol - 258>
+Dec 04 08:31:02 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: 2026-12-04 08:31:02 +0000 SSL error, peer: 10.162.0.3, peer cert: : #<Puma::MiniSSL::SSLError: OpenSSL error: error:0A000102:SSL routines::unsupported protocol - 258>
+Dec 04 08:35:03 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[4368]: - Gracefully stopping, waiting for requests to finish
+Dec 04 08:35:03 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 08:35:03 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:35:03 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 08:35:03 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 4min 50.309s CPU time, 177.3M memory peak, 0B memory swap peak.
+Dec 04 08:35:03 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 08:35:04 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8299]: Puma starting in single mode...
+Dec 04 08:35:04 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8299]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 08:35:04 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8299]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 08:35:04 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8299]: *  Min threads: 3
+Dec 04 08:35:04 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8299]: *  Max threads: 3
+Dec 04 08:35:04 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8299]: *  Environment: production
+Dec 04 08:35:04 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8299]: *          PID: 8299
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8299]: * Listening on http://127.0.0.1:41020
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8299]: Use Ctrl-C to stop
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.819394,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.819932,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.8199532,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.8199582,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"warn","ts":1796373307.8199666,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.8222246,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.8233073,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.8246193,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.8246403,"msg":"serving initial configuration"}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.8316562,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x1126946ee880"}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.8350914,"logger":"tls","msg":"cleaning storage unit","storage":"FileStorage:/opt/r28/caddy/state/data/caddy"}
+Dec 04 08:35:07 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373307.8376276,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373655.2115004,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"warn","ts":1796373655.2115643,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373655.2115862,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373655.2117412,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x1126946ee880"}
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8418]: {"level":"info","ts":1796373655.2117753,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench-front.service: Consumed 1min 41.886s CPU time, 99.2M memory peak, 0B memory swap peak.
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[8299]: - Gracefully stopping, waiting for requests to finish
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 3min 6.267s CPU time, 121.7M memory peak, 0B memory swap peak.
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 08:40:55 amber-capacity-ac6-202612040815-p2-target-exp202612041115 schema_contract_http_server-dnew[12504]: READY 10.162.0.2:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 08:46:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 08:46:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:46:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 08:46:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 4min 56.158s CPU time, 56.8M memory peak, 0B memory swap peak.
+Dec 04 08:46:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 08:46:51 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[16689]: Puma starting in single mode...
+Dec 04 08:46:51 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[16689]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 08:46:51 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[16689]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 08:46:51 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[16689]: *  Min threads: 3
+Dec 04 08:46:51 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[16689]: *  Max threads: 3
+Dec 04 08:46:51 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[16689]: *  Environment: production
+Dec 04 08:46:51 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[16689]: *          PID: 16689
+Dec 04 08:46:53 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[16689]: * Listening on ssl://10.162.0.2:41019?cert=%2Fopt%2Famber-bench%2Ftls%2Fcert.pem&key=%2Fopt%2Famber-bench%2Ftls%2Fkey.pem&ssl_ciphersuites=TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384&verify_mode=none&no_tlsv1_1=true&low_latency=true
+Dec 04 08:46:53 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[16689]: Use Ctrl-C to stop
+Dec 04 08:51:10 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[16689]: - Gracefully stopping, waiting for requests to finish
+Dec 04 08:51:10 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 08:51:10 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:51:10 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 08:51:10 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 3min 39.572s CPU time, 170.0M memory peak, 0B memory swap peak.
+Dec 04 08:51:10 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 08:51:11 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19677]: Puma starting in single mode...
+Dec 04 08:51:11 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19677]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 08:51:11 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19677]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 08:51:11 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19677]: *  Min threads: 3
+Dec 04 08:51:11 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19677]: *  Max threads: 3
+Dec 04 08:51:11 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19677]: *  Environment: production
+Dec 04 08:51:11 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19677]: *          PID: 19677
+Dec 04 08:51:12 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19677]: * Listening on http://127.0.0.1:41020
+Dec 04 08:51:12 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19677]: Use Ctrl-C to stop
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.550487,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.5505204,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.5505273,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.5505316,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"warn","ts":1796374273.5505376,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.5521262,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.5528247,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.5530562,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.5530705,"msg":"serving initial configuration"}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.5565717,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"d8e4014e-bfe3-4d57-a296-1402195350f3","try_again":1796460673.5565689,"try_again_in":86399.999999448}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.5582716,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 08:51:13 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374273.557364,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x38a3ee2b8880"}
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374618.93678,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"warn","ts":1796374618.9368663,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374618.9368954,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374618.937062,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x38a3ee2b8880"}
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19784]: {"level":"info","ts":1796374618.937125,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench-front.service: Consumed 1min 44.146s CPU time, 74.2M memory peak, 0B memory swap peak.
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[19677]: - Gracefully stopping, waiting for requests to finish
+Dec 04 08:56:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 08:56:59 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:56:59 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 08:56:59 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 3min 5.483s CPU time, 123.0M memory peak, 0B memory swap peak.
+Dec 04 08:56:59 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 08:56:59 amber-capacity-ac6-202612040815-p2-target-exp202612041115 schema_contract_http_server-dnew[23882]: READY 10.162.0.2:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 4min 54.162s CPU time, 55.5M memory peak, 0B memory swap peak.
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[28080]: Puma starting in single mode...
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[28080]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[28080]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[28080]: *  Min threads: 3
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[28080]: *  Max threads: 3
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[28080]: *  Environment: production
+Dec 04 09:02:56 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[28080]: *          PID: 28080
+Dec 04 09:02:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[28080]: * Listening on ssl://10.162.0.2:41019?cert=%2Fopt%2Famber-bench%2Ftls%2Fcert.pem&key=%2Fopt%2Famber-bench%2Ftls%2Fkey.pem&ssl_ciphersuites=TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384&verify_mode=none&no_tlsv1_1=true&low_latency=true
+Dec 04 09:02:58 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[28080]: Use Ctrl-C to stop
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[28080]: - Gracefully stopping, waiting for requests to finish
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 3min 40.779s CPU time, 179.1M memory peak, 0B memory swap peak.
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31072]: Puma starting in single mode...
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31072]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31072]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31072]: *  Min threads: 3
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31072]: *  Max threads: 3
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31072]: *  Environment: production
+Dec 04 09:07:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31072]: *          PID: 31072
+Dec 04 09:07:18 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31072]: * Listening on http://127.0.0.1:41020
+Dec 04 09:07:18 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31072]: Use Ctrl-C to stop
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.417812,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.4183624,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.418382,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.4183867,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"warn","ts":1796375239.4183939,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.4205399,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.4221184,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.4225771,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.4226475,"msg":"serving initial configuration"}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.4261384,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x23db246d4400"}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.4303262,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"d8e4014e-bfe3-4d57-a296-1402195350f3","try_again":1796461639.4303236,"try_again_in":86399.999999568}
+Dec 04 09:07:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375239.4304657,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375585.0426924,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"warn","ts":1796375585.0439694,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375585.0444436,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375585.0449786,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x23db246d4400"}
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31180]: {"level":"info","ts":1796375585.0455267,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench-front.service: Consumed 1min 43.053s CPU time, 100.2M memory peak, 0B memory swap peak.
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[31072]: - Gracefully stopping, waiting for requests to finish
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 3min 5.920s CPU time, 125.3M memory peak, 0B memory swap peak.
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 09:13:05 amber-capacity-ac6-202612040815-p2-target-exp202612041115 schema_contract_http_server-dnew[35337]: READY 10.162.0.2:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 09:18:59 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 09:18:59 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:18:59 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 09:18:59 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 4min 54.481s CPU time, 57.0M memory peak, 0B memory swap peak.
+Dec 04 09:18:59 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:19:00 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[39636]: Puma starting in single mode...
+Dec 04 09:19:00 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[39636]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 09:19:00 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[39636]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 09:19:00 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[39636]: *  Min threads: 3
+Dec 04 09:19:00 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[39636]: *  Max threads: 3
+Dec 04 09:19:00 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[39636]: *  Environment: production
+Dec 04 09:19:00 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[39636]: *          PID: 39636
+Dec 04 09:19:03 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[39636]: * Listening on ssl://10.162.0.2:41019?cert=%2Fopt%2Famber-bench%2Ftls%2Fcert.pem&key=%2Fopt%2Famber-bench%2Ftls%2Fkey.pem&ssl_ciphersuites=TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384&verify_mode=none&no_tlsv1_1=true&low_latency=true
+Dec 04 09:19:03 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[39636]: Use Ctrl-C to stop
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[39636]: - Gracefully stopping, waiting for requests to finish
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 3min 51.266s CPU time, 174.9M memory peak, 0B memory swap peak.
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42855]: Puma starting in single mode...
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42855]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42855]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42855]: *  Min threads: 3
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42855]: *  Max threads: 3
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42855]: *  Environment: production
+Dec 04 09:23:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42855]: *          PID: 42855
+Dec 04 09:23:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42855]: * Listening on http://127.0.0.1:41020
+Dec 04 09:23:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42855]: Use Ctrl-C to stop
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.2714233,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.2716057,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.2716255,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.2716305,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"warn","ts":1796376216.271639,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.2740543,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.2752504,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.2761474,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.2761717,"msg":"serving initial configuration"}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.2812846,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"d8e4014e-bfe3-4d57-a296-1402195350f3","try_again":1796462616.281281,"try_again_in":86399.999999217}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.2814147,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 09:23:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376216.282371,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x140031c90580"}
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376561.5022533,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"warn","ts":1796376561.5035224,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376561.5038035,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376561.5040102,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x140031c90580"}
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42963]: {"level":"info","ts":1796376561.505478,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench-front.service: Consumed 1min 43.310s CPU time, 88.1M memory peak, 0B memory swap peak.
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[42855]: - Gracefully stopping, waiting for requests to finish
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 3min 4.222s CPU time, 126.6M memory peak, 0B memory swap peak.
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 09:29:21 amber-capacity-ac6-202612040815-p2-target-exp202612041115 schema_contract_http_server-dnew[47110]: READY 10.162.0.2:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 4min 57.312s CPU time, 59.6M memory peak, 0B memory swap peak.
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[51393]: Puma starting in single mode...
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[51393]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[51393]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[51393]: *  Min threads: 3
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[51393]: *  Max threads: 3
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[51393]: *  Environment: production
+Dec 04 09:35:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[51393]: *          PID: 51393
+Dec 04 09:35:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[51393]: * Listening on ssl://10.162.0.2:41019?cert=%2Fopt%2Famber-bench%2Ftls%2Fcert.pem&key=%2Fopt%2Famber-bench%2Ftls%2Fkey.pem&ssl_ciphersuites=TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384&verify_mode=none&no_tlsv1_1=true&low_latency=true
+Dec 04 09:35:19 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[51393]: Use Ctrl-C to stop
+Dec 04 09:39:47 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[51393]: - Gracefully stopping, waiting for requests to finish
+Dec 04 09:39:47 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 09:39:47 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:39:47 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:39:47 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 3min 50.068s CPU time, 175.5M memory peak, 0B memory swap peak.
+Dec 04 09:39:47 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:39:48 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54595]: Puma starting in single mode...
+Dec 04 09:39:48 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54595]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 09:39:48 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54595]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 09:39:48 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54595]: *  Min threads: 3
+Dec 04 09:39:48 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54595]: *  Max threads: 3
+Dec 04 09:39:48 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54595]: *  Environment: production
+Dec 04 09:39:48 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54595]: *          PID: 54595
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54595]: * Listening on http://127.0.0.1:41020
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54595]: Use Ctrl-C to stop
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.8924887,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.8931448,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.893224,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.8932304,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"warn","ts":1796377190.8932455,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.8949568,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.895492,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.895651,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.895659,"msg":"serving initial configuration"}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.8989556,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"d8e4014e-bfe3-4d57-a296-1402195350f3","try_again":1796463590.8989532,"try_again_in":86399.999999343}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.899294,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 09:39:50 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377190.899665,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x24c4ea47cf80"}
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377535.0346007,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"warn","ts":1796377535.0364273,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377535.0369017,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377535.038891,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x24c4ea47cf80"}
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54703]: {"level":"info","ts":1796377535.0391266,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench-front.service: Consumed 1min 45.417s CPU time, 72.2M memory peak, 0B memory swap peak.
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[54595]: - Gracefully stopping, waiting for requests to finish
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 3min 4.425s CPU time, 123.5M memory peak, 0B memory swap peak.
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 09:45:35 amber-capacity-ac6-202612040815-p2-target-exp202612041115 schema_contract_http_server-dnew[58863]: READY 10.162.0.2:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 09:51:29 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 09:51:29 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:51:29 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.162.0.2 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 09:51:29 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 4min 59.801s CPU time, 56.3M memory peak, 0B memory swap peak.
+Dec 04 09:51:29 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:51:30 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[63092]: Puma starting in single mode...
+Dec 04 09:51:30 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[63092]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 09:51:30 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[63092]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 09:51:30 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[63092]: *  Min threads: 3
+Dec 04 09:51:30 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[63092]: *  Max threads: 3
+Dec 04 09:51:30 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[63092]: *  Environment: production
+Dec 04 09:51:30 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[63092]: *          PID: 63092
+Dec 04 09:51:32 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[63092]: * Listening on ssl://10.162.0.2:41019?cert=%2Fopt%2Famber-bench%2Ftls%2Fcert.pem&key=%2Fopt%2Famber-bench%2Ftls%2Fkey.pem&ssl_ciphersuites=TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384&verify_mode=none&no_tlsv1_1=true&low_latency=true
+Dec 04 09:51:32 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[63092]: Use Ctrl-C to stop
+Dec 04 09:57:14 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 09:57:14 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[63092]: - Gracefully stopping, waiting for requests to finish
+Dec 04 09:57:14 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:57:14 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:57:14 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 4min 53.294s CPU time, 170.5M memory peak, 0B memory swap peak.
+Dec 04 09:57:14 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:57:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[67107]: Puma starting in single mode...
+Dec 04 09:57:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[67107]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 09:57:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[67107]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 09:57:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[67107]: *  Min threads: 3
+Dec 04 09:57:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[67107]: *  Max threads: 3
+Dec 04 09:57:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[67107]: *  Environment: production
+Dec 04 09:57:15 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[67107]: *          PID: 67107
+Dec 04 09:57:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[67107]: * Listening on ssl://10.162.0.2:41019?cert=%2Fopt%2Famber-bench%2Ftls%2Fcert.pem&key=%2Fopt%2Famber-bench%2Ftls%2Fkey.pem&ssl_ciphersuites=TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384&verify_mode=none&no_tlsv1_1=true&low_latency=true
+Dec 04 09:57:16 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[67107]: Use Ctrl-C to stop
+Dec 04 09:58:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[67107]: - Gracefully stopping, waiting for requests to finish
+Dec 04 09:58:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 09:58:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:58:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:58:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 19.484s CPU time, 163.5M memory peak, 0B memory swap peak.
+Dec 04 09:58:33 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:58:34 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[68272]: Puma starting in single mode...
+Dec 04 09:58:34 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[68272]: * Puma version: 8.1.4 ("Puma Psychosis")
+Dec 04 09:58:34 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[68272]: * Ruby version: ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]
+Dec 04 09:58:34 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[68272]: *  Min threads: 3
+Dec 04 09:58:34 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[68272]: *  Max threads: 3
+Dec 04 09:58:34 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[68272]: *  Environment: production
+Dec 04 09:58:34 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[68272]: *          PID: 68272
+Dec 04 09:58:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[68272]: * Listening on ssl://10.162.0.2:41019?cert=%2Fopt%2Famber-bench%2Ftls%2Fcert.pem&key=%2Fopt%2Famber-bench%2Ftls%2Fkey.pem&ssl_ciphersuites=TLS_AES_128_GCM_SHA256:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384&verify_mode=none&no_tlsv1_1=true&low_latency=true
+Dec 04 09:58:36 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[68272]: Use Ctrl-C to stop
+Dec 04 09:59:43 amber-capacity-ac6-202612040815-p2-target-exp202612041115 bash[68272]: - Gracefully stopping, waiting for requests to finish
+Dec 04 09:59:43 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh...
+Dec 04 09:59:43 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:59:43 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/rails-puma/run.sh.
+Dec 04 09:59:43 amber-capacity-ac6-202612040815-p2-target-exp202612041115 systemd[1]: amber-bench.service: Consumed 1min 1.352s CPU time, 115.5M memory peak, 0B memory swap peak.

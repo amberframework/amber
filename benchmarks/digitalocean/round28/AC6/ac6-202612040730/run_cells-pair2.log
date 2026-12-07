@@ -1,0 +1,86 @@
+2026-12-04T07:42:28Z pair2 smoke node-fastify/own/T1/R1002: exit 0
+2026-12-04T07:42:28Z pair2 serving node-fastify/own/T1/R1002 (pid 5012); warmup T1-node-fastify-own-P0-C16-R1002
+2026-12-04T07:44:12Z pair2 T1-node-fastify-own-P0-C16-R1002 pair2-run1 rps=10833 requests=650089 statuses={"200"=>650089} errors={}
+2026-12-04T07:45:40Z pair2 T1-node-fastify-own-P0-C256-R1002 pair2-run1 rps=9403 requests=564496 statuses={"200"=>564496} errors={}
+2026-12-04T07:46:56Z pair2 T1-node-fastify-own-P1-C16-R1002 pair2-run1 rps=5689 requests=341344 statuses={"200"=>341344} errors={}
+2026-12-04T07:48:12Z pair2 T1-node-fastify-own-P1-C256-R1002 pair2-run1 rps=5527 requests=331807 statuses={"200"=>331807} errors={}
+2026-12-04T07:48:18Z pair2 smoke node-fastify/caddy/T1/R1002: exit 0
+2026-12-04T07:48:18Z pair2 serving node-fastify/caddy/T1/R1002 (pid 8769); warmup T1-node-fastify-caddy-P0-C16-R1002
+2026-12-04T07:50:00Z pair2 T1-node-fastify-caddy-P0-C16-R1002 pair2-run1 rps=2878 requests=172733 statuses={"200"=>172733} errors={}
+2026-12-04T07:51:29Z pair2 T1-node-fastify-caddy-P0-C256-R1002 pair2-run1 rps=1505 requests=90538 statuses={"200"=>90538} errors={}
+2026-12-04T07:52:45Z pair2 T1-node-fastify-caddy-P1-C16-R1002 pair2-run1 rps=2175 requests=130510 statuses={"200"=>130510} errors={}
+2026-12-04T07:54:01Z pair2 T1-node-fastify-caddy-P1-C256-R1002 pair2-run1 rps=1473 requests=88634 statuses={"200"=>88634} errors={}
+2026-12-04T07:54:05Z pair2 smoke amber/own/dnew/T1/R1002: exit 0
+2026-12-04T07:54:05Z pair2 serving amber/own/dnew/T1/R1002 (pid 12874); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T07:55:51Z pair2 T1-amber-own-P0-C16-R1002 pair2-run1 rps=26725 requests=1603737 statuses={"200"=>1603737} errors={}
+2026-12-04T07:57:22Z pair2 T1-amber-own-P0-C256-R1002 pair2-run1 rps=23222 requests=1393697 statuses={"200"=>1393697} errors={}
+2026-12-04T07:58:40Z pair2 T1-amber-own-P1-C16-R1002 pair2-run1 rps=12936 requests=776290 statuses={"200"=>776290} errors={}
+2026-12-04T07:59:58Z pair2 T1-amber-own-P1-C256-R1002 pair2-run1 rps=9729 requests=584083 statuses={"200"=>584083} errors={}
+2026-12-04T08:00:04Z pair2 serving node-fastify/own/T1/R1002 (pid 16863); warmup T1-node-fastify-own-P0-C256-R1002
+2026-12-04T08:01:47Z pair2 T1-node-fastify-own-P0-C256-R1002 pair2-run2 rps=8256 requests=495549 statuses={"200"=>495549} errors={}
+2026-12-04T08:03:03Z pair2 T1-node-fastify-own-P1-C16-R1002 pair2-run2 rps=5774 requests=346458 statuses={"200"=>346458} errors={}
+2026-12-04T08:04:19Z pair2 T1-node-fastify-own-P1-C256-R1002 pair2-run2 rps=5345 requests=320948 statuses={"200"=>320948} errors={}
+2026-12-04T08:04:24Z pair2 serving node-fastify/caddy/T1/R1002 (pid 19731); warmup T1-node-fastify-caddy-P0-C16-R1002
+2026-12-04T08:06:07Z pair2 T1-node-fastify-caddy-P0-C16-R1002 pair2-run2 rps=2674 requests=160494 statuses={"200"=>160494} errors={}
+2026-12-04T08:08:38Z pair2 T1-node-fastify-caddy-P0-C256-R1002 pair2-run2 rps=1668 requests=100223 statuses={"200"=>100223} errors={}
+2026-12-04T08:09:54Z pair2 T1-node-fastify-caddy-P1-C16-R1002 pair2-run2 rps=1964 requests=117864 statuses={"200"=>117864} errors={}
+2026-12-04T08:11:10Z pair2 T1-node-fastify-caddy-P1-C256-R1002 pair2-run2 rps=1326 requests=79688 statuses={"200"=>79688} errors={}
+2026-12-04T08:11:14Z pair2 serving amber/own/dnew/T1/R1002 (pid 23867); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T08:13:00Z pair2 T1-amber-own-P0-C16-R1002 pair2-run2 rps=28306 requests=1698556 statuses={"200"=>1698556} errors={}
+2026-12-04T08:14:31Z pair2 T1-amber-own-P0-C256-R1002 pair2-run2 rps=22889 requests=1373857 statuses={"200"=>1373857} errors={}
+2026-12-04T08:15:50Z pair2 T1-amber-own-P1-C16-R1002 pair2-run2 rps=11446 requests=686830 statuses={"200"=>686830} errors={}
+2026-12-04T08:17:08Z pair2 T1-amber-own-P1-C256-R1002 pair2-run2 rps=9675 requests=580824 statuses={"200"=>580824} errors={}
+2026-12-04T08:17:13Z pair2 serving node-fastify/own/T1/R1002 (pid 27977); warmup T1-node-fastify-own-P0-C16-R1002
+2026-12-04T08:18:55Z pair2 T1-node-fastify-own-P0-C16-R1002 pair2-run2 rps=11508 requests=690562 statuses={"200"=>690562} errors={}
+2026-12-04T08:20:11Z pair2 T1-node-fastify-own-P1-C16-R1002 pair2-run3 rps=6549 requests=392990 statuses={"200"=>392990} errors={}
+2026-12-04T08:21:27Z pair2 T1-node-fastify-own-P1-C256-R1002 pair2-run3 rps=5212 requests=313174 statuses={"200"=>313174} errors={"timeout"=>29}
+2026-12-04T08:21:32Z pair2 serving node-fastify/caddy/T1/R1002 (pid 30828); warmup T1-node-fastify-caddy-P0-C16-R1002
+2026-12-04T08:23:15Z pair2 T1-node-fastify-caddy-P0-C16-R1002 pair2-run3 rps=2898 requests=173898 statuses={"200"=>173898} errors={}
+2026-12-04T08:24:43Z pair2 T1-node-fastify-caddy-P0-C256-R1002 pair2-run3 rps=1758 requests=105817 statuses={"200"=>105817} errors={}
+2026-12-04T08:25:59Z pair2 T1-node-fastify-caddy-P1-C16-R1002 pair2-run3 rps=1840 requests=110394 statuses={"200"=>110394} errors={}
+2026-12-04T08:27:15Z pair2 T1-node-fastify-caddy-P1-C256-R1002 pair2-run3 rps=1353 requests=81457 statuses={"200"=>81457} errors={}
+2026-12-04T08:27:19Z pair2 serving amber/own/dnew/T1/R1002 (pid 34943); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T08:29:05Z pair2 T1-amber-own-P0-C16-R1002 pair2-run3 rps=29204 requests=1752463 statuses={"200"=>1752463} errors={}
+2026-12-04T08:30:36Z pair2 T1-amber-own-P0-C256-R1002 pair2-run3 rps=22928 requests=1376913 statuses={"200"=>1376913} errors={}
+2026-12-04T08:31:55Z pair2 T1-amber-own-P1-C16-R1002 pair2-run3 rps=12046 requests=722862 statuses={"200"=>722862} errors={}
+2026-12-04T08:33:13Z pair2 T1-amber-own-P1-C256-R1002 pair2-run3 rps=10156 requests=609736 statuses={"200"=>609736} errors={}
+2026-12-04T08:33:17Z pair2 serving node-fastify/own/T1/R1002 (pid 39029); warmup T1-node-fastify-own-P0-C16-R1002
+2026-12-04T08:34:59Z pair2 T1-node-fastify-own-P0-C16-R1002 pair2-run3 rps=11798 requests=707929 statuses={"200"=>707929} errors={}
+2026-12-04T08:36:27Z pair2 T1-node-fastify-own-P0-C256-R1002 pair2-run3 rps=9081 requests=545675 statuses={"200"=>545675} errors={}
+2026-12-04T08:37:43Z pair2 T1-node-fastify-own-P1-C256-R1002 pair2-run4 rps=5211 requests=313036 statuses={"200"=>313036} errors={"timeout"=>41}
+2026-12-04T08:37:48Z pair2 serving node-fastify/caddy/T1/R1002 (pid 42082); warmup T1-node-fastify-caddy-P0-C16-R1002
+2026-12-04T08:39:30Z pair2 T1-node-fastify-caddy-P0-C16-R1002 pair2-run4 rps=2943 requests=176582 statuses={"200"=>176582} errors={}
+2026-12-04T08:40:58Z pair2 T1-node-fastify-caddy-P0-C256-R1002 pair2-run4 rps=1649 requests=99067 statuses={"200"=>99067} errors={}
+2026-12-04T08:42:14Z pair2 T1-node-fastify-caddy-P1-C16-R1002 pair2-run4 rps=1983 requests=119029 statuses={"200"=>119029} errors={}
+2026-12-04T08:43:30Z pair2 T1-node-fastify-caddy-P1-C256-R1002 pair2-run4 rps=1410 requests=84756 statuses={"200"=>84756} errors={}
+2026-12-04T08:43:34Z pair2 serving amber/own/dnew/T1/R1002 (pid 46189); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T08:45:21Z pair2 T1-amber-own-P0-C16-R1002 pair2-run4 rps=29786 requests=1787359 statuses={"200"=>1787359} errors={}
+2026-12-04T08:46:53Z pair2 T1-amber-own-P0-C256-R1002 pair2-run4 rps=21978 requests=1319242 statuses={"200"=>1319242} errors={}
+2026-12-04T08:48:11Z pair2 T1-amber-own-P1-C16-R1002 pair2-run4 rps=12372 requests=742367 statuses={"200"=>742367} errors={}
+2026-12-04T08:49:29Z pair2 T1-amber-own-P1-C256-R1002 pair2-run4 rps=10082 requests=605148 statuses={"200"=>605148} errors={}
+2026-12-04T08:49:33Z pair2 serving node-fastify/own/T1/R1002 (pid 50131); warmup T1-node-fastify-own-P0-C16-R1002
+2026-12-04T08:51:15Z pair2 T1-node-fastify-own-P0-C16-R1002 pair2-run4 rps=10509 requests=630615 statuses={"200"=>630615} errors={}
+2026-12-04T08:52:43Z pair2 T1-node-fastify-own-P0-C256-R1002 pair2-run4 rps=9224 requests=553991 statuses={"200"=>553991} errors={}
+2026-12-04T08:53:59Z pair2 T1-node-fastify-own-P1-C16-R1002 pair2-run4 rps=6595 requests=395730 statuses={"200"=>395730} errors={}
+2026-12-04T08:54:04Z pair2 serving node-fastify/caddy/T1/R1002 (pid 53202); warmup T1-node-fastify-caddy-P0-C16-R1002
+2026-12-04T08:55:46Z pair2 T1-node-fastify-caddy-P0-C16-R1002 pair2-run5 rps=2585 requests=155149 statuses={"200"=>155149} errors={}
+2026-12-04T08:57:14Z pair2 T1-node-fastify-caddy-P0-C256-R1002 pair2-run5 rps=1616 requests=97409 statuses={"200"=>97409} errors={}
+2026-12-04T08:58:30Z pair2 T1-node-fastify-caddy-P1-C16-R1002 pair2-run5 rps=1806 requests=108367 statuses={"200"=>108367} errors={}
+2026-12-04T08:59:46Z pair2 T1-node-fastify-caddy-P1-C256-R1002 pair2-run5 rps=1311 requests=78795 statuses={"200"=>78795} errors={}
+2026-12-04T08:59:50Z pair2 serving amber/own/dnew/T1/R1002 (pid 57326); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T09:01:36Z pair2 T1-amber-own-P0-C16-R1002 pair2-run5 rps=24459 requests=1467751 statuses={"200"=>1467751} errors={}
+2026-12-04T09:03:07Z pair2 T1-amber-own-P0-C256-R1002 pair2-run5 rps=23209 requests=1392923 statuses={"200"=>1392923} errors={}
+2026-12-04T09:04:25Z pair2 T1-amber-own-P1-C16-R1002 pair2-run5 rps=12255 requests=735342 statuses={"200"=>735342} errors={}
+2026-12-04T09:05:43Z pair2 T1-amber-own-P1-C256-R1002 pair2-run5 rps=9832 requests=590171 statuses={"200"=>590171} errors={}
+2026-12-04T09:05:47Z pair2 serving node-fastify/own/T1/R1002 (pid 61475); warmup T1-node-fastify-own-P0-C16-R1002
+2026-12-04T09:07:31Z pair2 T1-node-fastify-own-P0-C16-R1002 pair2-run5 rps=11135 requests=668193 statuses={"200"=>668193} errors={}
+2026-12-04T09:08:59Z pair2 T1-node-fastify-own-P0-C256-R1002 pair2-run5 rps=9711 requests=583331 statuses={"200"=>583331} errors={}
+2026-12-04T09:10:16Z pair2 T1-node-fastify-own-P1-C16-R1002 pair2-run5 rps=5661 requests=339676 statuses={"200"=>339676} errors={}
+2026-12-04T09:11:32Z pair2 T1-node-fastify-own-P1-C256-R1002 pair2-run5 rps=5282 requests=317336 statuses={"200"=>317336} errors={}
+2026-12-04T09:11:36Z pair2 serving node-fastify/own/T1/R1002 (pid 65275); warmup T1-node-fastify-own-idle-R1002
+2026-12-04T09:12:23Z pair2 T1-node-fastify-own-idle-R1002 AT 1000 1000: target established=1000 rss=140696 kB available=220908 kB
+2026-12-04T09:12:51Z pair2 T1-node-fastify-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T09:12:55Z pair2 serving node-fastify/own/T1/R1002 (pid 66338); warmup T1-node-fastify-own-P1-C256-R1002
+2026-12-04T09:13:11Z pair2 profiling node-fastify/own/T1/R1002, pids 66338
+2026-12-04T09:14:02Z pair2 T1-node-fastify-own-P1-C256-R1002 profile written
+2026-12-04T09:14:02Z pair2 all cells done

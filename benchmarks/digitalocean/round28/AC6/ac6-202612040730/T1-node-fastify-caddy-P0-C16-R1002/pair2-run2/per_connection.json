@@ -1,0 +1,32 @@
+{
+  "kind": "active",
+  "connections": 16,
+  "method": "(steady median during the run minus the value at 0 open connections just before it) / connections; the idle cells are the measurement of record",
+  "process_rss_kb_at_0": 108668,
+  "process_rss_kb_steady_median": 161040.0,
+  "process_bytes_per_connection": 3351808,
+  "kernel_tcp_mem_pages_at_0": 237,
+  "kernel_tcp_mem_pages_steady_median": 237.0,
+  "kernel_bytes_per_connection": 0,
+  "process_tree": {
+    "method": "Pss summed over every process of every unit of the server (tree.tsv), minus the sum at 0 open connections just before the run, divided by connections",
+    "connections": 16,
+    "tree_pss_kb_at_0": 158407,
+    "tree_pss_kb_steady_median": 158649,
+    "tree_pss_kb_peak": 158913,
+    "tree_pss_bytes_per_connection_steady": 15488,
+    "tree_pss_bytes_per_connection_peak": 32384,
+    "units": {
+      "amber-bench": {
+        "pss_kb_peak": 106309,
+        "pss_kb_median": 106309,
+        "processes_max": 1
+      },
+      "amber-bench-front": {
+        "pss_kb_peak": 52632,
+        "pss_kb_median": 52340,
+        "processes_max": 1
+      }
+    }
+  }
+}

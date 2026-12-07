@@ -1,0 +1,25 @@
+verified caddy-checksums e4e1e43b78299733b19b8aeab8abebcf57aef4f5dae617be125016f9e4e0299f
+verified caddy 5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb
+caddy_2.11.9_linux_amd64.tar.gz: OK
+{"level":"info","ts":1796364931.7687857,"msg":"using config from file","file":"Caddyfile"}
+{"level":"info","ts":1796364931.7698658,"msg":"adapted config to JSON","adapter":"caddyfile"}
+{"level":"warn","ts":1796364931.770547,"logger":"tls","msg":"unmanaged certificate expires within 1 day","not_after":1796451331,"sans":["caddy-validate"]}
+{"level":"info","ts":1796364931.7705107,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x2a35ce7d3d00"}
+{"level":"info","ts":1796364931.770659,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+{"level":"info","ts":1796364931.770836,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x2a35ce7d3d00"}
+{"level":"info","ts":1796364931.77085,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Valid configuration
+{
+  "name": "caddy",
+  "tarball": "caddy.tar.gz",
+  "tarball_sha256": "a7310e5d7f38f8f4cdb6ecb61044cb7a47713fd2e34369a053c7f6b79cdc0083",
+  "tarball_bytes": 17811391,
+  "toolchain": {
+    "caddy": "v2.11.9"
+  },
+  "build_command": "tar -xzf caddy_2.11.9_linux_amd64.tar.gz (official release binary); caddy validate --config Caddyfile --adapter caddyfile",
+  "source_commit": null,
+  "source_tree_clean": null,
+  "built_at": "2026-12-04T06:15:35Z",
+  "build_host": "Linux 6.8.0-149-generic x86_64"
+}

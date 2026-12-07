@@ -1,0 +1,93 @@
+{
+  "name": "amber/own/dnew/T1/R1002",
+  "target": "https://10.160.0.5:41019",
+  "checked_at": "2026-12-04T09:42:31Z",
+  "passed": true,
+  "results": [
+    {
+      "check": "GET /bench/filler/0/1",
+      "passed": true,
+      "detail": "status 200, text/plain, 6 body bytes identical to Amber's"
+    },
+    {
+      "check": "GET /bench/filler/0/1 keep-alive",
+      "passed": true,
+      "detail": "Connection header \"keep-alive\""
+    },
+    {
+      "check": "GET /bench/filler/999/42",
+      "passed": true,
+      "detail": "status 200, text/plain, 6 body bytes identical to Amber's"
+    },
+    {
+      "check": "GET /bench/filler/999/42 keep-alive",
+      "passed": true,
+      "detail": "Connection header \"keep-alive\""
+    },
+    {
+      "check": "POST /bench/validated",
+      "passed": true,
+      "detail": "status 200, application/json, 136 body bytes identical to Amber's"
+    },
+    {
+      "check": "bad P1 (additional property)",
+      "passed": true,
+      "detail": "status 422"
+    },
+    {
+      "check": "bad P1 (request_id shorter than 20)",
+      "passed": true,
+      "detail": "status 422"
+    },
+    {
+      "check": "bad P1 (request_id longer than 40)",
+      "passed": true,
+      "detail": "status 422"
+    },
+    {
+      "check": "bad P1 (account_id not a uuid)",
+      "passed": true,
+      "detail": "status 422"
+    },
+    {
+      "check": "bad P1 (email without @)",
+      "passed": true,
+      "detail": "status 422"
+    },
+    {
+      "check": "bad P1 (quantity 0)",
+      "passed": true,
+      "detail": "status 422"
+    },
+    {
+      "check": "bad P1 (quantity 101)",
+      "passed": true,
+      "detail": "status 422"
+    },
+    {
+      "check": "bad P1 (priority 4)",
+      "passed": true,
+      "detail": "status 422"
+    },
+    {
+      "check": "bad P1 (note longer than 200)",
+      "passed": true,
+      "detail": "status 422"
+    },
+    {
+      "check": "bad P1 (tags missing)",
+      "passed": true,
+      "detail": "status 422"
+    },
+    {
+      "check": "TLS 1.2 refused",
+      "passed": true,
+      "detail": "a TLS 1.2-only client failed its handshake"
+    },
+    {
+      "check": "TLS 1.3 negotiation",
+      "passed": true,
+      "detail": "TLSv1.3 TLS_AES_128_GCM_SHA256 group X25519"
+    }
+  ]
+}

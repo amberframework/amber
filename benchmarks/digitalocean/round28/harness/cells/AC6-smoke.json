@@ -1,0 +1,615 @@
+{
+  "card": "AC6",
+  "pairs": 1,
+  "runs_per_cell": 1,
+  "warmup_seconds": 5,
+  "measured_seconds": 15,
+  "handshake_seconds": 5,
+  "profile_seconds": 10,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "c2-8vcpu-16gb",
+  "loadgen_size_note": "On 2026-12-04 the Premium Intel sizes AC1 used were not available in nyc1 (droplet create: 'Size is not available in this region'), so the load generator is the 8-vCPU dedicated CPU-Optimized size, which PLAN 11a.1 prefers anyway; calibration and per-run load-generator CPU prove its headroom. It is also the build machine for every framework.",
+  "calibration_size": "s-4vcpu-8gb-amd",
+  "region": "nyc1",
+  "idle_levels": [
+    1000
+  ],
+  "idle_pause_seconds": 30,
+  "idle_batch": 250,
+  "purpose": "AC6 smoke: every landed framework (amber, amber-generated, go-nethttp, node-fastify, rails-puma, phoenix-bandit, kemal) at P0 and P1 x 16 and 256 connections, own TLS front and behind Caddy, and 1,000 held idle TLS connections; one pair, one short run per cell, to find what breaks before the measured sessions.",
+  "binaries": {
+    "dnew": {
+      "commit": "HEAD",
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "tls_library": "Beryl (Amber's vendored copy, amber/tls)",
+      "note": "amber: crystal-alpha 1.22.3-incremental-8_2 (Mica, Beryl); TLS through Amber's own listener, as AC1's D-new"
+    }
+  },
+  "cells": [
+    {
+      "framework": "amber",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256,
+      "binary": "dnew",
+      "dependency_chain": "D-new",
+      "profile": true
+    },
+    {
+      "framework": "amber",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "idle",
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber-generated",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "amber-generated",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "amber-generated",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "amber-generated",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256,
+      "profile": true
+    },
+    {
+      "framework": "amber-generated",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "amber-generated",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "amber-generated",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "amber-generated",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256
+    },
+    {
+      "framework": "amber-generated",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "idle"
+    },
+    {
+      "framework": "go-nethttp",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "go-nethttp",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "go-nethttp",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "go-nethttp",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256,
+      "profile": true
+    },
+    {
+      "framework": "go-nethttp",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "go-nethttp",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "go-nethttp",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "go-nethttp",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256
+    },
+    {
+      "framework": "go-nethttp",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "idle"
+    },
+    {
+      "framework": "node-fastify",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "node-fastify",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "node-fastify",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "node-fastify",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256,
+      "profile": true
+    },
+    {
+      "framework": "node-fastify",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "node-fastify",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "node-fastify",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "node-fastify",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256
+    },
+    {
+      "framework": "node-fastify",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "idle"
+    },
+    {
+      "framework": "rails-puma",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "rails-puma",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "rails-puma",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "rails-puma",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256,
+      "profile": true
+    },
+    {
+      "framework": "rails-puma",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "rails-puma",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "rails-puma",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "rails-puma",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256
+    },
+    {
+      "framework": "rails-puma",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "idle"
+    },
+    {
+      "framework": "phoenix-bandit",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "phoenix-bandit",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "phoenix-bandit",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "phoenix-bandit",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256,
+      "profile": true
+    },
+    {
+      "framework": "phoenix-bandit",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "phoenix-bandit",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "phoenix-bandit",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "phoenix-bandit",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256
+    },
+    {
+      "framework": "phoenix-bandit",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "idle"
+    },
+    {
+      "framework": "kemal",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "kemal",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "kemal",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "kemal",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256,
+      "profile": true
+    },
+    {
+      "framework": "kemal",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "kemal",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "kemal",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "kemal",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256
+    },
+    {
+      "framework": "kemal",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "idle"
+    }
+  ],
+  "estimated_droplet_hours_per_droplet": 2.01
+}

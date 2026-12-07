@@ -9,6 +9,9 @@ require "json"
 require "time"
 
 CARD_DIR = File.expand_path(ARGV.fetch(0))
+ROUND28 = File.expand_path("..", __dir__)
+# summary.json names the card folder relative to round28/, so a rerun on any machine writes the same bytes.
+CARD_DIR_RELATIVE = CARD_DIR.start_with?("#{ROUND28}/") ? CARD_DIR.delete_prefix("#{ROUND28}/") : File.basename(CARD_DIR)
 compare_index = ARGV.index("--compare-round27")
 ROUND27_RAW = compare_index ? File.expand_path(ARGV.fetch(compare_index + 1)) : nil
 
@@ -274,7 +277,11 @@ def run_record(run_dir, soak)
   http2 = http2_cell?(run_dir)
   wanted = RUN_FILES + (http2 ? ["h2load.txt"] : []) + (soak || http2 ? [] : HANDSHAKE_FILES)
   missing = wanted.reject { |f| present?(run_dir, f) }
-  return {"run" => File.basename(run_dir), "excluded" => true, "exclusion_reasons" => ["run failed: #{File.read(File.join(run_dir, "ERROR.txt")).lines.first.strip}"]} if File.exist?(File.join(run_dir, "ERROR.txt"))
+  if File.exist?(File.join(run_dir, "ERROR.txt"))
+    failure = File.read(File.join(run_dir, "ERROR.txt")).lines.first.strip
+    return {"run" => File.basename(run_dir), "excluded" => true, "exclusion_reasons" => ["run failed: #{failure}"],
+            "exclusions" => [{"code" => "run_failed", "detail" => failure}]}
+  end
   load = read_json(File.join(run_dir, "load.json"))
   statuses = load.fetch("statusCodeDistribution", {})
   errors = load.fetch("errorDistribution", {})
@@ -282,17 +289,33 @@ def run_record(run_dir, soak)
   loadgen_cpu = cpu_percentages(File.join(run_dir, "loadgen_proc_stat.tsv"))
   steal_seconds = target_cpu.count { |s| s["steal"] > STEAL_LIMIT_PERCENT }
   loadgen_mean = loadgen_cpu.empty? ? nil : loadgen_cpu.sum { |s| s["busy"] } / loadgen_cpu.size
-  reasons = []
-  reasons << "missing files: #{missing.join(", ")}" unless missing.empty?
-  reasons << "non-2xx responses: #{statuses.reject { |code, _| code.start_with?("2") }}" if statuses.keys.any? { |code| !code.start_with?("2") }
-  reasons << "client errors: #{errors}" unless errors.empty?
-  reasons << "target steal above #{STEAL_LIMIT_PERCENT}% for #{steal_seconds} s" if steal_seconds > STEAL_LIMIT_SECONDS
-  reasons << "load generator CPU mean #{loadgen_mean.round(1)}% above #{LOADGEN_CPU_LIMIT_PERCENT}%" if loadgen_mean && loadgen_mean > LOADGEN_CPU_LIMIT_PERCENT
+  # Each exclusion is a code with its detail (structured, so readers never parse a printed Hash,
+  # whose format changes between Ruby versions), plus a sentence for people.
+  exclusions = []
+  exclusions << {"code" => "missing_files", "detail" => missing} unless missing.empty?
+  non_2xx = statuses.reject { |code, _| code.start_with?("2") }
+  exclusions << {"code" => "non_2xx", "detail" => non_2xx} unless non_2xx.empty?
+  # Client errors (oha timeouts, resets): not in PLAN 4's list; added for AC6 and recorded as a deviation.
+  exclusions << {"code" => "client_errors", "detail" => errors} unless errors.empty?
+  exclusions << {"code" => "steal", "detail" => {"seconds_above_limit" => steal_seconds}} if steal_seconds > STEAL_LIMIT_SECONDS
+  exclusions << {"code" => "loadgen_cpu", "detail" => {"mean_percent" => loadgen_mean.round(1)}} if loadgen_mean && loadgen_mean > LOADGEN_CPU_LIMIT_PERCENT
+  counts = ->(hash) { hash.map { |k, v| "#{k} #{v}" }.join(", ") }
+  reasons = exclusions.map do |e|
+    case e["code"]
+    when "missing_files" then "missing files: #{e["detail"].join(", ")}"
+    when "non_2xx" then "non-2xx responses: #{counts.(e["detail"])}"
+    when "client_errors" then "client errors: #{counts.(e["detail"])}"
+    when "steal" then "target steal above #{STEAL_LIMIT_PERCENT}% for #{steal_seconds} s"
+    else "load generator CPU mean #{loadgen_mean.round(1)}% above #{LOADGEN_CPU_LIMIT_PERCENT}%"
+    end
+  end
   environment_path = File.join(run_dir, "environment.json")
   measured_seconds = (File.exist?(environment_path) ? read_json(environment_path)["measured_seconds"] : nil) || 60
   generators = generator_records(run_dir, measured_seconds)
   generators.each do |g|
-    reasons << "#{g["generator"]} (#{g["size"]}) CPU mean #{g["cpu_mean_percent"]}% above #{LOADGEN_CPU_LIMIT_PERCENT}%" if g["cpu_mean_percent"] && g["cpu_mean_percent"] > LOADGEN_CPU_LIMIT_PERCENT
+    next unless g["cpu_mean_percent"] && g["cpu_mean_percent"] > LOADGEN_CPU_LIMIT_PERCENT
+    exclusions << {"code" => "generator_cpu", "detail" => {"generator" => g["generator"], "size" => g["size"], "mean_percent" => g["cpu_mean_percent"]}}
+    reasons << "#{g["generator"]} (#{g["size"]}) CPU mean #{g["cpu_mean_percent"]}% above #{LOADGEN_CPU_LIMIT_PERCENT}%"
   end
   # The target's CPU while the load runs: the generators' shared window for split runs, else the
   # whole sampled run.
@@ -329,6 +352,17 @@ def run_record(run_dir, soak)
     "wire_tx_packets_per_request" => wire.dig("per_request", "target_tx_packets"),
     "peak_rss_kb" => smaps.map { |r| r[1] }.max,
     "process_bytes_per_active_connection" => per_connection["process_bytes_per_connection"],
+    # AC6: the server's whole process tree (every unit's cgroup: Puma workers, the BEAM, Caddy
+    # in front of a framework), CPU from cgroup usage_usec and memory as Pss summed.
+    "tree_cpu_us_per_request" => cpu["tree_cpu_microseconds_per_request"],
+    "main_process_cpu_us_per_request" => cpu["main_process_cpu_microseconds_per_request"],
+    "unit_cpu_us_per_request" => (cpu["units"] || {}).to_h { |unit, u| [unit, u["cpu_microseconds_per_request"]] },
+    "tree_pss_kb_at_rest" => per_connection.dig("process_tree", "tree_pss_kb_at_0"),
+    "peak_tree_pss_kb" => per_connection.dig("process_tree", "tree_pss_kb_peak"),
+    "tree_pss_bytes_per_active_connection_peak" => per_connection.dig("process_tree", "tree_pss_bytes_per_connection_peak"),
+    "tree_pss_bytes_per_active_connection_steady" => per_connection.dig("process_tree", "tree_pss_bytes_per_connection_steady"),
+    "unit_peak_pss_kb" => (per_connection.dig("process_tree", "units") || {}).to_h { |unit, u| [unit, u["pss_kb_peak"]] },
+    "unit_processes_max" => (per_connection.dig("process_tree", "units") || {}).to_h { |unit, u| [unit, u["processes_max"]] },
     "kernel_bytes_per_active_connection" => per_connection["kernel_bytes_per_connection"],
     "target_steal_mean_percent" => target_cpu.empty? ? nil : (target_cpu.sum { |s| s["steal"] } / target_cpu.size).round(2),
     "target_busy_mean_percent" => target_cpu.empty? ? nil : (target_cpu.sum { |s| s["busy"] } / target_cpu.size).round(1),
@@ -337,7 +371,7 @@ def run_record(run_dir, soak)
     "generators_cpu_max_percent" => generators.map { |g| g["cpu_max_percent"] }.compact.max,
     "loadgen_cpu_mean_percent" => loadgen_mean&.round(1),
     "loadgen_cpu_max_percent" => loadgen_cpu.map { |s| s["busy"] }.max&.round(1),
-    "excluded" => !reasons.empty?, "exclusion_reasons" => reasons,
+    "excluded" => !reasons.empty?, "exclusion_reasons" => reasons, "exclusions" => exclusions,
   }
   unless soak || http2
     handshake = read_json(File.join(run_dir, "handshake", "load.json"))
@@ -470,17 +504,20 @@ def idle_summary(cell_dir)
   levels = pairs.values.flat_map { |p| (p["rows"] || []).map { |r| r["label"] } }.uniq
   by_level = levels.to_h do |label|
     rows = pairs.values.flat_map { |p| (p["rows"] || []).select { |r| r["label"] == label } }
-    metrics = %w[process_rss process_anonymous kernel_tcp_buffers kernel_slab whole_machine_mem_available_drop]
+    metrics = %w[process_tree_pss process_tree_rss process_rss process_anonymous kernel_tcp_buffers kernel_slab whole_machine_mem_available_drop]
     [label, {"pairs" => rows.size, "held_by_client" => rows.map { |r| r["held_by_client"] }, "established_on_target" => rows.map { |r| r["established_on_target"] },
              "process_rss_kb" => rows.map { |r| r["process_rss_kb"] },
              "mem_available_kb" => rows.map { |r| r.dig("meminfo_kb", "MemAvailable") },
              "per_connection_bytes_median" => metrics.to_h { |m| [m, median(rows.map { |r| r.dig("per_connection_bytes", m) })] },
-             "per_connection_bytes_range" => metrics.to_h { |m| v = rows.map { |r| r.dig("per_connection_bytes", m) }.compact; [m, v.empty? ? nil : [v.min, v.max]] }}]
+             "per_connection_bytes_range" => metrics.to_h { |m| v = rows.map { |r| r.dig("per_connection_bytes", m) }.compact; [m, v.empty? ? nil : [v.min, v.max]] },
+             "per_connection_bytes_by_established_median" => %w[process_tree_pss kernel_slab].to_h { |m| [m, median(rows.map { |r| r.dig("per_connection_bytes_by_established", m) })] },
+             "process_tree_pss_kb" => rows.map { |r| r.dig("process_tree", "pss_kb") },
+             "unit_processes" => rows.map { |r| (r["process_tree_units"] || {}).to_h { |unit, u| [unit, (u["processes"] || []).map { |p| p["comm"] }] } }}]
   end
   {"kind" => "idle", "pairs" => pairs, "by_level" => by_level, "memory_stops" => pairs.to_h { |k, p| [k, p["memory_stop"]] }.compact}
 end
 
-summary = {"card_dir" => CARD_DIR, "generated_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "cells" => {}, "idle_cells" => {}}
+summary = {"card_dir" => CARD_DIR_RELATIVE, "generated_at" => Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "cells" => {}, "idle_cells" => {}}
 Dir[File.join(CARD_DIR, "T*-*")].select { |d| File.directory?(d) }.sort.each do |cell_dir|
   cell = File.basename(cell_dir)
   if cell.include?("-idle-")
@@ -537,8 +574,16 @@ Dir[File.join(CARD_DIR, "T*-*")].select { |d| File.directory?(d) }.sort.each do 
   %w[requests_per_second p50_ms p99_ms cpu_us_per_request alloc_bytes_per_request wire_rx_bytes_per_request wire_tx_bytes_per_request
      wire_rx_packets_per_request wire_tx_packets_per_request peak_rss_kb process_bytes_per_active_connection kernel_bytes_per_active_connection
      new_connection_requests_per_second new_connection_cpu_us_per_request full_handshake_cpu_us_per_connection full_handshakes_per_second loadgen_cpu_max_percent target_steal_mean_percent target_busy_mean_percent
+     tree_cpu_us_per_request main_process_cpu_us_per_request tree_pss_kb_at_rest peak_tree_pss_kb tree_pss_bytes_per_active_connection_peak tree_pss_bytes_per_active_connection_steady
      loadgen_cpu_mean_percent target_busy_during_load_percent generators_cpu_max_percent steady_anonymous_kb peak_anonymous_kb wire_tx_bytes_per_request_with_ethernet_framing header_space_savings_percent].each do |key|
     summary["cells"][cell][key] = stats(kept, key)
+  end
+  # Per unit of the server (the framework, and Caddy in the Caddy row): CPU per request and peak Pss.
+  units = kept.flat_map { |r| (r["unit_cpu_us_per_request"] || {}).keys }.uniq
+  summary["cells"][cell]["units"] = units.to_h do |unit|
+    [unit, {"cpu_us_per_request" => stats(kept.map { |r| {"v" => (r["unit_cpu_us_per_request"] || {})[unit]} }, "v"),
+            "peak_pss_kb" => stats(kept.map { |r| {"v" => (r["unit_peak_pss_kb"] || {})[unit]} }, "v"),
+            "processes_max" => kept.map { |r| (r["unit_processes_max"] || {})[unit] }.compact.max}]
   end
   summary["cells"][cell]["soak"] = kept.map { |r| r["soak"].merge("run" => r["run"]) } if soak
   summary["cells"][cell]["round27_requests_per_second"] = round27_range(payload)
@@ -568,6 +613,23 @@ summary["cells"].each do |cell, c|
   }
 end
 
+# PLAN 11a.3c: the load generator drives a 4-vCPU static responder before the cells
+# (pairs/pair<k>/calibration/load-c16.json and load-c64.json) and must reach at least three times the
+# highest requests per second the $4 target reaches. Ratio per pair: the responder's best (16 or 64
+# connections) over the highest kept run on that pair's target.
+summary["calibration"] = Dir[File.join(CARD_DIR, "pairs", "pair*", "calibration")].sort.to_h do |dir|
+  pair = File.basename(File.dirname(dir))
+  responder = %w[c16 c64].to_h do |level|
+    file = File.join(dir, "load-#{level}.json")
+    [level, File.exist?(file) ? read_json(file).dig("summary", "requestsPerSec") : nil]
+  end
+  best_responder = responder.values.compact.max
+  best_target = summary["cells"].values.flat_map { |c| c["runs"].select { |r| r["run"].start_with?("#{pair}-") && !r["excluded"] }.map { |r| r["requests_per_second"] } }.compact.max
+  ratio = best_responder && best_target && best_target > 0 ? (best_responder / best_target).round(2) : nil
+  [pair, {"responder_requests_per_second" => responder, "highest_kept_target_requests_per_second" => best_target,
+          "ratio" => ratio, "meets_three_times" => ratio ? ratio >= 3.0 : nil}]
+end
+
 # Server starts: seconds until listening and memory at rest, per variant (route tables included).
 starts = Dir[File.join(CARD_DIR, "server_starts-pair*.jsonl")].flat_map { |f| File.readlines(f).map { |l| JSON.parse(l) } }
 summary["server_starts"] = starts.group_by { |s| [s["unit"], s["variant"]].join(" ") }.to_h do |key, rows|
@@ -575,6 +637,11 @@ summary["server_starts"] = starts.group_by { |s| [s["unit"], s["variant"]].join(
   anon = rows.map { |r| r["at_rest"][/Anonymous:(\d+)/, 1]&.to_i }
   [key, {"starts" => rows.size, "seconds_until_listening_including_ssh_median" => median(rows.map { |r| r["seconds_until_listening_including_ssh"] }),
          "rss_kb_at_rest_median" => median(rss), "anonymous_kb_at_rest_median" => median(anon)}]
+end
+
+# Servers that died between runs and were started again (AC6: killed for running out of memory, for one).
+summary["server_deaths"] = Dir[File.join(CARD_DIR, "server_deaths-pair*.jsonl")].sort.flat_map do |file|
+  File.readlines(file).map { |line| JSON.parse(line).merge("pair" => File.basename(file)[/pair\d+/]) }
 end
 
 # Link proof per binary: undefined-symbol counts per C library family (build/<label>/).
@@ -641,4 +708,5 @@ summary["cells"].each do |cell, c|
   end
   c["h2load_client_tls"].each { |t| puts "#{cell} h2load: #{t}" }
 end
+summary["calibration"].each { |pair, c| puts "CALIBRATION #{pair}: responder #{c["responder_requests_per_second"].values.compact.max&.round}/s, target best #{c["highest_kept_target_requests_per_second"]&.round}/s, ratio #{c["ratio"]}#{c["meets_three_times"] == false ? " (under 3x)" : ""}" }
 summary["idle_cells"].each { |cell, c| c["pairs"].each { |p, d| puts "IDLE #{cell} #{p}: #{d["error"] || "missing #{d["missing_files"]}"}" if d["error"] || !d["missing_files"].empty? } }
