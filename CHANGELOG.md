@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **`Amber::Testing` helpers and the testing guide work as documented
+  (#1570).** `ContextBuilder#header` keeps earlier values for the same
+  header name with `@headers.add` instead of overwriting them, so
+  `json_body` followed by `header("Content-Type", ...)` sends two values.
+  `TestWebSocket` and `create_test_socket` route registered socket paths
+  through `Amber::Server.handler` so route constraints and the handshake
+  checks run as in production, leave `Amber::Server.router.socket_routes`
+  unchanged, accept an explicit `socket_class`, forward the full path and
+  query string, and synchronize `list_of_received_messages` so it returns
+  a copy. `build_controller` accepts both `(Controller, :action, method,
+  path)` and `(Controller, method, path)`. `require "amber/testing"` now
+  loads Amber and `http/web_socket` itself, and `docs/guides/testing.md`
+  includes helper modules at the top level with a runnable WebSocket
+  channel example.
+
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the
