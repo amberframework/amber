@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`respond_with` negotiates the `Accept` header as RFC 9110 says (#1560).**
+  A block that declares all six formats answers the sixth (`markdown`)
+  again: the declaration order is now kept in 32 bits instead of 16, which
+  held only five formats. The `Accept` header's `q` values count: a format
+  with `q=0` is refused, a higher quality beats an earlier position, and
+  `type/*` ranges and mixed-case media types match. A header that lists
+  several types, none of them declared, now answers `406` instead of the
+  first declared format. The header is read in place, so a request with a
+  multi-type `Accept` header no longer allocates an array of its types.
+
 - **Mica 0.10.1 and Beryl 0.2.9.** Mica 0.10.1: an HTTP/2 tunnel's direct
   DATA send on a lone stream finds its stream without a table lookup.
   Beryl 0.2.9: `Beryl::TLS::Socket#flush` takes the write lock once instead
