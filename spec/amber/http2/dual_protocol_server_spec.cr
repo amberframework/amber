@@ -1089,7 +1089,7 @@ describe Amber::HTTP2::DualProtocolServer do
       serving_http2(HTTP2SpecHandler.new) do |_server, port|
         client = h2c_client(port)
         {"x(name" => "v", "x-control" => "a\u0001b"}.each do |name, value|
-          # Crystal 1.20's #add takes both; later versions refuse both.
+          # Crystal 1.20's #add takes the non-token name and refuses the control byte; later versions refuse both.
           is_refused_by_add = begin
             HTTP::Headers.new.add(name, value)
             false
