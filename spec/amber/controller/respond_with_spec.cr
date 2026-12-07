@@ -11,6 +11,159 @@ module Amber::Controller
       content.type.should eq "application/json; charset=utf-8"
       content.body.should eq "last"
     end
+
+    # Each registered format takes one slot in the declaration order. The
+    # 5th and 6th slots are the boundary: the 6th once overflowed.
+    it "selects the 5th of five declared formats" do
+      content = Helpers::Responders::Content.new("text/plain")
+      content.html("<p>hi</p>")
+      content.xml("<p>hi</p>")
+      content.js("alert(1)")
+      content.json(%({"ok":true}))
+      content.text("hi")
+
+      content.type.should eq "text/plain"
+      content.body.should eq "hi"
+    end
+
+    it "selects the 6th of six declared formats" do
+      content = Helpers::Responders::Content.new("text/markdown")
+      content.html("<p>hi</p>")
+      content.xml("<p>hi</p>")
+      content.js("alert(1)")
+      content.json(%({"ok":true}))
+      content.text("hi")
+      content.markdown("# hi")
+
+      content.type.should eq "text/markdown; charset=utf-8"
+      content.body.should eq "# hi"
+    end
+
+    it "keeps the declaration order of all six formats for */*" do
+      content = Helpers::Responders::Content.new("*/*")
+      content.markdown("# hi")
+      content.text("hi")
+      content.json(%({"ok":true}))
+      content.js("alert(1)")
+      content.xml("<p>hi</p>")
+      content.html("<p>hi</p>")
+
+      content.type.should eq "text/markdown; charset=utf-8"
+    end
+
+    it "selects every one of six declared formats by its media type" do
+      {
+        "text/html"        => "<p>hi</p>",
+        "application/xml"  => "<x/>",
+        "text/javascript"  => "alert(1)",
+        "application/json" => %({"ok":true}),
+        "text/plain"       => "hi",
+        "text/markdown"    => "# hi",
+      }.each do |media_type, expected_body|
+        content = Helpers::Responders::Content.new(media_type)
+        content.html("<p>hi</p>")
+        content.xml("<x/>")
+        content.js("alert(1)")
+        content.json(%({"ok":true}))
+        content.text("hi")
+        content.markdown("# hi")
+
+        content.type.should start_with media_type
+        content.body.should eq expected_body
+      end
+    end
+  end
+
+  describe "#respond_with Accept negotiation (RFC 9110)" do
+    # Runs one action against a fresh context and returns the status code,
+    # the Content-Type and the body.
+    negotiate = ->(action : String, accept : String) do
+      request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => accept})
+      context = create_context(request)
+      controller = ResponsesController.new(context)
+      body = action == "show" ? controller.show : controller.html_only
+      {context.response.status_code, context.response.headers["Content-Type"]?, body}
+    end
+
+    it "answers 406 when the only listed type is not offered" do
+      status, _, body = negotiate.call("html_only", "application/xml")
+      status.should eq 406
+      body.should eq "Response Not Acceptable."
+    end
+
+    it "answers 406 when none of several listed types is offered" do
+      status, _, body = negotiate.call("html_only", "application/xml, text/plain")
+      status.should eq 406
+      body.should eq "Response Not Acceptable."
+    end
+
+    it "answers the offered type when one of several listed types is offered" do
+      negotiate.call("show", "application/xml, application/json")
+        .should eq({200, "application/json; charset=utf-8", %({"type":"json","name":"Amberator"})})
+    end
+
+    it "answers the first offered type for */* among unoffered types" do
+      status, content_type, _ = negotiate.call("show", "application/xml, */*")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "skips a type the client refuses with q=0" do
+      status, content_type, _ = negotiate.call("show", "text/html;q=0, application/json;q=1")
+      status.should eq 200
+      content_type.should eq "application/json; charset=utf-8"
+    end
+
+    it "answers 406 when the only offered type is refused with q=0" do
+      status, _, _ = negotiate.call("html_only", "text/html;q=0")
+      status.should eq 406
+    end
+
+    it "answers a type with the smallest quality above 0 (q=0.001)" do
+      status, content_type, _ = negotiate.call("html_only", "text/html;q=0.001")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "lets a refusal of a named type override */*" do
+      status, content_type, _ = negotiate.call("show", "text/html;q=0, */*")
+      status.should eq 200
+      content_type.should eq "application/json; charset=utf-8"
+    end
+
+    it "answers 406 when */* is refused with q=0" do
+      status, _, _ = negotiate.call("html_only", "*/*;q=0")
+      status.should eq 406
+    end
+
+    it "prefers the type with the higher quality over Accept order" do
+      status, content_type, _ = negotiate.call("show", "application/json;q=0.4, text/html")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "compares qualities to the third decimal" do
+      status, content_type, _ = negotiate.call("show", "application/json;q=0.949, text/html;q=0.95")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "treats an unreadable quality as a refusal" do
+      status, _, _ = negotiate.call("html_only", "text/html;q=high")
+      status.should eq 406
+    end
+
+    it "matches a type/* range" do
+      status, content_type, _ = negotiate.call("show", "application/*")
+      status.should eq 200
+      content_type.should eq "application/json; charset=utf-8"
+    end
+
+    it "compares media types without regard to case" do
+      status, content_type, _ = negotiate.call("show", "Application/JSON")
+      status.should eq 200
+      content_type.should eq "application/json; charset=utf-8"
+    end
   end
 
   describe Base do

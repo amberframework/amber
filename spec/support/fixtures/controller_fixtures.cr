@@ -146,6 +146,12 @@ class ResponsesController < Amber::Controller::Base
     end
   end
 
+  def html_only
+    respond_with do
+      html "<h1>Amber</h1>"
+    end
+  end
+
   def markdown_response
     respond_with do
       html { "<h1>Amber</h1>" }
