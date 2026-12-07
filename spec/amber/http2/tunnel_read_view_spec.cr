@@ -240,10 +240,13 @@ describe "Amber::HTTP2::RequestBody's view on an inline tunnel" do
           request_body.@buffered_bytesize.should eq 0
         end
         # The core sends a stream's and the connection's WINDOW_UPDATE once
-        # half of each window is consumed: at the default 65,535-byte
-        # windows, one per 32,767 bytes each.
+        # half of each window is consumed, so the count stays at one per
+        # half window each (v2-dev sent 65 for this traffic; views send 64).
+        limits = connection.policy.limits
+        most_window_updates = received_bytesize // (limits.initial_window_size // 2) +
+                              received_bytesize // (limits.connection_window_size // 2)
         window_updates = client.count_of_window_updates_received.get - window_updates_before
-        window_updates.should be <= 2 * (received_bytesize // 32_767)
+        window_updates.should be <= most_window_updates
         window_updates.should be > 0
       end
     end
