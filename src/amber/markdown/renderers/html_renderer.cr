@@ -139,7 +139,7 @@ module Amber::Markdown
         attrs = attrs(node)
         destination = node.data["destination"].as(String)
 
-        unless @options.safe? && potentially_unsafe(destination)
+        unless @options.safe? && unsafe_destination?(destination)
           attrs ||= {} of String => String
           destination = resolve_uri(destination, node)
           attrs["href"] = escape(destination)
@@ -170,8 +170,8 @@ module Amber::Markdown
       if entering
         if @disable_tag == 0
           destination = node.data["destination"].as(String)
-          if @options.safe? && potentially_unsafe(destination)
-            literal(%(<img src="" alt=""))
+          if @options.safe? && unsafe_destination?(destination)
+            literal(%(<img src="" alt="))
           else
             destination = resolve_uri(destination, node)
             literal(%(<img src="#{escape(destination)}" alt="))
@@ -387,8 +387,25 @@ module Amber::Markdown
       tag(name, end_tag: true)
     end
 
-    private def potentially_unsafe(url : String)
-      url.match(Rule::UNSAFE_PROTOCOL) && !url.match(Rule::UNSAFE_DATA_PROTOCOL)
+    # Whether safe mode drops this link or image destination.
+    #
+    # The destination is read the way a browser's URL parser reads it:
+    # leading C0 control characters and spaces are removed, and tabs and line
+    # breaks are removed wherever they sit, so `java\tscript:` is seen as
+    # `javascript:`. A destination with no scheme is a relative reference and
+    # is kept. A destination with a scheme is kept only when the scheme is in
+    # `Rule::SAFE_URL_SCHEMES`, or when it is a `data:` URL holding one of the
+    # image types in `Rule::SAFE_DATA_IMAGE`.
+    private def unsafe_destination?(url : String) : Bool
+      seen_by_browser = url.lstrip { |char| char.ord <= 0x20 }.delete("\t\n\r")
+      scheme_match = Rule::URL_SCHEME.match(seen_by_browser)
+      return false unless scheme_match
+
+      scheme = scheme_match[1].downcase
+      return false if Rule::SAFE_URL_SCHEMES.includes?(scheme)
+      return false if scheme == "data" && Rule::SAFE_DATA_IMAGE.matches?(seen_by_browser)
+
+      true
     end
 
     private def toc(node : Node)

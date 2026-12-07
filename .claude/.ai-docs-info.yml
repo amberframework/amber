@@ -1,0 +1,12 @@
+---
+version: 1.0
+shards:
+  mica:
+    version: 0.10.0
+    files:
+      .claude/skills/mica--docs/reference/README.md:
+        upstream_checksum: sha256:b1609e47cc78347259c6916b687ccd58ae262d8232cd8d0cb772494cfb74bbcb
+        installed_checksum: sha256:b1609e47cc78347259c6916b687ccd58ae262d8232cd8d0cb772494cfb74bbcb
+      .claude/skills/mica--docs/reference/ADDING_A_FORMAT.md:
+        upstream_checksum: sha256:df2302d27eeecfdafd9dc02710695ab55c9bec78ded9444aa0dac2e9ef7fe0ba
+        installed_checksum: sha256:df2302d27eeecfdafd9dc02710695ab55c9bec78ded9444aa0dac2e9ef7fe0ba
