@@ -7,6 +7,11 @@ module Amber
   module Pipe
     TEST_PUBLIC_PATH = "spec/support/sample/public"
     describe Static do
+      # PUBLIC_PATH is relative, and CLI specs that run earlier change the
+      # working directory into generated apps; start each example from the
+      # project root, as the CSRF and settings specs do.
+      before_each { Dir.cd CURRENT_DIR }
+
       it "renders html" do
         request = HTTP::Request.new("GET", "/index.html")
         static = Static.new PUBLIC_PATH

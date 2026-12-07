@@ -30,8 +30,9 @@ Two secondary breakages also fixed in 1.5.0:
 
 - **ameba ≤ 1.6.4 does not compile on Crystal 1.21**, and both the framework and
   the generated app template pinned `~> 1.5.0`, so `shards install` failed in
-  development. Both now pin `1.7.0-dev` (the first ameba tag with Crystal 1.21
-  support); the pin moves to `~> 1.7.0` once ameba tags a stable release.
+  development. Both pinned `1.7.0-dev` (the first ameba tag with Crystal 1.21
+  support) and now pin `~> 1.7.0`, since ameba released 1.7.0 and the `-dev`
+  version no longer resolves.
 - Old declared constraints (`>= 1.0.0`) overstate reality; 1.5.0 declares
   `>= 1.20.0` to match what is actually tested.
 

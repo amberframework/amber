@@ -1,5 +1,16 @@
 # Contributing to Amber
 
+> [!IMPORTANT]
+> **Amber 1.x is hard deprecated and accepts no changes, so please do not open pull requests against `master`.**
+>
+> Thank you for wanting to help! All contributions now go to **Amber V2**:
+>
+> 1. Read the [V2 contributing guide](https://github.com/amberframework/amber/blob/v2-dev/.github/CONTRIBUTING.md).
+> 2. Branch from [`v2-dev`](https://github.com/amberframework/amber/tree/v2-dev) and open your pull request against `v2-dev`.
+> 3. If your change fixes something in 1.x, check whether V2 still has the problem and send the fix there.
+>
+> A pull request opened against `master` gets an automatic note pointing to `v2-dev` and the `legacy-1x` label. The guidelines below are kept for history.
+
 First thank you for taking the time to contribute and making our community great!
 
 Amber is an open source project and we love to receive contributions from our community — you! The following is a set of guidelines for contributing to Amber, which are hosted in the Amber Framework on GitHub.
