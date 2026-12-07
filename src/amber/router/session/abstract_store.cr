@@ -6,5 +6,15 @@ module Amber::Router::Session
     abstract def update(hash : Hash(String | Symbol, String))
     abstract def set_session
     abstract def current_session
+
+    # The session id this request's cookie carried when it arrived, or nil
+    # when the request brought no session (or a session that has no id yet).
+    # An id minted while the request is handled is not this: nothing has
+    # given it to the visitor. `Amber::WebSockets::ClientSocket` binds
+    # connection recovery to it. A store that does not override this names
+    # no id, and recovery is then refused.
+    def id_from_request : String?
+      nil
+    end
   end
 end

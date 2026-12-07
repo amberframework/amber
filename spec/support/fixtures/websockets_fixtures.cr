@@ -4,6 +4,12 @@ struct UserSocket < Amber::WebSockets::ClientSocket
 
   channel "user_room:*", UserChannel
 
+  # The specs' sockets are built from requests with no session; they all
+  # belong to one owner, so a spec can recover what it disconnected.
+  def recovery_identity : String?
+    "spec-user"
+  end
+
   def on_disconnect(**args)
     test_field.push("on close #{self.id}")
   end

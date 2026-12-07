@@ -22,8 +22,15 @@ module Amber::Router::Session
       new(adapter, cookies, session[:key].to_s, session[:expires].to_i)
     end
 
+    @session_id_from_request : String?
+
     def initialize(@adapter, @cookies, @key, @expires = 120)
-      @session_id = current_session || "#{key}:#{id}"
+      @session_id_from_request = current_session
+      @session_id = @session_id_from_request || "#{key}:#{id}"
+    end
+
+    def id_from_request : String?
+      @session_id_from_request
     end
 
     def id
@@ -34,9 +41,14 @@ module Amber::Router::Session
       @is_changed
     end
 
+    # Deletes the session's data and moves the visitor to a new session id,
+    # so the id of a destroyed session (a signed-out one, say) is never
+    # the id of a later session.
     def destroy
       @is_changed = true
       adapter.destroy(session_id)
+      @id = UUID.random.to_s
+      @session_id = "#{key}:#{@id}"
     end
 
     def [](key : String | Symbol)

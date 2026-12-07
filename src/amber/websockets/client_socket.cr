@@ -168,11 +168,11 @@ module Amber
         end
       end
 
-      # Replaces the `connection_id` a client presented with a new one, for a
-      # connection that was not allowed to recover the one it named, so its
-      # own later disconnect is recorded under an id of its own.
-      protected def take_new_connection_id : Nil
-        @connection_id = UUID.random.to_s
+      # Takes the `connection_id` of the earlier connection this one has
+      # recovered, so the client keeps the id it knows. Called only after
+      # `ClientSockets.recover_connection` handed the entry over.
+      protected def adopt_connection_id(connection_id : String) : Nil
+        @connection_id = connection_id
       end
 
       # Authentication and authorization can happen here
@@ -183,11 +183,21 @@ module Amber
       # On socket disconnect functionality
       def on_disconnect; end
 
-      # Who this connection belongs to, for connection recovery: the signed-in
-      # user's id, for example. A reconnecting client recovers an earlier
-      # connection (its `connection_id` and buffered messages) only when
-      # `on_connect` accepts the new connection and this value equals the one
-      # the earlier connection had when it disconnected.
+      # Who this connection belongs to, for connection recovery. A
+      # reconnecting client recovers an earlier connection (its
+      # `connection_id` and buffered messages) only when `on_connect` accepts
+      # the new connection and this value, on the new connection, equals the
+      # one the earlier connection had when it disconnected.
+      #
+      # The default is the id of the session the handshake's cookie carried.
+      # So recovery belongs to one session: another visitor cannot recover
+      # the connection, nor can anyone once that session is destroyed (at
+      # sign-out) or given a new id (`regenerate_session!` at sign-in). A
+      # handshake that brought no session has no identity, nil, and nil
+      # never matches: such a connection is not recoverable.
+      #
+      # Override it to bind recovery to something else, the signed-in user
+      # across that user's sessions, say:
       #
       # ```
       # def recovery_identity : String?
@@ -195,11 +205,13 @@ module Amber
       # end
       # ```
       #
-      # The default, nil, names no owner: then the `connection_id` alone,
-      # presented on a connection `on_connect` accepts, recovers it. Override
-      # this in any socket whose connections belong to users.
+      # Whatever it returns must be something only the owner's connections
+      # have. A constant makes every connection of the socket the owner of
+      # every other.
       def recovery_identity : String?
-        nil
+        return nil if @context.session_untouched_and_absent?
+
+        @context.session.id_from_request
       end
 
       # Called when a previously disconnected socket reconnects within the

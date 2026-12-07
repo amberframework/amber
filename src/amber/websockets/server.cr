@@ -8,15 +8,12 @@ module Amber
         Log.info { "Socket listening at #{path}" }
         Handler.new(path) do |socket, context|
           # A client that reconnects names its earlier connection in the query.
-          # The entry is only looked at here: it is taken (below) once this
-          # connection is authorized and its owner matches.
+          # The name is only kept here: every connection starts under an id
+          # of its own, so `on_connect` never runs under an id its client
+          # chose, and takes the earlier id (below) once it is authorized
+          # and its owner matches.
           reconnection_id = context.request.query_params["connection_id"]?
-          if reconnection_id && ClientSockets.has_recoverable_connection?(reconnection_id)
-            instance = app_socket.new(socket, context, reconnection_id)
-          else
-            reconnection_id = nil
-            instance = app_socket.new(socket, context)
-          end
+          instance = app_socket.new(socket, context)
 
           # A refused connection is closed and nothing else happens to it: it
           # is never registered, reads no message, recovers nothing and gets
@@ -28,11 +25,11 @@ module Amber
 
           recovered = nil
           if reconnection_id
+            # Not this client's to recover (another owner, no owner, or
+            # another connection took it first): it continues as the new
+            # connection it already is, and the entry stays for its owner.
             recovered = ClientSockets.recover_connection(reconnection_id, instance.recovery_identity)
-            # Not this client's to recover (another owner, or another
-            # connection took it first): it continues as a new connection
-            # under an id of its own, and the entry stays for its owner.
-            instance.take_new_connection_id unless recovered
+            instance.adopt_connection_id(reconnection_id) if recovered
           end
 
           ClientSockets.add_client_socket(instance)
@@ -101,6 +98,14 @@ module Amber
           return call_next(context) unless is_over_http2 || websocket_upgrade_request?(request)
 
           response = context.response
+          # Before anything is switched: a page of another site may not open
+          # this socket with the visitor's cookies (see `HandshakeOrigin`).
+          unless HandshakeOrigin.new(Amber.settings.websockets).allows?(request)
+            Log.warn { "Refused a WebSocket handshake at #{@path} from origin #{request.headers["Origin"]?.inspect}" }
+            response.respond_with_status(:forbidden)
+            return
+          end
+
           version = request.headers["Sec-WebSocket-Version"]?
           unless version == HTTP::WebSocket::Protocol::VERSION
             response.status = :upgrade_required

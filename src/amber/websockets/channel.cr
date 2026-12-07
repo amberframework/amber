@@ -33,6 +33,14 @@ module Amber
     #   end
     # end
     # ```
+    # Raised by `Channel#handle_joined` to refuse a join. Its message goes
+    # to the application's error hooks and never to the client.
+    class JoinRefused < Exception
+      def initialize(message : String = "The join was refused")
+        super(message)
+      end
+    end
+
     abstract class Channel
       Log = ::Log.for(self)
 
@@ -43,9 +51,18 @@ module Amber
 
       abstract def handle_message(client_socket, msg)
 
-      # Authorization happens here: raise to refuse the join. A refused
-      # socket is not subscribed to the topic, and the error goes to
-      # `on_error` and to the socket's `handle_error`.
+      # Authorization happens here: raise `Amber::WebSockets::JoinRefused`
+      # to refuse the join (any other error raised here refuses it too). A
+      # refused socket is not subscribed to the topic, its client is sent a
+      # `join_refused` event for the topic, and the error goes to `on_error`
+      # and to the socket's `handle_error`. The value this method returns
+      # decides nothing: only raising refuses.
+      #
+      # ```
+      # def handle_joined(client_socket, message)
+      #   raise Amber::WebSockets::JoinRefused.new unless member?(client_socket)
+      # end
+      # ```
       def handle_joined(client_socket, message); end
 
       def handle_leave(client_socket); end

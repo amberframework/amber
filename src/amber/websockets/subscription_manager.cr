@@ -56,8 +56,10 @@ module Amber
       private def add_subscription(client_socket, topic : String, channel : Channel, message) : Nil
         if join_error = channel.error_refusing_join(client_socket, message)
           # Refused by the channel's `handle_joined`: the socket stays
-          # unsubscribed, and its own error hook hears about it.
+          # unsubscribed, its own error hook hears about it, and its client
+          # is told, so a client library can tell a refusal from a lost join.
           client_socket.handle_error(join_error, "channel_join")
+          tell_client_join_refused(client_socket, topic)
           return
         end
         subscriptions[topic] = channel
@@ -67,6 +69,14 @@ module Amber
         if added_channel = subscriptions.delete(topic)
           added_channel.unsubscribe_from_channel(client_socket)
         end
+      end
+
+      # Sends the client `{"event":"join_refused","topic":...}`. It says
+      # only that the join was refused: the reason stays on the server.
+      private def tell_client_join_refused(client_socket, topic : String) : Nil
+        client_socket.socket.send({"event" => "join_refused", "topic" => topic}.to_json)
+      rescue ex : IO::Error
+        Log.debug(exception: ex) { "The client refused the join of #{topic} was gone" }
       end
 
       private def message(client_socket, message)

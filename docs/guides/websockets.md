@@ -189,7 +189,7 @@ Inside `on_connect`, you have access to:
 
 When `on_connect` returns `false` (or raises), the connection is closed with close code 1008 and nothing else happens to it: it is never registered, none of its messages are read, it recovers no earlier connection and `on_disconnect` is not called for it.
 
-A channel authorizes a join in `handle_joined` by raising. The socket is then not subscribed to the topic, and the error goes to the channel's `on_error` and the socket's `handle_error` (with the context `"channel_join"`).
+A channel authorizes a join in `handle_joined` by raising `Amber::WebSockets::JoinRefused` (any other error raised there refuses the join too; the value the method returns decides nothing). The socket is then not subscribed to the topic, the client is sent `{"event":"join_refused","topic":"..."}` with no reason in it, and the error goes to the channel's `on_error` and the socket's `handle_error` (with the context `"channel_join"`).
 
 ## Message Protocol
 
@@ -334,9 +334,17 @@ When a client disconnects and reconnects within the reconnection window (default
 4. Buffered messages are sent to the client
 5. The `on_reconnect` callback is invoked
 
-A connection that `on_connect` refuses recovers nothing, and the earlier connection stays recoverable for its owner. A connection that is accepted but is not the owner continues as a new connection with a `connection_id` of its own.
+A connection that `on_connect` refuses recovers nothing, and the earlier connection stays recoverable for its owner. A connection that is accepted but is not the owner continues as the new connection it is, under a `connection_id` of its own. `on_connect` always runs under the new connection's own id; the id the client named is taken only once recovery succeeds.
 
-Name the owner of a connection by overriding `recovery_identity`, so one signed-in user can never recover another user's connection:
+The owner of a connection is, by default, the session its handshake carried: `recovery_identity` returns the session id from the request's cookie. So with no code at all:
+
+- another visitor, with another session or none, cannot recover the connection;
+- recovery ends when the session is destroyed (`session.destroy` at sign-out) or given a new id (`regenerate_session!` at sign-in);
+- a connection whose handshake brought no session is not recoverable, and nothing is kept for it after it disconnects.
+
+A cookie session gets its id the first time it is written, so it is in the visitor's cookie from the first response that stores anything in the session.
+
+Override `recovery_identity` to bind recovery to something else, the signed-in user across all of that user's sessions, for example:
 
 ```crystal
 struct UserSocket < Amber::WebSockets::ClientSocket
@@ -350,7 +358,29 @@ struct UserSocket < Amber::WebSockets::ClientSocket
 end
 ```
 
-Without the override the `connection_id` alone, presented on an accepted connection, recovers it. Treat the `connection_id` as a secret of the client it was given to.
+`nil` names no owner and never matches, so a signed-out connection of this socket recovers nothing. Return something only the owner's connections have: a constant would make every connection the owner of every other.
+
+## Handshake Origin
+
+A page on any site can open a WebSocket to your application, and the visitor's browser sends your cookies with it. Amber therefore checks the `Origin` header of every handshake before it upgrades the connection, and answers 403 unless the origin is the application's own: the host and port in the request's `Host`, over HTTPS when the application was reached over HTTPS. A sibling subdomain, another port and `null` are other origins.
+
+Pages served from another origin are listed in the settings:
+
+```yaml
+websockets:
+  allowed_origins:
+    - "https://admin.example"
+  origin_required: false
+```
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `allowed_origins` | `[]` | Whole origins, as a browser sends them, that may connect besides the application's own. `"*"` allows every origin; use it only for sockets that trust no cookie |
+| `origin_required` | `false` | Refuse a handshake that has no `Origin` |
+
+A handshake with no `Origin` is accepted by default. Every browser sends `Origin` on a WebSocket handshake, so a handshake without one comes from a program (a native application, another server, a command-line tool) that carries no visitor's cookies for another site to borrow. Set `origin_required: true` when browsers are your only clients.
+
+Behind a reverse proxy that replaces `Host` with the upstream's address, the application cannot see its public host: list the public origin in `allowed_origins`, or have the proxy pass `Host` through.
 
 ```javascript
 // Client-side reconnection (JavaScript)
