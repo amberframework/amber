@@ -1,0 +1,27 @@
+apt pinned install ok: 49 packages
+verified crystal a4dafcc638cb4581c77d711180f1116a9f41b420c071b7fc61cdc35381546ab5
+verified shard-backtracer ee17fb334c540242bf68eeb5ef627d0ed17f8c03ad9d84921b2ef1108bbf3bb2
+verified shard-exception_page e2e9bff62226667536e1937b02f13581efe8dcd825fdacb33f2a25c283ef5436
+verified shard-kemal 3568ca5860b40d88d5f570a121b667dcce70dea119e44342a087e8bee0249515
+verified shard-radix 168f98b363ae30818b3a5b80a6b9e9ff28da5d31aed75ad3d8229402e8922730
+Crystal 1.22.3 [3462c0774] (2026-11-13)
+
+LLVM: 22.1.3
+Default target: x86_64-unknown-linux-gnu
+{
+  "name": "kemal",
+  "tarball": "kemal.tar.gz",
+  "tarball_sha256": "a708b2dc778d68fd24280d01514444c6cc378fbefcfee521a1aa9072b76ed700",
+  "tarball_bytes": 3510224,
+  "toolchain": {
+    "crystal": "Crystal 1.22.3 [3462c0774] (2026-11-13)",
+    "llvm": "22.1.3",
+    "kemal": "1.15.0",
+    "openssl": "libssl.so.3"
+  },
+  "build_command": "KEMAL_ENV=production crystal build --release --no-debug src/kemal_server.cr -o bin/kemal_server",
+  "source_commit": null,
+  "source_tree_clean": null,
+  "built_at": "2026-12-04T07:49:27Z",
+  "build_host": "Linux 6.8.0-149-generic x86_64"
+}

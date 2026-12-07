@@ -94,6 +94,7 @@ module Amber
       ApplyCollectorSettings.new(server_settings).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
       handler.prepare_pipelines
+      Amber::Jobs.auto_start
       server = build_http_server(server_settings)
 
       if socket_path = unix_socket_path

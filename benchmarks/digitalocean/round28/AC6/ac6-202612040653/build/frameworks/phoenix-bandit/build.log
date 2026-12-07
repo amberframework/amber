@@ -1,0 +1,22 @@
+
+Running kernel seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart systemd-logind.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ user manager service: systemd[2711]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+apt: 46 pinned packages verified and installed
+verified otp 44d8ee7f0964537ddb328fe2f6307d3338c3fdd1b2826938d490907771ba70d2
+verified elixir f424d6f0bb710a1d4898f2645d8ad6cab3f5eab8d71848c0dda2579d3a8e8a06
+verified hex 6de1e1fef70462e2d77a5e7206e2c58fb7b8863161dae545080e87dc324861e3
+verified rebar3 5a28b1cca082d3b023ec0f5df9d9f9d52557036c6f2a21c1ffa11b93a984dd42
+OTP 29, crypto OpenSSL 3.0.13 30 Jan 2024
+Elixir 1.20.5 (compiled with Erlang/OTP 29)
+built /opt/amber-bench/fw-out/phoenix-bandit/phoenix-bandit.tar.gz sha256=3e72bdbbd17e60da1cbd57f4c9188f79a096ada859fb7c16b44de5bd91bfe168

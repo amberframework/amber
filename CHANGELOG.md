@@ -79,6 +79,16 @@
   - A parameter key with dots and an unmatched bracket is held to `params.max_nesting_depth`; a key made only of brackets is read as a plain key.
   - An application `name` with `: `, `#`, quotes or a line break loads as one value.
 
+- **`respond_with` negotiates the `Accept` header as RFC 9110 says (#1560).**
+  A block that declares all six formats answers the sixth (`markdown`)
+  again: the declaration order is now kept in 32 bits instead of 16, which
+  held only five formats. The `Accept` header's `q` values count: a format
+  with `q=0` is refused, a higher quality beats an earlier position, and
+  `type/*` ranges and mixed-case media types match. A header that lists
+  several types, none of them declared, now answers `406` instead of the
+  first declared format. The header is read in place, so a request with a
+  multi-type `Accept` header no longer allocates an array of its types.
+
 - **Mica 0.10.1 and Beryl 0.2.9.** Mica 0.10.1: an HTTP/2 tunnel's direct
   DATA send on a lone stream finds its stream without a table lookup.
   Beryl 0.2.9: `Beryl::TLS::Socket#flush` takes the write lock once instead
@@ -113,6 +123,31 @@
   copies 5 to 2; per 36-byte message: 14 to 2 and 6 to 3 (Beryl's AES-GCM
   copies a short record once more, on HTTP/1.1 too). Amber now depends on
   Mica at exactly 0.10.0.
+
+- **An inbound WebSocket message over an HTTP/2 tunnel takes two
+  connection lock takes and no other lock, and an idle connection holds no
+  read buffer.** The tunnel's handler, alone on its connection, decides
+  whether to wait inside `read_request_body`'s one lock take, then reads
+  the socket itself; that read's lock take feeds the core, moves the
+  tunnel's next DATA frame into its body's view and starts the handler's
+  work clock (about nine lock takes per message before, two now). Over
+  TLS each read still borrows its buffer from `BufferPool` and gives it
+  back once the handler has read it, so a WebSocket at rest holds no read
+  buffer; the pool now takes and gives back without a lock (one atomic
+  swap or compare-and-set on a slot of its own, bounded at the same idle
+  caps). `StreamTunnel#write_message` sends a message with nothing
+  buffered straight to `send_frame_directly` without the tunnel's write
+  lock; the connection's lock orders it, and it leaves the socket to a
+  buffered send under way. A failed direct send starts its teardown from a
+  method of its own, so a direct send allocates no closure. A read that
+  opens new streams starts their handler fibers under its own lock take,
+  so a reader that a hand-off starts meanwhile never starts one twice or
+  misses one; a fiber the upgrade block started keeps the right to read
+  while it reads, so two fibers never read the socket at once. An empty
+  pool or a full one answers at once from an atomic idle count. Every
+  spec example runs under a 90-second deadline that ends the run with the
+  example's name.
+
 - **One HTTP/2 request costs about what an HTTP/1.1 request costs.** On
   Mica 0.9.0 and later (Amber now pins 0.10.0):
   - Each stream gives its request header list back to Mica's core when it

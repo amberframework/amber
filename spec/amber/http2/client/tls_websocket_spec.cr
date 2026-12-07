@@ -1,6 +1,8 @@
 require "file_utils"
 require "../../../spec_helper"
 
+ExampleDeadline.cover_this_file
+
 # Compiles spec/fixtures/http2/tls_websocket_app.cr, which requires
 # "amber/tls", and runs it: `Amber::HTTP2::Client#open_websocket` opens
 # WebSockets over HTTP/2 (RFC 8441) on a TLS 1.3 listener that offers h2.

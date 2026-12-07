@@ -101,9 +101,9 @@ module Amber::Router::RouteAudit
           # Covered by nothing at all: one of its own rules accepts no
           # segment a request can hold.
           list_of_refused_by_own_rule << path
-        elsif PathLanguage.proven_covered?(path, list_of_earlier, alphabet)
+        elsif PathLanguage.proven_covered?(path, list_of_competing_paths(path, list_of_earlier), alphabet)
           list_of_unreachable << path
-        elsif PathLanguage.request_proving_reachable(path, list_of_earlier, alphabet)
+        elsif PathLanguage.request_proving_reachable(path, list_of_competing_paths(path, list_of_earlier), alphabet)
           list_of_reachable << path
         else
           list_of_unproven << path
@@ -123,14 +123,46 @@ module Amber::Router::RouteAudit
           "#{part_prefix(whole_route_unreachable)}never matches: a parameter rule on it accepts no segment a request can hold (an empty value, a value with `/`, or a length no segment has).")
       end
       list_of_unreachable.each do |path|
-        report_unreachable(route, path, list_of_earlier, alphabet, severity, whole_route_unreachable)
+        report_unreachable(route, path, list_of_competing_paths(path, list_of_earlier), alphabet, severity, whole_route_unreachable)
       end
       list_of_unproven.each do |path|
-        report_unproven(route, path, list_of_earlier, alphabet)
+        report_unproven(route, path, list_of_competing_paths(path, list_of_earlier), alphabet)
       end
       list_of_reachable.each do |path|
-        report_ambiguous_overlap(route, drawn_order, path, list_of_earlier, alphabet)
+        report_ambiguous_overlap(route, drawn_order, path, list_of_competing_paths(path, list_of_earlier), alphabet)
       end
+    end
+
+    # The earlier paths that can take requests from *path*. A request that a
+    # `constraint` block's route rejects goes on to the routes drawn after it
+    # on the same tree path (see `HTTP::Request#matched_route`). So when every
+    # earlier route on *path*'s own tree path sits in a constraint block, none
+    # of them keeps a request from it. Nor does any route drawn after the
+    # first of them on another path: the first matches every request *path*
+    # matches and wins over those. Only the routes drawn before it compete.
+    #
+    # A path that ends in a response extension (`/export.json`) is the
+    # exception: `Router#match` checks the first route's constraint itself
+    # there and does not hand a rejected request on, so every earlier route
+    # still competes.
+    private def list_of_competing_paths(path : ExpandedPath, list_of_earlier : Array(ExpandedPath)) : Array(ExpandedPath)
+      return list_of_earlier if spells_response_extension?(path)
+
+      list_of_same_tree_path = list_of_earlier.select { |earlier| earlier.stored_path == path.stored_path }
+      return list_of_earlier if list_of_same_tree_path.empty?
+      return list_of_earlier unless list_of_same_tree_path.all?(&.route.request_constraint)
+
+      first_priority = list_of_same_tree_path.min_of(&.priority)
+      list_of_earlier.select { |earlier| earlier.priority < first_priority }
+    end
+
+    # Whether *path* ends in a fixed segment that spells a known response
+    # extension, as `Router#match` reads it.
+    private def spells_response_extension?(path : ExpandedPath) : Bool
+      last_element = path.list_of_elements.last?
+      return false unless last_element && last_element.kind.fixed?
+
+      Router::PATH_EXTENSIONS.any? { |extension| last_element.text.ends_with?(extension) }
     end
 
     private def part_prefix(whole_route : Bool) : String
@@ -153,13 +185,17 @@ module Amber::Router::RouteAudit
       end
 
       prefix = part_prefix(whole_route)
-      if duplicate = list_of_declared_earlier.find(&.same_shape?(path))
+      # A same-shape route with no constraint answers every request, so it is
+      # the one to name.
+      duplicate = list_of_declared_earlier.find { |earlier| earlier.same_shape?(path) && earlier.route.request_constraint.nil? }
+      duplicate ||= list_of_declared_earlier.find(&.same_shape?(path))
+      if duplicate
         add_finding(Finding::Category::Duplicate, severity, route, path.readable_path,
-          "#{prefix}matches exactly the requests the earlier route matches, and the earlier route answers them all.#{constraint_note(duplicate)}",
+          "#{prefix}matches exactly the requests the earlier route matches, and the earlier route answers them all.#{constraint_note(duplicate, path)}",
           duplicate.route, duplicate.readable_path)
       elsif single = list_of_declared_earlier.find { |earlier| PathLanguage.contained_in?(path, earlier, alphabet) }
         add_finding(Finding::Category::Shadowed, severity, route, path.readable_path,
-          "#{prefix}is never reached: every request it matches also matches the earlier route, which was drawn first and wins.#{constraint_note(single)}",
+          "#{prefix}is never reached: every request it matches also matches the earlier route, which was drawn first and wins.#{constraint_note(single, path)}",
           single.route, single.readable_path, sample_of(PathLanguage.request_both_match(path, single, alphabet)))
       else
         list_of_overlapping = list_of_declared_earlier.select { |earlier| PathLanguage.may_both_match?(path, earlier, alphabet) }
@@ -283,9 +319,12 @@ module Amber::Router::RouteAudit
       end
     end
 
-    private def constraint_note(earlier : ExpandedPath) : String
+    private def constraint_note(earlier : ExpandedPath, path : ExpandedPath) : String
       return "" unless earlier.route.request_constraint
-      " The earlier route sits in a constraint block; a request its constraint rejects gets 404 and still never reaches this one."
+      if earlier.stored_path == path.stored_path && spells_response_extension?(path)
+        return " The earlier route sits in a constraint block on this same path, but the path ends in a response extension: there a request the earlier route's constraint rejects is not handed on to later routes on the path, so later versions on it are unreachable and get 404 (or the route without the extension)."
+      end
+      " The earlier route sits in a constraint block; a request its constraint rejects goes on only to later routes drawn on that same path (parameter names included), or gets 404, so it still never reaches this one."
     end
 
     private def sample_of(list_of_symbols : Array(SegmentSymbol)?) : String?

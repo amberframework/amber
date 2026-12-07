@@ -1,0 +1,18 @@
+Failed to stop iperf3.service: Unit iperf3.service not loaded.
+
+Running kernel seems to be up-to-date.
+
+No services need to be restarted.
+
+No containers need to be restarted.
+
+No user sessions are running outdated binaries.
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+apt pinned install ok: 6 packages
+net.core.somaxconn = 4096
+net.ipv4.tcp_max_syn_backlog = 8192
+vm.max_map_count = 262144
+conntrack not loaded
+perf version 6.8.12
+target ready

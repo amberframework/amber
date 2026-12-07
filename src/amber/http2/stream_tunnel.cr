@@ -39,6 +39,12 @@ module Amber::HTTP2
     @buffered_bytesize = 0
     # Serializes writers, so the bytes of one flush leave together.
     @write_lock = Mutex.new
+    # Set while `#send_buffered` hands buffered bytes to the connection,
+    # which may wait for flow control between parts of them; a direct send
+    # (`ServeConnection#send_frame_directly`) reads it under the
+    # connection's lock and leaves the socket to them meanwhile. Set and
+    # cleared under the write lock.
+    @is_sending_buffered_bytes = Atomic(Bool).new(false)
     @is_closed = false
     @drain_lock = Mutex.new
     @has_drain_started = false
@@ -94,20 +100,26 @@ module Amber::HTTP2
 
     # Writes one whole message, *head* then *payload* (a WebSocket frame's
     # header and payload), and flushes it, as `write(head)`,
-    # `write(payload)` and `flush` would, under one take of the write lock.
+    # `write(payload)` and `flush` would.
     #
     # With nothing buffered, the connection writes the message to the
     # socket as one DATA frame straight from *head* and *payload* when
     # flow control, the outbound queue and the right to write allow (see
     # `ServeConnection#send_frame_directly`); the payload is not copied
-    # into the tunnel's buffer or the connection's queue. Otherwise the
-    # message is buffered after what is already buffered and sent the
-    # usual way, waiting for flow control, so the bytes of the stream keep
-    # their order.
+    # into the tunnel's buffer or the connection's queue, and the write
+    # lock is not taken: the connection's lock orders the message against
+    # every other sender, and a direct send waits out a buffered send under
+    # way (`@is_sending_buffered_bytes`). Bytes still in the buffer have not
+    # reached the connection, so a message sent past them by another fiber
+    # leaves whole, before them; the fiber that buffered them sees them
+    # here and queues its message after them. Otherwise the message is
+    # buffered after what is already buffered and sent the usual way, under
+    # one take of the write lock, waiting for flow control, so the bytes of
+    # the stream keep their order.
     def write_message(head : Bytes, payload : Bytes) : Nil
+      return if @buffered_bytesize == 0 && !@is_closed && @stream.send_frame_directly(head, payload)
       @write_lock.synchronize do
         raise IO::Error.new("Closed stream") if @is_closed
-        return if @buffered_bytesize == 0 && @stream.send_frame_directly(head, payload)
         hold(head)
         hold(payload)
         send_buffered(ends_stream: false)
@@ -147,14 +159,28 @@ module Amber::HTTP2
       @is_closed
     end
 
+    # Returns `true` while buffered bytes are being handed to the
+    # connection (see `@is_sending_buffered_bytes`). Read under the
+    # connection's lock.
+    protected def sends_buffered_bytes? : Bool
+      @is_sending_buffered_bytes.get(:acquire)
+    end
+
     # Sends the buffered bytes on the stream, waiting for flow control. Runs
     # under the write lock.
     private def send_buffered(ends_stream : Bool) : Nil
       bytes = @write_buffer[0, @buffered_bytesize]
       return if bytes.empty? && !ends_stream
       # The core copies the bytes into its outbound queue before this
-      # returns, so the buffer can go back at once.
-      @stream.send_response_body(bytes, ends_stream, @write_timeout)
+      # returns, so the buffer can go back at once. Set before the
+      # connection's lock is taken, so a direct send that takes it later
+      # sees it.
+      @is_sending_buffered_bytes.set(true, :release)
+      begin
+        @stream.send_response_body(bytes, ends_stream, @write_timeout)
+      ensure
+        @is_sending_buffered_bytes.set(false, :release)
+      end
       @buffered_bytesize = 0
       give_back_write_buffer
     end

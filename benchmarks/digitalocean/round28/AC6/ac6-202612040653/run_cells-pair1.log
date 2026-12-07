@@ -1,0 +1,58 @@
+2026-12-04T07:08:46Z pair1 smoke rails-puma/own/T1/R1002: exit 0
+2026-12-04T07:08:46Z pair1 serving rails-puma/own/T1/R1002 (pid 4658); warmup T1-rails-puma-own-P0-C16-R1002
+2026-12-04T07:09:28Z pair1 T1-rails-puma-own-P0-C16-R1002 pair1-run1 rps=1469 requests=22062 statuses={"200"=>22062} errors={}
+2026-12-04T07:10:06Z pair1 T1-rails-puma-own-P0-C256-R1002 pair1-run1 rps=1400 requests=21397 statuses={"200"=>21397} errors={}
+2026-12-04T07:10:37Z pair1 T1-rails-puma-own-P1-C16-R1002 pair1-run1 rps=1032 requests=15501 statuses={"200"=>15501} errors={}
+2026-12-04T07:11:08Z pair1 T1-rails-puma-own-P1-C256-R1002 pair1-run1 rps=1058 requests=16288 statuses={"200"=>16288} errors={}
+2026-12-04T07:11:14Z pair1 smoke rails-puma/caddy/T1/R1002: exit 0
+2026-12-04T07:11:14Z pair1 serving rails-puma/caddy/T1/R1002 (pid 8011); warmup T1-rails-puma-caddy-P0-C16-R1002
+2026-12-04T07:11:57Z pair1 T1-rails-puma-caddy-P0-C16-R1002 pair1-run1 rps=898 requests=13490 statuses={"200"=>13490} errors={}
+2026-12-04T07:12:35Z pair1 T1-rails-puma-caddy-P0-C256-R1002 pair1-run1 rps=824 requests=12549 statuses={"200"=>12549} errors={}
+2026-12-04T07:13:06Z pair1 T1-rails-puma-caddy-P1-C16-R1002 pair1-run1 rps=694 requests=10443 statuses={"200"=>10443} errors={}
+2026-12-04T07:13:37Z pair1 T1-rails-puma-caddy-P1-C256-R1002 pair1-run1 rps=643 requests=9880 statuses={"200"=>9880} errors={}
+2026-12-04T07:13:42Z pair1 smoke phoenix-bandit/own/T1/R1002: exit 0
+2026-12-04T07:13:42Z pair1 serving phoenix-bandit/own/T1/R1002 (pid 11706); warmup T1-phoenix-bandit-own-P0-C16-R1002
+2026-12-04T07:14:25Z pair1 T1-phoenix-bandit-own-P0-C16-R1002 pair1-run1 rps=5282 requests=79253 statuses={"200"=>79253} errors={}
+2026-12-04T07:15:03Z pair1 T1-phoenix-bandit-own-P0-C256-R1002 pair1-run1 rps=4139 requests=62277 statuses={"200"=>62277} errors={"timeout"=>82}
+2026-12-04T07:15:34Z pair1 T1-phoenix-bandit-own-P1-C16-R1002 pair1-run1 rps=3342 requests=50145 statuses={"200"=>50145} errors={}
+2026-12-04T07:16:06Z pair1 T1-phoenix-bandit-own-P1-C256-R1002 pair1-run1 rps=2720 requests=40669 statuses={"200"=>40669} errors={"timeout"=>282}
+2026-12-04T07:16:12Z pair1 smoke phoenix-bandit/caddy/T1/R1002: exit 0
+2026-12-04T07:16:12Z pair1 serving phoenix-bandit/caddy/T1/R1002 (pid 15217); warmup T1-phoenix-bandit-caddy-P0-C16-R1002
+2026-12-04T07:16:54Z pair1 T1-phoenix-bandit-caddy-P0-C16-R1002 pair1-run1 rps=1888 requests=28329 statuses={"200"=>28329} errors={}
+2026-12-04T07:17:32Z pair1 T1-phoenix-bandit-caddy-P0-C256-R1002 pair1-run1 rps=1319 requests=19908 statuses={"200"=>19908} errors={}
+2026-12-04T07:18:05Z pair1 T1-phoenix-bandit-caddy-P1-C16-R1002 pair1-run1 rps=1380 requests=20701 statuses={"200"=>20701} errors={}
+2026-12-04T07:18:31Z pair1 T1-phoenix-bandit-caddy-P1-C256-R1002 pair1-run1 FAILED nil can't be coerced into Float
+2026-12-04T07:18:34Z pair1 smoke kemal/own/T1/R1002: exit 0
+2026-12-04T07:18:34Z pair1 serving kemal/own/T1/R1002 (pid 18703); warmup T1-kemal-own-P0-C16-R1002
+2026-12-04T07:19:16Z pair1 T1-kemal-own-P0-C16-R1002 pair1-run1 rps=30887 requests=463442 statuses={"200"=>463442} errors={}
+2026-12-04T07:19:54Z pair1 T1-kemal-own-P0-C256-R1002 pair1-run1 rps=22898 requests=343780 statuses={"200"=>343780} errors={}
+2026-12-04T07:20:25Z pair1 T1-kemal-own-P1-C16-R1002 pair1-run1 rps=13549 requests=203271 statuses={"200"=>203271} errors={}
+2026-12-04T07:20:56Z pair1 T1-kemal-own-P1-C256-R1002 pair1-run1 rps=13132 requests=197363 statuses={"200"=>197363} errors={}
+2026-12-04T07:21:00Z pair1 smoke kemal/caddy/T1/R1002: exit 0
+2026-12-04T07:21:00Z pair1 serving kemal/caddy/T1/R1002 (pid 21915); warmup T1-kemal-caddy-P0-C16-R1002
+2026-12-04T07:21:43Z pair1 T1-kemal-caddy-P0-C16-R1002 pair1-run1 rps=5032 requests=75516 statuses={"200"=>75516} errors={}
+2026-12-04T07:22:21Z pair1 T1-kemal-caddy-P0-C256-R1002 pair1-run1 rps=2573 requests=38838 statuses={"200"=>38838} errors={}
+2026-12-04T07:22:52Z pair1 T1-kemal-caddy-P1-C16-R1002 pair1-run1 rps=3384 requests=50776 statuses={"200"=>50776} errors={}
+2026-12-04T07:23:23Z pair1 T1-kemal-caddy-P1-C256-R1002 pair1-run1 rps=1912 requests=28802 statuses={"200"=>28802} errors={}
+2026-12-04T07:23:29Z pair1 serving rails-puma/own/T1/R1002 (pid 25588); warmup T1-rails-puma-own-idle-R1002
+2026-12-04T07:24:05Z pair1 T1-rails-puma-own-idle-R1002 AT 1000 1000: target established=1000 rss=148608 kB available=169412 kB
+2026-12-04T07:24:32Z pair1 T1-rails-puma-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T07:24:37Z pair1 serving phoenix-bandit/own/T1/R1002 (pid 26690); warmup T1-phoenix-bandit-own-idle-R1002
+2026-12-04T07:25:14Z pair1 T1-phoenix-bandit-own-idle-R1002 AT 1000 1000: target established=1000 rss=240708 kB available=96776 kB
+2026-12-04T07:25:42Z pair1 T1-phoenix-bandit-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T07:25:44Z pair1 serving kemal/own/T1/R1002 (pid 27769); warmup T1-kemal-own-idle-R1002
+2026-12-04T07:26:20Z pair1 T1-kemal-own-idle-R1002 AT 1000 1000: target established=1000 rss=99420 kB available=181660 kB
+2026-12-04T07:26:47Z pair1 T1-kemal-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T07:26:53Z pair1 serving rails-puma/own/T1/R1002 (pid 28753); warmup T1-rails-puma-own-P1-C256-R1002
+2026-12-04T07:26:58Z pair1 profiling rails-puma/own/T1/R1002, pids 28753
+2026-12-04T07:27:26Z pair1 T1-rails-puma-own-P1-C256-R1002 profile written
+2026-12-04T07:27:31Z pair1 serving phoenix-bandit/own/T1/R1002 (pid 29514); warmup T1-phoenix-bandit-own-P1-C256-R1002
+2026-12-04T07:27:37Z pair1 profiling phoenix-bandit/own/T1/R1002, pids 29514,29554
+2026-12-04T07:28:05Z pair1 T1-phoenix-bandit-own-P1-C256-R1002 profile written
+2026-12-04T07:28:08Z pair1 serving kemal/own/T1/R1002 (pid 30339); warmup T1-kemal-own-P1-C256-R1002
+2026-12-04T07:28:13Z pair1 profiling kemal/own/T1/R1002, pids 30339
+2026-12-04T07:28:41Z pair1 T1-kemal-own-P1-C256-R1002 profile written
+2026-12-04T07:28:45Z pair1 serving kemal/caddy/T1/R1002 (pid 31086); warmup T1-kemal-caddy-P0-C16-R1002
+2026-12-04T07:28:51Z pair1 profiling kemal/caddy/T1/R1002, pids 31086,31152
+2026-12-04T07:29:18Z pair1 T1-kemal-caddy-P0-C16-R1002 profile written
+2026-12-04T07:29:19Z pair1 all cells done

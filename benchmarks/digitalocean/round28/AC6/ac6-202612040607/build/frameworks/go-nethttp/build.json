@@ -1,0 +1,14 @@
+{
+  "name": "go-nethttp",
+  "tarball": "go-nethttp.tar.gz",
+  "tarball_sha256": "3d816d4a885855e2b7f17f272791cb178b0a6a8165749d99e92b7ace07c5c107",
+  "tarball_bytes": 5801195,
+  "toolchain": {
+    "go": "go1.27.4"
+  },
+  "build_command": "CGO_ENABLED=0 go build -trimpath -o bin/go-nethttp .",
+  "source_commit": null,
+  "source_tree_clean": null,
+  "built_at": "2026-12-04T06:15:46Z",
+  "build_host": "Linux 6.8.0-149-generic x86_64"
+}

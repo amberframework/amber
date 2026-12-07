@@ -1,0 +1,124 @@
+{
+  "before": {
+    "raw": "@pid 27731\n@time 1796372976.303958281\n@clk 100\n@stat 27731 (kemal_server) S 1 27731 27731 0 -1 4194560 11781 137 40 1 9368 6340 0 0 20 0 2 0 274656 294973440 6643 18446744073709551615 109164156211200 109164157692445 140725149354368 0 0 0 0 4096 545342531 0 0 0 17 0 0 0 0 0 0 109164158266272 109164158305272 109165067956224 140725149355425 140725149355444 140725149355444 140725149355992 0\n@smaps Rss: 26700\n@smaps Pss: 24589\n@smaps Anonymous: 18036\n@unit amber-bench 27731 usage_usec=157090151 user_usec=93682739 system_usec=63407412 core_sched.force_idle_usec=0 \n@proc amber-bench 27731 kemal_server 26700 24589 18036\n@net rx_bytes 10016416460\n@net tx_bytes 5842422181\n@net rx_packets 25769339\n@net tx_packets 26100677\n@sockstat 5 0 0 6 233\n@meminfo MemTotal: 469220\n@meminfo MemFree: 139716\n@meminfo MemAvailable: 287936\n@meminfo Slab: 70280\n@meminfo SReclaimable: 27764\n@meminfo SUnreclaim: 42516\n@meminfo KernelStack: 2064\n@meminfo PageTables: 3032\n@established 0\n",
+    "smaps_kb": {
+      "rss": 26700,
+      "pss": 24589,
+      "anonymous": 18036
+    },
+    "net": {
+      "rx_bytes": 10016416460,
+      "tx_bytes": 5842422181,
+      "rx_packets": 25769339,
+      "tx_packets": 26100677
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 139716,
+      "MemAvailable": 287936,
+      "Slab": 70280,
+      "SReclaimable": 27764,
+      "SUnreclaim": 42516,
+      "KernelStack": 2064,
+      "PageTables": 3032
+    },
+    "units": {
+      "amber-bench": {
+        "main_pid": 27731,
+        "cpu_usage_usec": 157090151,
+        "cpu_user_usec": 93682739,
+        "cpu_system_usec": 63407412,
+        "processes": [
+          {
+            "pid": 27731,
+            "comm": "kemal_server",
+            "rss_kb": 26700,
+            "pss_kb": 24589,
+            "anonymous_kb": 18036
+          }
+        ]
+      }
+    },
+    "pid": 27731,
+    "time": 1796372976.3039582,
+    "clk_tck": 100,
+    "utime_ticks": 9368,
+    "stime_ticks": 6340,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 6,
+      "mem_pages": 233
+    },
+    "established": 0,
+    "tree": {
+      "processes": 1,
+      "rss_kb": 26700,
+      "pss_kb": 24589,
+      "anonymous_kb": 18036,
+      "cpu_usage_usec": 157090151
+    }
+  },
+  "after": {
+    "raw": "@pid 27731\n@time 1796373038.275999946\n@clk 100\n@stat 27731 (kemal_server) S 1 27731 27731 0 -1 4194560 20751 137 40 1 12987 8055 0 0 20 0 2 0 274656 1275166720 12658 18446744073709551615 109164156211200 109164157692445 140725149354368 0 0 0 0 4096 545342531 0 0 0 17 0 0 0 0 0 0 109164158266272 109164158305272 109165067956224 140725149355425 140725149355444 140725149355444 140725149355992 0\n@smaps Rss: 50624\n@smaps Pss: 48508\n@smaps Anonymous: 41960\n@unit amber-bench 27731 usage_usec=210433643 user_usec=129877358 system_usec=80556285 core_sched.force_idle_usec=0 \n@proc amber-bench 27731 kemal_server 50624 48507 41960\n@net rx_bytes 10360504490\n@net tx_bytes 6069042995\n@net rx_packets 26394263\n@net tx_packets 26785508\n@sockstat 5 0 0 6 233\n@meminfo MemTotal: 469220\n@meminfo MemFree: 87820\n@meminfo MemAvailable: 236104\n@meminfo Slab: 70280\n@meminfo SReclaimable: 27780\n@meminfo SUnreclaim: 42500\n@meminfo KernelStack: 2080\n@meminfo PageTables: 3692\n@established 0\n",
+    "smaps_kb": {
+      "rss": 50624,
+      "pss": 48508,
+      "anonymous": 41960
+    },
+    "net": {
+      "rx_bytes": 10360504490,
+      "tx_bytes": 6069042995,
+      "rx_packets": 26394263,
+      "tx_packets": 26785508
+    },
+    "meminfo_kb": {
+      "MemTotal": 469220,
+      "MemFree": 87820,
+      "MemAvailable": 236104,
+      "Slab": 70280,
+      "SReclaimable": 27780,
+      "SUnreclaim": 42500,
+      "KernelStack": 2080,
+      "PageTables": 3692
+    },
+    "units": {
+      "amber-bench": {
+        "main_pid": 27731,
+        "cpu_usage_usec": 210433643,
+        "cpu_user_usec": 129877358,
+        "cpu_system_usec": 80556285,
+        "processes": [
+          {
+            "pid": 27731,
+            "comm": "kemal_server",
+            "rss_kb": 50624,
+            "pss_kb": 48507,
+            "anonymous_kb": 41960
+          }
+        ]
+      }
+    },
+    "pid": 27731,
+    "time": 1796373038.276,
+    "clk_tck": 100,
+    "utime_ticks": 12987,
+    "stime_ticks": 8055,
+    "sockstat": {
+      "inuse": 5,
+      "orphan": 0,
+      "tw": 0,
+      "alloc": 6,
+      "mem_pages": 233
+    },
+    "established": 0,
+    "tree": {
+      "processes": 1,
+      "rss_kb": 50624,
+      "pss_kb": 48507,
+      "anonymous_kb": 41960,
+      "cpu_usage_usec": 210433643
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "method": "server utime+stime delta divided by full TLS 1.3 handshakes (each with one GET), from 16 concurrent `openssl s_time -connect 10.161.0.7:41019 -new -time 10 -www /bench/filler/0/1`",
+  "clk_tck": 100,
+  "utime_ticks": 45,
+  "stime_ticks": 37,
+  "cpu_seconds": 0.82,
+  "wall_seconds": 11.722188472747803,
+  "completed_requests": 8589,
+  "cpu_microseconds_per_request": 1232.934,
+  "main_process_cpu_microseconds_per_request": 95.471,
+  "units": {
+    "amber-bench": {
+      "cpu_usage_usec": 815670,
+      "cpu_user_usec": 442408,
+      "cpu_system_usec": 373261,
+      "cpu_microseconds_per_request": 94.967,
+      "main_pid_before": 8189,
+      "main_pid_after": 8189,
+      "processes_after": [
+        "kemal_server(8189)"
+      ]
+    },
+    "amber-bench-front": {
+      "cpu_usage_usec": 9773997,
+      "cpu_user_usec": 7785440,
+      "cpu_system_usec": 1988557,
+      "cpu_microseconds_per_request": 1137.967,
+      "main_pid_before": 8255,
+      "main_pid_after": 8255,
+      "processes_after": [
+        "caddy(8255)"
+      ]
+    }
+  },
+  "tree_cpu_usage_usec": 10589667,
+  "tree_cpu_microseconds_per_request": 1232.934,
+  "connections_per_second": 784.0,
+  "clients_wall_seconds": 10.96,
+  "clients": 16,
+  "command": "openssl s_time -connect 10.161.0.7:41019 -new -time 10 -www /bench/filler/0/1"
+}
