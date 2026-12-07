@@ -18,9 +18,20 @@ describe HTTP::Headers do
       checked["Via"].should eq "1.1 proxy"
     end
 
-    it "hands a pseudo-header name to #add, which refuses it" do
-      expect_raises(ArgumentError) do
-        HTTP::Headers.new.add_field_checked_by_http2_core(":path", "/")
+    it "hands a pseudo-header name to #add, so it is refused exactly when #add refuses it" do
+      # Crystal 1.20's #add takes any name; later versions refuse a non-token.
+      added = HTTP::Headers.new
+      add_error = begin
+        added.add(":path", "/")
+        nil
+      rescue error : ArgumentError
+        error
+      end
+      checked = HTTP::Headers.new
+      if add_error
+        expect_raises(ArgumentError) { checked.add_field_checked_by_http2_core(":path", "/") }
+      else
+        checked.add_field_checked_by_http2_core(":path", "/").should eq added
       end
     end
   end
