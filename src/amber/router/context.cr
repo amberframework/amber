@@ -94,7 +94,7 @@ class HTTP::Server::Context
 
   {% for method in METHODS %}
   def {{method.id}}?
-    request.method == "{{method.id}}"
+    request.method == {{method.id.stringify.upcase}}
   end
   {% end %}
 

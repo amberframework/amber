@@ -107,14 +107,12 @@ module Amber
         match(http_verb, request.path, request)
       end
 
-      private LOWERCASE_A = 'a'.ord.to_u8
-      private LOWERCASE_Z = 'z'.ord.to_u8
-
+      # A route's verb is drawn in lowercase and answers the same name in
+      # uppercase ASCII letters. Any other character in a request's method
+      # (a lowercase letter, or a letter outside ASCII that a case conversion
+      # would turn into one) names a different method.
       private def names_a_routable_method?(request_method : String) : Bool
-        request_method.each_byte do |byte|
-          return false if LOWERCASE_A <= byte <= LOWERCASE_Z
-        end
-        true
+        !request_method.empty? && request_method.each_char.all?(&.ascii_uppercase?)
       end
 
       def match_by_controller_action(controller, action)
