@@ -45,8 +45,14 @@ crystal spec
 amber watch
 ```
 
-The generated project uses ECR. Amber CLI 2.0.21 pins it to `2.0.0-beta.17`;
-set `version: 2.0.0-beta.19` in its `shard.yml` to use the current beta. See the
+The generated project uses ECR. Amber CLI 2.0.21 pins it to `2.0.0-beta.17` with
+a `commit:` line; replace that `commit:` line with `version: 2.0.0-beta.19` in
+its `shard.yml` to use the current beta, run `minecart update amber`, and check
+that `shard.lock` lists `amber` at `2.0.0-beta.19`. With both lines present,
+Minecart uses the commit and the app stays on the old release. A MySQL app
+moves to crystal-mysql 0.21.0 in the same step, as
+[Upgrading](../RELEASE_NOTES_V2_BETA19.md#upgrading) in the release notes
+shows. See the
 [beta installation guide](beta-installation.md) for direct binary installation,
 supported platforms, and the exact verification procedure. New web apps use
 Grant with SQLite and Micrate migrations by default. Authentication generators

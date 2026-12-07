@@ -12,7 +12,8 @@ notes. The release also fixes header and media-type `api_version` routing
 (#1557), `Amber::Jobs` (#1565) and `respond_with` content negotiation
 (#1560); runs WebSockets over HTTP/2; and brings an HTTP/2 request and
 tunnel close to HTTP/1.1's cost. Amber moves to Mica 0.10.1 and Beryl
-0.2.9, and Grant 0.31.0 is the Grant release that pairs with this beta.
+0.2.9, and Grant 0.31.0 is the Grant release that pairs with this beta. A
+MySQL app moves to crystal-mysql 0.21.0, on Beryl 0.2.9, in the same step.
 Amber CLI 2.0.21 still pins 2.0.0-beta.17. Notes:
 `RELEASE_NOTES_V2_BETA19.md`.
 
@@ -113,11 +114,11 @@ Amber CLI 2.0.21 still pins 2.0.0-beta.17. Notes:
   and `*/*`, and not a suffixed type such as `application/ld+json`. The
   constraint reads each comma-separated entry of the `Accept` header in
   place, ignoring case, and matches the whole media type: the type itself,
-  or the type followed by a `+suffix`. With a version, `v1` no longer
+  or, with a version, the type followed by a `+suffix`. With a version, `v1` no longer
   matches `application/vnd.myapp.v10+json`, and
   `application/vnd.myapp.v1.compact+json` no longer reaches v1; a
-  versioned constraint never matches a wildcard. An entry with `q=0`
-  refuses the type.
+  versioned constraint never matches a wildcard. An entry with `q=0` never
+  matches.
 
 - **`Amber::Jobs`: custom adapters, registration, envelopes, dead letters,
   settings and backoff (#1565).**
@@ -149,6 +150,29 @@ Amber CLI 2.0.21 still pins 2.0.0-beta.17. Notes:
     days) from attempt 20 on; attempt 31 used to raise `OverflowError`. A
     job's own `retry_backoff` that raises is logged, and the default
     backoff is used.
+
+- **String and Number extensions, `highlight`, `FileEncryptor` and the
+  amber-lsp rule pack (#1591, #1571).** Contributed by Renich Bon Ciric
+  (@renich).
+  - `String#excludes?` returns true when the value is absent (it returned
+    the opposite), and `String#ipv6?` tests for IPv6 addresses (it tested
+    for credit card numbers). Review code that calls either.
+  - `Number#gt?` exists (a typo had defined it as `self?`), so `lteq?`
+    compiles. `lteq?` and `gteq?` use `<=` and `>=`, so a comparison with
+    `Float64::NAN` is false.
+  - `highlight` matches the phrase against the raw text and escapes the
+    output, so a phrase such as `amp`, or an empty one, no longer splits an
+    HTML entity.
+  - `FileEncryptor.read` and `.encryption_key` close their files at once.
+    `.encryption_key` raises `EncryptionKeyMissing` only for an `IO::Error`;
+    any other error passes through.
+  - Five `line_regex` rules in `.amber-lsp/packs/amber_v2.yml` now match a
+    line that starts with the flagged code and skip code named in a comment
+    at the end of a line.
+
+- **Schema DSL `validates` and `validates_if` compile in top-level schemas
+  (#1549, #1486).** Block arguments and constants resolve for a schema
+  declared outside `Amber::Schema`. Contributed by @renich.
 
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When

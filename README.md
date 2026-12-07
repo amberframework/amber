@@ -128,8 +128,13 @@ amber watch
 ```
 
 Amber CLI 2.0.21 still writes `2.0.0-beta.17` into the generated `shard.yml`;
-the CLI release that pins this beta changes that. To use this beta now, set
-the pin and run `minecart update amber`:
+the CLI release that pins this beta changes that. To use this beta
+now, replace `amber`'s `commit:` line with the `version:` below, run
+`minecart update amber`, and check that `shard.lock` lists `amber` at
+`2.0.0-beta.19`. Remove the `commit:` line: when both are present, Minecart
+uses the commit and the app stays on the old release. A MySQL app moves to
+crystal-mysql 0.21.0 in the same step, as
+[Upgrading](RELEASE_NOTES_V2_BETA19.md#upgrading) in the release notes shows.
 
 ```yaml
 dependencies:

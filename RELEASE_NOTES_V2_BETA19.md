@@ -15,10 +15,13 @@ an application may need. The release also brings:
   letters, YAML settings and backoff (#1565).
 - `respond_with` content negotiation as RFC 9110 describes it, with all six
   formats (#1560).
+- Fixes to the String and Number extensions, `highlight`, `FileEncryptor`
+  and the amber-lsp rule pack (#1571), contributed by Renich Bon Ciric
+  (@renich).
 - WebSockets over HTTP/2, and HTTP/2 requests and tunnels that cost about
   what HTTP/1.1 costs.
 - Mica 0.10.1 and Beryl 0.2.9. Grant 0.31.0 is the Grant release that pairs
-  with this beta.
+  with this beta, and crystal-mysql 0.21.0 the MySQL driver release.
 
 The current Amber CLI is 2.0.21, which still generates apps pinned to
 2.0.0-beta.17. Move an app to this beta by hand (see Upgrading).
@@ -100,10 +103,6 @@ Each entry says what changed and what an application does about it.
 
 ## Fixes
 
-Each fix below is one `###` block. A fix added before the tag goes in as one
-more block above the marker at the end of this section, with its line in
-"Also merged" moved here.
-
 ### `api_version` on a shared path reaches every version (#1557, #1582)
 
 Each `api_version` block with `strategy: :header` or `:media_type` draws the
@@ -129,8 +128,8 @@ the first was unreachable.
   `application/ld+json`.
 - The constraint reads each comma-separated entry of the `Accept` header in
   place, ignoring case. An entry matches when it names the whole expected
-  media type, or that type followed by a `+suffix`. An entry with `q=0`
-  refuses the type.
+  media type or, with a version, that type followed by a `+suffix`. An
+  entry with `q=0` never matches.
 - **Behavior change for versioned media types:** the versioned constraint
   now matches the whole media type. `v1` no longer matches
   `application/vnd.myapp.v10+json`, and
@@ -204,6 +203,35 @@ acceptable:
 A request with no `Accept` header, an empty one, or `*/*` still gets the
 first declared format.
 
+### Extensions, `highlight`, `FileEncryptor` and the rule pack (#1571, #1591)
+
+Contributed by Renich Bon Ciric (@renich).
+
+**Two String methods change their answers.** Review code that calls them:
+- `String#excludes?` returned true when the string contained the value. It
+  now returns true when the value is absent.
+- `String#ipv6?` tested for credit card numbers. It now tests for IPv6
+  addresses.
+
+The other changes:
+- `Number#gt?` exists; a typo had defined it as `self?`, so `lteq?`, which
+  called it, did not compile. `lteq?` and `gteq?` now use `<=` and `>=`, so a
+  comparison with `Float64::NAN` is false (`gteq?` used to answer true).
+- `highlight` matches the phrase against the raw text and escapes the
+  output. Highlighting `amp` in `a & b` used to put a `<mark>` inside
+  `&amp;`; it now leaves the entity whole. An empty phrase no longer splits
+  entities either.
+- `Amber::Support::FileEncryptor.read` and `.encryption_key` close their
+  files at once instead of leaving them to the garbage collector.
+  `.encryption_key` raises `EncryptionKeyMissing` only for an `IO::Error`
+  (a missing, unreadable or empty key file); any other error passes
+  through.
+- Five rules in `.amber-lsp/packs/amber_v2.yml` (`models-inherit-grant`,
+  `security-headers-pipe`, `views-are-ecr`, `json-perimeter` and
+  `narrow-nil`) now also match a line that starts with the flagged code,
+  such as `JSON.parse(body)`, and skip code named in a comment at the end of
+  a line. `amber-lsp` may report lines it missed before.
+
 ### Benchmarks: the Round 28 Rails app's Gemfile (#1588)
 
 The Round 28 Rails benchmark app's Gemfile drops the `tzinfo-data` gem,
@@ -211,13 +239,10 @@ which had no version and no checksum and was never resolved for the
 benchmark's one platform. No locked gem or checksum changes. Applications
 are not affected.
 
-<!-- ADD-PR-HERE: add one "### Title (#PR)" block per fix merged before the
-tag (the public ports of #1558/#1559, #1593, #1594 and follow-ups), above
-this line, and add its CHANGELOG entry under 2.0.0-beta.19. -->
-
 ## Also merged
 
-Merged into `v2-dev` since 2.0.0-beta.18. The CHANGELOG has the details.
+Merged into `v2-dev` since 2.0.0-beta.18. The CHANGELOG has the
+details of the larger changes.
 
 HTTP/2 and WebSockets:
 - #1520 WebSockets over HTTP/2 (RFC 8441 extended CONNECT), on by default
@@ -284,13 +309,17 @@ Dependencies, specs, benchmarks and docs:
 
 Use Amber CLI 2.0.21 for new apps. It writes `2.0.0-beta.17` and Grant
 0.30.0. To move a new or existing app to this beta:
-1. Set `version: 2.0.0-beta.19` for `amber` in `shard.yml`.
+1. In `shard.yml`, replace `amber`'s `commit:` line with
+   `version: 2.0.0-beta.19`. Remove the `commit:` line: when both are
+   present, Minecart uses the commit and the app stays on the old release.
 2. Move `grant` (`github: crimson-knight/grant`) to
    `commit: 09632db4198bf62cca7a8517f8800600d54bd803 # v0.31.0`.
 3. If the app lists `mica` or `beryl` itself, set them to Amber's exact
    versions, `0.10.1` and `0.2.9`.
-4. Run `minecart update amber grant`.
-5. Run `minecart install --frozen` from then on.
+4. Run `minecart update amber grant`. A MySQL app first moves `mysql` too
+   (see "MySQL apps" below) and runs `minecart update amber grant mysql`.
+5. Check that `shard.lock` lists `amber` at `2.0.0-beta.19`.
+6. Run `minecart install --frozen` from then on.
 
 **Grant 0.31.0 pairs with this beta.** It depends on Mica 0.10.1 and
 Beryl 0.2.9, the versions this beta pins, so the app installs one Mica and
@@ -306,12 +335,16 @@ read "Check your data" in the
 - `mica` 0.10.1, `sha256-v2:f283dfc5c5f0886f99641ab9b25b5ea33732b1ef2654b50f6948a8dd23c6e6f8`
 
 **MySQL apps.** crystal-mysql 0.20.0 requires Beryl 0.2.6, so it cannot
-resolve next to this beta's Beryl 0.2.9. The crystal-mysql change to Beryl
-0.2.9 is merged (crimson-knight/crystal-mysql#11) and awaits its release.
-<!-- FILL-AT-TAG: the crystal-mysql release on Beryl 0.2.9 (version and
-40-hex commit), as "pin `mysql` to `commit: <sha> # <version>`, then run
-`minecart update amber grant mysql`". --> Apps on PostgreSQL or SQLite need
-no other change.
+resolve next to this beta's Beryl 0.2.9. A MySQL app moves to
+[crystal-mysql 0.21.0](https://github.com/crimson-knight/crystal-mysql/releases/tag/v0.21.0),
+which requires Beryl 0.2.9, in the same step as this beta. In `shard.yml`,
+pin `mysql` (`github: crimson-knight/crystal-mysql`) to
+`commit: e6c287273a1cae8dc36d30d44e0584f9c5838069 # v0.21.0`, then run
+`minecart update amber grant mysql`. `shard.lock` records:
+- `mysql` 0.21.0, `sha256-v2:8f7708fcb5cf5658112b462fa169559daf058eea5ce58b4edd645c3999748558`
+  (tree `9d9bc6766ade7522457551d4d693615278b93391`)
+
+Apps on PostgreSQL or SQLite need no other change.
 
 **Behavior an app on 2.0.0-beta.18 sees without setting anything**, besides
 the upgrade notes above:
@@ -321,6 +354,14 @@ the upgrade notes above:
   proxy's upstream idle timeout must be shorter than Amber's; the CHANGELOG
   entry lists common proxy defaults. Set `keep_alive_timeout_seconds: 0` to
   hold idle connections with no limit.
+- `HTTPServerWithConnectionLimits` built without `timeouts` now applies the
+  150-second keep-alive timeout.
+- A server that binds more limited listeners than `max_connections` raises
+  `ConfigurationError` at bind.
+- HTTP/1.1 requests cost more CPU: the keep-alive deadline takes about 5% of
+  throughput on a hello route (#1540), and the cross-request safety fixes
+  measured 3.3-9.2% more CPU on the $4 droplet (#1529; follow-ups in #1530).
+  Each figure was measured on its own pull request.
 - The HTTPS listener's default key exchange groups are `X25519MLKEM768`,
   `x25519`, `secp256r1`. List `x25519` and `secp256r1` for classical groups
   only.
@@ -330,7 +371,8 @@ the upgrade notes above:
 - `Amber::HTTP2::Client` verbs return `Amber::HTTP2::Client::Response`, a
   subclass of `HTTP::Client::Response`. The constants
   `Amber::HTTP2::ServeConnection::READ_BUFFER_BYTESIZE`,
-  `MAX_IDLE_HTTP1_SESSIONS` and `MAX_HTTP1_DRAIN_BYTESIZE` are removed.
+  `Amber::HTTP2::Client::MAX_IDLE_HTTP1_SESSIONS` and
+  `Amber::HTTP2::Client::MAX_HTTP1_DRAIN_BYTESIZE` are removed.
 
 ## Credit
 
