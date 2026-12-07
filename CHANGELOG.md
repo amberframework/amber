@@ -5,10 +5,12 @@
 - **Mica 0.10.1 and Beryl 0.2.9.** Mica 0.10.1: an HTTP/2 tunnel's direct
   DATA send on a lone stream finds its stream without a table lookup.
   Beryl 0.2.9: `Beryl::TLS::Socket#flush` takes the write lock once instead
-  of three times, on HTTP/1.1 and HTTP/2 alike; it also ships the CNSA 2.0
-  profile and ML-DSA certificate verification, and moves session tickets to
-  format 3, so tickets issued by 0.2.8 get a full handshake and servers on
-  0.2.8 and 0.2.9 sharing a ticket key refuse each other's tickets.
+  of three times, on HTTP/1.1 and HTTP/2 alike. Amber's outbound TLS (the
+  HTTP/2 client and the mailer) now also accepts a server certificate chain
+  signed with ML-DSA. Amber apps see no session ticket change: Amber gives
+  each TLS context its own random ticket key, so tickets already end with
+  the process. Beryl's CNSA 2.0 profile and ML-KEM-1024 are Beryl
+  settings and are not offered through `server.ssl`.
 
 - **An outbound WebSocket message over HTTP/2 is copied twice and takes
   two locks, as over HTTP/1.1.** `BoundedProtocol` hands a flushed server
