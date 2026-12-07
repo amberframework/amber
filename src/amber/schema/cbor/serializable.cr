@@ -288,12 +288,14 @@ module Amber::Schema::CBOR
   # Decodes one CBOR document from *io* into *type*. With
   # *max_document_body_bytes*, a longer body raises
   # `Amber::Exceptions::ParameterLimitExceeded`.
+  # `HTTP::Server::ClientError` goes through untouched (see
+  # `Amber::Pipe::Error#call`).
   def decode_typed(type : T.class, io : IO, max_document_body_bytes : Int32? = nil) : T forall T
     reader = Reader.new(io, document_limit: max_document_body_bytes)
     value = read_typed(reader, T, reader.read_initial_byte, 0)
     reader.finish!
     value
-  rescue ex : DecodeError | Amber::Exceptions::ParameterLimitExceeded
+  rescue ex : DecodeError | Amber::Exceptions::ParameterLimitExceeded | HTTP::Server::ClientError
     raise ex
   rescue ex
     raise DecodeError.new(ex.message || "malformed document")

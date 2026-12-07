@@ -17,6 +17,16 @@ module Amber
     class TCPListener < TCPServer
       property? tcp_nodelay : Bool = true
 
+      # The backlog this listener asked the kernel for (`server.listen_backlog`).
+      # The kernel caps the queue it keeps at `kern.ipc.somaxconn` (macOS) or
+      # `net.core.somaxconn` (Linux).
+      getter listen_backlog : Int32
+
+      def initialize(host : String, port : Int, backlog : Int = SOMAXCONN, dns_timeout = nil, reuse_port : Bool = false)
+        @listen_backlog = backlog.to_i32
+        super(host, port, backlog, dns_timeout, reuse_port)
+      end
+
       def accept? : TCPSocket?
         socket = super
         set_tcp_nodelay(socket) if socket && tcp_nodelay?

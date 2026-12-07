@@ -10,6 +10,11 @@ require "../src/amber"
 # `--hpack-table-size` and `--max-concurrent-streams` set the HTTP/2 SETTINGS the server
 # advertises, and `--trim-response-headers` answers the filler routes (the P0 health check)
 # with an empty body (benchmarks/digitalocean/round28/AC3/HEADERS.md).
+# Card AC12 serves both transports through Amber's own server, as an app does: HTTP/1.1 through
+# `Amber::HTTP2::DualProtocolServer` with HTTP/2 off (Amber's request loop), and request slots
+# under `server.request_slots`, read from the `AMBER_SERVER_REQUEST_SLOTS_*` environment
+# overrides through the same configuration path an app uses. A SLOTS line before READY states
+# the setting.
 {% if flag?(:benchmark_tls_openssl) %}
   require "openssl"
 
@@ -206,15 +211,18 @@ module Amber::Benchmarks::SchemaContractHTTP
   # tab-separated line of collector statistics to `path`, so the Round 28
   # harness can read allocation per request without adding a route to the
   # measured table. Columns: unix_ms, heap_size, free_bytes, unmapped_bytes,
-  # bytes_since_gc, total_bytes, gc_no.
-  def record_collector_statistics_on_signal(path : String) : Nil
+  # bytes_since_gc, total_bytes, gc_no, slot_miss (responses that found the
+  # request slot pool empty; 0 with request slots off).
+  def record_collector_statistics_on_signal(path : String, request_slot_pool : Amber::Server::RequestSlotPool? = nil) : Nil
     {% if flag?(:benchmark_diagnostics) %}
       Signal::USR1.trap do
         stats = GC.stats
         collections = GC.prof_stats.gc_no
         File.open(path, "a") do |file|
           file << Time.utc.to_unix_ms << '\t' << stats.heap_size << '\t' << stats.free_bytes << '\t'
-          file << stats.unmapped_bytes << '\t' << stats.bytes_since_gc << '\t' << stats.total_bytes << '\t' << collections << '\n'
+          slot_miss_count = request_slot_pool ? request_slot_pool.slot_miss_count : 0_i64
+          file << stats.unmapped_bytes << '\t' << stats.bytes_since_gc << '\t' << stats.total_bytes << '\t' << collections
+          file << '\t' << slot_miss_count << '\n'
         end
       end
     {% end %}
@@ -365,14 +373,30 @@ module Amber::Benchmarks::SchemaContractHTTP
     end
   {% end %}
 
-  # Returns the server for *settings*: Amber's HTTP/2 server for `--http2`, else stdlib's
-  # HTTP/1.1 server (AC0 and AC1).
-  def http_server(pipeline : HTTP::Handler, settings : ServerSettings) : HTTP::Server
-    if settings.serves_http2
-      Amber::HTTP2::DualProtocolServer.new(pipeline, settings.http2_config)
-    else
-      HTTP::Server.new(pipeline)
-    end
+  # The `server.request_slots` settings an app started in this environment would have: the
+  # defaults with the `AMBER_SERVER_REQUEST_SLOTS_*` environment overrides applied, validated.
+  def request_slots_config : Amber::Configuration::RequestSlotsConfig
+    app_config = Amber::Configuration::AppConfig.new
+    Amber::Configuration::EnvOverride.apply_all(app_config)
+    request_slots = app_config.server.request_slots
+    request_slots.validate!
+    request_slots
+  end
+
+  # Returns Amber's server for *settings*, as an app runs it: HTTP/2 by ALPN and prior-knowledge
+  # h2c for `--http2`, else HTTP/1.1 only, both through Amber's request loop, with
+  # *request_slot_pool* (nil with request slots off).
+  def http_server(pipeline : HTTP::Handler, settings : ServerSettings, request_slots : Amber::Configuration::RequestSlotsConfig,
+                  request_slot_pool : Amber::Server::RequestSlotPool?) : HTTP::Server
+    buffer_bytesize = request_slot_pool ? request_slot_pool.buffer_bytesize : request_slots.buffer_bytesize
+    http2_config = if settings.serves_http2
+                     settings.http2_config
+                   else
+                     config = Amber::Configuration::HTTP2Config.new
+                     config.enabled = false
+                     config
+                   end
+    Amber::HTTP2::DualProtocolServer.new(pipeline, http2_config, request_slot_pool, buffer_bytesize)
   end
 
   def run(host : String, port : Int32, filler_routes : Int32, payload_directory : String?, gc_stats_path : String? = nil,
@@ -383,12 +407,14 @@ module Amber::Benchmarks::SchemaContractHTTP
     install_routes(filler_routes, settings.trims_response_headers)
     raise ArgumentError.new("--shadowed-routes cannot exceed --filler-routes") if shadowed_routes > filler_routes
     install_shadowed_routes(shadowed_routes)
-    record_collector_statistics_on_signal(gc_stats_path) if gc_stats_path
+    request_slots = request_slots_config
+    request_slot_pool = Amber::Server.instance.build_request_slot_pool(request_slots, 0)
+    record_collector_statistics_on_signal(gc_stats_path, request_slot_pool) if gc_stats_path
     install_memory_census(memory_census_path) if memory_census_path
 
     pipeline = Amber::Pipe::Pipeline.new
     pipeline.prepare_pipelines
-    server = http_server(pipeline, settings)
+    server = http_server(pipeline, settings, request_slots, request_slot_pool)
     transport = "http"
     address = if tls_key_file && tls_cert_file
                 transport = "https"
@@ -403,6 +429,7 @@ module Amber::Benchmarks::SchemaContractHTTP
       io << " scope=full_http_schema_contract transport=" << transport << " tls_library=" << tls_library
       settings.describe(io)
     end
+    STDOUT.puts "SLOTS #{Amber::Server.describe_request_slots(request_slots, request_slot_pool)}"
     STDOUT.puts ready_line
     STDOUT.flush
     server.listen

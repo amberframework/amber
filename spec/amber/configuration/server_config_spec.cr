@@ -14,6 +14,26 @@ module Amber::Configuration
         config.tcp_nodelay?.should be_true
       end
 
+      it "has a 4,096 backlog, no connection limit, and a 150 s keep-alive idle timeout as its only deadline" do
+        config = ServerConfig.new
+        config.listen_backlog.should eq 4_096
+        config.max_connections.should eq 0
+        config.keep_alive_timeout_seconds.should eq 150
+        ServerConfig::DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS.should eq 150
+        config.keep_alive_timeout_under_pressure_seconds.should eq 0
+        config.request_head_timeout_seconds.should eq 0
+        config.request_body_timeout_seconds.should eq 0
+        config.write_timeout_seconds.should eq 0
+        config.gc_free_space_divisor.should eq 0
+      end
+
+      it "leaves the collector's heap uncapped and its collections whole" do
+        config = ServerConfig.new
+        config.gc_max_heap_mib.should eq 0
+        config.gc_incremental?.should be_false
+        config.gc_pause_target_ms.should eq 0
+      end
+
       it "trusts only loopback proxies" do
         ServerConfig.new.trusted_proxies.should eq ["127.0.0.0/8", "::1"]
       end
@@ -197,6 +217,155 @@ module Amber::Configuration
     end
 
     describe "#validate!" do
+      it "reads listen_backlog, max_connections and gc_free_space_divisor from YAML" do
+        config = ServerConfig.from_yaml(<<-YAML)
+        listen_backlog: 1024
+        max_connections: 500
+        gc_free_space_divisor: 1
+        YAML
+
+        config.listen_backlog.should eq 1_024
+        config.max_connections.should eq 500
+        config.gc_free_space_divisor.should eq 1
+      end
+
+      it "accepts max_connections 0, which removes the limit" do
+        config = ServerConfig.new
+        config.max_connections = 0
+        config.validate!
+      end
+
+      it "rejects a negative max_connections" do
+        config = ServerConfig.new
+        config.max_connections = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be 0/) do
+          config.validate!
+        end
+      end
+
+      it "rejects a listen_backlog outside 1 to 65535" do
+        {0, 65_536}.each do |listen_backlog|
+          config = ServerConfig.new
+          config.listen_backlog = listen_backlog
+          expect_raises(Amber::Exceptions::ConfigurationError, /listen_backlog must be between 1 and 65535/) do
+            config.validate!
+          end
+        end
+      end
+
+      it "reads the keep-alive, request head, request body and write timeouts from YAML" do
+        config = ServerConfig.from_yaml(<<-YAML)
+        max_connections: 2000
+        keep_alive_timeout_seconds: 60
+        keep_alive_timeout_under_pressure_seconds: 5
+        request_head_timeout_seconds: 10
+        request_body_timeout_seconds: 30
+        write_timeout_seconds: 30
+        YAML
+
+        config.keep_alive_timeout_seconds.should eq 60
+        config.keep_alive_timeout_under_pressure_seconds.should eq 5
+        config.request_head_timeout_seconds.should eq 10
+        config.request_body_timeout_seconds.should eq 30
+        config.write_timeout_seconds.should eq 30
+        config.validate!
+      end
+
+      it "rejects keep_alive_timeout_under_pressure_seconds without max_connections" do
+        config = ServerConfig.new
+        config.keep_alive_timeout_under_pressure_seconds = 5
+        expect_raises(Amber::Exceptions::ConfigurationError, /keep_alive_timeout_under_pressure_seconds needs server.max_connections above 0/) do
+          config.validate!
+        end
+
+        config.max_connections = 2_000
+        config.validate!
+      end
+
+      it "rejects a negative connection timeout" do
+        config = ServerConfig.new
+        config.keep_alive_timeout_seconds = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /keep_alive_timeout_seconds must be 0/) do
+          config.validate!
+        end
+
+        config = ServerConfig.new
+        config.keep_alive_timeout_under_pressure_seconds = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /keep_alive_timeout_under_pressure_seconds must be 0/) do
+          config.validate!
+        end
+
+        config = ServerConfig.new
+        config.request_head_timeout_seconds = -5
+        expect_raises(Amber::Exceptions::ConfigurationError, /request_head_timeout_seconds must be 0/) do
+          config.validate!
+        end
+
+        config = ServerConfig.new
+        config.write_timeout_seconds = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /write_timeout_seconds must be 0/) do
+          config.validate!
+        end
+
+        config = ServerConfig.new
+        config.request_body_timeout_seconds = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /request_body_timeout_seconds must be 0/) do
+          config.validate!
+        end
+      end
+
+      it "checks connection settings changed after loading, through check_connection_settings!" do
+        config = ServerConfig.new
+        config.validate!
+        config.max_connections = -3
+        expect_raises(Amber::Exceptions::ConfigurationError, /max_connections must be 0/) do
+          config.check_connection_settings!
+        end
+      end
+
+      it "reads gc_max_heap_mib, gc_incremental and gc_pause_target_ms from YAML" do
+        config = ServerConfig.from_yaml(<<-YAML)
+        gc_max_heap_mib: 320
+        gc_incremental: true
+        gc_pause_target_ms: 5
+        YAML
+
+        config.gc_max_heap_mib.should eq 320
+        config.gc_incremental?.should be_true
+        config.gc_pause_target_ms.should eq 5
+        config.validate!
+      end
+
+      it "rejects a negative gc_max_heap_mib or gc_pause_target_ms" do
+        config = ServerConfig.new
+        config.gc_max_heap_mib = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /gc_max_heap_mib must be 0 or more/) do
+          config.validate!
+        end
+        config = ServerConfig.new
+        config.gc_pause_target_ms = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /gc_pause_target_ms must be 0 or more/) do
+          config.validate!
+        end
+      end
+
+      it "rejects a gc_max_heap_mib below gc_initial_heap_mib" do
+        config = ServerConfig.new
+        config.gc_initial_heap_mib = 64
+        config.gc_max_heap_mib = 32
+        expect_raises(Amber::Exceptions::ConfigurationError, /gc_max_heap_mib \(32\) must be at least server.gc_initial_heap_mib \(64\)/) do
+          config.validate!
+        end
+      end
+
+      it "rejects a negative gc_free_space_divisor" do
+        config = ServerConfig.new
+        config.gc_free_space_divisor = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /gc_free_space_divisor must be 0 or more/) do
+          config.validate!
+        end
+      end
+
       it "raises on invalid port" do
         config = ServerConfig.new
         config.port = 0
@@ -264,6 +433,29 @@ module Amber::Configuration
         config.secret_key_base = "a-very-long-secret-key-that-is-at-least-32-chars"
         config.validate! # should not raise
       end
+
+      context "at the boundary: server.request_slots at its smallest and largest buffer" do
+        it "accepts buffer_bytesize 4,096 and 1,048,576 with count 16,384" do
+          {RequestSlotsConfig::MIN_BUFFER_BYTESIZE, RequestSlotsConfig::MAX_BUFFER_BYTESIZE}.each do |buffer_bytesize|
+            config = ServerConfig.new
+            config.request_slots.count = Amber::Server::RequestSlotPool::MAX_COUNT
+            config.request_slots.buffer_bytesize = buffer_bytesize
+            config.validate!.should be_nil
+          end
+        end
+      end
+
+      context "just past the boundary: server.request_slots one byte outside its buffer range" do
+        it "raises ConfigurationError naming server.request_slots.buffer_bytesize" do
+          {4_095, 1_048_577}.each do |buffer_bytesize|
+            config = ServerConfig.new
+            config.request_slots.buffer_bytesize = buffer_bytesize
+            expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
+              config.validate!
+            end
+          end
+        end
+      end
     end
   end
 
@@ -285,6 +477,74 @@ module Amber::Configuration
         config.key_file = "/path/to/key.pem"
         config.cert_file = "/path/to/cert.pem"
         config.is_enabled?.should be_true
+      end
+    end
+
+    describe "TLS settings" do
+      it "prefers AES-128-GCM and X25519MLKEM768 and sends one session ticket by default" do
+        config = SSLConfig.new
+        config.list_of_cipher_suites.first.should eq "TLS_AES_128_GCM_SHA256"
+        config.list_of_key_exchange_groups.should eq ["X25519MLKEM768", "x25519", "secp256r1"]
+        config.session_ticket_count.should eq 1
+        config.validate!
+      end
+
+      it "reads cipher_suites, key_exchange_groups and session_ticket_count from YAML" do
+        config = SSLConfig.from_yaml(<<-YAML)
+        cipher_suites: ["TLS_CHACHA20_POLY1305_SHA256"]
+        key_exchange_groups: ["secp256r1"]
+        session_ticket_count: 0
+        YAML
+
+        config.list_of_cipher_suites.should eq ["TLS_CHACHA20_POLY1305_SHA256"]
+        config.list_of_key_exchange_groups.should eq ["secp256r1"]
+        config.session_ticket_count.should eq 0
+      end
+
+      it "rejects a cipher suite Amber's TLS cannot run" do
+        config = SSLConfig.new
+        config.list_of_cipher_suites = ["TLS_RSA_WITH_AES_128_CBC_SHA"]
+        expect_raises(Amber::Exceptions::ConfigurationError, /cipher_suites entry "TLS_RSA_WITH_AES_128_CBC_SHA"/) do
+          config.validate!
+        end
+      end
+
+      it "accepts X25519MLKEM768 as a key exchange group" do
+        config = SSLConfig.from_yaml(%(key_exchange_groups: ["X25519MLKEM768", "x25519"]))
+        config.list_of_key_exchange_groups.should eq ["X25519MLKEM768", "x25519"]
+        config.validate!
+      end
+
+      it "rejects a key exchange group Amber's TLS cannot run" do
+        config = SSLConfig.new
+        config.list_of_key_exchange_groups = ["x448"]
+        expect_raises(Amber::Exceptions::ConfigurationError, /key_exchange_groups entry "x448"/) do
+          config.validate!
+        end
+      end
+
+      it "rejects an empty key exchange group list" do
+        config = SSLConfig.new
+        config.list_of_key_exchange_groups = [] of String
+        expect_raises(Amber::Exceptions::ConfigurationError, /key_exchange_groups must name at least one/) do
+          config.validate!
+        end
+      end
+
+      it "rejects a session ticket count above 16" do
+        config = SSLConfig.new
+        config.session_ticket_count = 17
+        expect_raises(Amber::Exceptions::ConfigurationError, /session_ticket_count must be between 0 and 16/) do
+          config.validate!
+        end
+      end
+
+      it "is checked when the server settings are validated" do
+        config = ServerConfig.new
+        config.ssl.session_ticket_count = -1
+        expect_raises(Amber::Exceptions::ConfigurationError, /session_ticket_count/) do
+          config.validate!
+        end
       end
     end
   end

@@ -48,6 +48,8 @@ module Amber::HTTP2
       @is_closing = false
       @is_over = false
       @liveness_ping_sent_at : Time::Instant? = nil
+      # Set once the server's first SETTINGS frame has arrived.
+      @has_received_settings = false
 
       # *tcp_socket* is the TCP connection under *socket* (the same object
       # in plaintext); closing shuts it down first, which wakes the reader.
@@ -86,8 +88,11 @@ module Amber::HTTP2
       # END_STREAM when *ends_stream*, a request without a body), waiting
       # for a free slot as long as *clock* allows. Raises
       # `UnusableConnectionError` when the connection stops taking streams
-      # first, or has used its last stream id.
-      def open_stream(list_of_headers : Array(HPACK::Header), ends_stream : Bool, clock : RequestClock) : Stream
+      # first, or has used its last stream id. A stream that
+      # *carries_tunnel* (a WebSocket session) gets its own wakeup for
+      # sending, since it has a fiber that receives while another sends.
+      def open_stream(list_of_headers : Array(HPACK::Header), ends_stream : Bool, clock : RequestClock,
+                      carries_tunnel : Bool = false) : Stream
         deadline = Time.instant + clock.next_wait
         loop do
           stream = nil
@@ -105,7 +110,7 @@ module Amber::HTTP2
               raise UnusableConnectionError.new("The HTTP/2 connection takes no new streams")
             end
             if has_free_slot?
-              stream = open_stream_now(list_of_headers, ends_stream)
+              stream = open_stream_now(list_of_headers, ends_stream, carries_tunnel)
             else
               @list_of_slot_waiters << waiter
             end
@@ -120,6 +125,29 @@ module Amber::HTTP2
           when timeout(Math.max(left, Time::Span.zero))
             @lock.synchronize { @list_of_slot_waiters.delete(waiter) }
             raise clock.timeout_error("No HTTP/2 stream became free")
+          end
+        end
+      end
+
+      # Waits, as long as *clock* allows, for the server's first SETTINGS
+      # frame, and returns whether it allows extended CONNECT
+      # (SETTINGS_ENABLE_CONNECT_PROTOCOL 1, RFC 8441 section 3).
+      def allows_extended_connect?(clock : RequestClock) : Bool
+        deadline = Time.instant + clock.next_wait
+        loop do
+          waiter = Channel(Nil).new(1)
+          @lock.synchronize do
+            return @core.peer_enable_connect_protocol? if @has_received_settings
+            raise ConnectionLostError.new("The HTTP/2 connection closed before the server's SETTINGS arrived") unless accepts_streams_now?
+            # Every read the reader fiber takes wakes the slot waiters.
+            @list_of_slot_waiters << waiter
+          end
+          left = deadline - Time.instant
+          select
+          when waiter.receive
+          when timeout(Math.max(left, Time::Span.zero))
+            @lock.synchronize { @list_of_slot_waiters.delete(waiter) }
+            raise clock.timeout_error("The server's HTTP/2 SETTINGS did not arrive")
           end
         end
       end
@@ -147,7 +175,7 @@ module Amber::HTTP2
           end
           wake_writer
           return true unless must_wait
-          unless stream.wait_for_wakeup(clock.next_wait)
+          unless stream.wait_for_send_wakeup(clock.next_wait)
             raise clock.timeout_error("The server opened no flow-control window on stream #{stream.id}")
           end
         end
@@ -157,9 +185,11 @@ module Amber::HTTP2
       end
 
       # Waits for the response's header block on *stream*, as long as
-      # *clock* allows.
+      # *clock* allows: its response head timeout, cut to what is left of
+      # its request timeout.
       def wait_for_response(stream : Stream, clock : RequestClock) : Array(HPACK::Header)
-        deadline = Time.instant + clock.next_wait
+        phase = RequestClock::Phase::AwaitingResponseHead
+        deadline = Time.instant + clock.next_wait(phase)
         loop do
           @lock.synchronize do
             if list_of_headers = stream.list_of_response_headers
@@ -169,7 +199,7 @@ module Amber::HTTP2
           end
           left = deadline - Time.instant
           if left <= Time::Span.zero || !stream.wait_for_wakeup(left)
-            raise clock.timeout_error("No HTTP/2 response arrived on stream #{stream.id}")
+            raise clock.timeout_error("No HTTP/2 response arrived on stream #{stream.id}", phase)
           end
         end
       end
@@ -201,11 +231,17 @@ module Amber::HTTP2
 
       # Called once a request is done with *stream*, whether its response
       # was read to the end or not. A stream still open is reset with
-      # CANCEL; body bytes left unread are credited back to the server.
+      # CANCEL; body bytes left unread are credited back to the server. A
+      # fiber still reading or sending on it (a WebSocket session aborted
+      # from another fiber) wakes and gets `StreamClosedError`.
       def release(stream : Stream) : Nil
         @lock.synchronize do
           return unless @streams.delete(stream.id)
           @list_of_streams_waiting_to_send.delete(stream)
+          # A read or a send waiting in another fiber (a WebSocket session)
+          # finds the stream gone at once.
+          stream.mark_released
+          stream.wake_all
           unless @is_over
             begin
               if @core.stream_state(stream.id).closed?
@@ -264,8 +300,8 @@ module Amber::HTTP2
       end
 
       # Runs under the lock.
-      private def open_stream_now(list_of_headers : Array(HPACK::Header), ends_stream : Bool) : Stream
-        stream = Stream.new(@core.next_stream_id)
+      private def open_stream_now(list_of_headers : Array(HPACK::Header), ends_stream : Bool, carries_tunnel : Bool) : Stream
+        stream = Stream.new(@core.next_stream_id, carries_tunnel)
         begin
           @core.send_headers(stream.id, list_of_headers, ends_stream)
         rescue error : H2::ConnectionStateError
@@ -313,6 +349,9 @@ module Amber::HTTP2
         end
         if failure = stream.failure
           raise failure
+        end
+        if stream.was_released?
+          raise StreamClosedError.new("HTTP/2 stream #{stream.id} was released by the client")
         end
       end
 
@@ -365,22 +404,23 @@ module Amber::HTTP2
         elsif event.is_a?(H2::StreamEnded)
           if stream = @streams[event.stream_id]?
             stream.mark_ended
-            stream.wake
+            stream.wake_all
           end
         elsif event.is_a?(H2::StreamReset)
           if stream = @streams[event.stream_id]?
             @list_of_streams_waiting_to_send.delete(stream)
             stream.mark_reset(event.error_code, event.error_code_value)
-            stream.wake
+            stream.wake_all
           end
         elsif event.is_a?(H2::WindowUpdated)
           if event.stream_id == 0
             wake_streams_waiting_to_send
           elsif stream = @streams[event.stream_id]?
             @list_of_streams_waiting_to_send.delete(stream)
-            stream.wake
+            stream.wake_sender
           end
         elsif event.is_a?(H2::SettingsChanged)
+          @has_received_settings = true
           wake_streams_waiting_to_send
         elsif event.is_a?(H2::ConnectionTerminated)
           end_connection(event)
@@ -424,7 +464,7 @@ module Amber::HTTP2
       private def fail_streams(error : Error) : Nil
         @streams.each_value do |stream|
           stream.fail(error) unless stream.has_ended? || stream.was_reset?
-          stream.wake
+          stream.wake_all
         end
         @list_of_streams_waiting_to_send.clear
         wake_slot_waiters
@@ -468,7 +508,7 @@ module Amber::HTTP2
 
       private def wake_streams_waiting_to_send : Nil
         return if @list_of_streams_waiting_to_send.empty?
-        @list_of_streams_waiting_to_send.each(&.wake)
+        @list_of_streams_waiting_to_send.each(&.wake_sender)
         @list_of_streams_waiting_to_send.clear
       end
 

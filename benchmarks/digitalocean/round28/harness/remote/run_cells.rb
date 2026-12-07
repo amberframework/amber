@@ -23,6 +23,7 @@ require "open3"
 require "fileutils"
 require "time"
 require_relative "h2load_report"
+require "shellwords"
 
 CONFIG = JSON.parse(File.read(ARGV.fetch(0)))
 TARGET = CONFIG.fetch("target_private")
@@ -134,7 +135,9 @@ def target_snapshot
     when "@gc"
       cols = rest.split("\t").map(&:to_i)
       snap["gc"] = {"unix_ms" => cols[0], "heap_size" => cols[1], "free_bytes" => cols[2], "unmapped_bytes" => cols[3],
-                    "bytes_since_gc" => cols[4], "total_bytes" => cols[5], "gc_no" => cols[6]}
+                    "bytes_since_gc" => cols[4], "total_bytes" => cols[5], "gc_no" => cols[6],
+                    # AC12: responses that found the request slot pool empty (servers before AC12 write 7 columns).
+                    "slot_miss" => cols[7]}
     end
   end
   snap
@@ -225,6 +228,9 @@ def run_split_load(cell, seconds, run_dir, captures_setup)
   threads.each(&:join)
   loads = list_of_generators.each_index.map { |i| JSON.parse(File.read(File.join(run_dir, "generators", "gen#{i + 1}", "load.json"))) }
   File.write(File.join(run_dir, "load.json"), JSON.pretty_generate(combine_generator_loads(loads)) + "\n")
+  if http2?(cell) # every generator's own h2load report, one after another
+    File.write(File.join(run_dir, "h2load.txt"), list_of_generators.each_index.map { |i| "== gen#{i + 1}\n" + File.read(File.join(run_dir, "generators", "gen#{i + 1}", "h2load.txt")) }.join("\n"))
+  end
   first_capture = File.join(run_dir, "generators", "gen1", "tls_handshakes.pcap")
   FileUtils.cp(first_capture, File.join(run_dir, "tls_handshakes.pcap")) if File.exist?(first_capture)
 end
@@ -279,7 +285,8 @@ def alloc_json(pre, post, requests)
   {"method" => "GC.stats total_bytes delta divided by completed requests (includes the sampler's once-a-second stats lines)",
    "total_bytes_delta" => bytes, "collections" => post["gc"]["gc_no"] - pre["gc"]["gc_no"], "completed_requests" => requests,
    "bytes_per_request" => requests.zero? ? nil : (bytes.to_f / requests).round(1),
-   "heap_size_before" => pre["gc"]["heap_size"], "heap_size_after" => post["gc"]["heap_size"]}
+   "heap_size_before" => pre["gc"]["heap_size"], "heap_size_after" => post["gc"]["heap_size"],
+   "slot_miss_delta" => post["gc"]["slot_miss"] && pre["gc"]["slot_miss"] ? post["gc"]["slot_miss"] - pre["gc"]["slot_miss"] : nil}
 end
 
 def per_connection_json(pre, smaps_path, sockstat_path, connections)
@@ -305,7 +312,7 @@ def gc_window(start_ms, finish_ms, path)
     ms = l.to_i
     ms >= start_ms && ms <= finish_ms
   end
-  File.write(path, "unix_ms\theap_size\tfree_bytes\tunmapped_bytes\tbytes_since_gc\ttotal_bytes\tgc_no\n" + lines.join)
+  File.write(path, "unix_ms\theap_size\tfree_bytes\tunmapped_bytes\tbytes_since_gc\ttotal_bytes\tgc_no\tslot_miss (AC12 servers only)\n" + lines.join)
 end
 
 def start_sampler(pid, sampler_dir)
@@ -463,7 +470,8 @@ def measured_run(cell, run_dir, first_of_variant, captures_setup = first_of_vari
   # A full handshake, with the certificate and its signature, on the P0 cells: oha's TLS client
   # resumes sessions (most ServerHellos in handshake/tls_handshakes.pcap carry pre_shared_key;
   # analyze.rb counts the share), so the new-connection run measures mostly resumed handshakes.
-  full_handshake_run(cell, run_dir, first_of_variant) if tls?(cell) && cell["payload"] == "P0" && cell["kind"] != "soak"
+  # A cells file may turn these off ("full_handshake_runs": false, AC12) when handshakes are not what it measures.
+  full_handshake_run(cell, run_dir, first_of_variant) if tls?(cell) && cell["payload"] == "P0" && cell["kind"] != "soak" && CONFIG.fetch("full_handshake_runs", true)
   tls_proof(cell, run_dir) if tls?(cell) && first_of_variant
   http2_probe(cell, run_dir) if http2?(cell) && first_of_variant
 
@@ -482,7 +490,7 @@ def server_arguments(cell)
   table = ROUTE_TABLES.fetch(cell["routes"])
   arguments = CONFIG.fetch("server_arguments") + ["--filler-routes=#{table["filler"]}", "--shadowed-routes=#{table["shadowed"]}"] +
               (tls?(cell) ? CONFIG.fetch("tls_arguments") : [])
-  # AC3: Amber's HTTP/2 server with room for 100 streams per connection, the cell's groups and
+  # AC3: Amber's HTTP/2 server with the session's max_concurrent_streams per connection (256 by default here; Amber's own default is 100), the cell's groups and
   # HPACK table, and the trimmed health-check reply.
   arguments += ["--http2", "--max-concurrent-streams=#{CONFIG.fetch("max_concurrent_streams")}"] if cell["http2_server"]
   arguments << "--tls-groups=#{cell["tls_groups"].join(",")}" if cell["tls_groups"] && tls?(cell)
@@ -497,16 +505,18 @@ end
 # at rest, and returns its pid.
 def start_server(unit, binary_file, cell)
   arguments = server_arguments(cell).join(" ")
+  # A cell's "server_env" sets the server process's environment (AC9: GC_INITIAL_HEAP_SIZE).
+  setenv = cell.fetch("server_env", {}).map { |key, value| Shellwords.escape("--setenv=#{key}=#{value}") }.join(" ")
   started = Time.now
   on_target("systemctl stop #{unit} 2>/dev/null; systemctl reset-failed #{unit} 2>/dev/null; rm -f #{GC_FILE} #{CENSUS_FILE} #{CENSUS_FILE}.label; " \
-            "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 /opt/amber-bench/bin/#{binary_file} #{arguments} >/dev/null; " \
+            "systemd-run --unit=#{unit} --property=LimitNOFILE=200000 #{setenv} /opt/amber-bench/bin/#{binary_file} #{arguments} >/dev/null; " \
             "for i in $(seq 1 240); do ss -Hltn '( sport = :#{PORT} )' | grep -q . && break; sleep 0.25; done")
   listening_seconds = (Time.now - started).round(2)
   pid = on_target("systemctl show -p MainPID --value #{unit}").strip.to_i
   raise "#{binary_file} did not start" if pid.zero?
   rest = on_target("sleep 1; awk '/^(Rss|Anonymous):/ {print $1 $2}' /proc/#{pid}/smaps_rollup; journalctl -u #{unit} --no-pager -o cat | grep READY | tail -1")
   File.open(File.join(OUT, "server_starts-pair#{CONFIG["pair"]}.jsonl"), "a") do |f|
-    f.puts JSON.generate({"unit" => unit, "binary" => binary_file, "variant" => variant(cell), "arguments" => arguments, "pid" => pid,
+    f.puts JSON.generate({"unit" => unit, "binary" => binary_file, "variant" => variant(cell), "arguments" => arguments, "server_env" => cell.fetch("server_env", {}), "pid" => pid,
                           "seconds_until_listening_including_ssh" => listening_seconds, "at_rest" => rest.strip, "at" => Time.now.utc.iso8601})
   end
   pid
@@ -515,7 +525,7 @@ end
 # The server process a cell needs: its binary and every server argument, so T1 and T2 cells with
 # the same settings share one process (AC3), and any setting change starts a new one.
 def variant(cell)
-  ([cell["binary"]] + server_arguments(cell)).join(" ")
+  ([cell["binary"]] + server_arguments(cell) + [cell["env_tag"]].compact).join(" ")
 end
 
 # What is proven once per pair: each transport on each server variant (TLS probe, captures).
@@ -580,7 +590,9 @@ end
 def idle_cell(cell, dir)
   FileUtils.mkdir_p(dir)
   serve(cell, fresh: true)
-  sleep 10
+  # AC12 settles longer ("idle_settle_seconds") so the request slots the warmup touched are
+  # trimmed before the level-0 reading.
+  sleep CONFIG.fetch("idle_settle_seconds", 10)
   levels = cell["idle_levels"] || CONFIG.fetch("idle_levels")
   memory_floor_kb = cell["memory_floor_kb"] || IDLE_MEMORY_FLOOR_KB
   pause = CONFIG.fetch("idle_pause_seconds")
@@ -630,7 +642,8 @@ def idle_cell(cell, dir)
           end
         when "AT", "STOPPED"
           held = event[0] == "AT" ? event[2].to_i : event[1].to_i
-          sleep [pause / 2, 15].min
+          # AC12 reads after "idle_read_delay_seconds" (past the request slot trim interval).
+          sleep CONFIG.fetch("idle_read_delay_seconds", [pause / 2, 15].min)
           snap = target_snapshot
           File.open(File.join(dir, "slab.txt"), "a") { |f| f.puts "== #{event[0]} #{event[1]}", slab_text }
           rows << {"label" => "#{event[0]} #{event[1]}", "held" => held, "snapshot" => snap}
@@ -754,7 +767,7 @@ def write_idle_files(dir, rows, base, levels, pause, batch, result)
      }}
   end
   File.write(File.join(dir, "idle.json"), JSON.pretty_generate({
-    "method" => "fresh server, warmed with 15 s of P0 at 16 connections, settled 10 s; the holder opens keep-alive connections in batches of #{batch}, each completes its handshake and one GET, then idles; the harness approves each next batch only while the server is the same process and the target's MemAvailable is above the floor; at each level the target is read after half the pause (at most 15 s); per-connection bytes are (value at the level - value at level 0) / connections held",
+    "method" => "fresh server, warmed with 15 s of P0 at 16 connections, settled #{CONFIG.fetch("idle_settle_seconds", 10)} s; the holder opens keep-alive connections in batches of #{batch}, each completes its handshake and one GET, then idles; the harness approves each next batch only while the server is the same process and the target's MemAvailable is above the floor; at each level the target is read after #{CONFIG.fetch("idle_read_delay_seconds", [pause / 2, 15].min)} s; per-connection bytes are (value at the level - value at level 0) / connections held",
     "levels" => levels, "pause_seconds" => pause, "batch" => batch, "memory_floor_kb" => IDLE_MEMORY_FLOOR_KB,
     "outcome" => result["outcome"], "memory_stop" => result["memory_stop"], "server_lost" => result["server_lost"],
     "hold" => result["hold"], "settle_mem_available_kb" => result["settle_mem_available_kb"],

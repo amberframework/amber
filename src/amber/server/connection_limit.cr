@@ -1,0 +1,133 @@
+require "socket"
+
+module Amber
+  class Server
+    # Counts the connections a server holds open and makes its listeners wait
+    # while `max_connections` are open (`server.max_connections`).
+    #
+    # A connection the server is not ready for stays in the kernel's listen
+    # backlog, where it costs a few hundred bytes of kernel memory, instead
+    # of becoming a connection with its own fiber, buffers and TLS state in
+    # the process. Memory then stays bounded under any number of clients.
+    #
+    # ```
+    # limit = Amber::Server::ConnectionLimit.new(max_connections: 2)
+    # limit.take_slot             # => true
+    # limit.open_connection_count # => 1
+    # limit.give_back_slot
+    # ```
+    #
+    # A `ListenerWithConnectionLimit` takes its slot before it accepts, so
+    # each bound listener holds one slot while it waits for a client. The
+    # slot a listener holds becomes its next connection's, but every other
+    # idle listener keeps one parked: with several listeners on one limit, a
+    # busy listener can serve `max_connections` minus the number of other
+    # listeners at once. `Amber::HTTP2::DualProtocolServer#bind` refuses more
+    # limited listeners than `max_connections`, which would park every slot.
+    class ConnectionLimit
+      getter max_connections : Int32
+
+      # One buffered value per open connection: sending blocks while the
+      # channel holds `max_connections` values.
+      @list_of_slots : Channel(Nil)
+      @stopped = Channel(Nil).new
+      @taken_slot_count = Atomic(Int32).new(0)
+      @waiting_listener_count = Atomic(Int32).new(0)
+
+      def initialize(@max_connections : Int32)
+        raise ArgumentError.new("max_connections must be at least 1, got #{@max_connections}") unless @max_connections >= 1
+        @list_of_slots = Channel(Nil).new(@max_connections)
+      end
+
+      # Takes a slot for a new connection, waiting while every slot is taken.
+      # Returns `false`, without a slot, once `stop` has been called.
+      def take_slot : Bool
+        select
+        when @list_of_slots.send(nil)
+          @taken_slot_count.add(1)
+          true
+        when @stopped.receive?
+          false
+        end
+      end
+
+      # Gives back the slot of a connection that has closed.
+      def give_back_slot : Nil
+        @list_of_slots.receive
+        @taken_slot_count.sub(1)
+        nil
+      end
+
+      # Releases every caller waiting in `take_slot`, now and later, so a
+      # closing server's listeners can finish.
+      def stop : Nil
+        @stopped.close
+      end
+
+      # Counts the slot a listener took as held by a waiting listener, not by
+      # a connection, while the block waits to accept.
+      def hold_slot_while_waiting_to_accept(&)
+        @waiting_listener_count.add(1)
+        begin
+          yield
+        ensure
+          @waiting_listener_count.sub(1)
+        end
+      end
+
+      # How many connections hold a slot now. Slots held by listeners waiting
+      # to accept are not counted, so the pressure figure
+      # (`ConnectionReaper#under_pressure?`) counts connections only.
+      def open_connection_count : Int32
+        Math.max(@taken_slot_count.get - @waiting_listener_count.get, 0)
+      end
+
+      # How many listeners hold a slot while they wait to accept.
+      def waiting_listener_count : Int32
+        @waiting_listener_count.get
+      end
+    end
+
+    # A listener that takes a `ConnectionLimit` slot before it accepts, so no
+    # connection is accepted that the server is not ready to serve. While
+    # every slot is taken, new clients wait in the kernel's listen backlog.
+    # The server gives the slot back when the connection closes.
+    class ListenerWithConnectionLimit
+      include ::Socket::Server
+
+      getter wrapped : ::Socket::Server
+      getter connection_limit : ConnectionLimit
+
+      def initialize(@wrapped : ::Socket::Server, @connection_limit : ConnectionLimit)
+      end
+
+      def accept : IO
+        accept? || raise IO::Error.new("Closed listener")
+      end
+
+      # Returns `nil`, holding no slot, once the limit is stopped or the
+      # listener is closed.
+      def accept? : IO?
+        return nil unless @connection_limit.take_slot
+
+        begin
+          io = @connection_limit.hold_slot_while_waiting_to_accept { @wrapped.accept? }
+        rescue error
+          @connection_limit.give_back_slot
+          raise error
+        end
+        @connection_limit.give_back_slot unless io
+        io
+      end
+
+      def close : Nil
+        wrapped = @wrapped
+        wrapped.close if wrapped.responds_to?(:close)
+      end
+
+      def local_address : ::Socket::Address
+        @wrapped.local_address
+      end
+    end
+  end
+end

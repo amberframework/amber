@@ -1,19 +1,89 @@
 require "yaml"
+require "../exceptions/configuration_error"
 require "../support/trusted_proxy_network"
 require "./http2_config"
+require "./request_slots_config"
 
 module Amber::Configuration
+  # The HTTPS listener's settings, under `server.ssl`. Amber speaks TLS 1.3
+  # only, on Beryl (`require "amber/tls"`); these name the certificate files
+  # and the server's preferences within TLS 1.3.
   class SSLConfig
     include YAML::Serializable
 
+    # TLS 1.3 cipher suites Amber's TLS can run, by their IANA names.
+    LIST_OF_SUPPORTED_CIPHER_SUITES = ["TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256", "TLS_AES_256_GCM_SHA384"]
+
+    # Key exchange groups Amber's TLS can run, by their IANA names.
+    LIST_OF_SUPPORTED_KEY_EXCHANGE_GROUPS = ["X25519MLKEM768", "x25519", "secp256r1"]
+
+    # AES-128-GCM first: x86_64 and arm64 server CPUs have AES instructions,
+    # and it is the cheapest of the three per record.
+    DEFAULT_CIPHER_SUITES = ["TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256", "TLS_AES_256_GCM_SHA384"]
+
+    # X25519MLKEM768 first: the hybrid of ML-KEM-768 and X25519
+    # (draft-ietf-tls-ecdhe-mlkem) holds against an attacker who records
+    # traffic today and has a quantum computer later, and current browsers
+    # send a key share for it. A client that supports the hybrid but sent no
+    # key share for it gets one HelloRetryRequest; a client that does not
+    # list it gets X25519, the cheapest classical exchange, in the same
+    # round trip.
+    DEFAULT_KEY_EXCHANGE_GROUPS = ["X25519MLKEM768", "x25519", "secp256r1"]
+
+    # One ticket per full handshake: a client resumes with one, and each
+    # extra ticket is another record written on every new connection.
+    DEFAULT_SESSION_TICKET_COUNT = 1
+
+    # The most session tickets the server may send after one handshake.
+    LARGEST_SESSION_TICKET_COUNT = 16
+
     property key_file : String? = nil
     property cert_file : String? = nil
+
+    # The cipher suites the server accepts, most preferred first. The server
+    # picks the first one in this list that the client offers.
+    @[YAML::Field(key: "cipher_suites")]
+    property list_of_cipher_suites : Array(String) = DEFAULT_CIPHER_SUITES.dup
+
+    # The key exchange groups the server accepts, most preferred first.
+    @[YAML::Field(key: "key_exchange_groups")]
+    property list_of_key_exchange_groups : Array(String) = DEFAULT_KEY_EXCHANGE_GROUPS.dup
+
+    # How many session tickets the server sends after a full handshake, so a
+    # returning client can resume without one. 0 sends none.
+    property session_ticket_count : Int32 = DEFAULT_SESSION_TICKET_COUNT
 
     def initialize
     end
 
     def is_enabled? : Bool
       !key_file.nil? && !cert_file.nil?
+    end
+
+    # Raises `Amber::Exceptions::ConfigurationError` naming the first setting
+    # Amber's TLS cannot run: an empty cipher suite or group list, a name it
+    # does not know, or a session ticket count outside 0 to 16.
+    def validate! : Nil
+      check_names!("cipher_suites", list_of_cipher_suites, LIST_OF_SUPPORTED_CIPHER_SUITES)
+      check_names!("key_exchange_groups", list_of_key_exchange_groups, LIST_OF_SUPPORTED_KEY_EXCHANGE_GROUPS)
+      return if session_ticket_count.in?(0..LARGEST_SESSION_TICKET_COUNT)
+
+      raise Amber::Exceptions::ConfigurationError.new(
+        "server.ssl.session_ticket_count must be between 0 and #{LARGEST_SESSION_TICKET_COUNT}, got #{session_ticket_count}"
+      )
+    end
+
+    private def check_names!(key : String, list_of_names : Array(String), list_of_supported_names : Array(String)) : Nil
+      if list_of_names.empty?
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.ssl.#{key} must name at least one of #{list_of_supported_names.join(", ")}"
+        )
+      end
+      if unknown_name = list_of_names.find { |name| !list_of_supported_names.includes?(name) }
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.ssl.#{key} entry #{unknown_name.inspect} is not one of #{list_of_supported_names.join(", ")}"
+        )
+      end
     end
   end
 
@@ -46,6 +116,10 @@ module Amber::Configuration
     @[YAML::Field(key: "http2")]
     property http2 : HTTP2Config = HTTP2Config.new
 
+    # Response buffers from a pool mapped once per process (`RequestSlotsConfig`).
+    @[YAML::Field(key: "request_slots")]
+    property request_slots : RequestSlotsConfig = RequestSlotsConfig.new
+
     # The `trusted_proxies` list as written in YAML. Requests never read it;
     # they read `@trusted_proxy_snapshot`, which is rebuilt from it at load
     # and on every assignment.
@@ -76,6 +150,127 @@ module Amber::Configuration
     # a Linux peer delays up to 40 ms. Turn it off only for a server that sends
     # few, large responses. A UNIX socket (`unix_socket`) has no such delay.
     property? tcp_nodelay : Bool = true
+
+    # Listen backlog of every listener: how many connections the kernel queues
+    # for the server before it accepts them. Crystal's own default is 128,
+    # which a burst of new clients overflows; Linux then drops their SYNs and
+    # each client retries a second or more later. Linux caps the value at
+    # `net.core.somaxconn` (4,096 since kernel 5.4), macOS at
+    # `kern.ipc.somaxconn`.
+    DEFAULT_LISTEN_BACKLOG = 4_096
+
+    # 0: no connection limit, so an app that does not set
+    # `server.max_connections` behaves as before. Apps generated by Amber CLI
+    # set 3,000, sized for the smallest DigitalOcean droplet (1 vCPU, 512 MB)
+    # serving TLS: each idle TLS connection on Beryl costs the process about
+    # 61 KiB (37 KiB of it is plain HTTP's), the droplet has room for about
+    # 3,900 to 4,300 of them, and a server that held 4,500 was killed for
+    # running out of memory a few minutes later (Round 28, AC1).
+    DEFAULT_MAX_CONNECTIONS = 0
+
+    # How many connections the kernel queues for the server before it accepts
+    # them. See `DEFAULT_LISTEN_BACKLOG`.
+    property listen_backlog : Int32 = DEFAULT_LISTEN_BACKLOG
+
+    # The most connections the server process holds open at once, over plain
+    # HTTP, TLS and `unix_socket` together. At the limit the server stops
+    # accepting: new connections wait in the listen backlog until an open one
+    # closes, so memory stays bounded instead of growing until the kernel
+    # kills the process. 0 removes the limit. See `DEFAULT_MAX_CONNECTIONS`.
+    property max_connections : Int32 = DEFAULT_MAX_CONNECTIONS
+
+    # 150 seconds: how long an idle HTTP/1.1 keep-alive connection stays open
+    # when an app does not set `server.keep_alive_timeout_seconds`.
+    #
+    # It sits above how long common reverse proxies keep an idle pooled
+    # connection to their upstream: Caddy's `reverse_proxy` 2 minutes, nginx's
+    # `keepalive_timeout` in an `upstream` block 60 s, an AWS Application Load
+    # Balancer 60 s. A proxy that pools upstream connections must close an
+    # idle one before the app does. When the app closes first, the proxy can
+    # send a request on a connection the app is shutting down, and it answers
+    # the client with a 502 for any request it cannot safely retry. Behind a
+    # proxy whose upstream idle timeout is 150 s or more, set
+    # `keep_alive_timeout_seconds` above it, or lower the proxy's. Cloudflare
+    # keeps an idle origin connection 900 s and that cannot be changed, so an
+    # app Cloudflare reaches directly sets 905 or more; with Caddy between
+    # them, the app faces Caddy's 2-minute pool and 150 is safe.
+    #
+    # It stays under how long browsers keep an idle socket (Chrome about
+    # 300 s), so a burst of visitors who leave stops costing memory (about 57
+    # to 61 KiB per idle TLS connection on Beryl) a few minutes later instead
+    # of whenever each browser gives up. Through 2.0.0-beta.18 the default
+    # was 0: an app that did not set it held idle connections forever.
+    DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS = 150
+
+    # Seconds a keep-alive connection may wait for the first byte of its
+    # next request before the server closes it; without
+    # `request_head_timeout_seconds`, also how long a new connection may take
+    # to send its first request. See `DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS`.
+    # Every server Amber builds applies it, HTTP/1.1-only or serving HTTP/2
+    # too, on every listener; HTTP/2 connections use
+    # `server.http2.idle_timeout_seconds` instead, and a connection upgraded
+    # to a WebSocket has no keep-alive deadline. 0 turns it off, so an idle
+    # connection is held for as long as its client keeps it open.
+    property keep_alive_timeout_seconds : Int32 = DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS
+
+    # Seconds a keep-alive connection may wait for its next request while
+    # the server holds at least 90% of `max_connections` open: under that
+    # pressure the server closes idle keep-alive connections after this long
+    # instead of `keep_alive_timeout_seconds`, so idle clients give their
+    # slots to new ones waiting in the listen backlog. 0 (the default)
+    # turns it off. It needs `max_connections` above 0.
+    property keep_alive_timeout_under_pressure_seconds : Int32 = 0
+
+    # Seconds a whole request head may take to arrive: from accept for a
+    # connection's first request (its TLS handshake included), and from the
+    # first byte of each later one. It is a wall-clock deadline: a client
+    # that sends nothing, or sends its head a byte at a time, over HTTP or
+    # HTTPS, is closed at the deadline, so it cannot hold a
+    # `max_connections` slot. 0 (the default) sets none; apps generated by
+    # Amber CLI set 10.
+    property request_head_timeout_seconds : Int32 = 0
+
+    # Seconds a whole request body may take to arrive, from the end of its
+    # head: a client that sends its body slowly is closed at the deadline.
+    # 0 (the default) sets none; apps generated by Amber CLI set 30. The
+    # app's own work on a request has no deadline.
+    property request_body_timeout_seconds : Int32 = 0
+
+    # A progress deadline, in seconds, for writing each response: it starts
+    # at the response's first write and is extended by this much each time
+    # the client accepts another 64 KiB. A large download or a stream that
+    # keeps moving goes on; a client that stops reading, or reads slower
+    # than 64 KiB per this many seconds, is closed. 0 (the default) sets
+    # none; apps generated by Amber CLI set 30. WebSocket and HTTP/2
+    # connections have no deadline from these settings; `server.http2`'s own
+    # timeouts apply to HTTP/2.
+    property write_timeout_seconds : Int32 = 0
+
+    # The garbage collector's free space divisor, set before the server takes
+    # requests (see `Amber::Server::SetCollectorFreeSpaceDivisor`). The
+    # collector lets the heap grow by about heap size / divisor before it
+    # collects again; 1 lets it grow to about twice the live data, so it
+    # collects less often and holds more memory. 0 leaves the collector's own
+    # value (3, or what `GC_FREE_SPACE_DIVISOR` set).
+    property gc_free_space_divisor : Int32 = 0
+
+    # A ceiling on the garbage collector's heap, in MiB, set before the
+    # server takes requests (see `Amber::Server::CapCollectorHeap`). Past it
+    # an allocation fails and the process stops, so a supervisor restarts
+    # it, rather than the kernel killing a process on a small machine. 0 (the
+    # default) sets no ceiling. At least `gc_initial_heap_mib` when both are
+    # set.
+    property gc_max_heap_mib : Int32 = 0
+
+    # Turns on the collector's incremental, generational mode before the
+    # server takes requests (see `Amber::Server::EnableIncrementalCollection`):
+    # most collections then mark only what changed since the last one.
+    property? gc_incremental : Bool = false
+
+    # With `gc_incremental`, how long one step of a collection aims to take,
+    # in milliseconds; the collector splits a collection into steps of about
+    # this length. 0 (the default) keeps whole, generational collections.
+    property gc_pause_target_ms : Int32 = 0
 
     # The validated, parsed form of `trusted_proxies`. Nothing changes it
     # after it is built: an assignment builds a new one and replaces the
@@ -206,6 +401,86 @@ module Amber::Configuration
       end
     end
 
+    # Raises `Amber::Exceptions::ConfigurationError` naming the first
+    # connection, collector or TLS setting outside its range. `validate!`
+    # runs it when the settings load, and `Amber::Server#start` runs it again,
+    # so a value changed in `config/settings.cr` is checked too.
+    def check_connection_settings! : Nil
+      unless @gc_free_space_divisor >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.gc_free_space_divisor must be 0 or more, got #{@gc_free_space_divisor}"
+        )
+      end
+
+      unless @gc_max_heap_mib >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.gc_max_heap_mib must be 0 or more, got #{@gc_max_heap_mib}"
+        )
+      end
+
+      if @gc_max_heap_mib > 0 && @gc_max_heap_mib < @gc_initial_heap_mib
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.gc_max_heap_mib (#{@gc_max_heap_mib}) must be at least server.gc_initial_heap_mib (#{@gc_initial_heap_mib})"
+        )
+      end
+
+      unless @gc_pause_target_ms >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.gc_pause_target_ms must be 0 or more, got #{@gc_pause_target_ms}"
+        )
+      end
+
+      unless @listen_backlog.in?(1..65_535)
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.listen_backlog must be between 1 and 65535, got #{@listen_backlog}"
+        )
+      end
+
+      unless @max_connections >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.max_connections must be 0 (no limit) or more, got #{@max_connections}"
+        )
+      end
+
+      unless @keep_alive_timeout_seconds >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.keep_alive_timeout_seconds must be 0 (none) or more, got #{@keep_alive_timeout_seconds}"
+        )
+      end
+
+      unless @keep_alive_timeout_under_pressure_seconds >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.keep_alive_timeout_under_pressure_seconds must be 0 (off) or more, got #{@keep_alive_timeout_under_pressure_seconds}"
+        )
+      end
+
+      if @keep_alive_timeout_under_pressure_seconds > 0 && @max_connections == 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.keep_alive_timeout_under_pressure_seconds needs server.max_connections above 0"
+        )
+      end
+
+      unless @write_timeout_seconds >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.write_timeout_seconds must be 0 (none) or more, got #{@write_timeout_seconds}"
+        )
+      end
+
+      unless @request_body_timeout_seconds >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.request_body_timeout_seconds must be 0 (none) or more, got #{@request_body_timeout_seconds}"
+        )
+      end
+
+      unless @request_head_timeout_seconds >= 0
+        raise Amber::Exceptions::ConfigurationError.new(
+          "server.request_head_timeout_seconds must be 0 (none) or more, got #{@request_head_timeout_seconds}"
+        )
+      end
+
+      ssl.validate!
+    end
+
     def validate!(environment : Amber::Environment::Env? = nil) : Nil
       unless @port.in?(1..65535)
         raise Amber::Exceptions::ConfigurationError.new(
@@ -218,6 +493,8 @@ module Amber::Configuration
           "server.gc_initial_heap_mib must be 0 or more, got #{@gc_initial_heap_mib}"
         )
       end
+
+      check_connection_settings!
 
       unless @process_count >= 1
         raise Amber::Exceptions::ConfigurationError.new(
@@ -240,6 +517,7 @@ module Amber::Configuration
       end
 
       http2.validate!
+      request_slots.validate!
 
       if listens_on_unix_socket?
         self.class.check_unix_socket!(ssl.is_enabled?, @process_count)

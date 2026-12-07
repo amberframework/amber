@@ -1,0 +1,1 @@
+/opt/amber-bench/toolchains/D-old/bin/crystal build benchmarks/codec/cbor_json_codec_bench.cr --release --mcpu=x86-64-v2 -Dbenchmark_diagnostics -Dbenchmark_tls_openssl -o /opt/amber-bench/bin/codec_bench-ac9

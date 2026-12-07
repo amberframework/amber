@@ -448,7 +448,9 @@ Three more rules complete the picture:
 ## Checking the Route Table
 
 `amber routes --check` builds the app, reads the route table it really
-draws, and reports, with the file and line of each route:
+draws, and reports, with the file and line of each route. It ships with the
+Amber CLI release after 2.0.21, and exits 1 on an error or 2 when the audit
+cannot run.
 
 | Finding | Severity | Meaning |
 |---|---|---|

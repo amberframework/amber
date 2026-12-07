@@ -56,3 +56,18 @@ module Amber::HTTP2
     end
   end
 end
+
+module Amber::HTTP2
+  class Client
+    class HTTP1Session
+      # Whether Beryl holds bytes the server sent unread: decrypted
+      # application data, or a received record it has not opened yet
+      # (`Beryl::TLS::Socket#holds_unread_bytes?`, which never reads or
+      # blocks). `holds_no_unread_bytes?` checks the kernel receive queue
+      # and the TCP read buffer as well.
+      private def tls_socket_holds_unread_bytes?(socket : ::Beryl::TLS::Socket) : Bool
+        socket.holds_unread_bytes?
+      end
+    end
+  end
+end

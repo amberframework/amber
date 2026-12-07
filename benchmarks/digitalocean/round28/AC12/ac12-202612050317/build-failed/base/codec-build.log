@@ -1,0 +1,7 @@
+Showing last frame. Use --error-trace for full trace.
+
+In src/amber/schema/cbor.cr:33:73
+
+ 33 | rescue ex : DecodeError | Amber::Exceptions::ParameterLimitExceeded | HTTP::Server::ClientError
+                                                                            ^------------------------
+Error: undefined constant HTTP::Server::ClientError

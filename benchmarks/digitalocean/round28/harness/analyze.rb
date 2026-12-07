@@ -6,6 +6,7 @@
 # matching T0 cell, the TLS parameters read from captured ServerHello messages, memory per held
 # idle connection, the 30-minute soak's memory over time, and server start time and memory.
 require "json"
+require "time"
 
 CARD_DIR = File.expand_path(ARGV.fetch(0))
 compare_index = ARGV.index("--compare-round27")
@@ -155,6 +156,8 @@ def server_hellos(path, server_port = SERVER_PORT)
     ip = case link_type
          when 1 then frame[12, 2] == "\x08\x00".b ? frame[14..-1] : nil
          when 113 then frame[14, 2] == "\x08\x00".b ? frame[16..-1] : nil
+         # LINUX_SLL2 ("tcpdump -i any" on newer libpcap): 20-byte header, protocol type first.
+         when 276 then frame[0, 2] == "\x08\x00".b ? frame[20..-1] : nil
          end
     next if ip.nil? || ip.bytesize < 20
     tcp = ip[(ip.getbyte(0) & 0x0f) * 4..-1] || ""
@@ -236,6 +239,11 @@ end
 
 # The group a cell's setting asks for (environment.json cell "kx"), as TLS_GROUPS names it.
 EXPECTED_GROUPS = {"mlkem" => "X25519MLKEM768", "x25519" => "X25519"}.freeze
+# OpenSSL (and so h2load) names some groups in lower case ("x25519"); the capture decoder uses the
+# IANA names. Map either spelling onto the IANA name before comparing.
+def canonical_group_name(name)
+  EXPECTED_GROUPS.values.find { |g| g.casecmp(name).zero? } || name
+end
 
 # HTTP/2 cells (T2, T2c) run h2load, whose raw report is h2load.txt, and have no new-connection run.
 def http2_cell?(run_dir)
@@ -245,11 +253,21 @@ end
 # The server's SETTINGS and the reply's header fields from nghttp's verbose log (http2_probe.txt).
 def http2_probe(path)
   text = File.read(path)
-  settings_block = text[/recv SETTINGS frame <length=\d+, flags=0x00, stream_id=0>\n((?:\s+.*\n)+?)\s*\[/, 1] ||
-                   text[/recv SETTINGS frame <length=\d+, flags=0x00, stream_id=0>\n((?:.*\[.*\]:.*\n)+)/, 1] || ""
-  settings = settings_block.scan(/\[(SETTINGS_[A-Z_]+)\((0x[0-9a-f]+)\)\]:(\d+)/).to_h { |name, _, value| [name, value.to_i] }
+  # The server's first SETTINGS frame (not the ACK): every indented line up to nghttp's next
+  # timestamped event ("[  0.012] ..."), past the "(niv=3)" count line.
+  settings_block = text[/recv SETTINGS frame <length=\d+, flags=0x00, stream_id=0>\n((?:(?!\[\s*\d+\.\d+\]).*\n)*)/, 1] || ""
+  settings = settings_block.scan(/\[(SETTINGS_[A-Z0-9_]+)\((0x[0-9a-f]+)\):(\d+)\]/).to_h { |name, _, value| [name, value.to_i] }
   headers = text.scan(/recv \(stream_id=13?\) (\S+): (.*)$/).map { |name, value| "#{name}: #{value}" }
   {"server_settings" => settings, "reply_headers" => headers}
+end
+
+# Collections per second of the measured window (environment.json measured_window_utc).
+def collections_per_second(alloc, environment_path)
+  return nil unless alloc["collections"] && File.exist?(environment_path)
+  window = read_json(environment_path)["measured_window_utc"]
+  return nil unless window
+  seconds = Time.parse(window[1]) - Time.parse(window[0])
+  seconds.positive? ? (alloc["collections"] / seconds).round(2) : nil
 end
 
 def run_record(run_dir, soak)
@@ -301,6 +319,10 @@ def run_record(run_dir, soak)
     "wire_tx_bytes_per_request_with_ethernet_framing" => wire.dig("per_request", "target_tx_bytes") && wire.dig("per_request", "target_tx_packets") ? (wire.dig("per_request", "target_tx_bytes") + 24 * wire.dig("per_request", "target_tx_packets")).round(1) : nil,
     "cpu_us_per_request" => cpu["cpu_microseconds_per_request"],
     "alloc_bytes_per_request" => alloc["bytes_per_request"],
+    # AC12: collections in the measured window per second of it, and request slot misses (nil before AC12).
+    "collections" => alloc["collections"],
+    "collections_per_second" => collections_per_second(alloc, environment_path),
+    "slot_miss" => alloc["slot_miss_delta"],
     "wire_rx_bytes_per_request" => wire.dig("per_request", "target_rx_bytes"),
     "wire_tx_bytes_per_request" => wire.dig("per_request", "target_tx_bytes"),
     "wire_rx_packets_per_request" => wire.dig("per_request", "target_rx_packets"),
@@ -506,7 +528,7 @@ Dir[File.join(CARD_DIR, "T*-*")].select { |d| File.directory?(d) }.sort.each do 
     # Count keys read "TLS 1.3 / cipher / group / full handshake"; the rest are per-connection figures.
     seen = runs.flat_map { |r| %w[tls_server_hellos full_handshake_server_hellos connection_setup_server_hellos].flat_map { |f| (r[f] || {}).keys } }
                .select { |k| k.start_with?("TLS ") || k.start_with?("0x") }.map { |k| k.split(" / ")[2] }.compact.uniq
-    seen |= runs.map { |r| r.dig("client_tls", "negotiated_group") }.compact.uniq
+    seen |= runs.map { |r| r.dig("client_tls", "negotiated_group") }.compact.map { |g| canonical_group_name(g) }.uniq
     wrong = seen - [expected]
     summary["cells"][cell]["group_check"] = {"expected" => expected, "seen" => seen, "valid" => wrong.empty? && !seen.empty?,
                                              "reason" => seen.empty? ? "no captured handshake for this cell" : (wrong.empty? ? nil : "negotiated #{wrong.join(", ")}, the cell asks for #{expected}")}

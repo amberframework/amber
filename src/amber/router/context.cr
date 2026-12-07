@@ -30,6 +30,24 @@ class HTTP::Server::Context
     @session ||= Amber::Router::Session::Store.new(cookies, Amber.settings.session).build
   end
 
+  # The session, when this request has already read or written it; `nil`
+  # while nothing has asked for it. Reading it here never builds one.
+  def loaded_session : Amber::Router::Session::AbstractStore?
+    @session
+  end
+
+  # Returns `true` when this request cannot hold a session yet: sessions live
+  # in the visitor's cookie, the request sent no `Cookie` header, and nothing
+  # has asked for the session. Such a session is empty and unchanged, so the
+  # pipes that finish a request have nothing to read from it or write for it.
+  def session_untouched_and_absent? : Bool
+    return false unless @session.nil?
+    return false if request.headers.has_key?("Cookie")
+
+    store = Amber.settings.session_store
+    store == :signed_cookie || store == :encrypted_cookie
+  end
+
   # Regenerates the session ID to prevent session fixation attacks.
   # This should be called after successful authentication or privilege escalation.
   # Only works with AdapterSessionStore; no-op for CookieStore.
@@ -43,10 +61,19 @@ class HTTP::Server::Context
     @flash ||= Amber::Router::Flash.from_session(session.fetch(Amber::Pipe::Flash::PARAM_KEY, "{}"))
   end
 
-  # Whether this is a WebSocket upgrade request, tested the way
+  # The flash, when this request has already read or written it; `nil` while
+  # nothing has asked for it. Reading it here never builds one.
+  def loaded_flash : Amber::Router::Flash::FlashStore?
+    @flash
+  end
+
+  # Whether this is a WebSocket handshake: an HTTP/2 extended CONNECT with
+  # `:protocol websocket` (RFC 8441), or an HTTP/1.1 upgrade tested the way
   # `HTTP::WebSocketHandler` tests it: `Upgrade: websocket` in any letter
   # case, and `Upgrade` among the `Connection` header's words.
   def websocket? : Bool
+    return true if request.opens_websocket_over_http2?
+
     headers = request.headers
     upgrade = headers["Upgrade"]?
     return false unless upgrade
@@ -91,9 +118,10 @@ class HTTP::Server::Context
   # selected, so a route constraint runs once per handshake. A handshake with a
   # supported version and no `Sec-WebSocket-Key` gets its 400 here, so the
   # headers already on the response stay; `HTTP::WebSocketHandler` would
-  # clear them.
+  # clear them. A WebSocket over HTTP/2 carries no key (RFC 8441 section 5).
   protected def process_websocket_request(socket_handler : Amber::WebSockets::Server::Handler)
-    if request.headers["Sec-WebSocket-Version"]? == HTTP::WebSocket::Protocol::VERSION &&
+    if !request.opens_websocket_over_http2? &&
+       request.headers["Sec-WebSocket-Version"]? == HTTP::WebSocket::Protocol::VERSION &&
        !request.headers.has_key?("Sec-WebSocket-Key")
       response.status = :bad_request
       response.content_type = "text/plain"

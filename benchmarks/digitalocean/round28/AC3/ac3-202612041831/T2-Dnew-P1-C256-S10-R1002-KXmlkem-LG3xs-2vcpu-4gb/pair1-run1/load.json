@@ -1,0 +1,30 @@
+{
+  "source": "3 generators at once (split_generators); per-generator files in generators/",
+  "summary": {
+    "requestsPerSec": 21584.68
+  },
+  "latencyPercentiles": {
+    "method": "merged h2load histograms",
+    "p50": 0.1024,
+    "p90": 0.167936,
+    "p99": 0.233472,
+    "p99.9": 0.278528
+  },
+  "statusCodeDistribution": {
+    "200": 1295081
+  },
+  "errorDistribution": {
+  },
+  "tls": {
+    "protocol": "TLSv1.3",
+    "cipher": "TLS_AES_128_GCM_SHA256",
+    "negotiated_group": "X25519MLKEM768",
+    "server_temp_key": null,
+    "alpn": "h2"
+  },
+  "per_generator_requests_per_second": [
+    7226.18,
+    7168.83,
+    7189.67
+  ]
+}

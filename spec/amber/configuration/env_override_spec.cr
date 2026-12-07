@@ -295,11 +295,62 @@ module Amber::Configuration
         end
       end
 
+      it "overrides the connection settings from AMBER_SERVER_LISTEN_BACKLOG, AMBER_SERVER_MAX_CONNECTIONS and AMBER_SERVER_GC_FREE_SPACE_DIVISOR" do
+        with_env({"AMBER_SERVER_LISTEN_BACKLOG" => "2048", "AMBER_SERVER_MAX_CONNECTIONS" => "8000", "AMBER_SERVER_GC_FREE_SPACE_DIVISOR" => "1"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.listen_backlog.should eq 2_048
+          config.server.max_connections.should eq 8_000
+          config.server.gc_free_space_divisor.should eq 1
+        end
+      end
+
+      it "overrides the connection timeouts from AMBER_SERVER_KEEP_ALIVE_, _REQUEST_HEAD_, _REQUEST_BODY_ and _WRITE_TIMEOUT_SECONDS" do
+        with_env({"AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS" => "45", "AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS" => "8", "AMBER_SERVER_REQUEST_BODY_TIMEOUT_SECONDS" => "20", "AMBER_SERVER_WRITE_TIMEOUT_SECONDS" => "25"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.keep_alive_timeout_seconds.should eq 45
+          config.server.request_head_timeout_seconds.should eq 8
+          config.server.request_body_timeout_seconds.should eq 20
+          config.server.write_timeout_seconds.should eq 25
+        end
+      end
+
+      it "overrides the keep-alive timeout under pressure from AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS" do
+        with_env({"AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS" => "5"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.keep_alive_timeout_under_pressure_seconds.should eq 5
+        end
+      end
+
+      it "overrides the TLS settings from AMBER_SERVER_SSL_CIPHER_SUITES, _KEY_EXCHANGE_GROUPS and _SESSION_TICKET_COUNT" do
+        with_env({"AMBER_SERVER_SSL_CIPHER_SUITES"        => "TLS_AES_256_GCM_SHA384, TLS_AES_128_GCM_SHA256",
+                  "AMBER_SERVER_SSL_KEY_EXCHANGE_GROUPS"  => "secp256r1",
+                  "AMBER_SERVER_SSL_SESSION_TICKET_COUNT" => "2"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.ssl.list_of_cipher_suites.should eq ["TLS_AES_256_GCM_SHA384", "TLS_AES_128_GCM_SHA256"]
+          config.server.ssl.list_of_key_exchange_groups.should eq ["secp256r1"]
+          config.server.ssl.session_ticket_count.should eq 2
+        end
+      end
+
       it "overrides server.tcp_nodelay from AMBER_SERVER_TCP_NODELAY" do
         with_env({"AMBER_SERVER_TCP_NODELAY" => "false"}) do
           config = AppConfig.new
           EnvOverride.apply_all(config)
           config.server.tcp_nodelay?.should be_false
+        end
+      end
+
+      it "overrides the collector settings from AMBER_SERVER_GC_MAX_HEAP_MIB, _GC_INCREMENTAL and _GC_PAUSE_TARGET_MS" do
+        with_env({"AMBER_SERVER_GC_MAX_HEAP_MIB" => "320", "AMBER_SERVER_GC_INCREMENTAL" => "true", "AMBER_SERVER_GC_PAUSE_TARGET_MS" => "5"}) do
+          config = AppConfig.new
+          EnvOverride.apply_all(config)
+          config.server.gc_max_heap_mib.should eq 320
+          config.server.gc_incremental?.should be_true
+          config.server.gc_pause_target_ms.should eq 5
         end
       end
 
@@ -780,6 +831,50 @@ module Amber::Configuration
           config.database.url.should eq "postgres://prod/db"
           config.jobs.workers.should eq 16
           config.mailer.adapter.should eq "smtp"
+        end
+      end
+
+      it "overrides server.request_slots from AMBER_SERVER_REQUEST_SLOTS_* variables" do
+        with_env({
+          "AMBER_SERVER_REQUEST_SLOTS_ENABLED"               => "true",
+          "AMBER_SERVER_REQUEST_SLOTS_COUNT"                 => "16384",
+          "AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE"       => "4096",
+          "AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS" => "0.25",
+        }) do
+          request_slots = EnvOverride.apply_all(AppConfig.new).server.request_slots
+          request_slots.enabled?.should be_true
+          request_slots.count.should eq 16_384
+          request_slots.buffer_bytesize.should eq 4_096
+          request_slots.trim_interval.should eq 250.milliseconds
+        end
+      end
+
+      context "at the boundary: AMBER_SERVER_REQUEST_SLOTS_ENABLED and _POISON_ON_RELEASE at \"1\"" do
+        it "turns both on" do
+          with_env({
+            "AMBER_SERVER_REQUEST_SLOTS_ENABLED"           => "1",
+            "AMBER_SERVER_REQUEST_SLOTS_POISON_ON_RELEASE" => "1",
+          }) do
+            request_slots = EnvOverride.apply_all(AppConfig.new).server.request_slots
+            request_slots.enabled?.should be_true
+            request_slots.poison_on_release?.should be_true
+          end
+        end
+      end
+
+      context "just past the boundary: AMBER_SERVER_REQUEST_SLOTS_ENABLED and _POISON_ON_RELEASE at \"2\"" do
+        it "turns both off, over a YAML value of true" do
+          with_env({
+            "AMBER_SERVER_REQUEST_SLOTS_ENABLED"           => "2",
+            "AMBER_SERVER_REQUEST_SLOTS_POISON_ON_RELEASE" => "2",
+          }) do
+            config = AppConfig.new
+            config.server.request_slots.enabled = true
+            config.server.request_slots.poison_on_release = true
+            request_slots = EnvOverride.apply_all(config).server.request_slots
+            request_slots.enabled?.should be_false
+            request_slots.poison_on_release?.should be_false
+          end
         end
       end
     end

@@ -48,6 +48,41 @@ module Amber::Configuration
       end
     end
 
+    describe "#each_header" do
+      it "yields the same names and values, in the same order, as #list_of_headers" do
+        config = SecurityHeadersConfig.new
+        config.permissions_policy = "camera=()"
+        config.frame_options = ""
+
+        list_of_yielded = [] of Tuple(String, String)
+        config.each_header { |header_name, value| list_of_yielded << {header_name, value} }
+
+        list_of_yielded.should eq config.list_of_headers
+        list_of_yielded.map(&.first).should eq [
+          "X-Content-Type-Options",
+          "Content-Security-Policy",
+          "Referrer-Policy",
+          "Permissions-Policy",
+        ]
+      end
+
+      # Held at zero: the pipe calls it on every request. The list it
+      # replaced there cost about 350 bytes a request.
+      it "allocates nothing" do
+        config = SecurityHeadersConfig.new
+        call_count = 10_000
+        value_bytes = 0_i64
+        500.times { config.each_header { |_header_name, value| value_bytes += value.bytesize } }
+
+        bytes_before = GC.stats.total_bytes
+        call_count.times { config.each_header { |_header_name, value| value_bytes += value.bytesize } }
+        allocated = GC.stats.total_bytes - bytes_before
+
+        value_bytes.should be > 0
+        (allocated / call_count).should be < 1
+      end
+    end
+
     describe "#list_of_headers" do
       it "pairs each always-sent header with its value" do
         list_of_headers = SecurityHeadersConfig.new.list_of_headers

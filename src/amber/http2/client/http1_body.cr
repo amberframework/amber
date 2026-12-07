@@ -6,9 +6,8 @@ module Amber::HTTP2
     # client's (`TimeoutError`, `ConnectionLostError`).
     #
     # Closing it leaves the rest of the body unread. Once the caller is
-    # done, `drain_rest` reads a small rest so the connection can serve the
-    # next request; a larger or unknown rest makes the client close the
-    # connection instead.
+    # done, the client keeps the connection only when the body was read to
+    # its end (`read_to_its_end?`); otherwise it closes it, unread.
     class HTTP1Body < IO
       getter? closed = false
 
@@ -28,25 +27,20 @@ module Amber::HTTP2
         @closed = true
       end
 
-      # Reads the rest of the body, under the request's clock, when it is
-      # at most *max_bytesize* bytes: a known rest (`Content-Length`) no
-      # larger, or a chunked body that ends within it. Returns whether the
-      # body was read to its end; false leaves it unread (too large, of
-      # unknown length, or a read failed), and the connection must close.
-      def drain_rest(max_bytesize : Int32) : Bool
+      # Whether the body was read to its end, without reading any payload
+      # byte the caller left: a `Content-Length` body with nothing left, or
+      # a chunked body whose last chunk the caller had already reached (its
+      # terminating chunk and trailer are read here, under the request's
+      # clock). A body that runs to the end of the connection, one with
+      # payload left, or a read that fails, gives false, and the connection
+      # must close.
+      def read_to_its_end? : Bool
         raw_body = @raw_body
-        return false if raw_body.is_a?(IO::Sized) && raw_body.read_remaining > max_bytesize
+        return raw_body.read_remaining == 0 if raw_body.is_a?(IO::Sized)
         return false if raw_body.is_a?(::HTTP::UnknownLengthContent)
-        buffer = Bytes.new(Math.min(max_bytesize, 16_384))
-        drained_bytesize = 0
-        loop do
-          count = read_raw(buffer)
-          return true if count == 0
-          drained_bytesize += count
-          return false if drained_bytesize > max_bytesize
-        end
+        read_raw(Bytes.new(1)) == 0
       rescue error : IO::Error
-        Log.debug { "HTTP/1.1 client: the rest of the body could not be read: #{error.message}" }
+        Log.debug { "HTTP/1.1 client: the end of the body could not be read: #{error.message}" }
         false
       end
 

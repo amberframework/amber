@@ -1,0 +1,24 @@
+{
+  "method": "interface statistics deltas over the measured window (includes the snapshot ssh traffic, a few kilobytes)",
+  "completed_requests": 1063530,
+  "target_interface": "eth1",
+  "loadgen_interface": "eth1",
+  "target": {
+    "rx_bytes": 348749151,
+    "tx_bytes": 189050833,
+    "rx_packets": 364897,
+    "tx_packets": 283840
+  },
+  "loadgen": {
+    "rx_bytes": 193312699,
+    "tx_bytes": 343571809,
+    "rx_packets": 348564,
+    "tx_packets": 286581
+  },
+  "per_request": {
+    "target_rx_bytes": 327.92,
+    "target_tx_bytes": 177.76,
+    "target_rx_packets": 0.34,
+    "target_tx_packets": 0.27
+  }
+}

@@ -1,6 +1,10 @@
 require "./cluster"
 require "./ssl"
 require "./tcp_listener"
+require "./connection_limit"
+require "./build_http_server"
+require "./raise_open_file_limit"
+require "./set_collector_free_space_divisor"
 
 module Amber
   class Server
@@ -84,19 +88,20 @@ module Amber
     def start
       check_listener_settings!
       time = Time.local
-      # Each process grows its own heap: a worker started by `run` reaches
+      # Each process applies its own collector settings: a worker started by `run` reaches
       # this method too.
-      GrowHeapToStartingSize.new(settings.server.gc_initial_heap_mib).perform
+      server_settings = settings.server
+      ApplyCollectorSettings.new(server_settings).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
       handler.prepare_pipelines
-      server = Amber::HTTP2::DualProtocolServer.new(handler, settings.server.http2)
+      server = build_http_server(server_settings)
 
       if socket_path = unix_socket_path
-        self.class.bind_unix_socket(server, socket_path)
+        self.class.bind_unix_socket(server, socket_path, listen_backlog: server_settings.listen_backlog)
       elsif ssl_enabled?
         bind_tls_listener(server)
       else
-        self.class.bind_tcp_listener(server, settings.host, settings.port, settings.port_reuse, settings.server.tcp_nodelay?)
+        self.class.bind_tcp_listener(server, settings.host, settings.port, settings.port_reuse, server_settings.tcp_nodelay?, server_settings.listen_backlog)
       end
 
       # Crystal does not implement Signal#trap on Windows. Windows services and
@@ -127,6 +132,102 @@ module Amber
       "Amber #{Amber::VERSION}"
     end
 
+    # Returns the `Amber::HTTP2::DualProtocolServer` for this process, built
+    # from *server_settings* around the app's handler by `BuildHTTPServer`,
+    # so every limit in *server_settings* applies to it. With the defaults an
+    # idle HTTP/1.1 keep-alive connection is closed after
+    # `Configuration::ServerConfig::DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS`.
+    def build_http_server(server_settings : Configuration::ServerConfig) : Amber::HTTP2::DualProtocolServer
+      BuildHTTPServer.new(handler, server_settings).perform
+    end
+
+    # See `.build_request_slot_pool`.
+    def build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : Int32) : RequestSlotPool?
+      self.class.build_request_slot_pool(request_slots, max_connections)
+    end
+
+    # Maps this process's request slot pool when `server.request_slots` is
+    # on, sized from *max_connections* unless `count` is set, and starts its
+    # trim fiber. Returns `nil` with request slots off. Each process (every
+    # cluster worker included) maps its own.
+    def self.build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : Int32) : RequestSlotPool?
+      unless request_slots.enabled?
+        Log.info { describe_request_slots(request_slots, nil) }
+        return nil
+      end
+
+      count = request_slots.count || RequestSlotPool.count_for(max_connections)
+      pool = RequestSlotPool.new(count, request_slots.buffer_bytesize, request_slots.poison_on_release?)
+      pool.start_trimming(request_slots.trim_interval)
+      Log.info { describe_request_slots(request_slots, pool) }
+      pool
+    end
+
+    # The line the server logs at start for *request_slots*: the slot
+    # count, buffer size and address space *pool* reserves, or that request
+    # slots are off.
+    def self.describe_request_slots(request_slots : Configuration::RequestSlotsConfig, pool : RequestSlotPool?) : String
+      if pool
+        "Request slots: #{pool.count} slots of #{pool.buffer_bytesize} bytes, #{(pool.region_bytesize / (1024 * 1024)).round(1)} MiB of address space reserved"
+      else
+        "Request slots: off (one #{request_slots.buffer_bytesize}-byte response buffer per HTTP/1.1 connection, pooled outputs on HTTP/2)"
+      end
+    end
+
+    # See `.effective_max_connections`.
+    def effective_max_connections(max_connections : Int32) : Int32
+      self.class.effective_max_connections(max_connections)
+    end
+
+    # Raises the open file limit to fit *max_connections* and returns the
+    # limit the server keeps. When the hard limit is too low to raise it far
+    # enough, the limit shrinks to the files available, with one warning, so
+    # accepts never fail with "Too many open files".
+    def self.effective_max_connections(max_connections : Int32) : Int32
+      return 0 unless max_connections > 0
+
+      files_besides = RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS
+      open_file_limit = RaiseOpenFileLimit.new(max_connections.to_i64 + files_besides).perform
+      fitting_connections = connections_fitting(max_connections, open_file_limit)
+      if fitting_connections < max_connections
+        Log.warn { "server.max_connections lowered from #{max_connections} to #{fitting_connections} to fit the open file limit of #{open_file_limit}; raise LimitNOFILE to allow more" }
+      end
+      fitting_connections
+    end
+
+    # The most of *max_connections* that fit in *open_file_limit* open files,
+    # leaving `RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS` (or a quarter of
+    # a smaller limit) for the rest of the server, so a low limit still
+    # leaves most of its files to connections instead of collapsing to one.
+    # A negative *open_file_limit* means the platform has no such limit.
+    def self.connections_fitting(max_connections : Int32, open_file_limit : Int64) : Int32
+      return max_connections if open_file_limit < 0
+
+      files_besides = {RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS.to_i64, open_file_limit // 4}.min
+      room = {open_file_limit - files_besides, 1_i64}.max
+      {max_connections.to_i64, room}.min.to_i32
+    end
+
+    # The line the server logs at start for its connection limit, listen
+    # backlog and HTTP/1.1 deadlines.
+    def self.describe_connection_settings(max_connections : Int32, listen_backlog : Int32, timeouts : ConnectionTimeouts) : String
+      limit = max_connections > 0 ? max_connections.to_s : "none"
+      keep_alive = describe_timeout(timeouts.keep_alive)
+      request_head = describe_timeout(timeouts.request_head)
+      request_body = describe_timeout(timeouts.request_body)
+      write = describe_timeout(timeouts.write)
+      keep_alive_under_pressure = describe_timeout(timeouts.keep_alive_under_pressure)
+      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive} (#{keep_alive_under_pressure} at #{ConnectionReaper::PRESSURE_PERCENT}% of the limit), request head deadline #{request_head}, request body deadline #{request_body}, response write deadline #{write}"
+    end
+
+    private def self.describe_timeout(timeout : Time::Span?) : String
+      if timeout
+        "#{timeout.total_seconds.to_i}s"
+      else
+        "none"
+      end
+    end
+
     def host_url
       if socket_path = unix_socket_path
         "unix://#{socket_path}"
@@ -152,6 +253,8 @@ module Amber
     # app does not require `amber/tls`, so the app stops at start instead of
     # at its first HTTPS connection or email.
     def check_listener_settings! : Nil
+      # Settings changed in config/settings.cr after they loaded are checked here.
+      settings.server.check_connection_settings!
       if unix_socket_path
         Amber::Configuration::ServerConfig.check_unix_socket!(settings.server_terminates_tls?, settings.process_count)
       end
@@ -176,18 +279,23 @@ module Amber
       # required, so `require "amber/tls"` may come before or after
       # `require "amber"`.
       {% if Amber::TLS.has_constant?(:Backend) %}
-        list_of_alpn_protocols = settings.server.http2.enabled? ? Amber::TLS::LIST_OF_ALPN_PROTOCOLS : Amber::TLS::LIST_OF_HTTP1_ALPN_PROTOCOLS
-        Amber::TLS::Backend.bind_listener(server, settings.host, settings.port, key_file, cert_file, settings.port_reuse, settings.server.tcp_nodelay?, list_of_alpn_protocols)
+        server_settings = settings.server
+        list_of_alpn_protocols = server_settings.http2.enabled? ? Amber::TLS::LIST_OF_ALPN_PROTOCOLS : Amber::TLS::LIST_OF_HTTP1_ALPN_PROTOCOLS
+        Amber::TLS::Backend.bind_listener(server, settings.host, settings.port, key_file, cert_file, settings.port_reuse,
+          tcp_nodelay: server_settings.tcp_nodelay?, list_of_alpn_protocols: list_of_alpn_protocols,
+          listen_backlog: server_settings.listen_backlog, ssl_settings: server_settings.ssl)
       {% else %}
         raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::LISTENER)
       {% end %}
     end
 
     # Binds *server* to *host*:*port* over plain HTTP on a `TCPListener`, which
-    # sets `TCP_NODELAY` on each accepted connection when *tcp_nodelay* is true.
-    # Returns the address it listens on.
-    def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool) : Socket::IPAddress
-      listener = TCPListener.new(host, port, reuse_port: reuse_port)
+    # sets `TCP_NODELAY` on each accepted connection when *tcp_nodelay* is true,
+    # with a listen backlog of *listen_backlog*. Returns the address it listens
+    # on.
+    def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
+                               listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
+      listener = TCPListener.new(host, port, backlog: listen_backlog, reuse_port: reuse_port)
       listener.tcp_nodelay = tcp_nodelay
       begin
         server.bind(listener)
@@ -216,8 +324,9 @@ module Amber
     # starting on one path at once cannot both see the old socket as stale
     # and one remove the socket the other has just bound. The socket is
     # created with `UNIX_SOCKET_MODE`, so no connection is accepted under a
-    # wider mode first.
-    def self.bind_unix_socket(server : HTTP::Server, socket_path : String, lock_timeout : Time::Span = UNIX_SOCKET_LOCK_TIMEOUT) : Socket::UNIXAddress
+    # wider mode first, with a listen backlog of *listen_backlog*.
+    def self.bind_unix_socket(server : HTTP::Server, socket_path : String, lock_timeout : Time::Span = UNIX_SOCKET_LOCK_TIMEOUT,
+                              listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::UNIXAddress
       {% if flag?(:win32) %}
         raise Socket::BindError.new("server.unix_socket is not supported on Windows")
       {% else %}
@@ -228,7 +337,7 @@ module Amber
           check_unix_socket_lock_file(lock_path, lock_file.info)
           hold_unix_socket_lock(lock_file, lock_path, lock_timeout) do
             remove_stale_unix_socket(socket_path)
-            bind_unix_socket_with_mode(server, socket_path)
+            bind_unix_socket_with_mode(server, socket_path, listen_backlog)
           end
         ensure
           lock_file.close
@@ -313,10 +422,17 @@ module Amber
     # Binds with a process umask that leaves the socket file at
     # `UNIX_SOCKET_MODE`, then restores the umask. The umask is
     # process-wide; this runs once, at start, before requests are served.
-    private def self.bind_unix_socket_with_mode(server : HTTP::Server, socket_path : String) : Socket::UNIXAddress
+    private def self.bind_unix_socket_with_mode(server : HTTP::Server, socket_path : String, listen_backlog : Int32) : Socket::UNIXAddress
       previous_umask = LibC.umask(0o777 & ~UNIX_SOCKET_MODE)
       begin
-        server.bind_unix(socket_path)
+        unix_server = UNIXServer.new(socket_path, backlog: listen_backlog)
+        begin
+          server.bind(unix_server)
+        rescue error
+          unix_server.close
+          raise error
+        end
+        unix_server.local_address
       ensure
         LibC.umask(previous_umask)
       end

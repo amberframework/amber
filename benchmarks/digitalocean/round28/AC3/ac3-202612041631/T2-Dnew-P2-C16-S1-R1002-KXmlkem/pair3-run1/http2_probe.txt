@@ -1,0 +1,49 @@
+$ /opt/amber-bench/h2tools/bin/nghttp -nv -d /opt/amber-bench/payloads/request.cbor -H content-type: application/cbor https://10.162.0.6:41019/bench/validated
+[  0.005] Connected
+[WARNING] Certificate verification failed: hostname mismatch
+The negotiated protocol: h2
+[  0.008] send SETTINGS frame <length=18, flags=0x00, stream_id=0>
+          (niv=3)
+          [SETTINGS_MAX_CONCURRENT_STREAMS(0x03):100]
+          [SETTINGS_INITIAL_WINDOW_SIZE(0x04):65535]
+          [SETTINGS_NO_RFC7540_PRIORITIES(0x09):1]
+[  0.008] send HEADERS frame <length=78, flags=0x04, stream_id=1>
+          ; END_HEADERS
+          (padlen=0)
+          ; Open new stream
+          :method: POST
+          :path: /bench/validated
+          :scheme: https
+          :authority: 10.162.0.6:41019
+          priority: u=3
+          accept: */*
+          accept-encoding: gzip, deflate
+          user-agent: nghttp2/1.69.0
+          content-length: 223
+          content-type: application/cbor
+[  0.008] send DATA frame <length=223, flags=0x01, stream_id=1>
+          ; END_STREAM
+[  0.008] recv SETTINGS frame <length=12, flags=0x00, stream_id=0>
+          (niv=2)
+          [SETTINGS_MAX_CONCURRENT_STREAMS(0x03):256]
+          [SETTINGS_MAX_HEADER_LIST_SIZE(0x06):16384]
+[  0.008] recv WINDOW_UPDATE frame <length=4, flags=0x00, stream_id=0>
+          (window_size_increment=983041)
+[  0.008] recv SETTINGS frame <length=0, flags=0x01, stream_id=0>
+          ; ACK
+          (niv=0)
+[  0.008] send SETTINGS frame <length=0, flags=0x01, stream_id=0>
+          ; ACK
+          (niv=0)
+[  0.009] recv (stream_id=1) :status: 200
+[  0.009] recv (stream_id=1) content-type: application/json
+[  0.009] recv (stream_id=1) content-length: 136
+[  0.009] recv HEADERS frame <length=19, flags=0x04, stream_id=1>
+          ; END_HEADERS
+          (padlen=0)
+          ; First response header
+[  0.009] recv DATA frame <length=136, flags=0x01, stream_id=1>
+          ; END_STREAM
+[  0.009] send GOAWAY frame <length=8, flags=0x00, stream_id=0>
+          (last_stream_id=0, error_code=NO_ERROR(0x00), opaque_data(0)=[])
+exit status 0

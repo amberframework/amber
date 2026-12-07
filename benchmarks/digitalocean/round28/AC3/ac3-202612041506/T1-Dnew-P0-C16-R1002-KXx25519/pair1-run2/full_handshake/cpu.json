@@ -1,0 +1,16 @@
+{
+  "method": "server utime+stime delta divided by full TLS 1.3 handshakes (each with one GET), from 16 concurrent `/opt/amber-bench/h2tools/bin/openssl s_time -connect 10.160.0.6:41019 -new -time 10 -www /bench/filler/0/1`",
+  "clk_tck": 100,
+  "utime_ticks": 738,
+  "stime_ticks": 285,
+  "cpu_seconds": 10.23,
+  "wall_seconds": 12.157881021499634,
+  "completed_requests": 15278,
+  "cpu_microseconds_per_request": 669.59,
+  "connections_per_second": 1369.6,
+  "clients_wall_seconds": 11.15,
+  "clients": 16,
+  "client_failures": 0,
+  "command": "/opt/amber-bench/h2tools/bin/openssl s_time -connect 10.160.0.6:41019 -new -time 10 -www /bench/filler/0/1",
+  "transport": "T1"
+}

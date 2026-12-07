@@ -24,10 +24,10 @@ sampler=$!
 trap 'kill $sampler 2>/dev/null || true' EXIT
 wait_seconds=$(awk -v s="$START" -v n="$(date +%s.%N)" 'BEGIN {d = s - n; if (d < 0) d = 0; printf "%.3f", d}')
 if [ "$CAPTURE" = "yes" ]; then
-  # Listening before the start second, so every connection's handshake is in the capture.
-  interface=$(ip -o -4 addr show | awk '$4 ~ /^10\./ {print $2; exit}')
+  # Listening before the start second, so every connection's handshake is in the capture; on
+  # every interface, since a droplet's eth0 also holds a 10.x anchor address.
   capture_seconds=$(awk -v w="$wait_seconds" 'BEGIN {printf "%d", w + 5}')
-  timeout "$capture_seconds" tcpdump -q -i "$interface" -s 0 -c 6000 -w "$OUT/tls_handshakes.pcap" tcp port "$PORT" >/dev/null 2>&1 &
+  timeout "$capture_seconds" tcpdump -q -i any -s 0 -c 6000 -w "$OUT/tls_handshakes.pcap" tcp port "$PORT" >/dev/null 2>&1 &
   capture=$!
 fi
 sleep "$wait_seconds"

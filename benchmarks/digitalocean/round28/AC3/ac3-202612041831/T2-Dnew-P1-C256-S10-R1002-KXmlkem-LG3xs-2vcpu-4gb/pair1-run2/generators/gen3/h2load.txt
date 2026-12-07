@@ -1,0 +1,39 @@
+starting benchmark...
+spawning thread #0: 43 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+spawning thread #1: 42 total client(s). Timing-based test with 0s of warm-up time and 60s of main duration for measurements.
+Warm-up started for thread #1.
+Warm-up started for thread #0.
+progress: 9% of clients started
+progress: 18% of clients started
+progress: 27% of clients started
+progress: 37% of clients started
+progress: 46% of clients started
+progress: 55% of clients started
+progress: 65% of clients started
+progress: 74% of clients started
+progress: 83% of clients started
+Warm-up phase is over for thread #1.
+Main benchmark duration is started for thread #1.
+progress: 93% of clients started
+Warm-up phase is over for thread #0.
+Main benchmark duration is started for thread #0.
+TLS Protocol: TLSv1.3
+Cipher: TLS_AES_128_GCM_SHA256
+Certificate: ECDSA prime256v1 256 bits
+Negotiated Group: X25519MLKEM768
+Resumption: no
+Application protocol: h2
+Main benchmark duration is over for thread #1. Stopping all clients.
+Stopped all clients for thread #1
+Main benchmark duration is over for thread #0. Stopping all clients.
+Stopped all clients for thread #0
+
+finished in 60.01s, 7434.75 req/s, 1.11MB/s
+requests: 446085 total, 446935 started, 446085 done, 446085 succeeded, 0 failed, 0 errored, 0 timeout
+status codes: 446085 2xx, 0 3xx, 0 4xx, 0 5xx
+traffic: 66.80MB (70042570) total, 1.28MB (1339615) headers (space savings 94.54%), 57.86MB (60667560) data
+                 min         max         median     p95        p99        mean         sd        +/- sd
+request     :    41.07ms    351.33ms    100.68ms   194.42ms   238.59ms   113.89ms     33.43ms    85.48%
+connect     :    35.53ms    361.34ms     59.72ms   360.25ms   361.34ms   145.51ms    136.82ms    70.59%
+TTFB        :   130.53ms    523.97ms    175.43ms   493.13ms   523.97ms   262.25ms    146.21ms    70.59%
+req/s       :      86.83       88.16       87.50      87.83      88.16      87.46        0.32    68.24%

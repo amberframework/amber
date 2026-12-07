@@ -2,6 +2,507 @@
 
 ## Unreleased
 
+- **Mica 0.10.1 and Beryl 0.2.9.** Mica 0.10.1: an HTTP/2 tunnel's direct
+  DATA send on a lone stream finds its stream without a table lookup.
+  Beryl 0.2.9: `Beryl::TLS::Socket#flush` takes the write lock once instead
+  of three times, on HTTP/1.1 and HTTP/2 alike. Amber's outbound TLS (the
+  HTTP/2 client and the mailer) now also accepts a server certificate chain
+  signed with ML-DSA. Amber apps see no session ticket change: Amber gives
+  each TLS context its own random ticket key, so tickets already end with
+  the process. Beryl's CNSA 2.0 profile and ML-KEM-1024 are Beryl
+  settings and are not offered through `server.ssl`.
+
+- **An outbound WebSocket message over HTTP/2 is copied twice and takes
+  two locks, as over HTTP/1.1.** `BoundedProtocol` hands a flushed server
+  frame (header and payload) to `StreamTunnel#write_message` in one call;
+  with nothing buffered in the tunnel and no other stream open on the
+  connection, `ServeConnection#send_frame_directly` takes the connection's
+  lock once, checks the stream, the right to write and the outbound queue,
+  and has Mica's new `Connection#take_data_frame_header_for_direct_send`
+  (Mica 0.10.0) debit both send
+  windows and write the DATA frame header. The sender then writes the
+  frame header with the WebSocket header, then the payload, straight to
+  the socket and flushes once (one TLS record, one write). The payload is
+  copied only by Beryl (pending plaintext, then the seal); the right to
+  write is given up without the lock: an atomic flag, which every fiber
+  that wants the writer sets before it looks at the right, tells the
+  direct sender to write what queued meanwhile. A message that does not
+  fit the windows or the peer's frame size, or arrives while frames are
+  queued, another fiber writes or another stream shares the connection,
+  takes the buffered path as before, so a broadcast never waits on the
+  socket of a connection it shares with other streams.
+  Measured on a loopback TLS tunnel (`benchmarks/h2_tunnel_send_count.cr`),
+  per 2,508-byte message: lock takes outside Beryl 15 to 2, payload
+  copies 5 to 2; per 36-byte message: 14 to 2 and 6 to 3 (Beryl's AES-GCM
+  copies a short record once more, on HTTP/1.1 too). Amber now depends on
+  Mica at exactly 0.10.0.
+- **One HTTP/2 request costs about what an HTTP/1.1 request costs.** On
+  Mica 0.9.0 and later (Amber now pins 0.10.0):
+  - Each stream gives its request header list back to Mica's core when it
+    ends, so the next request decodes into it instead of a new list.
+  - A request field Mica marked `fits_http1_field_syntax?` (checked in the
+    same pass as its HTTP/2 rules) goes into `HTTP::Headers` without a
+    second byte check and with one key lookup instead of two
+    (`HTTP::Headers#add_field_checked_by_http2_core`, internal). Any other
+    field, and any pseudo-header name, still goes through `#add`, which
+    refuses what HTTP/1.1 refuses.
+  - `host` and `expect` are found while the request is built. A repeated
+    `expect` asks for no 100 (Continue), as on HTTP/1.1.
+  - A finished stream retires its response, releases its body, gives its
+    header list back and closes its wakeups under one hold of the
+    connection's lock instead of four.
+  Measured on an empty response with TLS and 16 connections, an HTTP/2
+  request one at a time allocates 1,729 B against HTTP/1.1's 1,809 B and
+  takes 4.47 µs of CPU against 4.37 µs (v2-dev: 2,145 B and 4.75 µs); on
+  a validated JSON request, 9,795 B against 10,274 B and 12.33 µs against
+  12.37 µs.
+- **An HTTP/2 tunnel's reads take the connection's lock once per DATA
+  frame, not once per read.** A WebSocket decoder makes 3-6 small reads per
+  message; `Amber::HTTP2::RequestBody` now moves the rest of a DATA frame
+  into a view only the reading fiber touches, credits it, and serves the
+  reads after it from that view with no lock. Over one h2c tunnel the
+  decoder's lock takes per message fell from 3.0 to 1.0 (36-byte messages)
+  and from 6.0 to 2.0 (2,508-byte messages, socket reads included)
+  (`benchmarks/http2_tunnel_read_locks.cr`). WINDOW_UPDATE frequency is
+  unchanged; a chunk is credited when it moves into the view, so a client
+  may now be one DATA frame ahead of what the handler has read. On the
+  inline tunnel, a hand-off of reading to a reader fiber (a second stream
+  opens, a send waits for window) happens after the current DATA frame's
+  view drains, not at the handler's next read; the inline serve limit
+  still bounds it. A view of bytes Mica lent stays valid when reading is
+  handed to a reader fiber: the connection leaves that read buffer to the
+  collector and reads into another.
+- **A WebSocket over HTTP/2 holds about what one over HTTP/1.1 holds.**
+  Three changes cut what each tunnel connection keeps between messages:
+  - The 32 KiB response output a stream retires when it becomes a tunnel
+    goes back to the server's `ResponsePool` at the hand-off, instead of
+    staying on the connection as its spare output for the connection's
+    life.
+  - `Amber::HTTP2::BufferPool`: read, write and tunnel buffers are borrowed
+    per use from one process-wide pool (4,095 and 24,575-byte buffers) and
+    given back as soon as the read, write or message is done. It keeps at
+    most 1,024 small and 128 large idle buffers: at most 7 MiB idle, and
+    only after a burst had that many in flight. `PlaintextWait` lets a TLS
+    connection wait on Beryl's plaintext (`peek`) without a buffer, so it
+    borrows one only once a record has arrived; an h2c connection keeps
+    its own `ReadBuffer`. The writer's copy and a `StreamTunnel`'s write
+    buffer go back on error paths too.
+  - Request bodies keep the DATA payloads Mica lends instead of copies.
+    Mica 0.8.0 changes the `DataReceived#data` contract: from the block
+    form of `receive_data` a payload that lay whole in the read views the
+    read buffer. Amber requires that contract and handles it: before the
+    next socket read reuses or gives back the buffer, the connection copies
+    only what a request body has not read yet (a WebSocket handler reads
+    each message first, so it copies nothing), and a pooled TLS read buffer
+    that bodies still view stays with the connection until then, even when
+    the read's handling raised. Amber moves its Mica pin to 0.8.0 with
+    this change.
+
+- **An HTTP/1.1 connection upgraded to a WebSocket no longer holds a
+  response buffer for its life.** Since #1540, `RequestLoop` with request
+  slots off (the default) kept the connection's heap buffer
+  (`server.request_slots.buffer_bytesize`, 32 KiB by default) reachable
+  while the upgrade handler ran, through the connection's buffer source
+  and through the retired response output that every WebSocket handler's
+  context keeps. A relay holding 900 players grew its heap from 57 to 109
+  MiB and its GC pause p99 from 50 to 70 ms. Dropping the reference alone
+  does not free it: a stale word on the connection fiber's stack keeps the
+  lease reachable while the WebSocket runs. The loop now frees the buffer
+  (`GC.free`) before it calls the upgrade handler, once its lease is
+  released with no write in flight; the lease can never be bound again and
+  its pointer is null. Nulling the pointer and leaving the buffer to the
+  collector is not enough either: at 1,000 idle WebSockets it kept about
+  31 KiB more per connection, most likely through stale stack words that
+  point at the buffer itself. The same holds for the heap lease the 101
+  was written on when it is not the connection's own (a pool miss's
+  fallback lease with request slots on, or a fresh lease with them off):
+  the retired output the WebSocket handler keeps no longer keeps its
+  buffer, and the buffer is freed. The 101 response is still written as a
+  counted call on the lease, which is released exactly once; with request
+  slots on, the slot goes back to the pool as before. An idle keep-alive
+  connection with request slots off still keeps its one buffer between
+  requests, so it is reused rather than allocated for every request.
+
+- **Idle HTTP/1.1 keep-alive connections close after 150 seconds by
+  default, on every server and every listener (amber#1539).**
+  `server.keep_alive_timeout_seconds` now defaults to 150
+  (`ServerConfig::DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS`). Before, the default
+  was 0, and `Amber::Server#build_http_server` returned a
+  `DualProtocolServer` with no HTTP/1.1 limit at all unless a connection
+  setting was above 0: an app on the earlier defaults held every idle
+  keep-alive connection for as long as its client kept it, forever if the
+  client never closed it, while the HTTP/2 side closed idle connections
+  after `server.http2.idle_timeout_seconds`. Apps generated by Amber CLI
+  releases through 2.0.21 write no `keep_alive_timeout_seconds`, so they
+  all change behavior with this release. The reproduction in the issue held
+  200 of 200 idle HTTP/1.1 connections after 70 s of quiet; at this
+  release it holds 0 after 160 s. Set
+  `keep_alive_timeout_seconds: 0` to hold idle connections with no limit.
+
+  **Upgrade note for apps behind a reverse proxy or load balancer that
+  pools upstream connections:** the proxy's upstream idle timeout must be
+  shorter than Amber's keep-alive timeout. When Amber closes an idle
+  connection first, the proxy can send a request on it as it closes and
+  answer the client with a 502 for any request it cannot safely retry
+  (POST, PATCH). The default of 150 s sits above the common defaults:
+  Caddy `reverse_proxy` `keepalive` 2 minutes, nginx `keepalive_timeout`
+  in an `upstream` block 60 s (upstream keep-alive is on by default since
+  nginx 1.29.7), AWS Application Load Balancer idle timeout 60 s. An app
+  whose proxy is set longer (an ALB at 300 s, Caddy `keepalive 5m`) sets
+  `keep_alive_timeout_seconds` above it, 310 for either; an app that lowers
+  Amber's keeps it above its proxy's (130 or more behind Caddy's default).
+  Cloudflare keeps an idle connection to its origin for 900 s, a limit no
+  plan can change (it answers 520 at the limit): an app Cloudflare proxies
+  to directly sets `keep_alive_timeout_seconds: 905` or more, with
+  `max_connections` and `keep_alive_timeout_under_pressure_seconds` set as
+  the configuration guide shows; behind Cloudflare and Caddy, Amber faces
+  Caddy's 2-minute pool and 150 is safe.
+  The configuration guide lists the proxies with links to their
+  documentation.
+
+  The HTTP/1.1 limits (`max_connections`, the keep-alive, head, body and
+  write deadlines, the reaper) now live in `Amber::HTTP2::DualProtocolServer`
+  itself, one implementation for HTTP/1.1-only and dual-protocol servers;
+  `DualProtocolServer.new` takes `connection_limit:` and `timeouts:`, and
+  applies `ConnectionTimeouts.framework_default` (the 150 s keep-alive
+  timeout alone) when built without timeouts. With
+  `request_head_timeout_seconds` at 0, a new connection gets the keep-alive
+  timeout for its first request, so one that connects and sends nothing is
+  closed too. The new `Amber::Server::BuildHTTPServer.new(handler,
+  server_settings).perform` builds the server from `ServerConfig` with every
+  limit, for a process that binds more than one listener on one server (as
+  amber_game_kit's `ServeOnPlainAndTlsListeners` does); `Server#start` uses
+  it. `HTTPServerWithConnectionLimits` keeps its constructor, but built
+  without `timeouts` it now applies `ConnectionTimeouts.framework_default`
+  (the 150 s keep-alive timeout and the reaper) where it applied none; pass
+  `ConnectionTimeouts.new` for the old behavior. A connection upgraded to a
+  WebSocket and HTTP/2 connections (amber#1534, amber#1535 included) have
+  no deadline from these settings, as before.
+
+  Each listener bound under a connection limit holds one slot while it
+  waits to accept, so every idle listener but the one accepting keeps a
+  slot parked. `DualProtocolServer#bind` now raises
+  `Amber::Exceptions::ConfigurationError` when a server would have more
+  limited listeners than `max_connections`; before, the idle listeners held
+  every slot and the busy listener stopped accepting. `ConnectionLimit#open_connection_count`
+  no longer counts the slots waiting listeners hold, so
+  `keep_alive_timeout_under_pressure_seconds` starts at 90% of
+  `max_connections` in open connections, not that minus one per listener;
+  `ConnectionLimit#waiting_listener_count` reports them.
+
+  The deadline layer costs a default app about 5% of its HTTP/1.1
+  throughput on a hello route: a release build of an app on the framework
+  defaults (one route through the `:web` pipeline, the router and a
+  controller) served 200,503 requests/s at v2-dev `ffb75097` and 191,318 at
+  this change (mean of 3 interleaved 15 s runs each, h2load 1.71.0
+  `--h1`, 32 keep-alive connections, Apple M4 Mac mini), with p99 latency
+  329 µs against 364 µs (median of the runs; p50 147 µs against 154 µs).
+  The runs did not overlap: 199,796 to 201,463 requests/s before, 190,188
+  to 192,977 after. An app that sets every connection setting to 0 serves
+  through the plain loop, as before. Profiling the layer, on the defaults
+  and on the settings Amber CLI generates, is amber#1541.
+
+- **An HTTP/2 server connection reads into 4 KiB at rest, not 64 KiB.**
+  Each connection reads its socket through `Amber::HTTP2::ReadBuffer`:
+  4,095 bytes at rest (a WebSocket message, a request's headers, a PING),
+  24,575 bytes once a read fills that (a whole TLS record's 16,384 bytes
+  of plaintext, or a whole 16,393-byte full-size frame, in one read), and
+  4,095 again after 16 reads in a row that fit the small size. Both sizes
+  sit a byte under what Boehm GC hands out (it adds a byte to every
+  object), so they cost 4 KiB and 24 KiB of heap; the old 65,536-byte
+  buffer cost 72 KiB for the life of the connection. A plaintext h2c
+  socket on an h2-only listener (`bind_http2_only_tcp`) reads straight
+  into it (`read_buffering` is turned off), so it no longer makes its own
+  32 KiB read buffer either. On a port shared by HTTP/1.1 and h2c, the
+  preface check's `peek` has already made that 32 KiB buffer, so such a
+  connection still keeps it (it no longer copies each read through it).
+  With Mica 0.7.0, whose frame parser parses each read where it lies, an HTTP/2
+  WebSocket player costs the game kit relay about 250 KiB instead of 340
+  KiB (medians of three runs, 261 and 246 KiB at 400 and 800 players,
+  against 348 and 331 before). The public constant `Amber::HTTP2::ServeConnection::READ_BUFFER_BYTESIZE`
+  is removed; the HTTP/2 client keeps its own.
+- **A request can be abandoned, and a handler can tell its client has
+  gone.** `Amber::HTTP2::Client#exec` (both forms) takes `abandon:`, a
+  `Channel(Nil)` the caller sends on once or closes: whatever the request
+  waits on ends at once (a free HTTP/1.1 connection, the response head, the
+  next piece of the body), its HTTP/1.1 connection is closed, never kept,
+  and its place under `max_http1_connections` given back, an HTTP/2 stream
+  is reset with CANCEL, and `exec` raises the new `AbandonedError`. Before,
+  a proxy whose visitor left kept its upstream request until the upstream
+  answered or the head timeout passed (100 s in agentc_front_door), and with
+  `max_http1_connections` equal to its slot count the abandoned requests
+  also starved the next ones. On the server side,
+  `HTTP::Request#peer_presence` (an `Amber::Server::PeerPresence`) says
+  whether the client is still there: the TCP state from `getsockopt(2)`
+  (`TCP_INFO` on Linux, `TCP_CONNECTION_INFO` on macOS), which reads
+  CLOSE_WAIT even with unread bytes queued, unlike a `MSG_PEEK` probe, and
+  over HTTP/2 the stream's reset. `PeerPresence#watch` yields a channel
+  closed once the client has gone, ready to pass as `abandon:`. It is set
+  on every HTTP/2 request and on HTTP/1.1 requests served by
+  `HTTPServerWithConnectionLimits` with timeouts. Expired idle HTTP/1.1
+  connections are now also closed at each checkout, after the connection
+  lock is released, so a client whose traffic thinned out does not keep
+  them in CLOSE_WAIT, and expiry on release reads the request's own
+  settings snapshot (amber#1531 review minors m1 and m2).
+- **`Amber::HTTP2::Client` keeps every idle HTTP/1.1 connection under
+  `max_http1_connections`.** It closed every connection past eight idle
+  ones, so a proxy with more than eight requests in flight closed
+  connections after each burst and opened new ones for the next. Each
+  close leaves a local port in TIME_WAIT (30 s on macOS, 60 s on Linux);
+  under steady load the ephemeral ports ran out and connects failed at once
+  with `EADDRNOTAVAIL` (`ConnectionFailedError`, a 502 from a proxy). In a
+  32-request closed loop with up to 1 ms between requests, 20 s against a
+  local HTTP::Server: 125,977 answers and 32,475 failed connects before,
+  959,814 answers and none failed after. Idle connections past
+  `http1_idle_timeout` are now closed as others are released, oldest
+  first, so they hold no connection the server is about to close. The
+  `MAX_IDLE_HTTP1_SESSIONS` constant is removed.
+- **HTTP/2 at one stream per connection costs less (Round 28, AC11).** A
+  request that arrives whole while no other stream is open is served in the
+  connection's reader fiber, as HTTP/1.1 serves a request, with no handler
+  fiber and no fiber switch between request and response; when that stream
+  must wait (window, outbound room) or its handler runs past 50 ms, reading
+  goes on in a new reader fiber. A CONNECT (a WebSocket over HTTP/2) always
+  gets its own handler fiber. The writer is woken only
+  when frames are queued, a stream's wakeup channel is made at its first
+  wait, the `:status` values of codes 100-599 are made once, and finished
+  responses share one closed output. On the $4 droplet (TLS 1.3, 16
+  connections, h2load `-m 1`) server CPU per request fell from 30.2 to
+  27.7 µs for the empty-body GET and from 64.7 to 60.4 µs for schema JSON,
+  against 23.1 and 53.7 µs over HTTP/1.1 on the same server.
+- **HTTP/2 at one stream per connection, objects reused (Round 28, AC11).**
+  A connection keeps its last request's output buffer and HPACK field list
+  for its next request, while each request still gets its own response and
+  output handle (a reference a handler kept raises on write and reaches no
+  later request). With request slots off that output is a pooled one whose
+  lease the next request binds under a new generation, kept only when no
+  write of the last request was in flight, and its field list is reused
+  only once the core has encoded the fields; with request slots on every
+  stream gets a fresh output, so there is no spare. A response is made without the `Output` stdlib's
+  constructor makes and drops, common response field names lowercase into
+  shared Strings, and the connection uses Mica's buffer-reusing block
+  forms. A request body that arrives in one
+  DATA frame is kept as Mica hands it over, with no copy and no queue; a
+  streamed body still queues its frames. With Mica 0.6.0's lone-stream fast paths
+  (a spare stream object, a closed-stream ring, header blocks decoded in
+  place, and fields from the HPACK tables checked once per connection), on
+  the $4 droplet (TLS 1.3, 16 connections, h2load `-m 1`) server CPU per
+  request fell from 30.0 to 24.2 µs for the empty-body GET and from 63.6 to
+  55.7 µs for schema JSON against v2-dev, and allocation from 4,419 to
+  1,687 and from 14,279 to 10,512 bytes per request. HTTP/2 at one stream
+  is now 8-13% above HTTP/1.1 on the same server for the GET and 2-6% for
+  schema JSON, from 28% and 20%.
+- **`Amber::HTTP2::Client` tells the caller when a request was sent
+  again.** `exec`, `get`, `post` and the other verbs now return
+  `Amber::HTTP2::Client::Response`, a subclass of `HTTP::Client::Response`,
+  and the block forms yield one; `response.was_retried?` is true when the
+  request went out more than once before this answer (the server refused
+  it with REFUSED_STREAM or above a GOAWAY's last stream id, or a reused
+  HTTP/1.1 connection turned out closed before any response byte). Code
+  that types the result as `HTTP::Client::Response` keeps working.
+- **Separate timeouts for the response head and the body.**
+  `Amber::HTTP2::Client#response_head_timeout` bounds the wait for a
+  response's whole head (the HTTP/1.1 status line and header fields
+  however many reads they take, or the HTTP/2 header block), and
+  `#body_read_timeout` bounds each read of its body. Both are constructor
+  options and properties, `Time::Span?`, and default to nil, which
+  keeps `read_timeout` as the bound, as before;
+  `read_timeout` still bounds the waits while the request is sent, and
+  `request_timeout` still caps the whole request. A timeout names the
+  bound that ran out ("within the response head timeout of ...").
+- **An HTTP/2 handler can reset its own stream.**
+  `Amber::HTTP2::StreamResponse#reset_stream_with_internal_error` sends
+  RST_STREAM INTERNAL_ERROR on that request's stream only, for a handler
+  that cannot finish a response it has begun (a proxy whose upstream
+  failed after the head went out), so the client sees the response fail
+  instead of a body that looks complete. The connection and its other
+  streams carry on.
+- **Post-quantum key exchange on the HTTPS listener.**
+  `server.ssl.key_exchange_groups` accepts `X25519MLKEM768` (the hybrid of
+  ML-KEM-768 and X25519, draft-ietf-tls-ecdhe-mlkem), and the default list
+  is now `["X25519MLKEM768", "x25519", "secp256r1"]`: a browser or
+  Cloudflare that offers the hybrid gets it. A client that supports the
+  hybrid but sent no key share for it gets one HelloRetryRequest; a client
+  that does not list it gets X25519 in the same round trip. An app that
+  wants classical groups only lists `x25519` and `secp256r1`.
+- **Idle keep-alive connections give way under pressure.**
+  `server.keep_alive_timeout_under_pressure_seconds` (or
+  `AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS`, default 0 =
+  off): while the server holds at least 90% of `max_connections` open,
+  the connection reaper closes keep-alive connections that have waited
+  longer than this for their next request, instead of waiting out
+  `keep_alive_timeout_seconds`, so idle clients cannot hold every slot
+  while new ones wait in the listen backlog.
+- **`Amber::HTTP2::Client` keeps an HTTP/1.1 connection only after a clean
+  exchange.** A connection is closed, never kept for the next request, after
+  any exception of any class while the request is sent or its head read
+  (a malformed head now raises `InvalidResponseError`), when the caller's
+  block raises or returns before the end of the body (the client no longer
+  reads up to 64 KiB of a body the caller left; `MAX_HTTP1_DRAIN_BYTESIZE`
+  is gone), when the response is not framed by a length or a complete
+  chunked body, when the response body cannot be decoded, and when bytes
+  the server sent wait unread. Over TLS a session is kept only when Beryl
+  holds no unread byte (decrypted or still encrypted), the kernel receive
+  queue is empty and the socket read buffer is empty. An idle
+  connection is used again only within `http1_idle_timeout` (default 30 s)
+  and after a probe of its socket that never waits (recv(2) with
+  `MSG_PEEK | MSG_DONTWAIT`) finds it open and empty. A request whose
+  reused connection failed before any response byte is sent once more on a
+  newly opened connection: GET, HEAD, OPTIONS, TRACE and requests carrying
+  `Idempotency-Key` or `X-Idempotency-Key` after any such failure, any
+  other method only when the connection accepted no byte of it (its first
+  write failed with `EPIPE` or `ECONNRESET`). A timeout, or a failure on a
+  new connection, is never retried. A request with a body qualifies only
+  with `should_replay_rewindable_bodies_after_stale_reuse = true` and an
+  `IO::Memory` or `File` body, which the client rewinds.
+  `should_add_a_default_user_agent = false` sends no `User-Agent` when the
+  caller set none.
+- **Beryl 0.2.8.** Amber depends on Beryl 0.2.8 (commit `d56f0d1`, release
+  tarball sha256 `70f9cec6ead34c79231f2e9be6494c5ff3b255071bc8c684ef7cbfd9c0da8eeb`,
+  pinned by checksum in `shard.lock`), up from 0.2.6. From 0.2.7, an idle
+  HTTPS connection holds less memory: on a 512 MB droplet with 1,000 idle
+  TLS 1.3 connections, process memory per connection fell from 67.1 KB to
+  40.3 KB, because the handshake runs in its own fiber and gives its deep
+  stack pages back, and the buffers sized for the handshake are released
+  when it ends. Each handshake flight goes out in one write. From 0.2.8,
+  `Beryl::TLS::Socket#holds_unread_bytes?` reports any byte the peer sent
+  that waits in the socket unread, which lets `Amber::HTTP2::Client` keep
+  TLS HTTP/1.1 connections (above).
+- **Mica 0.6.0.** Amber depends on Mica 0.6.0 (commit `f190263`, release
+  tarball sha256 `8b24cf14bed7b4fd2fcd24f8c1a3ae28ce5916deedfa368e0405bb8711744e1f`,
+  pinned by checksum in `shard.lock`), up from 0.5.0. Its HTTP/2 connection
+  core has the buffer-reusing block forms of `receive_data` and
+  `data_to_send` and the lone-stream fast paths that the object-reuse entry
+  above builds on; the forms without a block, and every existing behavior,
+  are unchanged.
+- **WebSocket text messages as reused bytes (Round 28, AC11).** Every
+  socket connection is now an `Amber::WebSockets::Connection`, Crystal's
+  `HTTP::WebSocket` with a text path that allocates nothing per message:
+  `Connection#on_text_bytes` hands over each text message as a view of the
+  connection's reused message buffer, and `Connection#send_text` sends bytes
+  as one text frame, so one encoded message goes to every recipient as the
+  same bytes. `ClientSocket#on_text_bytes` receives those bytes; its default
+  makes a String and calls `on_message` as before, so existing sockets
+  behave as they did. The game kit's relay built on it allocated 10.6 bytes
+  per relayed message, against 4,914 before, on a $4 droplet at 600 players
+  (Round 28, AC11); in process (the relay's own code, without TLS or the
+  network) it allocated 0.7 bytes against 5,238.
+- **Collector ceiling and incremental collection (Round 28, AC11).**
+  `server.gc_max_heap_mib` (`AMBER_SERVER_GC_MAX_HEAP_MIB`) caps the garbage
+  collector's heap, so a process past it stops and is restarted instead of
+  growing until the kernel kills something; 0, the default, sets no cap.
+  `server.gc_incremental` (`AMBER_SERVER_GC_INCREMENTAL`) turns on Boehm
+  GC's incremental, generational mode on Linux (measured on x86-64 only;
+  ignored with a warning on macOS), and `server.gc_pause_target_ms`
+  (`AMBER_SERVER_GC_PAUSE_TARGET_MS`) splits each collection into steps of
+  about that length; set without `gc_incremental` it does nothing, and a
+  warning says so at start. Both are off by default.
+  `Amber::Server::ApplyCollectorSettings` applies every `server.gc_*`
+  setting; `Server#start` runs it, and a program that binds its own
+  listeners runs it too. Measured on the game kit's relay on a $4 droplet
+  (AC11): after the change above it collected once in 18 minutes at 600
+  players, and it ships `gc_max_heap_mib: 192` with the other settings at
+  their defaults; see the configuration guide.
+
+- **HTTP/2 HPACK table size (Round 28, AC3).** `server.http2.header_table_size`
+  (or `AMBER_SERVER_HTTP2_HEADER_TABLE_SIZE`) sets the HPACK dynamic table,
+  in bytes, that the server keeps for each connection's request headers and
+  advertises as `SETTINGS_HEADER_TABLE_SIZE`, from 0 to 65,536. `0` turns the
+  table off: less state per connection, larger request headers on the wire.
+  Unset, the preset's 4,096 stays, and the SETTINGS frame is unchanged.
+
+## 2.0.0-beta.18 (2026-12-04)
+
+Amber 2.0.0-beta.18 keeps one server process up on the smallest droplet
+(1 vCPU, 512 MB) with TLS on: a connection limit and four wall-clock
+deadlines, all off until an app sets them. The server speaks HTTP/2 next to
+HTTP/1.1, on by default, and Amber gains an HTTP/2 client
+(`Amber::HTTP2::Client`). Typed CBOR (`Amber::Schema::CBOR::Serializable`)
+and a COSE object API arrive, with COSE sealing in data-independent timing.
+Mica 0.4.0 and Beryl 0.2.6 become shard dependencies. The release also
+gains a route audit, a glob-routing fix, and leaner request handling (JSON
+bodies read without a 64 KiB buffer, and 527 bytes less per JSON request
+than Round 27).
+Amber CLI 2.0.21 still pins 2.0.0-beta.17; the CLI release that pins this
+beta follows. A MySQL app moves to crystal-mysql 0.20.0, on Beryl 0.2.6, in
+the same step. Notes: `RELEASE_NOTES_V2_BETA18.md`.
+
+- **Connection limits, timeouts and server tuning (Round 28, AC6).**
+  `server.max_connections` caps the connections one server process holds
+  open at once; at the limit it stops accepting and new clients wait in the
+  listen backlog, so memory stays bounded. Four wall-clock deadlines keep
+  clients from holding slots, over HTTP and HTTPS alike:
+  `server.request_head_timeout_seconds` bounds each whole request head (from
+  accept for the first request, TLS handshake included, or from the first
+  byte of a later one), so a client that sends nothing or trickles its head
+  a byte at a time is closed; `server.request_body_timeout_seconds` bounds
+  each whole request body, from the end of its head, and a body read it
+  ends raises `HTTP::Server::ClientError` in the app (never a short body
+  taken as whole), which `Amber::Pipe::Error` and the schema body parsers
+  (JSON, forms, CBOR, COSE, a registered parser and the standalone
+  fallback) raise again rather than answering a 400 or 500 nobody would
+  receive or logging it; the app must start reading a body within the body
+  deadline, because a body first read after it is refused, and the request
+  dropped with no response, even when every byte has arrived (a
+  `before_action` that waits longer than the deadline before the action
+  reads `params` has that effect);
+  `server.write_timeout_seconds` is a progress deadline for each response:
+  it starts at the response's first write and is extended by the write
+  timeout each time the client accepts another 64 KiB, so a large download
+  or a stream that keeps moving goes on while a client that stops reading,
+  or reads slower than 64 KiB per write timeout, is closed; and
+  `server.keep_alive_timeout_seconds` bounds the wait for the next request's
+  first byte. One reaper fiber per server, about every 250 ms, shuts down
+  (shutdown(2), both ways, in a fiber of its own, without flushing) the TCP
+  socket of any connection past its deadline, and logs it once at debug;
+  the deadlines do not depend on how the IO underneath reads or writes. The
+  app's own work on a request has no deadline, and a WebSocket or HTTP/2
+  connection has none from these settings. With any deadline set, a
+  WebSocket upgrade request that has a body as the server parsed it
+  (chunked, or a `Content-Length` above 0, repeated or not; RFC 6455's
+  handshake is a GET without one) is answered 400 and closed. All five default to 0 (no
+  limit, no deadline), so
+  existing apps keep their connection handling; apps generated by the Amber
+  CLI release that pins this beta will write 3,000, 10, 30, 30 and 60
+  (Amber CLI 2.0.21 writes none of them), sized from Round 28 AC1 (about
+  61 KiB per idle TLS connection on Beryl; a 512 MB droplet killed a server
+  holding 4,500). With a limit set, the server raises its soft open file
+  limit to fit (on macOS up to `kern.maxfilesperproc`), or lowers the limit
+  to fit, with one warning. It logs its limit, backlog and timeouts at
+  start. Every listener (TCP, TLS, UNIX socket) now uses
+  `server.listen_backlog`, default 4,096 instead of Crystal's 128.
+  `server.ssl` gains `cipher_suites`, `key_exchange_groups` and
+  `session_ticket_count` (defaults: AES-128-GCM and X25519 first, one
+  ticket). `server.gc_free_space_divisor` sets the collector's free space
+  divisor at start (default 0, the collector's own). Each has an
+  `AMBER_SERVER_*` variable, and all are checked again at start. New:
+  `Amber::Server::ConnectionLimit`, `ConnectionTimeouts`,
+  `ConnectionDeadline`, `ConnectionReaper`, `ConnectionWithDeadlines`,
+  `RequestBodyWithDeadline`, `RequestProcessorWithDeadlines`,
+  `HTTPServerWithConnectionLimits`, `TCPSocketUnder`, `RaiseOpenFileLimit`
+  and `SetCollectorFreeSpaceDivisor`.
+
+  Upgrading: an app that sets none of the new keys changes in four ways
+  only.
+  - Every listener asks the kernel for a backlog of 4,096 instead of 128.
+    On Linux the kernel keeps up to `net.core.somaxconn` (4,096 since 5.4),
+    so a burst of new clients queues instead of being dropped; macOS still
+    caps it at 128. Set `server.listen_backlog: 128` for the old value.
+  - `Amber::TLS::BerylBackend.server_context` and `bind_listener` take the
+    new TLS settings as keyword arguments (`ssl_settings:`,
+    `listen_backlog:`). Calls written for beta.17 still compile, but their
+    default ALPN list is now `h2` then `http/1.1` (see HTTP/2 below). Code
+    that binds one of these listeners to a plain `HTTP::Server` passes
+    `Amber::TLS::LIST_OF_HTTP1_ALPN_PROTOCOLS` to stay on HTTP/1.1.
+  - The server logs one more line at start, with its connection settings.
+  - `server.ssl` is validated at start; its defaults pass.
+
+  To adopt the tuned values, add to each `config/environments/*.yml` under
+  `server:`: `max_connections: 3000`, `request_head_timeout_seconds: 10`,
+  `request_body_timeout_seconds: 30`, `write_timeout_seconds: 30` and
+  `keep_alive_timeout_seconds: 60`. An app
+  on an earlier beta ignores these keys (they are read only by this release
+  and later).
 - **Mica and Beryl are shard dependencies.** Amber depends on the tagged
   Mica (0.4.0) and Beryl (0.2.6) shards, pinned by commit and checksum in
   `shard.lock`, instead of carrying copies under `src/amber/vendor`. The
@@ -24,8 +525,8 @@
   preface is served as prior-knowledge h2c. `Amber::Server` now starts an
   `Amber::HTTP2::DualProtocolServer` (an `HTTP::Server`); every HTTP/2
   request reaches the pipeline as an ordinary `HTTP::Server::Context`.
-  The protocol core is Mica's `Mica::HTTP2::Connection`, vendored with
-  HPACK as `Amber::Mica` (components `compression,http2`). Per
+  The protocol core, with HPACK, is the Mica shard's
+  `Mica::HTTP2::Connection` (`mica/http2`). Per
   connection: one reader, one writer and one watchdog fiber, one handler
   fiber per request; flow control becomes backpressure on handler writes;
   the preface, header, idle and PING timeouts are enforced; a client that
@@ -39,8 +540,49 @@
   (`Amber::Configuration::HTTP2Config`) with `AMBER_SERVER_HTTP2_*`
   overrides. `DualProtocolServer#bind_http2_only_tcp` binds a listener
   that speaks only HTTP/2. `benchmarks/http2_hello_server.cr` serves a
-  fixed page for h2load and h2spec runs. CI's format check skips
-  `src/amber/vendor`, whose files are pinned by sha256.
+  fixed page for h2load and h2spec runs.
+
+  Upgrading: HTTP/2 is on for every app, with no new keys set. Over TLS
+  the listener offers `h2` first, so browsers move to HTTP/2, and a
+  plaintext or `unix_socket` connection that opens with the preface is
+  served as h2c. Those connections run under `server.http2`'s own
+  timeouts (preface 10 s, header 10 s, idle 300 s, PING 20 s, drain 30 s),
+  not the connection deadlines above. `server.http2.enabled: false` turns
+  HTTP/2 off (the TLS listener then offers `http/1.1` only), and
+  `server.http2.h2c: false` turns off h2c alone.
+- **HTTP/2 client (H2.5).** `Amber::HTTP2::Client`, shaped like
+  `HTTP::Client` (`exec`, `get`, `post` and the rest, block forms,
+  `close`), on the same Mica core. Over Beryl TLS 1.3 it offers `h2` and
+  `http/1.1` in ALPN and falls back to HTTP/1.1 on the same socket when
+  the server picks it; `h2c: true` speaks prior-knowledge h2c. One
+  multiplexed connection per client honors the peer's
+  MAX_CONCURRENT_STREAMS, with flow control both ways. Streams refused or
+  above a GOAWAY's last stream id are retried on a new connection, only
+  before any response headers reached the caller. Connect, read, idle and
+  optional total request timeouts, PING liveness, a 64 MiB default
+  response limit (`max_response_body_bytesize`), decode limits, gzip,
+  deflate and Brotli decoding, and a per-client HTTP/1.1 connection cap
+  (`max_http1_connections`, 32). Errors are named, under
+  `Client::Error < IO::Error`. `amber/tls` adds the Beryl constructors it
+  uses.
+- **Typed CBOR, a COSE object API, and leaner CBOR and COSE (AC7).**
+  - `Amber::Schema::CBOR::Serializable` (new) decodes and encodes a type
+    field by field. It honors the `JSON::Field` and `JSON::Serializable`
+    options the type already carries (`Strict` and `after_initialize`
+    included) and refuses the rest at compile time.
+  - `Amber::Schema::COSE.seal_object` and `.decrypt_object` (new) seal a
+    document (`Hash(String, JSON::Any)`) as CBOR and open one straight back
+    to it; a plaintext of up to 1 KiB stays on the stack and is wiped.
+  - COSE seal and open run on Beryl's key-direct ChaCha20-Poly1305 in
+    data-independent timing; plaintexts and ciphertexts kept on the stack
+    are wiped after use. The wire
+    format is unchanged: earlier messages open, and a parsed message
+    serializes back to the same bytes.
+  - `respond_with` writes CBOR and COSE straight to the response, with a
+    Content-Length.
+  - The CBOR reader builds each text string once and pools repeated map
+    keys; the encoder sizes a value first and writes it into one buffer.
+    Every bound and rejection of the earlier reader stays.
 - **Route audit.** `Amber::Router::RouteAudit::AuditRouteTable` reads the
   router's real tree and reports, each with the file and line that drew the
   route: duplicate, shadowed and never-matching routes, including a route
@@ -51,8 +593,9 @@
   build bytes. Parameter rules are compared by value; character runs
   (presets and length variants) and `OneOf` rules exactly, through sample
   segments for every answer the runs can give; custom rules through the
-  table's words and everyday probes. Amber CLI's `amber routes --check`
-  runs it and exits 1 on an error. A property spec checks it against the
+  table's words and everyday probes. `amber routes --check`, which ships
+  with the next Amber CLI release (2.0.21 does not have it), runs it and
+  exits 1 on an error, or 2 when the audit cannot run. A property spec checks it against the
   router on 300 random tables of 10,000 requests each. To support it,
   `Router#add` takes where the routing DSL drew a route and whether a verb
   line drew it on its own, and `Router` keeps
@@ -112,6 +655,12 @@
   the fiber stack. On an M4 mini the schema-validated JSON benchmark went from
   33-57 to 18-21 microseconds of server CPU per request. Limits and their errors
   are unchanged.
+- **The request path is back to Round 27's allocation (AC9, #1514).** A JSON
+  request allocates 527 bytes less than in Round 27. The query-string limit
+  scan is skipped when the query is empty, Accept is scanned in place, a body
+  that fits the 8 KiB stack buffer becomes the result directly, and content
+  type and e-mail checks work in place. Behavior and every parameter
+  limit are unchanged.
 
 ## 2.0.0-beta.17 (2026-11-29)
 

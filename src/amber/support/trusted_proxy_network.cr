@@ -93,6 +93,14 @@ module Amber::Support
       return false unless parsed_address
 
       bytes, _is_ipv4 = parsed_address
+      includes_address_bytes?(bytes)
+    end
+
+    # :nodoc:
+    #
+    # Returns `true` when *bytes*, an address as `.address_bytes?` returns it,
+    # falls inside this network.
+    def includes_address_bytes?(bytes : AddressBytes) : Bool
       self.class.masked(bytes, @prefix_length) == @network
     end
 

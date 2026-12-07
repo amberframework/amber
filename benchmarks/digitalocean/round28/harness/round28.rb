@@ -15,6 +15,8 @@ require "json"
 require "open3"
 require "fileutils"
 require "time"
+require "digest"
+require "shellwords"
 
 HARNESS = __dir__
 ROUND28 = File.expand_path("..", HARNESS)
@@ -92,7 +94,7 @@ end
 
 # The shard.yml and shard.lock a binary builds with: the benchmark override named by the binary's
 # "shards" key (tools.lock.json benchmark_shards, e.g. AC3's Beryl 7ae0e3b), or the repository's own
-# at the binary's commit. Returns {"shard.yml" => text, "shard.lock" => text, "source" => description}.
+# at the binary's commit. Returns {"shard.yml" => text, "shard.lock" => text, or nil when the commit has none, "source" => description}.
 def shard_files(spec, commit)
   if (name = spec["shards"])
     entry = LOCK.fetch("benchmark_shards").fetch(name)
@@ -100,27 +102,9 @@ def shard_files(spec, commit)
     {"shard.yml" => File.read(File.join(dir, "shard.yml")), "shard.lock" => File.read(File.join(dir, "shard.lock")),
      "source" => "harness/#{entry["dir"]} (tools.lock.json benchmark_shards #{name})"}
   else
-    {"shard.yml" => run!("git", "-C", REPO, "show", "#{commit}:shard.yml"), "shard.lock" => run!("git", "-C", REPO, "show", "#{commit}:shard.lock"),
+    {"shard.yml" => run!("git", "-C", REPO, "show", "#{commit}:shard.yml"), "shard.lock" => (system("git", "-C", REPO, "cat-file", "-e", "#{commit}:shard.lock", err: File::NULL) ? run!("git", "-C", REPO, "show", "#{commit}:shard.lock") : nil),
      "source" => "the repository's shard.yml and shard.lock at #{commit}"}
   end
-end
-
-# Installs a binary's shards on this machine with `minecart install --frozen` (each dependency at
-# its locked commit, its sha256-v2 checksum checked; a mismatch fails) and streams lib/ into the
-# builder's source tree. Returns what was installed, for session.json.
-def install_shards(spec, commit, builder_ip, src)
-  files = shard_files(spec, commit)
-  dir = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-shards-#{Process.pid}-#{File.basename(src)}")
-  FileUtils.rm_rf(dir)
-  FileUtils.mkdir_p(dir)
-  File.write(File.join(dir, "shard.yml"), files["shard.yml"])
-  File.write(File.join(dir, "shard.lock"), files["shard.lock"])
-  output = run!("bash", "-c", "cd #{dir} && minecart install --frozen --without-development 2>&1")
-  run!("bash", "-o", "pipefail", "-c", "tar -C #{dir} -cf - lib | ssh #{SSH_OPTS.join(" ")} root@#{builder_ip} 'tar -x -C #{src}'")
-  # What the frozen install put in lib/, as the lock names it (version and commit).
-  installed = files["shard.lock"].scan(/^  ([\w-]+):\n(?:    .*\n)*?    version: (\S+)/).to_h
-  FileUtils.rm_rf(dir)
-  files.merge("minecart_version" => run!("minecart", "--version").strip, "minecart_output" => output, "installed" => installed)
 end
 
 def user_data
@@ -276,6 +260,7 @@ def cell_name(cell, binary, kind)
   parts << "C#{cell["connections"]}" unless kind == "idle"
   parts << "S#{cell["streams"]}" if cell["streams"] && kind != "idle"
   parts << cell["routes"]
+  parts << cell["env_tag"] if cell["env_tag"]
   parts << binary unless ac3
   parts << "KX#{cell["kx"]}" if cell["kx"]
   parts << "HPACK#{cell["hpack_table_size"]}" if cell["hpack_table_size"]
@@ -287,6 +272,60 @@ def cell_name(cell, binary, kind)
   name = parts.join("-")
   name += "-soak#{cell["measured_seconds"]}s" if kind == "soak"
   name
+end
+
+# Installs a binary's shards from the repository's shard.yml and shard.lock at its commit with
+# `minecart install --frozen --without-development` on this machine (each dependency at its locked
+# commit, its sha256-v2 checksum checked; a mismatch fails) and streams lib/ into the builder's
+# source tree. minecart itself is checked against tools.lock.json local_tools first. A commit with
+# no shard.lock installs nothing only when its shard.yml declares no runtime dependency (Round 27);
+# otherwise, or when a locked dependency is missing from lib/, the session stops. Installs run one
+# at a time (they share minecart's cache). Returns what was installed, for session.json.
+# A binary spec naming tools.lock.json benchmark_shards (AC3's D-new on Beryl main) installs that
+# harness-held shard.yml and shard.lock instead (shard_files).
+SHARDS_INSTALL_LOCK = Mutex.new
+
+def verified_minecart
+  pin = LOCK.fetch("local_tools").fetch("minecart")
+  path = File.realpath(run!("which", "minecart").strip)
+  actual = Digest::SHA256.file(path).hexdigest
+  raise "minecart at #{path} has sha256 #{actual}; tools.lock.json local_tools pins #{pin["sha256"]}" unless actual == pin["sha256"]
+  path
+end
+
+def install_shards(spec, commit, builder_ip, src)
+  files = shard_files(spec, commit)
+  shard_yml = files["shard.yml"]
+  unless files["shard.lock"]
+    raise "#{commit} declares dependencies but has no shard.lock" if shard_yml.match?(/^dependencies:/)
+    return {"source" => "no shard.lock and no runtime dependency at #{commit}", "installed" => {}}
+  end
+  lock = files["shard.lock"]
+  locked = lock.scan(/^  ([\w-]+):\n((?:    .*\n)*)/).to_h do |name, body|
+    [name, {"version" => body[/^    version: (\S+)/, 1], "checksum" => body[/^    checksum: (\S+)/, 1]}]
+  end
+  development = shard_yml[/^development_dependencies:\n((?:  .*\n|\n)*)/, 1].to_s.scan(/^  ([\w-]+):/).flatten
+  runtime = locked.reject { |name, _| development.include?(name) }
+  SHARDS_INSTALL_LOCK.synchronize do
+    minecart = verified_minecart
+    dir = File.join(ENV.fetch("CLAUDE_JOB_DIR", "/tmp") + "/tmp", "round28-shards-#{Process.pid}-#{File.basename(src)}")
+    FileUtils.rm_rf(dir)
+    FileUtils.mkdir_p(dir)
+    File.write(File.join(dir, "shard.yml"), shard_yml)
+    File.write(File.join(dir, "shard.lock"), lock)
+    output, status = Open3.capture2e(minecart, "install", "--frozen", "--without-development", chdir: dir)
+    raise "minecart install --frozen failed for #{commit}:\n#{output[-4000, 4000] || output}" unless status.success?
+    present = Dir[File.join(dir, "lib", "*")].map { |lib| File.basename(lib) }
+    missing = runtime.keys - present
+    raise "locked dependencies missing from lib/ after install at #{commit}: #{missing.join(", ")}" unless missing.empty?
+    unless present.empty?
+      run!("bash", "-o", "pipefail", "-c",
+           "tar -C #{Shellwords.escape(dir)} -cf - lib | ssh #{SSH_OPTS.map { |o| Shellwords.escape(o) }.join(" ")} root@#{Shellwords.escape(builder_ip)} #{Shellwords.escape("tar -x -C #{Shellwords.escape(src)}")}")
+    end
+    FileUtils.rm_rf(dir)
+    {"source" => files["source"], "installed" => runtime,
+     "minecart" => {"path" => minecart, "version" => run!(minecart, "--version").strip}, "minecart_output" => output}
+  end
 end
 
 def in_threads(work_items)
@@ -375,11 +414,26 @@ def session(cells_path, alongside)
         run!("bash", "-o", "pipefail", "-c", "git -C #{REPO} show #{amber_commit}:#{path} | ssh #{SSH_OPTS.join(" ")} root@#{builder["public_ip"]} 'cat > #{src}/#{path}'")
       end
       shards = install_shards(spec, commit, builder["public_ip"], src)
-      log "#{label} shards: #{shards["installed"].map { |name, head| "#{name} #{head}" }.join(", ")} (#{shards["source"]})"
+      log "#{label} shards: #{shards["installed"].map { |name, version| "#{name} #{version["version"]}" }.join(", ")} (#{shards["source"]})"
       compiler = binary_compiler(plan, spec)
       flags = binary_flags(plan, spec)
       log "building #{label} at #{commit[0, 12]} with #{compiler} #{flags.join(" ")}"
-      ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"}")
+      begin
+        ssh!(builder["public_ip"], "bash /opt/amber-bench/harness/remote/build_server.sh #{compiler} '#{flags.join(" ")}' #{label} #{index.zero? ? "yes" : "no"} #{plan["codec_runs"] ? "yes" : "no"}")
+      rescue => e
+        # build_server.sh writes its compiler output to files on the builder, which the cleanup
+        # destroys: bring them back, with the kernel's out-of-memory lines, before failing.
+        failed_dir = File.join(out_dir, "build-failed", label)
+        FileUtils.mkdir_p(failed_dir)
+        begin
+          rsync!("root@#{builder["public_ip"]}:/opt/amber-bench/results/build/#{label}/", "#{failed_dir}/")
+          File.write(File.join(failed_dir, "builder-memory.txt"), ssh!(builder["public_ip"], "free -m; dmesg | grep -iE 'out of memory|oom|killed process' | tail -20; true"))
+        rescue => fetch_error
+          log "could not fetch #{label}'s build logs: #{fetch_error.message[0, 200]}"
+        end
+        tails = Dir[File.join(failed_dir, "*.log")].map { |f| "== #{File.basename(f)}\n#{File.read(f).lines.last(15).join}" }.join
+        raise "build of #{label} failed: #{e.message[0, 300]}\n#{tails}"
+      end
       $mutex.synchronize { record["binaries"][label] = {"commit" => commit, "overlay" => spec.fetch("overlay", []), "from" => spec["commit"],
                                    "compiler" => compiler, "compiler_lock" => LOCK.dig("compilers", compiler), "build_flags" => flags,
                                    "tls_library" => spec["tls_library"], "note" => spec["note"], "shards" => shards} }
@@ -504,12 +558,13 @@ def session(cells_path, alongside)
           raise "cell names unknown binary #{binary}" unless binaries.key?(binary)
           raise "cell chain #{c["dependency_chain"]} differs from binary #{binary}'s compiler" unless binary_compiler(plan, binaries[binary]) == c["dependency_chain"]
           kind = c.fetch("kind", "throughput")
+          raise "cell sets server_env without env_tag, so its name would match its plain twin: #{c.inspect}" if c.key?("server_env") && !c["env_tag"]
           name = cell_name(c, binary, kind)
           # AC3: the cell's key-exchange setting becomes the server's --tls-groups list.
           # D-old cells keep AC1's OpenSSL groups (X25519, P-256): "keeps_library_groups".
           c = c.merge("tls_groups" => plan.fetch("kx_groups").fetch(c["kx"])) if c["kx"] && !c["keeps_library_groups"]
           c.merge("binary" => binary, "kind" => kind, "name" => name)
-        end,
+        end.tap { |list| duplicates = list.map { |c| c["name"] }.group_by(&:itself).select { |_, same| same.size > 1 }.keys; raise "cells share a name: #{duplicates.join(", ")}" unless duplicates.empty? },
         "runs_per_cell" => plan["runs_per_cell"], "warmup_seconds" => plan["warmup_seconds"], "measured_seconds" => plan["measured_seconds"],
         "handshake_seconds" => plan["handshake_seconds"], "profile_seconds" => plan["profile_seconds"],
         "out_dir" => "/opt/amber-bench/results/cells", "environment" => environment,
@@ -522,6 +577,8 @@ def session(cells_path, alongside)
         end,
         "h2tools" => plan["h2tools"] ? true : false, "h2load_groups" => LOCK.dig("h2tools", "h2load_groups"), "h2load_threads" => plan.fetch("h2load_threads", 4),
         "max_concurrent_streams" => plan.fetch("max_concurrent_streams", 256), "full_handshake_clients" => plan.fetch("full_handshake_clients", 16),
+        "full_handshake_runs" => plan.fetch("full_handshake_runs", true),
+        "idle_settle_seconds" => plan.fetch("idle_settle_seconds", 10), "idle_read_delay_seconds" => plan.fetch("idle_read_delay_seconds", [plan.fetch("idle_pause_seconds", 30) / 2, 15].min),
       }
       ssh!(loadgen["public_ip"], "cat > /opt/amber-bench/run_config.json <<'EOF'\n#{JSON.pretty_generate(config)}\nEOF")
       log "pair#{k} cells starting"

@@ -113,6 +113,12 @@ module Amber
           false
         {% else %}
           body = request.body
+          # Under connection deadlines the body is read through a wrapper;
+          # the check looks at what it wraps.
+          body = body.body if body.is_a?(Amber::Server::RequestBodyWithDeadline)
+          # `Amber::Server::RequestLoop` wraps every body to retire it with
+          # its request.
+          body = body.wrapped_body if body.is_a?(Amber::Server::RetirableRequestBody)
           # crystal-alpha wraps a `deflate` body in `Compress::Deflate::Reader`;
           # `Compress::Zlib::Reader` is checked as well, for a compiler that
           # treats `deflate` as zlib-framed.

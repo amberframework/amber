@@ -1,0 +1,23 @@
+{
+  "source": "3 generators at once (split_generators); per-generator files in generators/",
+  "summary": {
+    "requestsPerSec": 17277.138571509407
+  },
+  "latencyPercentiles": {
+    "method": "p50: request-weighted mean of the generators; p90 and p99: the highest generator's (an upper bound)",
+    "p50": 0.012790157802210054,
+    "p90": 0.023537823,
+    "p99": 0.032603184
+  },
+  "statusCodeDistribution": {
+    "200": 1036898
+  },
+  "errorDistribution": {
+  },
+  "tls": null,
+  "per_generator_requests_per_second": [
+    5797.924323689944,
+    5717.867001663071,
+    5761.347246156393
+  ]
+}
