@@ -182,31 +182,31 @@ end
 describe "before_action and after_action chains" do
   context "across subclasses" do
     it "runs the parent's filters, then the child's, for one level" do
-      controller, context = build_filter_chain_controller(FilterChainChildController)
+      controller, _ = build_filter_chain_controller(FilterChainChildController)
       controller.run_before_filter(:show)
       controller.list_of_filter_names_run.should eq ["parent_all", "child_all", "parent_show"]
     end
 
     it "runs every ancestor's filters for two levels" do
-      controller, context = build_filter_chain_controller(FilterChainGrandchildController)
+      controller, _ = build_filter_chain_controller(FilterChainGrandchildController)
       controller.run_before_filter(:index)
       controller.list_of_filter_names_run.should eq ["parent_all", "child_all", "grandchild_all"]
     end
 
     it "runs the parent's filters in a subclass that declares none" do
-      controller, context = build_filter_chain_controller(FilterChainChildWithoutFiltersController)
+      controller, _ = build_filter_chain_controller(FilterChainChildWithoutFiltersController)
       controller.run_before_filter(:show)
       controller.list_of_filter_names_run.should eq ["parent_all", "parent_show"]
     end
 
     it "runs the parent's after filters before the child's" do
-      controller, context = build_filter_chain_controller(FilterChainChildController)
+      controller, _ = build_filter_chain_controller(FilterChainChildController)
       controller.run_after_filter(:show)
       controller.list_of_filter_names_run.should eq ["parent_after", "child_after"]
     end
 
     it "keeps both before_action blocks declared in one class" do
-      controller, context = build_filter_chain_controller(FilterChainTwoBlocksController)
+      controller, _ = build_filter_chain_controller(FilterChainTwoBlocksController)
       controller.run_before_filter(:show)
       controller.list_of_filter_names_run.should eq ["first_block", "second_block"]
     end
@@ -237,7 +237,7 @@ describe "before_action and after_action chains" do
     end
 
     it "stops a child's filters when a parent's filter halts" do
-      controller, context = build_filter_chain_controller(FilterChainHaltingChildController)
+      controller, _ = build_filter_chain_controller(FilterChainHaltingChildController)
       controller.run_before_filter(:show)
       controller.list_of_filter_names_run.should eq ["parent_halts"]
       controller.response.status_code.should eq 401

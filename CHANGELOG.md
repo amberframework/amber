@@ -79,6 +79,25 @@
   - A parameter key with dots and an unmatched bracket is held to `params.max_nesting_depth`; a key made only of brackets is read as a plain key.
   - An application `name` with `: `, `#`, quotes or a line break loads as one value.
 
+- **Controller filters run in subclasses and stop after a halt; an action
+  keeps the body it wrote (#1558).** A subclass runs its parent's
+  `before_action` and `after_action` filters as well as its own, and a
+  second block in one class adds to the first (each block used to replace
+  the filters before it). An empty filter block runs nothing (it raised
+  `KeyError`). When a before filter calls `halt!` or `redirect_to`, no
+  later filter runs. `halt!(403, "Access denied")` in an action sends
+  "Access denied", not "403". `redirect_to` with `params:` joins them to a
+  location's existing query string with `&`, and places them before a
+  `#fragment`.
+  - Upgrade note: an action that writes the response (for example with
+    `respond_with`, `halt!` or `redirect_to`) and then returns a different
+    value now sends what it wrote, not the returned value.
+  - Upgrade note: a parent controller's filters now run in its subclasses.
+    Review the filters on `ApplicationController` and other parents: they
+    now run for every subclass action they match.
+  - Upgrade note: `redirect_back` without a `Referer` header raises
+    `Exceptions::Controller::Redirect` (it raised `KeyError`).
+
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When
   qualities tie, a format matched by `type/*` now beats one matched only
