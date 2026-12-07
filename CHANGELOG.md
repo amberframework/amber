@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **`respond_with` ranks `type/*` above `*/*` and compares media range
+  parameters with the format's own (follow-up to #1584, #1560).** When
+  qualities tie, a format matched by `type/*` now beats one matched only
+  by `*/*`, so `Accept: */*, text/*` serves HTML, as it did before #1584
+  and as jshttp/negotiator does. A media range whose parameters the format
+  is sent with (`application/json;charset=utf-8` for `json`,
+  `text/markdown;charset=utf-8` for `markdown`) is the most specific match
+  for that format, so `application/json;charset=utf-8;q=0` refuses JSON
+  even when a bare `application/json` is also listed. A range with a
+  parameter the format lacks (`text/html;level=1`) yields to the bare
+  type, `type/*` and `*/*`, per the example in RFC 9110 section 12.5.1:
+  `text/html;level=1;q=0, text/html, application/json;q=0.5` serves HTML,
+  and `text/html;level=1, text/*;q=0` answers `406`. Such a range still
+  applies when nothing else matches.
+
+  #1584 also changed two answers that its entry below does not name. A
+  malformed `q` value (`q=high`, `q=0.5x`, `q=""`, an empty `q=`) now
+  counts as a refusal, and a partial type name (`Accept: json`, `text` or
+  `html`) no longer matches by substring. Both requests used to get `200`
+  and now get `406` when nothing else in the header is acceptable.
+
 - **`respond_with` negotiates the `Accept` header as RFC 9110 says (#1560).**
   A block that declares all six formats answers the sixth (`markdown`)
   again: the declaration order is now kept in 32 bits instead of 16, which
