@@ -105,10 +105,18 @@ module Amber::Pipe
     end
   end
 
-  describe "a request method with a letter outside ASCII" do
+  # `HTTP::Request` itself refuses a method that is not an HTTP token (a
+  # space, a letter outside ASCII), so such a method never reaches the router.
+  describe "a request method that is a token but not uppercase ASCII letters" do
+    it "cannot be built from a method that is not an HTTP token" do
+      ["GE\u{0166}", "\u{212A}GET", "GET ", ""].each do |method|
+        expect_raises(ArgumentError) { HTTP::Request.new(method, "/") }
+      end
+    end
+
     it "matches no route" do
       override_pipeline
-      ["GE\u{0166}", "\u{212A}GET", "\u{212A}", "GET ", "G-ET", "GET1", ""].each do |method|
+      ["get", "Get", "gET", "G-ET", "GET1", "GET!", "G.ET"].each do |method|
         request = HTTP::Request.new(method, "/csrf_override/account")
         Amber::Server.router.match_by_request(request).found?.should be_false
       end
@@ -117,7 +125,7 @@ module Amber::Pipe
 
     it "is answered 404 through the pipeline" do
       pipeline = override_pipeline
-      context = create_context(HTTP::Request.new("GE\u{0166}", "/csrf_override/account"))
+      context = create_context(HTTP::Request.new("gET", "/csrf_override/account"))
       pipeline.call(context)
       context.response.status_code.should eq 404
     end
