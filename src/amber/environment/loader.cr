@@ -150,7 +150,9 @@ module Amber::Environment
 
     # Build a backward-compatible Settings instance from an AppConfig.
     private def build_settings_from_app_config(app_config : Amber::Configuration::AppConfig) : Settings
-      settings = Settings.from_yaml("name: #{app_config.name}")
+      # The name goes through the YAML library, so whatever characters it
+      # holds, it stays one scalar value and can set no other key.
+      settings = Settings.from_yaml({"name" => app_config.name}.to_yaml)
       settings.name = app_config.name
       settings.host = app_config.server.host
       settings.port = app_config.server.port
