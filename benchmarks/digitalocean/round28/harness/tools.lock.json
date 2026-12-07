@@ -503,8 +503,11 @@
   "local_tools": {
     "minecart": {
       "version": "Minecart 2025.11.25.10 (2026-11-25)",
-      "sha256": "32f26045a9e7d2b3a344b6f066f0d37dc443b7b2c56b44c1cb05b4ed9b0d7b35",
-      "note": "Runs on the session's own machine to install each binary's shards (round28.rb install_shards); checked before every install."
+      "pkg_version": "2025.11.25.10_6",
+      "sha256": "c3041746c60753fe52bb139662cbae4069ec505c14a31b54f267350e43be5d7d",
+      "bottle_sha256_arm64_tahoe": "4c90382ada1203f79b6636351358a9d9f3af9d64795dfcf1eaf93fe7fc6a96c7",
+      "tap_commit": "049471b65156b44cc92b864d4e9d767ebf26fed9",
+      "note": "Runs on the session machine to install each binary shards (round28.rb install_shards); checked before every install. H2F-5 (2026-12-07): 10_5 is no longer installed; this is the installed 10_6 binary, poured from the arm64_tahoe bottle whose sha256 brew fetch re-verified (4c90382a..., the same bottle amber_game_kit toolchain.lock.json pins) at tap commit 049471b6 (INSTALL_RECEIPT poured_from_bottle true). The installed binary hash differs from the bottle file because Homebrew re-signs it on pour."
     }
   }
 }
