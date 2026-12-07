@@ -34,6 +34,12 @@ module Amber::Mailer
     #
     # Always returns a successful delivery result.
     def deliver(email : Email) : DeliveryResult
+      # Refuses what the SMTP adapter refuses, so a test on this adapter
+      # sees the failure production would see. A refused email is not stored.
+      if refusal = email.delivery_refusal
+        return refusal
+      end
+
       @@mutex.synchronize { @@list_of_deliveries << email }
       DeliveryResult.new(is_successful: true)
     end

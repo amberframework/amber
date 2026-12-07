@@ -28,10 +28,11 @@ module Amber::Mailer
     # break as CRLF. Header values outside ASCII are written as RFC 2047
     # encoded words.
     #
-    # Raises `InvalidEmailError` when an address, the subject, a custom
-    # header, or an attachment's file name or media type holds a carriage
-    # return, a line feed or a NUL character, when a custom header's name is
-    # not a header name, or when an address is empty or malformed.
+    # Raises `InvalidEmailError` when an address is not exactly one mailbox,
+    # when the subject, a custom header, or an attachment's file name or
+    # media type holds a carriage return, a line feed or a NUL character, or
+    # when a custom header's name is not a header name an application may
+    # add.
     def self.build(email : Email) : String
       String.build do |io|
         # The Content-Type and Content-Transfer-Encoding headers the body
@@ -51,26 +52,32 @@ module Amber::Mailer
     private def self.write_headers(io : IO, email : Email) : Nil
       io << "MIME-Version: 1.0" << CRLF
       io << "Date: " << Time.utc.to_rfc2822 << CRLF
-      io << "From: " << HeaderField.encode_address(email.from, "The From address") << CRLF
-      io << "To: " << address_list(email.to, "A To address") << CRLF
-      io << "Subject: " << HeaderField.encode_text(email.subject, "The subject") << CRLF
+      io << HeaderField.address_line("From", [email.sender_mailbox])
+      io << HeaderField.address_line("To", email.list_of_to_mailboxes)
+      io << HeaderField.text_line("Subject", email.subject, "The subject")
 
-      unless email.cc.empty?
-        io << "Cc: " << address_list(email.cc, "A Cc address") << CRLF
+      list_of_cc_mailboxes = email.list_of_cc_mailboxes
+      unless list_of_cc_mailboxes.empty?
+        io << HeaderField.address_line("Cc", list_of_cc_mailboxes)
       end
 
-      if reply_to = email.reply_to
-        io << "Reply-To: " << HeaderField.encode_address(reply_to, "The Reply-To address") << CRLF
+      if reply_to_mailbox = email.reply_to_mailbox
+        io << HeaderField.address_line("Reply-To", [reply_to_mailbox])
       end
 
       email.headers.each do |name, value|
-        io << HeaderField.require_header_name(name) << ": "
-        io << HeaderField.encode_text(value, "The #{name} header") << CRLF
+        io << HeaderField.text_line(HeaderField.require_custom_header_name(name), value, "The #{name} header")
       end
     end
 
-    private def self.address_list(list_of_addresses : Array(String), described_as : String) : String
-      list_of_addresses.join(", ") { |address| HeaderField.encode_address(address, described_as) }
+    # Raises `InvalidEmailError` unless every header of *email*, and every
+    # attachment's file name and media type, can be written. Writes nothing.
+    def self.check_headers(email : Email) : Nil
+      write_headers(IO::Memory.new, email)
+      email.attachments.each do |attachment|
+        HeaderField.require_media_type(attachment.mime_type)
+        HeaderField.file_name_parameter("filename", attachment.filename)
+      end
     end
 
     # Writes the email body when no attachments are present.

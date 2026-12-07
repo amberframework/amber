@@ -163,3 +163,51 @@ describe "Amber::Mailer message bodies" do
     end
   end
 end
+
+describe "Amber::Mailer header lines" do
+  it "folds a long ASCII subject at spaces, within 78 characters a line" do
+    subject = (["word"] * 120).join(' ')
+
+    mime = email_with(subject: subject).to_mime
+
+    list_of_lines = header_block(mime).split("\r\n")
+    list_of_lines.each { |line| line.size.should be <= 78 }
+    start = list_of_lines.index!(&.starts_with?("Subject: "))
+    unfolded = list_of_lines[start].lchop("Subject: ") + list_of_lines[(start + 1)..].take_while(&.starts_with?(' ')).join
+    unfolded.should eq(subject)
+  end
+
+  it "keeps every header line within 998 characters whatever the subject holds" do
+    subject = ("a" * 990) + " Bcc: attacker@evil.example " + ("b" * 2000)
+
+    mime = email_with(subject: subject).to_mime
+
+    header_block(mime).split("\r\n").each { |line| line.size.should be <= 998 }
+    header_names(mime).should_not contain("Bcc")
+  end
+
+  it "keeps every header line within 998 characters whatever a custom header holds" do
+    mime = email_with(headers: {"X-Token" => "t" * 5000}).to_mime
+
+    header_block(mime).split("\r\n").each { |line| line.size.should be <= 998 }
+  end
+
+  it "refuses a custom header with the name of a header the mailer writes" do
+    {"From", "to", "CC", "Bcc", "Reply-To", "Subject", "Date", "Sender", "MIME-Version", "Content-Type", "content-transfer-encoding"}.each do |name|
+      expect_raises(Amber::Mailer::InvalidEmailError, "written by the mailer itself") do
+        email_with(headers: {name => "value"}).to_mime
+      end
+    end
+  end
+
+  it "refuses a custom header name longer than 64 characters" do
+    expect_raises(Amber::Mailer::InvalidEmailError, "Header name") do
+      email_with(headers: {"X-#{"a" * 80}" => "value"}).to_mime
+    end
+  end
+
+  it "gives every mailer error one base class" do
+    Amber::Mailer::InvalidEmailError.new("x").should be_a(Amber::Mailer::Error)
+    Amber::Mailer::SMTPError.new("x").should be_a(Amber::Mailer::Error)
+  end
+end

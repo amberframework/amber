@@ -179,6 +179,41 @@ describe "Amber::Mailer::SMTPAdapter and the SMTP envelope" do
     end
   end
 
+  {
+    "a comma-separated string"                   => plain_email(to: ["attacker@evil.example,victim@example.com"]),
+    "an address before an angle-bracket address" => plain_email(cc: ["attacker@evil.example, <victim@example.com>"]),
+    "a group"                                    => plain_email(reply_to: "list:attacker@evil.example;"),
+    "an address outside ASCII"                   => plain_email(bcc: ["jöhn@example.com"]),
+  }.each do |description, email|
+    it "sends nothing when an address field holds #{description}" do
+      with_recording_server do |server|
+        result = adapter_for(server).deliver(email)
+
+        result.is_successful.should be_false
+        server.connection_count.should eq(0)
+      end
+    end
+  end
+
+  it "names in the headers exactly the recipients it names in the envelope, apart from Bcc" do
+    with_recording_server do |server|
+      email = plain_email(
+        to: ["Alice Smith <alice@example.com>", "bob@example.com"],
+        cc: [%("Jones, Carol" <carol@example.com>)],
+        bcc: ["dave@example.com"],
+      )
+
+      adapter_for(server).deliver(email).is_successful.should be_true
+
+      list_of_envelope_recipients = server.list_of_commands.select(&.starts_with?("RCPT TO:<")).map { |command| command.lchop("RCPT TO:<").rchop(">") }
+      list_of_envelope_recipients.should eq(["alice@example.com", "bob@example.com", "carol@example.com", "dave@example.com"])
+      header_block = server.message.split("\r\n\r\n", 2).first
+      header_block.should contain("To: Alice Smith <alice@example.com>, bob@example.com\r\n")
+      header_block.should contain(%(Cc: "Jones, Carol" <carol@example.com>\r\n))
+      header_block.scan(/[A-Za-z0-9.]+@example\.com/).map(&.[0]).uniq.sort.should eq(["alice@example.com", "app@example.com", "bob@example.com", "carol@example.com"])
+    end
+  end
+
   it "sends nothing when the email has no recipients" do
     with_recording_server do |server|
       result = adapter_for(server).deliver(plain_email(to: [] of String))
@@ -264,6 +299,20 @@ describe "Amber::Mailer::SMTPAdapter and server replies" do
 
       result.is_successful.should be_false
       result.error.to_s.should contain("more than")
+    end
+  end
+
+  it "fails on a reply line longer than the limit, read as one line" do
+    with_recording_server do |server|
+      # Read in pieces, the tail of this line would be taken for a complete
+      # "250 OK" reply.
+      server.ehlo_reply = "250-" + ("x" * (Amber::Mailer::SMTPAdapter::REPLY_LINE_MAX_BYTES - 4)) + "250 OK\r\n"
+
+      result = adapter_for(server).deliver(plain_email)
+
+      result.is_successful.should be_false
+      result.error.to_s.should contain("longer than")
+      server.list_of_commands.should eq(["EHLO localhost"])
     end
   end
 

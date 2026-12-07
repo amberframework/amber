@@ -1,5 +1,6 @@
 require "socket"
 require "base64"
+require "./error"
 require "./header_field"
 
 module Amber::Mailer
@@ -40,6 +41,8 @@ module Amber::Mailer
   # 8. Send the MIME message
   # 9. Send QUIT
   class SMTPAdapter < DeliveryAdapter
+    Log = ::Log.for(self)
+
     property host : String
     property port : Int32
     property username : String?
@@ -94,18 +97,15 @@ module Amber::Mailer
       # Everything written to the server is checked before the connection
       # opens: an address, a HELO domain or a header that would end its line
       # fails the delivery with nothing sent.
+      if refusal = email.delivery_refusal
+        return refusal
+      end
       begin
         helo_domain = HeaderField.require_helo_domain(@helo_domain)
-        sender_address = envelope_address(email.from, "The From address")
-        list_of_recipient_addresses = email.all_recipients.map do |recipient|
-          envelope_address(recipient, "A recipient address")
-        end
+        envelope = email.envelope
         mime_message = with_crlf_line_endings(email.to_mime)
       rescue ex : InvalidEmailError
         return DeliveryResult.new(is_successful: false, error: "Email was not sent: #{ex.message}")
-      end
-      if list_of_recipient_addresses.empty?
-        return DeliveryResult.new(is_successful: false, error: "Email was not sent: it has no recipients")
       end
 
       begin
@@ -147,9 +147,9 @@ module Amber::Mailer
         end
 
         # Send envelope
-        send_command(io, "MAIL FROM:<#{sender_address}>", expected_code: 250)
+        send_command(io, "MAIL FROM:<#{envelope.sender}>", expected_code: 250)
 
-        list_of_recipient_addresses.each do |recipient_address|
+        envelope.list_of_recipients.each do |recipient_address|
           send_command(io, "RCPT TO:<#{recipient_address}>", expected_code: 250)
         end
 
@@ -201,13 +201,8 @@ module Amber::Mailer
     # connection first, has still accepted the message.
     private def quit(io : IO) : Nil
       send_command(io, "QUIT", expected_code: 221)
-    rescue SMTPError | IO::Error
-    end
-
-    # The address for `MAIL FROM:<...>` or `RCPT TO:<...>`, checked so it
-    # cannot end the command line it is written on.
-    private def envelope_address(value : String, described_as : String) : String
-      HeaderField.envelope_address(HeaderField.require_single_line(value, described_as), described_as)
+    rescue ex : SMTPError | IO::Error
+      Log.debug { "SMTP QUIT after an accepted message did not complete: #{ex.message}" }
     end
 
     # Every line break in *message* (CRLF, a lone LF or a lone CR) as CRLF,
@@ -246,16 +241,23 @@ module Amber::Mailer
     # `250`.
     #
     # Raises `SMTPError` when the server closes the connection, sends a line
-    # that is not a reply line, sends more than `REPLY_MAX_LINES` lines, or
+    # that is not a reply line or is longer than `REPLY_LINE_MAX_BYTES`,
+    # sends more than `REPLY_MAX_LINES` lines, or
     # replies with a code other than *expected_code*. A server that stops
     # answering raises `IO::TimeoutError` after `read_timeout`.
     private def read_response(io : IO, expected_code : Int32) : String
-      response_code = nil.as(Int32?)
+      response_code : Int32? = nil
       response = String.build do |buffer|
         line_count = 0
         loop do
-          line = io.gets(REPLY_LINE_MAX_BYTES, chomp: true)
-          raise SMTPError.new("SMTP server closed connection unexpectedly") if line.nil?
+          raw_line = io.gets(REPLY_LINE_MAX_BYTES, chomp: false)
+          raise SMTPError.new("SMTP server closed connection unexpectedly") if raw_line.nil?
+          # A line that fills the limit without ending is refused whole; read
+          # in pieces, its tail would pass for the next reply line.
+          if raw_line.bytesize >= REPLY_LINE_MAX_BYTES && !raw_line.ends_with?('\n')
+            raise SMTPError.new("SMTP reply line is longer than #{REPLY_LINE_MAX_BYTES} bytes")
+          end
+          line = raw_line.chomp
           line_count += 1
           raise SMTPError.new("SMTP reply has more than #{REPLY_MAX_LINES} lines") if line_count > REPLY_MAX_LINES
           buffer << line << "\n"
@@ -280,6 +282,6 @@ module Amber::Mailer
   end
 
   # Raised when an SMTP protocol error occurs during email delivery.
-  class SMTPError < Exception
+  class SMTPError < Error
   end
 end
