@@ -9,16 +9,16 @@
 # into those of `ServeConnection#read_request_body` (one per read before
 # H2F-3, one per DATA frame after it; since H2F-6 it also waits, so the
 # handler's own socket reads count here too) and the rest, and so is every
-# take of any other mutex (`BufferPool`'s, before H2F-6 kept the read
-# buffer). Two passes per size: messages sent back to back (a socket read
+# take of any other mutex (`BufferPool`'s before H2F-6, which made the
+# pool lock-free). Two passes per size: messages sent back to back (a socket read
 # brings many), and paced, each sent once the handler decoded the one
 # before (one socket read per message, as in the relay).
 #
 #   crystal-alpha run --release benchmarks/http2_tunnel_read_locks.cr [-- plaintext-wait]
 #
 # With `plaintext-wait` the server reads through a socket `PlaintextWait`
-# can wait on, as a TLS socket is, so the read path is the one TLS takes
-# (before H2F-6, a buffer borrowed from `BufferPool` per read).
+# can wait on, as a TLS socket is, so the read path is the one TLS takes:
+# a buffer borrowed from `BufferPool` per read.
 #
 # It prints one line per pass and message size:
 #   pass=paced size=36 messages=1000 reads=... read_request_body_locks=... other_locks=... locks_per_message=... other_mutex_locks_per_message=...

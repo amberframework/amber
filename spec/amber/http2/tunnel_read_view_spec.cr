@@ -5,10 +5,8 @@ require "../../support/http2_test_client"
 # one lock take per DATA frame, and the view may point into a read buffer
 # Mica lent. These specs hand reading off while the handler holds half of
 # such a view, and check the bytes it reads afterwards are still its own,
-# with the connection reading into its `ReadBuffer` straight away (h2c)
-# and after waiting on plaintext (as over TLS; before H2F-6 such reads went
-# into buffers borrowed from `BufferPool`, which the poisoning below
-# watched).
+# with the connection reading into its `ReadBuffer` (h2c) and into buffers
+# borrowed from `BufferPool` (as over TLS).
 
 # A server-side socket whose bytes `PlaintextWait` can wait on, as a TLS
 # socket's are, so the connection reads them into buffers it borrows from
@@ -425,7 +423,7 @@ describe "Amber::HTTP2::RequestBody's view on an inline tunnel" do
       check_lent_view_survives_hand_off(reads_into_pooled_buffers: false)
     end
 
-    it "leaves the handler's bytes unchanged when the reader fiber waits on plaintext, then reads the ReadBuffer again (as over TLS)" do
+    it "leaves the handler's bytes unchanged when the reader fiber borrows pooled buffers again (as over TLS)" do
       check_lent_view_survives_hand_off(reads_into_pooled_buffers: true)
     end
   end
@@ -435,7 +433,7 @@ describe "Amber::HTTP2::RequestBody's view on an inline tunnel" do
       check_chunk_read_after_hand_off_survives(reads_into_pooled_buffers: false, reads_a_post_body: false)
     end
 
-    it "keeps the tunnel handler's bytes when the reader waits on plaintext, then reads the ReadBuffer again (as over TLS)" do
+    it "keeps the tunnel handler's bytes when the reader borrows pooled buffers again (as over TLS)" do
       check_chunk_read_after_hand_off_survives(reads_into_pooled_buffers: true, reads_a_post_body: false)
     end
 
@@ -443,7 +441,7 @@ describe "Amber::HTTP2::RequestBody's view on an inline tunnel" do
       check_chunk_read_after_hand_off_survives(reads_into_pooled_buffers: false, reads_a_post_body: true)
     end
 
-    it "keeps a POST handler fiber's bytes when the reader waits on plaintext, then reads the ReadBuffer again (as over TLS)" do
+    it "keeps a POST handler fiber's bytes when the reader borrows pooled buffers again (as over TLS)" do
       check_chunk_read_after_hand_off_survives(reads_into_pooled_buffers: true, reads_a_post_body: true)
     end
   end
@@ -453,7 +451,7 @@ describe "Amber::HTTP2::RequestBody's view on an inline tunnel" do
       check_spawned_reader_keeps_its_view(reads_into_pooled_buffers: false)
     end
 
-    it "keeps that fiber's bytes when the reader waits on plaintext, then reads the ReadBuffer again (as over TLS), then raises" do
+    it "keeps that fiber's bytes when the reader borrows pooled buffers again (as over TLS), then raises" do
       check_spawned_reader_keeps_its_view(reads_into_pooled_buffers: true)
     end
   end

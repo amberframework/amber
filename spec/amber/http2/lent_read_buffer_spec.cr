@@ -1,7 +1,8 @@
 require "../../spec_helper"
 
-# An IO whose bytes `PlaintextWait` can wait on, as a TLS socket's are,
-# handing out one queued piece per read.
+# An IO whose bytes `PlaintextWait` can wait on, as a TLS socket's are, so
+# a connection reads it into buffers borrowed from `BufferPool`, handing
+# out one queued piece per read.
 private class LentReadSpecIO < IO
   def initialize(@list_of_pieces : Array(Bytes))
   end
@@ -94,34 +95,59 @@ private def first_chunk_text(connection : Amber::HTTP2::ServeConnection, stream_
   chunk ? String.new(chunk) : nil
 end
 
-describe "Amber::HTTP2::ServeConnection reading into its kept ReadBuffer" do
-  it "keeps the bytes a request body has not read when the read's block raised, then the next read overwrote the buffer" do
-    first_read = request_bytes_with_unread_body
-    connection = lent_read_spec_connection([first_read, overwriting_bytes(first_read.size)])
-    expect_raises(LentReadSpecError) { connection.read_once_then_raise_for_spec }
-    # The body's lent bytes view the buffer: it is listed for a copy
-    # before the next read.
-    connection.@list_of_bodies_holding_lent_bytes.size.should eq 1
-    connection.read_once_for_spec.should eq first_read.size
-    first_chunk_text(connection, 1).should eq "unread body"
+# Runs the block with buffers given back to `BufferPool` poisoned, so a
+# buffer given back while a payload still views it shows `POISON_BYTE`.
+private def with_poisoned_pool(&) : Nil
+  pool = Amber::HTTP2::BufferPool::INSTANCE
+  was_poisoning = pool.poisons_returned_buffers?
+  pool.poisons_returned_buffers = true
+  begin
+    yield
+  ensure
+    pool.poisons_returned_buffers = was_poisoning
+  end
+end
+
+describe "Amber::HTTP2::ServeConnection reading into borrowed buffers" do
+  it "holds a borrowed buffer a request body still views when the read's block raised, and gives it back only after the next read's copy" do
+    with_poisoned_pool do
+      first_read = request_bytes_with_unread_body
+      connection = lent_read_spec_connection([first_read, overwriting_bytes(first_read.size)])
+      expect_raises(LentReadSpecError) { connection.read_once_then_raise_for_spec }
+      # The body's lent bytes view the buffer, so the connection holds it
+      # instead of giving it back.
+      connection.@list_of_bodies_holding_lent_bytes.size.should eq 1
+      connection.@lent_read_buffer.should_not be_nil
+      connection.read_once_for_spec.should eq first_read.size
+      first_chunk_text(connection, 1).should eq "unread body"
+    end
   end
 
-  it "reads every read into the one buffer the connection keeps, borrowing none from BufferPool" do
-    first_read = request_bytes_with_unread_body
-    second_read = overwriting_bytes(first_read.size)
-    connection = lent_read_spec_connection([first_read, second_read])
-    read_buffer = connection.@read_buffer
+  it "gives a borrowed buffer back from the read's own lock take when no payload views it" do
+    preface = IO::Memory.new
+    preface.write(::Mica::HTTP2::PREFACE)
+    preface.write(::Mica::HTTP2::SettingsFrame.new.to_slice(max_frame_size: 16_384))
+    connection = lent_read_spec_connection([preface.to_slice])
     pool = Amber::HTTP2::BufferPool::INSTANCE
-    buffers_made_before = pool.count_of_buffers_made
+    pool.give_back(pool.take(1))
     idle_before = pool.count_of_idle_buffers
-    connection.read_once_for_spec.should eq first_read.size
-    kept_bytes = read_buffer.bytes
-    connection.read_once_for_spec.should eq second_read.size
-    connection.@read_buffer.should be(read_buffer)
-    read_buffer.bytes.to_unsafe.should eq kept_bytes.to_unsafe
-    # The second read went into the kept buffer, over the first.
-    read_buffer.bytes[0, second_read.size].should eq second_read
-    pool.count_of_buffers_made.should eq buffers_made_before
+    connection.read_once_for_spec.should eq preface.size
+    connection.@lent_read_buffer.should be_nil
+    connection.@buffer_being_read.should be_nil
     pool.count_of_idle_buffers.should eq idle_before
+  end
+
+  it "holds no read buffer between reads once the bodies copied what they had not read" do
+    with_poisoned_pool do
+      first_read = request_bytes_with_unread_body
+      connection = lent_read_spec_connection([first_read, overwriting_bytes(first_read.size)])
+      connection.read_once_for_spec.should eq first_read.size
+      connection.@lent_read_buffer.should_not be_nil
+      connection.read_once_for_spec.should eq first_read.size
+      # The first buffer went back after the copy; the second read lent
+      # its DATA to the body, so the connection holds that one.
+      first_chunk_text(connection, 1).should eq "unread body"
+      connection.@read_buffer.@bytes.size.should eq 0
+    end
   end
 end

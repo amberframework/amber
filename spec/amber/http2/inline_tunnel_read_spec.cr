@@ -2,7 +2,8 @@ require "../../spec_helper"
 require "../../support/http2_test_client"
 
 # The handler of a tunnel alone on its connection reads the socket itself
-# (H2F-6): into the connection's kept `ReadBuffer`, and the read's own lock
+# (H2F-6): into the connection's kept `ReadBuffer` (h2c) or a buffer it
+# borrows from `BufferPool`, which takes no lock (TLS), and the read's own lock
 # take moves the DATA frame it brought into the body's view and starts the
 # handler's work clock. A paced message (one socket read each) then costs
 # two lock takes: the locked body read that found nothing and chose to
@@ -213,7 +214,9 @@ private def check_two_lock_takes_per_paced_message(waits_on_plaintext : Bool) : 
     receive_inline_tunnel_read_signal(handler.message_received, "the first message")
     INLINE_TUNNEL_READ_COUNTS.arm(connection)
     read_buffer = connection.@read_buffer
-    kept_bytes = read_buffer.bytes
+    kept_bytes = read_buffer.bytes unless waits_on_plaintext
+    pool = Amber::HTTP2::BufferPool::INSTANCE
+    buffers_made_before = pool.count_of_buffers_made
     INLINE_TUNNEL_READ_MESSAGE_COUNT.times do |index|
       client.send_body(stream_id, frame, ends_stream: false)
       receive_inline_tunnel_read_signal(handler.message_received, "message #{index + 2}")
@@ -223,12 +226,20 @@ private def check_two_lock_takes_per_paced_message(waits_on_plaintext : Bool) : 
     # One body take per message (the one after the last may have run).
     body_takes.should be >= INLINE_TUNNEL_READ_MESSAGE_COUNT - 1
     body_takes.should be <= INLINE_TUNNEL_READ_MESSAGE_COUNT + 1
-    # Every read went into the buffer the connection keeps: the last
-    # message's DATA frame (9 bytes of frame header, then the WebSocket
-    # frame) sits in it.
-    connection.@read_buffer.should be(read_buffer)
-    read_buffer.bytes.to_unsafe.should eq kept_bytes.to_unsafe
-    read_buffer.bytes[9, frame.size].should eq frame
+    if kept_bytes
+      # Every read went into the buffer the connection keeps: the last
+      # message's DATA frame (9 bytes of frame header, then the WebSocket
+      # frame) sits in it.
+      connection.@read_buffer.should be(read_buffer)
+      read_buffer.bytes.to_unsafe.should eq kept_bytes.to_unsafe
+      read_buffer.bytes[9, frame.size].should eq frame
+    else
+      # Every read borrowed a buffer the pool already held, and the
+      # handler, back in its socket read, holds none.
+      pool.count_of_buffers_made.should be <= buffers_made_before + 1
+      inline_tunnel_read_eventually { connection.@lent_read_buffer.nil? }.should be_true
+      connection.@read_buffer.@bytes.size.should eq 0
+    end
     live_inline_tunnel_read_reader_count.should eq 0
   end
 end
@@ -262,7 +273,7 @@ describe "Amber::HTTP2::ServeConnection's inline tunnel reading its own socket" 
       check_two_lock_takes_per_paced_message(waits_on_plaintext: false)
     end
 
-    it "costs one locked body read and one read of the kept ReadBuffer (waiting on plaintext, as over TLS)" do
+    it "costs one locked body read and one read into a borrowed buffer, holding none at rest (waiting on plaintext, as over TLS)" do
       check_two_lock_takes_per_paced_message(waits_on_plaintext: true)
     end
   end

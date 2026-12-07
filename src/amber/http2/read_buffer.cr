@@ -36,9 +36,9 @@ module Amber::HTTP2
 
     @bytes = Bytes.empty
 
-    # The buffer the next read goes into, made at the first read.
-    # Plaintext h2c and TLS read into it alike, and it is kept across reads
-    # (see `ServeConnection#read_socket`).
+    # The buffer the next read goes into, made at the first read: a
+    # connection on a TLS socket reads into buffers it borrows (see
+    # `ServeConnection#read_socket`) and never makes this one.
     def bytes : Bytes
       @bytes = Bytes.new(SMALL_BYTESIZE) if @bytes.empty?
       @bytes

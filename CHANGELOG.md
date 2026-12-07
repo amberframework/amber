@@ -26,6 +26,24 @@
   copies 5 to 2; per 36-byte message: 14 to 2 and 6 to 3 (Beryl's AES-GCM
   copies a short record once more, on HTTP/1.1 too). Amber now depends on
   Mica at exactly 0.10.0.
+
+- **An inbound WebSocket message over an HTTP/2 tunnel takes two
+  connection lock takes and no other lock, and an idle connection holds no
+  read buffer.** The tunnel's handler, alone on its connection, decides
+  whether to wait inside `read_request_body`'s one lock take, then reads
+  the socket itself; that read's lock take feeds the core, moves the
+  tunnel's next DATA frame into its body's view and starts the handler's
+  work clock (about nine lock takes per message before, two now). Over
+  TLS each read still borrows its buffer from `BufferPool` and gives it
+  back once the handler has read it, so a WebSocket at rest holds no read
+  buffer; the pool now takes and gives back without a lock (one atomic
+  swap or compare-and-set on a slot of its own, bounded at the same idle
+  caps). `StreamTunnel#write_message` sends a message with nothing
+  buffered straight to `send_frame_directly` without the tunnel's write
+  lock; the connection's lock orders it, and it leaves the socket to a
+  buffered send under way. A failed direct send starts its teardown from a
+  method of its own, so a direct send allocates no closure.
+
 - **One HTTP/2 request costs about what an HTTP/1.1 request costs.** On
   Mica 0.9.0 and later (Amber now pins 0.10.0):
   - Each stream gives its request header list back to Mica's core when it
