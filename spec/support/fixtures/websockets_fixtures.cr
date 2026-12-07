@@ -197,3 +197,16 @@ module Amber::WebSockets
     end
   end
 end
+
+# A socket whose channel sends each message it receives back to the room, as
+# the `Channel` doc comment shows, so a spec can follow a message from one
+# client to the others through a real channel.
+struct ChatRoomSocket < Amber::WebSockets::ClientSocket
+  channel "chat_room:*", ChatRoomChannel
+end
+
+class ChatRoomChannel < Amber::WebSockets::Channel
+  def handle_message(client_socket, msg)
+    rebroadcast!(msg)
+  end
+end

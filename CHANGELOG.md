@@ -79,6 +79,16 @@
   - A parameter key with dots and an unmatched bracket is held to `params.max_nesting_depth`; a key made only of brackets is read as a plain key.
   - An application `name` with `: `, `#`, quotes or a line break loads as one value.
 
+- **A channel's `rebroadcast!(message)` and its `presence_diff` events
+  reach the subscribers of the joined topic (part of #1570).** A channel
+  that called `rebroadcast!` with the message `handle_message` received
+  (a `JSON::Any`), as the `Channel` doc comment shows, sent it to the
+  channel's path (`"chat"`) instead of the message's topic
+  (`"chat:lobby"`), so no subscriber received it. `presence_diff` events
+  went to the same bare path. Both now go to the topic the socket joined
+  or left. `broadcast!(message, topic)` passes *topic* on; it used to
+  drop it.
+
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When
   qualities tie, a format matched by `type/*` now beats one matched only

@@ -91,7 +91,7 @@ Send messages to all subscribers of a channel topic:
 ```crystal
 class ChatChannel < Amber::WebSockets::Channel
   def handle_message(client_socket, message)
-    # Broadcast to all subscribers of this channel's topic
+    # Send the message to every subscriber of its topic ("chat:lobby")
     rebroadcast!(message)
 
     # broadcast! is an alias for rebroadcast!
@@ -99,6 +99,12 @@ class ChatChannel < Amber::WebSockets::Channel
   end
 end
 ```
+
+A message that names its topic, as every message `handle_message` receives
+does, goes to the subscribers of that topic. Any other value is sent as the
+`payload` of a `"message"` event to the topic given as the second argument,
+`rebroadcast!("hello", "chat:lobby")`; without one it goes to the channel's
+path (`"chat"`), which no socket joins.
 
 ### Broadcasting from Outside a Channel
 
@@ -306,7 +312,7 @@ ChatChannel.presence_list("chat:lobby")
 
 ### Presence Diff Events
 
-When a socket joins or leaves a channel, a `presence_diff` event is automatically broadcast:
+When a socket joins or leaves a topic, a `presence_diff` event is sent to the subscribers of that topic (`chat:lobby`):
 
 ```json
 {
