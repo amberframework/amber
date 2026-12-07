@@ -276,6 +276,22 @@ module Amber::HTTP2
         pool.idle_count.should eq 0
       end
 
+      it "gives a tunnel's output back to the pool at the hand-off, not to the connection as its spare" do
+        pool = ResponsePool.new
+        connection = new_spare_spec_connection(pool)
+        tunneled = connection.take_response(new_spare_spec_stream(connection, 1))
+        output = tunneled.@original_output.as(StreamResponse::PooledStreamOutput)
+        connection.give_back_response_before_tunnel(tunneled).should be_true
+        connection.spare_output.should be_nil
+        pool.idle_count.should eq 1
+        tunneled.closed?.should be_true
+        expect_raises(IO::Error) { tunneled.print "written after the hand-off" }
+
+        # The connection's next stream takes that output from the pool.
+        connection.take_response(new_spare_spec_stream(connection, 3)).@original_output.should be(output)
+        pool.idle_count.should eq 0
+      end
+
       it "returns the spare output to the pool when the connection ends" do
         pool = ResponsePool.new
         handler = ResponseReuseSpecHandler.new

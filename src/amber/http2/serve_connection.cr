@@ -131,6 +131,8 @@ module Amber::HTTP2
     @list_of_streams_waiting_for_window = Set(Stream).new
     @list_of_streams_waiting_for_queue = Set(Stream).new
     @queued_bytesize = 0
+    # The writer's copy of what the core queued, borrowed from `BufferPool`
+    # while the writer holds the right to write; empty otherwise.
     @outbound_copy = Bytes.empty
     # Signaled once the teardown (see `#tear_down`) is done.
     @writer_stopped = Channel(Nil).new(1)
@@ -183,9 +185,19 @@ module Amber::HTTP2
     @is_inline_tunnel_waiting = false
     # Set once a read of the inline tunnel's handler saw the socket end.
     @has_read_to_end = false
-    # One buffer per connection: a reader that handed reading off never
-    # reads again, so its successor reads into the same one.
+    # One buffer per connection, for a socket that cannot be waited on
+    # without one (see `#read_socket`): a reader that handed reading off
+    # never reads again, so its successor reads into the same one.
     @read_buffer = ReadBuffer.new
+    # The request bodies that hold DATA payloads Mica lent from the last
+    # read (see `RequestBody#append`), copied before the next socket read
+    # (`#keep_lent_bytes_before_read`). Changed under the lock.
+    @list_of_bodies_holding_lent_bytes = [] of RequestBody
+    # The buffer borrowed for the last read while request bodies still view
+    # payloads Mica lent from it; it goes back to `BufferPool` once they
+    # copied what they had not read (`#keep_lent_bytes_before_read`).
+    # Changed under the lock.
+    @lent_read_buffer : Bytes? = nil
     # Called once the connection is over (see `#when_over`).
     @when_over : Proc(Nil)? = nil
     # With request slots off: the output, with its buffer, of the last
@@ -424,15 +436,40 @@ module Amber::HTTP2
     # collector. Returns `true` when no write of the request was in flight
     # at the release; a response already retired repeats nothing and
     # returns `true`.
-    # collar: none, internal to a live connection; every path is driven by request_slot_http2_fuzz_spec.cr and response_reuse_spec.cr, the tunnel hand-off by websocket_over_http2_spec.cr
+    # collar: none, internal to a live connection; every path is driven by request_slot_http2_fuzz_spec.cr and response_reuse_spec.cr
     protected def give_back_response(response : StreamResponse, keeps_output : Bool = true) : Bool
+      retire_response(response) do |output|
+        keep_spare_output(output) if keeps_output
+      end
+    end
+
+    # Retires the response of a stream that becomes a tunnel, as
+    # `#give_back_response` does, and gives its output, released with no
+    # write in flight, back to the server's pool instead of keeping it as the
+    # connection's spare. A tunnel can run for hours and never writes a
+    # response, so the connection would otherwise hold a response buffer
+    # (32 KiB with the default `server.request_slots.buffer_bytesize`) it
+    # never uses; HTTP/1.1 likewise lets go of its buffer before the upgrade
+    # handler runs (`Amber::Server::RequestLoop`). A stream that opens later
+    # takes an output from the pool, as any connection's first stream does.
+    # collar: none, called only by Stream#hand_off_to_tunnel; the tunnel hand-off case of response_reuse_spec.cr and websocket_over_http2_spec.cr drive it
+    protected def give_back_response_before_tunnel(response : StreamResponse) : Bool
+      retire_response(response) do |output|
+        @response_pool.give_back_output(output)
+      end
+    end
+
+    # Retires *response* once, forgetting it as in flight, and yields its
+    # output when it is a pooled one released with no write in flight.
+    # Returns whether no write was in flight; `true` for a response already
+    # retired.
+    # collar: none, called only by #give_back_response and #give_back_response_before_tunnel, whose specs drive it
+    private def retire_response(response : StreamResponse, & : StreamResponse::PooledStreamOutput ->) : Bool
       @lock.synchronize { @list_of_responses_in_flight.delete(response) }
       retired = response.retire
       return true unless retired
       output, released_cleanly = retired
-      if released_cleanly && keeps_output && output.is_a?(StreamResponse::PooledStreamOutput)
-        keep_spare_output(output)
-      end
+      yield output if released_cleanly && output.is_a?(StreamResponse::PooledStreamOutput)
       released_cleanly
     end
 
@@ -570,20 +607,15 @@ module Amber::HTTP2
     # reaches the handler): either way the handler leaves its socket read,
     # so reading can be handed off again, and the teardown starts.
     private def read_socket_for_inline_tunnel : Nil
-      read_buffer = @read_buffer
-      buffer = read_buffer.bytes
       has_read_bytes = false
       begin
-        count = begin
-          @socket.read(buffer)
+        begin
+          read_socket do |bytes|
+            receive(bytes)
+            has_read_bytes = true
+          end
         rescue error : IO::Error
           Log.debug { "HTTP/2 connection read ended: #{error.message}" }
-          0
-        end
-        if count > 0
-          receive(buffer[0, count])
-          read_buffer.record_read(count)
-          has_read_bytes = true
         end
       ensure
         @lock.synchronize do
@@ -600,6 +632,83 @@ module Amber::HTTP2
         end
         wake_writer unless has_read_bytes
       end
+    end
+
+    # Reads the socket once and yields the bytes that arrived; returns their
+    # count, 0 at the end of the stream (without yielding). A socket that
+    # can wait without a buffer (TLS: `PlaintextWait`) is waited on first,
+    # and the bytes are read into a buffer borrowed from `BufferPool`, so a
+    # connection waiting for its client holds no read buffer. Any other
+    # socket reads into the connection's own `ReadBuffer`.
+    #
+    # Mica lends the DATA payloads it parses from these bytes (see
+    # `RequestBody#append`): before it reads again, the connection copies
+    # what the request bodies have not read yet, and only then gives back
+    # (or overwrites) the buffer those payloads view
+    # (`#keep_lent_bytes_before_read`). A borrowed buffer that lent no
+    # payload goes back as soon as the block returns, even when the block
+    # raises (`#hold_or_give_back_read_buffer`).
+    private def read_socket(& : Bytes ->) : Int32
+      keep_lent_bytes_before_read
+      if waiting_bytesize = PlaintextWait.wait_for_plaintext(@socket)
+        return 0 if waiting_bytesize == 0
+        buffer = BufferPool::INSTANCE.take(Math.min(waiting_bytesize, BufferPool::LARGE_BYTESIZE))
+        begin
+          count = @socket.read(buffer[0, Math.min(waiting_bytesize, buffer.size)])
+          yield buffer[0, count] if count > 0
+          count
+        ensure
+          hold_or_give_back_read_buffer(buffer)
+        end
+      else
+        read_buffer = @read_buffer
+        buffer = read_buffer.bytes
+        count = @socket.read(buffer)
+        if count > 0
+          yield buffer[0, count]
+          read_buffer.record_read(count)
+        end
+        count
+      end
+    end
+
+    # Copies what the request bodies have not read yet of the DATA payloads
+    # Mica lent from the last read, then gives back the borrowed buffer they
+    # viewed, if any. Runs in the fiber that holds the right to read, before
+    # it reads the socket again.
+    #
+    # Under the lock, as `#hold_or_give_back_read_buffer` is: a reader that
+    # handed reading off (the watchdog may do that while it is still in
+    # `#read_socket`'s block) and its successor can both get here.
+    private def keep_lent_bytes_before_read : Nil
+      lent_read_buffer = @lock.synchronize do
+        keep_lent_request_bytes
+        held = @lent_read_buffer
+        @lent_read_buffer = nil
+        held
+      end
+      BufferPool::INSTANCE.give_back(lent_read_buffer) if lent_read_buffer
+    end
+
+    # Decides, after a read into *buffer* borrowed from `BufferPool`, from
+    # the list of bodies itself, whether request bodies still view payloads
+    # Mica lent from it. If they do, the connection holds the buffer until
+    # `#keep_lent_bytes_before_read` copied what they had not read; if not,
+    # it goes back to the pool at once. Runs in an `ensure`, so a block that
+    # raised after a lent DATA frame (a fiber that could not spawn, say)
+    # never gives back a buffer a handler still reads from. A buffer
+    # already held by a reader that handed reading off is left to the
+    # collector, never to the pool.
+    private def hold_or_give_back_read_buffer(buffer : Bytes) : Nil
+      is_viewed = @lock.synchronize do
+        if @list_of_bodies_holding_lent_bytes.empty?
+          false
+        else
+          @lent_read_buffer = buffer
+          true
+        end
+      end
+      BufferPool::INSTANCE.give_back(buffer) unless is_viewed
     end
 
     # Returns the output the connection keeps for its next request, or nil
@@ -712,15 +821,12 @@ module Amber::HTTP2
           return false unless serve_inline(stream, generation)
         end
       end
-      read_buffer = @read_buffer
       loop do
         # The inline tunnel's handler, reading in this fiber, saw the end.
         break if @has_read_to_end
-        buffer = read_buffer.bytes
-        count = @socket.read(buffer)
+        stream = nil
+        count = read_socket { |bytes| stream = receive(bytes) }
         break if count == 0
-        stream = receive(buffer[0, count])
-        read_buffer.record_read(count)
         if stream
           return false unless serve_inline(stream, generation)
         elsif hand_reading_back_to_inline_tunnel
@@ -965,6 +1071,10 @@ module Amber::HTTP2
       body = stream.try &.request_body
       padding_bytesize = event.flow_controlled_length - event.data.size
       if stream && body && body.accepts_data?
+        unless body.listed_for_lent_bytes?
+          body.listed_for_lent_bytes = true
+          @list_of_bodies_holding_lent_bytes << body
+        end
         body.append(event.data)
         @core.acknowledge_received_data(stream_id, padding_bytesize) if padding_bytesize > 0
         body.mark_ended if event.end_stream?
@@ -972,6 +1082,21 @@ module Amber::HTTP2
       else
         discard_request_data(stream_id, event.flow_controlled_length, event.end_stream?)
       end
+    end
+
+    # Copies what the request bodies have not read yet of the DATA payloads
+    # Mica lent from the read buffer, before the next socket read
+    # overwrites it. A body its handler drained (a WebSocket's, read
+    # message by message) copies nothing. Runs under the lock, in the fiber
+    # that holds the right to read.
+    private def keep_lent_request_bytes : Nil
+      list_of_bodies = @list_of_bodies_holding_lent_bytes
+      return if list_of_bodies.empty?
+      list_of_bodies.each do |body|
+        body.keep_lent_bytes
+        body.listed_for_lent_bytes = false
+      end
+      list_of_bodies.clear
     end
 
     # Credits back DATA nobody will read. A stream whose handler finished
@@ -1190,6 +1315,9 @@ module Amber::HTTP2
     private def give_up_writing(error : Exception) : Bool
       @lock.synchronize do
         @is_writing = false
+        # The right to write is given up here, so the writer's buffer goes
+        # back with it.
+        give_back_outbound_copy
         begin_closing("write failed: #{error.message}", is_forced: true)
         take_teardown
       end
@@ -1214,7 +1342,8 @@ module Amber::HTTP2
         # lock and written without it.
         @core.data_to_send do |queued|
           if @outbound_copy.size < queued.size
-            @outbound_copy = Bytes.new(Math.max(queued.size, @outbound_copy.size * 2))
+            give_back_outbound_copy
+            @outbound_copy = BufferPool::INSTANCE.take(queued.size)
           end
           copy = @outbound_copy[0, queued.size]
           copy.copy_from(queued)
@@ -1227,10 +1356,21 @@ module Amber::HTTP2
         must_tear_down = false
         if copy.empty?
           @is_writing = false
+          # The writer lets go of its buffer with the right to write, so a
+          # connection at rest keeps none.
+          give_back_outbound_copy
           must_tear_down = take_teardown
         end
         {copy, must_tear_down}
       end
+    end
+
+    # Gives the writer's buffer back to `BufferPool`. Runs under the lock,
+    # in the fiber that holds the right to write.
+    private def give_back_outbound_copy : Nil
+      return if @outbound_copy.empty?
+      BufferPool::INSTANCE.give_back(@outbound_copy)
+      @outbound_copy = Bytes.empty
     end
 
     # Half-closes the connection (a TCP or UNIX socket shuts down its write
