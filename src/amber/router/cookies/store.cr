@@ -130,7 +130,7 @@ module Amber::Router::Cookies
       cookies = [] of String
       @set_cookies.each { |_, cookie| cookies << cookie.to_set_cookie_header if write_cookie?(cookie) }
       @delete_cookies.each { |_, cookie| cookies << cookie.to_set_cookie_header }
-      headers.add("Set-Cookie", cookies) unless cookies.empty?
+      headers.add("Set-Cookie", cookies)
       @set_cookies.clear
       @delete_cookies.clear
     end
