@@ -113,6 +113,17 @@ require "http/web_socket"
     list_of_open_web_sockets.each { |web_socket| close_quietly(web_socket) }
   end
 
+  # Waits until every fiber kept from an upgrade has finished its writes, or
+  # 30 seconds pass: a slow runner can still be running them when the
+  # traffic ends, so the counts are read only once they are all in.
+  private def wait_for_every_kept_write(app : UpgradeStressApp) : Nil
+    expected_count = UPGRADE_STRESS_ROUNDS * UPGRADE_STRESS_WEB_SOCKETS_PER_ROUND * UPGRADE_STRESS_KEPT_WRITES
+    deadline = Time.instant + 30.seconds
+    until app.kept_writes_refused_count.get + app.kept_writes_accepted_count.get >= expected_count || Time.instant >= deadline
+      sleep 20.milliseconds
+    end
+  end
+
   private def close_quietly(web_socket : HTTP::WebSocket) : Nil
     web_socket.close
   rescue IO::Error | Socket::Error
@@ -152,7 +163,7 @@ require "http/web_socket"
             finished.send(nil)
           end
           (UPGRADE_STRESS_TRAFFIC_FIBERS + 1).times { finished.receive }
-          sleep 200.milliseconds
+          wait_for_every_kept_write(app)
           GC.collect
           server.close
 
