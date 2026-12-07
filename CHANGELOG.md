@@ -9,7 +9,7 @@
   connection, `ServeConnection#send_frame_directly` takes the connection's
   lock once, checks the stream, the right to write and the outbound queue,
   and has Mica's new `Connection#take_data_frame_header_for_direct_send`
-  (unreleased; Mica 0.9.0) debit both send
+  (Mica 0.10.0) debit both send
   windows and write the DATA frame header. The sender then writes the
   frame header with the WebSocket header, then the payload, straight to
   the socket and flushes once (one TLS record, one write). The payload is
@@ -24,8 +24,8 @@
   Measured on a loopback TLS tunnel (`benchmarks/h2_tunnel_send_count.cr`),
   per 2,508-byte message: lock takes outside Beryl 15 to 2, payload
   copies 5 to 2; per 36-byte message: 14 to 2 and 6 to 3 (Beryl's AES-GCM
-  copies a short record once more, on HTTP/1.1 too). Amber pins Mica to
-  the unreleased commit af78273d until 0.9.0 is released.
+  copies a short record once more, on HTTP/1.1 too). Amber now depends on
+  Mica at exactly 0.10.0.
 - **An HTTP/2 tunnel's reads take the connection's lock once per DATA
   frame, not once per read.** A WebSocket decoder makes 3-6 small reads per
   message; `Amber::HTTP2::RequestBody` now moves the rest of a DATA frame

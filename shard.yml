@@ -12,9 +12,7 @@ license: MIT
 dependencies:
   mica:
     github: amberframework/mica
-    # Unreleased Mica commit with Connection#take_data_frame_header_for_direct_send;
-    # moves to the 0.9.0 tag once released.
-    commit: af78273d12b5205779d770a7190d5e27049cfb55
+    version: "0.10.0"
   beryl:
     github: amberframework/beryl
     version: "0.2.8"
