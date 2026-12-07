@@ -31,7 +31,8 @@ module Amber::HTTP2
   #   itself when nothing is queued and writes its frame straight from its
   #   own buffers (`#send_frame_directly`), giving the right up without the
   #   lock; a lone stream's response does the same with its HEADERS and
-  #   DATA when they fit one frame and the windows (`#send_response`). Any
+  #   DATA when they fit one frame and the windows, or with its HEADERS
+  #   alone when it has no body (`#send_response`). Any
   #   error while writing (not only an `IO::Error`) gives up the right to
   #   write and closes the connection;
   # - the process-wide `DeadlineWatchdog`: enforces the preface, idle,
@@ -388,7 +389,10 @@ module Amber::HTTP2
     # (`Mica::HTTP2::Connection#take_data_frame_header_for_direct_send`);
     # outside the lock it writes those, then *slice* from the caller's
     # buffer, and gives the right up as `#send_frame_directly` does. The
-    # payload is copied only by the socket, as on HTTP/1.1.
+    # payload is copied only by the socket, as on HTTP/1.1. A pass with no
+    # payload (a body-less response's HEADERS with END_STREAM, or
+    # END_STREAM alone) writes the frames it queued the same way, without
+    # waking or becoming the queued writer.
     # collar: none, internal to a live connection; its waits, resets and finishes are driven by request_slot_http2_fuzz_spec.cr, its direct sends by response_direct_send_spec.cr
     protected def send_response(stream : Stream, slice : Bytes, ends_stream : Bool, stall_timeout : Time::Span? = nil) : Nil
       remaining = slice
@@ -420,7 +424,7 @@ module Amber::HTTP2
             @core.send_headers(stream.id, stream.take_staged_headers, headers_end_stream)
             stream.mark_response_ended if headers_end_stream
           end
-          if can_send_directly
+          if can_send_directly && !remaining.empty?
             direct_head, sends_payload_directly = take_direct_response_head(stream, remaining.size, ends_stream)
           end
           if !direct_head.empty?
@@ -431,10 +435,6 @@ module Amber::HTTP2
               sent_bytesize = remaining.size
               stream.mark_response_ended if ends_stream
             end
-            # Frames the core queued meanwhile (a WINDOW_UPDATE as the
-            # stream closes) go out when the direct sender gives the right
-            # up.
-            @is_write_pending.set(true) if @core.outbound_bytes > 0
           elsif stream.has_ended_response?
             # Done: the headers carried END_STREAM.
           elsif remaining.empty?
@@ -461,6 +461,14 @@ module Amber::HTTP2
               stream.mark_response_ended
             end
           end
+          # A pass with no payload queued only frames of its own (a body-less
+          # response's HEADERS with END_STREAM, or END_STREAM alone): they
+          # go out directly too. Nothing below may raise once the right is
+          # taken.
+          direct_head = take_direct_frames_head if can_send_directly && remaining.empty?
+          # Frames the core queued meanwhile (a WINDOW_UPDATE as the stream
+          # closes) go out when the direct sender gives the right up.
+          @is_write_pending.set(true) if !direct_head.empty? && @core.outbound_bytes > 0
           # A stream the reader serves itself waits on what only a reader
           # brings in (WINDOW_UPDATE) or takes out (the writer's drain).
           hand_off_reading(stream) if must_wait
@@ -542,19 +550,20 @@ module Amber::HTTP2
       raise StreamClosedError.new(error.message)
     end
 
-    # Returns whether *payload*, the next bytes of *stream*'s response, can
-    # go to the socket directly (see `#send_response`): the connection is
-    # not closing or draining, no fiber holds the right to write, nothing is
-    # queued in the core, and the payload is not empty and fits one DATA
-    # frame and both send windows, so the core will take its frame header.
-    # Several streams, queued control frames, a spent window or a drain
-    # send it through the queue. The caller checks the stream is the
-    # connection's only one. Runs under the lock, before the stream's
-    # headers are queued.
+    # Returns whether the next pass of *stream*'s response, with *payload*,
+    # can go to the socket directly (see `#send_response`): the response
+    # has not ended, the connection is not closing or draining, no fiber
+    # holds the right to write, nothing is queued in the core, and a
+    # payload, when there is one, fits one DATA frame and both send
+    # windows, so the core will take its frame header. Several streams,
+    # queued control frames, a spent window or a drain send it through the
+    # queue. The caller checks the stream is the connection's only one.
+    # Runs under the lock, before the stream's headers are queued.
     private def can_send_response_directly?(stream : Stream, payload : Bytes) : Bool
-      return false if payload.empty? || stream.has_ended_response?
+      return false if stream.has_ended_response?
       return false if @is_closing || @is_draining || @has_begun_teardown || @is_writing.get
       return false if @core.outbound_bytes > 0
+      return true if payload.empty?
       payload.size <= @core.peer_max_frame_size && payload.size <= @core.local_flow_control_window(stream.id)
     end
 
@@ -577,14 +586,40 @@ module Amber::HTTP2
     # taken. Runs under the lock.
     private def take_direct_response_head(stream : Stream, payload_bytesize : Int32, ends_stream : Bool) : {Bytes, Bool}
       queued_bytesize = @core.outbound_bytes
-      head = direct_send_head(queued_bytesize + ::Mica::HTTP2::FRAME_HEADER_SIZE)
+      head = take_queued_frames_into_direct_send_head(::Mica::HTTP2::FRAME_HEADER_SIZE)
       return {Bytes.empty, false} if head.empty?
-      @core.data_to_send { |queued| head.copy_from(queued) }
       frame_head = head + queued_bytesize
       sends_payload = @core.take_data_frame_header_for_direct_send(stream.id, payload_bytesize, frame_head, ends_stream)
       head_bytesize = sends_payload ? queued_bytesize + ::Mica::HTTP2::FRAME_HEADER_SIZE : queued_bytesize
       take_right_to_write_directly if head_bytesize > 0
       {head[0, head_bytesize], sends_payload}
+    end
+
+    # Takes the right to write for a direct send of the frames a response's
+    # pass with no payload queued (see `#send_response`), and returns them;
+    # returns an empty slice, having changed nothing, when nothing is queued
+    # or the frames are past `DIRECT_SEND_MAX_LEADING_BYTESIZE` (the
+    # writer then sends them). `#can_send_response_directly?` held before
+    # the pass queued them, so they are all the pass's own. Runs under the
+    # lock.
+    private def take_direct_frames_head : Bytes
+      return Bytes.empty if @core.outbound_bytes == 0
+      head = take_queued_frames_into_direct_send_head(0)
+      take_right_to_write_directly unless head.empty?
+      head
+    end
+
+    # Copies every frame queued in the core into the direct send head,
+    # leaving *trailing_bytesize* bytes after them for the caller, and
+    # returns that much of the head; returns an empty slice, copying
+    # nothing, when it would be past `DIRECT_SEND_MAX_LEADING_BYTESIZE`.
+    # Runs under the lock.
+    private def take_queued_frames_into_direct_send_head(trailing_bytesize : Int32) : Bytes
+      queued_bytesize = @core.outbound_bytes
+      head = direct_send_head(queued_bytesize + trailing_bytesize)
+      return head if head.empty?
+      @core.data_to_send { |queued| head.copy_from(queued) }
+      head[0, queued_bytesize + trailing_bytesize]
     end
 
     # Takes the right to write for a direct sender, which checked no fiber

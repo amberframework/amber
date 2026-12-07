@@ -39,6 +39,7 @@ module ResponseDirectSendSpec
   # - "/large": `LARGE_BODY_SIZE` bytes, past one DATA frame;
   # - "/late": `HELLO_BODY`, ended at once, then a write on its stream
   #   whose error goes to `late_write_errors`;
+  # - "/empty": 204 with no body, so its HEADERS frame ends the stream;
   # - any other path: `HELLO_BODY`.
   class Handler
     include HTTP::Handler
@@ -50,6 +51,8 @@ module ResponseDirectSendSpec
         context.response.write(Bytes.new(LARGE_BODY_SIZE, 'l'.ord.to_u8))
       elsif path == "/late"
         write_after_the_response_ended(context)
+      elsif path == "/empty"
+        context.response.status = :no_content
       else
         context.response.print(HELLO_BODY)
       end
@@ -475,6 +478,32 @@ describe Amber::HTTP2::ServeConnection do
         ResponseDirectSendSpec.wait_until { client.ping_acknowledgment_count.get == 1 }.should be_true
         client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
         gated_socket.direct_response_send_count.should eq sends_before + 1
+      end
+    end
+
+    it "writes a body-less response's HEADERS directly, not through the queued writer" do
+      ResponseDirectSendSpec.with_gated_connection do |client, gated_socket, connection|
+        gated_socket.hold_next_write
+        stream_id = client.send_request("GET", "/empty")
+        held_write = Bytes.empty
+        select
+        when held_write = gated_socket.write_held.receive
+        when timeout(5.seconds)
+          fail "the response was never written"
+        end
+        list_of_frames = ResponseDirectSendSpec.list_of_written_frames(held_write)
+        list_of_frames.map(&.type).should eq [H2::FrameType::Headers.value]
+        list_of_frames.first.stream_id.should eq stream_id
+        (list_of_frames.first.flags & H2::Flags::END_STREAM).should eq H2::Flags::END_STREAM
+        # The sender holds the right to write, and the queued writer's copy
+        # of the core's bytes was never taken.
+        connection.@is_writing.get.should be_true
+        connection.@outbound_copy.empty?.should be_true
+        gated_socket.release_held_write
+        result = client.response(stream_id)
+        result.status.should eq 204
+        result.has_ended?.should be_true
+        ResponseDirectSendSpec.wait_until { !connection.@is_writing.get }.should be_true
       end
     end
 
