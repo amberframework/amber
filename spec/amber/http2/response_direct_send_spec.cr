@@ -148,6 +148,15 @@ module ResponseDirectSendSpec
       @write_released.send(nil)
     end
 
+    # Lets a write still held at the end of an example go, so its fiber
+    # and its connection finish.
+    def let_any_held_write_go : Nil
+      select
+      when @write_released.send(nil)
+      else
+      end
+    end
+
     def write(slice : Bytes) : Nil
       if @is_holding_next_write.swap(false)
         @write_held.send(slice.dup)
@@ -203,19 +212,36 @@ module ResponseDirectSendSpec
     stream_id
   end
 
-  # Opens a connection whose client neither opens windows nor sends
-  # anything unasked, settles it with one GET, and holds the server's next
-  # write. Yields the client, the socket and the connection.
+  # Opens a client on *port* and settles its connection with one GET (the
+  # first response goes out with the server's SETTINGS acknowledgment, so
+  # it is queued); yields the client and closes it however the block ends,
+  # so no server reader fiber outlives the example.
+  def self.with_settled_client(port : Int32, initial_window_size : Int32 = 65_535, &)
+    client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port), initial_window_size: initial_window_size)
+    begin
+      get_and_check(client)
+      yield client
+    ensure
+      client.close
+    end
+  end
+
+  # Opens a settled connection whose client then neither opens windows nor
+  # sends anything unasked, and yields the client, the gated socket and the
+  # connection; the server's next write can then be held.
   def self.with_gated_connection(&)
     # A long inline serve limit keeps the watchdog from starting a writer.
     serving(->(socket : TCPSocket) { GatedSocket.new(socket).as(ObservedSocket) }, 1.hour) do |port, accepted|
-      client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
-      observed_socket, connection = accepted.receive
-      gated_socket = observed_socket.as?(GatedSocket) || fail("the socket is not gated")
-      get_and_check(client)
-      client.opens_windows = false
-      yield client, gated_socket, connection
-      client.close
+      with_settled_client(port) do |client|
+        observed_socket, connection = accepted.receive
+        gated_socket = observed_socket.as?(GatedSocket) || fail("the socket is not gated")
+        client.opens_windows = false
+        begin
+          yield client, gated_socket, connection
+        ensure
+          gated_socket.let_any_held_write_go
+        end
+      end
     end
   end
 
@@ -233,20 +259,30 @@ module ResponseDirectSendSpec
     list_of_written_frames(held_write).map(&.type).should eq [H2::FrameType::Ping.value]
   end
 
-  # Sends GETs and PINGs back to back for *round_count* rounds, checking
-  # each response and that every PING was acknowledged.
+  # Sends *round_count* GETs one after another while a fiber of the
+  # client's sends PINGs at its own pace, so acknowledgments queue while
+  # responses go out directly and the other way around; checks each
+  # response and that every PING was acknowledged.
   def self.race_responses_against_pings(port : Int32, round_count : Int32) : Nil
-    client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
-    round_count.times do |round|
-      stream_id = client.send_request("GET", "/hello")
-      client.write_frame(H2::PingFrame.new(round.to_u64, ack: false))
-      result = client.response(stream_id)
-      result.has_ended?.should be_true
-      result.body.to_s.should eq HELLO_BODY
+    with_settled_client(port) do |client|
+      pinger_done = Channel(Nil).new(1)
+      spawn(name: "response direct send pinger") do
+        round_count.times do |index|
+          client.write_frame(H2::PingFrame.new(index.to_u64, ack: false))
+          index.even? ? Fiber.yield : sleep(100.microseconds)
+        end
+        pinger_done.send(nil)
+      end
+      round_count.times do
+        stream_id = client.send_request("GET", "/hello")
+        result = client.response(stream_id)
+        result.has_ended?.should be_true
+        result.body.to_s.should eq HELLO_BODY
+      end
+      pinger_done.receive
+      wait_until(10.seconds) { client.ping_acknowledgment_count.get >= round_count }
+      client.ping_acknowledgment_count.get.should eq round_count
     end
-    wait_until(10.seconds) { client.ping_acknowledgment_count.get >= round_count }
-    client.ping_acknowledgment_count.get.should eq round_count
-    client.close
   end
 
   {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
@@ -269,59 +305,63 @@ describe Amber::HTTP2::ServeConnection do
   describe "#send_response" do
     it "writes a lone stream's HEADERS and DATA directly, the payload in a write of its own" do
       ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
-        client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
-        observed_socket, _connection = accepted.receive
-        list_of_stream_ids = Array.new(20) { ResponseDirectSendSpec.get_and_check(client) }
-        observed_socket.direct_response_send_count.should eq 20
+        ResponseDirectSendSpec.with_settled_client(port) do |client|
+          observed_socket, _connection = accepted.receive
+          sends_before = observed_socket.direct_response_send_count
+          list_of_stream_ids = Array.new(20) { ResponseDirectSendSpec.get_and_check(client) }
+          observed_socket.direct_response_send_count.should eq sends_before + 20
 
-        list_of_writes = observed_socket.list_of_writes
-        list_of_stream_ids.each do |stream_id|
-          head_index = list_of_writes.index do |bytes|
-            ResponseDirectSendSpec.starts_direct_response_send?(bytes) &&
-              ResponseDirectSendSpec.list_of_written_frames(bytes).last.stream_id == stream_id
-          end || fail("no direct send for stream #{stream_id}")
-          list_of_frames = ResponseDirectSendSpec.list_of_written_frames(list_of_writes[head_index])
-          # HEADERS, then the DATA frame with END_STREAM, then its payload.
-          list_of_frames.map(&.type).should eq [H2::FrameType::Headers.value, H2::FrameType::Data.value]
-          (list_of_frames.last.flags & H2::Flags::END_STREAM).should eq H2::Flags::END_STREAM
-          list_of_frames.last.declared_bytesize.should eq ResponseDirectSendSpec::HELLO_BODY.bytesize
-          String.new(list_of_writes[head_index + 1]).should eq ResponseDirectSendSpec::HELLO_BODY
+          list_of_writes = observed_socket.list_of_writes
+          list_of_stream_ids.each do |stream_id|
+            head_index = list_of_writes.index do |bytes|
+              ResponseDirectSendSpec.starts_direct_response_send?(bytes) &&
+                ResponseDirectSendSpec.list_of_written_frames(bytes).last.stream_id == stream_id
+            end || fail("no direct send for stream #{stream_id}")
+            list_of_frames = ResponseDirectSendSpec.list_of_written_frames(list_of_writes[head_index])
+            # HEADERS, then the DATA frame with END_STREAM, then its payload.
+            list_of_frames.map(&.type).should eq [H2::FrameType::Headers.value, H2::FrameType::Data.value]
+            list_of_frames.map(&.stream_id).should eq [stream_id, stream_id]
+            (list_of_frames.last.flags & H2::Flags::END_STREAM).should eq H2::Flags::END_STREAM
+            list_of_frames.last.declared_bytesize.should eq ResponseDirectSendSpec::HELLO_BODY.bytesize
+            String.new(list_of_writes[head_index + 1]).should eq ResponseDirectSendSpec::HELLO_BODY
+          end
         end
-        client.close
       end
     end
 
     it "queues the response while another stream is open on the connection" do
       ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
-        client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
-        observed_socket, _connection = accepted.receive
-        held_id = client.send_request("GET", "/hold")
-        ResponseDirectSendSpec.get_and_check(client)
-        observed_socket.direct_response_send_count.should eq 0
+        ResponseDirectSendSpec.with_settled_client(port) do |client|
+          observed_socket, _connection = accepted.receive
+          sends_before = observed_socket.direct_response_send_count
+          held_id = client.send_request("GET", "/hold")
+          ResponseDirectSendSpec.get_and_check(client)
+          observed_socket.direct_response_send_count.should eq sends_before
 
-        # Alone again, the held stream's response goes out directly.
-        ResponseDirectSendSpec.held_request_release.send(nil)
-        client.response(held_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
-        observed_socket.direct_response_send_count.should eq 1
-        client.close
+          # Alone again, the held stream's response goes out directly.
+          ResponseDirectSendSpec.held_request_release.send(nil)
+          client.response(held_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+          observed_socket.direct_response_send_count.should eq sends_before + 1
+        end
       end
     end
 
     it "queues the response while a writer holds the right to write" do
       ResponseDirectSendSpec.with_gated_connection do |client, gated_socket, connection|
+        sends_before = gated_socket.direct_response_send_count
         ResponseDirectSendSpec.hold_writer_on_ping_acknowledgment(client, gated_socket)
         stream_id = client.send_request("GET", "/hello")
         # The handler queued its frames and found the right held.
         ResponseDirectSendSpec.wait_until { connection.@is_write_pending.get }.should be_true
         gated_socket.release_held_write
-        result = client.response(stream_id)
-        result.body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
-        gated_socket.direct_response_send_count.should eq 1
+        client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+        gated_socket.direct_response_send_count.should eq sends_before
       end
     end
 
     it "queues the response behind control frames already queued, in order" do
       ResponseDirectSendSpec.with_gated_connection do |client, gated_socket, connection|
+        sends_before = gated_socket.direct_response_send_count
         ResponseDirectSendSpec.hold_writer_on_ping_acknowledgment(client, gated_socket)
         client.write_frame(H2::PingFrame.new(2_u64, ack: false))
         ResponseDirectSendSpec.wait_until { connection.@core.outbound_bytes > 0 }.should be_true
@@ -330,7 +370,7 @@ describe Amber::HTTP2::ServeConnection do
         gated_socket.release_held_write
         client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
         ResponseDirectSendSpec.wait_until { client.ping_acknowledgment_count.get == 2 }.should be_true
-        gated_socket.direct_response_send_count.should eq 1
+        gated_socket.direct_response_send_count.should eq sends_before
 
         write = gated_socket.write_with_headers_of(stream_id) || fail("no HEADERS for stream #{stream_id}")
         ResponseDirectSendSpec.list_of_written_frames(write).map(&.type).should eq [
@@ -341,45 +381,47 @@ describe Amber::HTTP2::ServeConnection do
 
     it "queues a response that does not fit the stream's send window" do
       ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
-        client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port), initial_window_size: 5)
-        observed_socket, _connection = accepted.receive
-        stream_id = ResponseDirectSendSpec.get_and_check(client)
-        # The queued path writes the HEADERS frame with the first DATA frame
-        # the window allows. (A later remainder that fits the reopened
-        # window may go out directly.)
-        write = observed_socket.write_with_headers_of(stream_id) || fail("no HEADERS for stream #{stream_id}")
-        list_of_frames = ResponseDirectSendSpec.list_of_written_frames(write)
-        list_of_frames.map(&.type).should eq [H2::FrameType::Headers.value, H2::FrameType::Data.value]
-        list_of_frames.last.declared_bytesize.should eq 5
-        client.close
+        ResponseDirectSendSpec.with_settled_client(port, initial_window_size: 5) do |client|
+          observed_socket, _connection = accepted.receive
+          stream_id = ResponseDirectSendSpec.get_and_check(client)
+          # The queued path writes the HEADERS frame with the first DATA
+          # frame the window allows. (A later remainder that fits the
+          # reopened window may go out directly.)
+          write = observed_socket.write_with_headers_of(stream_id) || fail("no HEADERS for stream #{stream_id}")
+          list_of_frames = ResponseDirectSendSpec.list_of_written_frames(write)
+          list_of_frames.map(&.type).should eq [H2::FrameType::Headers.value, H2::FrameType::Data.value]
+          list_of_frames.last.declared_bytesize.should eq 5
+        end
       end
     end
 
     it "queues a response past one DATA frame" do
       ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
-        client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
-        observed_socket, _connection = accepted.receive
-        stream_id = ResponseDirectSendSpec.get_and_check(client, "/large", ResponseDirectSendSpec::LARGE_BODY_SIZE)
-        observed_socket.direct_response_send_count.should eq 0
-        write = observed_socket.write_with_headers_of(stream_id) || fail("no HEADERS for stream #{stream_id}")
-        ResponseDirectSendSpec.list_of_written_frames(write).map(&.type).should eq [
-          H2::FrameType::Headers.value, H2::FrameType::Data.value, H2::FrameType::Data.value,
-        ]
-        client.close
+        ResponseDirectSendSpec.with_settled_client(port) do |client|
+          observed_socket, _connection = accepted.receive
+          sends_before = observed_socket.direct_response_send_count
+          stream_id = ResponseDirectSendSpec.get_and_check(client, "/large", ResponseDirectSendSpec::LARGE_BODY_SIZE)
+          observed_socket.direct_response_send_count.should eq sends_before
+          write = observed_socket.write_with_headers_of(stream_id) || fail("no HEADERS for stream #{stream_id}")
+          ResponseDirectSendSpec.list_of_written_frames(write).map(&.type).should eq [
+            H2::FrameType::Headers.value, H2::FrameType::Data.value, H2::FrameType::Data.value,
+          ]
+        end
       end
     end
 
     it "queues the response while the connection drains" do
       ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
-        client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port))
-        observed_socket, connection = accepted.receive
-        held_id = client.send_request("GET", "/hold")
-        ResponseDirectSendSpec.wait_until { connection.@streams.size == 1 }.should be_true
-        connection.start_drain
-        ResponseDirectSendSpec.held_request_release.send(nil)
-        client.response(held_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
-        observed_socket.direct_response_send_count.should eq 0
-        client.close
+        ResponseDirectSendSpec.with_settled_client(port) do |client|
+          observed_socket, connection = accepted.receive
+          sends_before = observed_socket.direct_response_send_count
+          held_id = client.send_request("GET", "/hold")
+          ResponseDirectSendSpec.wait_until { connection.@streams.size == 1 }.should be_true
+          connection.start_drain
+          ResponseDirectSendSpec.held_request_release.send(nil)
+          client.response(held_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+          observed_socket.direct_response_send_count.should eq sends_before
+        end
       end
     end
 
