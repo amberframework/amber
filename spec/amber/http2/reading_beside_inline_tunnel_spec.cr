@@ -1,6 +1,8 @@
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
+ExampleDeadline.cover_this_file
+
 # Reading a connection on which the inline tunnel's handler reads the socket
 # itself, when one of its reads opens another stream and a hand-off starts a
 # reader fiber while the read is still under way. The connection runs on

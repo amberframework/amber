@@ -1,6 +1,8 @@
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
+ExampleDeadline.cover_this_file
+
 # The handler of a tunnel alone on its connection reads the socket itself
 # (H2F-6): into the connection's kept `ReadBuffer` (h2c) or a buffer it
 # borrows from `BufferPool`, which takes no lock (TLS), and the read's own lock

@@ -1,7 +1,14 @@
 # Ends the spec run, with a message naming the example, when one example
-# runs past `ExampleDeadline::LIMIT`: an example that waits forever (a
-# lost wakeup, a mutation under test) then fails the run at once instead
-# of stalling it until an outer time cap kills it without a word.
+# of a file that opted in runs past `ExampleDeadline::LIMIT`: an example
+# that waits forever (a lost wakeup, a mutation under test) then fails the
+# run at once instead of stalling it until an outer time cap kills it
+# without a word.
+#
+# A spec file opts in with `ExampleDeadline.cover_this_file` below its
+# requires: the HTTP/2 inline-tunnel and race specs, whose examples each
+# take seconds and whose mutations hang. Examples of every other file run
+# with no limit, so a legitimately long one (an HTTP/1.1 fuzz run) is
+# left to finish.
 #
 # The watch runs on a thread of its own where execution contexts exist
 # (Crystal 1.22 on), so an example that never yields its thread is caught
@@ -12,12 +19,20 @@ module ExampleDeadline
   @@lock = Mutex.new
   @@current : {String, Time::Instant}? = nil
   @@is_watching = false
+  @@list_of_covered_files = Set(String).new
 
-  # Runs *example* under the deadline.
+  # Puts the examples of the spec file that calls it under the deadline.
+  def self.cover_this_file(file : String = __FILE__) : Nil
+    @@lock.synchronize { @@list_of_covered_files << file }
+  end
+
+  # Runs *example*, under the deadline when its file opted in.
   def self.run(example : Spec::Example::Procsy) : Nil
-    item = example.example
+    running_example = example.example
+    is_covered = @@lock.synchronize { @@list_of_covered_files.includes?(running_example.file) }
+    return example.run unless is_covered
     @@lock.synchronize do
-      @@current = {"#{item.description} (#{item.file}:#{item.line})", Time.instant}
+      @@current = {"#{running_example.description} (#{running_example.file}:#{running_example.line})", Time.instant}
       start_watching unless @@is_watching
       @@is_watching = true
     end

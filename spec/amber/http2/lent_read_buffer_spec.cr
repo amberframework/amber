@@ -1,5 +1,7 @@
 require "../../spec_helper"
 
+ExampleDeadline.cover_this_file
+
 # An IO whose bytes `PlaintextWait` can wait on, as a TLS socket's are, so
 # a connection reads it into buffers borrowed from `BufferPool`, handing
 # out one queued piece per read.

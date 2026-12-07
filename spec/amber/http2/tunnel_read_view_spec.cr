@@ -1,6 +1,8 @@
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
+ExampleDeadline.cover_this_file
+
 # The inline tunnel's body reads through a view (`RequestBody#take_view_into`):
 # one lock take per DATA frame, and the view may point into a read buffer
 # Mica lent. These specs hand reading off while the handler holds half of
