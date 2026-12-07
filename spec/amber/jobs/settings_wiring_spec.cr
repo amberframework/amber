@@ -104,6 +104,28 @@ describe "Amber::Jobs.start" do
   end
 end
 
+describe "Amber::Jobs.start with a configuration that cannot run" do
+  it "raises, reports the system stopped, and lets a later valid start run workers" do
+    app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  workers: 0\n")
+
+    with_jobs_settings(app_config) do
+      expect_raises(Amber::Exceptions::ConfigurationError, /jobs.workers/) do
+        Amber::Jobs.start
+      end
+
+      Amber::Jobs.running?.should be_false
+      Amber::Jobs.number_of_running_workers.should eq(0)
+
+      Amber::Jobs.configuration = Amber::Jobs::Configuration.new
+      Amber::Jobs.configuration.polling_interval = 50.milliseconds
+      Amber::Jobs.start
+
+      Amber::Jobs.running?.should be_true
+      Amber::Jobs.number_of_running_workers.should eq(1)
+    end
+  end
+end
+
 describe "Amber::Jobs::Configuration.from_settings validation" do
   it "accepts one worker and the smallest positive intervals" do
     jobs_settings = jobs_settings_from_yaml("  workers: 1\n  polling_interval_seconds: 0.001\n  scheduler_interval_seconds: 0.001\n")
