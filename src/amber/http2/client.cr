@@ -7,6 +7,7 @@ require "mica/deflate"
 require "mica/brotli"
 require "../exceptions/exceptions"
 require "../server/ssl"
+require "./request_line_method"
 
 module Amber::HTTP2
   # An HTTP client for one origin that speaks HTTP/2 when the server does,
@@ -452,7 +453,7 @@ module Amber::HTTP2
         end
       rescue error
         raise error unless abandonment && abandonment.abandoned? && !error.is_a?(AbandonedError)
-        raise AbandonedError.new("#{request.method} #{request.resource} was abandoned by its caller", cause: error)
+        raise AbandonedError.new("#{request.request_line_method} #{request.resource} was abandoned by its caller", cause: error)
       ensure
         abandonment.try &.finish
       end
@@ -489,7 +490,7 @@ module Amber::HTTP2
           raise error if attempt > settings.max_retries
           raise error if error.is_a?(StreamRefusedError) && body && body_bytes.nil?
           requires_new_connection = error.is_a?(UnusableConnectionError)
-          Log.debug { "HTTP/2 client sends #{request.method} #{request.resource} again (#{attempt}): #{error.message}" }
+          Log.debug { "HTTP/2 client sends #{request.request_line_method} #{request.resource} again (#{attempt}): #{error.message}" }
         end
       end
     end
@@ -967,7 +968,7 @@ module Amber::HTTP2
       headers = request.headers
       authority = headers["Host"]? || origin_authority
       path = request.resource.presence || "/"
-      list_of_fields = [HPACK::Header.new(":method", request.method), HPACK::Header.new(":scheme", uses_tls? ? "https" : "http"),
+      list_of_fields = [HPACK::Header.new(":method", request.request_line_method), HPACK::Header.new(":scheme", uses_tls? ? "https" : "http"),
                         HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path)]
       request.cookies.add_request_headers(headers).each do |name, values|
         field_name = name.downcase
@@ -980,7 +981,7 @@ module Amber::HTTP2
       unless headers.has_key?("Content-Length")
         if body_bytes
           list_of_fields << HPACK::Header.new("content-length", body_bytes.size.to_s)
-        elsif request.body.nil? && LIST_OF_BODY_METHODS.includes?(request.method)
+        elsif request.body.nil? && LIST_OF_BODY_METHODS.includes?(request.request_line_method)
           list_of_fields << HPACK::Header.new("content-length", "0")
         end
       end

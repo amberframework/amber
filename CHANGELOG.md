@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+- **Reading `HTTP::Request#method` leaves the request body as it was
+  (#1597).** Amber's `method` looks for a `_method` form field, and used to
+  replace or drain the body to do it: a form body could not be rewound, and
+  a multipart body over 8 MiB, or a chunked one, reached the action empty.
+  A body that can be rewound is now the same object at the same position. A
+  body that streams is searched only when it can be put back whole: it has
+  a `Content-Length` within `params.max_form_body_bytes` (URL-encoded) or
+  `params.max_multipart_restore_bytes` (multipart), both 8 MiB by default.
+  Any other body is left unread for the action, which reads it through
+  `params` or `request.body`. As before, a multipart body over
+  `max_multipart_restore_bytes` is read once: after `params` (which the CSRF
+  pipe reads) `request.body` is empty.
+  - **Changed: `_method` in a large or chunked form.** A `_method` field in
+    a multipart body over `max_multipart_restore_bytes`, or in a form body
+    sent without a `Content-Length`, no longer chooses the route; the
+    request is routed as a POST. Put the method in the query string
+    (`action="/photos/1?_method=PATCH"`), send `X-HTTP-Method-Override`, or,
+    for a large form with a `Content-Length`, raise
+    `params.max_multipart_restore_bytes`. An app that sets it to `0` does
+    the same for every multipart form.
+  - The size limits hold for a POST form whoever reads it. A body declared
+    longer than `max_form_body_bytes` or `max_multipart_body_bytes` is
+    answered 400 before it is read, and a body of unknown length is answered
+    400 by the read that passes the limit, `request.body` included. This
+    now also covers a POST with `_method` in its query string.
+  - `method` no longer raises for a form body that breaks a parameter limit
+    or is malformed. Routing answers 400 as before.
+  - `Amber::HTTP2::Client` sends the method the caller gave, over HTTP/2
+    and HTTP/1.1, whatever `_method` field the form holds.
+
 ## 2.0.0-beta.19 (2026-12-07)
 
 Amber 2.0.0-beta.19 is a security release. HTTP method names are now

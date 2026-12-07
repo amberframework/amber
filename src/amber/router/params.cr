@@ -106,6 +106,41 @@ module Amber::Router
       query[_key]? || form_value?(_key) || multipart_value?(_key)
     end
 
+    # :nodoc:
+    # Returns the form body's *key* field for `HTTP::Request#method` and
+    # leaves `request.body` as readable as it was: the same rewindable body
+    # at the same position, or a rewindable copy of a body that streams.
+    #
+    # Returns nil, reading nothing, when the body's length is unknown or past
+    # what Amber copies. Also returns nil for a body the parse rejects; the
+    # request remembers the rejection, and routing and `params` raise it.
+    def override_in_form_body?(key : String) : String?
+      is_multipart = content_type?(MULTIPART_FORM)
+      return unless is_multipart || url_encoded_form?
+      if parsed = is_multipart ? @multipart : @form
+        return parsed[key]?
+      end
+
+      limits = @request.param_budget.limits
+      longest_copy = is_multipart ? Math.min(limits.max_multipart_restore_bytes, limits.max_multipart_body_bytes) : limits.max_form_body_bytes.to_i64
+      body_length = @request.known_body_length
+      return unless body_length && body_length <= longest_copy
+
+      copy_streaming_body(is_multipart, body_length)
+      body = @request.body
+      # Longer than it declared: the copy and the rest stay unread.
+      return if body && !HTTP::Request.rewindable_body?(body)
+
+      body_start = body.pos if body
+      begin
+        is_multipart ? parse_multipart_in_place[key]? : parse_form_in_place[key]?
+      rescue Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError
+        nil
+      ensure
+        body.pos = body_start if body && body_start
+      end
+    end
+
     def to_h : Types::Params
       params_hash = Types::Params.new
       query.each { |key, _| params_hash[key] = query[key] }
@@ -135,6 +170,33 @@ module Amber::Router
       @form = parse_body { Parsers::FormData.parse(@request) }
     end
 
+    # Replaces a body that cannot be rewound with a copy that can: a form in
+    # memory, a multipart body in a tempfile. *body_length* is its declared
+    # length; the copy's buffer grows with the bytes that arrive.
+    private def copy_streaming_body(is_multipart : Bool, body_length : Int64) : Nil
+      body = @request.body
+      return if body.nil? || HTTP::Request.rewindable_body?(body)
+
+      # An empty body needs no tempfile.
+      if is_multipart && body_length > 0
+        @body_copy = Parsers::Multipart.copy_body_for_restore(@request, @request.param_budget.limits)
+      else
+        @request.body = Parsers::FormData.copy_body(body, body_length)
+      end
+    end
+
+    private def parse_form_in_place : HTTP::Params
+      body = @request.body
+      @form = parse_body do
+        body ? Parsers::FormData.parse_stream(@request, body, @request.param_budget) : HTTP::Params.new
+      end
+    end
+
+    private def parse_multipart_in_place : Types::Params
+      fields, @files = parse_body { Parsers::Multipart.parse_parts(@request, @request.param_budget) }
+      @multipart = fields
+    end
+
     private def form_value?(key : String) : String?
       return unless content_type?(URL_ENCODED_FORM)
       form[key]?
@@ -147,7 +209,9 @@ module Amber::Router
       end
       return Types::Params.new unless content_type?(MULTIPART_FORM)
 
+      earlier_copy = @body_copy
       fields, @files, @body_copy = parse_body { Parsers::Multipart.parse(@request) }
+      Amber::Router::File.discard(earlier_copy) if earlier_copy
       @multipart = fields
     end
 
