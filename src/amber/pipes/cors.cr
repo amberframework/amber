@@ -16,111 +16,203 @@ module Amber
       ALLOW_MAX_AGE     = "Access-Control-Max-Age"
     end
 
+    # Answers cross-origin requests as the Fetch standard's CORS protocol
+    # describes (https://fetch.spec.whatwg.org/#http-cors-protocol).
+    #
+    # ```
+    # pipeline :api do
+    #   plug Amber::Pipe::CORS.new(origins: ["https://app.example"], credentials: true)
+    # end
+    # ```
+    #
+    # *origins* lists the origins that may read responses: exact origin
+    # strings, `Regex` patterns, `OriginRule` procs, or `"*"` for any origin.
+    # A request from a listed origin gets that origin back in
+    # `Access-Control-Allow-Origin`, with `Vary: Origin`; under `"*"` the
+    # header is `*`. A request from any other origin is answered 403.
+    #
+    # *credentials* adds `Access-Control-Allow-Credentials: true`, which lets
+    # the browser send cookies and read the response. It needs listed origins:
+    # with `"*"` among them the constructor raises `ArgumentError`, because
+    # that pair would let every site read a signed-in user's responses.
+    #
+    # A preflight (`OPTIONS` with `Access-Control-Request-Method`) is answered
+    # by the pipe: 200 when the method is one of *methods* and every header
+    # named in `Access-Control-Request-Headers` is one of *headers* (names
+    # compare without regard to case), and 403 otherwise.
+    #
+    # The pipe is one object shared by every request through its pipeline, so
+    # it keeps nothing about a request on itself.
     class CORS < Base
       alias OriginRule = Proc(String, Bool)
       alias OriginList = Array(String | OriginRule)
       alias OriginType = Array(String | Regex)
+      ANY_ORIGIN    = "*"
       FORBIDDEN     = "Forbidden for invalid origins, methods or headers"
       ALLOW_METHODS = %w(POST PUT PATCH DELETE)
       ALLOW_HEADERS = %w(Accept Content-Type)
 
-      property origins, headers, methods, credentials, max_age
-      @origin : Origin
+      WILDCARD_WITH_CREDENTIALS = "Amber::Pipe::CORS cannot allow credentials for any origin (\"*\"): " \
+                                  "list the origins that may send credentials, for example " \
+                                  "origins: [\"https://app.example\"]"
 
-      def initialize(
-        @origins : OriginList = OriginList{"*"},
-        @methods = ALLOW_METHODS,
-        @headers = ALLOW_HEADERS,
-        @credentials = false,
-        @max_age : Int32? = 0,
-        @expose_headers : Array(String)? = nil,
-        @vary : String? = nil,
-      )
-        @origin = Origin.new(origins)
-      end
+      getter origins : OriginList
+      property headers : Array(String)
+      property methods : Array(String)
+      getter credentials : Bool
+      property max_age : Int32?
 
-      # Lists plain origins. An app that uses this form links no regex engine.
+      # Lists origins as strings, `OriginRule` procs or `Regex` patterns, in
+      # any `Array`. The conversion of a `Regex` compiles only in an app that
+      # passes one, so an app that lists plain origins links no regex engine.
       def self.new(
-        origins : Array(String),
-        methods = ALLOW_METHODS,
-        headers = ALLOW_HEADERS,
-        credentials = false,
+        origins : Array = OriginList{ANY_ORIGIN},
+        methods : Array(String) = ALLOW_METHODS,
+        headers : Array(String) = ALLOW_HEADERS,
+        credentials : Bool = false,
         max_age : Int32? = 0,
         expose_headers : Array(String)? = nil,
         vary : String? = nil,
-      )
-        origin_rules = OriginList.new(origins.size)
-        origins.each { |origin| origin_rules << origin }
-
-        new(origin_rules, methods, headers, credentials, max_age, expose_headers, vary)
+      ) : self
+        new(
+          origin_rules: origin_rules_from(origins),
+          allowed_methods: methods,
+          allowed_headers: headers,
+          allows_credentials: credentials,
+          preflight_max_age: max_age,
+          exposed_headers: expose_headers,
+          also_varies_on: vary,
+        )
       end
 
-      # Accepts `Regex` origins. This overload compiles only in an app that calls
-      # it, so an app that lists plain origins links no regex engine.
-      def self.new(
-        origins : OriginType,
-        methods = ALLOW_METHODS,
-        headers = ALLOW_HEADERS,
-        credentials = false,
-        max_age : Int32? = 0,
-        expose_headers : Array(String)? = nil,
-        vary : String? = nil,
+      protected def initialize(
+        *,
+        origin_rules @origins : OriginList,
+        allowed_methods @methods : Array(String),
+        allowed_headers @headers : Array(String),
+        allows_credentials @credentials : Bool,
+        preflight_max_age @max_age : Int32?,
+        exposed_headers @expose_headers : Array(String)?,
+        also_varies_on @vary : String?,
       )
-        origin_rules = OriginList.new(origins.size)
-        origins.each do |origin|
-          if origin.is_a?(String)
-            origin_rules << origin
-          else
-            origin_rules << OriginRule.new { |request_origin| origin.matches?(request_origin) }
-          end
-        end
+        check_credentials_have_listed_origins
+      end
 
-        new(origin_rules, methods, headers, credentials, max_age, expose_headers, vary)
+      # Replaces the allowed origins. Raises `ArgumentError` for `"*"` while
+      # credentials are allowed.
+      def origins=(origins : Array) : OriginList
+        @origins = self.class.origin_rules_from(origins)
+        check_credentials_have_listed_origins
+        @origins
+      end
+
+      # Turns credentials on or off. Raises `ArgumentError` when turned on
+      # while `"*"` is among the origins.
+      def credentials=(credentials : Bool) : Bool
+        @credentials = credentials
+        check_credentials_have_listed_origins
+        credentials
+      end
+
+      # :nodoc:
+      def self.origin_rules_from(origins : Array) : OriginList
+        origin_rules = OriginList.new(origins.size)
+        origins.each { |origin| origin_rules << origin_rule_from(origin) }
+        origin_rules
+      end
+
+      private def self.origin_rule_from(origin : String | OriginRule) : String | OriginRule
+        origin
+      end
+
+      private def self.origin_rule_from(origin : Regex) : String | OriginRule
+        OriginRule.new { |request_origin| origin.matches?(request_origin) }
       end
 
       def call(context : HTTP::Server::Context)
-        return call_next(context) unless @origin.origin_header?(context.request)
+        origin = Origin.new(@origins)
+        request_origin = origin.of(context.request)
+        vary_on_origin(context.response) unless origin.any_origin?
+        return call_next(context) unless request_origin
+        return forbidden(context) unless origin.allows?(request_origin)
 
-        if @origin.match?(context.request)
-          is_preflight_request = preflight?(context)
-          put_expose_header(context.response)
-          Preflight.process(context, self) if is_preflight_request
-          put_response_headers(context.response)
-          call_next(context) unless is_preflight_request
+        if Preflight.preflight?(context.request)
+          return forbidden(context) unless Preflight.valid?(context, self)
+
+          put_response_headers(context.response, origin, request_origin)
+          Preflight.put_preflight_headers(context.request, context.response, max_age)
         else
-          forbidden(context)
+          put_response_headers(context.response, origin, request_origin)
+          call_next(context)
         end
       end
 
+      # Answers 403 and leaves the response's other headers (those the
+      # `SecurityHeaders` pipe wrote, for one) as they are.
       def forbidden(context)
-        context.response.headers["Content-Type"] = "text/plain"
-        context.response.respond_with_status 403
+        response = context.response
+        response.status = HTTP::Status::FORBIDDEN
+        response.headers["Content-Type"] = "text/plain"
+        response.print("403 Forbidden\n")
       end
 
-      private def put_expose_header(response)
-        response.headers[Headers::ALLOW_EXPOSE] = @expose_headers.as(Array).join(",") if @expose_headers
-      end
-
-      private def put_response_headers(response)
-        response.headers[Headers::ALLOW_CREDENTIALS] = @credentials.to_s if @credentials
-        response.headers[Headers::ALLOW_ORIGIN] = @origin.request_origin.not_nil!
-        response.headers[Headers::VARY] = vary unless @origin.any_origin?
-      end
-
-      private def vary
-        String.build do |str|
-          str << Headers::ORIGIN
-          str << "," << @vary if @vary
+      private def put_response_headers(response, origin : Origin, request_origin : String) : Nil
+        if expose_headers = @expose_headers
+          response.headers[Headers::ALLOW_EXPOSE] = expose_headers.join(",")
+        end
+        if origin.any_origin?
+          # Never with credentials: the constructor and the setters refuse
+          # the pair, and this stays true if a later change lets it through.
+          response.headers[Headers::ALLOW_ORIGIN] = ANY_ORIGIN
+        else
+          response.headers[Headers::ALLOW_ORIGIN] = request_origin
+          response.headers[Headers::ALLOW_CREDENTIALS] = "true" if @credentials
         end
       end
 
-      private def preflight?(context)
-        context.request.method == "OPTIONS"
+      # Adds `Origin` (and the *vary* option) to `Vary`, keeping what another
+      # pipe put there. Every response through a pipe with listed origins
+      # varies on `Origin`, the answer to a request without one included, so
+      # a cache never serves one origin's answer to another.
+      private def vary_on_origin(response) : Nil
+        add_to_vary(response, Headers::ORIGIN)
+        if vary = @vary
+          add_to_vary(response, vary)
+        end
+      end
+
+      private def add_to_vary(response, field : String) : Nil
+        list_of_present = response.headers.get?(Headers::VARY)
+        if list_of_present.nil? || list_of_present.empty?
+          response.headers[Headers::VARY] = field
+          return
+        end
+        is_present = list_of_present.any? do |value|
+          value.split(',').any? { |present| present.strip.compare(field, case_insensitive: true) == 0 }
+        end
+        return if is_present
+
+        if list_of_present.size == 1
+          response.headers[Headers::VARY] = "#{list_of_present.first},#{field}"
+        else
+          response.headers.add(Headers::VARY, field)
+        end
+      end
+
+      private def check_credentials_have_listed_origins : Nil
+        return unless @credentials
+        raise ArgumentError.new(WILDCARD_WITH_CREDENTIALS) if @origins.includes?(ANY_ORIGIN)
       end
     end
 
     module Preflight
       extend self
+
+      # A preflight is an `OPTIONS` request that names the method the browser
+      # is about to send. Any other `OPTIONS` is an ordinary request.
+      def preflight?(request) : Bool
+        request.method == "OPTIONS" && request.headers.has_key?(Headers::REQUEST_METHOD)
+      end
 
       def process(context, cors)
         return cors.forbidden(context) unless valid?(context, cors)
@@ -144,41 +236,55 @@ module Amber
         methods.includes? request.headers[Headers::REQUEST_METHOD]?
       end
 
+      # Whether every header the preflight names is one of *headers*. Names
+      # compare without regard to case, and the optional whitespace around
+      # each name in the list (RFC 9110, section 5.6.1) is not part of it.
       def valid_headers?(request, headers)
         request_headers = request.headers[Headers::REQUEST_HEADERS]?
         return false if request_headers.nil? || request_headers.empty?
 
-        headers.any? do |header|
-          request_headers.downcase.split(',').includes? header.downcase
+        list_of_requested = request_headers.split(',').map(&.strip)
+        return false if list_of_requested.any?(&.empty?)
+
+        list_of_requested.all? do |requested|
+          headers.any? { |allowed| allowed.compare(requested, case_insensitive: true) == 0 }
         end
       end
     end
 
+    # The origins a `CORS` pipe allows. It holds only the pipe's
+    # configuration: the origin of a request is returned to the caller,
+    # never stored, because one pipe answers many requests at once.
     struct Origin
-      getter request_origin : String?
-
       def initialize(@origins : CORS::OriginList)
       end
 
-      def match?(request)
+      # The origin the request names, from `Origin` or `X-Origin`.
+      def of(request) : String?
+        request.headers[Headers::ORIGIN]? || request.headers[Headers::X_ORIGIN]?
+      end
+
+      # Whether the request names an origin this list allows.
+      def match?(request) : Bool
+        request_origin = of(request)
+        return false unless request_origin
+
+        allows?(request_origin)
+      end
+
+      # Whether *request_origin* is allowed: any origin under `"*"`, and
+      # otherwise one a listed string equals or a listed rule accepts.
+      def allows?(request_origin : String) : Bool
         return false if @origins.empty?
-        return false unless origin_header?(request)
         return true if any_origin?
 
-        origin_from_request = request_origin
-        return false unless origin_from_request
-
         @origins.any? do |origin|
-          origin.is_a?(String) ? origin == origin_from_request : origin.call(origin_from_request)
+          origin.is_a?(String) ? origin == request_origin : origin.call(request_origin)
         end
       end
 
-      def any_origin?
-        @origins.includes? "*"
-      end
-
-      protected def origin_header?(request)
-        @request_origin = request.headers[Headers::ORIGIN]? || request.headers[Headers::X_ORIGIN]?
+      def any_origin? : Bool
+        @origins.includes? CORS::ANY_ORIGIN
       end
     end
   end
