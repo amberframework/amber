@@ -1,0 +1,14 @@
+# H2F-5 single-stream benchmark build only: the runtime dependencies Amber's own shard.lock names at
+# e585b44b553aabb9f9e2ab073bb87ec9072c0ed1 (after (merged heads of amber#1547, #1548, #1550, #1575, #1576)): Mica 0.10.0 and Beryl 0.2.8 with the same checksums; the
+# development dependency (ameba) is left out. round28.rb installs this lock with
+# `minecart install --frozen` for the binaries that name it.
+name: amber_round28_h2f5_dnew9_mica_0_10_0
+version: 0.0.0
+
+dependencies:
+  mica:
+    github: amberframework/mica
+    version: "0.10.0"
+  beryl:
+    github: amberframework/beryl
+    version: "0.2.8"

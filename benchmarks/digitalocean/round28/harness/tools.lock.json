@@ -77,6 +77,30 @@
           "scripts/install_released_crystal_alpha.sh": "4f49a30ddd16f6f1c670a90b212f4a50f5533991d9adac9b25b70b2c19808da7"
         }
       }
+    },
+    "D-new-9": {
+      "homebrew": {
+        "brew_commit": "f0d978b35cf8803c7f3ac877e051949767470cd1",
+        "core_commit": "47c8ff00cad50e517123a6e5b5f17187e39a8a62",
+        "tap": "crimson-knight/homebrew-agent-crystal",
+        "tap_commit": "e8907f00cbf3f3fc76b6aa254c2a0ee76d7f9c1f",
+        "compiler_version": "1.22.3-incremental-9",
+        "bottle_sha256_in_formula": {
+          "x86_64_linux": "fee951e02aff593dbf5c91b44092a7b6fbddbc0a3a7e824356ce0a751e29886a",
+          "arm64_linux": "a7e1a8ce3b9e547cd0845eef884235be7285beecdfbb3119e1026540ae7eef80",
+          "arm64_tahoe": "27858db8b0e88a4397b8fa11d22590d16bf3c91fe046bfd4b2d4bf139b77d7d8"
+        },
+        "bottle_sha256_note": "the bottle lines of Formula/agent-crystal.rb at tap_commit (version 1.22.3-incremental-9, no revision); Homebrew refuses a bottle whose sha256 differs. The droplets pour x86_64_linux; the Mac minis poured arm64_tahoe and matched it (AC11 mini-toolchain.md). The formula's depends_on list is the same as at D-new's tap commit, so D-new's brew and core commits serve it."
+      },
+      "description": "crystal-alpha 1.22.3-incremental-9 (the kit's toolchain.lock.json compiler since kit#16): D-new's chain (Mica, Beryl, no OpenSSL or PCRE2) one release later. Installed by the same vendored amber_cli installer; a session uses D-new or D-new-9, never both (one Homebrew prefix holds one agent-crystal version).",
+      "installer_source": {
+        "repository": "amberframework/amber_cli",
+        "commit": "b70496c5e0e2e7932239fcdca91ff47c975070cf",
+        "files": {
+          "scripts/homebrew_pinned.sh": "30dcecf821392109df75cc2125e970d6a5817d2c621878cafdaf4336c94e63bb",
+          "scripts/install_released_crystal_alpha.sh": "4f49a30ddd16f6f1c670a90b212f4a50f5533991d9adac9b25b70b2c19808da7"
+        }
+      }
     }
   },
   "apt": {
@@ -534,12 +558,36 @@
         "commit": "9dbaf3bb5fe68da3b1d236a2192f3370a61c3b49",
         "checksum": "sha256-v2:f85f38b48ba9089b0562762e744bb35db00c17f867f7b09304b78c7af6c4cb22"
       }
+    },
+    "dnew9-beryl-0.2.8-mica-0.7.0": {
+      "dir": "shards/dnew9-beryl-0.2.8-mica-0.7.0",
+      "description": "H2F-5 single-stream build only: Amber cba54b08's own shard.lock runtime entries (before (the Amber the game kit shipped at b81ae43)), Mica 0.7.0 and Beryl 0.2.8. Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "version": "0.2.8",
+        "checksum": "sha256-v2:3c518fee03c27d78587f454232a456de008f055443ca47c76c104094d8ff5a93"
+      },
+      "mica": {
+        "version": "0.7.0",
+        "checksum": "sha256-v2:c70826cc5d6f9d64ca0c2066d14b455290bb4ef2f4e8633527147b8eede168f4"
+      }
+    },
+    "dnew9-beryl-0.2.8-mica-0.10.0": {
+      "dir": "shards/dnew9-beryl-0.2.8-mica-0.10.0",
+      "description": "H2F-5 single-stream build only: Amber e585b44b's own shard.lock runtime entries (after (merged heads of amber#1547, #1548, #1550, #1575, #1576)), Mica 0.10.0 and Beryl 0.2.8. Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "version": "0.2.8",
+        "checksum": "sha256-v2:3c518fee03c27d78587f454232a456de008f055443ca47c76c104094d8ff5a93"
+      },
+      "mica": {
+        "version": "0.10.0",
+        "checksum": "sha256-v2:b76337e2e0c9532f74c20b7f50fc32f0ccc0ab0877b9e86bc77f346b78efef08"
+      }
     }
   },
   "local_tools": {
     "minecart": {
-      "version": "Minecart 2025.11.25.10 (2026-11-25)",
-      "sha256": "32f26045a9e7d2b3a344b6f066f0d37dc443b7b2c56b44c1cb05b4ed9b0d7b35",
+      "version": "Minecart 2025.11.25.10 (2026-11-25), Homebrew 2025.11.25.10_6",
+      "sha256": "c3041746c60753fe52bb139662cbae4069ec505c14a31b54f267350e43be5d7d",
       "note": "Runs on the session's own machine to install each binary's shards (round28.rb install_shards); checked before every install."
     }
   }

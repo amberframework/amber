@@ -19,7 +19,8 @@ require "json"
 # tools.lock.json benchmark_shards entry (default dnew-beryl-7ae0e3b), e.g.
 #   after2=57d2c094:dnew-beryl-7ae0e3b-mica-5882861
 # "file=NAME.json" writes cells/NAME.json instead of cells/AC11-single-stream.json, and "m10=P0,P1"
-# measures ten streams at those payloads (default P1).
+# measures ten streams at those payloads (default P1). "compiler=NAME" builds every binary with that
+# tools.lock.json compiler (default D-new), e.g. compiler=D-new-9 for H2F-5; "card=NAME" sets the card; "prefix=NAME" names the session id's prefix (default the card, lowercased).
 COMMON = {
   "card" => "AC11",
   "pairs" => 2,
@@ -47,10 +48,22 @@ list_of_commits["after"] = `git rev-parse 5c1dde60`.strip
 list_of_shards = Hash.new(DEFAULT_SHARDS)
 cells_file = "AC11-single-stream.json"
 list_of_m10_payloads = ["P1"]
+compiler = "D-new"
+card = COMMON["card"]
+session_prefix = nil
 ARGV.each do |argument|
   label, target = argument.split("=", 2)
   if label == "file"
     cells_file = target
+    next
+  elsif label == "compiler"
+    compiler = target
+    next
+  elsif label == "prefix"
+    session_prefix = target
+    next
+  elsif label == "card"
+    card = target
     next
   elsif label == "m10"
     list_of_m10_payloads = target.split(",")
@@ -62,15 +75,27 @@ ARGV.each do |argument|
 end
 abort "a commit did not resolve: #{list_of_commits.inspect}" if list_of_commits.values.any? { |sha| sha !~ /\A\h{40}\z/ }
 
+$compiler = compiler
+LOCK = JSON.parse(File.read("tools.lock.json"))
+abort "compiler #{compiler} is not in tools.lock.json" unless LOCK["compilers"].key?(compiler)
+compiler_version = LOCK.dig("compilers", compiler, "homebrew", "compiler_version")
+
+# The TLS library a shard set carries, from its tools.lock.json benchmark_shards entry.
+def tls_library(shards)
+  beryl = LOCK.dig("benchmark_shards", shards, "beryl") || {}
+  name = beryl["version"] ? "Beryl #{beryl["version"]}" : "Beryl main #{beryl["commit"] || "7ae0e3b93e1d15bb7630d90341044ee85892a7ca"}"
+  "#{name} (X25519MLKEM768 first), amber/tls"
+end
+
 binaries = list_of_commits.to_h do |label, commit|
-  [label, {"commit" => commit, "compiler" => "D-new", "build_flags" => FLAGS, "shards" => list_of_shards[label],
+  [label, {"commit" => commit, "compiler" => compiler, "build_flags" => FLAGS, "shards" => list_of_shards[label],
            "overlay" => ["benchmarks/schema_contract_http_server.cr"],
-           "tls_library" => "Beryl main 7ae0e3b93e1d15bb7630d90341044ee85892a7ca (X25519MLKEM768 first), amber/tls",
-           "note" => "AC11 #{label}: Amber at #{commit[0, 12]}, crystal-alpha 1.22.3-incremental-8_2, shards #{list_of_shards[label]}, served by Amber::HTTP2::DualProtocolServer (--http2)."}]
+           "tls_library" => tls_library(list_of_shards[label]),
+           "note" => "AC11 #{label}: Amber at #{commit[0, 12]}, crystal-alpha #{compiler_version} (#{compiler}), shards #{list_of_shards[label]}, served by Amber::HTTP2::DualProtocolServer (--http2)."}]
 end
 
 def cell(transport, label, payload, streams: nil, profile: false)
-  row = {"transport" => transport, "dependency_chain" => "D-new", "payload" => payload, "connections" => 16, "routes" => "R1002",
+  row = {"transport" => transport, "dependency_chain" => $compiler, "payload" => payload, "connections" => 16, "routes" => "R1002",
          "binary" => label, "env_tag" => label, "kx" => "mlkem", "http2_server" => true}
   row["streams"] = streams if streams
   row["profile"] = true if profile
@@ -95,7 +120,8 @@ estimate = {"wall_hours" => hours.round(2), "droplet_hours" => (hours * COMMON["
             "dollars" => (hours * COMMON["pairs"] * (HOURLY[COMMON["target_size"]] + HOURLY[COMMON["loadgen_size"]]) + HOURLY[COMMON["calibration_size"]] * 10 / 60.0).round(2)}
 
 purpose = "AC11 single stream: Amber's HTTP/2 at one stream per connection against HTTP/1.1, " \
-          "#{binaries.map { |label, spec| "#{label} #{spec["commit"][0, 12]}" }.join(", ")}; D-new, TLS 1.3 (Beryl), P0 and P1, C16."
-plan = COMMON.merge("purpose" => purpose, "binaries" => binaries, "cells" => cells, "estimate" => estimate)
+          "#{binaries.map { |label, spec| "#{label} #{spec["commit"][0, 12]}" }.join(", ")}; #{compiler}, TLS 1.3 (Beryl), P0 and P1, C16."
+plan = COMMON.merge("card" => card, "purpose" => purpose, "binaries" => binaries, "cells" => cells, "estimate" => estimate)
+plan["session_prefix"] = session_prefix if session_prefix
 File.write("cells/#{cells_file}", JSON.pretty_generate(plan) + "\n")
 puts "cells/#{cells_file}: #{cells.size} cells, about #{estimate["wall_hours"]} h wall, #{estimate["droplet_hours"]} droplet hours, $#{estimate["dollars"]}"

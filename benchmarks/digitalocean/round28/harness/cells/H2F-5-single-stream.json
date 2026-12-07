@@ -1,0 +1,214 @@
+{
+  "card": "H2F-5",
+  "pairs": 2,
+  "runs_per_cell": 5,
+  "warmup_seconds": 15,
+  "measured_seconds": 60,
+  "handshake_seconds": 10,
+  "profile_seconds": 20,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "s-8vcpu-16gb-intel",
+  "loadgen_size_note": "As AC3: the 8-vCPU Premium Intel shared size; calibration and per-run load-generator CPU prove its headroom. h2load runs 4 threads.",
+  "calibration_size": "s-4vcpu-8gb-intel",
+  "region": "nyc1",
+  "h2tools": true,
+  "h2load_threads": 4,
+  "max_concurrent_streams": 256,
+  "full_handshake_clients": 16,
+  "kx_groups": {
+    "mlkem": [
+      "X25519MLKEM768",
+      "X25519"
+    ],
+    "x25519": [
+      "X25519"
+    ]
+  },
+  "purpose": "AC11 single stream: Amber's HTTP/2 at one stream per connection against HTTP/1.1, before cba54b08ccbc, after e585b44b553a; D-new-9, TLS 1.3 (Beryl), P0 and P1, C16.",
+  "binaries": {
+    "before": {
+      "commit": "cba54b08ccbc0421db6256eaef759244a8e423a0",
+      "compiler": "D-new-9",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "shards": "dnew9-beryl-0.2.8-mica-0.7.0",
+      "overlay": [
+        "benchmarks/schema_contract_http_server.cr"
+      ],
+      "tls_library": "Beryl 0.2.8 (X25519MLKEM768 first), amber/tls",
+      "note": "AC11 before: Amber at cba54b08ccbc, crystal-alpha 1.22.3-incremental-9 (D-new-9), shards dnew9-beryl-0.2.8-mica-0.7.0, served by Amber::HTTP2::DualProtocolServer (--http2)."
+    },
+    "after": {
+      "commit": "e585b44b553aabb9f9e2ab073bb87ec9072c0ed1",
+      "compiler": "D-new-9",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "shards": "dnew9-beryl-0.2.8-mica-0.10.0",
+      "overlay": [
+        "benchmarks/schema_contract_http_server.cr"
+      ],
+      "tls_library": "Beryl 0.2.8 (X25519MLKEM768 first), amber/tls",
+      "note": "AC11 after: Amber at e585b44b553a, crystal-alpha 1.22.3-incremental-9 (D-new-9), shards dnew9-beryl-0.2.8-mica-0.10.0, served by Amber::HTTP2::DualProtocolServer (--http2)."
+    }
+  },
+  "cells": [
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new-9",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "before",
+      "env_tag": "before",
+      "kx": "mlkem",
+      "http2_server": true
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new-9",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "before",
+      "env_tag": "before",
+      "kx": "mlkem",
+      "http2_server": true,
+      "profile": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new-9",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "before",
+      "env_tag": "before",
+      "kx": "mlkem",
+      "http2_server": true,
+      "streams": 1
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new-9",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "before",
+      "env_tag": "before",
+      "kx": "mlkem",
+      "http2_server": true,
+      "streams": 1,
+      "profile": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new-9",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "before",
+      "env_tag": "before",
+      "kx": "mlkem",
+      "http2_server": true,
+      "streams": 10
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new-9",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "before",
+      "env_tag": "before",
+      "kx": "mlkem",
+      "http2_server": true,
+      "streams": 10
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new-9",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "after",
+      "env_tag": "after",
+      "kx": "mlkem",
+      "http2_server": true
+    },
+    {
+      "transport": "T1",
+      "dependency_chain": "D-new-9",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "after",
+      "env_tag": "after",
+      "kx": "mlkem",
+      "http2_server": true,
+      "profile": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new-9",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "after",
+      "env_tag": "after",
+      "kx": "mlkem",
+      "http2_server": true,
+      "streams": 1
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new-9",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "after",
+      "env_tag": "after",
+      "kx": "mlkem",
+      "http2_server": true,
+      "streams": 1,
+      "profile": true
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new-9",
+      "payload": "P0",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "after",
+      "env_tag": "after",
+      "kx": "mlkem",
+      "http2_server": true,
+      "streams": 10
+    },
+    {
+      "transport": "T2",
+      "dependency_chain": "D-new-9",
+      "payload": "P1",
+      "connections": 16,
+      "routes": "R1002",
+      "binary": "after",
+      "env_tag": "after",
+      "kx": "mlkem",
+      "http2_server": true,
+      "streams": 10
+    }
+  ],
+  "estimate": {
+    "wall_hours": 1.91,
+    "droplet_hours": 7.8,
+    "dollars": 0.67
+  },
+  "session_prefix": "h2f5ss"
+}
