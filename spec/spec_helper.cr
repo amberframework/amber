@@ -20,5 +20,6 @@ require "../src/amber"
 require "./support/fixtures"
 require "./support/helpers"
 require "./support/fixture_compiler"
+require "./support/example_deadline"
 
 include Helpers
