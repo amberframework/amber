@@ -40,9 +40,13 @@ module Amber::Router
                      trusted_proxies : Amber::Support::TrustedProxies,
                      server_terminates_tls : Bool) : String
       connection_scheme = server_terminates_tls ? HTTPS : HTTP
+      headers = request.headers
+      # A request without the header carries no reported scheme, whoever its
+      # peer is, so the peer is looked at only when the header is there.
+      scheme_header = trusted_proxies.reads_forwarded_header? ? ForwardedHeader::FORWARDED : X_FORWARDED_PROTO_HEADER
+      return connection_scheme unless headers.has_key?(scheme_header)
       return connection_scheme unless trusted_proxies.trusts?(request.remote_address)
 
-      headers = request.headers
       reported_scheme = trusted_proxies.reads_forwarded_header? ? forwarded_proto(headers) : x_forwarded_proto(headers)
       reported_scheme || connection_scheme
     end
