@@ -25,7 +25,7 @@ shards install
 are added. The generated application uses:
 
 - Amber `2.0.0-beta.17` from `amberframework/amber`, as Amber CLI 2.0.21
-  pins it (move it to `2.0.0-beta.18` as shown under "Manual framework
+  pins it (move it to `2.0.0-beta.19` as shown under "Manual framework
   installation", then run `minecart update amber`)
 - ECR templates
 - typed, sectioned environment configuration
@@ -130,7 +130,7 @@ branch:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.18
+    version: 2.0.0-beta.19
 
 crystal: ">= 1.20.0, < 2.0"
 ```
