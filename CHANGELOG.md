@@ -2,6 +2,82 @@
 
 ## Unreleased
 
+- **Security hardening release for V2: eleven fixes.**
+
+  ### Security
+
+  Eleven fixes. Reported by Renich Bon Ciric (@renich).
+
+  - **Routing and CSRF:** HTTP method names are case-sensitive, as RFC 9110 defines them. The CSRF pipe requires a token for every method except `GET`, `HEAD`, `OPTIONS`, `TRACE` and `CONNECT`, and decides by the method on the request line.
+  - **WebSockets:** a connection `on_connect` refuses is closed and never registered. The handshake's `Origin` is checked before the upgrade. Connection recovery happens after authorization and only for the session that owned the connection. A refused channel join leaves the socket unsubscribed. A connection is closed when the session it was opened with ends.
+  - **Markdown safe mode:** link and image destinations pass an allowlist of schemes, attribute values stay inside their quotes, and numeric character references follow CommonMark.
+  - **Sessions and cookies:** destroying a session always replaces the visitor's cookie, a server-side session gets a new id when destroyed, `regenerate_session!` always rotates the id, and cookies set in an action are always sent.
+  - **Schema:** each declared field is read only from its declared source (path, query, header, cookie or body).
+  - **Mailer:** addresses, header names and values, and attachment names are validated before anything is sent; quoted-printable bodies are encoded; SMTP replies are read within size and time bounds.
+  - **CORS:** the pipe follows the Fetch CORS protocol: every requested header must be allowed, credentials go only to listed origins, and a refusal keeps the response's security headers.
+  - **Signed messages:** `MessageVerifier` accepts a message only in the exact shape it generates.
+  - **Error pages:** an error page starts from an empty body, carries none of the failed action's caching headers or cookies, and is sent with `Cache-Control: no-store`.
+  - **Parameters:** `params.max_nesting_depth` holds for every key shape.
+  - **Settings:** an application name with YAML punctuation stays one value.
+
+  ### Upgrade notes
+
+  Each entry says what changed and what an application does about it.
+
+  **1. HTTP method names are case-sensitive.** A request whose method is not written in uppercase ASCII letters matches no route and is answered 404. A browser `fetch()` call with `method: "patch"` sends `patch` as written (browsers uppercase only `get`, `post`, `put`, `delete`, `head` and `options`), so it used to reach a `patch` route and is now answered 404.
+  - Send `PATCH`, and every other method, in uppercase. Search client code, API clients and tests for lowercase method strings.
+  - The `_method` parameter and the `X-HTTP-Method-Override` header on a POST are still read without regard to case.
+
+  **2. The CSRF pipe checks every method except five.** `GET`, `HEAD`, `OPTIONS`, `TRACE` and `CONNECT` pass without a token; every other method needs one, custom methods such as `PURGE` included. The decision uses the method on the request line, so a POST with `_method=GET` needs its token.
+  - A client that sends a custom method through the CSRF pipe sends the token (`X-CSRF-TOKEN` header or `_csrf` parameter).
+  - `Amber::Pipe::CSRF::CHECK_METHODS` is deprecated.
+  - `get?`, `post?`, `put?`, `patch?`, `delete?` and `head?` on a controller are now true for the request's method (they were always false). Review code that calls them: a branch that never ran now runs.
+
+  **3. CORS.**
+  - A `Regex` in `origins:` must match the whole origin. `/app\.example/` no longer allows `https://app.example`; write `/https:\/\/app\.example/`.
+  - `credentials: true` with `"*"` or `"null"` among the origins (the default origins included) raises `ArgumentError` at boot. List the origins that may send credentials.
+  - Under `"*"`, `Access-Control-Allow-Origin` is `*`, not the request's origin.
+  - A preflight passes only when every header it names is allowed. `GET`, `HEAD` and `POST` preflights pass without being listed in `methods:`.
+  - An `OPTIONS` request with `Origin` and no `Access-Control-Request-Method` reaches the application. Responses through a pipe with listed origins carry `Vary: Origin`. A refusal's 403 keeps the response's other headers.
+  - `X-Origin` is no longer read as the request's origin. `Amber::Pipe::Origin#request_origin` and `Amber::Pipe::Preflight.process` are removed; `Origin#of(request)` returns the origin.
+
+  **4. WebSockets.**
+  - **Origin check.** A handshake whose `Origin` is not the application's own is answered 403. List other origins under `websockets.allowed_origins`. Behind a proxy that rewrites `Host`, list the public origin or pass `Host` through. A handshake with no `Origin` is accepted unless `websockets.origin_required` is true.
+  - **Refused connections** receive close code 1008 and get no `on_disconnect`. A refused channel join sends the client a `join_refused` event; `Channel#subscribe_to_channel` returns `Bool`.
+  - **Recovery identity.** Connection recovery is bound to the session by default: only the session that owned a connection recovers it, and a connection whose handshake carried no session is not recoverable. Override `recovery_identity` to bind recovery to something else. `ClientSockets.recover_connection(connection_id, recovery_identity)` needs the identity. `on_connect` sees a new `connection_id`; the earlier id is taken after a successful recovery.
+  - **Connections end with their session.** A connection opened with a session is closed with code 1008 when that session is destroyed (`session.destroy`) or given a new id (`regenerate_session!`). The client connects again. A page that holds a socket through sign-in or sign-out reconnects on a 1008 close. How soon it happens:
+    - in the server process that handled the sign-out: at once, without the sign-out response waiting on any socket;
+    - in other processes that share a server-side session store (`store: adapter`): at the connection's next message or heartbeat, so within `websockets.heartbeat_interval_seconds` (new, default 30, range 1 to 30);
+    - in other processes that share a pub/sub adapter: when the announcement arrives;
+    - **in other processes with cookie sessions and no shared pub/sub adapter: not until the connection disconnects on its own.** A cookie session lives in the cookie, so one process cannot know that another ended it. An application that runs several processes and needs sign-out to close every connection at once uses a server-side session store or a shared pub/sub adapter.
+  - A connection opened with a session asks the session store whether the session still exists before each incoming message and at each heartbeat (one store read per message with a server-side store). A session with no data left counts as ended. A custom server-side session store defines `id_from_request_live? : Bool`.
+
+  **5. Sessions and cookies.**
+  - `session.destroy`, `session.clear` and every other change to a cookie session send a `Set-Cookie`. Before, a destroyed cookie session sent nothing and the visitor stayed signed in.
+  - `session[:key] = nil` deletes the key.
+  - Destroying a server-side session gives the visitor a new session id. `regenerate_session!` rotates the id even when the action has not read the session yet; call it at sign-in. A custom session store defines `regenerate_id : String` (`regenerate_session!` raises `NotImplementedError` without it).
+  - A cookie set or deleted in an action is sent whether or not the session changed, also on a pipeline with no `Amber::Pipe::Session`, once per response. `Cookies::Store#write` empties the waiting cookies.
+  - `SessionHash#changed` is deprecated in favor of `#changed?`.
+  - A cookie session lives in the cookie: a copy of an old cookie reads as it did until it expires. Applications that need sign-out to end every copy use a server-side store.
+
+  **6. Schema source rules.** Each declared field is read from its declared source and nowhere else. A closed schema (`additional_properties false`) answers 422 when the body repeats a Path, Query, Header or Cookie field by name (for example `PUT /pets/1` with `{"id": 1}`); an open schema leaves the body key out.
+  - Clients stop repeating such fields in the body.
+
+  **7. Mailer.**
+  - An address, subject, header or attachment name with a line break or NUL, an empty or malformed address, and a custom header name that is not a header name raise `Amber::Mailer::InvalidEmailError` from `Email#to_mime`; `SMTPAdapter#deliver` returns a failed result with nothing sent.
+  - One string holding several addresses (`"a@x.com, b@x.com"`) is refused: pass one address per entry.
+  - New `connect_timeout` (30 seconds), `read_timeout` and `write_timeout` (5 minutes each): a stalled server fails the delivery.
+  - Quoted-printable bodies are encoded on the wire; a mail client shows the same text.
+
+  **8. Markdown safe mode.** Link and image destinations keep relative URLs and the schemes `http`, `https`, `mailto`, `tel` and `ftp`, plus `data:` URLs holding a PNG, GIF, JPEG or WebP image. Other schemes (`irc:`, `sms:`, application schemes) are dropped. A numeric character reference with no `;` or with too many digits stays literal text.
+
+  **9. Error pages are uncached.** Every error page is sent with `Cache-Control: no-store` and carries none of the failed action's caching headers, content headers or cookies.
+
+  **10. Smaller changes.**
+  - `Amber::Support::MessageVerifier#verify` and `#verify_raw` raise `Amber::Exceptions::InvalidSignature` for a message with no separator (it was `IndexError`); code that rescued `IndexError` rescues `InvalidSignature`. Messages the verifier generated are unaffected.
+  - A parameter key with dots and an unmatched bracket is held to `params.max_nesting_depth`; a key made only of brackets is read as a plain key.
+  - An application `name` with `: `, `#`, quotes or a line break loads as one value.
+
 - **Mica 0.10.1 and Beryl 0.2.9.** Mica 0.10.1: an HTTP/2 tunnel's direct
   DATA send on a lone stream finds its stream without a table lookup.
   Beryl 0.2.9: `Beryl::TLS::Socket#flush` takes the write lock once instead
