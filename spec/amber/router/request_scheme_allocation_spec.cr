@@ -54,7 +54,9 @@ end
 module Amber::Support
   describe TrustedProxies do
     # The peer address is read as text once, whatever the number of networks.
-    it "reads the peer address once for a peer no network holds (under 64 bytes a call)" do
+    # One read builds one address string, about 128 bytes; reading it for
+    # each of the two default networks cost twice that.
+    it "reads the peer address once for a peer no network holds (under 192 bytes a call)" do
       trusted_proxies = default_trusted_proxies
       trusted_proxies.list_of_networks.size.should be >= 2
       peer = Socket::IPAddress.new("203.0.113.9", 54_321)
@@ -67,7 +69,7 @@ module Amber::Support
       end
 
       trusted_count.should eq 0
-      (allocated / call_count).should be < 64
+      (allocated / call_count).should be < 192
     end
 
     it "matches each network the way TrustedProxyNetwork#includes? does" do
