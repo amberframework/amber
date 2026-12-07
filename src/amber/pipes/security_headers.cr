@@ -58,7 +58,7 @@ module Amber
         config = current_config
         response_headers = context.response.headers
 
-        config.list_of_headers.each do |header_name, value|
+        config.each_header do |header_name, value|
           set_unless_present(response_headers, header_name, value)
         end
 
