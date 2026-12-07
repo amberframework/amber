@@ -39,6 +39,29 @@ module Amber::Configuration
         config.scheduler_interval_seconds.should eq 10.0
         config.auto_start.should be_true
       end
+
+      it "reads seconds written as an alias of another interval" do
+        config = JobsConfig.from_yaml("polling_interval_seconds: &interval 0.5\nscheduler_interval_seconds: *interval\n")
+        config.polling_interval_seconds.should eq 0.5
+        config.scheduler_interval_seconds.should eq 0.5
+
+        config = JobsConfig.from_yaml("polling_interval_seconds: &interval 2\nscheduler_interval_seconds: *interval\n")
+        config.scheduler_interval_seconds.should eq 2.0
+      end
+
+      it "reads seconds written with digit separators" do
+        config = JobsConfig.from_yaml("polling_interval_seconds: 1_000.5\nscheduler_interval_seconds: 1_000\n")
+        config.polling_interval_seconds.should eq 1000.5
+        config.scheduler_interval_seconds.should eq 1000.0
+      end
+
+      it "refuses seconds that are not a number" do
+        ["soon", "5s", "1_x", "[1]"].each do |value|
+          expect_raises(YAML::ParseException, /number of seconds/) do
+            JobsConfig.from_yaml("queues: [default]\npolling_interval_seconds: #{value}\n")
+          end
+        end
+      end
     end
 
     describe "#adapter_symbol" do

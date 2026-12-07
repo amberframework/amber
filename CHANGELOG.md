@@ -114,7 +114,10 @@
   seconds load in `jobs:` (#1565).** `Settings#app_config=` rebuilds
   `Amber::Jobs.configuration` from the `jobs:` section it is given, so a
   `Settings` built and set in code runs its jobs with those values, not
-  the ones first read from `Amber.settings`. Setting a `jobs:` section
+  the ones first read from `Amber.settings`. A config without a `jobs:`
+  section or changed `jobs` values leaves the jobs configuration as it is.
+  `AMBER_JOBS_*` variables apply to settings files as they load, not to a
+  config assigned in code. Setting a `jobs:` section
   that cannot run (`workers: 0`, an unknown adapter) this way raises
   `Amber::Exceptions::ConfigurationError`. Loading a settings file still
   leaves a jobs configuration set in code alone, and still reports such a
@@ -122,7 +125,8 @@
   returns `Amber::Jobs.configuration`; it used to keep the first object
   it returned. `polling_interval_seconds` and `scheduler_interval_seconds`
   accept an integer (`2`, `0`) as well as a decimal; an integer used to
-  fail to load.
+  fail to load. The HTTP/2 and request slot `*_seconds` settings now also
+  accept a YAML alias and digit separators (`1_000.5`).
 
 - **Mica 0.10.1 and Beryl 0.2.9.** Mica 0.10.1: an HTTP/2 tunnel's direct
   DATA send on a lone stream finds its stream without a table lookup.

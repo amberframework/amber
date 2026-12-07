@@ -197,18 +197,24 @@ module Amber::Environment
       @_app_config ||= build_app_config_from_v1
     end
 
-    # Sets the backing AppConfig directly, and rebuilds
-    # `Amber::Jobs.configuration` from its `jobs:` section, replacing any
-    # change made to it in code. Workers already running keep the
+    # Sets the backing AppConfig directly. When it has jobs settings (a
+    # `jobs:` section in its YAML, or `jobs` values changed in code), this
+    # also rebuilds the one `Amber::Jobs.configuration` from them, on any
+    # `Settings`, replacing changes made to it in code. Without jobs settings
+    # the jobs configuration stays as it is. Workers already running keep the
     # configuration they started with.
+    #
+    # The jobs settings are copied here, so a later change to `jobs_v2` does
+    # not reach the jobs system. `AMBER_JOBS_*` variables apply to settings
+    # files as they load, not to a config assigned in code.
     #
     # Raises `Amber::Exceptions::ConfigurationError` when the `jobs:` section
     # cannot run (see `Amber::Jobs::Configuration.from_settings`); the
     # settings and the jobs configuration then stay as they were.
     def app_config=(config : Amber::Configuration::AppConfig)
-      jobs_configuration = Amber::Jobs::Configuration.from_settings(config.jobs)
+      jobs_configuration = Amber::Jobs::Configuration.from_settings(config.jobs) if config.has_jobs_settings?
       @_app_config = config
-      Amber::Jobs.configuration = jobs_configuration
+      Amber::Jobs.configuration = jobs_configuration if jobs_configuration
     end
 
     # Backs these settings with a loaded V2 file. Unlike `app_config=` it

@@ -21,6 +21,9 @@ module Amber::Configuration
 
     property auto_start : Bool = false
 
+    # Two sections are equal when every setting is.
+    def_equals @adapter, @queues, @workers, @work_stealing, @polling_interval_seconds, @scheduler_interval_seconds, @auto_start
+
     def initialize
     end
 

@@ -63,6 +63,59 @@ describe "Amber::Environment::Settings#app_config=" do
     end
   end
 
+  it "leaves the jobs configuration as it is when the config has no jobs: section" do
+    configuration_before = Amber::Jobs.configuration
+    begin
+      configuration_set_in_code = Amber::Jobs::Configuration.new
+      configuration_set_in_code.workers = 7
+      configuration_set_in_code.is_auto_start_enabled = true
+      Amber::Jobs.configuration = configuration_set_in_code
+
+      settings = Amber::Environment::Settings.new
+      settings.app_config = Amber::Configuration::AppConfig.from_yaml("server:\n  port: 9\n")
+      settings.server.port.should eq(9)
+      Amber::Jobs.configuration.should be(configuration_set_in_code)
+
+      settings.app_config = Amber::Configuration::AppConfig.new
+      Amber::Jobs.configuration.should be(configuration_set_in_code)
+      Amber::Jobs.configuration.workers.should eq(7)
+      Amber::Jobs.configuration.is_auto_start_enabled?.should be_true
+    ensure
+      Amber::Jobs.configuration = configuration_before
+    end
+  end
+
+  it "uses a jobs: section that spells out the defaults, and jobs values set in code" do
+    configuration_before = Amber::Jobs.configuration
+    begin
+      configuration_set_in_code = Amber::Jobs::Configuration.new
+      configuration_set_in_code.workers = 7
+      Amber::Jobs.configuration = configuration_set_in_code
+      settings = Amber::Environment::Settings.new
+      settings.app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  workers: 1\n")
+      Amber::Jobs.configuration.workers.should eq(1)
+
+      app_config = Amber::Configuration::AppConfig.new
+      app_config.jobs.workers = 3
+      settings.app_config = app_config
+      Amber::Jobs.configuration.workers.should eq(3)
+    ensure
+      Amber::Jobs.configuration = configuration_before
+    end
+  end
+
+  it "does not apply AMBER_JOBS_* to a config assigned in code" do
+    configuration_before = Amber::Jobs.configuration
+    ENV["AMBER_JOBS_WORKERS"] = "9"
+    begin
+      Amber::Environment::Settings.new.app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  workers: 2\n")
+      Amber::Jobs.configuration.workers.should eq(2)
+    ensure
+      ENV.delete("AMBER_JOBS_WORKERS")
+      Amber::Jobs.configuration = configuration_before
+    end
+  end
+
   it "keeps the settings and the jobs configuration when the jobs: section cannot run" do
     configuration_before = Amber::Jobs.configuration
     settings = Amber::Environment::Settings.new

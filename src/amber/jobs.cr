@@ -54,8 +54,9 @@ module Amber::Jobs
   # `jobs:` section of the application settings (with any `AMBER_JOBS_*`
   # overrides), so code that changes it afterward, such as a
   # `Amber::Server.configure` block, takes precedence over the YAML.
-  # `Amber::Environment::Settings#app_config=` builds it again from the
-  # `jobs:` section it is given.
+  # `Amber::Environment::Settings#app_config=` builds it again when the
+  # config it is given has jobs settings; `AMBER_JOBS_*` variables do not
+  # apply to a config assigned that way.
   def self.configuration : Configuration
     @@configuration ||= Configuration.from_settings(Amber.settings.jobs_v2)
   end
