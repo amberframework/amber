@@ -261,6 +261,183 @@ module Amber::Pipe
       end
     end
 
+    describe "a Regex origin" do
+      subdomains = /https:\/\/[a-z0-9-]+\.app\.example/
+      unanchored = /app\.example/
+
+      it "allows an origin the pattern matches from its first character to its last" do
+        cors = cors_for_app(origins: [subdomains], credentials: true)
+        context = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "https://eu.app.example"}))
+
+        cors.call(context)
+
+        allow_origin(context).should eq "https://eu.app.example"
+        context.response.headers["Access-Control-Allow-Credentials"].should eq "true"
+      end
+
+      {
+        "a look-alike that continues past the allowed host" => "https://eu.app.example.evil.net",
+        "a look-alike with the allowed host after its own"  => "https://evil.net.eu.app.example.evil.net",
+        "a look-alike that carries the origin in its path"  => "https://evil.net/https://eu.app.example",
+        "a look-alike that carries the origin as user info" => "https://eu.app.example@evil.net",
+        "another port on the allowed host"                  => "https://eu.app.example:8443",
+        "the allowed host in capital letters"               => "https://EU.APP.EXAMPLE",
+        "the allowed host with a trailing dot"              => "https://eu.app.example.",
+        "another scheme on the allowed host"                => "http://eu.app.example",
+      }.each do |description, look_alike|
+        it "refuses #{description}, with no CORS header" do
+          cors = cors_for_app(origins: [subdomains], credentials: true)
+          context = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => look_alike}))
+
+          cors.call(context)
+
+          context.response.status_code.should eq 403
+          allow_origin(context).should be_nil
+          context.response.headers["Access-Control-Allow-Credentials"]?.should be_nil
+        end
+      end
+
+      {
+        "a suffix look-alike"    => "https://app.example.evil.net",
+        "a prefix look-alike"    => "https://evilapp.example",
+        "an embedded look-alike" => "https://evil.net/?app.example",
+      }.each do |description, look_alike|
+        it "refuses #{description} of a pattern written without anchors" do
+          cors = cors_for_app(origins: [unanchored])
+          context = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => look_alike}))
+
+          cors.call(context)
+
+          context.response.status_code.should eq 403
+          allow_origin(context).should be_nil
+        end
+      end
+
+      it "matches the whole origin for each side of an alternation" do
+        cors = cors_for_app(origins: [/https:\/\/a\.example|https:\/\/b\.example/])
+        allowed = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "https://b.example"}))
+        refused = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "https://b.example.evil.net"}))
+
+        cors.call(allowed)
+        cors.call(refused)
+
+        allow_origin(allowed).should eq "https://b.example"
+        refused.response.status_code.should eq 403
+      end
+
+      it "keeps the pattern's options" do
+        cors = cors_for_app(origins: [/https:\/\/APP\.example/i])
+        context = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "https://app.example"}))
+
+        cors.call(context)
+
+        allow_origin(context).should eq "https://app.example"
+      end
+    end
+
+    describe "a String origin" do
+      {
+        "a suffix look-alike" => "https://app.example.evil.net",
+        "a prefix look-alike" => "https://evilapp.example",
+        "another port"        => "https://app.example:8443",
+        "capital letters"     => "https://APP.example",
+        "a trailing dot"      => "https://app.example.",
+      }.each do |description, look_alike|
+        it "refuses #{description}" do
+          cors = cors_for_app(origins: [APP_ORIGIN], credentials: true)
+          context = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => look_alike}))
+
+          cors.call(context)
+
+          context.response.status_code.should eq 403
+          allow_origin(context).should be_nil
+        end
+      end
+    end
+
+    describe "a preflight that names no headers" do
+      it "is accepted on its method, and answered without Access-Control-Allow-Headers" do
+        cors = cors_for_app(origins: [APP_ORIGIN], methods: %w(DELETE), credentials: true)
+        context = context_for(preflight(APP_ORIGIN, method: "DELETE", requested_headers: nil))
+
+        cors.call(context)
+
+        context.response.status_code.should eq 200
+        allow_origin(context).should eq APP_ORIGIN
+        context.response.headers["Access-Control-Allow-Methods"].should eq "DELETE"
+        context.response.headers["Access-Control-Allow-Headers"]?.should be_nil
+      end
+
+      it "is refused when its method is outside the allowlist" do
+        cors = cors_for_app(origins: [APP_ORIGIN], methods: %w(PUT))
+        context = context_for(preflight(APP_ORIGIN, method: "DELETE", requested_headers: nil))
+
+        cors.call(context)
+
+        context.response.status_code.should eq 403
+      end
+
+      it "is refused when the header is present and empty" do
+        cors = cors_for_app(origins: [APP_ORIGIN])
+        context = context_for(preflight(APP_ORIGIN, requested_headers: ""))
+
+        cors.call(context)
+
+        context.response.status_code.should eq 403
+      end
+    end
+
+    describe "the method a preflight names" do
+      it "accepts GET, HEAD and POST without their being listed" do
+        cors = cors_for_app(origins: [APP_ORIGIN], methods: %w(PUT))
+        {"GET", "HEAD", "POST"}.each do |method|
+          context = context_for(preflight(APP_ORIGIN, method: method))
+          cors.call(context)
+          context.response.status_code.should eq 200
+        end
+      end
+
+      it "refuses a method written in another letter case" do
+        cors = cors_for_app(origins: [APP_ORIGIN], methods: %w(PUT))
+        context = context_for(preflight(APP_ORIGIN, method: "put"))
+
+        cors.call(context)
+
+        context.response.status_code.should eq 403
+      end
+    end
+
+    describe "the origin of a request" do
+      it "is read from Origin only: X-Origin neither allows nor refuses" do
+        cors = cors_for_app(origins: [APP_ORIGIN], credentials: true)
+        named_allowed = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"X-Origin" => APP_ORIGIN}))
+        named_refused = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"X-Origin" => EVIL_ORIGIN}))
+
+        cors.call(named_allowed)
+        cors.call(named_refused)
+
+        allow_origin(named_allowed).should be_nil
+        named_refused.response.status_code.should eq 200
+      end
+    end
+
+    describe "the origin \"null\"" do
+      it "raises with credentials, at construction and from the setters" do
+        expect_raises(ArgumentError, /"null"/) { CORS.new(origins: ["null"], credentials: true) }
+        cors = CORS.new(origins: [APP_ORIGIN], credentials: true)
+        expect_raises(ArgumentError, /"null"/) { cors.origins = [APP_ORIGIN, "null"] }
+      end
+
+      it "is refused by a pipe that does not list it" do
+        cors = cors_for_app(origins: [APP_ORIGIN], credentials: true)
+        context = context_for(HTTP::Request.new("GET", "/", HTTP::Headers{"Origin" => "null"}))
+
+        cors.call(context)
+
+        context.response.status_code.should eq 403
+      end
+    end
+
     describe ".new" do
       it "takes origins as an Array(String), by position and by name" do
         CORS.new(["https://app.example"]).origins.should eq CORS::OriginList{"https://app.example"}

@@ -5,7 +5,6 @@ module Amber
     module Headers
       VARY              = "Vary"
       ORIGIN            = "Origin"
-      X_ORIGIN          = "X-Origin"
       REQUEST_METHOD    = "Access-Control-Request-Method"
       REQUEST_HEADERS   = "Access-Control-Request-Headers"
       ALLOW_EXPOSE      = "Access-Control-Expose-Headers"
@@ -29,17 +28,33 @@ module Amber
     # strings, `Regex` patterns, `OriginRule` procs, or `"*"` for any origin.
     # A request from a listed origin gets that origin back in
     # `Access-Control-Allow-Origin`, with `Vary: Origin`; under `"*"` the
-    # header is `*`. A request from any other origin is answered 403.
+    # header is `*`. A request from any other origin is answered 403. The
+    # origin of a request is its `Origin` header and nothing else.
+    #
+    # A string is compared with the whole origin, exactly: scheme, host and
+    # port, in the lowercase form a browser sends. A `Regex` is a full match
+    # too: the pattern must match the origin from its first character to its
+    # last, as if written between `\A` and `\z`, so
+    # `/https:\/\/[a-z0-9-]+\.app\.example/` allows
+    # `https://eu.app.example` and neither `https://eu.app.example.evil.net`
+    # nor `https://eu.app.example:8443`.
     #
     # *credentials* adds `Access-Control-Allow-Credentials: true`, which lets
     # the browser send cookies and read the response. It needs listed origins:
-    # with `"*"` among them the constructor raises `ArgumentError`, because
-    # that pair would let every site read a signed-in user's responses.
+    # with `"*"` or `"null"` among them the constructor raises
+    # `ArgumentError`, because either would let every site read a signed-in
+    # user's responses (any page can make its requests carry `Origin: null`).
+    # A `Regex` or an `OriginRule` that accepts every origin is as open as
+    # `"*"`, and nothing can check that for you: write patterns that name the
+    # hosts you mean.
     #
     # A preflight (`OPTIONS` with `Access-Control-Request-Method`) is answered
-    # by the pipe: 200 when the method is one of *methods* and every header
-    # named in `Access-Control-Request-Headers` is one of *headers* (names
-    # compare without regard to case), and 403 otherwise.
+    # by the pipe: 200 when the method is one of *methods* or one of the
+    # methods the Fetch standard always allows (`GET`, `HEAD`, `POST`), and
+    # every header named in `Access-Control-Request-Headers` is one of
+    # *headers* (names compare without regard to case); 403 otherwise. A
+    # preflight that names no headers is one for a request with none to ask
+    # about, and passes on its method alone.
     #
     # The pipe is one object shared by every request through its pipeline, so
     # it keeps nothing about a request on itself.
@@ -52,9 +67,20 @@ module Amber
       ALLOW_METHODS = %w(POST PUT PATCH DELETE)
       ALLOW_HEADERS = %w(Accept Content-Type)
 
+      # The origin a browser sends for a document with no origin of its own
+      # (a sandboxed frame, a `data:` page, some redirects).
+      OPAQUE_ORIGIN = "null"
+
+      # Methods a preflight may always name (Fetch: CORS-safelisted methods).
+      LIST_OF_SAFELISTED_METHODS = {"GET", "HEAD", "POST"}
+
       WILDCARD_WITH_CREDENTIALS = "Amber::Pipe::CORS cannot allow credentials for any origin (\"*\"): " \
                                   "list the origins that may send credentials, for example " \
                                   "origins: [\"https://app.example\"]"
+
+      OPAQUE_ORIGIN_WITH_CREDENTIALS = "Amber::Pipe::CORS cannot allow credentials for the origin \"null\": " \
+                                       "any page can send it, so list the origins that may send credentials, " \
+                                       "for example origins: [\"https://app.example\"]"
 
       getter origins : OriginList
       property headers : Array(String)
@@ -98,8 +124,8 @@ module Amber
         check_credentials_have_listed_origins
       end
 
-      # Replaces the allowed origins. Raises `ArgumentError` for `"*"` while
-      # credentials are allowed.
+      # Replaces the allowed origins. Raises `ArgumentError` for `"*"` or
+      # `"null"` while credentials are allowed.
       def origins=(origins : Array) : OriginList
         @origins = self.class.origin_rules_from(origins)
         check_credentials_have_listed_origins
@@ -107,7 +133,7 @@ module Amber
       end
 
       # Turns credentials on or off. Raises `ArgumentError` when turned on
-      # while `"*"` is among the origins.
+      # while `"*"` or `"null"` is among the origins.
       def credentials=(credentials : Bool) : Bool
         @credentials = credentials
         check_credentials_have_listed_origins
@@ -125,8 +151,12 @@ module Amber
         origin
       end
 
+      # A pattern allows an origin only by matching all of it. The pattern is
+      # wrapped once, here, so `/app\.example/` cannot allow
+      # `https://app.example.evil.net` by matching a part of it.
       private def self.origin_rule_from(origin : Regex) : String | OriginRule
-        OriginRule.new { |request_origin| origin.matches?(request_origin) }
+        whole_origin = Regex.new("\\A(?:#{origin.source})\\z", origin.options)
+        OriginRule.new { |request_origin| whole_origin.matches?(request_origin) }
       end
 
       def call(context : HTTP::Server::Context)
@@ -202,6 +232,7 @@ module Amber
       private def check_credentials_have_listed_origins : Nil
         return unless @credentials
         raise ArgumentError.new(WILDCARD_WITH_CREDENTIALS) if @origins.includes?(ANY_ORIGIN)
+        raise ArgumentError.new(OPAQUE_ORIGIN_WITH_CREDENTIALS) if @origins.includes?(OPAQUE_ORIGIN)
       end
     end
 
@@ -214,34 +245,43 @@ module Amber
         request.method == "OPTIONS" && request.headers.has_key?(Headers::REQUEST_METHOD)
       end
 
-      def process(context, cors)
-        return cors.forbidden(context) unless valid?(context, cors)
-        put_preflight_headers(context.request, context.response, cors.max_age)
-      end
-
       def valid?(context, cors)
         valid_method?(context.request, cors.methods) &&
           valid_headers?(context.request, cors.headers)
       end
 
+      # Answers a valid preflight with the method and the headers it asked
+      # about; one that named no headers gets no `Access-Control-Allow-Headers`.
       def put_preflight_headers(request, response, max_age)
         response.headers[Headers::ALLOW_METHODS] = request.headers[Headers::REQUEST_METHOD]
-        response.headers[Headers::ALLOW_HEADERS] = request.headers[Headers::REQUEST_HEADERS]
+        if requested_headers = request.headers[Headers::REQUEST_HEADERS]?
+          response.headers[Headers::ALLOW_HEADERS] = requested_headers
+        end
         response.headers[Headers::ALLOW_MAX_AGE] = max_age.to_s if max_age
         response.content_length = 0
         response.flush
       end
 
+      # Whether the method the preflight names is one of *methods* or one the
+      # Fetch standard allows without being listed. Method names are case
+      # sensitive.
       def valid_method?(request, methods)
-        methods.includes? request.headers[Headers::REQUEST_METHOD]?
+        requested_method = request.headers[Headers::REQUEST_METHOD]?
+        return false unless requested_method
+
+        methods.includes?(requested_method) || CORS::LIST_OF_SAFELISTED_METHODS.includes?(requested_method)
       end
 
       # Whether every header the preflight names is one of *headers*. Names
       # compare without regard to case, and the optional whitespace around
-      # each name in the list (RFC 9110, section 5.6.1) is not part of it.
+      # each name in the list (RFC 9110, section 5.6.1) is not part of it. A
+      # browser leaves `Access-Control-Request-Headers` out when the request
+      # has no header to ask about, so its absence is valid; a header that is
+      # present and names nothing is malformed.
       def valid_headers?(request, headers)
         request_headers = request.headers[Headers::REQUEST_HEADERS]?
-        return false if request_headers.nil? || request_headers.empty?
+        return true if request_headers.nil?
+        return false if request_headers.empty?
 
         list_of_requested = request_headers.split(',').map(&.strip)
         return false if list_of_requested.any?(&.empty?)
@@ -259,9 +299,9 @@ module Amber
       def initialize(@origins : CORS::OriginList)
       end
 
-      # The origin the request names, from `Origin` or `X-Origin`.
+      # The origin the request names in its `Origin` header.
       def of(request) : String?
-        request.headers[Headers::ORIGIN]? || request.headers[Headers::X_ORIGIN]?
+        request.headers[Headers::ORIGIN]?
       end
 
       # Whether the request names an origin this list allows.
