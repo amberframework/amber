@@ -61,6 +61,7 @@ module Amber::HTTP2
   # or the writer drains the queue.
   class ServeConnection
     include DeadlineWatchdog::WatchedConnection
+    include InlineTunnelSweep::SweptConnection
 
     # Response bytes queued in the core, not yet taken by the writer, past
     # which handlers wait: it bounds the memory a client that reads slowly
@@ -87,7 +88,10 @@ module Amber::HTTP2
     # How long the reader may serve one stream itself before a new fiber
     # takes over reading (see `#receive`), unless the connection is made
     # with another `inline_serve_limit`; it is also how often the watchdog
-    # looks while the reader serves streams.
+    # looks while the reader serves streams. The handler of an inline tunnel
+    # that goes back to its work after a read of its own is timed by
+    # `InlineTunnelSweep`, which hands reading off between this limit and
+    # the limit plus `InlineTunnelSweep::INTERVAL`.
     INLINE_SERVE_LIMIT = SHORTEST_WATCHDOG_PAUSE
 
     # How long a connection closed by force may take to send its last
@@ -178,6 +182,9 @@ module Amber::HTTP2
     @inline_tunnel : Stream? = nil
     # Set while the inline tunnel's handler reads the socket.
     @is_tunnel_reading_socket = false
+    # Set while `InlineTunnelSweep` lists this connection as one whose
+    # inline tunnel's handler is at work (see `#start_inline_tunnel_clock`).
+    @is_listed_in_inline_tunnel_sweep = false
     # Set while the inline tunnel's handler, having handed reading off,
     # waits for bytes of its tunnel: the reader then hands reading back.
     @is_inline_tunnel_waiting = false
@@ -588,7 +595,7 @@ module Amber::HTTP2
         @lock.synchronize do
           @is_tunnel_reading_socket = false
           # The handler goes back to its own work with what arrived.
-          start_inline_serve_clock(Time.instant)
+          start_inline_tunnel_clock(Time.instant)
           unless has_read_bytes
             # The reader in this fiber stops reading once the tunnel's
             # handler returns (see `#run_reader`).
@@ -799,11 +806,12 @@ module Amber::HTTP2
     end
 
     # Starts timing, at *now*, the reader's own work on the stream it serves
-    # inline: a new inline serve, or the inline tunnel's handler going back
-    # to its work after a read of its own. The watchdog must look at it
-    # within the inline serve limit, so it hands reading off in time, and is
-    # asked to unless it already will (on a busy connection it polls that
-    # often). Runs under the lock.
+    # inline: a new inline serve, or reading handed back to the inline
+    # tunnel's handler (its returns to work after a read of its own are
+    # timed by `#start_inline_tunnel_clock` instead). The watchdog must look
+    # at it within the inline serve limit, so it hands reading off in time,
+    # and is asked to unless it already will (on a busy connection it polls
+    # that often). Runs under the lock.
     private def start_inline_serve_clock(now : Time::Instant) : Nil
       @inline_serve_started_at = now
       limit_at = now + @inline_serve_limit
@@ -811,6 +819,57 @@ module Amber::HTTP2
       return if due_at && due_at <= limit_at
       DeadlineWatchdog::INSTANCE.check_at(self, limit_at)
       @watchdog_due_at = limit_at
+    end
+
+    # Starts timing, at *now*, the inline tunnel's handler going back to its
+    # work after a read of its own. Unlike `#start_inline_serve_clock` it
+    # queues no watchdog check of this connection: the handler goes back to
+    # its work after almost every read, one per inbound WebSocket message,
+    # and a check per read cost a queue push, a watchdog wakeup and a timer
+    # syscall each. The connection lists itself with `InlineTunnelSweep`
+    # instead, unless it is listed already, and the sweep looks at the clock
+    # (`#check_inline_tunnel_clock`), so reading is still handed off once
+    # the handler works past the inline serve limit, at most
+    # `InlineTunnelSweep::INTERVAL` late. Runs under the lock.
+    private def start_inline_tunnel_clock(now : Time::Instant) : Nil
+      @inline_serve_started_at = now
+      return if @is_listed_in_inline_tunnel_sweep
+      @is_listed_in_inline_tunnel_sweep = true
+      InlineTunnelSweep::INSTANCE.list_at_work(self)
+    end
+
+    # :nodoc:
+    #
+    # Called by `InlineTunnelSweep`: hands reading off when the inline
+    # tunnel's handler has worked past the inline serve limit since its last
+    # read of its own. Returns `true` while the handler is at work within the
+    # limit, so the sweep keeps the connection listed; otherwise marks the
+    # connection unlisted, under the lock, so its handler's next return to
+    # work lists it again.
+    # collar: none, called only by InlineTunnelSweep#check_deadlines_for_watchdog; the inline serve limit cases of websocket_over_http2_spec.cr drive it
+    def check_inline_tunnel_clock : Bool
+      @lock.synchronize do
+        # Unlisted first, so a check that raises (the sweep then drops the
+        # connection) leaves the connection free to list itself again.
+        @is_listed_in_inline_tunnel_sweep = false
+        started_at = @inline_serve_started_at
+        # The handler is at work: it serves its tunnel inline and is not
+        # back in its own socket read.
+        if started_at && @inline_tunnel && @stream_served_inline && !@is_over && !@is_tunnel_reading_socket
+          if Time.instant - started_at < @inline_serve_limit
+            @is_listed_in_inline_tunnel_sweep = true
+            return true
+          end
+          hand_off_reading
+        end
+        false
+      end
+    end
+
+    # Returns the time the watchdog will next check this connection, or nil
+    # (for specs).
+    protected def watchdog_due_at : Time::Instant?
+      @lock.synchronize { @watchdog_due_at }
     end
 
     # Serves *stream* in the fiber of the reader numbered *generation*, then
