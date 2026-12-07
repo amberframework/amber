@@ -28,7 +28,9 @@ module Amber
       @@registered_channel_classes = Array(NamedTuple(path: String, channel_class: Channel.class)).new
 
       MAX_SOCKET_IDLE_TIME = 100.seconds
-      BEAT_INTERVAL        = 30.seconds
+      # The default of `websockets.heartbeat_interval_seconds`, which sets the
+      # interval a running server uses.
+      BEAT_INTERVAL = 30.seconds
 
       # Default reconnection window: how long a disconnected socket can reconnect
       # and recover buffered messages.
@@ -58,6 +60,16 @@ module Amber
       # Shared by every copy of this struct, so the disconnect cleanup runs
       # once per connection whichever copy reaches it first.
       @disconnect_latch = DisconnectLatch.new
+
+      # The id of the session the handshake's cookie carried, when that
+      # session existed at the handshake; nil for a handshake that brought
+      # no session or one that had already ended. A connection with one is
+      # closed with code 1008 when that session ends.
+      protected getter session_id_at_handshake : String?
+
+      # `ClientSockets.session_digest` of `session_id_at_handshake`: what a
+      # session's end is matched and announced by.
+      protected getter session_digest_at_handshake : String?
 
       # Records that a socket's disconnect cleanup has started. It is a class,
       # not part of the struct, so the copies of a `ClientSocket` held by
@@ -147,6 +159,8 @@ module Amber
           @pongs.push(Time.utc)
           @pongs.delete_at(0) if @pongs.size > 3
         end
+
+        bind_to_session_of_handshake
       end
 
       # Initialize with an existing connection_id for reconnection.
@@ -166,6 +180,47 @@ module Amber
           @pongs.push(Time.utc)
           @pongs.delete_at(0) if @pongs.size > 3
         end
+
+        bind_to_session_of_handshake
+      end
+
+      private def bind_to_session_of_handshake : Nil
+        return if @context.session_untouched_and_absent?
+
+        session_store = @context.session
+        return unless session_store.id_from_request_live?
+
+        if session_id = session_store.id_from_request
+          @session_id_at_handshake = session_id
+          @session_digest_at_handshake = ClientSockets.session_digest(session_id)
+        end
+      end
+
+      # Whether the session this connection was opened with has ended: it
+      # was destroyed or given a new id in this process
+      # (`ClientSockets.end_connections_of_session`), another process
+      # announced that, or the session store no longer has it. A connection
+      # opened with no session has none to end. A store that cannot be read
+      # counts as ended: the connection closes and the client connects again.
+      protected def session_ended? : Bool
+        session_id = @session_id_at_handshake
+        return false if session_id.nil?
+        return true if ClientSockets.session_ended?(session_id)
+
+        !@context.session.id_from_request_live?
+      rescue ex : Exception
+        Log.error(exception: ex) { "Socket #{@id} could not ask the session store whether its session still exists; closing it" }
+        true
+      end
+
+      # Closes the connection with code 1008 when its session has ended, and
+      # returns whether it did.
+      protected def disconnect_if_session_ended : Bool
+        return false if @socket.closed? || disconnecting?
+        return false unless session_ended?
+
+        disconnect_for_ended_session
+        true
       end
 
       # Takes the `connection_id` of the earlier connection this one has
@@ -193,6 +248,8 @@ module Amber
       # So recovery belongs to one session: another visitor cannot recover
       # the connection, nor can anyone once that session is destroyed (at
       # sign-out) or given a new id (`regenerate_session!` at sign-in). A
+      # connection opened with a session is closed with code 1008 when that
+      # session ends, whatever this method returns. A
       # handshake that brought no session has no identity, nil, and nil
       # never matches: such a connection is not recoverable.
       #
@@ -209,9 +266,7 @@ module Amber
       # have. A constant makes every connection of the socket the owner of
       # every other.
       def recovery_identity : String?
-        return nil if @context.session_untouched_and_absent?
-
-        @context.session.id_from_request
+        @session_id_at_handshake
       end
 
       # Called when a previously disconnected socket reconnects within the
@@ -283,6 +338,27 @@ module Amber
         @socket.close unless @socket.closed?
       ensure
         clean_up_after_disconnect
+      end
+
+      # Closes the socket with code 1008 (policy violation) because the
+      # session it was opened with has ended, then runs the disconnect
+      # cleanup. A wire that fails while the close frame is written, or an
+      # `on_error` that raises, is logged: nothing reaches the caller.
+      protected def disconnect_for_ended_session : Nil
+        begin
+          @socket.close(HTTP::WebSocket::CloseCode::PolicyViolation, "Session ended") unless @socket.closed?
+        rescue ex : Exception
+          Log.debug(exception: ex) { "Socket #{@id} failed while closing for an ended session" }
+        end
+        clean_up_after_disconnect
+      rescue ex : Exception
+        Log.error(exception: ex) { "Socket #{@id} failed in its disconnect cleanup for an ended session" }
+      end
+
+      # One heartbeat: closes the connection when its session has ended,
+      # otherwise pings the client. See `websockets.heartbeat_interval_seconds`.
+      protected def heartbeat : Nil
+        beat unless disconnect_if_session_ended
       end
 
       # The one cleanup for a socket that has gone away, shared by the peer's

@@ -1,26 +1,51 @@
 module Amber::Router::Session
   class SessionHash
-    property changed = false
+    setter changed = false
 
     @store : Hash(String, String)
+    # The values this session held when it was read from its cookie. Every
+    # `Hash` method reaches `@store` through `forward_missing_to`, so a change
+    # is found by comparing with this copy, whichever method made it.
+    @loaded_values : Hash(String, String)
     forward_missing_to @store
 
     def initialize(pull : JSON::PullParser)
       @store = Hash(String, String).new(pull)
+      @loaded_values = @store.dup
     end
 
     def initialize
       @store = {} of String => String
+      @loaded_values = @store.dup
+    end
+
+    # Returns `true` when the session was marked changed or holds different
+    # values than its cookie did.
+    def changed? : Bool
+      @changed || @store != @loaded_values
+    end
+
+    @[Deprecated("Use `#changed?`")]
+    def changed : Bool
+      changed?
     end
 
     def []=(key : String | Symbol, value)
       if @changed |= (value != @store.fetch(key.to_s, nil))
         if value.nil?
-          @store.delete(key)
+          @store.delete(key.to_s)
         else
           @store[key.to_s] = value.to_s
         end
       end
+    end
+
+    # Empties the session and marks it changed, so the response always
+    # replaces the cookie the visitor holds.
+    def clear
+      @changed = true
+      @store.clear
+      self
     end
 
     def []?(key : Symbol)
@@ -62,22 +87,30 @@ module Amber::Router::Session
     end
 
     def changed?
-      session.changed
+      session.changed?
     end
 
     # Empties the session, its id included, and marks it changed so the
     # empty session replaces the visitor's cookie.
     def destroy
+      end_websocket_connections
       session.clear
-      session.changed = true
     end
 
     # Gives the session a new id and keeps its data. Call it (through
     # `HTTP::Server::Context#regenerate_session!`) after sign-in.
     def regenerate_id : String
+      end_websocket_connections
       new_id = UUID.random.to_s
       session["id"] = new_id
       new_id
+    end
+
+    # Closes the WebSocket connections opened under this session's id; none
+    # of them can be recovered, by this visitor or by a copy of their cookie.
+    private def end_websocket_connections : Nil
+      Amber::WebSockets::ClientSockets.end_connections_of_session(@id_from_request)
+      Amber::WebSockets::ClientSockets.end_connections_of_session(session["id"])
     end
 
     def update(hash : Hash(String | Symbol, String))

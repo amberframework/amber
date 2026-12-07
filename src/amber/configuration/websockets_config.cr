@@ -16,6 +16,7 @@ module Amber::Configuration
   #     - "https://app.example"
   #     - "https://admin.example:8443"
   #   origin_required: true
+  #   heartbeat_interval_seconds: 30
   # ```
   #
   # Each entry is a whole origin as a browser writes it: lowercase scheme
@@ -43,6 +44,15 @@ module Amber::Configuration
     # Whether a handshake that names no `Origin` is refused.
     property? origin_required : Bool = false
 
+    # Seconds between heartbeats of a connection. At each one the server
+    # pings the client and asks the session store whether the session the
+    # connection was opened with still exists; a connection whose session
+    # has ended is closed with code 1008. So this is also the longest a
+    # connection outlives a session that ended in another server process.
+    property heartbeat_interval_seconds : Int32 = 30
+
+    HEARTBEAT_INTERVAL_SECONDS_RANGE = 1..30
+
     def initialize
     end
 
@@ -57,6 +67,10 @@ module Amber::Configuration
     # browser's `Origin` could equal, so a mistyped origin fails the boot.
     def validate! : Nil
       list_of_errors = self.class.list_of_errors_in(@allowed_origins)
+      unless HEARTBEAT_INTERVAL_SECONDS_RANGE.includes?(@heartbeat_interval_seconds)
+        list_of_errors << "websockets.heartbeat_interval_seconds: #{@heartbeat_interval_seconds} is outside " \
+                          "#{HEARTBEAT_INTERVAL_SECONDS_RANGE.begin} to #{HEARTBEAT_INTERVAL_SECONDS_RANGE.end}"
+      end
       raise Amber::Exceptions::ConfigurationError.new(list_of_errors) unless list_of_errors.empty?
     end
 

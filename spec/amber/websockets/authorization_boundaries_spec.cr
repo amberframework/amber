@@ -1,4 +1,5 @@
 require "../../spec_helper"
+include SessionHelper
 
 # The authorization boundaries of a socket endpoint: a handshake from
 # another site's page is refused before the upgrade, a connection that
@@ -222,6 +223,119 @@ private def disconnected_session_connection(handler : HTTP::Handler, resource : 
   connection_id = SessionBoundSocket.list_of_connection_ids.last
   Amber::WebSockets::ClientSockets.buffer_message(connection_id, "missed")
   connection_id
+end
+
+# A `SessionBoundSocket` that is connected and stays open, as the browser
+# tab of the visitor who sends *cookie* holds it. Returns the socket and the
+# wire the server writes to.
+private def open_session_socket(cookie : String?) : {SessionBoundSocket, IO::Memory}
+  headers = HTTP::Headers.new
+  headers["Cookie"] = cookie if cookie
+  wire = IO::Memory.new
+  socket = SessionBoundSocket.new(HTTP::WebSocket.new(wire), create_context(HTTP::Request.new("GET", "/", headers)))
+  Amber::WebSockets::ClientSockets.add_client_socket(socket)
+  {socket, wire}
+end
+
+# The fibers that close an ended session's sockets run when this one yields.
+private def let_spawned_closes_run : Nil
+  5.times { Fiber.yield }
+end
+
+# A wire whose reader has stopped reading: a write to it waits until the
+# spec releases it.
+private class StalledWire < IO
+  getter release = Channel(Nil).new
+
+  def read(slice : Bytes) : Int32
+    0
+  end
+
+  def write(slice : Bytes) : Nil
+    @release.receive?
+  end
+end
+
+# A session socket whose `on_connect` waits until the spec lets it finish,
+# as one that looks the user up in a database does.
+private struct SlowConnectSocket < Amber::WebSockets::ClientSocket
+  class_property connect_started = Channel(Nil).new
+  class_property connect_may_finish = Channel(Nil).new
+  class_property list_of_connection_ids = [] of String
+
+  def on_connect : Bool
+    @@list_of_connection_ids << connection_id
+    @@connect_started.send(nil)
+    @@connect_may_finish.receive
+    true
+  end
+end
+
+# A session socket that records each message it handles and then runs
+# `after_message`.
+private struct RecordingSessionSocket < Amber::WebSockets::ClientSocket
+  class_property list_of_messages = [] of String
+  class_property after_message : Proc(Nil) = -> { }
+
+  def on_text_bytes(payload : Bytes) : Nil
+    @@list_of_messages << String.new(payload)
+    @@after_message.call
+  end
+end
+
+# Ends the adapter session *cookie* names the way another server process
+# that shares the session adapter does: the stored session is destroyed and
+# this process is told nothing.
+private def end_adapter_session_in_another_process(cookie : String?) : Nil
+  cookie_after_request(cookie) do |context|
+    store = context.session.as(Amber::Router::Session::AdapterSessionStore)
+    store.adapter.destroy(store.session_id)
+  end
+end
+
+private def session_id_in(cookie : String?) : String
+  session_id = nil
+  cookie_after_request(cookie) { |context| session_id = context.session.id_from_request }
+  session_id.should_not be_nil
+  session_id.to_s
+end
+
+private def with_heartbeat_interval(seconds : Int32, &)
+  config = Amber.settings.websockets
+  earlier_seconds = config.heartbeat_interval_seconds
+  config.heartbeat_interval_seconds = seconds
+  begin
+    yield
+  ensure
+    config.heartbeat_interval_seconds = earlier_seconds
+  end
+end
+
+private def with_shared_pubsub_adapter(&)
+  server = Amber::Server.instance
+  earlier_adapter = server.adapter_based_pubsub
+  pubsub_adapter = Amber::Adapters::MemoryPubSubAdapter.new
+  server.adapter_based_pubsub = pubsub_adapter
+  begin
+    yield pubsub_adapter
+  ensure
+    server.adapter_based_pubsub = earlier_adapter
+  end
+end
+
+# The close codes the server wrote to *wire*.
+private def close_codes_written_to(wire : IO::Memory) : Array(Int32)
+  reader = HTTP::WebSocket::Protocol.new(IO::Memory.new(wire.to_slice.dup), masked: true, sync_close: false)
+  list_of_codes = [] of Int32
+  buffer = Bytes.new(4096)
+  loop do
+    received_packet = reader.receive(buffer)
+    next unless received_packet.opcode.close?
+    list_of_codes << IO::ByteFormat::NetworkEndian.decode(UInt16, buffer[0, 2]).to_i
+  rescue IO::Error
+    break
+  end
+  list_of_codes
 end
 
 private def text_frames_on_reconnect(handler : HTTP::Handler, resource : String, connection_id : String, cookie : String?) : Array(String)
@@ -453,6 +567,279 @@ module Amber
 
         cookie_after_rotation.should_not eq cookie
         text_frames_on_reconnect(handler, "/authz/session_rotated", connection_id, cookie_after_rotation).should be_empty
+      end
+
+      %w(signed_cookie adapter).each do |store|
+        it "is refused at once for a copy of the cookie held before sign-out (#{store} sessions)" do
+          with_session_store(store) do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/copy_before_sign_out_#{store}", SessionBoundSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            connection_id = disconnected_session_connection(handler, "/authz/copy_before_sign_out_#{store}", cookie)
+
+            cookie_after_request(cookie, &.session.destroy)
+
+            text_frames_on_reconnect(handler, "/authz/copy_before_sign_out_#{store}", connection_id, cookie).should be_empty
+            Amber::WebSockets::ClientSockets.has_disconnected_connection?(connection_id).should be_false
+          end
+        end
+
+        it "is refused at once for a copy of the cookie held before the session got a new id (#{store} sessions)" do
+          with_session_store(store) do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/copy_before_rotation_#{store}", SessionBoundSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            connection_id = disconnected_session_connection(handler, "/authz/copy_before_rotation_#{store}", cookie)
+
+            cookie_after_request(cookie, &.regenerate_session!)
+
+            text_frames_on_reconnect(handler, "/authz/copy_before_rotation_#{store}", connection_id, cookie).should be_empty
+            Amber::WebSockets::ClientSockets.has_disconnected_connection?(connection_id).should be_false
+          end
+        end
+      end
+
+      %w(signed_cookie adapter).each do |store|
+        it "closes a socket that is open at sign-out with code 1008, and the cookie from before recovers nothing (#{store} sessions)" do
+          with_session_store(store) do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/open_at_sign_out_#{store}", SessionBoundSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            socket, wire = open_session_socket(cookie)
+
+            cookie_after_request(cookie, &.session.destroy)
+            let_spawned_closes_run
+
+            socket.socket.closed?.should be_true
+            close_codes_written_to(wire).should eq [1008]
+            Amber::WebSockets::ClientSockets.has_disconnected_connection?(socket.connection_id).should be_false
+            text_frames_on_reconnect(handler, "/authz/open_at_sign_out_#{store}", socket.connection_id, cookie).should be_empty
+          end
+        end
+
+        it "closes a socket that is open when the session gets a new id (#{store} sessions)" do
+          with_session_store(store) do
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            socket, wire = open_session_socket(cookie)
+
+            cookie_after_request(cookie, &.regenerate_session!)
+            let_spawned_closes_run
+
+            close_codes_written_to(wire).should eq [1008]
+            Amber::WebSockets::ClientSockets.has_disconnected_connection?(socket.connection_id).should be_false
+          end
+        end
+
+        it "records nothing for a connection of the ended session that closes after sign-out (#{store} sessions)" do
+          with_session_store(store) do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/closes_after_sign_out_#{store}", SessionBoundSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            cookie_after_request(cookie, &.session.destroy)
+
+            # A connection made with the old cookie after sign-out, closing later.
+            connection_id = disconnected_session_connection(handler, "/authz/closes_after_sign_out_#{store}", cookie)
+
+            Amber::WebSockets::ClientSockets.has_disconnected_connection?(connection_id).should be_false
+            text_frames_on_reconnect(handler, "/authz/closes_after_sign_out_#{store}", connection_id, cookie).should be_empty
+          end
+        end
+
+        it "recovers a connection of the session a fresh sign-in starts (#{store} sessions)" do
+          with_session_store(store) do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/fresh_sign_in_#{store}", SessionBoundSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            cookie_after_sign_out = cookie_after_request(cookie, &.session.destroy)
+            cookie_after_sign_in = cookie_after_request(cookie_after_sign_out) { |context| context.session["user_id"] = "7" }
+            cookie_after_sign_in.should_not eq cookie
+
+            connection_id = disconnected_session_connection(handler, "/authz/fresh_sign_in_#{store}", cookie_after_sign_in)
+
+            text_frames_on_reconnect(handler, "/authz/fresh_sign_in_#{store}", connection_id, cookie_after_sign_in).should eq ["missed"]
+          end
+        end
+      end
+
+      %w(signed_cookie adapter).each do |store|
+        it "closes every socket of the session and leaves another session's socket open (#{store} sessions)" do
+          with_session_store(store) do
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            cookie_of_another_device = cookie_after_request { |context| context.session["user_id"] = "7" }
+            first_socket, first_wire = open_session_socket(cookie)
+            second_socket, second_wire = open_session_socket(cookie)
+            other_socket, other_wire = open_session_socket(cookie_of_another_device)
+
+            cookie_after_request(cookie, &.session.destroy)
+            let_spawned_closes_run
+
+            close_codes_written_to(first_wire).should eq [1008]
+            close_codes_written_to(second_wire).should eq [1008]
+            first_socket.socket.closed?.should be_true
+            second_socket.socket.closed?.should be_true
+            other_socket.socket.closed?.should be_false
+            close_codes_written_to(other_wire).should be_empty
+            other_socket.socket.close
+          end
+        end
+
+        it "answers the sign-out without waiting on a socket whose reader has stalled (#{store} sessions)" do
+          with_session_store(store) do
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            stalled_wire = StalledWire.new
+            headers = HTTP::Headers{"Cookie" => cookie.to_s}
+            stalled_socket = SessionBoundSocket.new(HTTP::WebSocket.new(stalled_wire), create_context(HTTP::Request.new("GET", "/", headers)))
+            Amber::WebSockets::ClientSockets.add_client_socket(stalled_socket)
+            socket, wire = open_session_socket(cookie)
+
+            # Returns while the stalled socket's close frame is still unwritten.
+            cookie_after_sign_out = cookie_after_request(cookie, &.session.destroy)
+            let_spawned_closes_run
+
+            cookie_after_sign_out.should_not eq cookie
+            close_codes_written_to(wire).should eq [1008]
+            socket.socket.closed?.should be_true
+            stalled_wire.release.close
+            let_spawned_closes_run
+          end
+        end
+
+        it "closes a handshake that was still in on_connect when its session ended (#{store} sessions)" do
+          with_session_store(store) do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/handshake_races_sign_out_#{store}", SlowConnectSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            SlowConnectSocket.list_of_connection_ids.clear
+            frames_of_handshake = Channel(Array(ServerFrame)).new(1)
+            spawn do
+              headers = HTTP::Headers{"Cookie" => cookie.to_s}
+              frames_of_handshake.send(frames_sent_to_client(handler, "/authz/handshake_races_sign_out_#{store}", headers) { |client| send_text(client, "hello") })
+            end
+            SlowConnectSocket.connect_started.receive
+
+            cookie_after_request(cookie, &.session.destroy)
+            let_spawned_closes_run
+            SlowConnectSocket.connect_may_finish.send(nil)
+            list_of_frames = frames_of_handshake.receive
+
+            list_of_frames.select(&.opcode.close?).map(&.close_code).first?.should eq 1008
+            Amber::WebSockets::ClientSockets.has_disconnected_connection?(SlowConnectSocket.list_of_connection_ids.last).should be_false
+            registered_count(SlowConnectSocket).should eq 0
+          end
+        end
+      end
+
+      describe "a session ended by another server process that shares the session adapter" do
+        it "closes the connection with code 1008 at its next message, which is not handled" do
+          with_session_store("adapter") do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/ended_elsewhere_message", RecordingSessionSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            RecordingSessionSocket.list_of_messages.clear
+            RecordingSessionSocket.after_message = -> { end_adapter_session_in_another_process(cookie) }
+            headers = HTTP::Headers{"Cookie" => cookie.to_s}
+
+            list_of_frames = frames_sent_to_client(handler, "/authz/ended_elsewhere_message", headers) do |client|
+              send_text(client, "before the session ended")
+              send_text(client, "after the session ended")
+            end
+
+            RecordingSessionSocket.list_of_messages.should eq ["before the session ended"]
+            list_of_frames.select(&.opcode.close?).map(&.close_code).first?.should eq 1008
+          ensure
+            RecordingSessionSocket.after_message = -> { }
+          end
+        end
+
+        it "closes the connection with code 1008 within one heartbeat interval" do
+          with_session_store("adapter") do
+            with_heartbeat_interval(1) do
+              cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+              socket, wire = open_session_socket(cookie)
+
+              end_adapter_session_in_another_process(cookie)
+              socket.socket.closed?.should be_false
+              sleep 1.3.seconds
+
+              socket.socket.closed?.should be_true
+              close_codes_written_to(wire).should eq [1008]
+              Amber::WebSockets::ClientSockets.has_disconnected_connection?(socket.connection_id).should be_false
+            end
+          end
+        end
+
+        it "recovers nothing with the cookie of the ended session, however long ago it ended" do
+          with_session_store("adapter") do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/ended_elsewhere_recovery", SessionBoundSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            connection_id = disconnected_session_connection(handler, "/authz/ended_elsewhere_recovery", cookie)
+
+            end_adapter_session_in_another_process(cookie)
+
+            text_frames_on_reconnect(handler, "/authz/ended_elsewhere_recovery", connection_id, cookie).should be_empty
+          end
+        end
+
+        it "keeps the connection of a session that still exists open across a heartbeat" do
+          with_session_store("adapter") do
+            with_heartbeat_interval(1) do
+              cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+              socket, wire = open_session_socket(cookie)
+
+              sleep 1.3.seconds
+
+              socket.socket.closed?.should be_false
+              close_codes_written_to(wire).should be_empty
+              socket.socket.close
+            end
+          end
+        end
+      end
+
+      describe "a cookie session ended by another server process" do
+        it "leaves the connection open when no pub/sub adapter is shared: this process cannot know (the documented limit)" do
+          with_session_store("signed_cookie") do
+            with_heartbeat_interval(1) do
+              cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+              socket, wire = open_session_socket(cookie)
+
+              # The other process's sign-out leaves nothing here to find.
+              sleep 1.3.seconds
+
+              socket.socket.closed?.should be_false
+              close_codes_written_to(wire).should be_empty
+              socket.socket.close
+            end
+          end
+        end
+
+        it "closes the connection with code 1008 when the other process announces the end through the shared pub/sub adapter" do
+          with_session_store("signed_cookie") do
+            with_shared_pubsub_adapter do |pubsub_adapter|
+              cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+              socket, wire = open_session_socket(cookie)
+              digest = Amber::WebSockets::ClientSockets.session_digest(session_id_in(cookie))
+
+              pubsub_adapter.publish(Amber::WebSockets::ClientSockets::SESSION_ENDED_TOPIC, "another process", JSON::Any.new(digest))
+              let_spawned_closes_run
+
+              socket.socket.closed?.should be_true
+              close_codes_written_to(wire).should eq [1008]
+            end
+          end
+        end
+
+        it "announces a sign-out to the other processes as a digest of the session id" do
+          with_session_store("signed_cookie") do
+            with_shared_pubsub_adapter do |pubsub_adapter|
+              cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+              session_id = session_id_in(cookie)
+              list_of_announcements = [] of String
+              pubsub_adapter.subscribe(Amber::WebSockets::ClientSockets::SESSION_ENDED_TOPIC) do |_sender_id, message|
+                list_of_announcements << message.as_s
+              end
+
+              cookie_after_request(cookie, &.session.destroy)
+              let_spawned_closes_run
+
+              list_of_announcements.should contain(Amber::WebSockets::ClientSockets.session_digest(session_id))
+              list_of_announcements.should_not contain(session_id)
+            end
+          end
+        end
       end
 
       it "runs on_connect under an id of the connection's own, never the one the client names" do
