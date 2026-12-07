@@ -114,6 +114,12 @@ module Amber::Router::Cookies
     def []=(name, cookie : HTTP::Cookie)
       @cookies[name] = cookie.value
       @set_cookies[name] = cookie
+      @delete_cookies.delete(name)
+    end
+
+    # Returns `true` when this response has a cookie to set or to expire.
+    def has_cookies_to_write? : Bool
+      !@set_cookies.empty? || !@delete_cookies.empty?
     end
 
     def write(headers)

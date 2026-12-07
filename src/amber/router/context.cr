@@ -26,6 +26,12 @@ class HTTP::Server::Context
     @cookies ||= Amber::Router::Cookies::Store.build(request, Amber.settings.secret_key_base)
   end
 
+  # The cookie jar, when this request has already read or written a cookie;
+  # `nil` while nothing has asked for it. Reading it here never builds one.
+  def loaded_cookies : Amber::Router::Cookies::Store?
+    @cookies
+  end
+
   def session
     @session ||= Amber::Router::Session::Store.new(cookies, Amber.settings.session).build
   end

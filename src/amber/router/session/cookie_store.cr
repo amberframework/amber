@@ -1,26 +1,46 @@
 module Amber::Router::Session
   class SessionHash
-    property changed = false
+    setter changed = false
 
     @store : Hash(String, String)
+    # The values this session held when it was read from its cookie. Every
+    # `Hash` method reaches `@store` through `forward_missing_to`, so a change
+    # is found by comparing with this copy, whichever method made it.
+    @loaded_values : Hash(String, String)
     forward_missing_to @store
 
     def initialize(pull : JSON::PullParser)
       @store = Hash(String, String).new(pull)
+      @loaded_values = @store.dup
     end
 
     def initialize
       @store = {} of String => String
+      @loaded_values = @store.dup
+    end
+
+    # Returns `true` when the session was marked changed or holds different
+    # values than its cookie did.
+    def changed : Bool
+      @changed || @store != @loaded_values
     end
 
     def []=(key : String | Symbol, value)
       if @changed |= (value != @store.fetch(key.to_s, nil))
         if value.nil?
-          @store.delete(key)
+          @store.delete(key.to_s)
         else
           @store[key.to_s] = value.to_s
         end
       end
+    end
+
+    # Empties the session and marks it changed, so the response always
+    # replaces the cookie the visitor holds.
+    def clear
+      @changed = true
+      @store.clear
+      self
     end
 
     def []?(key : Symbol)
