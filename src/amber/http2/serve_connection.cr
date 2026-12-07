@@ -538,6 +538,22 @@ module Amber::HTTP2
     # read of a body whose client sent `Expect: 100-continue` and is waiting
     # queues a 100 (Continue) response first, unless the final response has
     # begun.
+    #
+    # Called by `RequestBody#read` once its view is empty: the rest of the
+    # oldest chunk moves into the view (`RequestBody#take_view_into`), so
+    # this lock take, its credit and its hand-off check happen once per
+    # DATA frame, not once per read. A chunk Mica lent is viewed only by
+    # the inline tunnel's handler while it keeps the right to read: it
+    # reads the socket again only once its view is empty, and a hand-off
+    # meanwhile leaves the viewed buffer to the collector
+    # (`#keep_inline_tunnel_view_valid`).
+    #
+    # So the hand-off check below runs once per DATA frame: when a second
+    # stream opens, or a sender waits for window, while the inline tunnel's
+    # handler works through one DATA frame that carries several messages,
+    # reading is handed off once that frame's view drains (or by the
+    # inline serve limit's sweep, whichever comes first), not at the
+    # handler's next read.
     protected def read_request_body(body : RequestBody, stream : Stream, slice : Bytes) : Int32?
       count = nil
       has_outbound_bytes = false
@@ -546,7 +562,8 @@ module Amber::HTTP2
           @core.send_headers(stream.id, LIST_OF_CONTINUE_HEADERS, false)
           has_outbound_bytes = true
         end
-        count = body.take_into(slice)
+        is_inline_tunnel = @stream_served_inline.same?(stream) && @inline_tunnel.same?(stream)
+        count = body.take_view_into(slice, may_view_lent_bytes: is_inline_tunnel)
         credit = body.take_acknowledgement
         if credit > 0 && !@is_over
           @core.acknowledge_received_data(stream.id, credit)
@@ -557,7 +574,8 @@ module Amber::HTTP2
         # The inline tunnel's handler goes back to its own work with these
         # bytes, so a reader fiber takes over when anything else needs
         # reading meanwhile: another stream, or a sender waiting for window.
-        if count && @stream_served_inline.same?(stream) && @inline_tunnel.same?(stream)
+        # A hand-off here leaves a lent view's buffer to the collector.
+        if count && is_inline_tunnel
           hand_off_reading(stream) if @streams.size > 1 || !@list_of_streams_waiting_for_window.empty?
         end
       end
@@ -992,7 +1010,11 @@ module Amber::HTTP2
         Log.error(exception: error) { "HTTP/2 stream #{stream.id}: serving failed" }
       end
       @lock.synchronize do
-        @inline_tunnel = nil if @inline_tunnel.same?(stream)
+        if @inline_tunnel.same?(stream)
+          # A fiber the handler started may still read the body's view.
+          keep_inline_tunnel_view_valid
+          @inline_tunnel = nil
+        end
         @is_inline_tunnel_waiting = false
         if @stream_served_inline.same?(stream)
           @stream_served_inline = nil
@@ -1017,9 +1039,31 @@ module Amber::HTTP2
       return if stream && !served_inline.same?(stream)
       return if @is_tunnel_reading_socket || @has_read_to_end
       @stream_served_inline = nil
+      keep_inline_tunnel_view_valid
       @reader_generation += 1
       generation = @reader_generation
       spawn(name: "amber.http2.reader") { run_reader(generation) }
+    end
+
+    # Keeps the inline tunnel's view valid once its handler loses the right
+    # to read (a hand-off, the end of its inline serve): when the view may
+    # point into a read buffer Mica lent, the connection leaves that buffer
+    # to the collector, which frees it once the view is gone, and reads
+    # into another. A borrowed buffer it holds (`@lent_read_buffer`) never
+    # goes back to `BufferPool`; otherwise the bytes were read into the
+    # `ReadBuffer`, which a new one replaces. Runs under the lock, before
+    # any other fiber may read the socket. A hand-off is rare (a second
+    # stream, a send waiting for window, a handler working past the inline
+    # serve limit), so the buffer it costs is too.
+    private def keep_inline_tunnel_view_valid : Nil
+      body = @inline_tunnel.try &.request_body
+      return unless body && body.may_view_lent_bytes?
+      body.forget_lent_view
+      if @lent_read_buffer
+        @lent_read_buffer = nil
+      else
+        @read_buffer = ReadBuffer.new
+      end
     end
 
     # Gives the right to read back to the inline tunnel's handler when it is
