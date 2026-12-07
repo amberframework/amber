@@ -43,9 +43,13 @@ declare receives `406 Response Not Acceptable`.
 The `Accept` header is read as RFC 9110 describes: each declared format takes
 its quality (`q`) from the most specific media range that names it
 (`application/json` before `application/*` before `*/*`), a format with `q=0`
-is refused, and the declared format with the highest quality answers. On a
-tie, a type the client names outright wins, then the one listed first in the
-header, then the one declared first in the block. When the header accepts
+is refused, and the declared format with the highest quality answers. A range
+with parameters other than `q`, such as `text/html;level=1`, yields to a bare
+range of the same type, since declared formats carry no parameters; without a
+bare range it still applies. On a tie, a type the client names outright wins,
+then a `type/*` range over `*/*`, then the one listed first in the header,
+then the one declared first in the block. A malformed `q` value counts as a
+refusal, and a partial type name such as `json` matches nothing. When the header accepts
 none of the declared formats, the answer is `406`. Without an `Accept` header,
 or with `*/*`, the first declared format answers.
 

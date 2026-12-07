@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **`respond_with` ranks `type/*` above `*/*` and lets a bare media range
+  govern its type (follow-up to #1584, #1560).** When qualities tie, a
+  format matched by `type/*` now beats one matched only by `*/*`, so
+  `Accept: */*, text/*` serves HTML (as it did before #1584, and as Rails
+  and jshttp/negotiator do). A media range with parameters other than `q`
+  (`text/html;level=1;q=0`) no longer overrides a bare range of the same
+  type: with `text/html;level=1;q=0, text/html, application/json;q=0.5`,
+  HTML answers, per the example in RFC 9110 section 12.5.1. Without a bare
+  range the parameterized one still applies, so
+  `application/json; charset=utf-8` keeps selecting JSON.
+
+  #1584 also changed two answers that its entry below does not name. A
+  malformed `q` value (`q=high`, `q=0.5x`, `q=""`, an empty `q=`) now
+  counts as a refusal, and a partial type name (`Accept: json`, `text` or
+  `html`) no longer matches by substring. Both requests used to get `200`
+  and now get `406` when nothing else in the header is acceptable.
+
 - **`respond_with` negotiates the `Accept` header as RFC 9110 says (#1560).**
   A block that declares all six formats answers the sixth (`markdown`)
   again: the declaration order is now kept in 32 bits instead of 16, which
