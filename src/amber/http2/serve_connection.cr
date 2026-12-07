@@ -540,7 +540,9 @@ module Amber::HTTP2
     # output with a write still in flight (quarantined) is left to the
     # collector. Returns `true` when no write of the request was in flight
     # at the release; a response already retired repeats nothing and
-    # returns `true`.
+    # returns `true`. A finished stream goes through `#finish_stream`,
+    # which retires its response the same way under its one hold of the
+    # lock; this form is the one the spare and reuse specs drive directly.
     # collar: none, internal to a live connection; every path is driven by request_slot_http2_fuzz_spec.cr and response_reuse_spec.cr
     protected def give_back_response(response : StreamResponse, keeps_output : Bool = true) : Bool
       retire_response(response) do |output|
@@ -581,17 +583,18 @@ module Amber::HTTP2
     # Keeps *output*, released cleanly, as the connection's spare, or gives
     # it to the server's pool when the connection already holds one or is
     # over.
-    # collar: none, called only by #give_back_response; the spare cases of response_reuse_spec.cr and spare_output_safety_spec.cr drive it
+    # collar: none, called only by #give_back_response (#finish_stream uses #keeps_as_spare_output? under its own hold of the lock); the spare cases of response_reuse_spec.cr and spare_output_safety_spec.cr drive it
     private def keep_spare_output(output : StreamResponse::PooledStreamOutput) : Nil
-      is_kept = @lock.synchronize do
-        if @spare_output.nil? && !@is_over
-          @spare_output = output
-          true
-        else
-          false
-        end
-      end
+      is_kept = @lock.synchronize { keeps_as_spare_output?(output) }
       @response_pool.give_back_output(output) unless is_kept
+    end
+
+    # Takes *output* as the connection's spare when it holds none and is
+    # not over; returns whether it did. Runs under the lock.
+    private def keeps_as_spare_output?(output : StreamResponse::PooledStreamOutput) : Bool
+      return false unless @spare_output.nil? && !@is_over
+      @spare_output = output
+      true
     end
 
     # collar: none, called only by #take_response; the spare and slot cases of spare_output_safety_spec.cr and request_slot_http2_fuzz_spec.cr drive it
@@ -859,12 +862,30 @@ module Amber::HTTP2
       wake_writer
     end
 
-    # Called when *stream*'s handler fiber is done. Credits the request body
-    # it left unread; when the client is still sending one, the rest is
-    # credited and dropped as it arrives, up to `DISCARD_LIMIT_BYTESIZE`.
-    protected def release_stream(stream : Stream) : Nil
+    # Ends *stream* once its handler is done, with *response* (nil when the
+    # request was refused before it took one). It retires the response as
+    # `#give_back_response` does, keeping a cleanly released output as the
+    # connection's spare when *keeps_output*; credits the request body the
+    # handler left unread (when the client is still sending one, the rest
+    # is credited and dropped as it arrives, up to `DISCARD_LIMIT_BYTESIZE`);
+    # gives the request's header list back to the core; and closes the
+    # stream's wakeups. The lock is held once for all of it, not once per
+    # step: an HTTP/1.1 request takes no such lock at all.
+    # collar: none, called only by Stream#serve's ensure; every finish path is driven by request_slot_http2_fuzz_spec.cr and response_reuse_spec.cr, the tunnel hand-off by websocket_over_http2_spec.cr
+    protected def finish_stream(stream : Stream, response : StreamResponse?, keeps_output : Bool) : Nil
+      # A retired response writes nowhere; retiring it before taking the
+      # lock is safe, as the backstop (`#release_unfinished_responses`)
+      # may retire it again and that repeats nothing.
+      output_to_keep = nil
+      if response && (retired = response.retire)
+        output, released_cleanly = retired
+        output_to_keep = output if released_cleanly && keeps_output && output.is_a?(StreamResponse::PooledStreamOutput)
+      end
+      is_output_kept = false
       has_outbound_bytes = false
       @lock.synchronize do
+        @list_of_responses_in_flight.delete(response) if response
+        is_output_kept = keeps_as_spare_output?(output_to_keep) if output_to_keep
         if body = stream.request_body
           unread_bytesize = body.discard
           still_sending = body.accepts_data?
@@ -874,11 +895,20 @@ module Amber::HTTP2
           end
           body.mark_aborted
         end
+        # The request was built from these fields before the handler ran;
+        # the core decodes the next header block into the same list.
+        if list_of_request_headers = stream.take_list_of_request_headers
+          @core.give_back_header_list(list_of_request_headers) unless @is_over
+        end
         forget_stream(stream)
         close_when_idle
+        stream.close_wakeup
         # A stream whose handler wrote its own frames leaves nothing queued;
         # waking the writer for it would only cost a fiber switch.
         has_outbound_bytes = @core.outbound_bytes > 0 || @is_closing
+      end
+      if output_to_keep && !is_output_kept
+        @response_pool.give_back_output(output_to_keep)
       end
       wake_writer if has_outbound_bytes
     end
