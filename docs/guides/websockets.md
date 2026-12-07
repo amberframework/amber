@@ -187,6 +187,10 @@ Inside `on_connect`, you have access to:
 - `params` -- Request parameters
 - `context` -- The full HTTP::Server::Context
 
+When `on_connect` returns `false` (or raises), the connection is closed with close code 1008 and nothing else happens to it: it is never registered, none of its messages are read, it recovers no earlier connection and `on_disconnect` is not called for it.
+
+A channel authorizes a join in `handle_joined` by raising. The socket is then not subscribed to the topic, and the error goes to the channel's `on_error` and the socket's `handle_error` (with the context `"channel_join"`).
+
 ## Message Protocol
 
 Amber WebSockets use a JSON message protocol by default. Messages have this structure:
@@ -325,9 +329,28 @@ When a socket joins or leaves a channel, a `presence_diff` event is automaticall
 When a client disconnects and reconnects within the reconnection window (default: 60 seconds), Amber can recover the connection:
 
 1. The client reconnects with its `connection_id` as a query parameter
-2. The server looks up any buffered messages for that connection
-3. Buffered messages are sent to the client
-4. The `on_reconnect` callback is invoked
+2. `on_connect` decides whether the new connection is accepted, as for any connection
+3. The server checks that the earlier connection had the same owner (see `recovery_identity` below)
+4. Buffered messages are sent to the client
+5. The `on_reconnect` callback is invoked
+
+A connection that `on_connect` refuses recovers nothing, and the earlier connection stays recoverable for its owner. A connection that is accepted but is not the owner continues as a new connection with a `connection_id` of its own.
+
+Name the owner of a connection by overriding `recovery_identity`, so one signed-in user can never recover another user's connection:
+
+```crystal
+struct UserSocket < Amber::WebSockets::ClientSocket
+  def on_connect : Bool
+    !session["user_id"]?.nil?
+  end
+
+  def recovery_identity : String?
+    session["user_id"]?
+  end
+end
+```
+
+Without the override the `connection_id` alone, presented on an accepted connection, recovers it. Treat the `connection_id` as a secret of the client it was given to.
 
 ```javascript
 // Client-side reconnection (JavaScript)
