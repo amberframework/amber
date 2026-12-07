@@ -45,14 +45,17 @@ module Amber::DSL
         controller: {{controller.id.stringify}},
         action:     {{action.id.stringify}},
         verb:       %verb,
-        path:       {{resource}},
+        path:       "#{%route.scope}#{%route.resource}",
       })
     end
 
     macro namespace(scoped_namespace)
       scope.push({{scoped_namespace}})
-      {{yield}}
-      scope.pop
+      begin
+        {{yield}}
+      ensure
+        scope.pop
+      end
     end
 
     # Scopes all routes defined in the block to require the given constraint.
