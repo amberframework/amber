@@ -66,6 +66,8 @@ class HTTP2TestClient
   getter list_of_peer_settings = [] of H2::Setting
   # Receives once for each SETTINGS frame (not acknowledgments) the server sent.
   getter settings_received = Channel(Nil).new(8)
+  # PING acknowledgments received from the server.
+  getter ping_acknowledgment_count = Atomic(Int32).new(0)
   # DATA bytes received on all streams.
   getter received_data_bytesize = Atomic(Int32).new(0)
   # Whether the server's PINGs are answered as they arrive.
@@ -184,8 +186,9 @@ class HTTP2TestClient
   end
 
   # Sends *body* on *stream_id* as DATA frames of at most 16 KiB, the last
-  # with END_STREAM, waiting whenever the server's windows are spent.
-  def send_body(stream_id : Int32, body : Bytes) : Nil
+  # with END_STREAM unless *ends_stream* is false, waiting whenever the
+  # server's windows are spent.
+  def send_body(stream_id : Int32, body : Bytes, ends_stream : Bool = true) : Nil
     offset = 0
     loop do
       size = 0
@@ -200,7 +203,7 @@ class HTTP2TestClient
         next
       end
       last = offset + size == body.size
-      write_frame(H2::DataFrame.new(stream_id.to_u32, body[offset, size], end_stream: last))
+      write_frame(H2::DataFrame.new(stream_id.to_u32, body[offset, size], end_stream: last && ends_stream))
       offset += size
       break if last
     end
@@ -336,7 +339,9 @@ class HTTP2TestClient
       else
       end
     elsif frame.is_a?(H2::PingFrame)
-      unless frame.ack?
+      if frame.ack?
+        @ping_acknowledgment_count.add(1)
+      else
         if answers_pings?
           write_frame_quietly(H2::PingFrame.new(frame.opaque_data, ack: true))
         else

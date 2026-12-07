@@ -12,7 +12,10 @@ license: MIT
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.8.0"
+    # Unreleased: card H2F-3 (branch perf/h2f-3-data-frame-header-for-direct-send,
+    # Connection#take_data_frame_header_for_direct_send); moves to the release
+    # tag (0.9.0) once out.
+    commit: 1d3b7aa70eb5a098ccef75a20327ce3af6a9a548
   beryl:
     github: amberframework/beryl
     version: "0.2.8"

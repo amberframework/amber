@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **An outbound WebSocket message over HTTP/2 is copied twice and takes
+  two locks, as over HTTP/1.1.** `BoundedProtocol` hands a flushed server
+  frame (header and payload) to `StreamTunnel#write_message` in one call;
+  with nothing buffered in the tunnel, `ServeConnection#send_frame_directly`
+  takes the connection's lock once, checks the stream, the right to write
+  and the outbound queue, and has Mica 0.9.0's
+  `Connection#take_data_frame_header_for_direct_send` debit both send
+  windows and write the DATA frame header. The sender then writes the
+  frame header with the WebSocket header, then the payload, straight to
+  the socket and flushes once (one TLS record, one write). The payload is
+  copied only by Beryl (pending plaintext, then the seal); the right to
+  write is given up without the lock: an atomic flag, which every fiber
+  that wants the writer sets before it looks at the right, tells the
+  direct sender to write what queued meanwhile. A message that does not
+  fit the windows or the peer's frame size, or arrives while frames are
+  queued or another fiber writes, takes the buffered path as before.
+  Measured on a loopback TLS tunnel (`benchmarks/h2_tunnel_send_count.cr`),
+  per 2,508-byte message: lock takes outside Beryl 15 to 2, payload
+  copies 5 to 2; per 36-byte message: 14 to 2 and 6 to 3 (Beryl's AES-GCM
+  copies a short record once more, on HTTP/1.1 too). Amber pins Mica to
+  the unreleased commit 1d3b7aa7 until 0.9.0 is out.
 - **A WebSocket over HTTP/2 holds about what one over HTTP/1.1 holds.**
   Three changes cut what each tunnel connection keeps between messages:
   - The 32 KiB response output a stream retires when it becomes a tunnel

@@ -39,6 +39,36 @@ module Amber
         info
       end
 
+      # Sends one frame, as `HTTP::WebSocket::Protocol#send` does. Over an
+      # HTTP/2 tunnel (`Amber::HTTP2::StreamTunnel`), a flushed server frame
+      # goes to the tunnel whole, its header and its payload in one call
+      # (`StreamTunnel#write_message`), so the connection can write it to
+      # the socket as one DATA frame without copying the payload. On any
+      # other IO, unflushed and masked (client) frames are written as the
+      # standard library writes them.
+      def send(data : Bytes, opcode : HTTP::WebSocket::Protocol::Opcode,
+               flags : HTTP::WebSocket::Protocol::Flags = HTTP::WebSocket::Protocol::Flags::FINAL,
+               flush : Bool = true) : Nil
+        io = @io
+        return super unless flush && !@masked && io.is_a?(Amber::HTTP2::StreamTunnel)
+        head = uninitialized StaticArray(UInt8, 10)
+        head[0] = flags.value | opcode.value
+        payload_bytesize = data.size
+        head_bytesize = if payload_bytesize <= 125
+                          head[1] = payload_bytesize.to_u8
+                          2
+                        elsif payload_bytesize <= UInt16::MAX
+                          head[1] = 126_u8
+                          IO::ByteFormat::NetworkEndian.encode(payload_bytesize.to_u16, head.to_slice[2, 2])
+                          4
+                        else
+                          head[1] = 127_u8
+                          IO::ByteFormat::NetworkEndian.encode(payload_bytesize.to_u64, head.to_slice[2, 8])
+                          10
+                        end
+        io.write_message(head.to_slice[0, head_bytesize], data)
+      end
+
       # Sends a close frame, as `HTTP::WebSocket::Protocol#close` does. When
       # the frame cannot be written, the wire is dead: this closes the wire
       # itself, even though the server owns it (`sync_close: false`), so the
