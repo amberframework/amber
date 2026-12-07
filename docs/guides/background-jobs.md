@@ -82,6 +82,19 @@ The `require "./jobs/**"` entry in `src/my_app.cr` is the normal application
 placement; the registration line stays beside the job class so it cannot be
 loaded without registering its deserializer and retry policy.
 
+A job is registered under its fully qualified class name, the same name
+`enqueue` records in the envelope, so registering inside a module works:
+
+```crystal
+module Billing
+  class ChargeJob < Amber::Jobs::Job
+    # ...
+  end
+
+  Amber::Jobs.register(ChargeJob) # registered as "Billing::ChargeJob"
+end
+```
+
 ### Customizing Queue and Retry Behavior
 
 Override class methods to customize per-job behavior:
@@ -109,7 +122,8 @@ class CriticalNotification < Amber::Jobs::Job
     5
   end
 
-  # Override the retry backoff strategy (default: exponential 2^attempt seconds)
+  # Override the retry backoff strategy (default: exponential 2^attempt
+  # seconds, with the exponent capped at 30)
   def self.retry_backoff(attempt : Int32) : Time::Span
     (attempt * 10).seconds  # Linear backoff: 10s, 20s, 30s, ...
   end
@@ -183,7 +197,9 @@ end
 
 ### YAML Configuration
 
-Jobs can also be configured via your environment YAML files:
+`Amber::Jobs.configuration` starts from the `jobs:` section of your environment
+YAML file; changes made in code afterward (`Amber::Jobs.configure` or
+`Amber::Server.configure`) take precedence:
 
 ```yaml
 jobs:
@@ -243,7 +259,7 @@ process.
 
 ## Scheduler
 
-The Scheduler runs in a background fiber and periodically checks for delayed or scheduled jobs that are ready to execute. In the `MemoryQueueAdapter`, scheduled job promotion also happens during dequeue, so the scheduler serves as an additional safety check.
+The Scheduler runs in a background fiber and, on each tick, calls the adapter's `promote_due_jobs` to move scheduled jobs whose time has come into their queues. `enqueue(delay:)` and worker retries reach the adapter through `schedule`. In the `MemoryQueueAdapter`, scheduled job promotion also happens during dequeue.
 
 ```crystal
 scheduler = Amber::Jobs::Scheduler.new(
@@ -344,6 +360,9 @@ Amber::Jobs.adapter = RedisQueueAdapter.new(Redis::Client.new)
 | `retry_failed(id)` | Re-enqueue a failed job |
 | `dead_jobs` | Return all dead jobs |
 | `all_jobs` | Return all tracked jobs |
+| `mark_dead(id, error)` | Optional: mark a job dead (default: `mark_failed(id, error)`) |
+| `mark_completed(envelope)`, `mark_dead(envelope, error)` | Optional: record the envelope the worker ran, with its attempts and error (default: forward to the id-based method) |
+| `promote_due_jobs` | Optional: move due scheduled jobs into their queues; the Scheduler calls it each tick (default: nothing) |
 | `close` | Optional cleanup on shutdown |
 | `healthy?` | Optional health check (default: true) |
 
@@ -360,7 +379,7 @@ Amber::Jobs.stop
 Amber::Jobs.reset
 ```
 
-When `is_auto_start_enabled` is true in configuration, `Amber::Jobs.start` is called automatically when the Amber server starts.
+When `is_auto_start_enabled` is true in configuration (`jobs.auto_start: true` in YAML), `Amber::Server#start` calls `Amber::Jobs.auto_start`, which starts the jobs system before the server takes requests. Calling `Amber::Jobs.start` while the system is running does nothing.
 
 ## Testing Jobs
 

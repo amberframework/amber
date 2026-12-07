@@ -7,7 +7,17 @@ module Amber::Jobs
   #
   # ## Usage
   #
-  # Configuration is typically set through `Amber::Server.configure`:
+  # `Amber::Jobs.configuration` starts from the `jobs:` section of the
+  # environment's settings file (and its `AMBER_JOBS_*` overrides):
+  #
+  # ```yaml
+  # jobs:
+  #   workers: 2
+  #   queues: [critical, default]
+  #   auto_start: true
+  # ```
+  #
+  # Code can change it afterward, typically through `Amber::Server.configure`:
   #
   # ```
   # Amber::Server.configure do |app|
@@ -59,6 +69,19 @@ module Amber::Jobs
     property? is_auto_start_enabled : Bool = false
 
     def initialize
+    end
+
+    # Builds a configuration from the typed `jobs:` settings section.
+    def self.from_settings(jobs_settings : Amber::Configuration::JobsConfig) : self
+      configuration = new
+      configuration.adapter = jobs_settings.adapter_symbol
+      configuration.list_of_queues = jobs_settings.queues.dup
+      configuration.number_of_workers = jobs_settings.workers
+      configuration.is_work_stealing_enabled = jobs_settings.work_stealing
+      configuration.polling_interval = jobs_settings.polling_interval
+      configuration.scheduler_interval = jobs_settings.scheduler_interval
+      configuration.is_auto_start_enabled = jobs_settings.auto_start
+      configuration
     end
 
     # Convenience setter that accepts an array of strings for queue names.

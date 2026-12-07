@@ -58,7 +58,34 @@ module Amber::Jobs
     # Returns all jobs across all queues. Useful for monitoring and inspection.
     abstract def all_jobs : Array(JobEnvelope)
 
-    # Optional lifecycle methods with default implementations
+    # Optional methods with default implementations.
+
+    # Marks a job as dead (it will not be retried), recording the error
+    # message. Adapters without a separate dead set inherit this default,
+    # which records the job as failed.
+    def mark_dead(id : String, error : String) : Nil
+      mark_failed(id, error)
+    end
+
+    # Records a completed job from the envelope the worker ran, which carries
+    # its attempt count and status. The default forwards to
+    # `mark_completed(id)`; adapters that store envelope state override it.
+    def mark_completed(envelope : JobEnvelope) : Nil
+      mark_completed(envelope.id)
+    end
+
+    # Records a dead job from the envelope the worker ran, which carries its
+    # attempt count, status and error. The default forwards to
+    # `mark_dead(id, error)`; adapters that store envelope state override it.
+    def mark_dead(envelope : JobEnvelope, error : String) : Nil
+      mark_dead(envelope.id, error)
+    end
+
+    # Moves every scheduled job whose time has come into its queue. The
+    # `Scheduler` calls this on each tick. The default does nothing, for
+    # adapters that hand out due scheduled jobs from `dequeue` on their own.
+    def promote_due_jobs : Nil
+    end
 
     # Called when the adapter is being shut down.
     # Override this method to perform cleanup operations.

@@ -52,3 +52,27 @@ describe Amber::Jobs::Scheduler do
     end
   end
 end
+
+describe "Amber::Jobs::Scheduler#tick" do
+  it "promotes a scheduled job whose time has come into its queue" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    envelope = Amber::Jobs::JobEnvelope.new(job_class: "DueJob", payload: "{}")
+    adapter.schedule(envelope, at: Time.utc - 1.second)
+
+    Amber::Jobs::Scheduler.new(adapter: adapter).tick
+
+    adapter.size("default").should eq(1)
+    adapter.scheduled_size.should eq(0)
+  end
+
+  it "leaves a scheduled job whose time has not come in the scheduled set" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    envelope = Amber::Jobs::JobEnvelope.new(job_class: "LaterJob", payload: "{}")
+    adapter.schedule(envelope, at: Time.utc + 1.minute)
+
+    Amber::Jobs::Scheduler.new(adapter: adapter).tick
+
+    adapter.size("default").should eq(0)
+    adapter.scheduled_size.should eq(1)
+  end
+end

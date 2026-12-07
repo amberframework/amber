@@ -9,6 +9,11 @@ require "./jobs/job"
 module Amber::Jobs
   Log = ::Log.for(self)
 
+  # The largest exponent the default retry backoff uses. 2^30 seconds is the
+  # largest power of two an `Int32` holds; later attempts wait that long
+  # again instead of overflowing.
+  MAX_BACKOFF_EXPONENT = 30
+
   # The global job registry maps job class names to deserialization procs.
   # Jobs register themselves using the `Amber::Jobs.register` macro.
   @@job_registry = Hash(String, Proc(String, Job)).new
@@ -39,13 +44,17 @@ module Amber::Jobs
     @@adapter = adapter
   end
 
-  # Returns the current configuration, creating a default if none exists.
+  # Returns the current configuration. On first read it is built from the
+  # `jobs:` section of the application settings (with any `AMBER_JOBS_*`
+  # overrides), so code that changes it afterward, such as a
+  # `Amber::Server.configure` block, takes precedence over the YAML.
   def self.configuration : Configuration
-    @@configuration ||= Configuration.new
+    @@configuration ||= Configuration.from_settings(Amber.settings.jobs_v2)
   end
 
-  # Sets the configuration directly.
-  def self.configuration=(config : Configuration)
+  # Sets the configuration directly. Setting `nil` makes the next read build
+  # it from the application settings again.
+  def self.configuration=(config : Configuration?)
     @@configuration = config
   end
 
@@ -64,12 +73,16 @@ module Amber::Jobs
   # ```
   # Amber::Jobs.register(MyJob)
   # ```
+  #
+  # The job is registered under its fully qualified name (`Billing::ChargeJob`
+  # for a `ChargeJob` registered inside `module Billing`), which is the name
+  # `Job#enqueue` records in the envelope.
   macro register(job_class)
-    Amber::Jobs.register_job({{job_class.stringify}}) do |payload|
+    Amber::Jobs.register_job({{job_class}}.name) do |payload|
       {{job_class}}.from_json(payload).as(Amber::Jobs::Job)
     end
 
-    Amber::Jobs.register_retry_backoff({{job_class.stringify}}) do |attempt|
+    Amber::Jobs.register_retry_backoff({{job_class}}.name) do |attempt|
       {{job_class}}.retry_backoff(attempt)
     end
   end
@@ -91,8 +104,15 @@ module Amber::Jobs
     if policy = @@retry_backoff_registry[class_name]?
       policy.call(attempt)
     else
-      (2 ** attempt).seconds
+      exponential_backoff(attempt)
     end
+  end
+
+  # Amber's default retry delay: 2^attempt seconds, with the exponent kept
+  # between 0 and `MAX_BACKOFF_EXPONENT`.
+  def self.exponential_backoff(attempt : Int32) : Time::Span
+    exponent = attempt.clamp(0, MAX_BACKOFF_EXPONENT)
+    (2_i64 ** exponent).seconds
   end
 
   # Deserializes a job from its class name and JSON payload.
@@ -112,9 +132,11 @@ module Amber::Jobs
   # Starts the background jobs system.
   #
   # Spawns the configured number of workers and starts the scheduler.
-  # This is typically called automatically when the Amber server starts
-  # if `is_auto_start_enabled` is true in the configuration.
+  # `Amber::Server#start` calls it through `auto_start` when
+  # `is_auto_start_enabled` is true in the configuration (`jobs.auto_start`
+  # in the YAML). Calling it while the system is running does nothing.
   def self.start : Nil
+    return if running?
     config = configuration
 
     # Start workers
@@ -148,6 +170,22 @@ module Amber::Jobs
     @@scheduler.try(&.start)
 
     Log.info { "Background jobs system started with #{@@list_of_workers.size} worker(s)" }
+  end
+
+  # Starts the background jobs system when the configuration enables auto
+  # start. `Amber::Server#start` calls this before it takes requests.
+  def self.auto_start : Nil
+    start if configuration.is_auto_start_enabled?
+  end
+
+  # Returns true while workers started by `start` are running.
+  def self.running? : Bool
+    !@@list_of_workers.empty?
+  end
+
+  # Returns how many workers `start` started, work-stealing worker included.
+  def self.number_of_running_workers : Int32
+    @@list_of_workers.size
   end
 
   # Stops all workers and the scheduler.

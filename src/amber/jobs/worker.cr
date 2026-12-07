@@ -130,14 +130,14 @@ module Amber::Jobs
         unless job
           error_message = "Unable to deserialize job class: #{envelope.job_class}"
           Log.error { error_message }
-          @adapter.mark_dead(envelope.id, error_message) if @adapter.responds_to?(:mark_dead)
-          @adapter.mark_failed(envelope.id, error_message)
+          envelope.mark_as_dead(error_message)
+          @adapter.mark_dead(envelope, error_message)
           return
         end
 
         job.perform
         envelope.mark_as_completed
-        @adapter.mark_completed(envelope.id)
+        @adapter.mark_completed(envelope)
         @jobs_processed += 1
 
         Log.debug { "Job #{envelope.id} (#{envelope.job_class}) completed successfully" }
@@ -148,8 +148,10 @@ module Amber::Jobs
 
     # Handles a job execution failure.
     #
-    # If the job has not exceeded its max retries, it is re-enqueued with
-    # exponential backoff. Otherwise, it is marked as dead.
+    # If the job has not exceeded its max retries, it is handed to the
+    # adapter's `schedule` to run again after its backoff. Otherwise, it is
+    # marked as dead. Either way the adapter receives the envelope with its
+    # attempt count and error.
     private def handle_failure(envelope : JobEnvelope, exception : Exception) : Nil
       error_message = "#{exception.class}: #{exception.message}"
 
@@ -157,17 +159,13 @@ module Amber::Jobs
 
       if envelope.has_exceeded_max_retries?
         envelope.mark_as_dead(error_message)
-        if @adapter.responds_to?(:mark_dead)
-          @adapter.mark_dead(envelope.id, error_message)
-        else
-          @adapter.mark_failed(envelope.id, error_message)
-        end
+        @adapter.mark_dead(envelope, error_message)
         Log.error { "Job #{envelope.id} (#{envelope.job_class}) is dead after #{envelope.attempts} attempts" }
       else
-        # Calculate backoff and re-enqueue
         backoff = calculate_backoff(envelope)
         envelope.schedule_retry(backoff)
-        @adapter.enqueue(envelope)
+        envelope.last_error = error_message
+        @adapter.schedule(envelope, envelope.scheduled_at)
 
         Log.info { "Job #{envelope.id} (#{envelope.job_class}) scheduled for retry in #{backoff}" }
       end
@@ -175,10 +173,14 @@ module Amber::Jobs
 
     # Calculates the retry backoff for a given envelope.
     #
-    # Attempts to use the job class's custom backoff strategy if available,
-    # falling back to the default exponential backoff (2^attempts seconds).
+    # Uses the job class's backoff strategy. If that strategy raises, the
+    # error is logged and Amber's default exponential backoff is used, so the
+    # job is still retried instead of dropped.
     private def calculate_backoff(envelope : JobEnvelope) : Time::Span
       Amber::Jobs.retry_backoff(envelope.job_class, envelope.attempts)
+    rescue ex
+      Log.error(exception: ex) { "Retry backoff for #{envelope.job_class} raised; using the default backoff" }
+      Amber::Jobs.exponential_backoff(envelope.attempts)
     end
 
     # Returns true if the HTTP server has no pending requests.

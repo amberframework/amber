@@ -319,3 +319,59 @@ describe Amber::Jobs::MemoryQueueAdapter do
     end
   end
 end
+
+describe "Amber::Jobs::MemoryQueueAdapter tracked state" do
+  it "shows a job marked failed as Failed with its error in all_jobs" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+    adapter.enqueue(envelope)
+    adapter.dequeue("default")
+
+    adapter.mark_failed(envelope.id, "Timeout")
+
+    tracked = adapter.all_jobs.first
+    tracked.status.should eq(Amber::Jobs::JobEnvelope::Status::Failed)
+    tracked.last_error.should eq("Timeout")
+  end
+
+  it "shows a job marked dead as Dead with its error in all_jobs" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+    adapter.enqueue(envelope)
+    adapter.dequeue("default")
+
+    adapter.mark_dead(envelope.id, "Max retries exceeded")
+
+    tracked = adapter.all_jobs.first
+    tracked.status.should eq(Amber::Jobs::JobEnvelope::Status::Dead)
+    tracked.last_error.should eq("Max retries exceeded")
+  end
+
+  it "shows a job marked completed as Completed in all_jobs" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+    adapter.enqueue(envelope)
+    adapter.dequeue("default")
+
+    adapter.mark_completed(envelope.id)
+
+    adapter.all_jobs.first.status.should eq(Amber::Jobs::JobEnvelope::Status::Completed)
+  end
+
+  it "shows a retried failed job as Pending in all_jobs and in its queue" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    envelope = Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}")
+    adapter.enqueue(envelope)
+    adapter.dequeue("default")
+    adapter.mark_failed(envelope.id, "Timeout")
+
+    adapter.retry_failed(envelope.id)
+
+    adapter.all_jobs.first.status.should eq(Amber::Jobs::JobEnvelope::Status::Pending)
+    if queued = adapter.dequeue("default")
+      queued.status.should eq(Amber::Jobs::JobEnvelope::Status::Pending)
+    else
+      fail "the retried job was not back in its queue"
+    end
+  end
+end

@@ -148,3 +148,116 @@ describe Amber::Jobs::Job do
     end
   end
 end
+
+module JobsSpecBilling
+  class NamespacedChargeJob < Amber::Jobs::Job
+    include JSON::Serializable
+
+    property amount_in_cents : Int32
+
+    def initialize(@amount_in_cents : Int32)
+    end
+
+    def perform
+    end
+  end
+
+  # Registered from inside the module, where the bare name resolves.
+  Amber::Jobs.register(NamespacedChargeJob)
+end
+
+# Records which adapter entry point a job reached.
+class EntryPointSpyAdapter < Amber::Jobs::QueueAdapter
+  getter list_of_enqueued = [] of Amber::Jobs::JobEnvelope
+  getter list_of_scheduled = [] of {Amber::Jobs::JobEnvelope, Time}
+
+  def enqueue(envelope : Amber::Jobs::JobEnvelope) : Nil
+    @list_of_enqueued << envelope
+  end
+
+  def dequeue(queue : String) : Amber::Jobs::JobEnvelope?
+    nil
+  end
+
+  def schedule(envelope : Amber::Jobs::JobEnvelope, at : Time) : Nil
+    @list_of_scheduled << {envelope, at}
+  end
+
+  def size(queue : String) : Int32
+    0
+  end
+
+  def clear(queue : String) : Nil
+  end
+
+  def mark_completed(id : String) : Nil
+  end
+
+  def mark_failed(id : String, error : String) : Nil
+  end
+
+  def mark_dead(id : String, error : String) : Nil
+  end
+
+  def retry_failed(id : String) : Nil
+  end
+
+  def dead_jobs : Array(Amber::Jobs::JobEnvelope)
+    [] of Amber::Jobs::JobEnvelope
+  end
+
+  def all_jobs : Array(Amber::Jobs::JobEnvelope)
+    [] of Amber::Jobs::JobEnvelope
+  end
+end
+
+describe "Amber::Jobs.register" do
+  it "registers a job declared inside a module under the name its envelope records" do
+    Amber::Jobs.adapter = Amber::Jobs::MemoryQueueAdapter.new
+    envelope = JobsSpecBilling::NamespacedChargeJob.new(amount_in_cents: 100).enqueue
+
+    envelope.job_class.should eq("JobsSpecBilling::NamespacedChargeJob")
+    job = Amber::Jobs.deserialize(envelope.job_class, envelope.payload)
+    job.should be_a(JobsSpecBilling::NamespacedChargeJob)
+    if charge = job.as?(JobsSpecBilling::NamespacedChargeJob)
+      charge.amount_in_cents.should eq(100)
+    end
+  end
+end
+
+describe "Amber::Jobs::Job#enqueue entry point" do
+  it "hands an immediate job to the adapter's enqueue" do
+    spy = EntryPointSpyAdapter.new
+    Amber::Jobs.adapter = spy
+
+    SimpleTestJob.new(name: "now").enqueue
+
+    spy.list_of_enqueued.size.should eq(1)
+    spy.list_of_scheduled.size.should eq(0)
+  end
+
+  it "hands a delayed job to the adapter's schedule with its run time" do
+    spy = EntryPointSpyAdapter.new
+    Amber::Jobs.adapter = spy
+
+    before = Time.utc
+    SimpleTestJob.new(name: "later").enqueue(delay: 5.minutes)
+
+    spy.list_of_enqueued.size.should eq(0)
+    spy.list_of_scheduled.size.should eq(1)
+    _, run_at = spy.list_of_scheduled.first
+    run_at.should be_close(before + 5.minutes, 1.second)
+  end
+end
+
+describe "Amber::Jobs default retry backoff" do
+  it "doubles through attempt 30, the last power of two an Int32 holds" do
+    SimpleTestJob.retry_backoff(30).should eq((2_i64 ** 30).seconds)
+  end
+
+  it "stays bounded at attempt 31 and beyond instead of overflowing" do
+    SimpleTestJob.retry_backoff(31).should eq(SimpleTestJob.retry_backoff(30))
+    SimpleTestJob.retry_backoff(64).should eq(SimpleTestJob.retry_backoff(30))
+    Amber::Jobs.retry_backoff("UnregisteredJob", 31).should eq(SimpleTestJob.retry_backoff(30))
+  end
+end
