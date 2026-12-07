@@ -6,7 +6,11 @@ private def negotiate(action : String, accept : String)
   request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => accept})
   context = create_context(request)
   controller = ResponsesController.new(context)
-  body = action == "show" ? controller.show : controller.html_only
+  body = case action
+         when "show"     then controller.show
+         when "markdown" then controller.markdown_response
+         else                 controller.html_only
+         end
   {context.response.status_code, context.response.headers["Content-Type"]?, body}
 end
 
@@ -59,6 +63,21 @@ module Amber::Controller
       content.html("<p>hi</p>")
 
       content.type.should eq "text/markdown; charset=utf-8"
+    end
+
+    it "sends each format as its media type and parameters" do
+      {
+        Helpers::Responders::Content::TYPE[:html],
+        Helpers::Responders::Content::TYPE[:xml],
+        Helpers::Responders::Content::TYPE[:js],
+        Helpers::Responders::Content::TYPE[:json],
+        Helpers::Responders::Content::TYPE[:text],
+        Helpers::Responders::Content::TYPE[:markdown],
+      }.each_with_index do |content_type, id|
+        media_type = Helpers::Responders::Content::MEDIA_TYPES[id]
+        parameters = Helpers::Responders::Content::MEDIA_TYPE_PARAMETERS[id]
+        content_type.should eq(parameters.empty? ? media_type : "#{media_type}; #{parameters}")
+      end
     end
 
     it "selects every one of six declared formats by its media type" do
@@ -189,10 +208,32 @@ module Amber::Controller
       content_type.should eq "application/json; charset=utf-8"
     end
 
-    it "reads parameters after q as extensions, not media type parameters" do
+    it "ignores parameters after the weight" do
       status, content_type, _ = negotiate("show", "text/html;q=0;charset=utf-8, application/json")
       status.should eq 200
       content_type.should eq "application/json; charset=utf-8"
+    end
+
+    it "lets a range with the parameters json is sent with refuse json over a bare range" do
+      status, content_type, _ = negotiate("show", "application/json;charset=utf-8;q=0, application/json, text/html;q=0.5")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "compares parameter names and values without regard to case or quotes" do
+      status, content_type, _ = negotiate("show", %(application/json; Charset="UTF-8"; q=0, application/json, text/html;q=0.5))
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
+    it "answers 406 when markdown's own charset range refuses it over a bare range" do
+      status, _, _ = negotiate("markdown", "text/markdown;charset=utf-8;q=0, text/markdown")
+      status.should eq 406
+    end
+
+    it "lets type/* govern a type over a range with a parameter the format lacks" do
+      status, _, _ = negotiate("html_only", "text/html;level=1, text/*;q=0")
+      status.should eq 406
     end
 
     it "answers 406 for a partial type name" do

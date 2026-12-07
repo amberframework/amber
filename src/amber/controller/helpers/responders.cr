@@ -23,6 +23,13 @@ module Amber::Controller::Helpers
       # these.
       MEDIA_TYPES = {"text/html", "application/xml", "text/javascript", "application/json", "text/plain", "text/markdown"}
 
+      # :nodoc:
+      # The media type parameters each response format is sent with,
+      # indexed like `MEDIA_TYPES`: `MEDIA_TYPES[id]`, then `; ` and these
+      # when present, is the format's value in `TYPE`. A media range's
+      # parameters are compared with these.
+      MEDIA_TYPE_PARAMETERS = {"", "", "", "charset=utf-8", "", "charset=utf-8"}
+
       # Expanded in a macro block so the count is a literal that
       # `StaticArray(Int32, FORMAT_COUNT)` accepts.
       {% begin %}
@@ -108,14 +115,16 @@ module Amber::Controller::Helpers
       # section 12.5.1 describes, or nil when it accepts none (a 406).
       #
       # Each declared format takes its quality from the most specific media
-      # range that matches it: an exact type beats the same type with
-      # parameters other than `q` (such as `text/html;level=1`, since no
-      # format carries parameters), which beats `type/*`, which beats `*/*`.
-      # A format with quality 0 is never chosen. Among the rest the highest
-      # quality wins, then the format whose range names it (with or without
-      # parameters) over `type/*` over `*/*`, then the format whose range comes first in the request, then the
-      # format declared first. Without any media range (no Accept header, or
-      # an empty one) the first declared format answers.
+      # range that matches it. From most to least specific: the type with
+      # parameters the format is sent with (`application/json;charset=utf-8`
+      # for `json`), the bare type, `type/*`, `*/*`, and last the type with a
+      # parameter the format lacks (`text/html;level=1` for `html`), which
+      # counts only when nothing else matches. A format with quality 0 is
+      # never chosen. Among the rest the highest quality wins, then the
+      # format whose range names its type over `type/*` over `*/*`, then the
+      # format whose range comes first in the request, then the format
+      # declared first. Without any media range (no Accept header, or an
+      # empty one) the first declared format answers.
       private def select_type : String?
         raise "You must define at least one response_type." if @response_count == 0
         requested = @requested_responses
@@ -185,7 +194,15 @@ module Amber::Controller::Helpers
       private struct Negotiation
         WILDCARD_MEDIA_RANGE = "*/*".to_slice
 
-        @specificity_by_slot = StaticArray(Int32, FORMAT_COUNT).new(-1)
+        # How specifically a media range names a format (see `specificity`).
+        NO_MATCH                     = -1
+        TYPE_WITH_FOREIGN_PARAMETERS =  0
+        ANY_TYPE                     =  1
+        ANY_SUBTYPE                  =  2
+        BARE_TYPE                    =  3
+        TYPE_WITH_FORMAT_PARAMETERS  =  4
+
+        @specificity_by_slot = StaticArray(Int32, FORMAT_COUNT).new(NO_MATCH)
         @quality_by_slot = StaticArray(Int32, FORMAT_COUNT).new(0)
         @position_by_slot = StaticArray(Int32, FORMAT_COUNT).new(0)
         @media_range_count = 0
@@ -197,9 +214,8 @@ module Amber::Controller::Helpers
           @media_range_count > 0
         end
 
-        # Reads the comma-separated media ranges of *accept*, each with an
-        # optional `;q=` weight. A range with parameters other than `q`
-        # matches its type less specifically than the bare type does.
+        # Reads the comma-separated media ranges of *accept*, each with
+        # optional media type parameters and an optional `;q=` weight.
         def read(accept : String) : Nil
           header = accept.to_slice
           segment_start = 0
@@ -212,8 +228,12 @@ module Amber::Controller::Helpers
             media_range = Negotiation.trim(parameters_index ? segment[0, parameters_index] : segment)
             next if media_range.empty?
 
-            quality, has_other_parameters = parameters_index ? Negotiation.read_parameters(segment[parameters_index + 1..]) : {1000, false}
-            score(media_range, quality, has_other_parameters, @media_range_count)
+            if parameters_index
+              quality, range_parameters = Negotiation.read_parameters(segment[parameters_index + 1..])
+            else
+              quality, range_parameters = 1000, Bytes.empty
+            end
+            score(media_range, range_parameters, quality, @media_range_count)
             @media_range_count += 1
           end
         end
@@ -242,16 +262,18 @@ module Amber::Controller::Helpers
         end
 
         # How a matching range ranks when qualities tie between formats: a
-        # named type, with or without parameters, over `type/*` over `*/*`.
+        # range that names the type (with any parameters) over `type/*` over
+        # `*/*`.
         def self.range_rank(specificity : Int32) : Int32
-          Math.min(specificity, 2)
+          names_the_type = specificity == TYPE_WITH_FOREIGN_PARAMETERS || specificity == TYPE_WITH_FORMAT_PARAMETERS
+          names_the_type ? BARE_TYPE : specificity
         end
 
-        private def score(media_range : Bytes, quality : Int32, has_other_parameters : Bool, position : Int32) : Nil
+        private def score(media_range : Bytes, range_parameters : Bytes, quality : Int32, position : Int32) : Nil
           slot = 0_u8
           while slot < @response_count
             id = Content.format_id_at(@response_order, slot)
-            specificity = Negotiation.specificity(media_range, MEDIA_TYPES[id].to_slice, has_other_parameters)
+            specificity = Negotiation.specificity(media_range, range_parameters, MEDIA_TYPES[id].to_slice, MEDIA_TYPE_PARAMETERS[id].to_slice)
             if specificity > @specificity_by_slot[slot]
               @specificity_by_slot[slot] = specificity
               @quality_by_slot[slot] = quality
@@ -261,52 +283,96 @@ module Amber::Controller::Helpers
           end
         end
 
-        # How specifically *media_range* names *media_type*: 3 for the type
-        # itself, 2 for the type with parameters other than `q`
-        # (*has_other_parameters*), 1 for `type/*`, 0 for `*/*`, -1 when it
-        # does not match. Media types compare without regard to case.
+        # How specifically a media range (*media_range* with
+        # *range_parameters*) names a format sent as *media_type* with
+        # *format_parameters*: one of the constants below, highest first.
+        # Media types and parameters compare without regard to case.
         #
-        # RFC 9110 gives a parameterized range such as `text/html;level=1`
-        # precedence only for a representation with those parameters, so a
-        # bare `text/html` range governs the plain `text/html` format. With
-        # no bare range, the parameterized one still applies, so
-        # `application/json; charset=utf-8` keeps selecting JSON.
-        def self.specificity(media_range : Bytes, media_type : Bytes, has_other_parameters : Bool) : Int32
-          return (has_other_parameters ? 2 : 3) if same_ascii_text?(media_range, media_type)
-          return 0 if media_range == WILDCARD_MEDIA_RANGE
+        # RFC 9110 section 12.5.1 lets `text/html;level=1` take precedence
+        # only for a representation with `level=1`, so the bare `text/html`
+        # range governs Amber's plain `text/html`, and `text/*` or `*/*` do
+        # too. A range whose parameters all appear on the format, such as
+        # `application/json;charset=utf-8` for `json`, is the most specific
+        # match. A range with a parameter the format lacks still applies
+        # when nothing else matches, so `text/html;level=1` alone selects
+        # `html`.
+        def self.specificity(media_range : Bytes, range_parameters : Bytes, media_type : Bytes, format_parameters : Bytes) : Int32
+          if same_ascii_text?(media_range, media_type)
+            return BARE_TYPE if range_parameters.empty?
+            return TYPE_WITH_FORMAT_PARAMETERS if all_parameters_present?(range_parameters, format_parameters)
+            return TYPE_WITH_FOREIGN_PARAMETERS
+          end
+          return ANY_TYPE if media_range == WILDCARD_MEDIA_RANGE
 
           slash_index = media_type.index('/'.ord.to_u8) || media_type.size
           is_type_wildcard = media_range.size == slash_index + 2 && media_range[slash_index] === '/' && media_range[slash_index + 1] === '*'
-          return 1 if is_type_wildcard && same_ascii_text?(media_range[0, slash_index], media_type[0, slash_index])
-          -1
+          return ANY_SUBTYPE if is_type_wildcard && same_ascii_text?(media_range[0, slash_index], media_type[0, slash_index])
+          NO_MATCH
+        end
+
+        # Whether every `;`-separated `name=value` in *range_parameters*
+        # appears in *format_parameters*. A quoted value equals its
+        # unquoted form.
+        def self.all_parameters_present?(range_parameters : Bytes, format_parameters : Bytes) : Bool
+          parameter_start = 0
+          while parameter_start <= range_parameters.size
+            parameter_end = range_parameters.index(';'.ord.to_u8, parameter_start) || range_parameters.size
+            parameter = range_parameters[parameter_start, parameter_end - parameter_start]
+            parameter_start = parameter_end + 1
+            next if trim(parameter).empty?
+            return false unless parameter_present?(parameter, format_parameters)
+          end
+          true
+        end
+
+        private def self.parameter_present?(parameter : Bytes, format_parameters : Bytes) : Bool
+          name, value = name_and_value(parameter)
+          parameter_start = 0
+          while parameter_start <= format_parameters.size
+            parameter_end = format_parameters.index(';'.ord.to_u8, parameter_start) || format_parameters.size
+            format_parameter = format_parameters[parameter_start, parameter_end - parameter_start]
+            parameter_start = parameter_end + 1
+            format_name, format_value = name_and_value(format_parameter)
+            return true if same_ascii_text?(name, format_name) && same_ascii_text?(value, format_value)
+          end
+          false
+        end
+
+        # Splits `name=value` into its trimmed name and its trimmed,
+        # unquoted value.
+        private def self.name_and_value(parameter : Bytes) : {Bytes, Bytes}
+          equals_index = parameter.index('='.ord.to_u8)
+          return {trim(parameter), Bytes.empty} unless equals_index
+          value = trim(parameter[equals_index + 1..])
+          is_quoted = value.size >= 2 && value[0] === '"' && value[-1] === '"'
+          {trim(parameter[0, equals_index]), is_quoted ? value[1, value.size - 2] : value}
         end
 
         # Reads *parameters* (the text after a media range's first `;`).
-        # Returns the `q` parameter in thousandths, 0 to 1000 (1000 when
-        # absent, 0 when it is not a number; the last `q` counts), and
-        # whether a media type parameter comes before the first `q`.
-        # Parameters after `q` are accept extensions, not part of the
-        # media range.
-        def self.read_parameters(parameters : Bytes) : {Int32, Bool}
+        # Returns the `q` weight in thousandths, 0 to 1000 (1000 when
+        # absent, 0 when it is not a number; the last `q` counts), and the
+        # media type parameters, which are those before the first `q`.
+        # RFC 9110 ends a media range at its weight, so parameters after
+        # the weight are ignored.
+        def self.read_parameters(parameters : Bytes) : {Int32, Bytes}
           quality = 1000
-          has_other_parameters = false
+          media_type_parameters_end = parameters.size
           has_read_quality = false
           parameter_start = 0
           while parameter_start <= parameters.size
             parameter_end = parameters.index(';'.ord.to_u8, parameter_start) || parameters.size
             parameter = parameters[parameter_start, parameter_end - parameter_start]
-            parameter_start = parameter_end + 1
 
             equals_index = parameter.index('='.ord.to_u8)
             name = trim(equals_index ? parameter[0, equals_index] : parameter)
             if name.size == 1 && (name[0] === 'q' || name[0] === 'Q')
               quality = equals_index ? quality_thousandths(trim(parameter[equals_index + 1..])) : 0
+              media_type_parameters_end = Math.max(parameter_start - 1, 0) unless has_read_quality
               has_read_quality = true
-            elsif !has_read_quality && !name.empty?
-              has_other_parameters = true
             end
+            parameter_start = parameter_end + 1
           end
-          {quality, has_other_parameters}
+          {quality, trim(parameters[0, media_type_parameters_end])}
         end
 
         # Reads a qvalue such as `0.5`, `.25` or `1` as thousandths, clamped

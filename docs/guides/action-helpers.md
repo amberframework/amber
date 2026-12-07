@@ -44,14 +44,16 @@ The `Accept` header is read as RFC 9110 describes: each declared format takes
 its quality (`q`) from the most specific media range that names it
 (`application/json` before `application/*` before `*/*`), a format with `q=0`
 is refused, and the declared format with the highest quality answers. A range
-with parameters other than `q`, such as `text/html;level=1`, yields to a bare
-range of the same type, since declared formats carry no parameters; without a
-bare range it still applies. On a tie, a type the client names outright wins,
-then a `type/*` range over `*/*`, then the one listed first in the header,
-then the one declared first in the block. A malformed `q` value counts as a
-refusal, and a partial type name such as `json` matches nothing. When the header accepts
-none of the declared formats, the answer is `406`. Without an `Accept` header,
-or with `*/*`, the first declared format answers.
+with the parameters a format is sent with, such as
+`application/json;charset=utf-8` for `json`, is the most specific match for
+that format. A range with a parameter the format lacks, such as
+`text/html;level=1`, yields to the bare type, `type/*` and `*/*`, and applies
+only when nothing else matches. On a tie, a type the client names outright
+wins, then a `type/*` range over `*/*`, then the one listed first in the
+header, then the one declared first in the block. A malformed `q` value counts
+as a refusal, and a partial type name such as `json` matches nothing. When the
+header accepts none of the declared formats, the answer is `406`. Without an
+`Accept` header, or with `*/*`, the first declared format answers.
 
 Keep format-specific rendering close to its normal source: ECR in `src/views/`,
 short JSON or Markdown serialization in the controller, and reusable document
