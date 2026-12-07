@@ -59,7 +59,9 @@ class HTTP::Server::Context
   # The session keeps its data under the new id. A WebSocket connection
   # that disconnected under the old id can no longer be recovered.
   def regenerate_session!
-    store = @session
+    # Reads the session, so a sign-in action that calls this before it has
+    # touched the session still gets a new id.
+    store = session
     case store
     when Amber::Router::Session::AdapterSessionStore
       store.regenerate_id

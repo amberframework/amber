@@ -101,6 +101,24 @@ module Amber::Pipe
         end
       end
 
+      it "gives a new session id when the action regenerates the session before reading it" do
+        with_session_store("adapter") do
+          visit = create_context(HTTP::Request.new("GET", "/"))
+          visit.session[:cart] = "3 items"
+          Session.new.call(visit)
+          headers_before_sign_in = browser_headers_after(visit.response.headers)
+
+          sign_in = create_context(HTTP::Request.new("POST", "/login", headers_before_sign_in))
+          sign_in.regenerate_session!
+          Session.new.call(sign_in)
+          headers_after_sign_in = browser_headers_after(sign_in.response.headers)
+
+          headers_after_sign_in.should_not eq headers_before_sign_in
+          create_context(HTTP::Request.new("GET", "/", headers_after_sign_in)).session[:cart].should eq "3 items"
+          create_context(HTTP::Request.new("GET", "/", headers_before_sign_in)).session[:cart].should be_nil
+        end
+      end
+
       it "gives the visitor a new session id when the action regenerates the session at sign-in" do
         with_session_store("adapter") do
           visit = create_context(HTTP::Request.new("GET", "/"))
