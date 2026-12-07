@@ -112,7 +112,7 @@ class Amber::HTTP2::ServeConnection
   # Returns `true` while the inline tunnel's handler is timed at its work
   # and listed with `InlineTunnelSweep`.
   def inline_tunnel_clock_running_for_spec? : Bool
-    @lock.synchronize { !@inline_serve_started_at.nil? && @is_listed_in_inline_tunnel_sweep }
+    @lock.synchronize { !@inline_serve_started_at.nil? && @is_listed_in_inline_tunnel_sweep.get }
   end
 end
 

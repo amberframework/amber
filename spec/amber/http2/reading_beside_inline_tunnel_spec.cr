@@ -297,7 +297,7 @@ private def open_beside_tunnel(client : HTTP2TestClient, path : String) : Int32
 end
 
 private def tunnel_handler_reads_socket?(connection : Amber::HTTP2::ServeConnection) : Bool
-  connection.@lock.synchronize { connection.@is_tunnel_reading_socket }
+  connection.@lock.synchronize { connection.@is_tunnel_reading_socket.get }
 end
 
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}

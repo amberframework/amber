@@ -32,7 +32,9 @@ module Amber::HTTP2
   # its check finds no tunnel at work.
   #
   # Lock order: a connection's lock, then the sweep's, then the watchdog's.
-  # The sweep never holds its own lock while it looks at a connection.
+  # The sweep never holds its own lock while it looks at a connection, and
+  # takes a connection's lock only when the connection's handler is not back
+  # in its socket read (`ServeConnection#check_inline_tunnel_clock`).
   class InlineTunnelSweep
     include DeadlineWatchdog::WatchedConnection
 
@@ -60,7 +62,8 @@ module Amber::HTTP2
     # The one sweep of the process.
     INSTANCE = new
 
-    @lock = Mutex.new
+    # Checked in every build but a `--release` one (`BUSY_LOCK_PROTECTION`).
+    @lock = Mutex.new(protection: BUSY_LOCK_PROTECTION)
     # The connections whose handler went back to work since they were last
     # dropped. A connection appears at most once: it lists itself only
     # while its own flag says it is unlisted.

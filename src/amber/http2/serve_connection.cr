@@ -138,7 +138,10 @@ module Amber::HTTP2
     # The limits and timeouts this connection runs under.
     getter policy : ConnectionPolicy
 
-    @lock = Mutex.new
+    # Checked in every build but a `--release` one (`BUSY_LOCK_PROTECTION`):
+    # a method that runs under it calls no method that takes it, and no code
+    # of the application runs under it (see `#log_outside_lock`).
+    @lock = Mutex.new(protection: BUSY_LOCK_PROTECTION)
     @request_slot_source : Amber::Server::RequestSlotSource? = nil
     @streams = {} of Int32 => Stream
     # The responses of streams whose handler has taken one and not yet
@@ -213,11 +216,14 @@ module Amber::HTTP2
     # until its handler returns, whether or not it holds the right to read
     # at the moment; nil otherwise.
     @inline_tunnel : Stream? = nil
-    # Set while the inline tunnel's handler reads the socket.
-    @is_tunnel_reading_socket = false
+    # Set while the inline tunnel's handler reads the socket. Changed only
+    # under the lock; `#check_inline_tunnel_clock` also reads it without.
+    @is_tunnel_reading_socket = Atomic(Bool).new(false)
     # Set while `InlineTunnelSweep` lists this connection as one whose
     # inline tunnel's handler is at work (see `#start_inline_tunnel_clock`).
-    @is_listed_in_inline_tunnel_sweep = false
+    # Set only under the lock; cleared only by the sweep's check, without
+    # the lock when the handler is back in its socket read.
+    @is_listed_in_inline_tunnel_sweep = Atomic(Bool).new(false)
     # Set while the inline tunnel's handler, having handed reading off,
     # waits for bytes of its tunnel: the reader then hands reading back.
     @is_inline_tunnel_waiting = false
@@ -884,7 +890,7 @@ module Amber::HTTP2
     private def prepare_to_wait_for_request_data(stream : Stream) : Bool
       is_inline_tunnel = @inline_tunnel.same?(stream)
       if is_inline_tunnel && @stream_served_inline.same?(stream) && !@has_read_to_end && @streams.size == 1
-        @is_tunnel_reading_socket = true
+        @is_tunnel_reading_socket.set(true)
         # The inline serve limit counts only the handler's own work.
         @inline_serve_started_at = nil
         keep_lent_request_bytes
@@ -942,7 +948,7 @@ module Amber::HTTP2
     # the core: the socket ended, or the read or the core raised.
     private def end_inline_tunnel_socket_read : Nil
       @lock.synchronize do
-        @is_tunnel_reading_socket = false
+        @is_tunnel_reading_socket.set(false)
         resume_reading_after_tunnel_serve_ended
         # The handler goes back to its own work (it raises, or reads to
         # the body's end).
@@ -1045,7 +1051,7 @@ module Amber::HTTP2
         @core.reset_stream(stream.id, error_code)
         forget_stream(stream)
         stream.mark_reset
-        abort_streams_with_goaway if @is_tunnel_reading_socket && @inline_tunnel.same?(stream)
+        abort_streams_with_goaway if @is_tunnel_reading_socket.get && @inline_tunnel.same?(stream)
       end
       wake_writer
     end
@@ -1105,6 +1111,17 @@ module Amber::HTTP2
     # that the connection also touches (its wakeup).
     protected def synchronize(&)
       @lock.synchronize { yield }
+    end
+
+    # Logs the block's message at debug level from a fiber of its own, for
+    # code that runs under the lock. A log backend is the application's: one
+    # that writes as it is called (`Log::DispatchMode::Direct` or `Sync`)
+    # and sends its entries over a WebSocket of this connection would take
+    # the lock its caller holds.
+    private def log_outside_lock(& : -> String) : Nil
+      return if Log.level > ::Log::Severity::Debug
+      message = yield
+      spawn(name: "amber.http2.log") { Log.debug { message } }
     end
 
     private def check_stream_open(stream : Stream) : Nil
@@ -1209,8 +1226,8 @@ module Amber::HTTP2
       @lock.synchronize do
         # The inline tunnel's handler reading the socket itself leaves that
         # read here, so a hand-off may follow this lock take.
-        is_tunnel_read = @is_tunnel_reading_socket
-        @is_tunnel_reading_socket = false
+        is_tunnel_read = @is_tunnel_reading_socket.get
+        @is_tunnel_reading_socket.set(false) if is_tunnel_read
         if @is_over
           resume_reading_after_tunnel_serve_ended if is_tunnel_read
           return nil
@@ -1245,14 +1262,23 @@ module Amber::HTTP2
 
     # Starts a handler fiber for each stream the last read opened, except
     # *stream_to_serve_inline* and those reset in the same read, and empties
-    # the list. Runs under the lock of that read (see `#receive`).
+    # the list. Most reads open none (every message of a WebSocket), so
+    # this method captures nothing: a method allocates the variables a
+    # block captures when it is entered, whether or not it starts a fiber.
+    # Runs under the lock of that read (see `#receive`).
     private def start_handlers_of_new_streams(stream_to_serve_inline : Stream?) : Nil
-      handler = @handler
+      return if @list_of_new_streams.empty?
       @list_of_new_streams.each do |stream|
         next if stream.was_reset? || stream.same?(stream_to_serve_inline)
-        spawn(name: "amber.http2.stream") { stream.serve(handler) }
+        start_handler_of(stream)
       end
       @list_of_new_streams.clear
+    end
+
+    # Serves *stream* in a handler fiber of its own.
+    private def start_handler_of(stream : Stream) : Nil
+      handler = @handler
+      spawn(name: "amber.http2.stream") { stream.serve(handler) }
     end
 
     # Starts a reader once a read of the inline tunnel's handler ends after
@@ -1349,8 +1375,8 @@ module Amber::HTTP2
     # `InlineTunnelSweep::INTERVAL` late. Runs under the lock.
     private def start_inline_tunnel_clock(now : Time::Instant) : Nil
       @inline_serve_started_at = now
-      return if @is_listed_in_inline_tunnel_sweep
-      @is_listed_in_inline_tunnel_sweep = true
+      return if @is_listed_in_inline_tunnel_sweep.get
+      @is_listed_in_inline_tunnel_sweep.set(true)
       InlineTunnelSweep::INSTANCE.list_at_work(self)
     end
 
@@ -1362,24 +1388,49 @@ module Amber::HTTP2
     # limit, so the sweep keeps the connection listed; otherwise marks the
     # connection unlisted, under the lock, so its handler's next return to
     # work lists it again.
-    # collar: none, called only by InlineTunnelSweep#check_deadlines_for_watchdog; the inline serve limit cases of websocket_over_http2_spec.cr drive it
+    #
+    # A handler back in its socket read, as almost every look finds it, is
+    # dropped without the lock. It may go back to work during the look: it
+    # clears `@is_tunnel_reading_socket`, then reads
+    # `@is_listed_in_inline_tunnel_sweep`, both under the lock, while this
+    # method clears the second and then reads the first. At least one of
+    # the two therefore sees the other's change. When this method does, it
+    # takes the lock: a handler that saw itself unlisted has listed itself
+    # again, and one that did not is checked here and stays listed.
+    # collar: none, called only by InlineTunnelSweep#check_deadlines_for_watchdog; inline_tunnel_clock_check_spec.cr and the inline serve limit cases of websocket_over_http2_spec.cr drive it
     def check_inline_tunnel_clock : Bool
-      @lock.synchronize do
-        # Unlisted first, so a check that raises (the sweep then drops the
-        # connection) leaves the connection free to list itself again.
-        @is_listed_in_inline_tunnel_sweep = false
-        started_at = @inline_serve_started_at
-        # The handler is at work: it serves its tunnel inline and is not
-        # back in its own socket read.
-        if started_at && @inline_tunnel && @stream_served_inline && !@is_over && !@is_tunnel_reading_socket
-          if Time.instant - started_at < @inline_serve_limit
-            @is_listed_in_inline_tunnel_sweep = true
-            return true
-          end
-          hand_off_reading
-        end
-        false
+      if tunnel_handler_reads_socket?
+        @is_listed_in_inline_tunnel_sweep.set(false)
+        return false if tunnel_handler_reads_socket?
+        @lock.synchronize { !@is_listed_in_inline_tunnel_sweep.get && keeps_inline_tunnel_listed? }
+      else
+        @lock.synchronize { keeps_inline_tunnel_listed? }
       end
+    end
+
+    # Returns whether the inline tunnel's handler is in its socket read,
+    # read without the lock (see `#check_inline_tunnel_clock`).
+    private def tunnel_handler_reads_socket? : Bool
+      @is_tunnel_reading_socket.get
+    end
+
+    # The locked part of `#check_inline_tunnel_clock`: hands reading off or
+    # keeps the connection listed. Runs under the lock.
+    private def keeps_inline_tunnel_listed? : Bool
+      # Unlisted first, so a check that raises (the sweep then drops the
+      # connection) leaves the connection free to list itself again.
+      @is_listed_in_inline_tunnel_sweep.set(false)
+      started_at = @inline_serve_started_at
+      # The handler is at work: it serves its tunnel inline and is not
+      # back in its own socket read.
+      if started_at && @inline_tunnel && @stream_served_inline && !@is_over && !@is_tunnel_reading_socket.get
+        if Time.instant - started_at < @inline_serve_limit
+          @is_listed_in_inline_tunnel_sweep.set(true)
+          return true
+        end
+        hand_off_reading
+      end
+      false
     end
 
     # Returns the time the watchdog will next check this connection, or nil
@@ -1412,7 +1463,7 @@ module Amber::HTTP2
         @is_inline_tunnel_waiting = false
         if !@stream_served_inline.same?(stream)
           false
-        elsif @is_tunnel_reading_socket
+        elsif @is_tunnel_reading_socket.get
           # A fiber the upgrade block started still reads the socket for
           # the tunnel's body: the right to read stays with that read, which
           # starts a reader when it ends (`#resume_reading_after_tunnel_serve_ended`),
@@ -1438,7 +1489,7 @@ module Amber::HTTP2
       served_inline = @stream_served_inline
       return unless served_inline
       return if stream && !served_inline.same?(stream)
-      return if @is_tunnel_reading_socket || @has_read_to_end
+      return if @is_tunnel_reading_socket.get || @has_read_to_end
       @stream_served_inline = nil
       keep_inline_tunnel_view_valid
       @reader_generation += 1
@@ -1622,7 +1673,7 @@ module Amber::HTTP2
     # and drain timeouts instead. Runs under the lock.
     private def begin_closing(reason : String, is_forced : Bool = false) : Nil
       unless @is_closing
-        Log.debug { "HTTP/2 connection closing: #{reason}" }
+        log_outside_lock { "HTTP/2 connection closing: #{reason}" }
         @is_closing = true
       end
       @forced_close_started_at ||= Time.instant if is_forced
@@ -1659,12 +1710,12 @@ module Amber::HTTP2
     # Without this, the read would last until the client's next bytes or
     # the writer's close after `LINGER_PERIOD`. Runs under the lock.
     private def end_inline_tunnel_read : Nil
-      return unless @is_tunnel_reading_socket
+      return unless @is_tunnel_reading_socket.get
       tcp_socket = @tcp_socket
       return unless tcp_socket.is_a?(::Socket)
       tcp_socket.close_read
     rescue error : Socket::Error
-      Log.debug { "HTTP/2 connection shutdown (read) for the inline tunnel: #{error.message}" }
+      log_outside_lock { "HTTP/2 connection shutdown (read) for the inline tunnel: #{error.message}" }
     end
 
     private def wake_streams_waiting_for_window : Nil
@@ -1929,16 +1980,16 @@ module Amber::HTTP2
       @has_shut_down_socket = true
       socket = @socket
       return unless socket.is_a?(::Socket)
-      Log.debug { "HTTP/2 connection did not close within #{CLOSE_GRACE_PERIOD}: shutting its socket down" }
+      log_outside_lock { "HTTP/2 connection did not close within #{CLOSE_GRACE_PERIOD}: shutting its socket down" }
       begin
         socket.close_read
       rescue error : Socket::Error
-        Log.debug { "HTTP/2 connection shutdown (read): #{error.message}" }
+        log_outside_lock { "HTTP/2 connection shutdown (read): #{error.message}" }
       end
       begin
         socket.close_write
       rescue error : Socket::Error
-        Log.debug { "HTTP/2 connection shutdown (write): #{error.message}" }
+        log_outside_lock { "HTTP/2 connection shutdown (write): #{error.message}" }
       end
     end
 
@@ -2075,7 +2126,7 @@ module Amber::HTTP2
     # Returns how long the watchdog waits before it shuts the socket down,
     # should the client take no more bytes. Runs under the lock.
     private def expire(reason : String) : Time::Span
-      Log.debug { "HTTP/2 connection closed: #{reason}" }
+      log_outside_lock { "HTTP/2 connection closed: #{reason}" }
       abort_streams_with_goaway
       CLOSE_GRACE_PERIOD
     end

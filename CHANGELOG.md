@@ -79,6 +79,16 @@
   - A parameter key with dots and an unmatched bracket is held to `params.max_nesting_depth`; a key made only of brackets is read as a plain key.
   - An application `name` with `: `, `#`, quotes or a line break loads as one value.
 
+- **Less lock work per WebSocket message and per request over HTTP/2
+  (H2F-6).** In a `--release` build the connection's lock and the inline
+  tunnel sweep's lock no longer record which fiber holds them; spec runs and
+  every other build still check, so a recursive take raises there.
+  `-Damber_checked_locks` keeps the checks in a `--release` build. The sweep
+  drops a WebSocket whose handler is back at its socket without taking the
+  connection's lock, and a read that opens no stream no longer allocates.
+  Debug messages about a closing HTTP/2 connection are logged from a fiber of
+  their own, so a log backend never runs under the connection's lock.
+
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When
   qualities tie, a format matched by `type/*` now beats one matched only
