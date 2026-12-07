@@ -150,7 +150,8 @@ private def frames_sent_to_client(handler : HTTP::Handler, resource : String, he
   upgrade_handler.call(IO::Stapled.new(from_client, to_client))
 
   to_client.rewind
-  reader = HTTP::WebSocket::Protocol.new(to_client, masked: false, sync_close: false)
+  # A client-side reader: it accepts the unmasked frames a server sends.
+  reader = HTTP::WebSocket::Protocol.new(to_client, masked: true, sync_close: false)
   list_of_frames = [] of ServerFrame
   buffer = Bytes.new(4096)
   loop do
