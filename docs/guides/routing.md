@@ -190,7 +190,7 @@ end
 
 | Pipe | Description |
 |------|-------------|
-| `Amber::Pipe::Error` | Error handling and exception pages |
+| `Amber::Pipe::Error` | Error handling and exception pages. An error page is the whole answer: a body the failed action had started, the headers that described or cached that body (`ETag`, `Cache-Control`, `Content-Encoding` and the like) and the cookies it set are dropped, and the page is sent with `Cache-Control: no-store` |
 | `Amber::Pipe::Logger` | Request logging |
 | `Amber::Pipe::Session` | Session management |
 | `Amber::Pipe::Flash` | Flash messages |
