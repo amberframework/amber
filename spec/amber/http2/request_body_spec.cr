@@ -70,5 +70,67 @@ module Amber::HTTP2
       body.mark_ended
       body.take_into(Bytes.new(4)).should eq 0
     end
+
+    describe "#keep_lent_bytes" do
+      it "copies only the unread part of lent chunks, so a kept body survives the next read into the buffer" do
+        read_buffer = "abcdefghij".to_slice.dup
+        body = request_body_for_spec
+        body.append(read_buffer[0, 4])
+        body.append(read_buffer[4, 6])
+        body.holds_lent_bytes?.should be_true
+        # The handler read "ab" before the next socket read.
+        read = Bytes.new(2)
+        body.take_into(read).should eq 2
+        body.keep_lent_bytes
+        body.holds_lent_bytes?.should be_false
+        # The next socket read overwrites the buffer the payloads viewed.
+        read_buffer.fill('X'.ord.to_u8)
+        body.mark_ended
+        text = String.build do |io|
+          while (count = body.take_into(read)) && count > 0
+            io.write(read[0, count])
+          end
+        end
+        text.should eq "cdefghij"
+      end
+
+      it "copies only the chunks lent since the last keep" do
+        first_buffer = "1234".to_slice.dup
+        body = request_body_for_spec
+        body.append(first_buffer)
+        body.keep_lent_bytes
+        kept = body.@first_chunk.should_not be_nil
+        second_buffer = "5678".to_slice.dup
+        body.append(second_buffer)
+        body.keep_lent_bytes
+        # The first chunk, already the body's own, is not copied again.
+        again = body.@first_chunk.should_not be_nil
+        again.to_unsafe.should eq kept.to_unsafe
+        first_buffer.fill(0_u8)
+        second_buffer.fill(0_u8)
+        body.mark_ended
+        read = Bytes.new(8)
+        body.take_into(read).should eq 4
+        body.take_into(read[4, 4]).should eq 4
+        String.new(read).should eq "12345678"
+      end
+
+      it "copies nothing of a body its handler drained before the next read" do
+        read_buffer = Bytes.new(2_508, 7_u8)
+        read = Bytes.new(2_508)
+        # Fibers left by earlier specs may allocate meanwhile, so the
+        # smallest of several measurements counts.
+        list_of_bytesizes = Array.new(5) do
+          body = request_body_for_spec
+          body.append(read_buffer)
+          body.take_into(read).should eq 2_508
+          body.holds_lent_bytes?.should be_true
+          before = GC.stats.total_bytes
+          body.keep_lent_bytes
+          GC.stats.total_bytes - before
+        end
+        list_of_bytesizes.min.should eq 0
+      end
+    end
   end
 end

@@ -17,8 +17,11 @@ module Amber::HTTP2
   # 24,575 all cost 24 KiB, and 24,576 costs 32 KiB.
   #
   # The reader calls `#record_read` after the bytes of each read were fed to
-  # the core, which keeps no view of them (Mica copies the part of a frame
-  # still incomplete), so the next `#bytes` may be a new buffer.
+  # the core, so the next `#bytes` may be a new buffer. The core itself
+  # keeps no view of them (Mica copies the part of a frame still
+  # incomplete); the DATA payloads Mica lends view them until the request
+  # bodies that hold them copy what is still unread, before the next read
+  # into the buffer (`ServeConnection#keep_lent_bytes_before_read`).
   class ReadBuffer
     # Bytes held while reads stay small: one collector page.
     SMALL_BYTESIZE = 4_095
@@ -31,18 +34,27 @@ module Amber::HTTP2
     # go: a large body sent in pieces keeps it.
     SMALL_READS_BEFORE_SHRINKING = 16
 
-    # The buffer the next read goes into.
-    getter bytes : Bytes = Bytes.new(SMALL_BYTESIZE)
+    @bytes = Bytes.empty
+
+    # The buffer the next read goes into, made at the first read: a
+    # connection on a TLS socket reads into buffers it borrows (see
+    # `ServeConnection#read_socket`) and never makes this one.
+    def bytes : Bytes
+      @bytes = Bytes.new(SMALL_BYTESIZE) if @bytes.empty?
+      @bytes
+    end
 
     @small_reads_in_a_row = 0
 
     # Sizes the buffer for the next read from *count*, the bytes the last
     # read put in `#bytes`.
     def record_read(count : Int32) : Nil
-      if count == @bytes.size && @bytes.size < LARGE_BYTESIZE
+      # A buffer not made yet is the small one.
+      bytesize = @bytes.empty? ? SMALL_BYTESIZE : @bytes.size
+      if count == bytesize && bytesize < LARGE_BYTESIZE
         @bytes = Bytes.new(LARGE_BYTESIZE)
         @small_reads_in_a_row = 0
-      elsif @bytes.size > SMALL_BYTESIZE
+      elsif bytesize > SMALL_BYTESIZE
         if count > SMALL_BYTESIZE
           @small_reads_in_a_row = 0
         else
