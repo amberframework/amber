@@ -24,5 +24,16 @@ module Amber::Router::Session
     def id_from_request : String?
       nil
     end
+
+    # Whether the session `id_from_request` names still exists, asked now of
+    # the place sessions are kept. `Amber::WebSockets::ClientSocket` asks it
+    # at the handshake, on each message and at each heartbeat, and closes
+    # the connection once the answer is false. A store that keeps its
+    # sessions on the server answers for every process that shares it. A
+    # store that keeps the session in the visitor's cookie cannot know that
+    # another process ended it, and answers true while the cookie named an id.
+    def id_from_request_live? : Bool
+      !id_from_request.nil?
+    end
   end
 end

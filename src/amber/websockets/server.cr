@@ -23,6 +23,13 @@ module Amber
             next
           end
 
+          # A connection whose session ended while `on_connect` ran (a
+          # sign-out in another tab, say) is closed the same way.
+          if instance.session_ended?
+            socket.close(HTTP::WebSocket::CloseCode::PolicyViolation, "Session ended")
+            next
+          end
+
           recovered = nil
           if reconnection_id
             # Not this client's to recover (another owner, no owner, or
@@ -33,6 +40,12 @@ module Amber
           end
 
           ClientSockets.add_client_socket(instance)
+
+          # Asked again now that the connection is registered: a session
+          # that ended between the check above and the registration found
+          # no connection to close, and one that ends from here on finds
+          # this one.
+          next if instance.disconnect_if_session_ended
 
           # If this is a reconnection, flush buffered messages and invoke callback
           if recovered
@@ -50,11 +63,11 @@ module Amber
           # makes a String only for a socket that does not read the bytes.
           if socket.is_a?(Connection)
             socket.on_text_bytes do |payload|
-              instance.on_text_bytes(payload)
+              instance.on_text_bytes(payload) unless instance.disconnect_if_session_ended
             end
           else
             socket.on_message do |message|
-              instance.on_message(message)
+              instance.on_message(message) unless instance.disconnect_if_session_ended
             end
           end
 

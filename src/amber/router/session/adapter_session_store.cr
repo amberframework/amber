@@ -33,6 +33,14 @@ module Amber::Router::Session
       @session_id_from_request
     end
 
+    # Reads the adapter: a session that was destroyed or given a new id, in
+    # this process or any other that shares the adapter, or that expired,
+    # holds nothing under the id the cookie carried.
+    def id_from_request_live? : Bool
+      session_id = @session_id_from_request
+      !session_id.nil? && !adapter.empty?(session_id)
+    end
+
     def id
       @id ||= UUID.random.to_s
     end
@@ -60,8 +68,8 @@ module Amber::Router::Session
     # Closes the WebSocket connections opened under this session's id; none
     # of them can be recovered, by this visitor or by a copy of their cookie.
     private def end_websocket_connections : Nil
-      Amber::WebSockets::ClientSockets.retire_recovery_identity(@session_id_from_request)
-      Amber::WebSockets::ClientSockets.retire_recovery_identity(@session_id)
+      Amber::WebSockets::ClientSockets.end_connections_of_session(@session_id_from_request)
+      Amber::WebSockets::ClientSockets.end_connections_of_session(@session_id)
     end
 
     def [](key : String | Symbol)

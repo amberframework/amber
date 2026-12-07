@@ -109,8 +109,8 @@ module Amber::Router::Session
     # Closes the WebSocket connections opened under this session's id; none
     # of them can be recovered, by this visitor or by a copy of their cookie.
     private def end_websocket_connections : Nil
-      Amber::WebSockets::ClientSockets.retire_recovery_identity(@id_from_request)
-      Amber::WebSockets::ClientSockets.retire_recovery_identity(session["id"])
+      Amber::WebSockets::ClientSockets.end_connections_of_session(@id_from_request)
+      Amber::WebSockets::ClientSockets.end_connections_of_session(session["id"])
     end
 
     def update(hash : Hash(String | Symbol, String))

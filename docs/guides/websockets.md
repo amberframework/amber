@@ -339,10 +339,32 @@ A connection that `on_connect` refuses recovers nothing, and the earlier connect
 The owner of a connection is, by default, the session its handshake carried: `recovery_identity` returns the session id from the request's cookie. So with no code at all:
 
 - another visitor, with another session or none, cannot recover the connection;
-- recovery ends when the session is destroyed (`session.destroy` at sign-out) or given a new id (`regenerate_session!` at sign-in);
+- recovery ends when the session is destroyed (`session.destroy` at sign-out) or given a new id (`regenerate_session!` at sign-in); see "When a Session Ends" below;
 - a connection whose handshake brought no session is not recoverable, and nothing is kept for it after it disconnects.
 
 A cookie session gets its id the first time it is written, so it is in the visitor's cookie from the first response that stores anything in the session.
+
+### When a Session Ends
+
+A connection opened with a session belongs to that session. When the session is destroyed (`session.destroy`) or given a new id (`regenerate_session!`), Amber closes its connections with close code 1008, whatever `recovery_identity` returns. The client connects again with its current cookie, as a new connection.
+
+In the server process that handled the sign-out, this happens at once:
+
+- every open connection of the session is closed, in fibers of their own, so the sign-out response never waits on a socket;
+- its disconnected connections are forgotten, and for one reconnection window nothing is recorded or recovered for the old id;
+- a handshake that was still running `on_connect` when the session ended is closed when it completes.
+
+In the other server processes (`process_count` above 1, or several servers), it depends on where sessions are kept:
+
+| Sessions | Pub/sub adapter | A connection in another process closes |
+|----------|-----------------|----------------------------------------|
+| Server-side store (`store: adapter`) shared by the processes | any | at its next incoming message or its next heartbeat, so within `heartbeat_interval_seconds` (30 by default) |
+| Any | one shared by the processes (Redis, say) | when the announcement arrives, which is at once in practice |
+| Cookie (`signed_cookie`, `encrypted_cookie`) | none shared | when it disconnects on its own; until then it stays open |
+
+Every connection asks the session store whether its session still exists at the handshake, before each incoming message and at each heartbeat. A server-side store answers for all processes; a session with no data left in the store counts as ended. A cookie session lives in the visitor's cookie, so a process cannot know that another process ended it. An application that runs several processes and needs sign-out to close every connection at once uses a server-side session store or a shared pub/sub adapter. The announcement carries a SHA-256 digest of the session id, never the id.
+
+When the session store cannot be read, the connection is closed and the client connects again.
 
 Override `recovery_identity` to bind recovery to something else, the signed-in user across all of that user's sessions, for example:
 
@@ -377,6 +399,7 @@ websockets:
 |---------|---------|-------------|
 | `allowed_origins` | `[]` | Whole origins, as a browser sends them, that may connect besides the application's own. `"*"` allows every origin; use it only for sockets that trust no cookie |
 | `origin_required` | `false` | Refuse a handshake that has no `Origin` |
+| `heartbeat_interval_seconds` | `30` | Seconds between heartbeats (1 to 30). At each one the server pings the client and checks that the connection's session still exists |
 
 A handshake with no `Origin` is accepted by default. Every browser sends `Origin` on a WebSocket handshake, so a handshake without one comes from a program (a native application, another server, a command-line tool) that carries no visitor's cookies for another site to borrow. Set `origin_required: true` when browsers are your only clients.
 
@@ -400,7 +423,7 @@ end
 | Constant | Default | Description |
 |----------|---------|-------------|
 | `MAX_SOCKET_IDLE_TIME` | `100.seconds` | Maximum idle time before disconnect |
-| `BEAT_INTERVAL` | `30.seconds` | Ping interval for keepalive |
+| `BEAT_INTERVAL` | `30.seconds` | Default of the `websockets.heartbeat_interval_seconds` setting |
 | `RECONNECT_WINDOW` | `60.seconds` | Window for connection recovery |
 | `DEFAULT_MESSAGE_BUFFER_SIZE` | `100` | Max buffered messages during disconnect |
 
