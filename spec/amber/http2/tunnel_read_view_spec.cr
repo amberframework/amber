@@ -172,6 +172,8 @@ end
 
 private TUNNEL_VIEW_READ_GATE = TunnelViewReadGate.new
 
+# Every HTTP/2 spec compiles into one binary, so this reopen is in all of
+# them; it does nothing until a spec arms the gate for its own connection.
 class Amber::HTTP2::ServeConnection
   private def keep_lent_bytes_before_read : Nil
     TUNNEL_VIEW_READ_GATE.wait_if_armed(self)
@@ -322,6 +324,16 @@ private def check_handler_keeps_its_chunk(client : HTTP2TestClient, handler : Tu
   whole_chunk.should eq "a" * TUNNEL_VIEW_CHUNK_BYTESIZE
 end
 
+# Waits for *channel*, failing the spec after *timeout* instead of hanging
+# when what it waits for never happens.
+private def receive_tunnel_view_signal(channel : Channel(Nil), what : String, timeout : Time::Span = 5.seconds) : Nil
+  select
+  when channel.receive
+  when timeout(timeout)
+    fail "Timed out after #{timeout} waiting for #{what}"
+  end
+end
+
 # The hand-off spec, for either way the connection reads: the handler holds
 # half of a lent view, the sweep hands reading off, the new reader fiber
 # reads a frame of other bytes (and a GET) into the buffer the view came
@@ -332,7 +344,7 @@ private def check_lent_view_survives_hand_off(reads_into_pooled_buffers : Bool) 
     serving_tunnel_view_connection(handler, reads_into_pooled_buffers) do |client, _connection|
       stream_id = open_tunnel_view_websocket(client)
       client.send_body(stream_id, Bytes.new(TUNNEL_VIEW_CHUNK_BYTESIZE, 'a'.ord.to_u8), ends_stream: false)
-      handler.half_read.receive
+      receive_tunnel_view_signal(handler.half_read, "the handler to read half the chunk")
       # The handler works past the 50 ms inline serve limit: the sweep hands
       # reading to a reader fiber.
       tunnel_view_eventually { live_tunnel_view_reader_count >= 1 }.should be_true
@@ -366,9 +378,16 @@ private def check_chunk_read_after_hand_off_survives(reads_into_pooled_buffers :
       sleep 50.milliseconds
       TUNNEL_VIEW_READ_GATE.arm(connection)
       client.send_body(stream_id, Bytes.new(TUNNEL_VIEW_CHUNK_BYTESIZE, 'a'.ord.to_u8), ends_stream: false)
-      TUNNEL_VIEW_READ_GATE.reached.receive
-      handler.half_read.receive
-      TUNNEL_VIEW_READ_GATE.opened.send(nil)
+      has_reached_gate = false
+      begin
+        receive_tunnel_view_signal(TUNNEL_VIEW_READ_GATE.reached, "the reader to reach the gate")
+        has_reached_gate = true
+        # A gate that tripped on an earlier read holds the reader before the
+        # chunk arrives: the handler never reads half of it, and this fails.
+        receive_tunnel_view_signal(handler.half_read, "the handler to read half the chunk")
+      ensure
+        TUNNEL_VIEW_READ_GATE.opened.send(nil) if has_reached_gate
+      end
       check_handler_keeps_its_chunk(client, handler, stream_id)
     end
   end
