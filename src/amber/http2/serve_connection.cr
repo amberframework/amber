@@ -435,7 +435,9 @@ module Amber::HTTP2
     # output with a write still in flight (quarantined) is left to the
     # collector. Returns `true` when no write of the request was in flight
     # at the release; a response already retired repeats nothing and
-    # returns `true`.
+    # returns `true`. A finished stream goes through `#finish_stream`,
+    # which retires its response the same way under its one hold of the
+    # lock; this form is the one the spare and reuse specs drive directly.
     # collar: none, internal to a live connection; every path is driven by request_slot_http2_fuzz_spec.cr and response_reuse_spec.cr
     protected def give_back_response(response : StreamResponse, keeps_output : Bool = true) : Bool
       retire_response(response) do |output|
@@ -476,7 +478,7 @@ module Amber::HTTP2
     # Keeps *output*, released cleanly, as the connection's spare, or gives
     # it to the server's pool when the connection already holds one or is
     # over.
-    # collar: none, called only by #give_back_response; the spare cases of response_reuse_spec.cr and spare_output_safety_spec.cr drive it
+    # collar: none, called only by #give_back_response (#finish_stream uses #keeps_as_spare_output? under its own hold of the lock); the spare cases of response_reuse_spec.cr and spare_output_safety_spec.cr drive it
     private def keep_spare_output(output : StreamResponse::PooledStreamOutput) : Nil
       is_kept = @lock.synchronize { keeps_as_spare_output?(output) }
       @response_pool.give_back_output(output) unless is_kept
