@@ -197,7 +197,7 @@ module Amber::Environment
       end
 
       # Store the AppConfig reference for V2 subsection accessors
-      settings.app_config = app_config
+      settings.loaded_app_config = app_config
 
       settings
     end

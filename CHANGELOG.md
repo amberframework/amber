@@ -110,6 +110,20 @@
   first declared format. The header is read in place, so a request with a
   multi-type `Accept` header no longer allocates an array of its types.
 
+- **Setting the application config reaches the jobs system, and whole
+  seconds load in `jobs:` (#1565).** `Settings#app_config=` rebuilds
+  `Amber::Jobs.configuration` from the `jobs:` section it is given, so a
+  `Settings` built and set in code runs its jobs with those values, not
+  the ones first read from `Amber.settings`. Setting a `jobs:` section
+  that cannot run (`workers: 0`, an unknown adapter) this way raises
+  `Amber::Exceptions::ConfigurationError`. Loading a settings file still
+  leaves a jobs configuration set in code alone, and still reports such a
+  section when the jobs system first reads it. `Amber.settings.jobs` always
+  returns `Amber::Jobs.configuration`; it used to keep the first object
+  it returned. `polling_interval_seconds` and `scheduler_interval_seconds`
+  accept an integer (`2`, `0`) as well as a decimal; an integer used to
+  fail to load.
+
 - **Mica 0.10.1 and Beryl 0.2.9.** Mica 0.10.1: an HTTP/2 tunnel's direct
   DATA send on a lone stream finds its stream without a table lookup.
   Beryl 0.2.9: `Beryl::TLS::Socket#flush` takes the write lock once instead

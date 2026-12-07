@@ -123,13 +123,12 @@ module Amber::Environment
       @_logging ||= Logging.new(@logging_config)
     end
 
-    # Returns the jobs configuration.
-    # This delegates to the Amber::Jobs module configuration.
-    @[YAML::Field(ignore: true)]
-    @_jobs : Amber::Jobs::Configuration?
-
+    # Returns the jobs configuration: `Amber::Jobs.configuration`, the one
+    # object the jobs system runs with, so a change made through it reaches
+    # the workers, and setting `Amber::Jobs.configuration` (or `app_config=`)
+    # is seen here too.
     def jobs : Amber::Jobs::Configuration
-      @_jobs ||= Amber::Jobs.configuration
+      Amber::Jobs.configuration
     end
 
     # -- V2 Subsection Accessors --
@@ -198,8 +197,24 @@ module Amber::Environment
       @_app_config ||= build_app_config_from_v1
     end
 
-    # Sets the backing AppConfig directly (used when loading V2 YAML).
+    # Sets the backing AppConfig directly, and rebuilds
+    # `Amber::Jobs.configuration` from its `jobs:` section, replacing any
+    # change made to it in code. Workers already running keep the
+    # configuration they started with.
+    #
+    # Raises `Amber::Exceptions::ConfigurationError` when the `jobs:` section
+    # cannot run (see `Amber::Jobs::Configuration.from_settings`); the
+    # settings and the jobs configuration then stay as they were.
     def app_config=(config : Amber::Configuration::AppConfig)
+      jobs_configuration = Amber::Jobs::Configuration.from_settings(config.jobs)
+      @_app_config = config
+      Amber::Jobs.configuration = jobs_configuration
+    end
+
+    # Backs these settings with a loaded V2 file. Unlike `app_config=` it
+    # leaves `Amber::Jobs.configuration` alone: `Amber.settings` loads on
+    # first use, which can come after code has set the jobs configuration.
+    protected def loaded_app_config=(config : Amber::Configuration::AppConfig)
       @_app_config = config
     end
 
