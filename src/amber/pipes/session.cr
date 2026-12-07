@@ -3,9 +3,13 @@ module Amber
     # The session handler provides a cookie based session.  The handler will
     # encode and decode the cookie and provide the hash in the context that can
     # be used to maintain data across requests.
+    #
+    # A request that sent no `Cookie` header and never asked for its session
+    # has an empty, unchanged cookie session, so the pipe builds nothing for it.
     class Session < Base
       def call(context : HTTP::Server::Context)
         call_next(context)
+        return if context.session_untouched_and_absent?
 
         session = context.session
 

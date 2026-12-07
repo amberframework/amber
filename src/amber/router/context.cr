@@ -30,6 +30,24 @@ class HTTP::Server::Context
     @session ||= Amber::Router::Session::Store.new(cookies, Amber.settings.session).build
   end
 
+  # The session, when this request has already read or written it; `nil`
+  # while nothing has asked for it. Reading it here never builds one.
+  def loaded_session : Amber::Router::Session::AbstractStore?
+    @session
+  end
+
+  # Returns `true` when this request cannot hold a session yet: sessions live
+  # in the visitor's cookie, the request sent no `Cookie` header, and nothing
+  # has asked for the session. Such a session is empty and unchanged, so the
+  # pipes that finish a request have nothing to read from it or write for it.
+  def session_untouched_and_absent? : Bool
+    return false unless @session.nil?
+    return false if request.headers.has_key?("Cookie")
+
+    store = Amber.settings.session_store
+    store == :signed_cookie || store == :encrypted_cookie
+  end
+
   # Regenerates the session ID to prevent session fixation attacks.
   # This should be called after successful authentication or privilege escalation.
   # Only works with AdapterSessionStore; no-op for CookieStore.
@@ -41,6 +59,12 @@ class HTTP::Server::Context
 
   def flash
     @flash ||= Amber::Router::Flash.from_session(session.fetch(Amber::Pipe::Flash::PARAM_KEY, "{}"))
+  end
+
+  # The flash, when this request has already read or written it; `nil` while
+  # nothing has asked for it. Reading it here never builds one.
+  def loaded_flash : Amber::Router::Flash::FlashStore?
+    @flash
   end
 
   # Whether this is a WebSocket handshake: an HTTP/2 extended CONNECT with
