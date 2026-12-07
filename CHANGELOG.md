@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **An HTTP/2 tunnel's reads take the connection's lock once per DATA
+  frame, not once per read.** A WebSocket decoder makes 3-6 small reads per
+  message; `Amber::HTTP2::RequestBody` now moves the rest of a DATA frame
+  into a view only the reading fiber touches, credits it, and serves the
+  reads after it from that view with no lock. Over one h2c tunnel the
+  decoder's lock takes per message fell from 3.0 to 1.0 (36-byte messages)
+  and from 6.0 to 2.0 (2,508-byte messages, socket reads included)
+  (`benchmarks/http2_tunnel_read_locks.cr`). WINDOW_UPDATE frequency is
+  unchanged. A view of bytes Mica lent stays valid when reading is handed
+  to a reader fiber: the connection leaves that read buffer to the
+  collector and reads into another.
 - **A WebSocket over HTTP/2 holds about what one over HTTP/1.1 holds.**
   Three changes cut what each tunnel connection keeps between messages:
   - The 32 KiB response output a stream retires when it becomes a tunnel
