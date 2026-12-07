@@ -27,7 +27,7 @@ module Amber::Pipe
     it "matches regex :origin settings" do
       context = cors_context("GET", "Origin": "http://192.168.0.1:3000")
       origins = CORS::OriginType.new
-      origins << %r(192\.168\.0\.1)
+      origins << %r(http://192\.168\.0\.1:\d+)
       cors_add_next(CORS.new(origins: origins)).call(context)
       assert_cors_success(context)
     end
