@@ -1,0 +1,267 @@
+{
+  "name": "kemal",
+  "display_name": "Kemal (stock Crystal)",
+  "language": "Crystal",
+  "runtime": {
+    "name": "crystal (stock, compiled in)",
+    "version": "1.22.3"
+  },
+  "framework": {
+    "name": "kemal",
+    "version": "1.15.0"
+  },
+  "server": {
+    "name": "HTTP::Server + OpenSSL::SSL::Server (Crystal standard library)",
+    "version": "1.22.3"
+  },
+  "pins": {
+    "downloads": {
+      "crystal": {
+        "version": "1.22.3",
+        "url": "https://github.com/crystal-lang/crystal/releases/download/1.22.3/crystal-1.22.3-1-linux-x86_64.tar.gz",
+        "sha256": "a4dafcc638cb4581c77d711180f1116a9f41b420c071b7fc61cdc35381546ab5"
+      },
+      "shard-kemal": {
+        "version": "1.15.0",
+        "commit": "6ee3783c3bb3e2b08435615d34a916e90ea1d88c",
+        "url": "https://codeload.github.com/kemalcr/kemal/tar.gz/6ee3783c3bb3e2b08435615d34a916e90ea1d88c",
+        "sha256": "3568ca5860b40d88d5f570a121b667dcce70dea119e44342a087e8bee0249515"
+      },
+      "shard-radix": {
+        "version": "0.4.1",
+        "commit": "e2e402fcaf2d06f124c9bd2801dfb169293ecb71",
+        "url": "https://codeload.github.com/luislavena/radix/tar.gz/e2e402fcaf2d06f124c9bd2801dfb169293ecb71",
+        "sha256": "168f98b363ae30818b3a5b80a6b9e9ff28da5d31aed75ad3d8229402e8922730"
+      },
+      "shard-exception_page": {
+        "version": "0.5.0",
+        "commit": "c8c83bc2d3a39709f58e51919d882e718a8ce8b6",
+        "url": "https://codeload.github.com/crystal-loot/exception_page/tar.gz/c8c83bc2d3a39709f58e51919d882e718a8ce8b6",
+        "sha256": "e2e9bff62226667536e1937b02f13581efe8dcd825fdacb33f2a25c283ef5436"
+      },
+      "shard-backtracer": {
+        "version": "1.2.4",
+        "commit": "98ca3ff7c5431bdd067cbbfcbd287462788fda98",
+        "url": "https://codeload.github.com/sija/backtracer.cr/tar.gz/98ca3ff7c5431bdd067cbbfcbd287462788fda98",
+        "sha256": "ee17fb334c540242bf68eeb5ef627d0ed17f8c03ad9d84921b2ef1108bbf3bb2"
+      }
+    },
+    "apt": [
+      {
+        "spec": "binutils-common=2.42-4ubuntu2.11",
+        "sha256": "8f1c43b47462f3afcf2d68fe444ecbe301272aac76139442204f5afd2ca48f54"
+      },
+      {
+        "spec": "binutils-x86-64-linux-gnu=2.42-4ubuntu2.11",
+        "sha256": "693b6f0278e4627105579535c3ecb6d2594d7b89c25cd2946d499c575a319acb"
+      },
+      {
+        "spec": "binutils=2.42-4ubuntu2.11",
+        "sha256": "79ca084c77df63e9b4508ca3d92764231115540c0ca4e288a30f0f203807ead3"
+      },
+      {
+        "spec": "build-essential=12.10ubuntu1",
+        "sha256": "9b2159b95a4c01937309783c7c8a6ec8dfbcb7ffd604951c9713ac52ee9c7268"
+      },
+      {
+        "spec": "bzip2=1.0.8-5.1ubuntu0.1",
+        "sha256": "60fb79214dd8366fa39d7e69911294e72b9f1a4425a3d22f211359c8626e4b9e"
+      },
+      {
+        "spec": "cpp-13-x86-64-linux-gnu=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "2ca48bf0c2d6465bc39322899715a85d934b4d7442dd5586a7bebbe3ce0f806b"
+      },
+      {
+        "spec": "cpp-13=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "c7535331fbb183c802c3bf4b6b210872dcc12d0421b3212b3c4b940f2c59ed3a"
+      },
+      {
+        "spec": "cpp-x86-64-linux-gnu=4:13.2.0-7ubuntu1",
+        "sha256": "85059b30960de3582e8612740614da3dfe47241d0368a28dea686188cf7648dd"
+      },
+      {
+        "spec": "cpp=4:13.2.0-7ubuntu1",
+        "sha256": "b51f8094760f7b41afdcb1fe1b5a57fc64b75a090859918af17450a10f8c7d31"
+      },
+      {
+        "spec": "dpkg-dev=1.22.6ubuntu6.6",
+        "sha256": "70da073557dbed76dc14eb1e682e7ec30fcb736f3d98812490a4c785b4c481cb"
+      },
+      {
+        "spec": "g++-13-x86-64-linux-gnu=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "0bd6af6164252d4ea9170d201ee4c10a3120fe0fc04985a00be3bc9076353844"
+      },
+      {
+        "spec": "g++-13=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "0f3ef964b8a91a9cd7bebfd126839a21941c55547cadcf4aa00204bc8cc43985"
+      },
+      {
+        "spec": "g++-x86-64-linux-gnu=4:13.2.0-7ubuntu1",
+        "sha256": "145b027a542db5b21f85d4f9e242f51c62c69914fc484adb3a4881ca8e2f3913"
+      },
+      {
+        "spec": "g++=4:13.2.0-7ubuntu1",
+        "sha256": "800a84b369c64b18d65f0fb5c1533de0446c880ee4f1cadad64e3363327f63f0"
+      },
+      {
+        "spec": "gcc-13-base=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "e859aca26585bb91113a451f1e66bc0e5283cb08797d679aacc1d936ae6dff8e"
+      },
+      {
+        "spec": "gcc-13-x86-64-linux-gnu=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "a134b0319a82d14581b3a14820d2832af4ec9778ed8b9b4ddaeecfb0555ec325"
+      },
+      {
+        "spec": "gcc-13=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "7438ff160b020a74970672189ecae25d0ca650de6d7f543f12a3134192cffbd9"
+      },
+      {
+        "spec": "gcc-x86-64-linux-gnu=4:13.2.0-7ubuntu1",
+        "sha256": "72e79089a10e381360bfc6f03c5e5d8c2ff177d6dbac2cd7ffb3cc1383f57591"
+      },
+      {
+        "spec": "gcc=4:13.2.0-7ubuntu1",
+        "sha256": "0e0bb8b25153ed1c44ab92bc219eed469fcb5820c5c0bc6454b2fd366a33d3ee"
+      },
+      {
+        "spec": "libasan8=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "8321aac6230fa1da320e76eb6288b7436164624aec449ed3933ea6c4cc86daac"
+      },
+      {
+        "spec": "libatomic1=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "fe49cbbc7be753528380c724a8eef5f1e31dffa9221f692c5069048d81c7449d"
+      },
+      {
+        "spec": "libbinutils=2.42-4ubuntu2.11",
+        "sha256": "db89b9cbe748872d98619c7b24adcf5c4ec2ea71f10e4695c2d0ffef7c52412b"
+      },
+      {
+        "spec": "libcc1-0=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "454456436ca767817a860557263d7cc2489f0a410f03efff4c0bb236d579ec09"
+      },
+      {
+        "spec": "libctf-nobfd0=2.42-4ubuntu2.11",
+        "sha256": "989d5582b6aa676c0294e57f5ce2eb5fec5b015af9c487596ba67227deda49ac"
+      },
+      {
+        "spec": "libctf0=2.42-4ubuntu2.11",
+        "sha256": "d2b4a3a616f6e2ab84746c3d4cae97a01155121337a830807594f515fccffc70"
+      },
+      {
+        "spec": "libdpkg-perl=1.22.6ubuntu6.6",
+        "sha256": "db57f9f0608f78001b5f468e03541fdb88b7e30a07b46d0bcdb57a916a6e8c11"
+      },
+      {
+        "spec": "libgc1=1:8.2.6-1build1",
+        "sha256": "67d4d83f1c7f3bc240d44f4d9133e08d0da3e5069e50e6dd15ea998af7bccd06"
+      },
+      {
+        "spec": "libgcc-13-dev=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "cd689db2691edaa10f37329307292796bb599e722e0505c79e14caaa1fe9a93a"
+      },
+      {
+        "spec": "libgomp1=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "e8a95ec58125b4933597f30ff56c2ae10edf90f287262e366d4b6edea3019144"
+      },
+      {
+        "spec": "libgprofng0=2.42-4ubuntu2.11",
+        "sha256": "2c11ce1f8344de57a86e8a351fa74984d53b426486bb14b93420d5aa8ac0e4b0"
+      },
+      {
+        "spec": "libhwasan0=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "2195318cfe68fe16b601913ef7b33c9a900372f57861643fdc9ae6fef84534cd"
+      },
+      {
+        "spec": "libisl23=0.26-3build1.1",
+        "sha256": "4e040926e50fb961fae9bf95660189d468336a4a17bc321872c434fc8f777e7f"
+      },
+      {
+        "spec": "libitm1=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "1fca498129dd3510294809d77ee754f72a9de281111200e9b7b9a5adf37faa9f"
+      },
+      {
+        "spec": "liblsan0=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "dc0c2a1a053e833ba4d71e1ec2ba4244fe301761ad4a91d6725f927a52d86a14"
+      },
+      {
+        "spec": "libmpc3=1.3.1-1build1.1",
+        "sha256": "cebe6098bb3d66fdacac9dc6fe406a651216d9c00f27c3f9c159d15d96cdf864"
+      },
+      {
+        "spec": "libpcre2-16-0=10.42-4ubuntu2.2",
+        "sha256": "a6365e17d88d5fb6223fe2b8cb4c8c65425aeac056e1a212a0151c95e83edf38"
+      },
+      {
+        "spec": "libpcre2-32-0=10.42-4ubuntu2.2",
+        "sha256": "8415cabfaad4fce8633538d93f81f22ee1cef7b74dd7b323741424d17b10d898"
+      },
+      {
+        "spec": "libpcre2-dev=10.42-4ubuntu2.2",
+        "sha256": "572714fe3fbe1b49ffb4c5a483223c663a51948e0d8590add1620917326f3d21"
+      },
+      {
+        "spec": "libpcre2-posix3=10.42-4ubuntu2.2",
+        "sha256": "90e4f67c2ce096716520ce190d7ae642714ddf692947bbe66e26272ace3cdf8d"
+      },
+      {
+        "spec": "libquadmath0=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "dc8f0ca542e09d662f29370c8393c016440dd4bc5c996c5fcc19f632b63ce3b0"
+      },
+      {
+        "spec": "libsframe1=2.42-4ubuntu2.11",
+        "sha256": "e0bde78ba820853f76a9a7a8748ba8442f35b7d777a6a37c1bf29cbf203fefc0"
+      },
+      {
+        "spec": "libssl-dev=3.0.13-0ubuntu3.18",
+        "sha256": "a45c99ce55d665a421ad64762bd9d764c6036e0c88fe8355108522497989e74e"
+      },
+      {
+        "spec": "libssl3t64=3.0.13-0ubuntu3.18",
+        "sha256": "c2c941886904b537c1ce781eb0f6a4ff212c57daa699a1c721863693422049b9"
+      },
+      {
+        "spec": "libstdc++-13-dev=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "ee5633e863e19c3381ed97842ce35ed32ede96a3d1ae4e94c051d3036fe21347"
+      },
+      {
+        "spec": "libtsan2=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "8cbcc9b3ae5ef23b449383d47a9035b27596e307d7dce7df9b83d47a7acd1d91"
+      },
+      {
+        "spec": "libubsan1=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "a16dea3abe2dcac99bcfae27e7e5672fde64573c3c170dcb0cd55631238f9814"
+      },
+      {
+        "spec": "lto-disabled-list=47",
+        "sha256": "cac0f63c88188f376bb4df10a2af2b49a607bbef97a57db50ed58f678c21eee9"
+      },
+      {
+        "spec": "make=4.3-4.1build2",
+        "sha256": "1fe6a815b56c7b6e9ce4086a363f09444bbd0a0d30e230c453d0b78e44b57a99"
+      },
+      {
+        "spec": "zlib1g-dev=1:1.3.dfsg-3.1ubuntu2.3",
+        "sha256": "419902a649e1078f24596cdf31ced9c839519828790f59888056fcdcd58e8a28"
+      }
+    ],
+    "apt_comment": "build-essential, libssl-dev, libpcre2-dev and zlib1g-dev with their dependency closure, at the versions and SHA256 that harness/tools.lock.json pins for the load generator (Ubuntu 24.04 image 255376831)"
+  },
+  "production_guides": [
+    {
+      "title": "Kemal Guide: Deployment (Production Build, Production Best Practices) and Configuration",
+      "url": "https://kemalcr.com/guide/",
+      "what_we_applied": "crystal build --release --no-debug, KEMAL_ENV=production at build and run time, configuration read from the environment at boot; request logging turned off (the guide enables it; AC6 runs every framework with request logging off); static file serving off (no public folder)"
+    },
+    {
+      "title": "Crystal reference: Performance",
+      "url": "https://crystal-lang.org/reference/latest/guides/performance.html",
+      "what_we_applied": "release build; the server reads the body straight into a JSON::Serializable struct and writes the reply from one"
+    },
+    {
+      "title": "Crystal reference: crystal build (release, no-debug)",
+      "url": "https://crystal-lang.org/reference/latest/man/crystal/index.html",
+      "what_we_applied": "--release --no-debug; stock Crystal 1.22.3 from the official linux-x86_64 tarball (the same one harness/tools.lock.json pins)"
+    }
+  ],
+  "process_model": "1 Crystal process, single-threaded runtime (fiber per connection), KEMAL_ENV=production, request logging off"
+}

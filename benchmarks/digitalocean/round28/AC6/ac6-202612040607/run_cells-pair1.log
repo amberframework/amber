@@ -1,0 +1,68 @@
+2026-12-04T06:23:07Z pair1 smoke amber/own/dnew/T1/R1002: exit 0
+2026-12-04T06:23:07Z pair1 serving amber/own/dnew/T1/R1002 (pid 4784); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T06:23:51Z pair1 T1-amber-own-P0-C16-R1002 pair1-run1 rps=28605 requests=429181 statuses={"200"=>429181} errors={}
+2026-12-04T06:24:31Z pair1 T1-amber-own-P0-C256-R1002 pair1-run1 rps=19967 requests=299777 statuses={"200"=>299777} errors={}
+2026-12-04T06:25:04Z pair1 T1-amber-own-P1-C16-R1002 pair1-run1 rps=12501 requests=187552 statuses={"200"=>187552} errors={}
+2026-12-04T06:25:37Z pair1 T1-amber-own-P1-C256-R1002 pair1-run1 rps=8061 requests=121140 statuses={"200"=>121140} errors={}
+2026-12-04T06:25:42Z pair1 smoke amber/caddy/dnew/T1/R1002: exit 0
+2026-12-04T06:25:42Z pair1 serving amber/caddy/dnew/T1/R1002 (pid 8135); warmup T1-amber-caddy-P0-C16-R1002
+2026-12-04T06:26:26Z pair1 T1-amber-caddy-P0-C16-R1002 pair1-run1 rps=3163 requests=47482 statuses={"200"=>47482} errors={}
+2026-12-04T06:27:06Z pair1 T1-amber-caddy-P0-C256-R1002 pair1-run1 rps=1957 requests=29627 statuses={"200"=>29627} errors={}
+2026-12-04T06:27:39Z pair1 T1-amber-caddy-P1-C16-R1002 pair1-run1 rps=2518 requests=37784 statuses={"200"=>37784} errors={}
+2026-12-04T06:28:12Z pair1 T1-amber-caddy-P1-C256-R1002 pair1-run1 rps=1459 requests=22206 statuses={"200"=>22206} errors={}
+2026-12-04T06:28:15Z pair1 smoke amber-generated/own/T1/R1002: exit 0
+2026-12-04T06:28:15Z pair1 serving amber-generated/own/T1/R1002 (pid 11976); warmup T1-amber-generated-own-P0-C16-R1002
+2026-12-04T06:28:58Z pair1 T1-amber-generated-own-P0-C16-R1002 pair1-run1 rps=23735 requests=356141 statuses={"200"=>356141} errors={}
+2026-12-04T06:29:37Z pair1 T1-amber-generated-own-P0-C256-R1002 pair1-run1 rps=17094 requests=256695 statuses={"200"=>256695} errors={}
+2026-12-04T06:30:10Z pair1 T1-amber-generated-own-P1-C16-R1002 pair1-run1 rps=13220 requests=198350 statuses={"200"=>198350} errors={}
+2026-12-04T06:30:41Z pair1 T1-amber-generated-own-P1-C256-R1002 pair1-run1 rps=7772 requests=116785 statuses={"200"=>116785} errors={}
+2026-12-04T06:30:45Z pair1 smoke amber-generated/caddy/T1/R1002: exit 0
+2026-12-04T06:30:45Z pair1 serving amber-generated/caddy/T1/R1002 (pid 15224); warmup T1-amber-generated-caddy-P0-C16-R1002
+2026-12-04T06:31:27Z pair1 T1-amber-generated-caddy-P0-C16-R1002 pair1-run1 rps=3015 requests=45236 statuses={"200"=>45236} errors={}
+2026-12-04T06:32:05Z pair1 T1-amber-generated-caddy-P0-C256-R1002 pair1-run1 rps=1861 requests=28126 statuses={"200"=>28126} errors={}
+2026-12-04T06:32:36Z pair1 T1-amber-generated-caddy-P1-C16-R1002 pair1-run1 rps=2106 requests=31604 statuses={"200"=>31604} errors={}
+2026-12-04T06:33:08Z pair1 T1-amber-generated-caddy-P1-C256-R1002 pair1-run1 rps=1322 requests=19939 statuses={"200"=>19939} errors={}
+2026-12-04T06:33:12Z pair1 smoke go-nethttp/own/T1/R1002: exit 0
+2026-12-04T06:33:12Z pair1 serving go-nethttp/own/T1/R1002 (pid 18888); warmup T1-go-nethttp-own-P0-C16-R1002
+2026-12-04T06:33:54Z pair1 T1-go-nethttp-own-P0-C16-R1002 pair1-run1 rps=20930 requests=314070 statuses={"200"=>314070} errors={}
+2026-12-04T06:34:32Z pair1 T1-go-nethttp-own-P0-C256-R1002 pair1-run1 rps=16214 requests=243518 statuses={"200"=>243518} errors={}
+2026-12-04T06:35:04Z pair1 T1-go-nethttp-own-P1-C16-R1002 pair1-run1 rps=15095 requests=226477 statuses={"200"=>226477} errors={}
+2026-12-04T06:35:36Z pair1 T1-go-nethttp-own-P1-C256-R1002 pair1-run1 rps=10132 requests=152291 statuses={"200"=>152291} errors={}
+2026-12-04T06:35:40Z pair1 smoke go-nethttp/caddy/T1/R1002: exit 0
+2026-12-04T06:35:40Z pair1 serving go-nethttp/caddy/T1/R1002 (pid 22249); warmup T1-go-nethttp-caddy-P0-C16-R1002
+2026-12-04T06:36:23Z pair1 T1-go-nethttp-caddy-P0-C16-R1002 pair1-run1 rps=2595 requests=38945 statuses={"200"=>38945} errors={}
+2026-12-04T06:37:01Z pair1 T1-go-nethttp-caddy-P0-C256-R1002 pair1-run1 rps=1915 requests=28998 statuses={"200"=>28998} errors={}
+2026-12-04T06:37:32Z pair1 T1-go-nethttp-caddy-P1-C16-R1002 pair1-run1 rps=2342 requests=35147 statuses={"200"=>35147} errors={}
+2026-12-04T06:38:04Z pair1 T1-go-nethttp-caddy-P1-C256-R1002 pair1-run1 rps=1563 requests=23661 statuses={"200"=>23661} errors={}
+2026-12-04T06:40:10Z pair1 T1-node-fastify-own-P0-C16-R1002 pair1-run1 FAILED failed (1): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.160.0.2 systemctl stop amber-bench-front 2>/dev/null; systemctl reset-failed amber-bench-front 2>/dev/null; systemctl stop amber-bench 2>/dev/null; systemctl reset-failed amber-bench 2>/dev/null; sy
+2026-12-04T06:42:14Z pair1 T1-node-fastify-own-P0-C256-R1002 pair1-run1 FAILED failed (1): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.160.0.2 systemctl stop amber-bench-front 2>/dev/null; systemctl reset-failed amber-bench-front 2>/dev/null; systemctl stop amber-bench 2>/dev/null; systemctl reset-failed amber-bench 2>/dev/null; sy
+2026-12-04T06:42:18Z pair1 smoke node-fastify/own/T1/R1002: exit 0
+2026-12-04T06:42:18Z pair1 serving node-fastify/own/T1/R1002 (pid 29493); warmup T1-node-fastify-own-P1-C16-R1002
+2026-12-04T06:42:56Z pair1 T1-node-fastify-own-P1-C16-R1002 pair1-run1 rps=8247 requests=123746 statuses={"200"=>123746} errors={}
+2026-12-04T06:43:27Z pair1 T1-node-fastify-own-P1-C256-R1002 pair1-run1 rps=5303 requests=79812 statuses={"200"=>79812} errors={}
+2026-12-04T06:43:32Z pair1 smoke node-fastify/caddy/T1/R1002: exit 0
+2026-12-04T06:43:32Z pair1 serving node-fastify/caddy/T1/R1002 (pid 31071); warmup T1-node-fastify-caddy-P0-C16-R1002
+2026-12-04T06:44:15Z pair1 T1-node-fastify-caddy-P0-C16-R1002 pair1-run1 rps=3136 requests=47055 statuses={"200"=>47055} errors={}
+2026-12-04T06:44:53Z pair1 T1-node-fastify-caddy-P0-C256-R1002 pair1-run1 rps=1712 requests=25865 statuses={"200"=>25865} errors={}
+2026-12-04T06:45:24Z pair1 T1-node-fastify-caddy-P1-C16-R1002 pair1-run1 rps=1484 requests=22288 statuses={"200"=>22288} errors={}
+2026-12-04T06:45:56Z pair1 T1-node-fastify-caddy-P1-C256-R1002 pair1-run1 rps=1246 requests=18963 statuses={"200"=>18963} errors={}
+2026-12-04T06:45:59Z pair1 serving amber/own/dnew/T1/R1002 (pid 34564); warmup T1-amber-own-idle-R1002
+2026-12-04T06:46:36Z pair1 T1-amber-own-idle-R1002 AT 1000 1000: target established=1000 rss=76888 kB available=233372 kB
+2026-12-04T06:47:04Z pair1 T1-amber-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T06:47:07Z pair1 serving amber-generated/own/T1/R1002 (pid 35573); warmup T1-amber-generated-own-idle-R1002
+2026-12-04T06:47:42Z pair1 T1-amber-generated-own-idle-R1002 AT 1000 1000: target established=1000 rss=87288 kB available=230088 kB
+2026-12-04T06:48:10Z pair1 T1-amber-generated-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T06:48:12Z pair1 serving go-nethttp/own/T1/R1002 (pid 36561); warmup T1-go-nethttp-own-idle-R1002
+2026-12-04T06:48:48Z pair1 T1-go-nethttp-own-idle-R1002 AT 1000 1000: target established=1000 rss=43176 kB available=274964 kB
+2026-12-04T06:49:16Z pair1 T1-go-nethttp-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T06:49:19Z pair1 serving node-fastify/own/T1/R1002 (pid 37552); warmup T1-node-fastify-own-idle-R1002
+2026-12-04T06:49:56Z pair1 T1-node-fastify-own-idle-R1002 AT 1000 1000: target established=1000 rss=138064 kB available=219908 kB
+2026-12-04T06:50:23Z pair1 T1-node-fastify-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T06:50:26Z pair1 profiling amber/own/dnew/T1/R1002 with its frame-pointer build, pid 38599
+2026-12-04T06:50:54Z pair1 T1-amber-own-P1-C256-R1002 profile written
+2026-12-04T06:50:55Z pair1 profile server for amber-generated/own/T1/R1002 did not start: schema_contract_http_server- did not start
+2026-12-04T06:50:55Z pair1 profile server for go-nethttp/own/T1/R1002 did not start: schema_contract_http_server- did not start
+2026-12-04T06:50:58Z pair1 serving node-fastify/own/T1/R1002 (pid 39372); warmup T1-node-fastify-own-P1-C256-R1002
+2026-12-04T06:51:04Z pair1 profiling node-fastify/own/T1/R1002, pids 2,3,4,5,6,7,10,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,56,57,64,66,71,81,164,204,205,297,298,405,406,701,785,1280,3652,3666,10435,25450,30973,31066,35757,38772,38780
+2026-12-04T06:51:15Z pair1 T1-node-fastify-own-P1-C256-R1002 profile FAILED failed (244): ssh -i /root/.ssh/target_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@10.160.0.2 perf record -F 99 -g -p 2,3,4,5,6,7,10,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,56,57,64,66,71,81,164,204,
+2026-12-04T06:51:15Z pair1 all cells done

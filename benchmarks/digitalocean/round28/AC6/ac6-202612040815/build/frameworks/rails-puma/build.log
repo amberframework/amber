@@ -1,0 +1,19 @@
+
+Running kernel seems to be up-to-date.
+
+Restarting services...
+
+Service restarts being deferred:
+ systemctl restart systemd-logind.service
+
+No containers need to be restarted.
+
+User sessions running outdated binaries:
+ root @ user manager service: systemd[2671]
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+apt: 54 pinned packages verified and installed
+verified ruby a8057adb39f51ad6dc3106237504c93dd792bb515837b4fe7817ae21ed7e51f4
+ruby 4.0.9 YJIT built in
+routes: 1002
+built /opt/amber-bench/fw-out/rails-puma/rails-puma.tar.gz sha256=e21586aa35f2416ef49245c3620195bdfe1d516d023d4b69e929f15455c4590f

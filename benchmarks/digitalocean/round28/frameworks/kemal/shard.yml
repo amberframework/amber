@@ -1,0 +1,16 @@
+name: round28-kemal
+version: 1.0.0
+description: Round 28 AC6 peer, Kemal on stock Crystal serving the AC6 workload
+authors:
+  - Amber maintainers
+license: MIT
+crystal: ">= 1.22.3, < 2.0.0"
+
+targets:
+  kemal_server:
+    main: src/kemal_server.cr
+
+dependencies:
+  kemal:
+    github: kemalcr/kemal
+    version: 1.15.0

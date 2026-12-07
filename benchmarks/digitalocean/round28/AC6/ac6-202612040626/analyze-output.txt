@@ -1,0 +1,19 @@
+| Cell | Runs kept | Median req/s | Range | p50 ms | p99 ms | CPU µs/req | vs T0: CPU | vs T0: req/s | GC heap alloc B/req | Wire in/out B/req | New-conn CPU µs (T1: mostly resumed TLS) | Full TLS handshake CPU µs | Peak RSS MiB, median (range) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| T1-amber-caddy-P0-C16-R1002 | 15/15 | 4,720 | 3,555-6,449 | 2.945 | 10.871 | 203.3 |  |  | 1,992 | 229/211 | 878.1 | 910.7 | 65.5 (64.7-67.9) |
+| T1-amber-caddy-P0-C256-R1002 | 15/15 | 2,255 | 1,928-3,128 | 103.374 | 300.049 | 387.0 |  |  | 47,440 | 233/279 | 1071.6 | 1002.2 | 138.2 (135.8-149.2) |
+| T1-amber-caddy-P1-C16-R1002 | 15/15 | 2,905 | 2,141-4,120 | 4.632 | 17.728 | 324.9 |  |  | 17,293 | 552/349 | 1081.2 | n/a | 95.5 (76.7-107.0) |
+| T1-amber-caddy-P1-C256-R1002 | 15/15 | 1,730 | 1,358-2,409 | 138.545 | 353.006 | 504.7 |  |  | 63,646 | 557/419 | 1186.5 | n/a | 148.0 (125.1-150.3) |
+| T1-amber-own-P0-C16-R1002 | 14/15 | 37,347 | 30,273-45,327 | 0.376 | 1.923 | 25.8 |  |  | 1,522 | 229/182 | 551.5 | 605.7 | 15.7 (15.3-16.5) |
+| T1-amber-own-P0-C256-R1002 | 15/15 | 26,560 | 20,465-34,003 | 8.471 | 22.475 | 34.8 |  |  | 1,536 | 229/182 | 572.0 | 570.3 | 35.4 (34.4-44.5) |
+| T1-amber-own-P1-C16-R1002 | 15/15 | 14,983 | 12,379-20,474 | 0.925 | 3.980 | 64.3 |  |  | 16,580 | 552/320 | 576.0 | n/a | 32.7 (18.9-43.4) |
+| T1-amber-own-P1-C256-R1002 | 15/15 | 12,442 | 9,455-15,263 | 18.731 | 50.072 | 73.9 |  |  | 16,612 | 553/324 | 648.8 | n/a | 47.1 (43.1-60.9) |
+
+| Idle cell | Level | Held (per pair) | On target | Process B/conn | Kernel TCP buffers B/conn | Kernel slab B/conn | Whole machine B/conn |
+|---|---|---|---|---:|---:|---:|---:|
+| T1-amber-own-idle-R1002 | level 0 | 0 / 0 / 0 | 0 / 0 / 0 | n/a | n/a | n/a | n/a |
+| T1-amber-own-idle-R1002 | AT 1000 | 1000 / 1000 / 1000 | 1000 / 1000 / 1000 | 62,829 | 0 | 4,035 | 47,403 |
+| T1-amber-own-idle-R1002 | after close | 0 / 0 / 0 | 0 / 0 / 0 | n/a | n/a | n/a | n/a |
+T1-amber-caddy-P0-C16-R1002 TLS ServerHellos: {"oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)"=>108, "oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake"=>28, "oha new connections: complete connections"=>111, "openssl s_time -new: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake"=>173, "openssl s_time -new: complete connections"=>144, "oha new connections: server segments per connection (median of runs)"=>3, "oha new connections: server payload bytes per connection (median of runs)"=>557, "oha new connections: server segments holding only a record header, per connection (median of runs)"=>0, "openssl s_time -new: server segments per connection (median of runs)"=>3, "openssl s_time -new: server payload bytes per connection (median of runs)"=>1058, "openssl s_time -new: server segments holding only a record header, per connection (median of runs)"=>0}
+EXCLUDED T1-amber-own-P0-C16-R1002 pair2-run4: target steal above 10.0% for 35 s
+T1-amber-own-P0-C16-R1002 TLS ServerHellos: {"oha new connections: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / resumed (pre_shared_key)"=>94, "oha new connections: complete connections"=>74, "openssl s_time -new: TLS 1.3 / TLS_AES_128_GCM_SHA256 / X25519 / full handshake"=>103, "openssl s_time -new: complete connections"=>84, "oha new connections: server segments per connection (median of runs)"=>8, "oha new connections: server payload bytes per connection (median of runs)"=>478, "oha new connections: server segments holding only a record header, per connection (median of runs)"=>1, "openssl s_time -new: server segments per connection (median of runs)"=>8, "openssl s_time -new: server payload bytes per connection (median of runs)"=>998, "openssl s_time -new: server segments holding only a record header, per connection (median of runs)"=>1}

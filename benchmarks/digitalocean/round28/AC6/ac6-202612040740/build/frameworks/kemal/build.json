@@ -1,0 +1,17 @@
+{
+  "name": "kemal",
+  "tarball": "kemal.tar.gz",
+  "tarball_sha256": "a708b2dc778d68fd24280d01514444c6cc378fbefcfee521a1aa9072b76ed700",
+  "tarball_bytes": 3510224,
+  "toolchain": {
+    "crystal": "Crystal 1.22.3 [3462c0774] (2026-11-13)",
+    "llvm": "22.1.3",
+    "kemal": "1.15.0",
+    "openssl": "libssl.so.3"
+  },
+  "build_command": "KEMAL_ENV=production crystal build --release --no-debug src/kemal_server.cr -o bin/kemal_server",
+  "source_commit": null,
+  "source_tree_clean": null,
+  "built_at": "2026-12-04T07:49:27Z",
+  "build_host": "Linux 6.8.0-149-generic x86_64"
+}

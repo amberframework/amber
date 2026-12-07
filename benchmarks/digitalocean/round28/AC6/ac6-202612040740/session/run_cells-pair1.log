@@ -1,0 +1,86 @@
+2026-12-04T07:52:53Z pair1 smoke kemal/own/T1/R1002: exit 0
+2026-12-04T07:52:53Z pair1 serving kemal/own/T1/R1002 (pid 4421); warmup T1-kemal-own-P0-C16-R1002
+2026-12-04T07:54:37Z pair1 T1-kemal-own-P0-C16-R1002 pair1-run1 rps=25631 requests=1538032 statuses={"200"=>1538032} errors={}
+2026-12-04T07:56:05Z pair1 T1-kemal-own-P0-C256-R1002 pair1-run1 rps=18544 requests=1112994 statuses={"200"=>1112994} errors={}
+2026-12-04T07:57:20Z pair1 T1-kemal-own-P1-C16-R1002 pair1-run1 rps=14104 requests=846324 statuses={"200"=>846324} errors={}
+2026-12-04T07:58:38Z pair1 T1-kemal-own-P1-C256-R1002 pair1-run1 rps=11511 requests=690929 statuses={"200"=>690929} errors={}
+2026-12-04T07:58:42Z pair1 smoke kemal/caddy/T1/R1002: exit 0
+2026-12-04T07:58:42Z pair1 serving kemal/caddy/T1/R1002 (pid 8212); warmup T1-kemal-caddy-P0-C16-R1002
+2026-12-04T08:00:25Z pair1 T1-kemal-caddy-P0-C16-R1002 pair1-run1 rps=3939 requests=236360 statuses={"200"=>236360} errors={}
+2026-12-04T08:01:54Z pair1 T1-kemal-caddy-P0-C256-R1002 pair1-run1 rps=1432 requests=86173 statuses={"200"=>86173} errors={}
+2026-12-04T08:03:11Z pair1 T1-kemal-caddy-P1-C16-R1002 pair1-run1 rps=2042 requests=122512 statuses={"200"=>122512} errors={}
+2026-12-04T08:04:27Z pair1 T1-kemal-caddy-P1-C256-R1002 pair1-run1 rps=1499 requests=90082 statuses={"200"=>90082} errors={}
+2026-12-04T08:04:31Z pair1 smoke amber/own/dnew/T1/R1002: exit 0
+2026-12-04T08:04:31Z pair1 serving amber/own/dnew/T1/R1002 (pid 12392); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T08:06:17Z pair1 T1-amber-own-P0-C16-R1002 pair1-run1 rps=31495 requests=1889933 statuses={"200"=>1889933} errors={}
+2026-12-04T08:07:48Z pair1 T1-amber-own-P0-C256-R1002 pair1-run1 rps=23127 requests=1387880 statuses={"200"=>1387880} errors={}
+2026-12-04T08:09:06Z pair1 T1-amber-own-P1-C16-R1002 pair1-run1 rps=13660 requests=819669 statuses={"200"=>819669} errors={}
+2026-12-04T08:10:25Z pair1 T1-amber-own-P1-C256-R1002 pair1-run1 rps=9117 requests=547628 statuses={"200"=>547628} errors={}
+2026-12-04T08:10:28Z pair1 serving kemal/own/T1/R1002 (pid 16472); warmup T1-kemal-own-P0-C256-R1002
+2026-12-04T08:12:12Z pair1 T1-kemal-own-P0-C256-R1002 pair1-run2 rps=17619 requests=1058004 statuses={"200"=>1058004} errors={}
+2026-12-04T08:13:28Z pair1 T1-kemal-own-P1-C16-R1002 pair1-run2 rps=11183 requests=671116 statuses={"200"=>671116} errors={}
+2026-12-04T08:14:44Z pair1 T1-kemal-own-P1-C256-R1002 pair1-run2 rps=9996 requests=600189 statuses={"200"=>600189} errors={}
+2026-12-04T08:14:48Z pair1 serving kemal/caddy/T1/R1002 (pid 19365); warmup T1-kemal-caddy-P0-C16-R1002
+2026-12-04T08:16:31Z pair1 T1-kemal-caddy-P0-C16-R1002 pair1-run2 rps=3381 requests=202891 statuses={"200"=>202891} errors={}
+2026-12-04T08:17:59Z pair1 T1-kemal-caddy-P0-C256-R1002 pair1-run2 rps=1593 requests=95829 statuses={"200"=>95829} errors={}
+2026-12-04T08:19:16Z pair1 T1-kemal-caddy-P1-C16-R1002 pair1-run2 rps=2883 requests=172968 statuses={"200"=>172968} errors={}
+2026-12-04T08:20:32Z pair1 T1-kemal-caddy-P1-C256-R1002 pair1-run2 rps=1694 requests=101811 statuses={"200"=>101811} errors={}
+2026-12-04T08:20:36Z pair1 serving amber/own/dnew/T1/R1002 (pid 23540); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T08:22:20Z pair1 T1-amber-own-P0-C16-R1002 pair1-run2 rps=35656 requests=2139669 statuses={"200"=>2139669} errors={}
+2026-12-04T08:23:51Z pair1 T1-amber-own-P0-C256-R1002 pair1-run2 rps=23776 requests=1426936 statuses={"200"=>1426936} errors={}
+2026-12-04T08:25:09Z pair1 T1-amber-own-P1-C16-R1002 pair1-run2 rps=13431 requests=805955 statuses={"200"=>805955} errors={}
+2026-12-04T08:26:27Z pair1 T1-amber-own-P1-C256-R1002 pair1-run2 rps=9388 requests=563598 statuses={"200"=>563598} errors={}
+2026-12-04T08:26:30Z pair1 serving kemal/own/T1/R1002 (pid 27755); warmup T1-kemal-own-P0-C16-R1002
+2026-12-04T08:28:14Z pair1 T1-kemal-own-P0-C16-R1002 pair1-run2 rps=24216 requests=1453189 statuses={"200"=>1453189} errors={}
+2026-12-04T08:29:30Z pair1 T1-kemal-own-P1-C16-R1002 pair1-run3 rps=13431 requests=805960 statuses={"200"=>805960} errors={}
+2026-12-04T08:30:47Z pair1 T1-kemal-own-P1-C256-R1002 pair1-run3 rps=11534 requests=692431 statuses={"200"=>692431} errors={}
+2026-12-04T08:30:51Z pair1 serving kemal/caddy/T1/R1002 (pid 30652); warmup T1-kemal-caddy-P0-C16-R1002
+2026-12-04T08:32:33Z pair1 T1-kemal-caddy-P0-C16-R1002 pair1-run3 rps=3778 requests=226702 statuses={"200"=>226702} errors={}
+2026-12-04T08:34:01Z pair1 T1-kemal-caddy-P0-C256-R1002 pair1-run3 rps=1888 requests=113448 statuses={"200"=>113448} errors={}
+2026-12-04T08:35:17Z pair1 T1-kemal-caddy-P1-C16-R1002 pair1-run3 rps=2684 requests=161054 statuses={"200"=>161054} errors={}
+2026-12-04T08:36:33Z pair1 T1-kemal-caddy-P1-C256-R1002 pair1-run3 rps=1613 requests=96925 statuses={"200"=>96925} errors={}
+2026-12-04T08:36:37Z pair1 serving amber/own/dnew/T1/R1002 (pid 34776); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T08:38:23Z pair1 T1-amber-own-P0-C16-R1002 pair1-run3 rps=33876 requests=2032871 statuses={"200"=>2032871} errors={}
+2026-12-04T08:39:54Z pair1 T1-amber-own-P0-C256-R1002 pair1-run3 rps=23846 requests=1431049 statuses={"200"=>1431049} errors={}
+2026-12-04T08:41:11Z pair1 T1-amber-own-P1-C16-R1002 pair1-run3 rps=10839 requests=650424 statuses={"200"=>650424} errors={}
+2026-12-04T08:42:30Z pair1 T1-amber-own-P1-C256-R1002 pair1-run3 rps=8754 requests=525879 statuses={"200"=>525879} errors={}
+2026-12-04T08:42:34Z pair1 serving kemal/own/T1/R1002 (pid 39046); warmup T1-kemal-own-P0-C16-R1002
+2026-12-04T08:44:17Z pair1 T1-kemal-own-P0-C16-R1002 pair1-run3 rps=25556 requests=1533586 statuses={"200"=>1533586} errors={}
+2026-12-04T08:45:47Z pair1 T1-kemal-own-P0-C256-R1002 pair1-run3 rps=18353 requests=1102017 statuses={"200"=>1102017} errors={}
+2026-12-04T08:47:03Z pair1 T1-kemal-own-P1-C256-R1002 pair1-run4 rps=9706 requests=582738 statuses={"200"=>582738} errors={}
+2026-12-04T08:47:08Z pair1 serving kemal/caddy/T1/R1002 (pid 42036); warmup T1-kemal-caddy-P0-C16-R1002
+2026-12-04T08:48:51Z pair1 T1-kemal-caddy-P0-C16-R1002 pair1-run4 rps=3648 requests=218912 statuses={"200"=>218912} errors={}
+2026-12-04T08:50:19Z pair1 T1-kemal-caddy-P0-C256-R1002 pair1-run4 rps=1817 requests=109177 statuses={"200"=>109177} errors={}
+2026-12-04T08:51:35Z pair1 T1-kemal-caddy-P1-C16-R1002 pair1-run4 rps=2303 requests=138190 statuses={"200"=>138190} errors={}
+2026-12-04T08:52:52Z pair1 T1-kemal-caddy-P1-C256-R1002 pair1-run4 rps=1351 requests=81225 statuses={"200"=>81225} errors={}
+2026-12-04T08:52:55Z pair1 serving amber/own/dnew/T1/R1002 (pid 46253); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T08:54:42Z pair1 T1-amber-own-P0-C16-R1002 pair1-run4 rps=26884 requests=1613277 statuses={"200"=>1613277} errors={}
+2026-12-04T08:56:14Z pair1 T1-amber-own-P0-C256-R1002 pair1-run4 rps=17386 requests=1043660 statuses={"200"=>1043660} errors={}
+2026-12-04T08:57:32Z pair1 T1-amber-own-P1-C16-R1002 pair1-run4 rps=8879 requests=532781 statuses={"200"=>532781} errors={}
+2026-12-04T08:58:51Z pair1 T1-amber-own-P1-C256-R1002 pair1-run4 rps=8010 requests=480839 statuses={"200"=>480839} errors={}
+2026-12-04T08:58:55Z pair1 serving kemal/own/T1/R1002 (pid 50390); warmup T1-kemal-own-P0-C16-R1002
+2026-12-04T09:00:39Z pair1 T1-kemal-own-P0-C16-R1002 pair1-run4 rps=18277 requests=1096788 statuses={"200"=>1096788} errors={}
+2026-12-04T09:02:08Z pair1 T1-kemal-own-P0-C256-R1002 pair1-run4 rps=10759 requests=645910 statuses={"200"=>645910} errors={}
+2026-12-04T09:03:25Z pair1 T1-kemal-own-P1-C16-R1002 pair1-run4 rps=8692 requests=521558 statuses={"200"=>521558} errors={}
+2026-12-04T09:03:29Z pair1 serving kemal/caddy/T1/R1002 (pid 53521); warmup T1-kemal-caddy-P0-C16-R1002
+2026-12-04T09:05:12Z pair1 T1-kemal-caddy-P0-C16-R1002 pair1-run5 rps=3025 requests=181561 statuses={"200"=>181561} errors={}
+2026-12-04T09:06:41Z pair1 T1-kemal-caddy-P0-C256-R1002 pair1-run5 rps=1531 requests=92081 statuses={"200"=>92081} errors={}
+2026-12-04T09:07:58Z pair1 T1-kemal-caddy-P1-C16-R1002 pair1-run5 rps=1902 requests=114172 statuses={"200"=>114172} errors={}
+2026-12-04T09:09:15Z pair1 T1-kemal-caddy-P1-C256-R1002 pair1-run5 rps=1153 requests=69604 statuses={"200"=>69604} errors={}
+2026-12-04T09:09:19Z pair1 serving amber/own/dnew/T1/R1002 (pid 57807); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T09:11:05Z pair1 T1-amber-own-P0-C16-R1002 pair1-run5 rps=17277 requests=1036792 statuses={"200"=>1036792} errors={}
+2026-12-04T09:12:38Z pair1 T1-amber-own-P0-C256-R1002 pair1-run5 rps=14189 requests=851636 statuses={"200"=>851636} errors={}
+2026-12-04T09:13:56Z pair1 T1-amber-own-P1-C16-R1002 pair1-run5 rps=10246 requests=614840 statuses={"200"=>614840} errors={}
+2026-12-04T09:15:15Z pair1 T1-amber-own-P1-C256-R1002 pair1-run5 rps=10120 requests=607521 statuses={"200"=>607521} errors={}
+2026-12-04T09:15:18Z pair1 serving kemal/own/T1/R1002 (pid 61977); warmup T1-kemal-own-P0-C16-R1002
+2026-12-04T09:17:01Z pair1 T1-kemal-own-P0-C16-R1002 pair1-run5 rps=25191 requests=1511657 statuses={"200"=>1511657} errors={}
+2026-12-04T09:18:31Z pair1 T1-kemal-own-P0-C256-R1002 pair1-run5 rps=14793 requests=887900 statuses={"200"=>887900} errors={}
+2026-12-04T09:19:49Z pair1 T1-kemal-own-P1-C16-R1002 pair1-run5 rps=10058 requests=603555 statuses={"200"=>603555} errors={}
+2026-12-04T09:21:05Z pair1 T1-kemal-own-P1-C256-R1002 pair1-run5 rps=8444 requests=506887 statuses={"200"=>506887} errors={}
+2026-12-04T09:21:09Z pair1 serving kemal/own/T1/R1002 (pid 65959); warmup T1-kemal-own-idle-R1002
+2026-12-04T09:21:55Z pair1 T1-kemal-own-idle-R1002 AT 1000 1000: target established=1000 rss=99528 kB available=207760 kB
+2026-12-04T09:22:24Z pair1 T1-kemal-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T09:22:27Z pair1 serving kemal/own/T1/R1002 (pid 66982); warmup T1-kemal-own-P1-C256-R1002
+2026-12-04T09:22:43Z pair1 profiling kemal/own/T1/R1002, pids 66982
+2026-12-04T09:23:31Z pair1 T1-kemal-own-P1-C256-R1002 profile written
+2026-12-04T09:23:32Z pair1 all cells done

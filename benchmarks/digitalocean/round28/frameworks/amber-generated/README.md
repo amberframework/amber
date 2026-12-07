@@ -14,10 +14,10 @@ developer get from `amber new` on the smallest droplet", next to the hand-tuned 
    commit). Homebrew refuses any bottle whose sha256 differs from its formula at those commits.
 3. Builds amber_cli from the source tarball of the commit in `framework.json` (sha256 checked), its
    shards installed by `minecart install --frozen`.
-4. Runs `amber new amber_generated --tls --no-deps --skip-agent-setup`. The one generated file it
-   changes is `shard.yml`'s `amber` dependency: from the amber_cli release pin to the Amber commit with
-   the server defaults (branch `bench/round28-ac6-defaults`). `app/shard.lock` records that commit's
-   checksum and Grant's, asset_pipeline's and crystal-db's (the same checksums amber_cli pins);
+4. Runs `amber new amber_generated --tls --no-deps --skip-agent-setup` with amber_cli `1fb6bb49` (the
+   merge of amber_cli#96 on `main`) and changes no generated file. The generated `shard.yml` pins Amber
+   `v2.0.0-beta.18` (`7e99952c`); the build stops if it names any other commit. `app/shard.lock` records
+   the checksums amber_cli pins for Amber, Grant, asset_pipeline, Beryl and Mica, plus crystal-db's;
    `minecart install --frozen` refuses anything else. `generated-files.sha256` in the tarball lists
    every generated file as `amber new` wrote it.
 5. Adds three files the generated app does not have (`drop_in/`), stopping if one would replace a
@@ -53,15 +53,15 @@ the generated `server.trusted_proxies` trusts loopback, so Caddy's `X-Forwarded-
 
 ## Production guides
 
-- [Amber V2 configuration guide](https://github.com/amberframework/amber/blob/3806fdbac0b44020c5392c7a8e3d1e4439042d40/docs/guides/configuration.md):
+- [Amber V2 configuration guide](https://github.com/amberframework/amber/blob/7e99952cc5c3643c0c40e947824df8856bb6ec1a/docs/guides/configuration.md):
   applied as `amber new` writes it, nothing added. That is the point of this row.
 - [Crystal `crystal build`](https://crystal-lang.org/reference/latest/man/crystal/index.html): `--release
   --no-debug`, plus `--mcpu=x86-64-v2` so a binary built on the load generator runs on the target's CPU.
 
 ## Proof so far
 
-This proof predates review 1 (it ran before the idle timeouts and the merge with `v2-dev`); the
-pins above have moved to amber_cli `d7eec56` and Amber `3806fdba`, and it has not been repeated.
+This proof predates review 1. The pins above have since moved to amber_cli `1fb6bb49` and Amber
+`v2.0.0-beta.18`; the AC6 session that measures this row runs smoke.rb against the build on every pair.
 
 A macOS arm64 build of the same app (amber_cli `c01ca63`, the drop-in files, Amber `cd80613f`, which
 has the same server code as `6f49f147`) passed `frameworks/smoke.rb` 17 of 17: P0 and P1 byte for byte

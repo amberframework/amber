@@ -60,7 +60,9 @@ class Amber::HTTP2::ServeConnection
     end
     core_outbound = @core.@outbound
     core_outbound_bytesize = core_outbound ? core_outbound.@capacity : 0
-    "read=#{@read_buffer.@bytes.size} outbound_copy=#{@outbound_copy.size} core_outbound=#{core_outbound_bytesize} " \
+    # The kept `ReadBuffer` (h2c) and a borrowed read buffer still held.
+    read_bytesize = @read_buffer.@bytes.size + (@lent_read_buffer.try(&.size) || 0)
+    "read=#{read_bytesize} outbound_copy=#{@outbound_copy.size} core_outbound=#{core_outbound_bytesize} " \
     "parser=#{@core.@parser.retained_bytesize} tunnel=#{tunnel_bytesize} streams=#{@streams.size}"
   end
 end

@@ -61,17 +61,19 @@ module Amber::Jobs
     end
 
     # Calculates the retry backoff duration for the given attempt number.
-    # Uses exponential backoff by default: 2^attempt seconds.
+    # Uses exponential backoff by default: 2^attempt seconds, with the
+    # exponent capped at `Amber::Jobs::MAX_BACKOFF_EXPONENT`.
     #
     # Override this to implement custom backoff strategies.
     def self.retry_backoff(attempt : Int32) : Time::Span
-      (2 ** attempt).seconds
+      Amber::Jobs.exponential_backoff(attempt)
     end
 
     # Enqueues this job for background processing.
     #
     # - `queue` - Override the default queue for this specific enqueue
-    # - `delay` - Delay execution by the specified duration
+    # - `delay` - Delay execution by the specified duration; a delayed job
+    #   goes to the adapter's `schedule`, an immediate one to its `enqueue`
     def enqueue(queue : String? = nil, delay : Time::Span? = nil) : JobEnvelope
       resolved_queue = queue || self.class.queue
       scheduled_at = delay ? Time.utc + delay : Time.utc
@@ -84,7 +86,11 @@ module Amber::Jobs
         scheduled_at: scheduled_at,
       )
 
-      Amber::Jobs.adapter.enqueue(envelope)
+      if delay
+        Amber::Jobs.adapter.schedule(envelope, scheduled_at)
+      else
+        Amber::Jobs.adapter.enqueue(envelope)
+      end
       envelope
     end
 

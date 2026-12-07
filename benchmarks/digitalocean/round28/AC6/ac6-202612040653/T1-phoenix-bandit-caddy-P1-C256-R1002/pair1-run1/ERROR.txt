@@ -1,0 +1,6 @@
+TypeError: nil can't be coerced into Float
+/opt/amber-bench/harness/remote/run_cells.rb:300:in `-'
+/opt/amber-bench/harness/remote/run_cells.rb:300:in `per_connection_json'
+/opt/amber-bench/harness/remote/run_cells.rb:382:in `measured_run'
+/opt/amber-bench/harness/remote/run_cells.rb:775:in `block (2 levels) in <main>'
+/opt/amber-bench/harness/remote/run_cells.rb:770:in `each'

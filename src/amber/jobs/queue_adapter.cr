@@ -23,6 +23,15 @@ module Amber::Jobs
   #     @redis.lpush("queue:#{envelope.queue}", envelope.to_json)
   #   end
   #
+  #   def schedule(envelope : JobEnvelope, at : Time) : Nil
+  #     envelope.scheduled_at = at
+  #     @redis.zadd("scheduled", at.to_unix.to_f, envelope.to_json)
+  #   end
+  #
+  #   def promote_due_jobs : Nil
+  #     # Move due entries of "scheduled" into their queues.
+  #   end
+  #
   #   # ... implement other abstract methods
   # end
   # ```
@@ -35,7 +44,17 @@ module Amber::Jobs
     abstract def dequeue(queue : String) : JobEnvelope?
 
     # Schedules a job envelope for execution at a specific time.
+    #
+    # `Job#enqueue(delay:)` and the worker's retries both arrive here, so a
+    # scheduled job must reach `dequeue` once its time has come: either
+    # `promote_due_jobs` moves it into its queue, or `dequeue` returns due
+    # scheduled jobs on its own.
     abstract def schedule(envelope : JobEnvelope, at : Time) : Nil
+
+    # Moves every scheduled job whose time has come into its queue. The
+    # `Scheduler` calls this on each tick. An adapter whose `dequeue` already
+    # returns due scheduled jobs implements it as an empty method.
+    abstract def promote_due_jobs : Nil
 
     # Returns the number of pending jobs in the specified queue.
     abstract def size(queue : String) : Int32
@@ -58,7 +77,33 @@ module Amber::Jobs
     # Returns all jobs across all queues. Useful for monitoring and inspection.
     abstract def all_jobs : Array(JobEnvelope)
 
-    # Optional lifecycle methods with default implementations
+    # Optional methods with default implementations.
+    #
+    # An adapter that overrides `mark_completed` or `mark_dead` keeps the
+    # `id : String` restriction, as in the abstract definitions above.
+
+    # Marks a job as dead (it will not be retried), recording the error
+    # message. Adapters without a separate dead set inherit this default,
+    # which records the job as failed.
+    def mark_dead(id : String, error : String) : Nil
+      mark_failed(id, error)
+    end
+
+    # Records a completed job from the envelope the worker ran, which carries
+    # its attempt count and status. The worker calls this. The default
+    # forwards to `mark_completed(id)`; adapters that store envelope state
+    # override it.
+    def record_completed_job(envelope : JobEnvelope) : Nil
+      mark_completed(envelope.id)
+    end
+
+    # Records a dead job from the envelope the worker ran, which carries its
+    # attempt count, status and error. The worker calls this. The default
+    # forwards to `mark_dead(id, error)`; adapters that store envelope state
+    # override it.
+    def record_dead_job(envelope : JobEnvelope, error : String) : Nil
+      mark_dead(envelope.id, error)
+    end
 
     # Called when the adapter is being shut down.
     # Override this method to perform cleanup operations.

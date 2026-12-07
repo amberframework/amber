@@ -22,6 +22,7 @@ module Amber::Router::Parsers
     private SCRATCH_BYTES = 8_192
     private OPEN_BRACKET  = '['.ord.to_u8
     private CLOSE_BRACKET = ']'.ord.to_u8
+    private DOT           = '.'.ord.to_u8
     private MAX_DIGITS    = 10
 
     getter limits : Amber::Configuration::ParamsConfig
@@ -177,21 +178,36 @@ module Amber::Router::Parsers
       params
     end
 
-    # Counts the segments the schema parsers split a key into: non-empty runs
-    # between `[` and `]`, or dot-separated parts when there are no brackets.
+    # Counts the most segments any schema parser splits a key into: non-empty
+    # runs between `[` and `]`, or dot-separated parts. A parser splits on
+    # dots when the key has no bracketed segment, and also when it lacks one
+    # of the two bracket characters (`a.b.c[x` has no `]`), so the dot count
+    # applies to both shapes.
     private def nested_segment_count(key : String) : Int32
-      count = 0
+      bracket_segment_count = 0
+      dot_count = 0
+      has_open_bracket = false
+      has_close_bracket = false
       in_segment = false
       key.each_byte do |byte|
-        if byte == OPEN_BRACKET || byte == CLOSE_BRACKET
+        if byte == OPEN_BRACKET
+          has_open_bracket = true
           in_segment = false
-        elsif !in_segment
-          in_segment = true
-          count += 1
+        elsif byte == CLOSE_BRACKET
+          has_close_bracket = true
+          in_segment = false
+        else
+          dot_count += 1 if byte == DOT
+          unless in_segment
+            in_segment = true
+            bracket_segment_count += 1
+          end
         end
       end
-      count = key.count('.') + 1 if count == 1 && key.includes?('.')
-      count
+      return bracket_segment_count if dot_count == 0
+
+      splits_on_dots = bracket_segment_count <= 1 || !(has_open_bracket && has_close_bracket)
+      splits_on_dots ? Math.max(bracket_segment_count, dot_count + 1) : bracket_segment_count
     end
 
     # Returns the index written in *digits*, or nil when it is not a plain

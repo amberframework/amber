@@ -42,6 +42,7 @@ The `Amber::Configuration::AppConfig` class holds all configuration sections:
 | `mailer` | `MailerConfig` | Email delivery |
 | `static` | `StaticConfig` | Static file serving |
 | `security_headers` | `SecurityHeadersConfig` | Response headers sent by `Amber::Pipe::SecurityHeaders` |
+| `websockets` | `WebSocketsConfig` | Origins that may open a WebSocket |
 | `secrets` | `Hash(String, String)` | Key-value secret storage |
 
 ### ServerConfig
@@ -893,6 +894,25 @@ pipeline :static do
   plug Amber::Pipe::Static.new("./public")
 end
 ```
+
+### WebSocketsConfig
+
+Which pages may open a WebSocket to the application. A handshake is answered 403, before the upgrade, unless its `Origin` is the application's own (the host and port in `Host`) or one listed here. See the WebSockets guide, "Handshake Origin".
+
+```yaml
+websockets:
+  allowed_origins:
+    - "https://admin.example"
+  origin_required: false
+```
+
+| Property | Type | Default | Description |
+|----------|------|---------|-------------|
+| `allowed_origins` | `Array(String)` | `[]` | Whole origins, as a browser sends them (lowercase, no path), allowed besides the application's own; `"*"` allows every origin. An entry that is not an origin fails the boot |
+| `origin_required` | `Bool` | `false` | Refuse a handshake with no `Origin`. Browsers always send one, so the default accepts clients that are not browsers |
+| `heartbeat_interval_seconds` | `Int32` | `30` | Seconds between heartbeats of a connection, 1 to 30. At each one the server pings the client and closes the connection (code 1008) when its session has ended; with a shared server-side session store this is the longest a connection outlives a sign-out handled by another process. A value outside the range fails the boot |
+
+This section is set in the settings file; it has no environment variable overrides.
 
 ## Environment Variable Overrides
 

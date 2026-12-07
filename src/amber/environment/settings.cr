@@ -187,6 +187,12 @@ module Amber::Environment
       to_app_config.security_headers
     end
 
+    # Returns the typed WebSocket handshake configuration read by
+    # `Amber::WebSockets::HandshakeOrigin`.
+    def websockets : Amber::Configuration::WebSocketsConfig
+      to_app_config.websockets
+    end
+
     # Returns the full AppConfig, building it from V1 properties if needed.
     def to_app_config : Amber::Configuration::AppConfig
       @_app_config ||= build_app_config_from_v1
