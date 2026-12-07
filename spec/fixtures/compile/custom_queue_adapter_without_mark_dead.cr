@@ -1,8 +1,9 @@
 # Standalone program compiled by spec/amber/jobs/queue_adapter_spec.cr.
 #
 # It defines a custom queue adapter that implements only the abstract methods
-# of `Amber::Jobs::QueueAdapter` (no `mark_dead`) and hands it to a worker.
-# The worker must compile against any such adapter (issue #1565, item 1).
+# of `Amber::Jobs::QueueAdapter` (no `mark_dead`, which is optional) and hands
+# it to a worker and a scheduler. Both must compile against any such adapter
+# (issue #1565, item 1).
 require "../../../src/amber"
 
 class CustomQueueAdapter < Amber::Jobs::QueueAdapter
@@ -14,6 +15,9 @@ class CustomQueueAdapter < Amber::Jobs::QueueAdapter
   end
 
   def schedule(envelope : Amber::Jobs::JobEnvelope, at : Time) : Nil
+  end
+
+  def promote_due_jobs : Nil
   end
 
   def size(queue : String) : Int32

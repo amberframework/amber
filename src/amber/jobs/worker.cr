@@ -131,13 +131,13 @@ module Amber::Jobs
           error_message = "Unable to deserialize job class: #{envelope.job_class}"
           Log.error { error_message }
           envelope.mark_as_dead(error_message)
-          @adapter.mark_dead(envelope, error_message)
+          @adapter.record_dead_job(envelope, error_message)
           return
         end
 
         job.perform
         envelope.mark_as_completed
-        @adapter.mark_completed(envelope)
+        @adapter.record_completed_job(envelope)
         @jobs_processed += 1
 
         Log.debug { "Job #{envelope.id} (#{envelope.job_class}) completed successfully" }
@@ -159,7 +159,7 @@ module Amber::Jobs
 
       if envelope.has_exceeded_max_retries?
         envelope.mark_as_dead(error_message)
-        @adapter.mark_dead(envelope, error_message)
+        @adapter.record_dead_job(envelope, error_message)
         Log.error { "Job #{envelope.id} (#{envelope.job_class}) is dead after #{envelope.attempts} attempts" }
       else
         backoff = calculate_backoff(envelope)

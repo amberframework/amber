@@ -183,6 +183,9 @@ class EntryPointSpyAdapter < Amber::Jobs::QueueAdapter
     @list_of_scheduled << {envelope, at}
   end
 
+  def promote_due_jobs : Nil
+  end
+
   def size(queue : String) : Int32
     0
   end
@@ -251,13 +254,18 @@ describe "Amber::Jobs::Job#enqueue entry point" do
 end
 
 describe "Amber::Jobs default retry backoff" do
-  it "doubles through attempt 30, the last power of two an Int32 holds" do
-    SimpleTestJob.retry_backoff(30).should eq((2_i64 ** 30).seconds)
+  it "doubles through attempt 20, the cap" do
+    SimpleTestJob.retry_backoff(19).should eq((2_i64 ** 19).seconds)
+    SimpleTestJob.retry_backoff(20).should eq((2_i64 ** 20).seconds)
   end
 
-  it "stays bounded at attempt 31 and beyond instead of overflowing" do
-    SimpleTestJob.retry_backoff(31).should eq(SimpleTestJob.retry_backoff(30))
-    SimpleTestJob.retry_backoff(64).should eq(SimpleTestJob.retry_backoff(30))
-    Amber::Jobs.retry_backoff("UnregisteredJob", 31).should eq(SimpleTestJob.retry_backoff(30))
+  it "waits 2^20 seconds (about 12 days) at attempt 21 and beyond" do
+    SimpleTestJob.retry_backoff(21).should eq((2_i64 ** 20).seconds)
+    SimpleTestJob.retry_backoff(64).should eq((2_i64 ** 20).seconds)
+  end
+
+  it "stays bounded at attempt 31, where 2^31 overflowed an Int32" do
+    SimpleTestJob.retry_backoff(31).should eq((2_i64 ** 20).seconds)
+    Amber::Jobs.retry_backoff("UnregisteredJob", 31).should eq((2_i64 ** 20).seconds)
   end
 end

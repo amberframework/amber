@@ -123,7 +123,7 @@ class CriticalNotification < Amber::Jobs::Job
   end
 
   # Override the retry backoff strategy (default: exponential 2^attempt
-  # seconds, with the exponent capped at 30)
+  # seconds, capped at 2^20 seconds, about 12 days, from attempt 20 on)
   def self.retry_backoff(attempt : Int32) : Time::Span
     (attempt * 10).seconds  # Linear backoff: 10s, 20s, 30s, ...
   end
@@ -199,7 +199,11 @@ end
 
 `Amber::Jobs.configuration` starts from the `jobs:` section of your environment
 YAML file; changes made in code afterward (`Amber::Jobs.configure` or
-`Amber::Server.configure`) take precedence:
+`Amber::Server.configure`) take precedence. The settings are checked when the
+configuration is built: fewer than one worker, a polling or scheduler interval
+that is not positive, or an `adapter` other than `memory` raises
+`Amber::Exceptions::ConfigurationError`. A custom adapter is set in code with
+`Amber::Jobs.adapter = ...`, and `adapter` stays out of the YAML:
 
 ```yaml
 jobs:
@@ -290,7 +294,11 @@ retention, timeout, and retry limits.
 
 ### Writing a Custom Adapter
 
-Inherit from `Amber::Jobs::QueueAdapter` and implement all abstract methods:
+Inherit from `Amber::Jobs::QueueAdapter` and implement all abstract methods.
+`enqueue(delay:)` and the worker's retries reach the adapter through
+`schedule`, so `promote_due_jobs` must move due scheduled jobs into their
+queues; the Scheduler calls it on each tick. An adapter whose `dequeue`
+already returns due scheduled jobs implements it as an empty method.
 
 ```crystal
 class RedisQueueAdapter < Amber::Jobs::QueueAdapter
@@ -308,7 +316,17 @@ class RedisQueueAdapter < Amber::Jobs::QueueAdapter
   end
 
   def schedule(envelope : JobEnvelope, at : Time) : Nil
+    envelope.scheduled_at = at
     @redis.zadd("scheduled", at.to_unix.to_f, envelope.to_json)
+  end
+
+  def promote_due_jobs : Nil
+    @redis.zrangebyscore("scheduled", "-inf", Time.utc.to_unix.to_f.to_s).each do |data|
+      # ZREM returns 1 for the one instance that claims the job.
+      next unless @redis.zrem("scheduled", data) == 1
+      envelope = JobEnvelope.from_json(data)
+      @redis.lpush("queue:#{envelope.queue}", data)
+    end
   end
 
   def size(queue : String) : Int32
@@ -352,7 +370,8 @@ Amber::Jobs.adapter = RedisQueueAdapter.new(Redis::Client.new)
 |--------|-------------|
 | `enqueue(envelope)` | Add a job to the queue |
 | `dequeue(queue)` | Remove and return the next ready job, or nil |
-| `schedule(envelope, at)` | Schedule a job for future execution |
+| `schedule(envelope, at)` | Schedule a job for future execution; delayed jobs and retries arrive here |
+| `promote_due_jobs` | Move due scheduled jobs into their queues; the Scheduler calls it each tick (an empty method when `dequeue` already returns due scheduled jobs) |
 | `size(queue)` | Count of pending jobs in a queue |
 | `clear(queue)` | Remove all jobs from a queue |
 | `mark_completed(id)` | Mark a job as completed |
@@ -361,10 +380,16 @@ Amber::Jobs.adapter = RedisQueueAdapter.new(Redis::Client.new)
 | `dead_jobs` | Return all dead jobs |
 | `all_jobs` | Return all tracked jobs |
 | `mark_dead(id, error)` | Optional: mark a job dead (default: `mark_failed(id, error)`) |
-| `mark_completed(envelope)`, `mark_dead(envelope, error)` | Optional: record the envelope the worker ran, with its attempts and error (default: forward to the id-based method) |
-| `promote_due_jobs` | Optional: move due scheduled jobs into their queues; the Scheduler calls it each tick (default: nothing) |
+| `record_completed_job(envelope)`, `record_dead_job(envelope, error)` | Optional: the worker calls these with the envelope it ran, which carries its attempts and error (default: forward to `mark_completed(id)` and `mark_dead(id, error)`) |
 | `close` | Optional cleanup on shutdown |
 | `healthy?` | Optional health check (default: true) |
+
+An override of `mark_completed` or `mark_dead` keeps the `id : String`
+restriction shown in the table.
+
+Upgrading an adapter written for an earlier V2 beta: add `promote_due_jobs`.
+Delayed jobs and retries used to arrive through `enqueue`; they now arrive
+through `schedule`, and the compiler reports the missing method.
 
 ## Starting and Stopping
 

@@ -375,3 +375,50 @@ describe "Amber::Jobs::MemoryQueueAdapter tracked state" do
     end
   end
 end
+
+# Dequeues the only job in "default" and yields it, as a worker would run it.
+private def with_running_job(adapter : Amber::Jobs::MemoryQueueAdapter, & : Amber::Jobs::JobEnvelope ->) : Nil
+  adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "TestJob", payload: "{}"))
+  if running = adapter.dequeue("default")
+    yield running
+  else
+    fail "the job was not in its queue"
+  end
+end
+
+describe "Amber::Jobs::MemoryQueueAdapter and a job dropped while it ran" do
+  it "does not bring back a job dropped by close when the worker records it completed" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    with_running_job(adapter) do |running|
+      adapter.close
+
+      adapter.record_completed_job(running)
+
+      adapter.all_jobs.size.should eq(0)
+      adapter.completed_size.should eq(0)
+    end
+  end
+
+  it "does not bring back a job dropped by close when the worker records it dead" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    with_running_job(adapter) do |running|
+      adapter.close
+
+      adapter.record_dead_job(running, "boom")
+
+      adapter.all_jobs.size.should eq(0)
+      adapter.dead_size.should eq(0)
+    end
+  end
+
+  it "still records a running job that clear left tracked" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    with_running_job(adapter) do |running|
+      adapter.clear("default")
+
+      adapter.record_completed_job(running)
+
+      adapter.completed_size.should eq(1)
+    end
+  end
+end

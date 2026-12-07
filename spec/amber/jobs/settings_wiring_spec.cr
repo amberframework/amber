@@ -103,3 +103,52 @@ describe "Amber::Jobs.start" do
     end
   end
 end
+
+describe "Amber::Jobs::Configuration.from_settings validation" do
+  it "accepts one worker and the smallest positive intervals" do
+    jobs_settings = jobs_settings_from_yaml("  workers: 1\n  polling_interval_seconds: 0.001\n  scheduler_interval_seconds: 0.001\n")
+
+    Amber::Jobs::Configuration.from_settings(jobs_settings).workers.should eq(1)
+  end
+
+  it "rejects zero workers" do
+    expect_raises(Amber::Exceptions::ConfigurationError, /jobs.workers/) do
+      Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  workers: 0\n"))
+    end
+  end
+
+  it "rejects a polling interval of zero" do
+    expect_raises(Amber::Exceptions::ConfigurationError, /jobs.polling_interval_seconds/) do
+      Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  polling_interval_seconds: 0.0\n"))
+    end
+  end
+
+  it "rejects a scheduler interval of zero" do
+    expect_raises(Amber::Exceptions::ConfigurationError, /jobs.scheduler_interval_seconds/) do
+      Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  scheduler_interval_seconds: 0.0\n"))
+    end
+  end
+
+  it "rejects an adapter name it cannot build, instead of using memory" do
+    expect_raises(Amber::Exceptions::ConfigurationError, /jobs.adapter "redis" is unknown/) do
+      Amber::Jobs::Configuration.from_settings(jobs_settings_from_yaml("  adapter: redis\n"))
+    end
+  end
+end
+
+describe "Amber::Jobs.stop" do
+  it "marks the system stopped, so a later start starts it again" do
+    with_jobs_settings(Amber::Configuration::AppConfig.new) do
+      Amber::Jobs.configuration.polling_interval = 50.milliseconds
+      Amber::Jobs.start
+      Amber::Jobs.stop
+
+      Amber::Jobs.running?.should be_false
+      Amber::Jobs.number_of_running_workers.should eq(0)
+
+      Amber::Jobs.start
+      Amber::Jobs.running?.should be_true
+      Amber::Jobs.number_of_running_workers.should eq(1)
+    end
+  end
+end

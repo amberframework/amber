@@ -71,8 +71,25 @@ module Amber::Jobs
     def initialize
     end
 
+    # The `jobs.adapter` names Amber can build from settings. A custom adapter
+    # is set in code with `Amber::Jobs.adapter = ...` instead.
+    LIST_OF_SETTINGS_ADAPTER_NAMES = ["memory"]
+
     # Builds a configuration from the typed `jobs:` settings section.
+    #
+    # Raises `Amber::Exceptions::ConfigurationError` when a value cannot run:
+    # fewer than one worker, a polling or scheduler interval that is not
+    # positive, or an adapter name Amber does not know.
     def self.from_settings(jobs_settings : Amber::Configuration::JobsConfig) : self
+      jobs_settings.validate!
+      unless LIST_OF_SETTINGS_ADAPTER_NAMES.includes?(jobs_settings.adapter)
+        raise Amber::Exceptions::ConfigurationError.new(
+          "jobs.adapter #{jobs_settings.adapter.inspect} is unknown; available: " \
+          "#{LIST_OF_SETTINGS_ADAPTER_NAMES.join(", ")}. Set a custom adapter in code " \
+          "with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings."
+        )
+      end
+
       configuration = new
       configuration.adapter = jobs_settings.adapter_symbol
       configuration.list_of_queues = jobs_settings.queues.dup
