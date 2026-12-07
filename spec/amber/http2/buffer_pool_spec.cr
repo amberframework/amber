@@ -123,42 +123,35 @@ describe Amber::HTTP2::BufferPool do
       end
     end
 
-    it "hands each idle buffer to one taker when four threads take every idle buffer at the same moment" do
-      cap = Amber::HTTP2::BufferPool::MAX_IDLE_LARGE_BUFFERS
+    it "never hands one buffer to two takers that each claim it, while four threads take and give back in tight loops" do
       thread_count = 4
-      takes_per_thread = cap // thread_count
-      list_of_buffers = Array.new(cap) { Bytes.new(Amber::HTTP2::BufferPool::LARGE_BYTESIZE) }
       context = BufferPoolRaceSpec.parallel_context
-      BufferPoolRaceSpec::SAME_MOMENT_ROUND_COUNT.times do |round|
+      BufferPoolRaceSpec::CLAIM_ROUND_COUNT.times do |round|
         pool = Amber::HTTP2::BufferPool.new
-        list_of_buffers.each { |buffer| pool.give_back(buffer) }
-        list_of_addresses_by_thread = Array.new(thread_count) { Array(UInt64).new(takes_per_thread) }
-        ready_count = Atomic(Int32).new(0)
-        is_started = Atomic(Bool).new(false)
+        # As many idle buffers as takers: the threads take from the same top
+        # slots, and the few buffers a miss makes stay in the pool after.
+        Array.new(thread_count) { Bytes.new(Amber::HTTP2::BufferPool::LARGE_BYTESIZE) }.each { |buffer| pool.give_back(buffer) }
+        claims = BufferPoolRaceSpec::BufferClaims.new
         done = WaitGroup.new(thread_count)
         thread_count.times do |thread_index|
-          list_of_addresses = list_of_addresses_by_thread[thread_index]
-          context.spawn(name: "buffer pool same-moment take #{thread_index}") do
-            ready_count.add(1, :release)
-            BufferPoolRaceSpec.spin_until { is_started.get(:acquire) }
-            # Every thread starts at the same hint and walks the same slots
-            # down, so takers meet on each slot as it empties.
-            takes_per_thread.times { list_of_addresses << pool.take(Amber::HTTP2::BufferPool::LARGE_BYTESIZE).to_unsafe.address }
+          context.spawn(name: "buffer pool claim race #{thread_index}") do
+            BufferPoolRaceSpec::CLAIM_LOOP_COUNT.times do
+              buffer = pool.take(Amber::HTTP2::BufferPool::LARGE_BYTESIZE)
+              # The claim is one compare-and-set on the buffer's own first
+              # byte: no lock lines the takers up between their takes.
+              if claims.claim?(buffer)
+                claims.release(buffer)
+                pool.give_back(buffer)
+              end
+            end
           ensure
             done.done
           end
         end
-        until ready_count.get(:acquire) == thread_count
-          Fiber.yield
-        end
-        is_started.set(true, :release)
         done.wait
         # A take that read a slot's buffer and emptied it in two steps hands
-        # one buffer to two takers that read the slot before either
-        # emptied it.
-        list_of_addresses = list_of_addresses_by_thread.flatten
-        count_of_double_takes = list_of_addresses.size - list_of_addresses.uniq.size
-        fail "round #{round}: #{count_of_double_takes} buffers handed to two takers" unless count_of_double_takes == 0
+        # one buffer to a second taker before the first gives it back.
+        fail "round #{round}: #{claims.count_of_double_takes} buffers taken by two takers at once" unless claims.count_of_double_takes == 0
       end
     end
   {% end %}
@@ -173,10 +166,10 @@ end
     SHARED_ROUND_COUNT = 200
     TAKE_LOOP_COUNT    = 200
 
-    # Rounds of the same-moment take example. Each costs a few
-    # milliseconds, mostly waking the four threads; a take that empties a
-    # slot in two steps is caught in about every other round.
-    SAME_MOMENT_ROUND_COUNT = 300
+    # Rounds, and take-and-give-back loops per thread in each, of the
+    # claim example.
+    CLAIM_ROUND_COUNT =      20
+    CLAIM_LOOP_COUNT  = 100_000
 
     # Idle buffers the concurrent take example starts with: fewer than its
     # four threads hold at once.
@@ -203,16 +196,26 @@ end
       end
     end
 
-    # Spins until the block returns true, without giving up its thread, so
-    # threads released together start within a cache line's trip of each
-    # other; yields now and then, so a fiber queued behind this one on its
-    # thread still gets to run. It takes a block, not the `Atomic`: an
-    # `Atomic` is a struct, so a method given one spins on a copy.
-    def self.spin_until(& : -> Bool) : Nil
-      spin_count = 0
-      until yield
-        spin_count += 1
-        Fiber.yield if spin_count % 4_096 == 0
+    # Marks each buffer a taker holds by setting its first byte with one
+    # compare-and-set, so a buffer handed to a second taker before the
+    # first gave it back is counted without a lock between the takers.
+    class BufferClaims
+      @count_of_double_takes = Atomic(Int32).new(0)
+
+      # Claims *buffer* for the caller; returns false, and counts a double
+      # take, when another taker holds it.
+      def claim?(buffer : Bytes) : Bool
+        _, is_claimed = Atomic::Ops.cmpxchg(buffer.to_unsafe, 0_u8, 1_u8, :sequentially_consistent, :sequentially_consistent)
+        @count_of_double_takes.add(1, :relaxed) unless is_claimed
+        is_claimed
+      end
+
+      def release(buffer : Bytes) : Nil
+        Atomic::Ops.store(buffer.to_unsafe, 0_u8, :sequentially_consistent, true)
+      end
+
+      def count_of_double_takes : Int32
+        @count_of_double_takes.get(:relaxed)
       end
     end
 
