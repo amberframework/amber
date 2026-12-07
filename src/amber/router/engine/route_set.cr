@@ -685,7 +685,7 @@ module Amber::Router
       @min_priority = priority if priority < @min_priority
 
       if index >= url_segments.size
-        segment = TerminalSegment(T).new(route, full_path, priority)
+        segment = TerminalSegment(T).new(route, full_path, priority, @terminal_segments)
         @terminal_segments.push segment
         return
       end

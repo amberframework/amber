@@ -145,7 +145,7 @@ module Amber::Router
       router.match("GET", "/items/7/raw").payload.try(&.controller).should eq "R1"
     end
 
-    it "chooses a constrained route before its constraint is checked, with no fallback" do
+    it "chooses a constrained route before its constraint is checked (the request, not Router#match, tries later routes on the path)" do
       router = Router.new
       rejects_all = RouteAuditRejectsAllConstraint.new
       router.draw :web do
@@ -249,7 +249,7 @@ module Amber::Router
       finding_for(report, "/a/*rest").try(&.category).should eq RouteAudit::Finding::Category::Shadowed
     end
 
-    it "says a route behind a constraint block still shadows a later one" do
+    it "reports nothing for a later route on the same path as a constraint block's route, which gets the requests it rejects" do
       router = Router.new
       rejects_all = RouteAuditRejectsAllConstraint.new
       router.draw :web do
@@ -259,8 +259,60 @@ module Amber::Router
         get "/dashboard", HelloController, :show
       end
 
-      finding = finding_for(audit(router), "/dashboard").should_not be_nil
+      finding_for(audit(router), "/dashboard").should be_nil
+    end
+
+    it "reports nothing for header and media-type api_version blocks that draw the same path" do
+      router = Router.new
+      router.draw :api do
+        api_version "v1", strategy: :header, header: "Api-Version" do
+          get "/items", HelloController, :index
+        end
+        api_version "v2", strategy: :header, header: "Api-Version" do
+          get "/items", HelloController, :show
+        end
+        api_version "v1", strategy: :media_type, media_type: "application/vnd.myapp" do
+          get "/records/:id", HelloController, :index
+        end
+        api_version "v2", strategy: :media_type, media_type: "application/vnd.myapp" do
+          get "/records/:id", HelloController, :show
+        end
+      end
+
+      report = audit(router)
+      report.has_errors?.should be_false
+      finding_for(report, "/items").should be_nil
+      finding_for(report, "/records/:id").should be_nil
+    end
+
+    it "still reports a duplicate when an earlier route on the same path has no constraint" do
+      router = Router.new
+      rejects_all = RouteAuditRejectsAllConstraint.new
+      router.draw :web do
+        constraint rejects_all do
+          get "/panel", HelloController, :index
+        end
+        get "/panel", HelloController, :show
+        get "/panel", HelloController, :new
+      end
+
+      finding = finding_for(audit(router), "/panel").should_not be_nil
       finding.category.should eq RouteAudit::Finding::Category::Duplicate
+      finding.controller_action.should eq "HelloController#new"
+    end
+
+    it "says a route behind a constraint block still shadows a later route on another path" do
+      router = Router.new
+      rejects_all = RouteAuditRejectsAllConstraint.new
+      router.draw :web do
+        constraint rejects_all do
+          get "/boards/:id", HelloController, :show
+        end
+        get "/boards/new", HelloController, :new
+      end
+
+      finding = finding_for(audit(router), "/boards/new").should_not be_nil
+      finding.category.should eq RouteAudit::Finding::Category::Shadowed
       finding.explanation.should contain "404"
     end
 

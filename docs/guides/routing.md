@@ -234,7 +234,7 @@ end
 | `Constraints::Host` | Match by full hostname |
 | `Constraints::Subdomain` | Match by subdomain |
 | `Constraints::Header` | Match by request header value |
-| `Constraints::Accept` | Match by Accept header content type |
+| `Constraints::Accept` | Match by a media type the `Accept` header lists (`Accept.new("application/json")`), or a versioned vendor type (`Accept.new("application/vnd.myapp", "v1")`) |
 
 ### URL Parameter Constraints
 
@@ -343,6 +343,9 @@ end
 ```
 
 Routes are matched when the `Api-Version` header matches the version string.
+Each version draws the same path; a request whose header names no drawn
+version gets 404, unless a route without a constraint is drawn on the same
+path after the versions, to answer it.
 
 ### Media Type-Based
 
@@ -354,7 +357,9 @@ routes :api do
 end
 ```
 
-Routes are matched when the `Accept` header contains the specified media type and version.
+Routes are matched when the `Accept` header lists the specified media type and
+version, as in `application/vnd.myapp.v1+json` (a `+json` or other suffix is
+optional). `v1` does not match `application/vnd.myapp.v10+json`.
 
 ## Named Routes
 
@@ -437,8 +442,11 @@ only: [:show, :new]`, which draws the actions in the order listed.
 Three more rules complete the picture:
 
 - A request constraint (a `constraint` block) is checked after its route has
-  won. A request it rejects gets 404; the router does not fall back to any
-  later route.
+  won. A request it rejects goes on to the routes drawn later on the same
+  path (same verb, same path as written, parameter names included), in drawn
+  order, and the first whose constraint accepts it, or that has none,
+  answers. When none does, the request gets 404; a later route on another
+  path is never tried.
 - Routes that draw the same `:name` at the same position share one parameter
   rule, the one the first of them declared.
 - A path that ends in a known response extension (`/users/1.json`) is also

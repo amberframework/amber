@@ -77,6 +77,42 @@ module Amber::Router
       @terminal_segment.not_nil!
     end
 
+    # Whether another route was drawn after this result's route on the same
+    # path (the same tree node), so it matches exactly the same requests.
+    def has_a_later_route_at_same_path? : Bool
+      terminal = @terminal_segment
+      return false unless terminal
+
+      terminal.has_a_later_terminal_at_node?
+    end
+
+    # Yields a result for each route drawn after this result's route on the
+    # same path, in drawn order, carrying this result's route parameters.
+    def each_later_result_at_same_path(& : RoutedResult(T) ->) : Nil
+      terminal = @terminal_segment
+      return unless terminal
+
+      terminal.each_later_terminal_at_node do |later_terminal|
+        later_result = RoutedResult(T).new(later_terminal)
+        later_result.copy_params_from(self)
+        yield later_result
+      end
+    end
+
+    # Takes *other*'s route parameters, which a result on the same tree path
+    # shares.
+    protected def copy_params_from(other : RoutedResult(T)) : Nil
+      if materialized = other.@params
+        @params = materialized.dup
+      end
+      @param_key = other.@param_key
+      @param_value = other.@param_value
+      @param_source = other.@param_source
+      @param_byte_offset = other.@param_byte_offset
+      @param_bytesize = other.@param_bytesize
+      @param_collapse_slashes = other.@param_collapse_slashes
+    end
+
     def path
       if found?
         terminal_segment.full_path
