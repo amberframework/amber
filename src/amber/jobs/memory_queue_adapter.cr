@@ -135,7 +135,7 @@ module Amber::Jobs
     end
 
     # Records a completed job from the envelope the worker ran, keeping its
-    # attempt count. A job that `clear` removed while it ran stays removed.
+    # attempt count. A job that `close` removed while it ran stays removed.
     def record_completed_job(envelope : JobEnvelope) : Nil
       @mutex.synchronize do
         envelope.mark_as_completed
@@ -195,7 +195,7 @@ module Amber::Jobs
     end
 
     # Records a dead job from the envelope the worker ran, keeping its
-    # attempt count. A job that `clear` removed while it ran stays removed.
+    # attempt count. A job that `close` removed while it ran stays removed.
     def record_dead_job(envelope : JobEnvelope, error : String) : Nil
       @mutex.synchronize do
         envelope.mark_as_dead(error)
@@ -252,7 +252,7 @@ module Amber::Jobs
 
     # `JobEnvelope` is a struct, so each changed copy is written back to
     # every collection that tracks it. A job no longer tracked (removed by
-    # `clear`) is left out. Call these inside `@mutex`.
+    # `close`) is left out. Call these inside `@mutex`.
     private def store_completed(envelope : JobEnvelope) : Nil
       return unless @all_envelopes.has_key?(envelope.id)
       @all_envelopes[envelope.id] = envelope
