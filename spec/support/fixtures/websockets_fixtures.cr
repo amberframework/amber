@@ -41,6 +41,12 @@ end
 struct SlowDisconnectSocket < Amber::WebSockets::ClientSocket
   property list_of_disconnects = Array(String).new
 
+  # Built from a request with no session; it names an owner so its
+  # disconnect leaves a reconnection entry.
+  def recovery_identity : String?
+    "spec-user"
+  end
+
   channel "slow_room:*", SlowRoomChannel
 
   def on_disconnect
