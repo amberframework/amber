@@ -18,7 +18,7 @@ require "http/server"
 require "beryl"
 require "./server/ssl"
 require "./configuration/server_config"
-require "./server/connection_limit"
+require "./server/http_server_with_connection_limits"
 
 module Amber
   module TLS
@@ -103,6 +103,16 @@ module Amber
       def self.find(io : Beryl::TLS::Socket) : IO
         find(io.@io)
       end
+    end
+  end
+
+  module HTTP2::PlaintextWait
+    # Waits on Beryl's own plaintext: `peek` returns what is left of the
+    # record opened last, opening the next one when none is left (empty at
+    # the end of the stream), so the connection borrows a read buffer only
+    # once bytes have arrived.
+    def self.wait_for_plaintext(io : Beryl::TLS::Socket) : Int32?
+      io.peek.size
     end
   end
 end

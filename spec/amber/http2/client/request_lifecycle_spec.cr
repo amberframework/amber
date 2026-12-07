@@ -25,6 +25,11 @@ class Amber::HTTP2::Client
     @connection_lock.synchronize { @list_of_busy_sessions.size + @http1_dial_count }
   end
 
+  # HTTP/1.1 sessions kept idle for later requests.
+  def spec_idle_http1_session_count : Int32
+    @connection_lock.synchronize { @list_of_idle_sessions.size }
+  end
+
   private def dial_transport(dial : PendingDial, settings : SettingsSnapshot) : Connection | HTTP1Session
     if spec_closes_before_dial?
       self.spec_closes_before_dial = false
@@ -314,7 +319,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       server.close
     end
 
-    it "reads a small rest of the body and keeps the connection for the next request" do
+    it "closes the connection, unread, when the block leaves part of the body, so each request opens its own" do
       accepted_count = Atomic(Int32).new(0)
       server = serving_raw_http1 do |socket|
         accepted_count.add(1)
@@ -328,7 +333,7 @@ describe "Amber::HTTP2::Client request lifecycle" do
       3.times do
         client.get("/") { |response| response.body_io.read(Bytes.new(10)) }
       end
-      accepted_count.get.should eq 1
+      accepted_count.get.should eq 3
       client.close
       server.close
     end
@@ -372,6 +377,118 @@ describe "Amber::HTTP2::Client request lifecycle" do
         6.times { spawn { results.send(client.get("/").body) } }
         Array.new(6) { results.receive }.should eq ["done"] * 6
         most_running.get.should be <= 2
+        client.close
+      end
+    end
+
+    it "keeps every connection a burst used, so the next burst opens none" do
+      burst_size = 16
+      arrived_count = Atomic(Int32).new(0)
+      collection_of_remote_addresses = Set(String).new
+      # Handler fibers may run on several threads (-Dpreview_mt): the Set
+      # is shared, so every access takes the lock.
+      remote_addresses_lock = Mutex.new
+      handler = ->(context : HTTP::Server::Context) do
+        remote_address = context.request.remote_address.to_s
+        remote_addresses_lock.synchronize { collection_of_remote_addresses << remote_address }
+        # Each request waits for the rest of its burst, so the burst holds
+        # burst_size connections open at once.
+        arrival_number = arrived_count.add(1) + 1
+        burst_end = ((arrival_number - 1) // burst_size + 1) * burst_size
+        until arrived_count.get >= burst_end
+          sleep 1.millisecond
+        end
+        context.response.print "done"
+      end
+      serving_http1(handler) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 64, read_timeout: 5.seconds)
+        2.times do
+          results = Channel(String).new(burst_size)
+          burst_size.times { spawn { results.send(client.get("/").body) } }
+          Array.new(burst_size) { results.receive }.should eq ["done"] * burst_size
+          client.spec_idle_http1_session_count.should eq burst_size
+        end
+        # A client that closed the connections over a fixed idle count
+        # (8 before) opened 24 here; under load that churn exhausted the
+        # ephemeral ports and connects failed with EADDRNOTAVAIL.
+        remote_addresses_lock.synchronize { collection_of_remote_addresses.size }.should eq burst_size
+        client.close
+      end
+    end
+
+    it "closes idle connections past http1_idle_timeout as others are released" do
+      burst_size = 3
+      arrived_count = Atomic(Int32).new(0)
+      handler = ->(context : HTTP::Server::Context) do
+        arrival_number = arrived_count.add(1) + 1
+        if arrival_number <= burst_size
+          until arrived_count.get >= burst_size
+            sleep 1.millisecond
+          end
+        end
+        context.response.print "done"
+      end
+      serving_http1(handler) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 8)
+        client.http1_idle_timeout = 100.milliseconds
+        results = Channel(String).new(burst_size)
+        burst_size.times { spawn { results.send(client.get("/").body) } }
+        Array.new(burst_size) { results.receive }.should eq ["done"] * burst_size
+        client.spec_idle_http1_session_count.should eq burst_size
+        # One request at a time reuses the newest idle connection and leaves
+        # the two older ones unused until they expire.
+        started_at = Time.instant
+        while Time.instant - started_at < 250.milliseconds
+          client.get("/").body.should eq "done"
+          sleep 10.milliseconds
+        end
+        client.spec_idle_http1_session_count.should eq 1
+        client.close
+      end
+    end
+
+    it "closes idle connections past http1_idle_timeout at checkout, not only at release" do
+      burst_size = 3
+      arrived_count = Atomic(Int32).new(0)
+      probe_arrived = Channel(Nil).new(1)
+      probe_released = Channel(Nil).new(1)
+      handler = ->(context : HTTP::Server::Context) do
+        if context.request.path == "/probe"
+          # The probe holds its connection until the spec has looked at
+          # what checkout left idle, before anything is released.
+          probe_arrived.send(nil)
+          probe_released.receive
+        else
+          arrival_number = arrived_count.add(1) + 1
+          if arrival_number <= burst_size
+            until arrived_count.get >= burst_size
+              sleep 1.millisecond
+            end
+          end
+        end
+        context.response.print "done"
+      end
+      serving_http1(handler) do |port|
+        client = Amber::HTTP2::Client.new("127.0.0.1", port, max_http1_connections: 8)
+        client.http1_idle_timeout = 100.milliseconds
+        results = Channel(String).new(burst_size)
+        burst_size.times { spawn { results.send(client.get("/").body) } }
+        Array.new(burst_size) { results.receive }.should eq ["done"] * burst_size
+        client.spec_idle_http1_session_count.should eq burst_size
+        # One request refreshes the newest connection; the two older ones
+        # stay idle from the burst.
+        sleep 60.milliseconds
+        client.get("/").body.should eq "done"
+        # Past the timeout for the two older ones, not for the newest: the
+        # probe reuses the newest, and its checkout closes the two expired
+        # ones while nothing has been released.
+        sleep 60.milliseconds
+        probe_body = Channel(String).new(1)
+        spawn { probe_body.send(client.get("/probe").body) }
+        probe_arrived.receive
+        client.spec_idle_http1_session_count.should eq 0
+        probe_released.send(nil)
+        probe_body.receive.should eq "done"
         client.close
       end
     end
@@ -633,6 +750,158 @@ describe "Amber::HTTP2::Client request lifecycle" do
       client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, deflate_decode_limits: limits)
       client.deflate_decode_limits.max_output_bytes.should eq 1_000
       expect_raises(Amber::HTTP2::Client::DecodingError) { client.get("/gzip") }
+      client.close
+      server.close
+    end
+  end
+
+  describe "Response#was_retried?" do
+    it "is true when the server refused the first attempt with REFUSED_STREAM (reports_a_retry_after_refused_stream)" do
+      request_count = Atomic(Int32).new(0)
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          if request_count.add(1) == 0
+            peer.reset(request.stream_id, H2::ErrorCode::RefusedStream)
+          else
+            peer.respond(request.stream_id, body: "ok #{request.path}")
+          end
+        end
+      end
+      client = h2c_client(server.port)
+      response = client.get("/refused_once")
+      response.body.should eq "ok /refused_once"
+      response.was_retried?.should be_true
+      client.get("/answered") { |streamed| streamed.was_retried? }.should be_false
+      request_count.get.should eq 3
+      client.close
+      server.close
+    end
+
+    it "is false when the first attempt is answered (reports_no_retry_when_first_attempt_answered)" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        answer_every_request(peer)
+      end
+      client = h2c_client(server.port)
+      response = client.get("/")
+      response.body.should eq "ok"
+      response.was_retried?.should be_false
+      client.close
+      server.close
+    end
+  end
+
+  describe "#response_head_timeout and #body_read_timeout" do
+    it "times a stalled HTTP/1.1 head out at the response head timeout (times_out_a_stalled_http1_head_at_the_head_bound)" do
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        sleep 3.seconds
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 5.seconds,
+        response_head_timeout: 200.milliseconds, body_read_timeout: 5.seconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /response head timeout of/) { client.get("/") }
+      (Time.instant - started_at).should be < 2.seconds
+      client.close
+      server.close
+    end
+
+    it "times a trickled HTTP/1.1 head out at the response head timeout (times_out_a_trickled_http1_head_at_the_head_bound)" do
+      head_bound = 500.milliseconds
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        # One byte of the head every 0.6 x the bound: each read is within
+        # the bound, the head as a whole is not.
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".each_char do |char|
+          sleep head_bound * 0.6
+          socket << char
+          socket.flush
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 5.seconds,
+        response_head_timeout: head_bound, body_read_timeout: 5.seconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /response head timeout of/) { client.get("/") }
+      elapsed = Time.instant - started_at
+      elapsed.should be >= head_bound * 0.9
+      elapsed.should be < head_bound * 2
+      client.close
+      server.close
+    end
+
+    it "times a stalled HTTP/1.1 body out at the body read timeout, not the head bound (times_out_a_stalled_http1_body_at_the_body_bound)" do
+      server = serving_raw_http1 do |socket|
+        read_request_head(socket)
+        # The head arrives after longer than the body bound: the head bound
+        # applies to it, not the body bound.
+        sleep 400.milliseconds
+        socket << "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial"
+        socket.flush
+        sleep 3.seconds
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 5.seconds,
+        response_head_timeout: 2.seconds, body_read_timeout: 200.milliseconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /body read timeout of/) { client.get("/") }
+      (Time.instant - started_at).should be < 2.seconds
+      client.close
+      server.close
+    end
+
+    it "times a stalled HTTP/2 head out at the response head timeout (times_out_a_stalled_http2_head_at_the_head_bound)" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while peer.next_request
+          # Never answers.
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 5.seconds,
+        response_head_timeout: 200.milliseconds, body_read_timeout: 5.seconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /response head timeout of/) { client.get("/") }
+      (Time.instant - started_at).should be < 2.seconds
+      client.close
+      server.close
+    end
+
+    it "times a stalled HTTP/2 body out at the body read timeout, not the head bound (times_out_a_stalled_http2_body_at_the_body_bound)" do
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        if request = peer.next_request
+          sleep 400.milliseconds
+          block = HPACK::Encoder.new.encode([HPACK::Header.new(":status", "200")])
+          peer.write_frame(H2::HeadersFrame.new(request.stream_id.to_u32, block, end_stream: false, end_headers: true))
+          peer.write_frame(H2::DataFrame.new(request.stream_id.to_u32, "partial".to_slice, end_stream: false))
+          sleep 3.seconds
+        end
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.port, h2c: true, read_timeout: 5.seconds,
+        response_head_timeout: 2.seconds, body_read_timeout: 200.milliseconds)
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /body read timeout of/) { client.get("/") }
+      (Time.instant - started_at).should be < 2.seconds
+      client.close
+      server.close
+    end
+
+    it "lets the read timeout govern head and body when neither is set (read_timeout_governs_both_when_neither_is_set)" do
+      server = serving_raw_http1 do |socket|
+        request_line = socket.gets
+        read_request_head(socket)
+        if request_line.try(&.includes?("/stalled_body"))
+          socket << "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial"
+          socket.flush
+        end
+        sleep 3.seconds
+      end
+      client = Amber::HTTP2::Client.new("127.0.0.1", server.local_address.port, read_timeout: 200.milliseconds)
+      client.response_head_timeout.should be_nil
+      client.body_read_timeout.should be_nil
+      started_at = Time.instant
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /within the read timeout of/) { client.get("/stalled_head") }
+      expect_raises(Amber::HTTP2::Client::TimeoutError, /within the read timeout of/) { client.get("/stalled_body") }
+      (Time.instant - started_at).should be < 3.seconds
       client.close
       server.close
     end

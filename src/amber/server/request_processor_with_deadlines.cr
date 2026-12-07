@@ -1,24 +1,29 @@
 require "http/server"
 require "./connection_reaper"
 require "./connection_with_deadlines"
+require "./request_loop"
+require "./tcp_socket_under"
+require "./peer_presence"
 
 module Amber
   class Server
-    # The HTTP/1.1 processor `HTTPServerWithConnectionLimits` runs when any
-    # connection timeout is set. For each connection it finds the
+    # The HTTP/1.1 processor `Amber::HTTP2::DualProtocolServer` runs when any
+    # connection timeout is set, as it is by default. For each connection it finds the
     # connection's `ConnectionDeadline` (registered at accept), reads and
     # writes through a `ConnectionWithDeadlines`, and wraps the app's handler
     # in an `ApplyConnectionDeadlines` that moves the deadline's state as
     # each request is read, handled and answered. The `ConnectionReaper`
     # closes connections past their deadline.
     #
-    # It subclasses stdlib's `HTTP::Server::RequestProcessor` and leaves its
-    # request loop as it is: each connection gets its own stdlib processor,
-    # with the server's request line and header limits. Both entry points
+    # Each connection gets its own `RequestLoop` (stdlib's processor before
+    # Crystal 1.22), with the server's request line and header limits and,
+    # when `server.request_slots` is on, the server's slot pool. Both entry points
     # are overridden, because Crystal 1.20 and 1.21 call
     # `process(input, output)` and Crystal 1.22 calls `process(io)`.
     class RequestProcessorWithDeadlines < HTTP::Server::RequestProcessor
-      def initialize(@app_handler : HTTP::Handler, @reaper : ConnectionReaper)
+      def initialize(@app_handler : HTTP::Handler, @reaper : ConnectionReaper,
+                     @request_slot_pool : RequestSlotPool? = nil,
+                     @buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
         super(@app_handler)
       end
 
@@ -49,7 +54,8 @@ module Amber
         registered_deadline = nil
         deadline = @reaper.deadline_for(accepted_io(io)) || (registered_deadline = @reaper.register(io, io))
         begin
-          process_with(deadline, ConnectionWithDeadlines.new(io, deadline))
+          peer_presence = PeerPresence.new(TCPSocketUnder.find(accepted_io(io)))
+          process_with(deadline, ConnectionWithDeadlines.new(io, deadline), peer_presence)
         rescue error : HTTP::Server::ClientError | IO::Error
           raise error unless deadline.expired?
         ensure
@@ -57,14 +63,23 @@ module Amber
         end
       end
 
-      private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines) : Nil
-        processor = HTTP::Server::RequestProcessor.new(ApplyConnectionDeadlines.new(@app_handler, deadline, self))
+      private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines, peer_presence : PeerPresence) : Nil
+        processor = request_loop_for(ApplyConnectionDeadlines.new(@app_handler, deadline, self, peer_presence))
         processor.max_request_line_size = max_request_line_size
         processor.max_headers_size = max_headers_size
         {% if HTTP::Server::RequestProcessor.methods.any? { |method| method.name == "process" && method.args.size == 1 } %}
           processor.process(connection)
         {% else %}
           processor.process(connection, connection)
+        {% end %}
+      end
+
+      # Amber's loop for one connection; stdlib's processor before Crystal 1.22.
+      private def request_loop_for(handler : HTTP::Handler) : HTTP::Server::RequestProcessor
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          RequestLoop.new(handler, @request_slot_pool, @buffer_bytesize)
+        {% else %}
+          HTTP::Server::RequestProcessor.new(handler)
         {% end %}
       end
 
@@ -78,16 +93,18 @@ module Amber
       # request its body is read under the body deadline and its response is
       # written under the write deadline; once it has answered, the
       # connection waits for its next request, or, when the app upgraded it,
-      # has no deadline from this layer.
+      # has no deadline from this layer. Each request carries the
+      # connection's `PeerPresence` (`HTTP::Request#peer_presence`).
       class ApplyConnectionDeadlines
         include HTTP::Handler
 
         def initialize(@app_handler : HTTP::Handler, @deadline : ConnectionDeadline,
-                       @processor : RequestProcessorWithDeadlines)
+                       @processor : RequestProcessorWithDeadlines, @peer_presence : PeerPresence)
         end
 
         def call(context : HTTP::Server::Context) : Nil
           @deadline.start_handling_request
+          context.request.peer_presence = @peer_presence
           if web_socket_upgrade_with_a_body?(context.request)
             refuse_upgrade_with_a_body(context.response)
             return
@@ -118,7 +135,11 @@ module Amber
           upgrade = request.headers["Upgrade"]?
           return false unless upgrade && upgrade.compare("websocket", case_insensitive: true) == 0
 
-          case body = request.body
+          body = request.body
+          # `RequestLoop` hands the app a retirable wrapper; the check judges
+          # the body stdlib built.
+          body = body.wrapped_body if body.is_a?(RetirableRequestBody)
+          case body
           when Nil                      then false
           when HTTP::FixedLengthContent then body.read_remaining > 0
           else                               true

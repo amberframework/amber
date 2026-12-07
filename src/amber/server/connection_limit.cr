@@ -1,6 +1,4 @@
-require "http/server"
-require "../http2"
-require "./request_processor_with_deadlines"
+require "socket"
 
 module Amber
   class Server
@@ -18,6 +16,14 @@ module Amber
     # limit.open_connection_count # => 1
     # limit.give_back_slot
     # ```
+    #
+    # A `ListenerWithConnectionLimit` takes its slot before it accepts, so
+    # each bound listener holds one slot while it waits for a client. The
+    # slot a listener holds becomes its next connection's, but every other
+    # idle listener keeps one parked: with several listeners on one limit, a
+    # busy listener can serve `max_connections` minus the number of other
+    # listeners at once. `Amber::HTTP2::DualProtocolServer#bind` refuses more
+    # limited listeners than `max_connections`, which would park every slot.
     class ConnectionLimit
       getter max_connections : Int32
 
@@ -25,7 +31,8 @@ module Amber
       # channel holds `max_connections` values.
       @list_of_slots : Channel(Nil)
       @stopped = Channel(Nil).new
-      @open_connection_count = Atomic(Int32).new(0)
+      @taken_slot_count = Atomic(Int32).new(0)
+      @waiting_listener_count = Atomic(Int32).new(0)
 
       def initialize(@max_connections : Int32)
         raise ArgumentError.new("max_connections must be at least 1, got #{@max_connections}") unless @max_connections >= 1
@@ -37,7 +44,7 @@ module Amber
       def take_slot : Bool
         select
         when @list_of_slots.send(nil)
-          @open_connection_count.add(1)
+          @taken_slot_count.add(1)
           true
         when @stopped.receive?
           false
@@ -47,7 +54,7 @@ module Amber
       # Gives back the slot of a connection that has closed.
       def give_back_slot : Nil
         @list_of_slots.receive
-        @open_connection_count.sub(1)
+        @taken_slot_count.sub(1)
         nil
       end
 
@@ -57,10 +64,27 @@ module Amber
         @stopped.close
       end
 
-      # How many slots are taken now: one per open connection, plus one for
-      # a listener that holds a slot while it waits to accept.
+      # Counts the slot a listener took as held by a waiting listener, not by
+      # a connection, while the block waits to accept.
+      def hold_slot_while_waiting_to_accept(&)
+        @waiting_listener_count.add(1)
+        begin
+          yield
+        ensure
+          @waiting_listener_count.sub(1)
+        end
+      end
+
+      # How many connections hold a slot now. Slots held by listeners waiting
+      # to accept are not counted, so the pressure figure
+      # (`ConnectionReaper#under_pressure?`) counts connections only.
       def open_connection_count : Int32
-        @open_connection_count.get
+        Math.max(@taken_slot_count.get - @waiting_listener_count.get, 0)
+      end
+
+      # How many listeners hold a slot while they wait to accept.
+      def waiting_listener_count : Int32
+        @waiting_listener_count.get
       end
     end
 
@@ -87,7 +111,7 @@ module Amber
         return nil unless @connection_limit.take_slot
 
         begin
-          io = @wrapped.accept?
+          io = @connection_limit.hold_slot_while_waiting_to_accept { @wrapped.accept? }
         rescue error
           @connection_limit.give_back_slot
           raise error
@@ -103,115 +127,6 @@ module Amber
 
       def local_address : ::Socket::Address
         @wrapped.local_address
-      end
-    end
-
-    # The TCP socket under the IO a listener accepted: the IO itself for a
-    # plaintext connection. `amber/tls` adds the overload that looks under a
-    # Beryl TLS socket, so closing what this returns ends an HTTPS
-    # connection's reads and writes without going through its TLS layer.
-    module TCPSocketUnder
-      def self.find(io : IO) : IO
-        io
-      end
-    end
-
-    # The server Amber runs (an `Amber::HTTP2::DualProtocolServer`) when
-    # `server.max_connections`, `server.keep_alive_timeout_seconds`,
-    # `server.request_head_timeout_seconds`,
-    # `server.request_body_timeout_seconds` or `server.write_timeout_seconds`
-    # is above 0.
-    #
-    # With a *connection_limit*, every listener bound to it takes a slot
-    # before it accepts (`ListenerWithConnectionLimit`), and the slot comes
-    # back when the connection's fiber ends: after a normal close, a handler
-    # that raised, a failed TLS handshake, or a deadline.
-    #
-    # With *timeouts*, each accepted connection gets a `ConnectionDeadline`
-    # and one `ConnectionReaper` fiber per server shuts down the TCP socket of
-    # any connection past its deadline. The first request head, the TLS
-    # handshake and protocol detection included, must arrive within the head
-    # deadline from accept. HTTP/1.1 connections then run through
-    # `RequestProcessorWithDeadlines`, which moves the deadline as each
-    # request is read, handled and answered. A connection upgraded to a
-    # WebSocket, or found to be HTTP/2, has no deadline from this layer;
-    # `server.http2`'s own timeouts apply to HTTP/2.
-    #
-    # ```
-    # server = Amber::Server::HTTPServerWithConnectionLimits.new(handler, Amber.settings.server.http2,
-    #   Amber::Server::ConnectionLimit.new(3_000),
-    #   Amber::Server::ConnectionTimeouts.new(keep_alive: 60.seconds, request_head: 10.seconds,
-    #     request_body: 30.seconds, write: 30.seconds))
-    # ```
-    class HTTPServerWithConnectionLimits < Amber::HTTP2::DualProtocolServer
-      getter connection_limit : ConnectionLimit?
-      getter timeouts : ConnectionTimeouts
-      # The reaper, when any timeout is set.
-      getter reaper : ConnectionReaper?
-
-      def initialize(handler : HTTP::Handler, http2_settings : Amber::Configuration::HTTP2Config,
-                     @connection_limit : ConnectionLimit?, @timeouts : ConnectionTimeouts = ConnectionTimeouts.new,
-                     reaper_interval : Time::Span = ConnectionReaper::DEFAULT_INTERVAL)
-        super(handler, http2_settings)
-        if @timeouts.any?
-          reaper = ConnectionReaper.new(@timeouts, reaper_interval)
-          @reaper = reaper
-          @processor = RequestProcessorWithDeadlines.new(handler, reaper)
-        end
-      end
-
-      # Binds *socket*, through `ListenerWithConnectionLimit` when there is a
-      # connection limit.
-      def bind(socket : ::Socket::Server) : Nil
-        if limit = @connection_limit
-          super(ListenerWithConnectionLimit.new(socket, limit))
-        else
-          super(socket)
-        end
-      end
-
-      # Starts the reaper, then listens as `HTTP::Server#listen` does.
-      def listen : Nil
-        if reaper = @reaper
-          reaper.start
-        end
-        super
-      end
-
-      # Stops accepting and releases a listener waiting for a slot, stops
-      # the reaper, then closes as `HTTP::Server#close` does.
-      def close : Nil
-        if limit = @connection_limit
-          limit.stop
-        end
-        if reaper = @reaper
-          reaper.stop
-        end
-        super
-      end
-
-      protected def dispatch(io)
-        limit = @connection_limit
-        reaper = @reaper
-        reaper.register(io, TCPSocketUnder.find(io)) if reaper
-        spawn do
-          handle_client(io)
-        ensure
-          reaper.unregister(io) if reaper
-          limit.give_back_slot if limit
-        end
-      end
-
-      # An HTTP/2 connection runs under `server.http2`'s own idle, header and
-      # write timeouts, and its requests run in stream fibers, so it has no
-      # deadline from this layer.
-      private def serve_http2(io : IO, list_of_early_bytes : Bytes) : Nil
-        if reaper = @reaper
-          if deadline = reaper.deadline_for(io)
-            deadline.hand_off
-          end
-        end
-        super
       end
     end
   end

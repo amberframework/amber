@@ -16,6 +16,11 @@ module Amber::HTTP2
     class ConnectionLostError < Error
     end
 
+    # The server sent an HTTP/1.1 response head the client cannot read: a
+    # malformed status line or header field. The connection is closed.
+    class InvalidResponseError < Error
+    end
+
     # A wait ran past its bound: the connect timeout, the read timeout (for
     # the response's header block, or for each body read), or the PING
     # timeout of a server that stopped answering.
@@ -66,6 +71,48 @@ module Amber::HTTP2
     # forms (`get`, `exec` and the others without a block) read into
     # memory. Stream a larger body with the block form instead.
     class ResponseTooLargeError < Error
+    end
+
+    # A WebSocket over HTTP/2 could not open because the server does not
+    # offer it: the connection is HTTP/1.1 (no `h2` in ALPN, or a plaintext
+    # client without `h2c`), or the server's SETTINGS did not carry
+    # SETTINGS_ENABLE_CONNECT_PROTOCOL 1 (RFC 8441 section 3).
+    class ExtendedConnectUnavailableError < Error
+    end
+
+    # The server answered a WebSocket's extended CONNECT with a status other
+    # than 2xx; `status` is that status (a 404 for a path with no socket
+    # route, 426 for an unsupported `sec-websocket-version`).
+    class WebSocketRefusedError < Error
+      getter status : ::HTTP::Status
+
+      def initialize(@status : ::HTTP::Status)
+        super("The server refused the WebSocket with #{@status.code}")
+      end
+    end
+
+    # The client itself ended the stream (`WebSocketSession#abort`, or a
+    # request that released it) while a read or a send on it was still
+    # waiting, in this fiber or another.
+    class StreamClosedError < Error
+    end
+
+    # The server broke the WebSocket protocol (RFC 6455). It sent a masked
+    # frame (found on Crystal 1.22 and later, whose stdlib checks the mask
+    # bit), a frame with a reserved opcode, or a control frame over 125
+    # bytes or fragmented: the client has closed the WebSocket with 1002
+    # (protocol error). Or it sent a message over the session's
+    # `max_message_bytesize`: the client has closed with 1009 (message too
+    # big). Either way the client has released the stream.
+    class WebSocketProtocolError < Error
+    end
+
+    # The caller abandoned the request (`Client#exec`'s `abandon:` signal)
+    # before it finished. Its connection was closed, never kept for another
+    # request, and its place under `max_http1_connections` (or its HTTP/2
+    # stream, reset with CANCEL) was given back; the error that ended the
+    # request, when one did, is the cause.
+    class AbandonedError < Error
     end
 
     # Raised inside the client when a connection no longer takes new

@@ -12,37 +12,71 @@ module Amber::HTTP2
   # connection of a server, so the idle buffers stay within *capacity*
   # however many connections are open.
   #
-  # Every request gets a new `StreamResponse` around a pooled output. When
-  # the request is done the output comes back and the response is left
-  # with a closed one, so a handler that kept the response cannot write
-  # into, or set headers or cookies on, a later request's response, and an
-  # idle output keeps no connection, socket or protocol core alive.
+  # Every request gets a new `StreamResponse` and `OutputHandle` around a
+  # pooled output. When the request is done the output comes back and the
+  # response is left with a closed one, so a handler that kept the response
+  # cannot write into, or set headers or cookies on, a later request's
+  # response, and an idle output keeps no response, connection, socket or
+  # protocol core alive.
+  #
+  # With request slots off, every pooled output owns a heap lease with the
+  # same lease word as a request slot (design AC12, section 3.5). `#take`
+  # binds it under a new generation, which the request's `OutputHandle`
+  # enters for every call; `#give_back` releases that generation and pools
+  # the output only when no write of the request is still in flight, so a
+  # fiber of a finished request that resumes later never writes into the
+  # next request's stream. With request slots on, the server does not use
+  # the pool: every stream gets a fresh `StreamResponse::SlotStreamOutput`.
+  #
+  # Each connection also keeps the output of its last cleanly finished
+  # request as a spare for its next one (`ServeConnection#take_response`),
+  # which skips this pool's lock. The spare is an output like the pooled
+  # ones, bound under a new generation by the request that takes it, and it
+  # comes back here when the connection ends (`#give_back_output`).
   class ResponsePool
     DEFAULT_CAPACITY = 1024
 
-    @lock = Mutex.new
-    @list_of_idle_outputs = [] of StreamResponse::StreamOutput
+    # Each pooled output's buffer size.
+    getter buffer_bytesize : Int32
 
-    def initialize(@capacity : Int32 = DEFAULT_CAPACITY)
+    @lock = Mutex.new
+    @list_of_idle_outputs = [] of StreamResponse::PooledStreamOutput
+
+    def initialize(@capacity : Int32 = DEFAULT_CAPACITY, @buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
     end
 
     # Returns a new response for *stream*, around an idle output when the
-    # pool holds one.
+    # pool holds one whose lease binds; an output whose lease does not bind
+    # is dropped and a new one made.
     def take(stream : Stream) : StreamResponse
       output = @lock.synchronize { @list_of_idle_outputs.pop? }
-      if output
-        output.attach(stream)
-      else
-        output = StreamResponse::StreamOutput.new(stream)
+      generation = output ? output.bind_for(stream) : nil
+      unless output && generation
+        output = StreamResponse::PooledStreamOutput.new(stream, @buffer_bytesize)
+        generation = output.bind_for(stream)
+        raise Amber::Server::RequestSlotLease::StateError.new("A new pooled output's lease did not bind") unless generation
       end
-      StreamResponse.new(stream, output)
+      StreamResponse.new(stream, output, output.lease, generation)
     end
 
-    # Takes back the output of *response*, whose request is finished, for
-    # a later request. *response* keeps a closed output.
-    def give_back(response : StreamResponse) : Nil
-      output = response.release_output
-      return unless output
+    # Retires *response*, whose request is finished, and keeps its output
+    # for a later request when its lease went back with no write in
+    # flight. An output with a write still in flight is left to the
+    # collector. *response* keeps a closed output. Returns `true` when no
+    # write of the request was in flight at the release, and for a response
+    # already retired.
+    def give_back(response : StreamResponse) : Bool
+      retired = response.retire
+      return true unless retired
+      output, released_cleanly = retired
+      give_back_output(output) if released_cleanly && output.is_a?(StreamResponse::PooledStreamOutput)
+      released_cleanly
+    end
+
+    # Keeps *output*, whose lease its last request released with no write in
+    # flight (`StreamResponse#retire`), for a later request, unless the pool
+    # is full.
+    def give_back_output(output : StreamResponse::PooledStreamOutput) : Nil
       @lock.synchronize do
         @list_of_idle_outputs << output if @list_of_idle_outputs.size < @capacity
       end

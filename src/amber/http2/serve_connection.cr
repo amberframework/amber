@@ -6,16 +6,37 @@ module Amber::HTTP2
   # I/O. Around it run:
   #
   # - the reader (the fiber that calls `#perform`): reads the socket, feeds
-  #   the core and acts on the events it returns, starting one handler fiber
-  #   per request (`Stream#serve`);
-  # - the writer fiber: whenever woken, takes every byte the core has queued
-  #   and writes it with one flush, so the frames of many streams leave
-  #   together;
-  # - the watchdog fiber: enforces the preface, idle, header and PING
-  #   timeouts, moves a drain to its second GOAWAY, and shuts the socket
-  #   down when a connection closed by force (a timeout, an abort, an
-  #   error) has not closed within `CLOSE_GRACE_PERIOD` (a client that
-  #   stopped reading).
+  #   the core and acts on the events it returns. A request that arrived
+  #   whole while no other stream is open it serves itself, as HTTP/1.1
+  #   serves a request in the connection's fiber; every other request gets
+  #   a handler fiber of its own (`Stream#serve`). When the stream it
+  #   serves must wait (window, outbound room) or runs past
+  #   `INLINE_SERVE_LIMIT`, reading goes on in a new reader fiber. A
+  #   tunnel (an extended CONNECT: a WebSocket) alone on its connection is
+  #   served by the reader too, and its handler reads the socket itself
+  #   whenever its read of the tunnel would wait (see
+  #   `#wait_for_request_data`), so a lone WebSocket costs one fiber, as
+  #   on HTTP/1.1;
+  # - the writer: one fiber at a time holds the right to write the socket
+  #   (see `#write_outbound`) and writes every byte the core has queued,
+  #   with one flush, so the frames of many streams leave together. A
+  #   handler that queues frames writes them itself when nobody holds the
+  #   right, so a stream the reader serves inline writes from the reader's
+  #   fiber; the watchdog hands reading off to a new fiber once an inline
+  #   serve runs past its limit, so a write that blocks there does not stop
+  #   reading for long. The reader acting on frames (a PING, a SETTINGS
+  #   change, a window update) and the watchdog never write: they start a
+  #   writer fiber, which ends once nothing is queued. An idle connection
+  #   has no writer fiber. A WebSocket message on a tunnel takes the right
+  #   itself when nothing is queued and writes its frame straight from its
+  #   own buffers (`#send_frame_directly`), giving the right up without the
+  #   lock. Any error while writing (not only an `IO::Error`) gives up the
+  #   right to write and closes the connection;
+  # - the process-wide `DeadlineWatchdog`: enforces the preface, idle,
+  #   header and PING timeouts, moves a drain to its second GOAWAY, and
+  #   shuts the socket down when a connection closed by force (a timeout,
+  #   an abort, an error) has not closed within `CLOSE_GRACE_PERIOD` (a
+  #   client that stopped reading). One fiber checks every connection.
   #
   # A connection that closes in good order (drained, or the client's
   # GOAWAY) sends every queued byte however slowly the client reads; the
@@ -31,18 +52,28 @@ module Amber::HTTP2
   # under one lock per connection. Handler fibers take it only to queue
   # their frames or read their body, never across I/O, and wait outside it.
   #
+  # Requests served inline share the connection's fiber, so fiber-local
+  # state (the fiber's name, a `Log.context` set with `Log.context.set`)
+  # carries from one request to the next on a connection, as it does on
+  # HTTP/1.1 keep-alive; handlers scope log context with
+  # `Log.with_context`.
+  #
   # Flow control becomes backpressure: a handler whose stream or connection
   # window is spent, or whose frames would push the outbound queue past
   # `OUTBOUND_HIGH_WATER_BYTESIZE`, waits until the client opens the window
   # or the writer drains the queue.
   class ServeConnection
-    # Bytes read from the socket at once.
-    READ_BUFFER_BYTESIZE = 65_536
+    include DeadlineWatchdog::WatchedConnection
+    include InlineTunnelSweep::SweptConnection
 
     # Response bytes queued in the core, not yet taken by the writer, past
     # which handlers wait: it bounds the memory a client that reads slowly
     # can hold on the server.
     OUTBOUND_HIGH_WATER_BYTESIZE = 262_144
+
+    # The longest head a direct send (`#send_frame_directly`) takes: a
+    # WebSocket frame header with a 64-bit length and a masking key.
+    DIRECT_SEND_MAX_HEAD_BYTESIZE = 14
 
     # The opaque data of the PING that times the drain's round trip.
     DRAIN_PING_OPAQUE = "amberGOA".to_slice
@@ -61,6 +92,15 @@ module Amber::HTTP2
     # The shortest pause of the watchdog between two checks.
     SHORTEST_WATCHDOG_PAUSE = 50.milliseconds
 
+    # How long the reader may serve one stream itself before a new fiber
+    # takes over reading (see `#receive`), unless the connection is made
+    # with another `inline_serve_limit`; it is also how often the watchdog
+    # looks while the reader serves streams. The handler of an inline tunnel
+    # that goes back to its work after a read of its own is timed by
+    # `InlineTunnelSweep`, which hands reading off between this limit and
+    # the limit plus `InlineTunnelSweep::INTERVAL`.
+    INLINE_SERVE_LIMIT = SHORTEST_WATCHDOG_PAUSE
+
     # How long a connection closed by force may take to send its last
     # frames before the watchdog shuts the socket down, which ends a write
     # blocked on a client that stopped reading.
@@ -75,12 +115,26 @@ module Amber::HTTP2
 
     getter remote_address : Socket::Address?
     getter local_address : Socket::Address?
+    # The TCP connection under the socket (`Amber::Server::TCPSocketUnder`),
+    # whose state tells each stream's handler whether the client is still
+    # there (`Amber::Server::PeerPresence`).
+    getter tcp_socket : IO
 
-    # Where the streams of this connection take their responses.
+    # Where the streams of this connection take their responses with
+    # request slots off.
     getter response_pool : ResponsePool
+    # The slot pool every stream's fresh output takes its buffer from, or
+    # `nil` with request slots off.
+    getter request_slot_pool : Amber::Server::RequestSlotPool?
+    # The limits and timeouts this connection runs under.
+    getter policy : ConnectionPolicy
 
     @lock = Mutex.new
+    @request_slot_source : Amber::Server::RequestSlotSource? = nil
     @streams = {} of Int32 => Stream
+    # The responses of streams whose handler has taken one and not yet
+    # given it back; their leases are released when the connection ends.
+    @list_of_responses_in_flight = Set(StreamResponse).new
     @list_of_new_streams = [] of Stream
     # Bytes dropped so far on each stream whose handler finished before its
     # request body did.
@@ -88,19 +142,19 @@ module Amber::HTTP2
     @list_of_streams_waiting_for_window = Set(Stream).new
     @list_of_streams_waiting_for_queue = Set(Stream).new
     @queued_bytesize = 0
+    # The writer's copy of what the core queued, borrowed from `BufferPool`
+    # while the writer holds the right to write; empty otherwise.
     @outbound_copy = Bytes.empty
-    @writer_wakeup = Channel(Nil).new(1)
+    # Signaled once the teardown (see `#tear_down`) is done.
     @writer_stopped = Channel(Nil).new(1)
     @reader_stopped = Channel(Nil).new(1)
-    @watchdog_stop = Channel(Nil).new(1)
-    # Wakes the watchdog when a nearer deadline appears: input stalls inside
-    # a frame, the first stream opens, a drain starts, or closing begins.
-    @watchdog_wakeup = Channel(Nil).new(1)
     @highest_stream_id = 0
     @has_received_settings = false
     @incomplete_input_since : Time::Instant? = nil
     @liveness_ping_sent_at : Time::Instant? = nil
     @is_draining = false
+    # Set when the server starts a drain, which open tunnels are told of.
+    @has_told_tunnels_of_drain = false
     @has_sent_final_goaway = false
     @drain_started_at : Time::Instant? = nil
     @is_closing = false
@@ -109,20 +163,105 @@ module Amber::HTTP2
     @has_shut_down_socket = false
     @is_over = false
     # Whether a fiber holds the right to write to the socket (see
-    # `#write_outbound`).
-    @is_writing = false
+    # `#write_outbound`). Taken only under the lock; given up under the
+    # lock, except by a direct send (`#send_frame_directly`), which gives it
+    # up without the lock and then reads `@is_write_pending`.
+    @is_writing = Atomic(Bool).new(false)
+    # Set, under the lock and before it reads `@is_writing`, by every fiber
+    # that wants the writer (`#take_right_to_write`), so a direct sender
+    # that gives the right up without the lock sees that bytes or a close
+    # wait for a writer; cleared by the fiber that takes the right.
+    @is_write_pending = Atomic(Bool).new(false)
+    # Where a direct send (`#send_frame_directly`) builds the DATA frame's
+    # header and the WebSocket frame's header, to write them as one slice;
+    # used only by the fiber that holds the right to write, and empty
+    # until the connection's first direct send.
+    @direct_send_head = Bytes.empty
+    # Set once a writer took the last right to write of a closing
+    # connection, to close its socket (see `#tear_down`).
+    @has_begun_teardown = false
+    # The stream the reader is serving itself (see `#serve_inline`), and
+    # when it began; nil while the reader reads.
+    @stream_served_inline : Stream? = nil
+    @inline_serve_started_at : Time::Instant? = nil
+    # Counts the reader's inline serves, so the watchdog can tell a busy
+    # connection (it checks every `INLINE_SERVE_LIMIT`) from an idle one.
+    @inline_serve_count = 0_u64
+    @inline_serve_count_seen_by_watchdog = 0_u64
+    # When the watchdog will next run, so a reader that starts an inline
+    # serve wakes it only when that is too late.
+    @watchdog_due_at : Time::Instant? = nil
+    # Which reader fiber holds the right to read the socket: each hand-off
+    # (`#hand_off_reading`) starts a new reader with the next number.
+    @reader_generation = 0
+    # Signaled when the last reader stops, for `#perform`, whose own reader
+    # may have handed reading off.
+    @reading_ended = Channel(Nil).new(1)
+    # The tunnel the reader serves itself (see `#take_stream_to_serve_inline`)
+    # until its handler returns, whether or not it holds the right to read
+    # at the moment; nil otherwise.
+    @inline_tunnel : Stream? = nil
+    # Set while the inline tunnel's handler reads the socket.
+    @is_tunnel_reading_socket = false
+    # Set while `InlineTunnelSweep` lists this connection as one whose
+    # inline tunnel's handler is at work (see `#start_inline_tunnel_clock`).
+    @is_listed_in_inline_tunnel_sweep = false
+    # Set while the inline tunnel's handler, having handed reading off,
+    # waits for bytes of its tunnel: the reader then hands reading back.
+    @is_inline_tunnel_waiting = false
+    # Set once a read of the inline tunnel's handler saw the socket end.
+    @has_read_to_end = false
+    # One buffer per connection, for a socket that cannot be waited on
+    # without one (see `#read_socket`): a reader that handed reading off
+    # never reads again, so its successor reads into the same one.
+    @read_buffer = ReadBuffer.new
+    # The request bodies that hold DATA payloads Mica lent from the last
+    # read (see `RequestBody#append`), copied before the next socket read
+    # (`#keep_lent_bytes_before_read`). Changed under the lock.
+    @list_of_bodies_holding_lent_bytes = [] of RequestBody
+    # The buffer borrowed for the last read while request bodies still view
+    # payloads Mica lent from it; it goes back to `BufferPool` once they
+    # copied what they had not read (`#keep_lent_bytes_before_read`).
+    # Changed under the lock.
+    @lent_read_buffer : Bytes? = nil
+    # Called once the connection is over (see `#when_over`).
+    @when_over : Proc(Nil)? = nil
+    # With request slots off: the output, with its buffer, of the last
+    # request that finished cleanly (its response closed, its lease released
+    # with no write in flight), kept for the connection's next request so
+    # that request skips the server pool's lock (see `#take_response`); nil
+    # while a stream uses it, once the connection is over, and always with
+    # request slots on. The request that takes it binds its lease under a
+    # new generation and gets its own `StreamResponse` and `OutputHandle`;
+    # no handler sees this output.
+    @spare_output : StreamResponse::PooledStreamOutput? = nil
 
+    # collar: none, a connection is driven only over a live socket; the HTTP/2 fuzz and server specs drive it (request_slot_http2_fuzz_spec.cr, dual_protocol_server_spec.cr)
     def initialize(@socket : IO, @handler : ::HTTP::Handler, @policy : ConnectionPolicy,
-                   @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty)
+                   @response_pool : ResponsePool = ResponsePool.new, @list_of_early_bytes : Bytes = Bytes.empty,
+                   @inline_serve_limit : Time::Span = INLINE_SERVE_LIMIT,
+                   @request_slot_pool : Amber::Server::RequestSlotPool? = nil)
       @core = ::Mica::HTTP2::Connection.new(:server, @policy.limits)
+      if pool = @request_slot_pool
+        @request_slot_source = Amber::Server::RequestSlotSource.new(pool, pool.buffer_bytesize)
+      end
       @started_at = Time.instant
       @last_received_at = @started_at
       @remote_address = self.class.remote_address_of(@socket)
       @local_address = self.class.local_address_of(@socket)
+      @tcp_socket = Amber::Server::TCPSocketUnder.find(@socket)
       # A write blocked this long on a client that takes no bytes fails, so
       # no fiber waits on such a client forever.
       socket = @socket
       socket.write_timeout = @policy.write_timeout if socket.responds_to?(:write_timeout=)
+      # The reader's `ReadBuffer` is the connection's only read buffer: a
+      # buffered socket (plaintext h2c on an h2-only listener) reads straight
+      # into it instead of making its own 32 KiB buffer and copying out of it
+      # for every read under 16 KiB. On a port shared with HTTP/1.1 the
+      # preface check's `peek` has already made that buffer; turning
+      # buffering off stops the copies but does not free it. Bytes it already
+      # buffered are still read first.
+      socket.read_buffering = false if socket.is_a?(IO::Buffered)
     end
 
     # Returns the peer address of *socket*, or nil when it has none (or lost
@@ -143,13 +282,19 @@ module Amber::HTTP2
     end
 
     # Serves the connection; returns once it is closed.
+    # collar: none, driven only over a live socket by the HTTP/2 fuzz and server specs (request_slot_http2_fuzz_spec.cr, dual_protocol_server_spec.cr)
     def perform : Nil
-      spawn(name: "amber.http2.writer") { run_writer }
-      spawn(name: "amber.http2.watchdog") { run_watchdog }
-      wake_writer
-      run_reader
+      @lock.synchronize do
+        wake_watchdog
+        # The server preface (SETTINGS) is queued.
+        start_writer
+      end
+      # This fiber's reader may hand reading off to another fiber; the
+      # connection is over only once the last reader stops.
+      @reading_ended.receive unless run_reader(0)
     ensure
       shut_down
+      release_unfinished_responses
     end
 
     # Starts a graceful drain (RFC 9113 section 6.8): GOAWAY with the largest
@@ -158,10 +303,17 @@ module Amber::HTTP2
     # when the last one does. A connection that is already closing, or
     # whose core has ended, has nothing to drain.
     def start_drain : Nil
+      list_of_tunnels = [] of StreamTunnel
       @lock.synchronize do
         return if @is_draining || @is_over || @is_closing || @core.closed?
         @is_draining = true
+        @has_told_tunnels_of_drain = true
         @drain_started_at = Time.instant
+        @streams.each_value do |stream|
+          if tunnel = stream.tunnel
+            list_of_tunnels << tunnel
+          end
+        end
         begin
           @core.close
           @core.ping(DRAIN_PING_OPAQUE)
@@ -173,6 +325,21 @@ module Amber::HTTP2
         wake_watchdog
       end
       wake_writer
+      # A WebSocket ends its stream at once (close 1001) rather than at the
+      # drain timeout.
+      list_of_tunnels.each(&.notify_drain)
+    end
+
+    # Records *tunnel* as *stream*'s, gives the stream its writer's own
+    # wakeup, and tells the tunnel of the drain at once when the server
+    # started one before the tunnel opened.
+    protected def register_tunnel(stream : Stream, tunnel : StreamTunnel) : Nil
+      has_drain_started = @lock.synchronize do
+        stream.open_send_wakeup
+        stream.tunnel = tunnel
+        @has_told_tunnels_of_drain
+      end
+      tunnel.notify_drain if has_drain_started
     end
 
     # Ends the connection now: open streams are reset and the socket closes
@@ -195,14 +362,28 @@ module Amber::HTTP2
     # sending the stream's staged headers first. Waits while flow control or
     # the outbound queue holds the bytes back. Raises `StreamClosedError`
     # when the stream was reset or the connection closed.
-    protected def send_response(stream : Stream, slice : Bytes, ends_stream : Bool) : Nil
+    #
+    # With *stall_timeout*, a wait in which no byte can leave lasts at most
+    # that long; then the stream is reset with CANCEL and `StreamClosedError`
+    # is raised. A tunnel (a WebSocket, say) passes the write timeout: its
+    # writer is often another stream's fiber (a broadcast), which a client
+    # that never opens the stream window would otherwise hold forever.
+    # collar: none, internal to a live connection; its waits, resets and finishes are driven by request_slot_http2_fuzz_spec.cr
+    protected def send_response(stream : Stream, slice : Bytes, ends_stream : Bool, stall_timeout : Time::Span? = nil) : Nil
       remaining = slice
+      stalls_until : Time::Instant? = nil
       loop do
         sent_bytesize = 0
         must_wait = false
         writes_inline = false
         @lock.synchronize do
           check_stream_open(stream)
+          # Bytes for a response another call already ended (a fiber the
+          # handler started, still writing after the handler returned) go
+          # nowhere; the writer learns it.
+          if stream.has_ended_response? && !remaining.empty?
+            raise StreamClosedError.new("HTTP/2 stream #{stream.id} has already ended its response")
+          end
           # A lone stream writes its own frames: no other stream's frames
           # would join them, so waking the writer would only add a hop.
           writes_inline = @streams.size <= 1
@@ -237,14 +418,220 @@ module Amber::HTTP2
               stream.mark_response_ended
             end
           end
+          # A stream the reader serves itself waits on what only a reader
+          # brings in (WINDOW_UPDATE) or takes out (the writer's drain).
+          hand_off_reading(stream) if must_wait
         end
         writes_inline ? write_outbound : wake_writer
         remaining += sent_bytesize
         return unless must_wait
-        stream.wait_for_wakeup
+        if stall_timeout
+          # The clock restarts only when bytes leave, so wakeups that bring
+          # no window (a connection WINDOW_UPDATE, say) do not extend it.
+          now = Time.instant
+          deadline = stalls_until
+          deadline = now + stall_timeout if deadline.nil? || sent_bytesize > 0
+          stalls_until = deadline
+          time_left = deadline - now
+          next if time_left.positive? && stream.wait_for_send_wakeup(time_left)
+          reset_stream(stream, ::Mica::HTTP2::ErrorCode::Cancel)
+          raise StreamClosedError.new("HTTP/2 stream #{stream.id} took no bytes for #{stall_timeout}")
+        end
+        stream.wait_for_send_wakeup
       end
     rescue error : ::Mica::HTTP2::ConnectionStateError
       raise StreamClosedError.new(error.message)
+    end
+
+    # Writes *head* and *payload* (a WebSocket frame's header and payload)
+    # to the socket as one DATA frame on *stream*, straight from the
+    # caller's slices, and returns `true`; returns `false`, having sent
+    # nothing, when the frame cannot go out at once, and the caller sends
+    # the bytes with `#send_response` instead.
+    #
+    # It goes out at once when, under one take of the lock, the connection
+    # is not closing, *stream* is its only stream (the queued path's own
+    # rule for writing in the sender's fiber, so a sender that serves many
+    # connections, a broadcast, never waits on the socket of a connection
+    # it shares with other streams), the stream has sent its headers and not
+    # ended its response, no fiber holds the right to write, and the core takes the
+    # frame (`Mica::HTTP2::Connection#take_data_frame_header_for_direct_send`:
+    # the frame fits the peer's frame size and both send windows, and no
+    # frame waits in the core's queue, so the bytes keep their order). The
+    # caller then holds the right to write: outside the lock it writes the
+    # 9-byte DATA header and *head* as one slice (built in
+    # `@direct_send_head`), then *payload*, and flushes once (on TLS, one
+    # record and one socket write). The payload is copied only by the
+    # socket (Beryl: into its pending plaintext, then while sealing).
+    #
+    # A write that fails gives up the right to write and closes the
+    # connection, as on the queued path, and raises to the caller. Raises
+    # `StreamClosedError` when the stream was reset or the connection
+    # closed.
+    # collar: none, a direct send needs a live connection; websocket_over_http2_spec.cr and direct_send_race_spec.cr drive it
+    protected def send_frame_directly(stream : Stream, head : Bytes, payload : Bytes) : Bool
+      return false if head.size > DIRECT_SEND_MAX_HEAD_BYTESIZE
+      # The DATA frame's payload: the WebSocket frame's header and payload.
+      data_bytesize = head.size.to_i64 + payload.size
+      return false if data_bytesize > Int32::MAX
+      frame_head = Bytes.empty
+      @lock.synchronize do
+        check_stream_open(stream)
+        return false if @is_closing || @has_begun_teardown || @is_writing.get || @streams.size > 1
+        return false if stream.has_ended_response? || !stream.has_sent_headers?
+        frame_head = direct_send_head
+        return false unless @core.take_data_frame_header_for_direct_send(stream.id, data_bytesize.to_i32, frame_head)
+        @is_writing.set(true)
+        @is_write_pending.set(false)
+      end
+      (frame_head + ::Mica::HTTP2::FRAME_HEADER_SIZE).copy_from(head)
+      begin
+        @socket.write(frame_head[0, ::Mica::HTTP2::FRAME_HEADER_SIZE + head.size])
+        @socket.write(payload)
+        @socket.flush
+      rescue error
+        spawn(name: "amber.http2.writer") { tear_down } if give_up_writing(error)
+        raise error
+      end
+      give_up_right_to_write_after_direct_send
+      true
+    rescue error : ::Mica::HTTP2::ConnectionStateError
+      raise StreamClosedError.new(error.message)
+    end
+
+    # Returns the buffer a direct send builds its frame header in, made at
+    # the connection's first direct send. Runs under the lock.
+    private def direct_send_head : Bytes
+      head = @direct_send_head
+      return head unless head.empty?
+      @direct_send_head = Bytes.new(::Mica::HTTP2::FRAME_HEADER_SIZE + DIRECT_SEND_MAX_HEAD_BYTESIZE)
+    end
+
+    # Gives up the right to write after a direct send, without the lock in
+    # the common case: nothing was queued meanwhile, so no writer is
+    # wanted. A fiber that wanted the writer while this one held the right
+    # set `@is_write_pending` before it saw the right held (see
+    # `#take_right_to_write`); since `@is_writing` is cleared before the
+    # flag is read, this fiber sees that flag, and then writes what waits
+    # (or closes the connection) as any sender does.
+    private def give_up_right_to_write_after_direct_send : Nil
+      # Clear, then read: read first, and a fiber that sets the flag between
+      # the read and the clear finds the right held and leaves its frames
+      # with no writer. No spec can force that interleaving.
+      @is_writing.set(false)
+      write_outbound if @is_write_pending.get
+    end
+
+    # Returns the response *stream*'s handler writes: around a fresh slot
+    # output with request slots on; otherwise around the connection's spare
+    # output when it holds one, or else around one from the server's pool.
+    protected def take_response(stream : Stream) : StreamResponse
+      response = new_response(stream)
+      @lock.synchronize { @list_of_responses_in_flight << response }
+      response
+    end
+
+    # Retires the response of a finished stream, releasing its lease and
+    # closing its handle for good, so a reference a handler kept raises on
+    # write and reaches no later request. With request slots off, when
+    # *keeps_output* and no write of the request was in flight at the
+    # release, the connection keeps the output as its spare; the server's
+    # pool takes it when the connection already holds one or is over. An
+    # output with a write still in flight (quarantined) is left to the
+    # collector. Returns `true` when no write of the request was in flight
+    # at the release; a response already retired repeats nothing and
+    # returns `true`. A finished stream goes through `#finish_stream`,
+    # which retires its response the same way under its one hold of the
+    # lock; this form is the one the spare and reuse specs drive directly.
+    # collar: none, internal to a live connection; every path is driven by request_slot_http2_fuzz_spec.cr and response_reuse_spec.cr
+    protected def give_back_response(response : StreamResponse, keeps_output : Bool = true) : Bool
+      retire_response(response) do |output|
+        keep_spare_output(output) if keeps_output
+      end
+    end
+
+    # Retires the response of a stream that becomes a tunnel, as
+    # `#give_back_response` does, and gives its output, released with no
+    # write in flight, back to the server's pool instead of keeping it as the
+    # connection's spare. A tunnel can run for hours and never writes a
+    # response, so the connection would otherwise hold a response buffer
+    # (32 KiB with the default `server.request_slots.buffer_bytesize`) it
+    # never uses; HTTP/1.1 likewise lets go of its buffer before the upgrade
+    # handler runs (`Amber::Server::RequestLoop`). A stream that opens later
+    # takes an output from the pool, as any connection's first stream does.
+    # collar: none, called only by Stream#hand_off_to_tunnel; the tunnel hand-off case of response_reuse_spec.cr and websocket_over_http2_spec.cr drive it
+    protected def give_back_response_before_tunnel(response : StreamResponse) : Bool
+      retire_response(response) do |output|
+        @response_pool.give_back_output(output)
+      end
+    end
+
+    # Retires *response* once, forgetting it as in flight, and yields its
+    # output when it is a pooled one released with no write in flight.
+    # Returns whether no write was in flight; `true` for a response already
+    # retired.
+    # collar: none, called only by #give_back_response and #give_back_response_before_tunnel, whose specs drive it
+    private def retire_response(response : StreamResponse, & : StreamResponse::PooledStreamOutput ->) : Bool
+      @lock.synchronize { @list_of_responses_in_flight.delete(response) }
+      retired = response.retire
+      return true unless retired
+      output, released_cleanly = retired
+      yield output if released_cleanly && output.is_a?(StreamResponse::PooledStreamOutput)
+      released_cleanly
+    end
+
+    # Keeps *output*, released cleanly, as the connection's spare, or gives
+    # it to the server's pool when the connection already holds one or is
+    # over.
+    # collar: none, called only by #give_back_response (#finish_stream uses #keeps_as_spare_output? under its own hold of the lock); the spare cases of response_reuse_spec.cr and spare_output_safety_spec.cr drive it
+    private def keep_spare_output(output : StreamResponse::PooledStreamOutput) : Nil
+      is_kept = @lock.synchronize { keeps_as_spare_output?(output) }
+      @response_pool.give_back_output(output) unless is_kept
+    end
+
+    # Takes *output* as the connection's spare when it holds none and is
+    # not over; returns whether it did. Runs under the lock.
+    private def keeps_as_spare_output?(output : StreamResponse::PooledStreamOutput) : Bool
+      return false unless @spare_output.nil? && !@is_over
+      @spare_output = output
+      true
+    end
+
+    # collar: none, called only by #take_response; the spare and slot cases of spare_output_safety_spec.cr and request_slot_http2_fuzz_spec.cr drive it
+    private def new_response(stream : Stream) : StreamResponse
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        if pool = @request_slot_pool
+          source = @request_slot_source || raise Amber::Server::RequestSlotLease::StateError.new("A connection with a slot pool has no slot source")
+          return StreamResponse.new(stream, StreamResponse::SlotStreamOutput.new(stream, source))
+        end
+      {% end %}
+      spare_output = @lock.synchronize do
+        output = @spare_output
+        @spare_output = nil
+        output
+      end
+      # A spare was released cleanly, so its lease binds; one that did not
+      # would be dropped.
+      if spare_output && (generation = spare_output.bind_for(stream))
+        return StreamResponse.new(stream, spare_output, spare_output.lease, generation)
+      end
+      @response_pool.take(stream)
+    end
+
+    # Releases the lease of every response a stream still holds once the
+    # connection has ended, as a backstop to `Stream#serve`, which releases
+    # its own on every path (design AC12, section 3.5). A handler still
+    # running finds its response retired: its next write raises `IO::Error`.
+    # Runs when the writer stops, which is when the connection is over even
+    # while `#perform`'s fiber still serves a stream inline, and again when
+    # `#perform` returns, for a response a stream took meanwhile.
+    private def release_unfinished_responses : Nil
+      list_of_responses = @lock.synchronize do
+        list = @list_of_responses_in_flight.to_a
+        @list_of_responses_in_flight.clear
+        list
+      end
+      list_of_responses.each(&.retire)
     end
 
     # Copies request body bytes of *body* into *slice*: returns the count,
@@ -252,6 +639,22 @@ module Amber::HTTP2
     # read of a body whose client sent `Expect: 100-continue` and is waiting
     # queues a 100 (Continue) response first, unless the final response has
     # begun.
+    #
+    # Called by `RequestBody#read` once its view is empty: the rest of the
+    # oldest chunk moves into the view (`RequestBody#take_view_into`), so
+    # this lock take, its credit and its hand-off check happen once per
+    # DATA frame, not once per read. A chunk Mica lent is viewed only by
+    # the inline tunnel's handler while it keeps the right to read: it
+    # reads the socket again only once its view is empty, and a hand-off
+    # meanwhile leaves the viewed buffer to the collector
+    # (`#keep_inline_tunnel_view_valid`).
+    #
+    # So the hand-off check below runs once per DATA frame: when a second
+    # stream opens, or a sender waits for window, while the inline tunnel's
+    # handler works through one DATA frame that carries several messages,
+    # reading is handed off once that frame's view drains (or by the
+    # inline serve limit's sweep, whichever comes first), not at the
+    # handler's next read.
     protected def read_request_body(body : RequestBody, stream : Stream, slice : Bytes) : Int32?
       count = nil
       has_outbound_bytes = false
@@ -260,11 +663,21 @@ module Amber::HTTP2
           @core.send_headers(stream.id, LIST_OF_CONTINUE_HEADERS, false)
           has_outbound_bytes = true
         end
-        count = body.take_into(slice)
+        is_inline_tunnel = @stream_served_inline.same?(stream) && @inline_tunnel.same?(stream)
+        count = body.take_view_into(slice, may_view_lent_bytes: is_inline_tunnel)
         credit = body.take_acknowledgement
         if credit > 0 && !@is_over
           @core.acknowledge_received_data(stream.id, credit)
-          has_outbound_bytes = true
+          # The core sends WINDOW_UPDATE only once half a window is
+          # consumed; a smaller credit queues nothing to wake the writer for.
+          has_outbound_bytes ||= @core.outbound_bytes > 0
+        end
+        # The inline tunnel's handler goes back to its own work with these
+        # bytes, so a reader fiber takes over when anything else needs
+        # reading meanwhile: another stream, or a sender waiting for window.
+        # A hand-off here leaves a lent view's buffer to the collector.
+        if count && is_inline_tunnel
+          hand_off_reading(stream) if @streams.size > 1 || !@list_of_streams_waiting_for_window.empty?
         end
       end
       wake_writer if has_outbound_bytes
@@ -273,22 +686,206 @@ module Amber::HTTP2
       raise StreamClosedError.new(error.message)
     end
 
+    # Waits until request body bytes, the body's end or a reset may have
+    # arrived for *stream*, after `#read_request_body` found none.
+    #
+    # The handler of the inline tunnel, while it holds the right to read and
+    # its tunnel is the connection's only stream, reads the socket itself
+    # instead (one read, fed to the core). With another stream open,
+    # reading goes on in a reader fiber, so a server-side end of the tunnel
+    # during that read (see `#end_inline_tunnel_read`) never ends another
+    # stream's connection. A stream served inline that is no tunnel only
+    # reads a body that has ended, so it never waits here; were that to
+    # change, reading goes on in a reader fiber, since only a reader could
+    # bring the bytes in.
+    protected def wait_for_request_data(stream : Stream) : Nil
+      must_read_socket = @lock.synchronize do
+        is_inline_tunnel = @inline_tunnel.same?(stream)
+        if is_inline_tunnel && @stream_served_inline.same?(stream) && !@has_read_to_end && @streams.size == 1
+          @is_tunnel_reading_socket = true
+          # The inline serve limit counts only the handler's own work.
+          @inline_serve_started_at = nil
+          true
+        else
+          # A no-op unless the reader serves *stream* itself.
+          hand_off_reading(stream)
+          @is_inline_tunnel_waiting = true if is_inline_tunnel
+          false
+        end
+      end
+      if must_read_socket
+        read_socket_for_inline_tunnel
+      else
+        stream.wait_for_wakeup
+        if @inline_tunnel.same?(stream)
+          @lock.synchronize { @is_inline_tunnel_waiting = false }
+        end
+      end
+    end
+
+    # Reads the socket once in the inline tunnel's handler and feeds what
+    # arrived to the core, as a reader fiber does. Another stream that opens
+    # meanwhile gets a handler fiber; reading moves to a reader fiber once
+    # the tunnel's handler goes back to its work (see `#read_request_body`).
+    # The end of the socket ends the connection as it ends a reader fiber,
+    # and so does any other error the read or the core raises (it then
+    # reaches the handler): either way the handler leaves its socket read,
+    # so reading can be handed off again, and the teardown starts.
+    private def read_socket_for_inline_tunnel : Nil
+      has_read_bytes = false
+      begin
+        begin
+          read_socket do |bytes|
+            receive(bytes)
+            has_read_bytes = true
+          end
+        rescue error : IO::Error
+          Log.debug { "HTTP/2 connection read ended: #{error.message}" }
+        end
+      ensure
+        @lock.synchronize do
+          @is_tunnel_reading_socket = false
+          # The handler goes back to its own work with what arrived.
+          start_inline_tunnel_clock(Time.instant)
+          unless has_read_bytes
+            # The reader in this fiber stops reading once the tunnel's
+            # handler returns (see `#run_reader`).
+            @has_read_to_end = true
+            abort_streams
+            begin_closing("reading ended")
+          end
+        end
+        wake_writer unless has_read_bytes
+      end
+    end
+
+    # Reads the socket once and yields the bytes that arrived; returns their
+    # count, 0 at the end of the stream (without yielding). A socket that
+    # can wait without a buffer (TLS: `PlaintextWait`) is waited on first,
+    # and the bytes are read into a buffer borrowed from `BufferPool`, so a
+    # connection waiting for its client holds no read buffer. Any other
+    # socket reads into the connection's own `ReadBuffer`.
+    #
+    # Mica lends the DATA payloads it parses from these bytes (see
+    # `RequestBody#append`): before it reads again, the connection copies
+    # what the request bodies have not read yet, and only then gives back
+    # (or overwrites) the buffer those payloads view
+    # (`#keep_lent_bytes_before_read`). A borrowed buffer that lent no
+    # payload goes back as soon as the block returns, even when the block
+    # raises (`#hold_or_give_back_read_buffer`).
+    private def read_socket(& : Bytes ->) : Int32
+      keep_lent_bytes_before_read
+      if waiting_bytesize = PlaintextWait.wait_for_plaintext(@socket)
+        return 0 if waiting_bytesize == 0
+        buffer = BufferPool::INSTANCE.take(Math.min(waiting_bytesize, BufferPool::LARGE_BYTESIZE))
+        begin
+          count = @socket.read(buffer[0, Math.min(waiting_bytesize, buffer.size)])
+          yield buffer[0, count] if count > 0
+          count
+        ensure
+          hold_or_give_back_read_buffer(buffer)
+        end
+      else
+        read_buffer = @read_buffer
+        buffer = read_buffer.bytes
+        count = @socket.read(buffer)
+        if count > 0
+          yield buffer[0, count]
+          read_buffer.record_read(count)
+        end
+        count
+      end
+    end
+
+    # Copies what the request bodies have not read yet of the DATA payloads
+    # Mica lent from the last read, then gives back the borrowed buffer they
+    # viewed, if any. Runs in the fiber that holds the right to read, before
+    # it reads the socket again.
+    #
+    # Under the lock, as `#hold_or_give_back_read_buffer` is: a reader that
+    # handed reading off (the watchdog may do that while it is still in
+    # `#read_socket`'s block) and its successor can both get here.
+    private def keep_lent_bytes_before_read : Nil
+      lent_read_buffer = @lock.synchronize do
+        keep_lent_request_bytes
+        held = @lent_read_buffer
+        @lent_read_buffer = nil
+        held
+      end
+      BufferPool::INSTANCE.give_back(lent_read_buffer) if lent_read_buffer
+    end
+
+    # Decides, after a read into *buffer* borrowed from `BufferPool`, from
+    # the list of bodies itself, whether request bodies still view payloads
+    # Mica lent from it. If they do, the connection holds the buffer until
+    # `#keep_lent_bytes_before_read` copied what they had not read; if not,
+    # it goes back to the pool at once. Runs in an `ensure`, so a block that
+    # raised after a lent DATA frame (a fiber that could not spawn, say)
+    # never gives back a buffer a handler still reads from. A buffer
+    # already held by a reader that handed reading off is left to the
+    # collector, never to the pool.
+    private def hold_or_give_back_read_buffer(buffer : Bytes) : Nil
+      is_viewed = @lock.synchronize do
+        if @list_of_bodies_holding_lent_bytes.empty?
+          false
+        else
+          @lent_read_buffer = buffer
+          true
+        end
+      end
+      BufferPool::INSTANCE.give_back(buffer) unless is_viewed
+    end
+
+    # Returns the output the connection keeps for its next request, or nil
+    # (for specs).
+    protected def spare_output : StreamResponse::PooledStreamOutput?
+      @lock.synchronize { @spare_output }
+    end
+
     # Resets *stream* with *error_code*, unless it is already closed.
+    #
+    # Another fiber (a send that hit its stall timeout, say) may reset the
+    # inline tunnel while its handler waits in its own read of the socket,
+    # which only the client's next bytes or the socket's end can finish.
+    # The tunnel is then the connection's only stream, so the connection
+    # closes too (GOAWAY after the RST_STREAM) and the handler's read ends
+    # at once (see `#end_inline_tunnel_read`): its handler sees the reset
+    # as soon as it would in a fiber of its own, whatever the client does.
     protected def reset_stream(stream : Stream, error_code : ::Mica::HTTP2::ErrorCode) : Nil
       @lock.synchronize do
         return if stream.was_reset? || @is_over
         @core.reset_stream(stream.id, error_code)
         forget_stream(stream)
         stream.mark_reset
+        abort_streams_with_goaway if @is_tunnel_reading_socket && @inline_tunnel.same?(stream)
       end
       wake_writer
     end
 
-    # Called when *stream*'s handler fiber is done. Credits the request body
-    # it left unread; when the client is still sending one, the rest is
-    # credited and dropped as it arrives, up to `DISCARD_LIMIT_BYTESIZE`.
-    protected def release_stream(stream : Stream) : Nil
+    # Ends *stream* once its handler is done, with *response* (nil when the
+    # request was refused before it took one). It retires the response as
+    # `#give_back_response` does, keeping a cleanly released output as the
+    # connection's spare when *keeps_output*; credits the request body the
+    # handler left unread (when the client is still sending one, the rest
+    # is credited and dropped as it arrives, up to `DISCARD_LIMIT_BYTESIZE`);
+    # gives the request's header list back to the core; and closes the
+    # stream's wakeups. The lock is held once for all of it, not once per
+    # step: an HTTP/1.1 request takes no such lock at all.
+    # collar: none, called only by Stream#serve's ensure; every finish path is driven by request_slot_http2_fuzz_spec.cr and response_reuse_spec.cr, the tunnel hand-off by websocket_over_http2_spec.cr
+    protected def finish_stream(stream : Stream, response : StreamResponse?, keeps_output : Bool) : Nil
+      # A retired response writes nowhere; retiring it before taking the
+      # lock is safe, as the backstop (`#release_unfinished_responses`)
+      # may retire it again and that repeats nothing.
+      output_to_keep = nil
+      if response && (retired = response.retire)
+        output, released_cleanly = retired
+        output_to_keep = output if released_cleanly && keeps_output && output.is_a?(StreamResponse::PooledStreamOutput)
+      end
+      is_output_kept = false
+      has_outbound_bytes = false
       @lock.synchronize do
+        @list_of_responses_in_flight.delete(response) if response
+        is_output_kept = keeps_as_spare_output?(output_to_keep) if output_to_keep
         if body = stream.request_body
           unread_bytesize = body.discard
           still_sending = body.accepts_data?
@@ -298,10 +895,28 @@ module Amber::HTTP2
           end
           body.mark_aborted
         end
+        # The request was built from these fields before the handler ran;
+        # the core decodes the next header block into the same list.
+        if list_of_request_headers = stream.take_list_of_request_headers
+          @core.give_back_header_list(list_of_request_headers) unless @is_over
+        end
         forget_stream(stream)
         close_when_idle
+        stream.close_wakeup
+        # A stream whose handler wrote its own frames leaves nothing queued;
+        # waking the writer for it would only cost a fiber switch.
+        has_outbound_bytes = @core.outbound_bytes > 0 || @is_closing
       end
-      wake_writer
+      if output_to_keep && !is_output_kept
+        @response_pool.give_back_output(output_to_keep)
+      end
+      wake_writer if has_outbound_bytes
+    end
+
+    # Runs the block under the connection's lock, for a stream's own state
+    # that the connection also touches (its wakeup).
+    protected def synchronize(&)
+      @lock.synchronize { yield }
     end
 
     private def check_stream_open(stream : Stream) : Nil
@@ -320,53 +935,288 @@ module Amber::HTTP2
     # the connection is over the bytes are dropped (`#receive` ignores
     # them), and reading goes on until the client closes or the writer
     # closes the socket at the end of its lingering close.
-    private def run_reader : Nil
-      receive(@list_of_early_bytes) unless @list_of_early_bytes.empty?
-      buffer = Bytes.new(READ_BUFFER_BYTESIZE)
-      loop do
-        count = @socket.read(buffer)
-        break if count == 0
-        receive(buffer[0, count])
+    #
+    # The reader numbered *generation* holds the right to read until it
+    # hands it off (`#hand_off_reading`) while serving a stream itself. It
+    # returns `true` when it read until the end, `false` when it handed
+    # reading to another fiber.
+    private def run_reader(generation : Int32) : Bool
+      if generation == 0 && !@list_of_early_bytes.empty?
+        if stream = receive(@list_of_early_bytes)
+          return false unless serve_inline(stream, generation)
+        end
       end
+      loop do
+        # The inline tunnel's handler, reading in this fiber, saw the end.
+        break if @has_read_to_end
+        stream = nil
+        count = read_socket { |bytes| stream = receive(bytes) }
+        break if count == 0
+        if stream
+          return false unless serve_inline(stream, generation)
+        elsif hand_reading_back_to_inline_tunnel
+          return false
+        end
+      end
+      true
     rescue error : IO::Error
       Log.debug { "HTTP/2 connection read ended: #{error.message}" }
+      true
     ensure
-      select
-      when @reader_stopped.send(nil)
-      else
+      # Only the reader that saw the end signals it, and starts the
+      # teardown at once: when reading was handed off, the fiber that
+      # called `#perform` may still be serving a stream, and the streams
+      # waiting for window or queue room must not wait for it.
+      is_last_reader = @lock.synchronize do
+        is_current = @reader_generation == generation
+        if is_current
+          abort_streams
+          begin_closing("reading ended")
+        end
+        is_current
+      end
+      if is_last_reader
+        wake_writer
+        select
+        when @reader_stopped.send(nil)
+        else
+        end
+        select
+        when @reading_ended.send(nil)
+        else
+        end
       end
     end
 
     # Feeds *bytes* to the core, acts on its events, then starts a handler
     # fiber for each request that arrived and was not reset in the same read
-    # (so HEADERS and RST_STREAM together never start one).
-    private def receive(bytes : Bytes) : Nil
+    # (so HEADERS and RST_STREAM together never start one). Returns the one
+    # request the reader serves itself (see `#serve_inline`), or nil.
+    #
+    # A request that arrived whole (its body, if any, ended) while no other
+    # stream is open is served by the reader itself, as HTTP/1.1 serves a
+    # request in the connection's fiber: no handler fiber starts, and no
+    # fiber switch separates the request from its response. So is a
+    # CONNECT alone on its connection (a WebSocket), whose handler then
+    # reads the socket itself. Should that stream have to wait (for
+    # flow-control window, room in the outbound queue), or its handler run
+    # longer than the inline serve limit (`INLINE_SERVE_LIMIT` by default)
+    # away from reading, reading goes on in a new fiber, so the connection
+    # never stops reading for long. Every other request gets its own
+    # handler fiber.
+    private def receive(bytes : Bytes) : Stream?
       has_outbound_bytes = false
+      stream_to_serve_inline = nil
       @lock.synchronize do
-        return if @is_over
+        return nil if @is_over
         now = Time.instant
         @last_received_at = now
         @liveness_ping_sent_at = nil
-        had_streams = !@streams.empty?
         was_stalled = !@incomplete_input_since.nil?
         # Abuse windows (resets, control frames) follow the clock.
         @core.tick(now - @started_at)
-        list_of_events = @core.receive_data(bytes)
+        @core.receive_data(bytes) { |event| apply(event) }
         @incomplete_input_since = @core.partial_frame_buffered? ? (@incomplete_input_since || now) : nil
-        list_of_events.each { |event| apply(event) }
-        # A frame left unfinished starts the header timeout, and a first
-        # open stream the PING timeout: both are nearer than the deadline
-        # the watchdog sleeps toward.
-        wake_watchdog if (!was_stalled && @incomplete_input_since) || (!had_streams && !@streams.empty?)
+        # A frame left unfinished starts the header timeout, nearer than
+        # the deadline the watchdog sleeps toward. (A first open stream's
+        # PING timeout never is: see `#check_deadlines`.)
+        wake_watchdog if !was_stalled && @incomplete_input_since
         has_outbound_bytes = @core.outbound_bytes > 0 || @is_closing
+        stream_to_serve_inline = take_stream_to_serve_inline(now)
       end
       @list_of_new_streams.each do |stream|
-        next if stream.was_reset?
+        next if stream.was_reset? || stream.same?(stream_to_serve_inline)
         handler = @handler
         spawn(name: "amber.http2.stream") { stream.serve(handler) }
       end
       @list_of_new_streams.clear
       wake_writer if has_outbound_bytes
+      stream_to_serve_inline
+    end
+
+    # Returns the one new stream the reader may serve itself, marked as
+    # served inline, or nil. A CONNECT (a WebSocket, say) is served inline
+    # too, its body still open: its handler reads the socket whenever its
+    # read would wait (`#wait_for_request_data`), and the inline serve limit
+    # counts only its time away from reading. None is served inline while
+    # a stream already is (a read of the inline tunnel's handler). Runs
+    # under the lock.
+    private def take_stream_to_serve_inline(now : Time::Instant) : Stream?
+      return nil unless @list_of_new_streams.size == 1 && @streams.size == 1 && !@is_closing
+      return nil if @stream_served_inline || @inline_tunnel
+      stream = @list_of_new_streams.first
+      return nil if stream.was_reset?
+      if stream.asks_for_a_tunnel?
+        @inline_tunnel = stream
+      elsif body = stream.request_body
+        return nil unless body.has_ended?
+      end
+      @stream_served_inline = stream
+      @inline_serve_count &+= 1
+      start_inline_serve_clock(now)
+      stream
+    end
+
+    # Starts timing, at *now*, the reader's own work on the stream it serves
+    # inline: a new inline serve, or reading handed back to the inline
+    # tunnel's handler (its returns to work after a read of its own are
+    # timed by `#start_inline_tunnel_clock` instead). The watchdog must look
+    # at it within the inline serve limit, so it hands reading off in time,
+    # and is asked to unless it already will (on a busy connection it polls
+    # that often). Runs under the lock.
+    private def start_inline_serve_clock(now : Time::Instant) : Nil
+      @inline_serve_started_at = now
+      limit_at = now + @inline_serve_limit
+      due_at = @watchdog_due_at
+      return if due_at && due_at <= limit_at
+      DeadlineWatchdog::INSTANCE.check_at(self, limit_at)
+      @watchdog_due_at = limit_at
+    end
+
+    # Starts timing, at *now*, the inline tunnel's handler going back to its
+    # work after a read of its own. Unlike `#start_inline_serve_clock` it
+    # queues no watchdog check of this connection: the handler goes back to
+    # its work after almost every read, one per inbound WebSocket message,
+    # and a check per read cost a queue push, a watchdog wakeup and a timer
+    # syscall each. The connection lists itself with `InlineTunnelSweep`
+    # instead, unless it is listed already, and the sweep looks at the clock
+    # (`#check_inline_tunnel_clock`), so reading is still handed off once
+    # the handler works past the inline serve limit, at most
+    # `InlineTunnelSweep::INTERVAL` late. Runs under the lock.
+    private def start_inline_tunnel_clock(now : Time::Instant) : Nil
+      @inline_serve_started_at = now
+      return if @is_listed_in_inline_tunnel_sweep
+      @is_listed_in_inline_tunnel_sweep = true
+      InlineTunnelSweep::INSTANCE.list_at_work(self)
+    end
+
+    # :nodoc:
+    #
+    # Called by `InlineTunnelSweep`: hands reading off when the inline
+    # tunnel's handler has worked past the inline serve limit since its last
+    # read of its own. Returns `true` while the handler is at work within the
+    # limit, so the sweep keeps the connection listed; otherwise marks the
+    # connection unlisted, under the lock, so its handler's next return to
+    # work lists it again.
+    # collar: none, called only by InlineTunnelSweep#check_deadlines_for_watchdog; the inline serve limit cases of websocket_over_http2_spec.cr drive it
+    def check_inline_tunnel_clock : Bool
+      @lock.synchronize do
+        # Unlisted first, so a check that raises (the sweep then drops the
+        # connection) leaves the connection free to list itself again.
+        @is_listed_in_inline_tunnel_sweep = false
+        started_at = @inline_serve_started_at
+        # The handler is at work: it serves its tunnel inline and is not
+        # back in its own socket read.
+        if started_at && @inline_tunnel && @stream_served_inline && !@is_over && !@is_tunnel_reading_socket
+          if Time.instant - started_at < @inline_serve_limit
+            @is_listed_in_inline_tunnel_sweep = true
+            return true
+          end
+          hand_off_reading
+        end
+        false
+      end
+    end
+
+    # Returns the time the watchdog will next check this connection, or nil
+    # (for specs).
+    protected def watchdog_due_at : Time::Instant?
+      @lock.synchronize { @watchdog_due_at }
+    end
+
+    # Serves *stream* in the fiber of the reader numbered *generation*, then
+    # clears the inline mark. Returns `true` when this fiber still holds the
+    # right to read: no hand-off happened, or the right came back to the
+    # inline tunnel (`#hand_reading_back_to_inline_tunnel`). In the second
+    # case no reader's number is current, so this fiber takes its own back.
+    private def serve_inline(stream : Stream, generation : Int32) : Bool
+      begin
+        stream.serve(@handler)
+      rescue error
+        # Reported as a handler fiber's crash would be, without ending the
+        # reader.
+        Log.error(exception: error) { "HTTP/2 stream #{stream.id}: serving failed" }
+      end
+      @lock.synchronize do
+        if @inline_tunnel.same?(stream)
+          # A fiber the handler started may still read the body's view.
+          keep_inline_tunnel_view_valid
+          @inline_tunnel = nil
+        end
+        @is_inline_tunnel_waiting = false
+        if @stream_served_inline.same?(stream)
+          @stream_served_inline = nil
+          @reader_generation = generation
+          true
+        else
+          false
+        end
+      end
+    end
+
+    # Starts a new reader fiber when the reader is busy serving a stream
+    # itself (*stream*, or any stream when nil), so the connection goes on
+    # reading while that stream waits or works. Runs under the lock.
+    #
+    # Nothing is handed off while the inline tunnel's handler reads the
+    # socket: it brings in what a waiting stream needs, and two fibers never
+    # read at once.
+    private def hand_off_reading(stream : Stream? = nil) : Nil
+      served_inline = @stream_served_inline
+      return unless served_inline
+      return if stream && !served_inline.same?(stream)
+      return if @is_tunnel_reading_socket || @has_read_to_end
+      @stream_served_inline = nil
+      keep_inline_tunnel_view_valid
+      @reader_generation += 1
+      generation = @reader_generation
+      spawn(name: "amber.http2.reader") { run_reader(generation) }
+    end
+
+    # Keeps the inline tunnel's view valid once its handler loses the right
+    # to read (a hand-off, the end of its inline serve): when the view may
+    # point into a read buffer Mica lent, the connection leaves that buffer
+    # to the collector, which frees it once the view is gone, and reads
+    # into another. A borrowed buffer it holds (`@lent_read_buffer`) never
+    # goes back to `BufferPool`; otherwise the bytes were read into the
+    # `ReadBuffer`, which a new one replaces. Runs under the lock, before
+    # any other fiber may read the socket. A hand-off is rare (a second
+    # stream, a send waiting for window, a handler working past the inline
+    # serve limit), so the buffer it costs is too.
+    private def keep_inline_tunnel_view_valid : Nil
+      body = @inline_tunnel.try &.request_body
+      return unless body && body.may_view_lent_bytes?
+      body.forget_lent_view
+      if @lent_read_buffer
+        @lent_read_buffer = nil
+      else
+        @read_buffer = ReadBuffer.new
+      end
+    end
+
+    # Gives the right to read back to the inline tunnel's handler when it is
+    # alone on the connection again and waits for bytes of its tunnel, so
+    # it reads the socket itself and this reader fiber ends. Returns `true`
+    # when it did.
+    private def hand_reading_back_to_inline_tunnel : Bool
+      # Read without the lock first, as a hint: every read of a connection
+      # with no waiting inline tunnel stays lock-free here, and a stale
+      # value only moves the hand-back to the next read.
+      return false unless @is_inline_tunnel_waiting
+      @lock.synchronize do
+        tunnel = @inline_tunnel
+        return false unless tunnel && @is_inline_tunnel_waiting && @stream_served_inline.nil?
+        return false unless @streams.size == 1 && @streams[tunnel.id]?.same?(tunnel)
+        return false unless @list_of_streams_waiting_for_window.empty? && @list_of_streams_waiting_for_queue.empty?
+        return false if @is_closing || @is_draining || @is_over
+        @stream_served_inline = tunnel
+        start_inline_serve_clock(Time.instant)
+        # No reader's number is current until the tunnel's fiber takes its
+        # own back (`#serve_inline`).
+        @reader_generation += 1
+        tunnel.wake
+        true
+      end
     end
 
     # Acts on one event of the core. Runs under the lock.
@@ -395,7 +1245,7 @@ module Amber::HTTP2
           wake_streams_waiting_for_window
         elsif stream = @streams[event.stream_id]?
           @list_of_streams_waiting_for_window.delete(stream)
-          stream.wake
+          stream.wake_sender
         end
       elsif event.is_a?(::Mica::HTTP2::SettingsChanged)
         @has_received_settings = true
@@ -424,6 +1274,10 @@ module Amber::HTTP2
       body = stream.try &.request_body
       padding_bytesize = event.flow_controlled_length - event.data.size
       if stream && body && body.accepts_data?
+        unless body.listed_for_lent_bytes?
+          body.listed_for_lent_bytes = true
+          @list_of_bodies_holding_lent_bytes << body
+        end
         body.append(event.data)
         @core.acknowledge_received_data(stream_id, padding_bytesize) if padding_bytesize > 0
         body.mark_ended if event.end_stream?
@@ -431,6 +1285,21 @@ module Amber::HTTP2
       else
         discard_request_data(stream_id, event.flow_controlled_length, event.end_stream?)
       end
+    end
+
+    # Copies what the request bodies have not read yet of the DATA payloads
+    # Mica lent from the read buffer, before the next socket read
+    # overwrites it. A body its handler drained (a WebSocket's, read
+    # message by message) copies nothing. Runs under the lock, in the fiber
+    # that holds the right to read.
+    private def keep_lent_request_bytes : Nil
+      list_of_bodies = @list_of_bodies_holding_lent_bytes
+      return if list_of_bodies.empty?
+      list_of_bodies.each do |body|
+        body.keep_lent_bytes
+        body.listed_for_lent_bytes = false
+      end
+      list_of_bodies.clear
     end
 
     # Credits back DATA nobody will read. A stream whose handler finished
@@ -500,107 +1369,231 @@ module Amber::HTTP2
       end
       abort_streams
       begin_closing("streams reset", is_forced: true)
+      end_inline_tunnel_read
+    end
+
+    # Ends the inline tunnel handler's wait in its own read of the socket
+    # at once, when the server ends the tunnel's stream or the connection
+    # (a reset, an abort, an expired deadline): it shuts the read side of
+    # the TCP socket under the connection down, so the read sees the end
+    # and the handler finds its stream reset, as it would in a fiber of its
+    # own. The write side stays open for the last frames (the GOAWAY).
+    # Without this, the read would last until the client's next bytes or
+    # the writer's close after `LINGER_PERIOD`. Runs under the lock.
+    private def end_inline_tunnel_read : Nil
+      return unless @is_tunnel_reading_socket
+      tcp_socket = @tcp_socket
+      return unless tcp_socket.is_a?(::Socket)
+      tcp_socket.close_read
+    rescue error : Socket::Error
+      Log.debug { "HTTP/2 connection shutdown (read) for the inline tunnel: #{error.message}" }
     end
 
     private def wake_streams_waiting_for_window : Nil
       return if @list_of_streams_waiting_for_window.empty?
-      @list_of_streams_waiting_for_window.each(&.wake)
+      @list_of_streams_waiting_for_window.each(&.wake_sender)
       @list_of_streams_waiting_for_window.clear
     end
 
+    # Starts a writer fiber, unless a fiber holds the right to write, when
+    # the core has bytes queued or the connection is closing (the writer
+    # then closes the socket).
     private def wake_writer : Nil
-      select
-      when @writer_wakeup.send(nil)
-      else
-      end
+      @lock.synchronize { start_writer }
     end
 
+    # As `#wake_writer`, under the lock. The writer fiber holds the right to
+    # write from its start, so no second one starts meanwhile.
+    private def start_writer : Nil
+      return unless @is_closing || @core.outbound_bytes > 0
+      return unless take_right_to_write
+      spawn(name: "amber.http2.writer") { run_writer }
+    end
+
+    # Takes the right to write for the calling fiber and returns `true`,
+    # unless another fiber holds it or the teardown began. Runs under the
+    # lock.
+    #
+    # The caller wants the writer (bytes are queued, or the connection
+    # closes), so it first sets `@is_write_pending`, and only then reads
+    # `@is_writing`. A direct sender gives the right up without the lock:
+    # it clears `@is_writing`, and only then reads `@is_write_pending`
+    # (`#give_up_right_to_write_after_direct_send`). Both atomics are
+    # sequentially consistent, so at least one side sees the other: this
+    # caller finds the right free and takes it, or the direct sender finds
+    # the flag set and writes what waits. No queued byte is left without a
+    # writer.
+    private def take_right_to_write : Bool
+      # Set, then read: the mirror of the direct sender's clear, then read.
+      @is_write_pending.set(true)
+      return false if @is_writing.get || @has_begun_teardown
+      @is_writing.set(true)
+      @is_write_pending.set(false)
+      true
+    end
+
+    # Has the process-wide watchdog check this connection now: a nearer
+    # deadline appeared (input stalls inside a frame, a drain starts, or
+    # closing begins; an inline serve asks for its own check, see
+    # `#start_inline_serve_clock`). Runs under the lock.
     private def wake_watchdog : Nil
-      select
-      when @watchdog_wakeup.send(nil)
-      else
-      end
+      DeadlineWatchdog::INSTANCE.check_at(self, Time.instant)
     end
 
-    # Writes what the core queues whenever woken, until the connection
-    # closes; then closes the socket.
+    # Writes what the core queued, holding the right to write from its
+    # start; once nothing is left it ends, or, when the connection is
+    # closing, closes the socket (`#tear_down`).
+    # collar: none, the writer fiber of a live connection; its teardown (spare returned, backstop run) is driven by spare_output_safety_spec.cr, response_reuse_spec.cr and request_slot_http2_fuzz_spec.cr
     private def run_writer : Nil
-      loop do
-        @writer_wakeup.receive
-        write_outbound
-        break if closing?
+      must_tear_down = begin
+        write_queued_bytes
+      rescue error : IO::Error
+        Log.debug { "HTTP/2 connection write ended: #{error.message}" }
+        give_up_writing(error)
+      rescue error
+        # Not a closed or timed-out socket: a TLS failure that is no
+        # `IO::Error`, or a bug in the write path. The connection still
+        # closes, so `#perform` returns and the server lets it go.
+        Log.error(exception: error) { "HTTP/2 connection write failed" }
+        give_up_writing(error)
       end
-      # A last pass for frames queued while the flag was set, after any
-      # handler still writing has finished: a handler that gives up the
-      # right to write while the connection closes wakes this fiber.
-      loop do
-        write_outbound
-        break unless @lock.synchronize { @is_writing }
-        @writer_wakeup.receive
-      end
-    rescue error : IO::Error
-      Log.debug { "HTTP/2 connection write ended: #{error.message}" }
-    ensure
-      @lock.synchronize do
+      tear_down if must_tear_down
+    end
+
+    # Ends the connection; no frame is written after this. Closes the
+    # socket lingering, gives the spare output back to the server's pool
+    # and runs the block given to `#when_over`. Runs once, in the fiber
+    # that took the last right to write of a closing connection.
+    private def tear_down : Nil
+      spare_output = @lock.synchronize do
         @is_over = true
         abort_streams
+        output = @spare_output
+        @spare_output = nil
+        output
       end
+      # The spare output and its buffer go back to the server's pool.
+      @response_pool.give_back_output(spare_output) if spare_output
       close_socket_lingering
+      # The connection is over now, even while the fiber that called
+      # `#perform` still serves a stream inline: that stream's handler may
+      # run on, so the backstop retires every response still held here
+      # rather than after `#perform`'s own fiber is free again.
+      release_unfinished_responses
+      if when_over = @when_over
+        when_over.call
+      end
+    ensure
+      # `#shut_down` waits for this, whatever went wrong above.
       @writer_stopped.send(nil)
     end
 
-    private def closing? : Bool
-      @lock.synchronize { @is_closing }
+    # Runs the block once the connection is over (its socket closed),
+    # which can be before `#perform` returns: a handler served inline in
+    # `#perform`'s fiber may still be running. The server stops counting
+    # the connection then.
+    def when_over(&block : -> Nil) : Nil
+      @when_over = block
     end
 
     # Writes and flushes what the core has queued, until nothing is left.
     # One fiber writes at a time: when another holds the right, it returns
-    # at once, and that fiber takes these bytes too before it lets go.
+    # at once, and that fiber takes these bytes too before it lets go. A
+    # sender (a handler queuing its frames) calls this, which for a stream
+    # served inline is the reader's fiber; there the watchdog hands reading
+    # off once the inline serve limit passes. The reader acting on frames
+    # and the watchdog call `#wake_writer` instead, since a reader blocked
+    # on a socket write could wait forever on a client that is itself
+    # blocked writing. A write that raises anything gives up the right and
+    # closes the connection, then raises on to the sender.
     private def write_outbound : Nil
       @lock.synchronize do
-        return if @is_writing
-        @is_writing = true
+        return unless take_right_to_write
       end
+      must_tear_down = begin
+        write_queued_bytes
+      rescue error
+        spawn(name: "amber.http2.writer") { tear_down } if give_up_writing(error)
+        raise error
+      end
+      # The connection closed meanwhile: its socket closes in a fiber of its
+      # own, so this sender does not wait for the client to close.
+      spawn(name: "amber.http2.writer") { tear_down } if must_tear_down
+    end
+
+    # Writes what the core queued, holding the right to write, until nothing
+    # is left; then gives the right up. Returns `true` when the connection
+    # is closing by then: the caller tears it down.
+    private def write_queued_bytes : Bool
       loop do
-        outbound = take_queued_bytes
-        break if outbound.empty?
+        outbound, must_tear_down = take_queued_bytes
+        return must_tear_down if outbound.empty?
         @socket.write(outbound)
         @socket.flush
       end
-    rescue error : IO::Error
+    end
+
+    # Gives up the right to write after a failed write and closes the
+    # connection by force. Returns `true` when the caller must tear it down.
+    private def give_up_writing(error : Exception) : Bool
       @lock.synchronize do
-        @is_writing = false
+        @is_writing.set(false)
+        # The right to write is given up here, so the writer's buffer goes
+        # back with it.
+        give_back_outbound_copy
         begin_closing("write failed: #{error.message}", is_forced: true)
+        take_teardown
       end
-      wake_writer
-      raise error
+    end
+
+    # Returns `true`, once, when the connection is closing: the caller tears
+    # it down, and no fiber writes after that. Runs under the lock.
+    private def take_teardown : Bool
+      return false if @has_begun_teardown || !@is_closing
+      @has_begun_teardown = true
     end
 
     # Copies what the core has queued into the writer's own buffer, so the
     # socket write runs without the lock, and lets waiting handlers queue
     # more. With nothing queued, it gives up the right to write and returns
-    # an empty slice.
-    private def take_queued_bytes : Bytes
+    # an empty slice, with `true` when the caller must tear the connection
+    # down (see `#take_teardown`).
+    private def take_queued_bytes : {Bytes, Bool}
       @lock.synchronize do
-        queued = @core.data_to_send
+        copy = Bytes.empty
+        # The core reuses its buffer, so the bytes are copied out under the
+        # lock and written without it.
+        @core.data_to_send do |queued|
+          if @outbound_copy.size < queued.size
+            give_back_outbound_copy
+            @outbound_copy = BufferPool::INSTANCE.take(queued.size)
+          end
+          copy = @outbound_copy[0, queued.size]
+          copy.copy_from(queued)
+        end
         @queued_bytesize = 0
         unless @list_of_streams_waiting_for_queue.empty?
-          @list_of_streams_waiting_for_queue.each(&.wake)
+          @list_of_streams_waiting_for_queue.each(&.wake_sender)
           @list_of_streams_waiting_for_queue.clear
         end
-        if queued.empty?
-          @is_writing = false
-          # The writer's last pass waits for this right.
-          wake_writer if @is_closing
-          return Bytes.empty
+        must_tear_down = false
+        if copy.empty?
+          @is_writing.set(false)
+          # The writer lets go of its buffer with the right to write, so a
+          # connection at rest keeps none.
+          give_back_outbound_copy
+          must_tear_down = take_teardown
         end
-        if @outbound_copy.size < queued.size
-          @outbound_copy = Bytes.new(Math.max(queued.size, @outbound_copy.size * 2))
-        end
-        copy = @outbound_copy[0, queued.size]
-        copy.copy_from(queued)
-        copy
+        {copy, must_tear_down}
       end
+    end
+
+    # Gives the writer's buffer back to `BufferPool`. Runs under the lock,
+    # in the fiber that holds the right to write.
+    private def give_back_outbound_copy : Nil
+      return if @outbound_copy.empty?
+      BufferPool::INSTANCE.give_back(@outbound_copy)
+      @outbound_copy = Bytes.empty
     end
 
     # Half-closes the connection (a TCP or UNIX socket shuts down its write
@@ -662,32 +1655,29 @@ module Amber::HTTP2
       end
     end
 
-    # Stops the writer and watchdog once the reader is done.
+    # Closes the connection once the reader is done, and waits for its
+    # teardown.
     private def shut_down : Nil
       @lock.synchronize do
         abort_streams
         begin_closing("reading ended")
+        start_writer
       end
-      wake_writer
       @writer_stopped.receive
-      select
-      when @watchdog_stop.send(nil)
-      else
-      end
+      DeadlineWatchdog::INSTANCE.forget(self)
     end
 
-    # Checks the timeouts, sleeping until the next deadline in between.
-    private def run_watchdog : Nil
-      loop do
-        pause = @lock.synchronize { check_deadlines }
-        wake_writer
-        break unless pause
-        select
-        when @watchdog_stop.receive
-          break
-        when @watchdog_wakeup.receive
-        when timeout(pause)
-        end
+    # :nodoc:
+    #
+    # Called by `DeadlineWatchdog`: acts on every deadline that has passed,
+    # starts the writer for the frames that queued, and returns how long
+    # until the next check, or nil once the connection is over.
+    def check_deadlines_for_watchdog : Time::Span?
+      @lock.synchronize do
+        pause = check_deadlines
+        @watchdog_due_at = pause ? Time.instant + pause : nil
+        start_writer
+        pause
       end
     end
 
@@ -717,6 +1707,26 @@ module Amber::HTTP2
         return CLOSE_GRACE_PERIOD
       end
       wait = @policy.idle_timeout
+      inline_left = nil
+
+      if inline_started_at = @inline_serve_started_at
+        if @stream_served_inline
+          # The reader has served one stream for too long: reading goes on
+          # in a new fiber.
+          left = @inline_serve_limit - (now - inline_started_at)
+          if left <= Time::Span.zero
+            hand_off_reading
+          else
+            inline_left = left
+          end
+        end
+        # While the reader serves streams itself, look again soon, so the
+        # next inline serve need not wake this fiber.
+        if @inline_serve_count != @inline_serve_count_seen_by_watchdog
+          @inline_serve_count_seen_by_watchdog = @inline_serve_count
+          wait = Math.min(wait, @inline_serve_limit)
+        end
+      end
 
       unless @has_received_settings
         left = @policy.preface_timeout - (now - @started_at)
@@ -734,7 +1744,10 @@ module Amber::HTTP2
       if @streams.empty?
         left = @policy.idle_timeout - silent_for
         return expire("idle timeout") if left <= Time::Span.zero
-        wait = Math.min(wait, left)
+        # Never past a PING timeout: a stream that opens meanwhile starts
+        # its PING deadline later than this check, so the reader need not
+        # wake this fiber for it.
+        wait = Math.min(wait, Math.min(left, @policy.ping_timeout))
       elsif ping_sent_at = @liveness_ping_sent_at
         left = @policy.ping_timeout - (now - ping_sent_at)
         return expire("PING timeout") if left <= Time::Span.zero
@@ -766,7 +1779,9 @@ module Amber::HTTP2
         wait = Math.min(wait, left)
       end
 
-      Math.max(wait, SHORTEST_WATCHDOG_PAUSE)
+      wait = Math.max(wait, SHORTEST_WATCHDOG_PAUSE)
+      # The inline limit is exact: the shortest pause must not stretch it.
+      inline_left ? Math.min(wait, inline_left) : wait
     end
 
     # Closes the connection with GOAWAY NO_ERROR, resetting open streams.

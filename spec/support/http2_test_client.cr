@@ -62,12 +62,24 @@ class HTTP2TestClient
   getter list_of_goaways = [] of H2::GoawayFrame
   getter list_of_unanswered_pings = [] of UInt64
   getter goaway_received = Channel(H2::GoawayFrame).new(8)
+  # Every SETTINGS parameter the server sent, in order.
+  getter list_of_peer_settings = [] of H2::Setting
+  # Receives once for each SETTINGS frame (not acknowledgments) the server sent.
+  getter settings_received = Channel(Nil).new(8)
+  # PING acknowledgments received from the server.
+  getter ping_acknowledgment_count = Atomic(Int32).new(0)
+  # WINDOW_UPDATE frames received, the connection's and every stream's.
+  getter count_of_window_updates_received = Atomic(Int32).new(0)
   # DATA bytes received on all streams.
   getter received_data_bytesize = Atomic(Int32).new(0)
   # Whether the server's PINGs are answered as they arrive.
   property? answers_pings = true
   # Whether DATA received is credited back with WINDOW_UPDATE.
   property? opens_windows = true
+  # Whether this side closes once the server closes its side, as a browser
+  # does; a client that keeps its socket open leaves the server's lingering
+  # close to wait.
+  property? closes_when_server_closes = true
   getter? is_closed = false
 
   @streams = {} of Int32 => StreamResult
@@ -122,6 +134,33 @@ class HTTP2TestClient
     stream_id
   end
 
+  # Sends a request whose HEADERS frame and one DATA frame carrying *body*
+  # with END_STREAM are encoded into one buffer and written at once, so the
+  # server reads the whole request together; returns the stream id. *body*
+  # fits in one frame and the initial windows.
+  def send_request_with_body_at_once(method : String, path : String, list_of_fields : Array({String, String}), body : Bytes) : Int32
+    stream_id = 0
+    @write_lock.synchronize do
+      stream_id = @next_stream_id
+      @next_stream_id += 2
+      @streams_lock.synchronize { @streams[stream_id] = StreamResult.new }
+      list_of_headers = [HPACK::Header.new(":method", method), HPACK::Header.new(":scheme", "http"),
+                         HPACK::Header.new(":authority", "localhost"), HPACK::Header.new(":path", path)]
+      list_of_fields.each { |(name, value)| list_of_headers << HPACK::Header.new(name, value) }
+      block = @encoder.encode(list_of_headers)
+      @window_lock.synchronize do
+        @stream_send_windows[stream_id] = @peer_initial_window - body.size
+        @connection_send_window -= body.size
+      end
+      both_frames = IO::Memory.new
+      both_frames.write(H2::HeadersFrame.new(stream_id.to_u32, block, end_stream: false, end_headers: true).to_slice(max_frame_size: 16_384))
+      both_frames.write(H2::DataFrame.new(stream_id.to_u32, body, end_stream: true).to_slice(max_frame_size: 16_384))
+      @io.write(both_frames.to_slice)
+      @io.flush
+    end
+    stream_id
+  end
+
   # Sends a GET for *path* and an RST_STREAM CANCEL for it, encoded into
   # one buffer and written at once, as a Rapid Reset client does; returns
   # the stream id.
@@ -149,8 +188,9 @@ class HTTP2TestClient
   end
 
   # Sends *body* on *stream_id* as DATA frames of at most 16 KiB, the last
-  # with END_STREAM, waiting whenever the server's windows are spent.
-  def send_body(stream_id : Int32, body : Bytes) : Nil
+  # with END_STREAM unless *ends_stream* is false, waiting whenever the
+  # server's windows are spent.
+  def send_body(stream_id : Int32, body : Bytes, ends_stream : Bool = true) : Nil
     offset = 0
     loop do
       size = 0
@@ -165,7 +205,7 @@ class HTTP2TestClient
         next
       end
       last = offset + size == body.size
-      write_frame(H2::DataFrame.new(stream_id.to_u32, body[offset, size], end_stream: last))
+      write_frame(H2::DataFrame.new(stream_id.to_u32, body[offset, size], end_stream: last && ends_stream))
       offset += size
       break if last
     end
@@ -186,6 +226,12 @@ class HTTP2TestClient
 
   def stream(stream_id : Int32) : StreamResult
     @streams_lock.synchronize { @streams[stream_id] }
+  end
+
+  # The bytes this client may still send on *stream_id* before the
+  # server opens its window further.
+  def stream_send_window(stream_id : Int32) : Int64
+    @window_lock.synchronize { @stream_send_windows[stream_id] }
   end
 
   def send_window_update(stream_id : Int32, increment : Int32) : Nil
@@ -240,7 +286,7 @@ class HTTP2TestClient
     @is_closed = true
     @streams_lock.synchronize { @streams.each_value(&.finish) }
     # The server closed: close this side too, as a browser does.
-    close
+    close if closes_when_server_closes?
     @closed.send(nil)
   end
 
@@ -273,6 +319,7 @@ class HTTP2TestClient
       result.finish
     elsif frame.is_a?(H2::SettingsFrame)
       unless frame.ack?
+        @list_of_peer_settings.concat(frame.list_of_settings)
         frame.list_of_settings.each do |setting|
           next unless setting.id.initial_window_size?
           @window_lock.synchronize do
@@ -282,8 +329,13 @@ class HTTP2TestClient
           end
         end
         write_frame_quietly(H2::SettingsFrame.new(ack: true))
+        select
+        when settings_received.send(nil)
+        else
+        end
       end
     elsif frame.is_a?(H2::WindowUpdateFrame)
+      @count_of_window_updates_received.add(1)
       @window_lock.synchronize do
         if frame.stream_id == 0
           @connection_send_window += frame.increment
@@ -296,7 +348,9 @@ class HTTP2TestClient
       else
       end
     elsif frame.is_a?(H2::PingFrame)
-      unless frame.ack?
+      if frame.ack?
+        @ping_acknowledgment_count.add(1)
+      else
         if answers_pings?
           write_frame_quietly(H2::PingFrame.new(frame.opaque_data, ack: true))
         else

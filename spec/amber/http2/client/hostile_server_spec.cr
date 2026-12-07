@@ -210,7 +210,11 @@ describe "Amber::HTTP2::Client against a hostile server" do
     error = expect_raises(Amber::HTTP2::Client::Error) { client.get("/bomb") }
     # A stream error (the decoder table is intact) or a connection error.
     error.is_a?(Amber::HTTP2::Client::StreamResetError | Amber::HTTP2::Client::ProtocolError).should be_true
-    (GC.stats.heap_size - heap_before).should be < 64_u64 * 1_048_576
+    # The heap may also shrink (the collector returns memory), so the
+    # growth is clamped at zero rather than subtracted as UInt64.
+    heap_after = GC.stats.heap_size
+    heap_growth = heap_after > heap_before ? heap_after - heap_before : 0_u64
+    heap_growth.should be < 64_u64 * 1_048_576
     client.get("/after").body.should eq "ok /after"
     client.close
     server.close

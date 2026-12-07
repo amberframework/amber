@@ -20,6 +20,11 @@ require "http/client/response"
 
 private alias BerylTLS = ::Beryl::TLS
 
+# Every buffer given back to the pool is filled with a marker byte, so a
+# connection that gave back a read buffer its request bodies still view
+# (see /echo_late) serves the marker instead of the body.
+Amber::HTTP2::BufferPool::INSTANCE.poisons_returned_buffers = true
+
 # The directory make_spec_chain.sh wrote the chain into.
 chain_directory = ARGV[0]
 ca_file = File.join(chain_directory, "ca.pem")
@@ -31,6 +36,10 @@ private class TLSSpecHandler
 
   def call(context : HTTP::Server::Context)
     request = context.request
+    # /echo_late reads its body only after the client sent all of it in
+    # separate TLS records: the connection must keep each DATA payload
+    # past the later socket reads, whose buffers come from BufferPool.
+    sleep 150.milliseconds if request.path == "/echo_late"
     body = request.body.try(&.gets_to_end) || ""
     context.response.headers["X-Handled"] = "yes"
     context.response.print "#{request.method} #{request.path} #{body}".strip
@@ -109,6 +118,13 @@ post_result = client.response(client.send_request("POST", "/echo", body: ("p" * 
 STDOUT.puts "h2_post_status=#{post_result.status}"
 STDOUT.puts "h2_post_body_bytes=#{post_result.body.size}"
 STDOUT.puts "h2_post_body_start=#{post_result.body_text[0, 12]}"
+late_stream_id = client.send_request("POST", "/echo_late", scheme: "https", sends_body_later: true)
+list_of_late_parts = ["first ", "second ", "third"]
+list_of_late_parts.each_with_index do |part, index|
+  sleep 30.milliseconds
+  client.write_frame(::Mica::HTTP2::DataFrame.new(late_stream_id.to_u32, part.to_slice, end_stream: index == list_of_late_parts.size - 1))
+end
+STDOUT.puts "h2_late_body=#{client.response(late_stream_id).body_text}"
 client.close
 
 # HTTP/1.1 on the same listener, chosen through ALPN, then with no ALPN.

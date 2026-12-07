@@ -98,6 +98,22 @@ module Amber
       end
     end
 
+    describe "#on_text_bytes" do
+      it "passes the text, multibyte characters included, to on_message by default" do
+        request = HTTP::Request.new("GET", "/")
+        client_socket = Amber::WebSockets::MessageRecordingSocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(request))
+        client_socket.on_text_bytes("ünïcödé ✓ 🎲".to_slice)
+        client_socket.list_of_messages.should eq ["ünïcödé ✓ 🎲"]
+      end
+
+      it "replaces the String path when a socket overrides it" do
+        request = HTTP::Request.new("GET", "/")
+        client_socket = BytesReadingSocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(request))
+        client_socket.on_text_bytes("hello".to_slice)
+        client_socket.list_of_text_byte_messages.should eq ["hello"]
+      end
+    end
+
     describe "#on_connect" do
       it "should default to true" do
         _, client_socket = create_user_socket

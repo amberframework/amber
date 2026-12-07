@@ -1,0 +1,25 @@
+checked_at 2026-12-05T03:59:24Z
+
+$ doctl compute droplet list --tag-name amber-capacity-ac12-202612050337
+ID    Name    Status
+
+this session's VPC remaining: none
+
+for reference, every droplet tagged amber-capacity (other running sessions' included):
+$ doctl compute droplet list --tag-name amber-capacity
+ID           Name                                                            Status    Tags
+626601831    amber-capacity-ac12-202612050357-calibration-exp202612050657    active    amber-capacity,amber-capacity-ac12-202612050357
+626601811    amber-capacity-ac12-202612050357-p2-target-exp202612050657      active    amber-capacity,amber-capacity-ac12-202612050357
+626601809    amber-capacity-ac12-202612050357-p3-loadgen-exp202612050657     active    amber-capacity,amber-capacity-ac12-202612050357
+626601813    amber-capacity-ac12-202612050357-p1-loadgen-exp202612050657     active    amber-capacity,amber-capacity-ac12-202612050357
+626601812    amber-capacity-ac12-202612050357-p1-target-exp202612050657      active    amber-capacity,amber-capacity-ac12-202612050357
+626601810    amber-capacity-ac12-202612050357-p2-loadgen-exp202612050657     active    amber-capacity,amber-capacity-ac12-202612050357
+626601808    amber-capacity-ac12-202612050357-p3-target-exp202612050657      active    amber-capacity,amber-capacity-ac12-202612050357
+626601472    amber-capacity-ac12-202612050356-p3-target-exp202612050656      active    amber-capacity,amber-capacity-ac12-202612050356
+626601466    amber-capacity-ac12-202612050356-calibration-exp202612050656    active    amber-capacity,amber-capacity-ac12-202612050356
+626601471    amber-capacity-ac12-202612050356-p2-target-exp202612050656      active    amber-capacity,amber-capacity-ac12-202612050356
+626601470    amber-capacity-ac12-202612050356-p1-loadgen-exp202612050656     active    amber-capacity,amber-capacity-ac12-202612050356
+626601468    amber-capacity-ac12-202612050356-p3-loadgen-exp202612050656     active    amber-capacity,amber-capacity-ac12-202612050356
+626601469    amber-capacity-ac12-202612050356-p2-loadgen-exp202612050656     active    amber-capacity,amber-capacity-ac12-202612050356
+626601467    amber-capacity-ac12-202612050356-p1-target-exp202612050656      active    amber-capacity,amber-capacity-ac12-202612050356
+

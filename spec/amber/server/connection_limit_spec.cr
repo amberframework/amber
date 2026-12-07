@@ -415,6 +415,75 @@ describe Amber::Server::HTTPServerWithConnectionLimits do
     end
   end
 
+  # Design EDGE1 gap G8, spec shortens_idle_keep_alive_under_pressure.
+  it "shortens idle keep-alive under pressure, so a new client is served while idle clients hold every slot" do
+    limit = Amber::Server::ConnectionLimit.new(10)
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, keep_alive_under_pressure: 300.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit, timeouts, reaper_interval: 50.milliseconds)
+    port = listen_on_loopback(server)
+    list_of_idle_sockets = [] of TCPSocket
+    begin
+      10.times do
+        socket = TCPSocket.new("127.0.0.1", port)
+        list_of_idle_sockets << socket
+        keep_alive_request(socket).body.should eq "ok"
+      end
+      wait_for_open_connections(limit, 10)
+
+      # Every slot is held by an idle keep-alive connection, so the new
+      # client waits in the backlog until the reaper sheds idle ones: each
+      # scan that finds at least 90% of the slots open closes every
+      # keep-alive connection idle longer than the shortened timeout. The
+      # connections went idle one after another, so a scan may close only
+      # some of them before the server drops below 90%.
+      started_at = Time.instant
+      new_socket = TCPSocket.new("127.0.0.1", port)
+      begin
+        new_socket.read_timeout = 5.seconds
+        keep_alive_request(new_socket).body.should eq "ok"
+      ensure
+        new_socket.close
+      end
+      (Time.instant - started_at).should be < 3.seconds
+
+      closed_count = list_of_idle_sockets.count do |socket|
+        socket.read_timeout = 100.milliseconds
+        begin
+          socket.gets.nil?
+        rescue IO::TimeoutError
+          false
+        end
+      end
+      closed_count.should be >= 2
+    ensure
+      list_of_idle_sockets.each(&.close)
+      server.close
+    end
+  end
+
+  it "keeps idle keep-alive connections to keep_alive while the server is below 90% of its slots" do
+    limit = Amber::Server::ConnectionLimit.new(20)
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, keep_alive_under_pressure: 100.milliseconds)
+    server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, limit, timeouts, reaper_interval: 50.milliseconds)
+    port = listen_on_loopback(server)
+    list_of_idle_sockets = [] of TCPSocket
+    begin
+      5.times do
+        socket = TCPSocket.new("127.0.0.1", port)
+        socket.read_timeout = 5.seconds
+        list_of_idle_sockets << socket
+        keep_alive_request(socket).body.should eq "ok"
+      end
+      sleep 600.milliseconds
+      list_of_idle_sockets.each do |socket|
+        keep_alive_request(socket).body.should eq "ok"
+      end
+    ensure
+      list_of_idle_sockets.each(&.close)
+      server.close
+    end
+  end
+
   it "keeps a connection open while its keep-alive requests arrive within the timeout" do
     timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 500.milliseconds, request_head: 500.milliseconds)
     server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, nil, timeouts)
@@ -846,6 +915,43 @@ describe Amber::Server::ConnectionReaper do
     reaper.connection_count.should eq 0
   end
 
+  it "under pressure closes only connections that have waited for their next request longer than keep_alive_under_pressure" do
+    limit = Amber::Server::ConnectionLimit.new(10)
+    timeouts = Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour, request_head: 1.hour, keep_alive_under_pressure: 200.milliseconds)
+    reaper = Amber::Server::ConnectionReaper.new(timeouts, connection_limit: limit)
+    idle = IO::Memory.new
+    reading_head = IO::Memory.new
+    reaper.register(idle, idle).await_next_request
+    reaper.register(reading_head, reading_head)
+
+    8.times { limit.take_slot }
+    reaper.under_pressure?.should be_false
+    reaper.close_connections_past_deadline(Time.instant + 300.milliseconds)
+    idle.closed?.should be_false
+
+    limit.take_slot
+    reaper.under_pressure?.should be_true
+    reaper.close_connections_past_deadline(Time.instant + 100.milliseconds)
+    idle.closed?.should be_false
+    reaper.close_connections_past_deadline(Time.instant + 300.milliseconds)
+    wait_until { idle.closed? }.should be_true
+    reading_head.closed?.should be_false
+  end
+
+  it "keeps the start of the wait for the next request across the response's last flush" do
+    deadline = Amber::Server::ConnectionDeadline.new(IO::Memory.new, Amber::Server::ConnectionTimeouts.new(write: 1.hour), Time.instant)
+    deadline.start_handling_request
+    deadline.await_next_request
+    sleep 50.milliseconds
+    deadline.writing_response { }
+    deadline.idle_longer_than?(20.milliseconds, Time.instant).should be_true
+  end
+
+  it "is never under pressure without a connection limit" do
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.millisecond))
+    reaper.under_pressure?.should be_false
+  end
+
   it "never closes a connection that has been handed off" do
     reaper = Amber::Server::ConnectionReaper.new(every_timeout(1.millisecond))
     io = IO::Memory.new
@@ -1112,8 +1218,12 @@ end
 
 describe Amber::Server do
   describe "#build_http_server" do
-    it "builds the plain DualProtocolServer with the framework defaults, as before these settings" do
-      Amber::Server.instance.build_http_server(Amber::Configuration::ServerConfig.new).class.should eq Amber::HTTP2::DualProtocolServer
+    it "builds a DualProtocolServer that closes idle keep-alive connections after 150 s with the framework defaults" do
+      server = Amber::Server.instance.build_http_server(Amber::Configuration::ServerConfig.new)
+      server.class.should eq Amber::HTTP2::DualProtocolServer
+      server.connection_limit.should be_nil
+      server.timeouts.should eq Amber::Server::ConnectionTimeouts.new(keep_alive: 150.seconds)
+      server.reaper.should_not be_nil
     end
 
     it "limits connections to server.max_connections and applies the timeouts" do
@@ -1123,7 +1233,7 @@ describe Amber::Server do
       server_settings.request_head_timeout_seconds = 10
       server_settings.request_body_timeout_seconds = 30
       server_settings.write_timeout_seconds = 30
-      server = Amber::Server.instance.build_http_server(server_settings).as(Amber::Server::HTTPServerWithConnectionLimits)
+      server = Amber::Server.instance.build_http_server(server_settings)
       server.connection_limit.not_nil!.max_connections.should eq 3_000
       server.timeouts.keep_alive.should eq 60.seconds
       server.timeouts.request_head.should eq 10.seconds
@@ -1132,10 +1242,19 @@ describe Amber::Server do
       server.reaper.should_not be_nil
     end
 
+    it "applies the keep-alive timeout under pressure" do
+      server_settings = Amber::Configuration::ServerConfig.new
+      server_settings.max_connections = 2_000
+      server_settings.keep_alive_timeout_under_pressure_seconds = 5
+      server = Amber::Server.instance.build_http_server(server_settings)
+      server.timeouts.keep_alive_under_pressure.should eq 5.seconds
+      server.reaper.should_not be_nil
+    end
+
     it "applies timeouts with no connection limit" do
       server_settings = Amber::Configuration::ServerConfig.new
       server_settings.keep_alive_timeout_seconds = 60
-      server = Amber::Server.instance.build_http_server(server_settings).as(Amber::Server::HTTPServerWithConnectionLimits)
+      server = Amber::Server.instance.build_http_server(server_settings)
       server.connection_limit.should be_nil
       server.timeouts.keep_alive.should eq 60.seconds
       server.timeouts.request_head.should be_nil
@@ -1143,9 +1262,50 @@ describe Amber::Server do
 
     it "applies a request body deadline alone" do
       server_settings = Amber::Configuration::ServerConfig.new
+      server_settings.keep_alive_timeout_seconds = 0
       server_settings.request_body_timeout_seconds = 30
-      server = Amber::Server.instance.build_http_server(server_settings).as(Amber::Server::HTTPServerWithConnectionLimits)
+      server = Amber::Server.instance.build_http_server(server_settings)
       server.timeouts.request_body.should eq 30.seconds
+      server.timeouts.keep_alive.should be_nil
+    end
+
+    context "at the boundary: server.max_connections 1, the smallest limit" do
+      it "builds the server with a connection limit and hands it the request slot pool" do
+        server_settings = Amber::Configuration::ServerConfig.new
+        server_settings.max_connections = 1
+        server_settings.request_slots.enabled = true
+        server = Amber::Server.instance.build_http_server(server_settings)
+        pool = server.request_slot_pool.should_not be_nil
+        pool.stop_trimming
+        server.connection_limit.should_not be_nil
+        # `-Damber_slot_guards` caps a pool at RequestSlotPool::GUARDED_MAX_COUNT.
+        {% if flag?(:amber_slot_guards) %}
+          pool.count.should eq Amber::Server::RequestSlotPool::GUARDED_MAX_COUNT
+        {% else %}
+          pool.count.should eq 1_025
+        {% end %}
+      end
+    end
+
+    context "just past the boundary: server.max_connections 0 and every timeout 0" do
+      it "builds a DualProtocolServer with no limit, no reaper and the plain HTTP/1.1 loop, still with the request slot pool" do
+        server_settings = Amber::Configuration::ServerConfig.new
+        server_settings.max_connections = 0
+        server_settings.keep_alive_timeout_seconds = 0
+        server_settings.request_slots.enabled = true
+        server = Amber::Server.instance.build_http_server(server_settings)
+        pool = server.request_slot_pool.should_not be_nil
+        pool.stop_trimming
+        server.connection_limit.should be_nil
+        server.reaper.should be_nil
+        server.@processor.is_a?(Amber::Server::RequestProcessorWithDeadlines).should be_false
+        # `-Damber_slot_guards` caps a pool at RequestSlotPool::GUARDED_MAX_COUNT.
+        {% if flag?(:amber_slot_guards) %}
+          pool.count.should eq Amber::Server::RequestSlotPool::GUARDED_MAX_COUNT
+        {% else %}
+          pool.count.should eq 2_048
+        {% end %}
+      end
     end
   end
 
@@ -1191,5 +1351,189 @@ describe Amber::Server do
       Amber::Server.connections_fitting(3_000, 256_i64).should eq 192
       Amber::Server.connections_fitting(3_000, 100_i64).should eq 75
     end
+  end
+end
+
+# An app handler that notes whether it was called.
+private class NotingCall
+  include HTTP::Handler
+
+  getter? called = false
+
+  def call(context : HTTP::Server::Context) : Nil
+    @called = true
+    context.response.print "ok"
+  end
+end
+
+# A WebSocket upgrade request whose body stdlib built with *content_length*
+# bytes, wrapped as `RequestLoop` hands it to the app.
+private def web_socket_upgrade_request(content_length : Int32) : HTTP::Request
+  request = HTTP::Request.new("GET", "/socket", HTTP::Headers{
+    "Upgrade"        => "websocket",
+    "Connection"     => "Upgrade",
+    "Content-Length" => content_length.to_s,
+  })
+  body = HTTP::FixedLengthContent.new(IO::Memory.new("x" * content_length), content_length.to_u64)
+  request.body = Amber::Server::RetirableRequestBody.new(body)
+  request
+end
+
+# Runs *request* through `ApplyConnectionDeadlines#call` around *app* and
+# returns the response.
+private def call_with_deadlines(app : HTTP::Handler, request : HTTP::Request) : HTTP::Server::Response
+  reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.hour))
+  io = IO::Memory.new
+  deadline = reaper.register(io, io)
+  processor = Amber::Server::RequestProcessorWithDeadlines.new(app, reaper)
+  response = HTTP::Server::Response.new(IO::Memory.new)
+  Amber::Server::RequestProcessorWithDeadlines::ApplyConnectionDeadlines.new(app, deadline, processor, Amber::Server::PeerPresence.new(io))
+    .call(HTTP::Server::Context.new(request, response))
+  response
+end
+
+describe Amber::Server::RequestProcessorWithDeadlines::ApplyConnectionDeadlines do
+  describe "#call" do
+    it "refuses a WebSocket upgrade whose body RequestLoop wrapped, judging the body stdlib built" do
+      app = NotingCall.new
+      response = call_with_deadlines(app, web_socket_upgrade_request(5))
+      response.status.should eq HTTP::Status::BAD_REQUEST
+      app.called?.should be_false
+    end
+
+    it "hands a request with no body to the app" do
+      app = NotingCall.new
+      call_with_deadlines(app, HTTP::Request.new("GET", "/")).status.should eq HTTP::Status::OK
+      app.called?.should be_true
+    end
+
+    context "at the boundary: an upgrade request whose wrapped body declares 0 bytes" do
+      it "hands it to the app" do
+        app = NotingCall.new
+        response = call_with_deadlines(app, web_socket_upgrade_request(0))
+        app.called?.should be_true
+        response.status.should eq HTTP::Status::OK
+      end
+    end
+
+    context "just past the boundary: an upgrade request whose wrapped body declares 1 byte" do
+      it "answers 400 and never calls the app" do
+        app = NotingCall.new
+        response = call_with_deadlines(app, web_socket_upgrade_request(1))
+        app.called?.should be_false
+        response.status.should eq HTTP::Status::BAD_REQUEST
+      end
+    end
+  end
+end
+
+# Whether this Crystal serves HTTP/1.1 through Amber's own loop, which
+# takes response buffers from the request slot pool (Crystal 1.22 and later).
+private def request_loop_available? : Bool
+  {{ compare_versions(Crystal::VERSION, "1.22.0") >= 0 }}
+end
+
+# Serves one GET through *processor* over in-memory IOs and returns what
+# it wrote.
+private def serve_one_request(processor : Amber::Server::RequestProcessorWithDeadlines) : String
+  input = IO::Memory.new("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+  output = IO::Memory.new
+  processor.process(input, output)
+  output.to_s
+end
+
+describe Amber::Server::RequestProcessorWithDeadlines do
+  describe "#process" do
+    it "serves each request through Amber's loop under the connection's deadlines" do
+      reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.hour))
+      processor = Amber::Server::RequestProcessorWithDeadlines.new(answering_ok, reaper)
+      output = IO::Memory.new
+      processor.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"), output)
+      output.to_s.should end_with("ok")
+      reaper.connection_count.should eq 0
+    end
+
+    context "at the boundary: the request slot pool's last free slot" do
+      it "answers from that slot with no slot miss, and the slot comes back" do
+        pending!("Amber's request loop needs Crystal 1.22") unless request_loop_available?
+        pool = Amber::Server::RequestSlotPool.new(1, 4096)
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.hour))
+        processor = Amber::Server::RequestProcessorWithDeadlines.new(answering_ok, reaper, pool, pool.buffer_bytesize)
+        serve_one_request(processor).should end_with("ok")
+        pool.slot_miss_count.should eq 0
+        pool.list_of_slots.first.generation.should eq 1_u64
+        pool.all_slots_free?.should be_true
+      end
+    end
+
+    context "just past the boundary: no free slot in the pool" do
+      it "answers from a heap lease and counts a slot miss" do
+        pending!("Amber's request loop needs Crystal 1.22") unless request_loop_available?
+        pool = Amber::Server::RequestSlotPool.new(1, 4096)
+        held_slot = pool.try_take.should_not be_nil
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_head: 1.hour))
+        processor = Amber::Server::RequestProcessorWithDeadlines.new(answering_ok, reaper, pool, pool.buffer_bytesize)
+        serve_one_request(processor).should end_with("ok")
+        pool.slot_miss_count.should_not eq 0
+        held_slot.generation.should eq 0_u64
+      end
+    end
+  end
+end
+
+describe Amber::Server::HTTPServerWithConnectionLimits do
+  describe ".new" do
+    it "hands the request slot pool to the processor that holds the deadlines" do
+      pool = Amber::Server::RequestSlotPool.new(1, 4096)
+      server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, nil,
+        Amber::Server::ConnectionTimeouts.new(request_head: 1.second), request_slot_pool: pool)
+      server.request_slot_pool.should be(pool)
+      processor = server.@processor.as(Amber::Server::RequestProcessorWithDeadlines)
+      processor.@request_slot_pool.should be(pool)
+    end
+
+    context "at the boundary: a single timeout set" do
+      it "builds a reaper and the processor with deadlines" do
+        server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, nil,
+          Amber::Server::ConnectionTimeouts.new(request_body: 1.second))
+        server.reaper.should_not be_nil
+        server.@processor.should be_a(Amber::Server::RequestProcessorWithDeadlines)
+      end
+    end
+
+    context "just past the boundary: no timeout set" do
+      it "builds no reaper and keeps the plain HTTP/1.1 loop" do
+        server = Amber::Server::HTTPServerWithConnectionLimits.new(answering_ok, http2_settings, Amber::Server::ConnectionLimit.new(1),
+          Amber::Server::ConnectionTimeouts.new)
+        server.reaper.should be_nil
+        server.@processor.is_a?(Amber::Server::RequestProcessorWithDeadlines).should be_false
+      end
+    end
+  end
+end
+
+describe Amber::Server::ConnectionLimit do
+  it "counts a slot held by a listener waiting to accept as no open connection" do
+    limit = Amber::Server::ConnectionLimit.new(3)
+    limit.take_slot
+    limit.take_slot
+    limit.hold_slot_while_waiting_to_accept do
+      limit.open_connection_count.should eq 1
+      limit.waiting_listener_count.should eq 1
+    end
+    limit.open_connection_count.should eq 2
+    limit.waiting_listener_count.should eq 0
+  end
+
+  it "is not under pressure because of the slots idle listeners hold" do
+    limit = Amber::Server::ConnectionLimit.new(10)
+    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: 1.second), connection_limit: limit)
+    10.times { limit.take_slot }
+    limit.hold_slot_while_waiting_to_accept do
+      limit.hold_slot_while_waiting_to_accept do
+        reaper.under_pressure?.should be_false
+      end
+    end
+    reaper.under_pressure?.should be_true
   end
 end

@@ -2,6 +2,7 @@ require "./cluster"
 require "./ssl"
 require "./tcp_listener"
 require "./connection_limit"
+require "./build_http_server"
 require "./raise_open_file_limit"
 require "./set_collector_free_space_divisor"
 
@@ -87,11 +88,10 @@ module Amber
     def start
       check_listener_settings!
       time = Time.local
-      # Each process grows its own heap: a worker started by `run` reaches
+      # Each process applies its own collector settings: a worker started by `run` reaches
       # this method too.
       server_settings = settings.server
-      GrowHeapToStartingSize.new(server_settings.gc_initial_heap_mib).perform
-      SetCollectorFreeSpaceDivisor.new(server_settings.gc_free_space_divisor).perform
+      ApplyCollectorSettings.new(server_settings).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
       handler.prepare_pipelines
       server = build_http_server(server_settings)
@@ -132,38 +132,63 @@ module Amber
       "Amber #{Amber::VERSION}"
     end
 
-    # Returns the `Amber::HTTP2::DualProtocolServer` for this process. With
-    # `server.max_connections` above 0 it holds at most that many connections
-    # open, after raising the open file limit to fit them; with a keep-alive,
-    # request head, request body or write timeout above 0, a reaper closes
-    # each HTTP/1.1 connection that is past its deadline
-    # (`ConnectionDeadline`). With all five at 0 it is the plain
-    # `DualProtocolServer`, as before these settings.
+    # Returns the `Amber::HTTP2::DualProtocolServer` for this process, built
+    # from *server_settings* around the app's handler by `BuildHTTPServer`,
+    # so every limit in *server_settings* applies to it. With the defaults an
+    # idle HTTP/1.1 keep-alive connection is closed after
+    # `Configuration::ServerConfig::DEFAULT_KEEP_ALIVE_TIMEOUT_SECONDS`.
     def build_http_server(server_settings : Configuration::ServerConfig) : Amber::HTTP2::DualProtocolServer
-      max_connections = effective_max_connections(server_settings.max_connections)
-      timeouts = ConnectionTimeouts.from_seconds(
-        server_settings.keep_alive_timeout_seconds,
-        server_settings.request_head_timeout_seconds,
-        server_settings.request_body_timeout_seconds,
-        server_settings.write_timeout_seconds
-      )
-      Log.info { describe_connection_settings(max_connections, server_settings.listen_backlog, timeouts) }
-      return Amber::HTTP2::DualProtocolServer.new(handler, server_settings.http2) unless max_connections > 0 || timeouts.any?
+      BuildHTTPServer.new(handler, server_settings).perform
+    end
 
-      connection_limit = ConnectionLimit.new(max_connections) if max_connections > 0
-      HTTPServerWithConnectionLimits.new(handler, server_settings.http2, connection_limit, timeouts)
+    # See `.build_request_slot_pool`.
+    def build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : Int32) : RequestSlotPool?
+      self.class.build_request_slot_pool(request_slots, max_connections)
+    end
+
+    # Maps this process's request slot pool when `server.request_slots` is
+    # on, sized from *max_connections* unless `count` is set, and starts its
+    # trim fiber. Returns `nil` with request slots off. Each process (every
+    # cluster worker included) maps its own.
+    def self.build_request_slot_pool(request_slots : Configuration::RequestSlotsConfig, max_connections : Int32) : RequestSlotPool?
+      unless request_slots.enabled?
+        Log.info { describe_request_slots(request_slots, nil) }
+        return nil
+      end
+
+      count = request_slots.count || RequestSlotPool.count_for(max_connections)
+      pool = RequestSlotPool.new(count, request_slots.buffer_bytesize, request_slots.poison_on_release?)
+      pool.start_trimming(request_slots.trim_interval)
+      Log.info { describe_request_slots(request_slots, pool) }
+      pool
+    end
+
+    # The line the server logs at start for *request_slots*: the slot
+    # count, buffer size and address space *pool* reserves, or that request
+    # slots are off.
+    def self.describe_request_slots(request_slots : Configuration::RequestSlotsConfig, pool : RequestSlotPool?) : String
+      if pool
+        "Request slots: #{pool.count} slots of #{pool.buffer_bytesize} bytes, #{(pool.region_bytesize / (1024 * 1024)).round(1)} MiB of address space reserved"
+      else
+        "Request slots: off (one #{request_slots.buffer_bytesize}-byte response buffer per HTTP/1.1 connection, pooled outputs on HTTP/2)"
+      end
+    end
+
+    # See `.effective_max_connections`.
+    def effective_max_connections(max_connections : Int32) : Int32
+      self.class.effective_max_connections(max_connections)
     end
 
     # Raises the open file limit to fit *max_connections* and returns the
     # limit the server keeps. When the hard limit is too low to raise it far
     # enough, the limit shrinks to the files available, with one warning, so
     # accepts never fail with "Too many open files".
-    def effective_max_connections(max_connections : Int32) : Int32
+    def self.effective_max_connections(max_connections : Int32) : Int32
       return 0 unless max_connections > 0
 
       files_besides = RaiseOpenFileLimit::FILES_BESIDES_CONNECTIONS
       open_file_limit = RaiseOpenFileLimit.new(max_connections.to_i64 + files_besides).perform
-      fitting_connections = self.class.connections_fitting(max_connections, open_file_limit)
+      fitting_connections = connections_fitting(max_connections, open_file_limit)
       if fitting_connections < max_connections
         Log.warn { "server.max_connections lowered from #{max_connections} to #{fitting_connections} to fit the open file limit of #{open_file_limit}; raise LimitNOFILE to allow more" }
       end
@@ -183,13 +208,24 @@ module Amber
       {max_connections.to_i64, room}.min.to_i32
     end
 
-    private def describe_connection_settings(max_connections : Int32, listen_backlog : Int32, timeouts : ConnectionTimeouts) : String
+    # The line the server logs at start for its connection limit, listen
+    # backlog and HTTP/1.1 deadlines.
+    def self.describe_connection_settings(max_connections : Int32, listen_backlog : Int32, timeouts : ConnectionTimeouts) : String
       limit = max_connections > 0 ? max_connections.to_s : "none"
-      keep_alive = timeouts.keep_alive.try { |span| "#{span.total_seconds.to_i}s" } || "none"
-      request_head = timeouts.request_head.try { |span| "#{span.total_seconds.to_i}s" } || "none"
-      request_body = timeouts.request_body.try { |span| "#{span.total_seconds.to_i}s" } || "none"
-      write = timeouts.write.try { |span| "#{span.total_seconds.to_i}s" } || "none"
-      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive}, request head deadline #{request_head}, request body deadline #{request_body}, response write deadline #{write}"
+      keep_alive = describe_timeout(timeouts.keep_alive)
+      request_head = describe_timeout(timeouts.request_head)
+      request_body = describe_timeout(timeouts.request_body)
+      write = describe_timeout(timeouts.write)
+      keep_alive_under_pressure = describe_timeout(timeouts.keep_alive_under_pressure)
+      "Connections: limit #{limit}, listen backlog #{listen_backlog}, keep-alive idle timeout #{keep_alive} (#{keep_alive_under_pressure} at #{ConnectionReaper::PRESSURE_PERCENT}% of the limit), request head deadline #{request_head}, request body deadline #{request_body}, response write deadline #{write}"
+    end
+
+    private def self.describe_timeout(timeout : Time::Span?) : String
+      if timeout
+        "#{timeout.total_seconds.to_i}s"
+      else
+        "none"
+      end
     end
 
     def host_url

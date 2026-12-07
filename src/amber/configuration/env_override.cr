@@ -23,6 +23,9 @@ module Amber::Configuration
       # Server HTTP/2 sub-section
       apply_server_http2(config.server.http2)
 
+      # Server request slots sub-section
+      apply_server_request_slots(config.server.request_slots)
+
       # Database section
       apply_database(config.database)
 
@@ -288,8 +291,20 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_GC_FREE_SPACE_DIVISOR"]?
         config.gc_free_space_divisor = v.to_i
       end
+      if v = ENV["AMBER_SERVER_GC_MAX_HEAP_MIB"]?
+        config.gc_max_heap_mib = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_GC_INCREMENTAL"]?
+        config.gc_incremental = parse_bool(v)
+      end
+      if v = ENV["AMBER_SERVER_GC_PAUSE_TARGET_MS"]?
+        config.gc_pause_target_ms = v.to_i
+      end
       if v = ENV["AMBER_SERVER_KEEP_ALIVE_TIMEOUT_SECONDS"]?
         config.keep_alive_timeout_seconds = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_KEEP_ALIVE_TIMEOUT_UNDER_PRESSURE_SECONDS"]?
+        config.keep_alive_timeout_under_pressure_seconds = v.to_i
       end
       if v = ENV["AMBER_SERVER_REQUEST_HEAD_TIMEOUT_SECONDS"]?
         config.request_head_timeout_seconds = v.to_i
@@ -328,6 +343,9 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_HTTP2_H2C"]?
         config.serves_h2c = parse_bool(v)
       end
+      if v = ENV["AMBER_SERVER_HTTP2_EXTENDED_CONNECT"]?
+        config.allows_extended_connect = parse_bool(v)
+      end
       if v = ENV["AMBER_SERVER_HTTP2_LIMITS"]?
         config.limits = v.strip
       end
@@ -363,6 +381,24 @@ module Amber::Configuration
       end
       if v = ENV["AMBER_SERVER_HTTP2_DRAIN_TIMEOUT_SECONDS"]?
         config.drain_timeout_seconds = v.to_f
+      end
+    end
+
+    private def self.apply_server_request_slots(config : RequestSlotsConfig) : Nil
+      if v = ENV["AMBER_SERVER_REQUEST_SLOTS_ENABLED"]?
+        config.enabled = parse_bool(v)
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_SLOTS_COUNT"]?
+        config.count = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_SLOTS_BUFFER_BYTESIZE"]?
+        config.buffer_bytesize = v.to_i
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_SLOTS_TRIM_INTERVAL_SECONDS"]?
+        config.trim_interval_seconds = v.to_f
+      end
+      if v = ENV["AMBER_SERVER_REQUEST_SLOTS_POISON_ON_RELEASE"]?
+        config.poison_on_release = parse_bool(v)
       end
     end
 
