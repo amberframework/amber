@@ -31,8 +31,9 @@ module Amber::HTTP2
   #   itself when nothing is queued and writes its frame straight from its
   #   own buffers (`#send_frame_directly`), giving the right up without the
   #   lock; a lone stream's response does the same with its HEADERS and
-  #   DATA when they fit one frame and the windows (`#send_response`). Any error while writing (not only an `IO::Error`) gives up the
-  #   right to write and closes the connection;
+  #   DATA when they fit one frame and the windows (`#send_response`). Any
+  #   error while writing (not only an `IO::Error`) gives up the right to
+  #   write and closes the connection;
   # - the process-wide `DeadlineWatchdog`: enforces the preface, idle,
   #   header and PING timeouts, moves a drain to its second GOAWAY, and
   #   shuts the socket down when a connection closed by force (a timeout,
