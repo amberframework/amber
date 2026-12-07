@@ -111,14 +111,14 @@ An action bound to a request schema answers an `application/xml`, `text/xml` or 
    dependencies:
      mica:
        github: amberframework/mica
-       version: "0.7.0"
+       version: "0.8.0"
    ```
 
    A different version or commit stops the install with a resolution conflict against Amber's pin; when Amber moves to a new Mica, move this entry with it. Run `minecart update mica` and check that `shard.lock` records exactly these two lines for Mica before you commit it:
 
    ```yaml
-       version: 0.7.0
-       checksum: sha256-v2:c70826cc5d6f9d64ca0c2066d14b455290bb4ef2f4e8633527147b8eede168f4
+       version: 0.8.0
+       checksum: sha256-v2:ebe1fdaa31a8f65ba2ca415316d6e15b304a47defc6893b9b8a8cb6d2e88c757
    ```
 
    Later installs run `minecart install --frozen`.
