@@ -24,7 +24,10 @@ module Amber::DSL
         controller = {{controller.id}}.new(context)
         controller.run_before_filter({{action}}) unless context.content
         unless context.content
-          context.content = controller.{{ action.id }}.to_s
+          action_result = controller.{{ action.id }}
+          # An action that halts (`halt!`, `redirect_to`) has written the
+          # body already; its return value is the status code, not the body.
+          context.content ||= action_result.to_s
           controller.run_after_filter({{action}})
         end
       }
