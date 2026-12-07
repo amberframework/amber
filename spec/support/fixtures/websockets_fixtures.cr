@@ -4,6 +4,12 @@ struct UserSocket < Amber::WebSockets::ClientSocket
 
   channel "user_room:*", UserChannel
 
+  # The specs' sockets are built from requests with no session; they all
+  # belong to one owner, so a spec can recover what it disconnected.
+  def recovery_identity : String?
+    "spec-user"
+  end
+
   def on_disconnect(**args)
     test_field.push("on close #{self.id}")
   end
@@ -34,6 +40,12 @@ end
 # database does, so a spec can send it a message during the cleanup.
 struct SlowDisconnectSocket < Amber::WebSockets::ClientSocket
   property list_of_disconnects = Array(String).new
+
+  # Built from a request with no session; it names an owner so its
+  # disconnect leaves a reconnection entry.
+  def recovery_identity : String?
+    "spec-user"
+  end
 
   channel "slow_room:*", SlowRoomChannel
 

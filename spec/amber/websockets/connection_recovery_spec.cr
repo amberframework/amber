@@ -41,13 +41,13 @@ module Amber
 
         Amber::WebSockets::ClientSockets.track_disconnection(client_socket)
 
-        recovered = Amber::WebSockets::ClientSockets.recover_connection(connection_id)
+        recovered = Amber::WebSockets::ClientSockets.recover_connection(connection_id, "spec-user")
         recovered.should_not be_nil
         recovered.not_nil!.connection_id.should eq connection_id
       end
 
       it "returns nil when recovering a non-existent connection" do
-        recovered = Amber::WebSockets::ClientSockets.recover_connection("non-existent-id")
+        recovered = Amber::WebSockets::ClientSockets.recover_connection("non-existent-id", "spec-user")
         recovered.should be_nil
       end
 
@@ -56,7 +56,7 @@ module Amber
         connection_id = client_socket.connection_id
 
         Amber::WebSockets::ClientSockets.track_disconnection(client_socket)
-        Amber::WebSockets::ClientSockets.recover_connection(connection_id)
+        Amber::WebSockets::ClientSockets.recover_connection(connection_id, "spec-user")
 
         # Should no longer be tracked
         Amber::WebSockets::ClientSockets.has_disconnected_connection?(connection_id).should be_false
@@ -72,7 +72,7 @@ module Amber
         Amber::WebSockets::ClientSockets.buffer_message(connection_id, "message 1")
         Amber::WebSockets::ClientSockets.buffer_message(connection_id, "message 2")
 
-        recovered = Amber::WebSockets::ClientSockets.recover_connection(connection_id)
+        recovered = Amber::WebSockets::ClientSockets.recover_connection(connection_id, "spec-user")
         recovered.should_not be_nil
         recovered.not_nil!.list_of_buffered_messages.should eq ["message 1", "message 2"]
       end
@@ -91,7 +91,7 @@ module Amber
         Amber::WebSockets::ClientSockets.buffer_message(connection_id, "msg 3")
         Amber::WebSockets::ClientSockets.buffer_message(connection_id, "msg 4")
 
-        recovered = Amber::WebSockets::ClientSockets.recover_connection(connection_id)
+        recovered = Amber::WebSockets::ClientSockets.recover_connection(connection_id, "spec-user")
         recovered.should_not be_nil
         recovered.not_nil!.list_of_buffered_messages.should eq ["msg 2", "msg 3", "msg 4"]
 
