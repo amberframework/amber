@@ -107,12 +107,19 @@ module Amber::Pipe
 
   describe "a request method with a letter outside ASCII" do
     it "matches no route" do
-      pipeline = override_pipeline
-      ["GE\u{0166}", "\u{212A}GET", "GET ", ""].each do |method|
-        context = create_context(HTTP::Request.new(method, "/csrf_override/account"))
-        pipeline.call(context)
-        context.response.status_code.should eq 404
+      override_pipeline
+      ["GE\u{0166}", "\u{212A}GET", "\u{212A}", "GET ", "G-ET", "GET1", ""].each do |method|
+        request = HTTP::Request.new(method, "/csrf_override/account")
+        Amber::Server.router.match_by_request(request).found?.should be_false
       end
+      Amber::Server.router.match_by_request(HTTP::Request.new("GET", "/csrf_override/account")).found?.should be_true
+    end
+
+    it "is answered 404 through the pipeline" do
+      pipeline = override_pipeline
+      context = create_context(HTTP::Request.new("GE\u{0166}", "/csrf_override/account"))
+      pipeline.call(context)
+      context.response.status_code.should eq 404
     end
   end
 end
