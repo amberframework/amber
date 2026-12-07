@@ -1,10 +1,11 @@
 module Amber::HTTP2
-  # Byte buffers that HTTP/2 connections borrow for one socket read, one
-  # outbound write or one tunnel message, and give back as soon as it is
-  # done. A connection at rest (a WebSocket waiting for its next message)
-  # then holds none of them: the buffers are shared by the connections that
-  # are busy at the moment, as nginx's per-worker receive buffer and h2o's
-  # per-thread recycle bins are.
+  # Byte buffers that HTTP/2 connections borrow for one outbound write or
+  # one tunnel message, and give back as soon as it is done. A connection
+  # at rest (a WebSocket waiting for its next message) then holds none of
+  # them, only its small read buffer, which it keeps across reads so a
+  # read takes no lock here (`ReadBuffer`). The buffers are shared by the
+  # connections that are busy at the moment, as nginx's per-worker receive
+  # buffer and h2o's per-thread recycle bins are.
   #
   # Two sizes are kept, each a byte under what Boehm GC hands out (see
   # `ReadBuffer`): `SMALL_BYTESIZE` (one collector page) for what a client
@@ -13,11 +14,8 @@ module Amber::HTTP2
   # buffer of its own that is not kept.
   #
   # How many idle buffers are kept. A buffer is in flight from `#take` to
-  # `#give_back`, and a connection has at most three in flight at once:
+  # `#give_back`, and a connection has at most two in flight at once:
   #
-  # * one read buffer, from its socket read until the handler has read the
-  #   DATA payloads Mica lent from it (`ServeConnection#read_socket`): for a
-  #   WebSocket, while its handler works on one message;
   # * the writer's copy of what the core queued, while its socket write
   #   waits (`ServeConnection#take_queued_bytes`); and
   # * a tunnel's write buffer, from a handler's first write of a message to

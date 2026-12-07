@@ -109,8 +109,8 @@ module Amber
   module HTTP2::PlaintextWait
     # Waits on Beryl's own plaintext: `peek` returns what is left of the
     # record opened last, opening the next one when none is left (empty at
-    # the end of the stream), so the connection borrows a read buffer only
-    # once bytes have arrived.
+    # the end of the stream), so the connection reads no more than one
+    # record's plaintext at a time.
     def self.wait_for_plaintext(io : Beryl::TLS::Socket) : Int32?
       io.peek.size
     end

@@ -16,8 +16,8 @@ module Amber::HTTP2
   # and 4,096 cost 8 KiB; 16,383 cost 16 KiB, while 16,384, 20,479 and
   # 24,575 all cost 24 KiB, and 24,576 costs 32 KiB.
   #
-  # The reader calls `#record_read` after the bytes of each read were fed to
-  # the core, so the next `#bytes` may be a new buffer. The core itself
+  # The reader calls `#record_read` after each read, before it feeds the
+  # bytes to the core, so the next `#bytes` may be a new buffer. The core itself
   # keeps no view of them (Mica copies the part of a frame still
   # incomplete); the DATA payloads Mica lends view them until the request
   # bodies that hold them copy what is still unread, before the next read
@@ -36,9 +36,9 @@ module Amber::HTTP2
 
     @bytes = Bytes.empty
 
-    # The buffer the next read goes into, made at the first read: a
-    # connection on a TLS socket reads into buffers it borrows (see
-    # `ServeConnection#read_socket`) and never makes this one.
+    # The buffer the next read goes into, made at the first read.
+    # Plaintext h2c and TLS read into it alike, and it is kept across reads
+    # (see `ServeConnection#read_socket`).
     def bytes : Bytes
       @bytes = Bytes.new(SMALL_BYTESIZE) if @bytes.empty?
       @bytes
