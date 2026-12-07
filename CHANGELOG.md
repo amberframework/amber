@@ -79,6 +79,22 @@
   - A parameter key with dots and an unmatched bracket is held to `params.max_nesting_depth`; a key made only of brackets is read as a plain key.
   - An application `name` with `: `, `#`, quotes or a line break loads as one value.
 
+- **Header and media-type `api_version` blocks answer every version on a
+  path that ends in a response extension (#1557, follow-up to #1582).**
+  When v1 and v2 both draw `get "/export.json"`, a request for v2 now gets
+  v2; it used to get 404, or the `/export` route when one was drawn. A
+  request no version accepts still gets 404, or a different route drawn
+  without the extension. `amber routes --check` no longer reports the later
+  versions on such a path as duplicates. When no version on a path accepts
+  a request, the first version's constraint is asked once, not twice; the
+  404 carries the same security headers as before.
+
+  #1582 also made the versioned `Amber::Router::Constraints::Accept`
+  match the whole media type: `application/vnd.myapp.v1` or
+  `application/vnd.myapp.v1+<suffix>`. A client that sends extra segments,
+  such as `application/vnd.myapp.v1.compact+json`, used to reach v1 by
+  substring and now gets 404; it sends `application/vnd.myapp.v1+json`.
+
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When
   qualities tie, a format matched by `type/*` now beats one matched only

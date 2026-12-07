@@ -459,10 +459,10 @@ Three more rules complete the picture:
   order, and the first whose constraint accepts it, or that has none,
   answers. When none does, the request gets 404; a later route on another
   path is never tried. Paths that end in a known response extension
-  (`get "/export.json"`) are not handed on yet: there a request the first
-  route's constraint rejects gets 404, or the route drawn without the
-  extension, and `amber routes --check` reports the later routes as
-  duplicates.
+  (`get "/export.json"`) are handed on the same way, so header and
+  media-type `api_version` blocks can each draw `/export.json`. A request
+  none of them takes there goes on to a different route drawn without the
+  extension (`get "/export"`), if there is one, and otherwise gets 404.
 - Routes that draw the same `:name` at the same position share one parameter
   rule, the one the first of them declared.
 - A path that ends in a known response extension (`/users/1.json`) is also
