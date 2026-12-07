@@ -22,8 +22,15 @@ module Amber::Router::Session
       new(adapter, cookies, session[:key].to_s, session[:expires].to_i)
     end
 
+    @session_id_from_request : String?
+
     def initialize(@adapter, @cookies, @key, @expires = 120)
-      @session_id = current_session || "#{key}:#{id}"
+      @session_id_from_request = current_session
+      @session_id = @session_id_from_request || "#{key}:#{id}"
+    end
+
+    def id_from_request : String?
+      @session_id_from_request
     end
 
     def id
@@ -34,15 +41,22 @@ module Amber::Router::Session
       @is_changed
     end
 
-    # Deletes everything stored for this session and gives the visitor a new
-    # session id. The id in the cookie they held names nothing afterward, so
-    # a copy of that cookie reads an empty session, and whatever is stored
-    # next (a sign-in, a CSRF token) goes under an id no earlier cookie holds.
+    # Deletes the session's data and moves the visitor to a new session id,
+    # so the id of a destroyed session (a signed-out one, say) is never
+    # the id of a later session.
     def destroy
+      @is_changed = true
+      forget_connections_to_recover
       adapter.destroy(session_id)
       @id = UUID.random.to_s
       @session_id = "#{key}:#{@id}"
-      @is_changed = true
+    end
+
+    # A WebSocket connection that disconnected under this session's id can
+    # no longer be recovered, by this visitor or by a copy of their cookie.
+    private def forget_connections_to_recover : Nil
+      Amber::WebSockets::ClientSockets.forget_disconnected_connections_of(@session_id_from_request)
+      Amber::WebSockets::ClientSockets.forget_disconnected_connections_of(@session_id)
     end
 
     def [](key : String | Symbol)
@@ -105,6 +119,7 @@ module Amber::Router::Session
     #
     # Returns the new session ID.
     def regenerate_id : String
+      forget_connections_to_recover
       old_session_id = @session_id
       old_data = adapter.to_hash(old_session_id)
 
