@@ -1,5 +1,7 @@
 require "base64"
 require "random/secure"
+require "./header_field"
+require "./quoted_printable"
 
 module Amber::Mailer
   # Builds RFC 2045-compliant MIME messages from Email structs.
@@ -21,6 +23,15 @@ module Amber::Mailer
     # The generated message includes all required headers (From, To, Subject,
     # MIME-Version, Date) plus any custom headers, followed by the message body
     # in the appropriate MIME structure.
+    #
+    # Text and HTML bodies are written as quoted-printable, with every line
+    # break as CRLF. Header values outside ASCII are written as RFC 2047
+    # encoded words.
+    #
+    # Raises `InvalidEmailError` when an address, the subject, a custom
+    # header, or an attachment's file name or media type holds a carriage
+    # return, a line feed or a NUL character, when a custom header's name is
+    # not a header name, or when an address is empty or malformed.
     def self.build(email : Email) : String
       String.build do |io|
         # The Content-Type and Content-Transfer-Encoding headers the body
@@ -40,21 +51,26 @@ module Amber::Mailer
     private def self.write_headers(io : IO, email : Email) : Nil
       io << "MIME-Version: 1.0" << CRLF
       io << "Date: " << Time.utc.to_rfc2822 << CRLF
-      io << "From: " << email.from << CRLF
-      io << "To: " << email.to.join(", ") << CRLF
-      io << "Subject: " << encode_header_value(email.subject) << CRLF
+      io << "From: " << HeaderField.encode_address(email.from, "The From address") << CRLF
+      io << "To: " << address_list(email.to, "A To address") << CRLF
+      io << "Subject: " << HeaderField.encode_text(email.subject, "The subject") << CRLF
 
       unless email.cc.empty?
-        io << "Cc: " << email.cc.join(", ") << CRLF
+        io << "Cc: " << address_list(email.cc, "A Cc address") << CRLF
       end
 
       if reply_to = email.reply_to
-        io << "Reply-To: " << reply_to << CRLF
+        io << "Reply-To: " << HeaderField.encode_address(reply_to, "The Reply-To address") << CRLF
       end
 
       email.headers.each do |name, value|
-        io << name << ": " << value << CRLF
+        io << HeaderField.require_header_name(name) << ": "
+        io << HeaderField.encode_text(value, "The #{name} header") << CRLF
       end
+    end
+
+    private def self.address_list(list_of_addresses : Array(String), described_as : String) : String
+      list_of_addresses.join(", ") { |address| HeaderField.encode_address(address, described_as) }
     end
 
     # Writes the email body when no attachments are present.
@@ -79,12 +95,12 @@ module Amber::Mailer
         io << "Content-Type: text/html; charset=UTF-8" << CRLF
         io << "Content-Transfer-Encoding: quoted-printable" << CRLF
         io << CRLF
-        io << email.html_body.not_nil!
+        QuotedPrintable.encode(email.html_body.not_nil!, io)
       elsif has_text
         io << "Content-Type: text/plain; charset=UTF-8" << CRLF
         io << "Content-Transfer-Encoding: quoted-printable" << CRLF
         io << CRLF
-        io << email.text_body.not_nil!
+        QuotedPrintable.encode(email.text_body.not_nil!, io)
       else
         io << CRLF
       end
@@ -117,13 +133,15 @@ module Amber::Mailer
         io << "Content-Type: text/html; charset=UTF-8" << CRLF
         io << "Content-Transfer-Encoding: quoted-printable" << CRLF
         io << CRLF
-        io << email.html_body.not_nil! << CRLF
+        QuotedPrintable.encode(email.html_body.not_nil!, io)
+        io << CRLF
       elsif has_text
         io << "--" << mixed_boundary << CRLF
         io << "Content-Type: text/plain; charset=UTF-8" << CRLF
         io << "Content-Transfer-Encoding: quoted-printable" << CRLF
         io << CRLF
-        io << email.text_body.not_nil! << CRLF
+        QuotedPrintable.encode(email.text_body.not_nil!, io)
+        io << CRLF
       end
 
       # Write attachment parts
@@ -140,7 +158,8 @@ module Amber::Mailer
       io << "Content-Type: text/plain; charset=UTF-8" << CRLF
       io << "Content-Transfer-Encoding: quoted-printable" << CRLF
       io << CRLF
-      io << text << CRLF
+      QuotedPrintable.encode(text, io)
+      io << CRLF
     end
 
     # Writes a text/html MIME part within a multipart boundary.
@@ -149,15 +168,18 @@ module Amber::Mailer
       io << "Content-Type: text/html; charset=UTF-8" << CRLF
       io << "Content-Transfer-Encoding: quoted-printable" << CRLF
       io << CRLF
-      io << html << CRLF
+      QuotedPrintable.encode(html, io)
+      io << CRLF
     end
 
     # Writes a base64-encoded attachment MIME part within a multipart boundary.
     private def self.write_attachment_part(io : IO, boundary : String, attachment : Attachment) : Nil
       io << "--" << boundary << CRLF
-      io << "Content-Type: " << attachment.mime_type << "; name=\"" << attachment.filename << "\"" << CRLF
+      io << "Content-Type: " << HeaderField.require_media_type(attachment.mime_type) << "; "
+      io << HeaderField.file_name_parameter("name", attachment.filename) << CRLF
       io << "Content-Transfer-Encoding: base64" << CRLF
-      io << "Content-Disposition: attachment; filename=\"" << attachment.filename << "\"" << CRLF
+      io << "Content-Disposition: attachment; "
+      io << HeaderField.file_name_parameter("filename", attachment.filename) << CRLF
       io << CRLF
 
       encoded = Base64.strict_encode(attachment.content)
@@ -173,16 +195,6 @@ module Amber::Mailer
     # Generates a unique MIME boundary string using cryptographically secure random bytes.
     def self.generate_boundary : String
       "----=_Amber_#{Random::Secure.hex(16)}"
-    end
-
-    # Encodes a header value using RFC 2047 encoded-word syntax if it contains
-    # non-ASCII characters. ASCII-only values are returned unchanged.
-    private def self.encode_header_value(value : String) : String
-      if value.each_char.all?(&.ascii?)
-        value
-      else
-        "=?UTF-8?B?#{Base64.strict_encode(value)}?="
-      end
     end
   end
 end

@@ -244,6 +244,38 @@ The SMTP protocol flow is:
 8. Send the MIME message
 9. Send QUIT
 
+Every reply from the server is read as RFC 5321 defines it, including replies
+of several lines and a reply that is three digits alone. The adapter waits
+`connect_timeout` (30 seconds) for the connection and `read_timeout` and
+`write_timeout` (5 minutes each) for each read and write; pass other values
+to `SMTPAdapter.new`. A server that stops answering fails the delivery when
+the timeout passes. Once the server has accepted the message, the delivery
+counts as successful whatever the server answers to QUIT.
+
+### What an email may hold
+
+The message is checked before anything is sent. `Email#to_mime` raises
+`Amber::Mailer::InvalidEmailError`, and `SMTPAdapter#deliver` returns a failed
+`DeliveryResult` without opening a connection, when:
+
+- an address, the subject, a custom header's value or an attachment's file
+  name holds a carriage return, a line feed or a NUL character;
+- a custom header's name is not a header name (printable ASCII without `:`);
+- an attachment's media type is not `type/subtype`;
+- an address is empty or holds a space or an angle bracket inside the
+  address itself, or the email has no recipients;
+- the adapter's `helo_domain` is not a domain name or an address literal.
+
+Pass user input to `subject`, `header` and the address methods as it is: a
+value that would add a header or an SMTP command is refused, not rewritten.
+
+Addresses are written as given in the headers. In the SMTP envelope,
+`Alice <alice@example.com>` is sent as `alice@example.com`. A subject, a
+custom header or a display name outside ASCII is written as RFC 2047 encoded
+words, and an attachment file name outside ASCII in the RFC 2231 form. Text
+and HTML bodies are written as quoted-printable (RFC 2045) with CRLF line
+breaks, so a `=` in a link arrives as the reader's mail program expects.
+
 ### Writing a Custom Adapter
 
 Inherit from `Amber::Mailer::DeliveryAdapter` and implement the `deliver` method:
@@ -382,4 +414,6 @@ SendEmailJob.new(user_name: user.name, user_email: user.email).enqueue
 - `src/amber/mailer/memory_adapter.cr` -- In-memory adapter for testing
 - `src/amber/mailer/smtp_adapter.cr` -- SMTP delivery adapter
 - `src/amber/mailer/mime.cr` -- MIME message builder
+- `src/amber/mailer/header_field.cr` -- Header and envelope value checks and encoding
+- `src/amber/mailer/quoted_printable.cr` -- Quoted-printable body encoding
 - `src/amber/mailer/configuration.cr` -- Mailer configuration singleton
