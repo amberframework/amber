@@ -267,6 +267,103 @@ private def check_work_clock_started_by_the_read(waits_on_plaintext : Bool) : Ni
   end
 end
 
+# The handler of the hand-back spec, by path:
+# - CONNECT /tunnel: decodes WebSocket messages and hands each one's text to
+#   the spec.
+# - POST /hold: tells the spec it started, then waits for the spec's release
+#   without reading its body, so the body accepts the DATA that follows.
+private class InlineTunnelHandBackHandler
+  include HTTP::Handler
+
+  getter message_text = Channel(String).new(4)
+  getter post_started = Channel(Nil).new(1)
+  getter release_post = Channel(Nil).new(1)
+
+  def call(context : HTTP::Server::Context) : Nil
+    if context.request.method == "CONNECT"
+      context.response.status = :ok
+      context.response.upgrade { |io| send_message_texts(io) }
+    else
+      @post_started.send(nil)
+      @release_post.receive
+      context.response.print "ok"
+    end
+  end
+
+  private def send_message_texts(io : IO) : Nil
+    protocol = HTTP::WebSocket::Protocol.new(io, sync_close: false)
+    buffer = Bytes.new(4_096)
+    message = IO::Memory.new
+    loop do
+      frame_info = protocol.receive(buffer)
+      break if frame_info.opcode.close?
+      message.write(buffer[0, frame_info.size])
+      next unless frame_info.final
+      @message_text.send(message.to_s)
+      message.clear
+    end
+  rescue IO::Error
+  end
+end
+
+private def masked_inline_tunnel_read_text_frame(text : String) : Bytes
+  io = IO::Memory.new
+  HTTP::WebSocket::Protocol.new(io, masked: true).send(text)
+  io.to_slice
+end
+
+private def receive_inline_tunnel_hand_back_text(channel : Channel(String), what : String) : String
+  select
+  when text = channel.receive
+    text
+  when timeout(5.seconds)
+    fail "timed out waiting for #{what}"
+  end
+end
+
+private def inline_tunnel_hand_back_data_and_reset(stream_id : Int32) : Bytes
+  frames = IO::Memory.new
+  frames.write(Mica::HTTP2::DataFrame.new(stream_id.to_u32, Bytes.new(512, 0x70_u8), end_stream: false).to_slice(max_frame_size: 16_384))
+  frames.write(Mica::HTTP2::RstStreamFrame.new(stream_id.to_u32, Mica::HTTP2::ErrorCode::Cancel).to_slice(max_frame_size: 16_384))
+  frames.to_slice
+end
+
+# A POST opens beside the inline tunnel, so reading moves to a reader fiber;
+# then one socket read brings a DATA frame for the POST and an RST_STREAM
+# for it. The POST's body takes a payload Mica lent from that read, and the
+# reset leaves the tunnel alone again, so the reader hands reading back to
+# the tunnel's handler. That handler copies what the bodies left of the lent
+# payloads before its own socket read (`#prepare_to_wait_for_request_data`):
+# its next messages arrive intact, and at rest the connection lists no body
+# holding lent bytes and holds no borrowed buffer.
+private def check_hand_back_after_a_reset_body(waits_on_plaintext : Bool) : Nil
+  handler = InlineTunnelHandBackHandler.new
+  serving_inline_tunnel_read_connection(handler, waits_on_plaintext) do |client, connection|
+    stream_id = open_inline_tunnel_read_websocket(client)
+    client.send_body(stream_id, masked_inline_tunnel_read_text_frame("first message"), ends_stream: false)
+    receive_inline_tunnel_hand_back_text(handler.message_text, "the first message").should eq "first message"
+    live_inline_tunnel_read_reader_count.should eq 0
+
+    post_stream_id = client.send_request("POST", "/hold", sends_body_later: true)
+    receive_inline_tunnel_read_signal(handler.post_started, "the POST handler")
+    inline_tunnel_read_eventually { live_inline_tunnel_read_reader_count == 1 }.should be_true
+    inline_tunnel_read_eventually { connection.@lock.synchronize { connection.@is_inline_tunnel_waiting } }.should be_true
+
+    client.write_bytes(inline_tunnel_hand_back_data_and_reset(post_stream_id))
+    # The reader handed reading back to the tunnel's handler and ended.
+    inline_tunnel_read_eventually { live_inline_tunnel_read_reader_count == 0 }.should be_true
+
+    ["second message", "third message"].each do |text|
+      client.send_body(stream_id, masked_inline_tunnel_read_text_frame(text), ends_stream: false)
+      receive_inline_tunnel_hand_back_text(handler.message_text, "the #{text}").should eq text
+    end
+    inline_tunnel_read_eventually { connection.@lock.synchronize { connection.@list_of_bodies_holding_lent_bytes.empty? } }.should be_true
+    inline_tunnel_read_eventually { connection.@lock.synchronize { connection.@lent_read_buffer.nil? } }.should be_true
+    live_inline_tunnel_read_reader_count.should eq 0
+    handler.release_post.send(nil)
+  end
+end
+
 describe "Amber::HTTP2::ServeConnection's inline tunnel reading its own socket" do
   describe "a paced message, one socket read each" do
     it "costs one locked body read and one read of the kept ReadBuffer (h2c)" do
@@ -285,6 +382,16 @@ describe "Amber::HTTP2::ServeConnection's inline tunnel reading its own socket" 
 
     it "is started by the read that brought the message, so the sweep hands reading off (waiting on plaintext, as over TLS)" do
       check_work_clock_started_by_the_read(waits_on_plaintext: true)
+    end
+  end
+
+  describe "reading handed back after one read brought a POST's DATA and its RST_STREAM" do
+    it "copies the reset body's lent bytes before the handler's own read, and the next messages arrive intact (h2c)" do
+      check_hand_back_after_a_reset_body(waits_on_plaintext: false)
+    end
+
+    it "copies the reset body's lent bytes before the handler's own read, and the next messages arrive intact (waiting on plaintext, as over TLS)" do
+      check_hand_back_after_a_reset_body(waits_on_plaintext: true)
     end
   end
 end
