@@ -450,8 +450,11 @@ module Amber::HTTP2
     # the bytes with `#send_response` instead.
     #
     # It goes out at once when, under one take of the lock, the connection
-    # is not closing, the stream has sent its headers and not ended its
-    # response, no fiber holds the right to write, and the core takes the
+    # is not closing, *stream* is its only stream (the queued path's own
+    # rule for writing in the sender's fiber, so a sender that serves many
+    # connections, a broadcast, never waits on the socket of a connection
+    # it shares with other streams), the stream has sent its headers and not
+    # ended its response, no fiber holds the right to write, and the core takes the
     # frame (`Mica::HTTP2::Connection#take_data_frame_header_for_direct_send`:
     # the frame fits the peer's frame size and both send windows, and no
     # frame waits in the core's queue, so the bytes keep their order). The
@@ -468,15 +471,16 @@ module Amber::HTTP2
     # collar: none, a direct send needs a live connection; websocket_over_http2_spec.cr and direct_send_race_spec.cr drive it
     protected def send_frame_directly(stream : Stream, head : Bytes, payload : Bytes) : Bool
       return false if head.size > DIRECT_SEND_MAX_HEAD_BYTESIZE
-      payload_bytesize = head.size.to_i64 + payload.size
-      return false if payload_bytesize > Int32::MAX
+      # The DATA frame's payload: the WebSocket frame's header and payload.
+      data_bytesize = head.size.to_i64 + payload.size
+      return false if data_bytesize > Int32::MAX
       frame_head = Bytes.empty
       @lock.synchronize do
         check_stream_open(stream)
-        return false if @is_closing || @has_begun_teardown || @is_writing.get
+        return false if @is_closing || @has_begun_teardown || @is_writing.get || @streams.size > 1
         return false if stream.has_ended_response? || !stream.has_sent_headers?
         frame_head = direct_send_head
-        return false unless @core.take_data_frame_header_for_direct_send(stream.id, payload_bytesize.to_i32, frame_head)
+        return false unless @core.take_data_frame_header_for_direct_send(stream.id, data_bytesize.to_i32, frame_head)
         @is_writing.set(true)
         @is_write_pending.set(false)
       end
@@ -511,6 +515,9 @@ module Amber::HTTP2
     # flag is read, this fiber sees that flag, and then writes what waits
     # (or closes the connection) as any sender does.
     private def give_up_right_to_write_after_direct_send : Nil
+      # Clear, then read: read first, and a fiber that sets the flag between
+      # the read and the clear finds the right held and leaves its frames
+      # with no writer. No spec can force that interleaving.
       @is_writing.set(false)
       write_outbound if @is_write_pending.get
     end
@@ -1343,6 +1350,7 @@ module Amber::HTTP2
     # the flag set and writes what waits. No queued byte is left without a
     # writer.
     private def take_right_to_write : Bool
+      # Set, then read: the mirror of the direct sender's clear, then read.
       @is_write_pending.set(true)
       return false if @is_writing.get || @has_begun_teardown
       @is_writing.set(true)
