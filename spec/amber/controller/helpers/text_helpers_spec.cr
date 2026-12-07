@@ -89,6 +89,25 @@ module Amber::Controller::Helpers
         result.should contain "&lt;b&gt;"
         result.should contain "<mark>World</mark>"
       end
+
+      context "at the boundary: literal entity text and empty phrase on escaped characters" do
+        it "highlights literal entity text without breaking escaping and keeps entities intact for empty phrases" do
+          controller.highlight("a &amp; b", "amp").should eq "a &amp;<mark>amp</mark>; b"
+          controller.highlight("a&b", "").should eq "<mark></mark>a<mark></mark>&amp;<mark></mark>b<mark></mark>"
+          controller.highlight("<b>Hello</b>", "<b>").should eq "<mark>&lt;b&gt;</mark>Hello&lt;/b&gt;"
+        end
+      end
+
+      context "just past the boundary: phrase matching HTML entity names in escaped text" do
+        it "does not split escaped HTML entities when highlighting" do
+          controller.highlight("a & b", "amp").should eq "a &amp; b"
+          controller.highlight("a & b", "amp").should_not contain("<mark>")
+          controller.highlight("a < b", "lt").should eq "a &lt; b"
+          controller.highlight("a > b", "gt").should eq "a &gt; b"
+          controller.highlight("a \"b\"", "quot").should eq "a &quot;b&quot;"
+          controller.highlight("it's", "39").should eq "it&#39;s"
+        end
+      end
     end
 
     describe "#simple_format" do
