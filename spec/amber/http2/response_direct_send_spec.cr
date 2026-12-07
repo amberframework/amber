@@ -24,6 +24,9 @@ module ResponseDirectSendSpec
 
   # Lets the handler of "/hold" write its response.
   class_getter held_request_release = Channel(Nil).new(1)
+  # What the handler of "/late" was told when it wrote after its response
+  # ended.
+  class_getter late_write_errors = Channel(Exception?).new(1)
 
   {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
     class_getter parallel_context : Fiber::ExecutionContext::Parallel do
@@ -34,6 +37,8 @@ module ResponseDirectSendSpec
   # Serves:
   # - "/hold": waits for `held_request_release`, then answers `HELLO_BODY`;
   # - "/large": `LARGE_BODY_SIZE` bytes, past one DATA frame;
+  # - "/late": `HELLO_BODY`, ended at once, then a write on its stream
+  #   whose error goes to `late_write_errors`;
   # - any other path: `HELLO_BODY`.
   class Handler
     include HTTP::Handler
@@ -43,9 +48,27 @@ module ResponseDirectSendSpec
       ResponseDirectSendSpec.held_request_release.receive if path == "/hold"
       if path == "/large"
         context.response.write(Bytes.new(LARGE_BODY_SIZE, 'l'.ord.to_u8))
+      elsif path == "/late"
+        write_after_the_response_ended(context)
       else
         context.response.print(HELLO_BODY)
       end
+    end
+
+    # Ends the response (its bytes go out directly, with END_STREAM), then
+    # sends more bytes on its stream, as a fiber the handler started might
+    # after the handler returned.
+    private def write_after_the_response_ended(context : HTTP::Server::Context) : Nil
+      response = context.response.as?(Amber::HTTP2::StreamResponse) || raise "not an HTTP/2 response"
+      response.print(HELLO_BODY)
+      response.close
+      error = nil
+      begin
+        response.stream.send_response_body("late".to_slice, false)
+      rescue late_error
+        error = late_error
+      end
+      ResponseDirectSendSpec.late_write_errors.send(error)
     end
   end
 
@@ -439,6 +462,10 @@ describe Amber::HTTP2::ServeConnection do
           fail "the response was never written"
         end
         ResponseDirectSendSpec.starts_direct_response_send?(held_write).should be_true
+        # The direct sender holds the right to write, and nothing wants a
+        # writer yet.
+        connection.@is_writing.get.should be_true
+        connection.@is_write_pending.get.should be_false
         client.write_frame(H2::PingFrame.new(7_u64, ack: false))
         ResponseDirectSendSpec.wait_until { connection.@is_write_pending.get }.should be_true
         gated_socket.release_held_write
@@ -448,6 +475,21 @@ describe Amber::HTTP2::ServeConnection do
         ResponseDirectSendSpec.wait_until { client.ping_acknowledgment_count.get == 1 }.should be_true
         client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
         gated_socket.direct_response_send_count.should eq sends_before + 1
+      end
+    end
+
+    it "refuses bytes sent after a direct send ended the response" do
+      ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
+        ResponseDirectSendSpec.with_settled_client(port) do |client|
+          observed_socket, _connection = accepted.receive
+          sends_before = observed_socket.direct_response_send_count
+          stream_id = client.send_request("GET", "/late")
+          client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+          observed_socket.direct_response_send_count.should eq sends_before + 1
+          error = ResponseDirectSendSpec.late_write_errors.receive || fail("the late write raised nothing")
+          error.should be_a(Amber::HTTP2::StreamClosedError)
+          error.message.should eq "HTTP/2 stream #{stream_id} has already ended its response"
+        end
       end
     end
 
