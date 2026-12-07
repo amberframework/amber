@@ -185,6 +185,12 @@ module Amber::Mailer
     # A `DeliveryResult` indicating whether the delivery succeeded.
     def deliver : DeliveryResult
       email = build
+      # Checked here as well as in Amber's own adapters, so an adapter an
+      # application wrote is never handed an email Amber would refuse.
+      if refusal = email.delivery_refusal
+        return refusal
+      end
+
       adapter = Configuration.instance.build_adapter
       adapter.deliver(email)
     end

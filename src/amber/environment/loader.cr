@@ -120,6 +120,9 @@ module Amber::Environment
       # load, so a bad value fails the boot instead of every response.
       app_config.security_headers.validate!
 
+      # Reject an allowed WebSocket origin no browser could send, at boot.
+      app_config.websockets.validate!
+
       # Build a Settings instance backed by the AppConfig
       settings = build_settings_from_app_config(app_config)
       settings
@@ -150,7 +153,9 @@ module Amber::Environment
 
     # Build a backward-compatible Settings instance from an AppConfig.
     private def build_settings_from_app_config(app_config : Amber::Configuration::AppConfig) : Settings
-      settings = Settings.from_yaml("name: #{app_config.name}")
+      # The name goes through the YAML library, so whatever characters it
+      # holds, it stays one scalar value and can set no other key.
+      settings = Settings.from_yaml({"name" => app_config.name}.to_yaml)
       settings.name = app_config.name
       settings.host = app_config.server.host
       settings.port = app_config.server.port

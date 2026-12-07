@@ -185,6 +185,7 @@ module Amber
       private def respond_to_bad_request(context : HTTP::Server::Context, error : Exception, status : Int32) : Nil
         raise error if context.response.headers_sent?
 
+        UnsentResponseBody.discard(context)
         write_application_security_headers(context)
         context.response.status_code = status
         context.response.print(Amber::Controller::Error.new(context, error).bad_request)

@@ -22,8 +22,23 @@ module Amber::Router::Session
       new(adapter, cookies, session[:key].to_s, session[:expires].to_i)
     end
 
+    @session_id_from_request : String?
+
     def initialize(@adapter, @cookies, @key, @expires = 120)
-      @session_id = current_session || "#{key}:#{id}"
+      @session_id_from_request = current_session
+      @session_id = @session_id_from_request || "#{key}:#{id}"
+    end
+
+    def id_from_request : String?
+      @session_id_from_request
+    end
+
+    # Reads the adapter: a session that was destroyed or given a new id, in
+    # this process or any other that shares the adapter, or that expired,
+    # holds nothing under the id the cookie carried.
+    def id_from_request_live? : Bool
+      session_id = @session_id_from_request
+      !session_id.nil? && !adapter.empty?(session_id)
     end
 
     def id
@@ -34,9 +49,27 @@ module Amber::Router::Session
       @is_changed
     end
 
+    # Deletes the session's data and moves the visitor to a new session id,
+    # so the id of a destroyed session (a signed-out one, say) is never
+    # the id of a later session.
     def destroy
       @is_changed = true
+      end_websocket_connections
       adapter.destroy(session_id)
+      move_to_new_session_id
+    end
+
+    # The one place a session takes a new id.
+    private def move_to_new_session_id : Nil
+      @id = UUID.random.to_s
+      @session_id = "#{key}:#{@id}"
+    end
+
+    # Closes the WebSocket connections opened under this session's id; none
+    # of them can be recovered, by this visitor or by a copy of their cookie.
+    private def end_websocket_connections : Nil
+      Amber::WebSockets::ClientSockets.end_connections_of_session(@session_id_from_request)
+      Amber::WebSockets::ClientSockets.end_connections_of_session(@session_id)
     end
 
     def [](key : String | Symbol)
@@ -99,11 +132,11 @@ module Amber::Router::Session
     #
     # Returns the new session ID.
     def regenerate_id : String
+      end_websocket_connections
       old_session_id = @session_id
       old_data = adapter.to_hash(old_session_id)
 
-      @id = UUID.random.to_s
-      @session_id = "#{key}:#{@id}"
+      move_to_new_session_id
 
       # Copy data to new session
       adapter.batch_set(@session_id, old_data) unless old_data.empty?

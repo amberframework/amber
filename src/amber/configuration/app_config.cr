@@ -36,6 +36,9 @@ module Amber::Configuration
     @[YAML::Field(key: "security_headers")]
     property security_headers : SecurityHeadersConfig = SecurityHeadersConfig.new
 
+    @[YAML::Field(key: "websockets")]
+    property websockets : WebSocketsConfig = WebSocketsConfig.new
+
     @[YAML::Field(key: "secrets")]
     property secrets : Hash(String, String) = {} of String => String
 
@@ -131,6 +134,12 @@ module Amber::Configuration
 
       begin
         security_headers.validate!
+      rescue ex : Amber::Exceptions::ConfigurationError
+        list_of_errors.concat(ex.list_of_errors)
+      end
+
+      begin
+        websockets.validate!
       rescue ex : Amber::Exceptions::ConfigurationError
         list_of_errors.concat(ex.list_of_errors)
       end

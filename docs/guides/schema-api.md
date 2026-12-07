@@ -238,6 +238,10 @@ Supported formats include `email`, `url` or `uri`, `uuid`, `iso8601` or `datetim
 
 The default source is the request body. Set `source` when a value belongs elsewhere. Use `source_name` when the wire name is not a valid or idiomatic Crystal method name.
 
+A field is read from its declared source and from nowhere else. A `Header` field takes its value from the header only, so a client cannot supply it in the request body, and the same holds for `Path`, `Query` and `Cookie` fields. A body field with a `source_name` is read from that body key only. When the body or the query string carries a key with the name of a declared field that is not that field's source, a schema with `additional_properties false` answers 422 with an `unexpected_field` error for that key, and any other schema leaves the key out of the validated data. Headers and cookies the schema does not declare are not examined.
+
+After validation, `params` follows the same rule: a key that names a declared field (by its name or its `source_name`) is answered from the validated data only, through `params[...]`, `params[...]?`, `has_key?`, `fetch_all`, `json` and `to_h`. When validation left the field out, the key is absent, whatever the body or the query string carries under that name. `raw_params` and `params.to_unsafe_h` still return the request as it arrived.
+
 Put this schema in `src/schemas/show_pet_schema.cr`:
 
 ```crystal
