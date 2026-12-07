@@ -68,6 +68,8 @@ class HTTP2TestClient
   getter settings_received = Channel(Nil).new(8)
   # PING acknowledgments received from the server.
   getter ping_acknowledgment_count = Atomic(Int32).new(0)
+  # WINDOW_UPDATE frames received, the connection's and every stream's.
+  getter count_of_window_updates_received = Atomic(Int32).new(0)
   # DATA bytes received on all streams.
   getter received_data_bytesize = Atomic(Int32).new(0)
   # Whether the server's PINGs are answered as they arrive.
@@ -327,6 +329,7 @@ class HTTP2TestClient
         end
       end
     elsif frame.is_a?(H2::WindowUpdateFrame)
+      @count_of_window_updates_received.add(1)
       @window_lock.synchronize do
         if frame.stream_id == 0
           @connection_send_window += frame.increment
