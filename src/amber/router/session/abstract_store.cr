@@ -7,6 +7,14 @@ module Amber::Router::Session
     abstract def set_session
     abstract def current_session
 
+    # Gives the session a new id and keeps its data, and returns the new id.
+    # `HTTP::Server::Context#regenerate_session!` calls it at sign-in. A
+    # store that does not define it raises, so a sign-in never keeps its
+    # old id unnoticed.
+    def regenerate_id : String
+      raise NotImplementedError.new("#{self.class}#regenerate_id, which regenerate_session! needs: give the session a new id, keep its data and return the new id")
+    end
+
     # The session id this request's cookie carried when it arrived, or nil
     # when the request brought no session (or a session that has no id yet).
     # An id minted while the request is handled is not this: nothing has

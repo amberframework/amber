@@ -192,7 +192,8 @@ module Amber
       # The default is the id of the session the handshake's cookie carried.
       # So recovery belongs to one session: another visitor cannot recover
       # the connection, nor can anyone once that session is destroyed (at
-      # sign-out) or given a new id (`regenerate_session!` at sign-in). A
+      # sign-out) or given a new id (`regenerate_session!` at sign-in): its
+      # open sockets are closed with code 1008 at that moment. A
       # handshake that brought no session has no identity, nil, and nil
       # never matches: such a connection is not recoverable.
       #
@@ -281,6 +282,19 @@ module Amber
       # (see `BoundedProtocol#close`) and the cleanup still runs.
       protected def disconnect!
         @socket.close unless @socket.closed?
+      ensure
+        clean_up_after_disconnect
+      end
+
+      # Closes the socket with code 1008 (policy violation) because the
+      # session it belongs to has ended, then runs the disconnect cleanup.
+      # `ClientSockets.retire_recovery_identity` calls it from the request
+      # that ended the session, so a wire that fails while the close frame
+      # is written is logged and never fails that request.
+      protected def disconnect_for_retired_identity : Nil
+        @socket.close(HTTP::WebSocket::CloseCode::PolicyViolation, "Session ended") unless @socket.closed?
+      rescue ex : Exception
+        Log.debug(exception: ex) { "Socket #{@id} failed while closing for an ended session" }
       ensure
         clean_up_after_disconnect
       end

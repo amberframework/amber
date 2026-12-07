@@ -46,17 +46,22 @@ module Amber::Router::Session
     # the id of a later session.
     def destroy
       @is_changed = true
-      forget_connections_to_recover
+      end_websocket_connections
       adapter.destroy(session_id)
+      move_to_new_session_id
+    end
+
+    # The one place a session takes a new id.
+    private def move_to_new_session_id : Nil
       @id = UUID.random.to_s
       @session_id = "#{key}:#{@id}"
     end
 
-    # A WebSocket connection that disconnected under this session's id can
-    # no longer be recovered, by this visitor or by a copy of their cookie.
-    private def forget_connections_to_recover : Nil
-      Amber::WebSockets::ClientSockets.forget_disconnected_connections_of(@session_id_from_request)
-      Amber::WebSockets::ClientSockets.forget_disconnected_connections_of(@session_id)
+    # Closes the WebSocket connections opened under this session's id; none
+    # of them can be recovered, by this visitor or by a copy of their cookie.
+    private def end_websocket_connections : Nil
+      Amber::WebSockets::ClientSockets.retire_recovery_identity(@session_id_from_request)
+      Amber::WebSockets::ClientSockets.retire_recovery_identity(@session_id)
     end
 
     def [](key : String | Symbol)
@@ -119,12 +124,11 @@ module Amber::Router::Session
     #
     # Returns the new session ID.
     def regenerate_id : String
-      forget_connections_to_recover
+      end_websocket_connections
       old_session_id = @session_id
       old_data = adapter.to_hash(old_session_id)
 
-      @id = UUID.random.to_s
-      @session_id = "#{key}:#{@id}"
+      move_to_new_session_id
 
       # Copy data to new session
       adapter.batch_set(@session_id, old_data) unless old_data.empty?

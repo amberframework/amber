@@ -16,6 +16,10 @@ module Amber
       @@disconnected_connections = Hash(String, DisconnectedConnection).new
       @@disconnected_mutex = Mutex.new
 
+      # Recovery identities whose session was destroyed or given a new id,
+      # with the time that happened. See `retire_recovery_identity`.
+      @@retired_recovery_identities = Hash(String, Time).new
+
       # Maximum number of messages to buffer per disconnected connection.
       @@max_message_buffer_size : Int32 = ClientSocket::DEFAULT_MESSAGE_BUFFER_SIZE
 
@@ -58,6 +62,8 @@ module Amber
         return if recovery_identity.nil?
 
         @@disconnected_mutex.synchronize do
+          return if retired?(recovery_identity)
+
           @@disconnected_connections[client_socket.connection_id] = DisconnectedConnection.new(
             connection_id: client_socket.connection_id,
             disconnected_at: Time.utc,
@@ -105,6 +111,8 @@ module Amber
         return nil if recovery_identity.nil?
 
         @@disconnected_mutex.synchronize do
+          return nil if retired?(recovery_identity)
+
           entry = @@disconnected_connections[connection_id]?
           return nil unless entry
           if Time.utc - entry.disconnected_at >= @@reconnect_window
@@ -118,17 +126,34 @@ module Amber
         end
       end
 
-      # Forgets every disconnected connection recorded for *recovery_identity*,
-      # so none of them can be recovered from this moment. The session stores
-      # call it with a session's id when the session is destroyed or given a
-      # new id: a copy of the cookie from before then names an id that owns
-      # nothing.
-      def forget_disconnected_connections_of(recovery_identity : String?) : Nil
+      # Ends everything *recovery_identity* owns, from this moment. The
+      # session stores call it with a session's id when the session is
+      # destroyed or given a new id. Every open socket whose
+      # `ClientSocket#recovery_identity` equals it is closed with code 1008
+      # (policy violation), every disconnected connection recorded for it is
+      # forgotten, and for one reconnection window nothing is recorded for it
+      # and nothing is recovered with it. A copy of the cookie from before
+      # then names an id that owns nothing.
+      def retire_recovery_identity(recovery_identity : String?) : Nil
         return if recovery_identity.nil?
 
         @@disconnected_mutex.synchronize do
+          now = Time.utc
+          @@retired_recovery_identities.reject! { |_identity, retired_at| now - retired_at >= @@reconnect_window }
+          @@retired_recovery_identities[recovery_identity] = now
           @@disconnected_connections.reject! { |_connection_id, entry| entry.recovery_identity == recovery_identity }
         end
+
+        @@client_sockets.values.each do |client_socket|
+          client_socket.disconnect_for_retired_identity if client_socket.recovery_identity == recovery_identity
+        end
+      end
+
+      # Whether *recovery_identity* was retired within the reconnection
+      # window. Call it holding `@@disconnected_mutex`.
+      private def retired?(recovery_identity : String) : Bool
+        retired_at = @@retired_recovery_identities[recovery_identity]?
+        !retired_at.nil? && Time.utc - retired_at < @@reconnect_window
       end
 
       # Returns whether a disconnected connection exists for the given connection_id.
@@ -152,6 +177,7 @@ module Amber
       def clear_disconnected_connections
         @@disconnected_mutex.synchronize do
           @@disconnected_connections.clear
+          @@retired_recovery_identities.clear
         end
       end
     end

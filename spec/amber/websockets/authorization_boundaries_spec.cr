@@ -225,6 +225,33 @@ private def disconnected_session_connection(handler : HTTP::Handler, resource : 
   connection_id
 end
 
+# A `SessionBoundSocket` that is connected and stays open, as the browser
+# tab of the visitor who sends *cookie* holds it. Returns the socket and the
+# wire the server writes to.
+private def open_session_socket(cookie : String?) : {SessionBoundSocket, IO::Memory}
+  headers = HTTP::Headers.new
+  headers["Cookie"] = cookie if cookie
+  wire = IO::Memory.new
+  socket = SessionBoundSocket.new(HTTP::WebSocket.new(wire), create_context(HTTP::Request.new("GET", "/", headers)))
+  Amber::WebSockets::ClientSockets.add_client_socket(socket)
+  {socket, wire}
+end
+
+# The close codes the server wrote to *wire*.
+private def close_codes_written_to(wire : IO::Memory) : Array(Int32)
+  reader = HTTP::WebSocket::Protocol.new(IO::Memory.new(wire.to_slice.dup), masked: true, sync_close: false)
+  list_of_codes = [] of Int32
+  buffer = Bytes.new(4096)
+  loop do
+    received_packet = reader.receive(buffer)
+    next unless received_packet.opcode.close?
+    list_of_codes << IO::ByteFormat::NetworkEndian.decode(UInt16, buffer[0, 2]).to_i
+  rescue IO::Error
+    break
+  end
+  list_of_codes
+end
+
 private def text_frames_on_reconnect(handler : HTTP::Handler, resource : String, connection_id : String, cookie : String?) : Array(String)
   headers = HTTP::Headers.new
   headers["Cookie"] = cookie if cookie
@@ -480,6 +507,63 @@ module Amber
 
             text_frames_on_reconnect(handler, "/authz/copy_before_rotation_#{store}", connection_id, cookie).should be_empty
             Amber::WebSockets::ClientSockets.has_disconnected_connection?(connection_id).should be_false
+          end
+        end
+      end
+
+      %w(signed_cookie adapter).each do |store|
+        it "closes a socket that is open at sign-out with code 1008, and the cookie from before recovers nothing (#{store} sessions)" do
+          with_session_store(store) do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/open_at_sign_out_#{store}", SessionBoundSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            socket, wire = open_session_socket(cookie)
+
+            cookie_after_request(cookie, &.session.destroy)
+
+            socket.socket.closed?.should be_true
+            close_codes_written_to(wire).should eq [1008]
+            Amber::WebSockets::ClientSockets.has_disconnected_connection?(socket.connection_id).should be_false
+            text_frames_on_reconnect(handler, "/authz/open_at_sign_out_#{store}", socket.connection_id, cookie).should be_empty
+          end
+        end
+
+        it "closes a socket that is open when the session gets a new id (#{store} sessions)" do
+          with_session_store(store) do
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            socket, wire = open_session_socket(cookie)
+
+            cookie_after_request(cookie, &.regenerate_session!)
+
+            close_codes_written_to(wire).should eq [1008]
+            Amber::WebSockets::ClientSockets.has_disconnected_connection?(socket.connection_id).should be_false
+          end
+        end
+
+        it "records nothing for a connection of the ended session that closes after sign-out (#{store} sessions)" do
+          with_session_store(store) do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/closes_after_sign_out_#{store}", SessionBoundSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            cookie_after_request(cookie, &.session.destroy)
+
+            # A connection made with the old cookie after sign-out, closing later.
+            connection_id = disconnected_session_connection(handler, "/authz/closes_after_sign_out_#{store}", cookie)
+
+            Amber::WebSockets::ClientSockets.has_disconnected_connection?(connection_id).should be_false
+            text_frames_on_reconnect(handler, "/authz/closes_after_sign_out_#{store}", connection_id, cookie).should be_empty
+          end
+        end
+
+        it "recovers a connection of the session a fresh sign-in starts (#{store} sessions)" do
+          with_session_store(store) do
+            handler = Amber::WebSockets::Server.create_endpoint("/authz/fresh_sign_in_#{store}", SessionBoundSocket)
+            cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
+            cookie_after_sign_out = cookie_after_request(cookie, &.session.destroy)
+            cookie_after_sign_in = cookie_after_request(cookie_after_sign_out) { |context| context.session["user_id"] = "7" }
+            cookie_after_sign_in.should_not eq cookie
+
+            connection_id = disconnected_session_connection(handler, "/authz/fresh_sign_in_#{store}", cookie_after_sign_in)
+
+            text_frames_on_reconnect(handler, "/authz/fresh_sign_in_#{store}", connection_id, cookie_after_sign_in).should eq ["missed"]
           end
         end
       end

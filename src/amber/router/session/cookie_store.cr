@@ -93,24 +93,24 @@ module Amber::Router::Session
     # Empties the session, its id included, and marks it changed so the
     # empty session replaces the visitor's cookie.
     def destroy
-      forget_connections_to_recover
+      end_websocket_connections
       session.clear
     end
 
     # Gives the session a new id and keeps its data. Call it (through
     # `HTTP::Server::Context#regenerate_session!`) after sign-in.
     def regenerate_id : String
-      forget_connections_to_recover
+      end_websocket_connections
       new_id = UUID.random.to_s
       session["id"] = new_id
       new_id
     end
 
-    # A WebSocket connection that disconnected under this session's id can
-    # no longer be recovered, by this visitor or by a copy of their cookie.
-    private def forget_connections_to_recover : Nil
-      Amber::WebSockets::ClientSockets.forget_disconnected_connections_of(@id_from_request)
-      Amber::WebSockets::ClientSockets.forget_disconnected_connections_of(session["id"])
+    # Closes the WebSocket connections opened under this session's id; none
+    # of them can be recovered, by this visitor or by a copy of their cookie.
+    private def end_websocket_connections : Nil
+      Amber::WebSockets::ClientSockets.retire_recovery_identity(@id_from_request)
+      Amber::WebSockets::ClientSockets.retire_recovery_identity(session["id"])
     end
 
     def update(hash : Hash(String | Symbol, String))

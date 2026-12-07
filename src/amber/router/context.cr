@@ -57,17 +57,12 @@ class HTTP::Server::Context
   # Regenerates the session ID to prevent session fixation attacks.
   # This should be called after successful authentication or privilege escalation.
   # The session keeps its data under the new id. A WebSocket connection
-  # that disconnected under the old id can no longer be recovered.
+  # opened under the old id is closed with code 1008 and can no longer be
+  # recovered.
   def regenerate_session!
     # Reads the session, so a sign-in action that calls this before it has
     # touched the session still gets a new id.
-    store = session
-    case store
-    when Amber::Router::Session::AdapterSessionStore
-      store.regenerate_id
-    when Amber::Router::Session::CookieStore
-      store.regenerate_id
-    end
+    session.regenerate_id
   end
 
   def flash
