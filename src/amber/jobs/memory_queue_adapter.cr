@@ -129,9 +129,17 @@ module Amber::Jobs
       @mutex.synchronize do
         if envelope = @all_envelopes[id]?
           envelope.mark_as_completed
-          @completed[id] = envelope
-          @failed.delete(id)
+          store_completed(envelope)
         end
+      end
+    end
+
+    # Records a completed job from the envelope the worker ran, keeping its
+    # attempt count. A job that `clear` removed while it ran stays removed.
+    def record_completed_job(envelope : JobEnvelope) : Nil
+      @mutex.synchronize do
+        envelope.mark_as_completed
+        store_completed(envelope)
       end
     end
 
@@ -140,6 +148,7 @@ module Amber::Jobs
       @mutex.synchronize do
         if envelope = @all_envelopes[id]?
           envelope.mark_as_failed(error)
+          @all_envelopes[id] = envelope
           @failed[id] = envelope
         end
       end
@@ -153,6 +162,7 @@ module Amber::Jobs
       @mutex.synchronize do
         if envelope = @failed.delete(id)
           envelope.status = JobEnvelope::Status::Pending
+          @all_envelopes[id] = envelope
           queue = ensure_queue(envelope.queue)
           queue.push(envelope)
         end
@@ -173,14 +183,30 @@ module Amber::Jobs
       end
     end
 
-    # Marks a job as dead. Called when a job has exceeded its max retries.
+    # Marks a job as dead by its ID. Called when a job has exceeded its max
+    # retries or cannot be deserialized.
     def mark_dead(id : String, error : String) : Nil
       @mutex.synchronize do
         if envelope = @all_envelopes[id]?
           envelope.mark_as_dead(error)
-          @dead[id] = envelope
-          @failed.delete(id)
+          store_dead(envelope)
         end
+      end
+    end
+
+    # Records a dead job from the envelope the worker ran, keeping its
+    # attempt count. A job that `clear` removed while it ran stays removed.
+    def record_dead_job(envelope : JobEnvelope, error : String) : Nil
+      @mutex.synchronize do
+        envelope.mark_as_dead(error)
+        store_dead(envelope)
+      end
+    end
+
+    # Moves every scheduled job whose time has come into its queue.
+    def promote_due_jobs : Nil
+      @mutex.synchronize do
+        promote_scheduled_jobs
       end
     end
 
@@ -222,6 +248,23 @@ module Amber::Jobs
         @dead.clear
         @all_envelopes.clear
       end
+    end
+
+    # `JobEnvelope` is a struct, so each changed copy is written back to
+    # every collection that tracks it. A job no longer tracked (removed by
+    # `clear`) is left out. Call these inside `@mutex`.
+    private def store_completed(envelope : JobEnvelope) : Nil
+      return unless @all_envelopes.has_key?(envelope.id)
+      @all_envelopes[envelope.id] = envelope
+      @completed[envelope.id] = envelope
+      @failed.delete(envelope.id)
+    end
+
+    private def store_dead(envelope : JobEnvelope) : Nil
+      return unless @all_envelopes.has_key?(envelope.id)
+      @all_envelopes[envelope.id] = envelope
+      @dead[envelope.id] = envelope
+      @failed.delete(envelope.id)
     end
 
     # Promotes any scheduled jobs that are now ready to run into their queues.
