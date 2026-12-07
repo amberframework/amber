@@ -244,6 +244,66 @@ The SMTP protocol flow is:
 8. Send the MIME message
 9. Send QUIT
 
+Every reply from the server is read as RFC 5321 defines it, including replies
+of several lines and a reply that is three digits alone. The adapter waits
+`connect_timeout` (30 seconds) for the connection and `read_timeout` and
+`write_timeout` (5 minutes each) for each read and write; pass other values
+to `SMTPAdapter.new`. A server that stops answering fails the delivery when
+the timeout passes. Once the server has accepted the message, the delivery
+counts as successful whatever the server answers to QUIT.
+
+### What an email may hold
+
+The message is checked before anything is sent. `Email#validate!` and
+`Email#to_mime` raise `Amber::Mailer::InvalidEmailError`, and `deliver`
+returns a failed `DeliveryResult` ("Email was not sent: ...") when:
+
+- an address is anything other than exactly one mailbox;
+- the email has no recipients;
+- the subject, a custom header's value or an attachment's file name holds a
+  carriage return, a line feed or a NUL character;
+- a custom header's name is not a header name (printable ASCII without `:`,
+  at most 64 characters), or is one the mailer writes itself (`From`, `To`,
+  `Cc`, `Bcc`, `Reply-To`, `Subject`, `Date`, `Sender`, `MIME-Version`,
+  `Content-Type`, `Content-Transfer-Encoding`);
+- an attachment's media type is not `type/subtype`.
+
+Every adapter applies the same check: `MemoryAdapter` refuses, and stores
+nothing, exactly where `SMTPAdapter` refuses without opening a connection, so
+a test on the memory adapter sees the result production would give.
+`Base#deliver` runs the check before it hands the email to any adapter,
+including one you wrote. `SMTPAdapter` also refuses a `helo_domain` that is
+not a domain name or an address literal.
+
+One string is one mailbox, in one of these forms:
+
+```text
+alice@example.com
+<alice@example.com>
+Alice Smith <alice@example.com>
+"Smith, Alice" <alice@example.com>
+```
+
+The address is `name@domain` in ASCII. A string holding a comma, a semicolon,
+a group, a comment, a second address or a quoted local part is refused. To
+send to several people, pass several entries: `to: ["a@example.com", "b@example.com"]` on an
+`Email`, or `.to("a@example.com", "b@example.com")` on a mailer.
+
+Pass user input to `subject`, `header` and the address methods as it is: a
+value that would add a header, a recipient or an SMTP command is refused, not
+rewritten.
+
+The headers and the SMTP envelope are written from the same parsed mailboxes,
+so they always name the same people (Bcc recipients appear in the envelope
+only). A display name holding punctuation is written as a quoted string, and
+one outside ASCII as RFC 2047 encoded words, as are a subject or a custom
+header outside ASCII. Header lines are folded at 78 characters and never pass
+998. An attachment file name outside ASCII is written in the RFC 2231 form.
+Text and HTML bodies are written as quoted-printable (RFC 2045) with CRLF
+line breaks, so a `=` in a link arrives as the reader's mail program expects.
+
+`InvalidEmailError` and `SMTPError` both inherit from `Amber::Mailer::Error`.
+
 ### Writing a Custom Adapter
 
 Inherit from `Amber::Mailer::DeliveryAdapter` and implement the `deliver` method:
@@ -382,4 +442,6 @@ SendEmailJob.new(user_name: user.name, user_email: user.email).enqueue
 - `src/amber/mailer/memory_adapter.cr` -- In-memory adapter for testing
 - `src/amber/mailer/smtp_adapter.cr` -- SMTP delivery adapter
 - `src/amber/mailer/mime.cr` -- MIME message builder
+- `src/amber/mailer/header_field.cr` -- Header and envelope value checks and encoding
+- `src/amber/mailer/quoted_printable.cr` -- Quoted-printable body encoding
 - `src/amber/mailer/configuration.cr` -- Mailer configuration singleton

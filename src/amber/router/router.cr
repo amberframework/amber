@@ -95,9 +95,26 @@ module Amber
       # HTTP/2 (an extended CONNECT, RFC 8441) is matched as the GET an
       # HTTP/1.1 handshake is, so it reaches the same HTTP route and is held
       # to the same request constraint.
+      #
+      # HTTP method names are case-sensitive (RFC 9110, section 9.1), and a
+      # route drawn with `delete` answers the method `DELETE`. A request
+      # whose method has a lowercase letter, such as `delete`, is a different
+      # method and matches no route.
       def match_by_request(request)
         http_verb = request.opens_websocket_over_http2? ? "GET" : request.method
+        return RoutedResult(Route).new(nil) unless names_a_routable_method?(http_verb)
+
         match(http_verb, request.path, request)
+      end
+
+      private LOWERCASE_A = 'a'.ord.to_u8
+      private LOWERCASE_Z = 'z'.ord.to_u8
+
+      private def names_a_routable_method?(request_method : String) : Bool
+        request_method.each_byte do |byte|
+          return false if LOWERCASE_A <= byte <= LOWERCASE_Z
+        end
+        true
       end
 
       def match_by_controller_action(controller, action)

@@ -213,7 +213,9 @@ html = Amber::Markdown.to_html("<script>alert('xss')</script>", options)
 # HTML blocks are replaced with: <!-- raw HTML omitted -->
 ```
 
-Additionally, links and images with potentially unsafe protocols (e.g., `javascript:`) have their destinations removed.
+Safe mode also decides which link and image destinations are kept. A relative destination (`/path`, `page.html`, `#section`, `?page=2`) is kept. A destination with a scheme is kept when the scheme is `http`, `https`, `mailto`, `tel` or `ftp`, and a link or an image may also use a `data:` URL holding a PNG, GIF, JPEG or WebP image. Every other scheme (`javascript:`, `vbscript:`, `file:`, other `data:` URLs, and any scheme not listed) has its destination removed: the link is written as `<a>` with no `href`, and the image as `<img src="">`, with its alt text and title kept as attribute values.
+
+Numeric character references follow CommonMark: `&#` with 1 to 7 decimal digits or `&#x` with 1 to 6 hexadecimal digits, ending in `;`. Anything else stays as written. Amber's Markdown extends the standard library's `HTML` module with `HTML.decode_entities`, so this rule also applies to an application that calls `HTML.decode_entities` itself.
 
 ## Base URL for Relative Links
 

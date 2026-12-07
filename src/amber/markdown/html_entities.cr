@@ -12,7 +12,14 @@ module Amber::Markdown::HTMLEntities
   end
 
   module Decoder
-    REGEX = /&(?:([a-zA-Z0-9]{2,32};)|(#[xX][\da-fA-F]+;?|#\d+;?))/
+    # A numeric character reference is `&#` plus 1 to 7 decimal digits, or
+    # `&#x` plus 1 to 6 hexadecimal digits, and always ends with `;`
+    # (CommonMark 0.31, section 2.5). The digit limits keep every match
+    # inside `Int32`, and the required `;` keeps `&#5` literal text.
+    REGEX = /&(?:([a-zA-Z0-9]{2,32};)|(#[xX][\da-fA-F]{1,6};|#\d{1,7};))/
+
+    MAX_CODEPOINT         = 0x10FFFF
+    REPLACEMENT_CHARACTER = "�"
 
     def self.decode(source)
       source.gsub(REGEX) do |chars|
@@ -24,11 +31,11 @@ module Amber::Markdown::HTMLEntities
       if chars[0] == '#'
         if chars.size > 1
           if chars[1].downcase == 'x'
-            if chars.size > 2
-              return decode_codepoint(chars[2..-1].to_i(16))
+            if codepoint = chars[2..-1].to_i?(16)
+              return decode_codepoint(codepoint)
             end
-          else
-            return decode_codepoint(chars[1..-1].to_i(10))
+          elsif codepoint = chars[1..-1].to_i?(10)
+            return decode_codepoint(codepoint)
           end
         end
       else
@@ -42,7 +49,8 @@ module Amber::Markdown::HTMLEntities
     end
 
     def self.decode_codepoint(codepoint)
-      return "\uFFFD" if codepoint >= 0xD800 && codepoint <= 0xDFFF || codepoint > 0x10FFF
+      return REPLACEMENT_CHARACTER if codepoint <= 0 || codepoint > MAX_CODEPOINT
+      return REPLACEMENT_CHARACTER if codepoint >= 0xD800 && codepoint <= 0xDFFF
 
       if decoded = Amber::Markdown::HTMLEntities::DECODE_MAPPINGS[codepoint]?
         codepoint = decoded

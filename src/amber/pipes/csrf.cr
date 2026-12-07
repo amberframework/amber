@@ -6,10 +6,14 @@ module Amber
     # The CSRF Handler adds support for Cross Site Request Forgery.
     class CSRF < Base
       CHECK_METHODS = %w(PUT POST PATCH DELETE)
-      HEADER_KEY    = "X-CSRF-TOKEN"
-      PARAM_KEY     = "_csrf"
-      CSRF_KEY      = "csrf.token"
-      TOKEN_LENGTH  = 32
+      # The only methods that pass without a token. HTTP method names are
+      # case-sensitive (RFC 9110, section 9.1), so the match is exact and
+      # every other method, known or not, must carry a valid token.
+      UNCHECKED_METHODS = %w(GET HEAD OPTIONS TRACE CONNECT)
+      HEADER_KEY        = "X-CSRF-TOKEN"
+      PARAM_KEY         = "_csrf"
+      CSRF_KEY          = "csrf.token"
+      TOKEN_LENGTH      = 32
 
       class_property token_strategy : PersistentToken | RefreshableToken = PersistentToken
 
@@ -22,7 +26,7 @@ module Amber
       end
 
       def valid_http_method?(context)
-        !CHECK_METHODS.includes?(context.request.method)
+        UNCHECKED_METHODS.includes?(context.request.method)
       end
 
       def self.token(context)

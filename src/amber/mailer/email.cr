@@ -82,7 +82,73 @@ module Amber::Mailer
     def all_recipients : Array(String)
       to + cc + bcc
     end
+
+    # The From address as one mailbox. Raises `InvalidEmailError` when `from`
+    # is not exactly one mailbox.
+    def sender_mailbox : Mailbox
+      Mailbox.parse(from, "The From address")
+    end
+
+    # Each To entry as one mailbox. Raises `InvalidEmailError` when an entry
+    # is not exactly one mailbox.
+    def list_of_to_mailboxes : Array(Mailbox)
+      to.map { |entry| Mailbox.parse(entry, "A To address") }
+    end
+
+    # Each Cc entry as one mailbox.
+    def list_of_cc_mailboxes : Array(Mailbox)
+      cc.map { |entry| Mailbox.parse(entry, "A Cc address") }
+    end
+
+    # Each Bcc entry as one mailbox.
+    def list_of_bcc_mailboxes : Array(Mailbox)
+      bcc.map { |entry| Mailbox.parse(entry, "A Bcc address") }
+    end
+
+    # The Reply-To address as one mailbox, when the email has one.
+    def reply_to_mailbox : Mailbox?
+      address = reply_to
+      return nil unless address
+      Mailbox.parse(address, "The Reply-To address")
+    end
+
+    # The sender and recipients SMTP is given, taken from the same parsed
+    # mailboxes the headers are written from, so the envelope and the
+    # headers always name the same people.
+    #
+    # Raises `InvalidEmailError` when an address is not exactly one mailbox
+    # or the email has no recipients.
+    def envelope : Envelope
+      list_of_recipients = (list_of_to_mailboxes + list_of_cc_mailboxes + list_of_bcc_mailboxes).map(&.to_envelope)
+      raise InvalidEmailError.new("The email has no recipients") if list_of_recipients.empty?
+      Envelope.new(sender_mailbox.to_envelope, list_of_recipients)
+    end
+
+    # Checks everything that is written into the message's headers and the
+    # SMTP envelope: every address is exactly one mailbox, there is at least
+    # one recipient, and the subject, custom headers and attachment names
+    # and media types are free of line breaks and well formed.
+    #
+    # Raises `InvalidEmailError` naming the first field that fails.
+    def validate! : Nil
+      envelope
+      MimeBuilder.check_headers(self)
+    end
+
+    # The failed result every delivery adapter returns for an email that
+    # `validate!` refuses, or `nil` when the email may be delivered. Each
+    # adapter Amber ships asks this first, and so does `Base#deliver`, so an
+    # email is refused the same way whichever adapter is configured.
+    def delivery_refusal : DeliveryResult?
+      validate!
+      nil
+    rescue ex : InvalidEmailError
+      DeliveryResult.new(is_successful: false, error: "Email was not sent: #{ex.message}")
+    end
   end
+
+  # The sender and recipient addresses of an SMTP envelope (RFC 5321).
+  record Envelope, sender : String, list_of_recipients : Array(String)
 
   # Represents the result of an email delivery attempt.
   #
