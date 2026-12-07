@@ -146,10 +146,12 @@ module Amber::Jobs
   # `is_auto_start_enabled` is true in the configuration (`jobs.auto_start`
   # in the YAML). Calling it while the system is running does nothing.
   #
-  # Raises `Amber::Exceptions::ConfigurationError` when the configuration
-  # cannot run (for example `jobs.workers: 0`). The system then stays
-  # stopped, with no worker left running, so a later `start` with a valid
-  # configuration starts it.
+  # Raises the error that stopped it: for example
+  # `Amber::Exceptions::ConfigurationError` when the settings cannot run
+  # (`jobs.workers: 0`), `ArgumentError` when `configuration.adapter` names
+  # an adapter Amber cannot build, or whatever a custom adapter, worker or
+  # scheduler raises. The system then stays stopped, with no worker left
+  # running, so a later `start` with a valid configuration starts it.
   def self.start : Nil
     @@lifecycle_mutex.synchronize do
       start_unless_running
