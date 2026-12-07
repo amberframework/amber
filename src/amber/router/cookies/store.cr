@@ -99,6 +99,7 @@ module Amber::Router::Cookies
       return unless @cookies.has_key?(name)
 
       value = @cookies.delete(name)
+      @set_cookies.delete(name)
       @delete_cookies[name] = HTTP::Cookie.new(name, "", path, ::Time.unix(0), domain)
       value
     end
@@ -122,11 +123,16 @@ module Amber::Router::Cookies
       !@set_cookies.empty? || !@delete_cookies.empty?
     end
 
+    # Adds a `Set-Cookie` header for every cookie waiting to be set or
+    # expired, once: a cookie written here is no longer waiting, so a second
+    # call adds nothing for it.
     def write(headers)
       cookies = [] of String
       @set_cookies.each { |_, cookie| cookies << cookie.to_set_cookie_header if write_cookie?(cookie) }
       @delete_cookies.each { |_, cookie| cookies << cookie.to_set_cookie_header }
-      headers.add("Set-Cookie", cookies)
+      headers.add("Set-Cookie", cookies) unless cookies.empty?
+      @set_cookies.clear
+      @delete_cookies.clear
     end
 
     def write_cookie?(cookie)

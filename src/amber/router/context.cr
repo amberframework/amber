@@ -141,6 +141,16 @@ class HTTP::Server::Context
     request.route.call(self)
   end
 
+  # Writes the cookies an action set or deleted on a pipeline that has no
+  # `Amber::Pipe::Session` to write them. After that pipe has run, nothing
+  # is waiting and this adds nothing.
+  private def write_cookies_still_waiting : Nil
+    cookie_jar = @cookies
+    return unless cookie_jar
+
+    cookie_jar.write(response.headers) if cookie_jar.has_cookies_to_write?
+  end
+
   protected def finalize_response!
     {% if flag?(:amber_bench_legacy_keep_alive_headers) %}
       response.headers["Connection"] = "Keep-Alive"
@@ -149,6 +159,7 @@ class HTTP::Server::Context
     unless response.headers[CONTENT_TYPE]?
       response.headers[CONTENT_TYPE] = Amber::Support::MimeTypes.mime_type(format, "text/html")
     end
+    write_cookies_still_waiting
     response.print(@content) unless request.method == "HEAD"
   end
 end

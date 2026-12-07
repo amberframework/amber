@@ -34,9 +34,15 @@ module Amber::Router::Session
       @is_changed
     end
 
+    # Deletes everything stored for this session and gives the visitor a new
+    # session id. The id in the cookie they held names nothing afterward, so
+    # a copy of that cookie reads an empty session, and whatever is stored
+    # next (a sign-in, a CSRF token) goes under an id no earlier cookie holds.
     def destroy
-      @is_changed = true
       adapter.destroy(session_id)
+      @id = UUID.random.to_s
+      @session_id = "#{key}:#{@id}"
+      @is_changed = true
     end
 
     def [](key : String | Symbol)

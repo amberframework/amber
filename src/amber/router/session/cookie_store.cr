@@ -21,8 +21,13 @@ module Amber::Router::Session
 
     # Returns `true` when the session was marked changed or holds different
     # values than its cookie did.
-    def changed : Bool
+    def changed? : Bool
       @changed || @store != @loaded_values
+    end
+
+    @[Deprecated("Use `#changed?`")]
+    def changed : Bool
+      changed?
     end
 
     def []=(key : String | Symbol, value)
@@ -79,7 +84,7 @@ module Amber::Router::Session
     end
 
     def changed?
-      session.changed
+      session.changed?
     end
 
     def destroy
