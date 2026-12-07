@@ -7,21 +7,30 @@ module Amber
       def create_endpoint(path, app_socket)
         Log.info { "Socket listening at #{path}" }
         Handler.new(path) do |socket, context|
-          # Check for a reconnection attempt via query parameter
+          # A client that reconnects names its earlier connection in the query.
+          # The name is only kept here: every connection starts under an id
+          # of its own, so `on_connect` never runs under an id its client
+          # chose, and takes the earlier id (below) once it is authorized
+          # and its owner matches.
           reconnection_id = context.request.query_params["connection_id"]?
+          instance = app_socket.new(socket, context)
+
+          # A refused connection is closed and nothing else happens to it: it
+          # is never registered, reads no message, recovers nothing and gets
+          # no `on_disconnect`.
+          unless connection_authorized?(instance)
+            socket.close(HTTP::WebSocket::CloseCode::PolicyViolation, "Unauthorized")
+            next
+          end
+
           recovered = nil
-
           if reconnection_id
-            recovered = ClientSockets.recover_connection(reconnection_id)
+            # Not this client's to recover (another owner, no owner, or
+            # another connection took it first): it continues as the new
+            # connection it already is, and the entry stays for its owner.
+            recovered = ClientSockets.recover_connection(reconnection_id, instance.recovery_identity)
+            instance.adopt_connection_id(reconnection_id) if recovered
           end
-
-          if recovered && reconnection_id
-            instance = app_socket.new(socket, context, reconnection_id.not_nil!)
-          else
-            instance = app_socket.new(socket, context)
-          end
-
-          socket.close && next unless instance.authorized?
 
           ClientSockets.add_client_socket(instance)
 
@@ -57,6 +66,17 @@ module Amber
         end
       end
 
+      # Whether *instance*'s `on_connect` accepts the connection. An
+      # `on_connect` that raises refuses it, and the error goes to the
+      # socket's `handle_error`.
+      private def connection_authorized?(instance) : Bool
+        instance.authorized? ? true : false
+      rescue ex : Exception
+        Log.error(exception: ex) { "on_connect raised; the connection is refused" }
+        instance.handle_error(ex, "on_connect")
+        false
+      end
+
       # Upgrades socket routes like `HTTP::WebSocketHandler`, but reads every
       # connection through a `BoundedProtocol`, so each message is capped at
       # `Amber.settings.params.max_websocket_message_bytes` while it arrives,
@@ -78,6 +98,14 @@ module Amber
           return call_next(context) unless is_over_http2 || websocket_upgrade_request?(request)
 
           response = context.response
+          # Before anything is switched: a page of another site may not open
+          # this socket with the visitor's cookies (see `HandshakeOrigin`).
+          unless HandshakeOrigin.new(Amber.settings.websockets).allows?(request)
+            Log.warn { "Refused a WebSocket handshake at #{@path} from origin #{request.headers["Origin"]?.inspect}" }
+            response.respond_with_status(:forbidden)
+            return
+          end
+
           version = request.headers["Sec-WebSocket-Version"]?
           unless version == HTTP::WebSocket::Protocol::VERSION
             response.status = :upgrade_required

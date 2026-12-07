@@ -168,6 +168,13 @@ module Amber
         end
       end
 
+      # Takes the `connection_id` of the earlier connection this one has
+      # recovered, so the client keeps the id it knows. Called only after
+      # `ClientSockets.recover_connection` handed the entry over.
+      protected def adopt_connection_id(connection_id : String) : Nil
+        @connection_id = connection_id
+      end
+
       # Authentication and authorization can happen here
       def on_connect : Bool
         true
@@ -175,6 +182,37 @@ module Amber
 
       # On socket disconnect functionality
       def on_disconnect; end
+
+      # Who this connection belongs to, for connection recovery. A
+      # reconnecting client recovers an earlier connection (its
+      # `connection_id` and buffered messages) only when `on_connect` accepts
+      # the new connection and this value, on the new connection, equals the
+      # one the earlier connection had when it disconnected.
+      #
+      # The default is the id of the session the handshake's cookie carried.
+      # So recovery belongs to one session: another visitor cannot recover
+      # the connection, nor can anyone once that session is destroyed (at
+      # sign-out) or given a new id (`regenerate_session!` at sign-in). A
+      # handshake that brought no session has no identity, nil, and nil
+      # never matches: such a connection is not recoverable.
+      #
+      # Override it to bind recovery to something else, the signed-in user
+      # across that user's sessions, say:
+      #
+      # ```
+      # def recovery_identity : String?
+      #   session["user_id"]?
+      # end
+      # ```
+      #
+      # Whatever it returns must be something only the owner's connections
+      # have. A constant makes every connection of the socket the owner of
+      # every other.
+      def recovery_identity : String?
+        return nil if @context.session_untouched_and_absent?
+
+        @context.session.id_from_request
+      end
 
       # Called when a previously disconnected socket reconnects within the
       # reconnection window. Override to restore channel state, send missed

@@ -120,6 +120,9 @@ module Amber::Environment
       # load, so a bad value fails the boot instead of every response.
       app_config.security_headers.validate!
 
+      # Reject an allowed WebSocket origin no browser could send, at boot.
+      app_config.websockets.validate!
+
       # Build a Settings instance backed by the AppConfig
       settings = build_settings_from_app_config(app_config)
       settings
