@@ -28,5 +28,62 @@ module Amber::Extensions
       100.below?(200).should eq(true)
       50.below?(25).should eq(false)
     end
+
+    describe "#gt?" do
+      it "returns true when the receiver is greater than the argument" do
+        10.gt?(5).should be_true
+      end
+
+      context "at the boundary: equal operands" do
+        it "returns false when operands are equal" do
+          5.gt?(5).should be_false
+        end
+      end
+
+      context "just past the boundary: smaller receiver or NaN" do
+        it "returns false when receiver is smaller or NaN" do
+          5.gt?(6).should be_false
+          Float64::NAN.gt?(5.0).should be_false
+        end
+      end
+    end
+
+    describe "#lteq?" do
+      it "returns true when the receiver is less than the argument" do
+        5.lteq?(10).should be_true
+      end
+
+      context "at the boundary: equal operands" do
+        it "returns true when operands are equal" do
+          5.lteq?(5).should be_true
+        end
+      end
+
+      context "just past the boundary: greater receiver or NaN" do
+        it "returns false when receiver is greater or NaN" do
+          6.lteq?(5).should be_false
+          Float64::NAN.lteq?(5.0).should be_false
+        end
+      end
+    end
+
+    describe "#gteq?" do
+      it "returns true when the receiver is greater than the argument" do
+        10.gteq?(5).should be_true
+      end
+
+      context "at the boundary: equal operands" do
+        it "returns true when operands are equal" do
+          5.gteq?(5).should be_true
+        end
+      end
+
+      context "just past the boundary: smaller receiver or NaN" do
+        it "returns false when receiver is smaller or NaN" do
+          4.gteq?(5).should be_false
+          Float64::NAN.gteq?(5.0).should be_false
+        end
+      end
+    end
   end
 end
