@@ -547,6 +547,13 @@ module Amber::HTTP2
     # reads the socket again only once its view is empty, and a hand-off
     # meanwhile leaves the viewed buffer to the collector
     # (`#keep_inline_tunnel_view_valid`).
+    #
+    # So the hand-off check below runs once per DATA frame: when a second
+    # stream opens, or a sender waits for window, while the inline tunnel's
+    # handler works through one DATA frame that carries several messages,
+    # reading is handed off once that frame's view drains (or by the
+    # inline serve limit's sweep, whichever comes first), not at the
+    # handler's next read.
     protected def read_request_body(body : RequestBody, stream : Stream, slice : Bytes) : Int32?
       count = nil
       has_outbound_bytes = false

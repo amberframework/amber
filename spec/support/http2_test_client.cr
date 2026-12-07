@@ -226,6 +226,12 @@ class HTTP2TestClient
     @streams_lock.synchronize { @streams[stream_id] }
   end
 
+  # The bytes this client may still send on *stream_id* before the
+  # server opens its window further.
+  def stream_send_window(stream_id : Int32) : Int64
+    @window_lock.synchronize { @stream_send_windows[stream_id] }
+  end
+
   def send_window_update(stream_id : Int32, increment : Int32) : Nil
     write_frame(H2::WindowUpdateFrame.new(stream_id.to_u32, increment.to_u32))
   end

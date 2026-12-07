@@ -10,8 +10,13 @@
   decoder's lock takes per message fell from 3.0 to 1.0 (36-byte messages)
   and from 6.0 to 2.0 (2,508-byte messages, socket reads included)
   (`benchmarks/http2_tunnel_read_locks.cr`). WINDOW_UPDATE frequency is
-  unchanged. A view of bytes Mica lent stays valid when reading is handed
-  to a reader fiber: the connection leaves that read buffer to the
+  unchanged; a chunk is credited when it moves into the view, so a client
+  may now be one DATA frame ahead of what the handler has read. On the
+  inline tunnel, a hand-off of reading to a reader fiber (a second stream
+  opens, a send waits for window) happens after the current DATA frame's
+  view drains, not at the handler's next read; the inline serve limit
+  still bounds it. A view of bytes Mica lent stays valid when reading is
+  handed to a reader fiber: the connection leaves that read buffer to the
   collector and reads into another.
 - **A WebSocket over HTTP/2 holds about what one over HTTP/1.1 holds.**
   Three changes cut what each tunnel connection keeps between messages:

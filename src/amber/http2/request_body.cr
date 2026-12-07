@@ -10,7 +10,8 @@ module Amber::HTTP2
   # `ACKNOWLEDGE_THRESHOLD_BYTESIZE` have gathered or the buffer runs dry,
   # so a handler that reads slowly holds the client back by flow control
   # instead of letting the body pile up in memory: at most the stream's
-  # window (`server.http2.initial_window_size`) is ever buffered.
+  # window (`server.http2.initial_window_size`) is ever buffered, plus the
+  # one chunk in the view (below).
   #
   # A read takes the connection's lock once per DATA frame, not once per
   # read: it moves the rest of the oldest chunk into a view only the
@@ -19,10 +20,15 @@ module Amber::HTTP2
   # small reads per message, so a message whose frame arrived in one DATA
   # frame costs one lock take. The bytes moved into the view count as read
   # for flow control, so the client may send one chunk past what the
-  # handler has read; the buffered bytes stay within the stream's window.
+  # handler has read. What the connection decides at a locked read (the
+  # inline tunnel handing reading off, see
+  # `ServeConnection#read_request_body`) now happens after the current
+  # DATA frame's view drains, not at the handler's next read.
   #
-  # Every other field is guarded by the connection's lock; the methods
-  # marked protected are called with it held.
+  # Every other field is guarded by the connection's lock, except
+  # `@may_view_lent_bytes`, an atomic the reading fiber clears when its
+  # view drains; the methods marked protected are called with the lock
+  # held.
   class RequestBody < IO
     # Consumed bytes gathered before they are credited back to the client.
     ACKNOWLEDGE_THRESHOLD_BYTESIZE = 16_384
@@ -55,10 +61,14 @@ module Amber::HTTP2
     # no lock; it is empty whenever that fiber takes the lock to read.
     @view = Bytes.empty
     # Set while the view may point into a read buffer Mica lent, which only
-    # a fiber holding the connection's right to read may keep; cleared at
-    # the next locked read, or once the connection left that buffer to the
-    # collector (`ServeConnection#keep_inline_tunnel_view_valid`).
-    @may_view_lent_bytes = false
+    # a fiber holding the connection's right to read may keep. The reading
+    # fiber clears it (release) once its view drains, after its last copy
+    # out of that buffer, so the connection, reading it (acquire) under its
+    # lock from any thread, gives up a buffer only while a view still
+    # needs it. Also cleared at the next locked read, or once the
+    # connection left that buffer to the collector
+    # (`ServeConnection#keep_inline_tunnel_view_valid`).
+    @may_view_lent_bytes = Atomic(Bool).new(false)
 
     def initialize(@connection : ServeConnection, @stream : Stream)
     end
@@ -68,6 +78,12 @@ module Amber::HTTP2
       @stream.id
     end
 
+    # Reads body bytes into *slice*: the view's first, then the next chunk
+    # under the connection's lock. Returns 0 at the end of the body. Raises
+    # `StreamClosedError` once the stream was reset, or its handler
+    # finished, and nothing is left to read: a fiber the handler started
+    # that still reads the body after the handler returned gets the rest of
+    # its view (the DATA frame it was reading) before that error.
     def read(slice : Bytes) : Int32
       return 0 if slice.empty?
       raise IO::Error.new("Closed stream") if @is_closed
@@ -76,13 +92,26 @@ module Amber::HTTP2
         unless view.empty?
           count = Math.min(slice.size, view.size)
           slice.copy_from(view.to_unsafe, count)
-          @view = view + count
+          keep_rest_of_view(view, count)
           return count
         end
         count = @connection.read_request_body(self, @stream, slice)
         return count if count
         @connection.wait_for_request_data(@stream)
       end
+    end
+
+    # Keeps what follows the first *count* bytes of *view* as the view. A
+    # drained view lets go of its buffer (an empty slice pins nothing) and
+    # clears the lent mark, so a hand-off after it leaves the read buffer
+    # in use.
+    private def keep_rest_of_view(view : Bytes, count : Int32) : Nil
+      if count < view.size
+        @view = view + count
+        return
+      end
+      @view = Bytes.empty
+      @may_view_lent_bytes.set(false, :release) if @may_view_lent_bytes.get(:relaxed)
     end
 
     def write(slice : Bytes) : NoReturn
@@ -199,7 +228,7 @@ module Amber::HTTP2
     # into *slice*, read by read under the lock, as before views
     # (`#take_into`).
     protected def take_view_into(slice : Bytes, may_view_lent_bytes : Bool) : Int32?
-      @may_view_lent_bytes = false
+      @may_view_lent_bytes.set(false, :release)
       chunk = @first_chunk
       return take_into(slice) unless chunk
       list_of_later_chunks = @list_of_later_chunks
@@ -211,25 +240,25 @@ module Amber::HTTP2
       @first_chunk = list_of_later_chunks ? list_of_later_chunks.shift? : nil
       @first_chunk_offset = 0
       @lent_chunk_count -= 1 if is_lent
-      @may_view_lent_bytes = is_lent
+      @may_view_lent_bytes.set(is_lent, :release)
       @buffered_bytesize -= view.size
       @unacknowledged_bytesize += view.size
       count = Math.min(slice.size, view.size)
       slice.copy_from(view.to_unsafe, count)
-      @view = view + count
+      keep_rest_of_view(view, count)
       count
     end
 
     # Returns `true` while the view may point into a read buffer Mica lent.
     protected def may_view_lent_bytes? : Bool
-      @may_view_lent_bytes
+      @may_view_lent_bytes.get(:acquire)
     end
 
     # Called once the connection left the buffer the view points into to
     # the collector: nothing reads the socket into it again, so the view
     # stays valid without the right to read.
     protected def forget_lent_view : Nil
-      @may_view_lent_bytes = false
+      @may_view_lent_bytes.set(false, :release)
     end
 
     # Copies buffered bytes into *slice*. Returns the count, 0 at the end of
