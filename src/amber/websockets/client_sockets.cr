@@ -1,4 +1,4 @@
-require "digest/sha256"
+require "beryl/crypto"
 
 module Amber
   module WebSockets
@@ -169,10 +169,12 @@ module Amber
         announce_session_end(digest)
       end
 
-      # What a session's end is matched and announced by: a digest, so the
-      # session id itself never travels through the pub/sub adapter.
+      # What a session's end is matched and announced by: the SHA-256 digest
+      # of the id in hexadecimal, so the session id itself never travels
+      # through the pub/sub adapter. Beryl computes it, so a build with
+      # `-Dwithout_openssl` has it too.
       def session_digest(session_id : String) : String
-        Digest::SHA256.hexdigest(session_id)
+        ::Beryl::Crypto::V1::SHA256.digest(session_id.to_slice).hexstring
       end
 
       # Whether this process learned, within the reconnection window, that

@@ -39,7 +39,8 @@
   - Under `"*"`, `Access-Control-Allow-Origin` is `*`, not the request's origin.
   - A preflight passes only when every header it names is allowed. `GET`, `HEAD` and `POST` preflights pass without being listed in `methods:`.
   - An `OPTIONS` request with `Origin` and no `Access-Control-Request-Method` reaches the application. Responses through a pipe with listed origins carry `Vary: Origin`. A refusal's 403 keeps the response's other headers.
-  - `X-Origin` is no longer read as the request's origin. `Amber::Pipe::Origin#request_origin` and `Amber::Pipe::Preflight.process` are removed; `Origin#of(request)` returns the origin.
+  - `X-Origin` is no longer read as the request's origin. `Amber::Pipe::Origin#request_origin`, `Amber::Pipe::Preflight.process` and `Amber::Pipe::Headers::X_ORIGIN` are removed; `Origin#of(request)` returns the origin.
+- `CORS#initialize` is protected and takes keyword arguments; `CORS.new` keeps its positional order, and a subclass that calls `super` passes keywords. `origins=` and `credentials=` raise `ArgumentError` for a combination the constructor refuses.
 
   **4. WebSockets.**
   - **Origin check.** A handshake whose `Origin` is not the application's own is answered 403. List other origins under `websockets.allowed_origins`. Behind a proxy that rewrites `Host`, list the public origin or pass `Host` through. A handshake with no `Origin` is accepted unless `websockets.origin_required` is true.
@@ -47,10 +48,10 @@
   - **Recovery identity.** Connection recovery is bound to the session by default: only the session that owned a connection recovers it, and a connection whose handshake carried no session is not recoverable. Override `recovery_identity` to bind recovery to something else. `ClientSockets.recover_connection(connection_id, recovery_identity)` needs the identity. `on_connect` sees a new `connection_id`; the earlier id is taken after a successful recovery.
   - **Connections end with their session.** A connection opened with a session is closed with code 1008 when that session is destroyed (`session.destroy`) or given a new id (`regenerate_session!`). The client connects again. A page that holds a socket through sign-in or sign-out reconnects on a 1008 close. How soon it happens:
     - in the server process that handled the sign-out: at once, without the sign-out response waiting on any socket;
-    - in other processes that share a server-side session store (`store: adapter`): at the connection's next message or heartbeat, so within `websockets.heartbeat_interval_seconds` (new, default 30, range 1 to 30);
+    - in other processes that share a server-side session store (`store: adapter`): at the connection's next message or heartbeat, so within `websockets.heartbeat_interval_seconds` (new, default 30, range 1 to 30; the constant `ClientSocket::BEAT_INTERVAL` is removed);
     - in other processes that share a pub/sub adapter: when the announcement arrives;
     - **in other processes with cookie sessions and no shared pub/sub adapter: not until the connection disconnects on its own.** A cookie session lives in the cookie, so one process cannot know that another ended it. An application that runs several processes and needs sign-out to close every connection at once uses a server-side session store or a shared pub/sub adapter.
-  - A connection opened with a session asks the session store whether the session still exists before each incoming message and at each heartbeat (one store read per message with a server-side store). A session with no data left counts as ended. A custom server-side session store defines `id_from_request_live? : Bool`.
+  - A connection opened with a session asks the session store whether the session still exists before each incoming message and at each heartbeat (one store read per message with a server-side store). A session with no data left counts as ended. A custom session store defines `id_from_request : String?` (the session id the request's cookie carried); without it the store's connections are never recoverable and are not closed at sign-out. One that keeps sessions on the server also defines `id_from_request_live? : Bool`.
 
   **5. Sessions and cookies.**
   - `session.destroy`, `session.clear` and every other change to a cookie session send a `Set-Cookie`. Before, a destroyed cookie session sent nothing and the visitor stayed signed in.
@@ -64,14 +65,14 @@
   - Clients stop repeating such fields in the body.
 
   **7. Mailer.**
-  - An address, subject, header or attachment name with a line break or NUL, an empty or malformed address, and a custom header name that is not a header name raise `Amber::Mailer::InvalidEmailError` from `Email#to_mime`; `SMTPAdapter#deliver` returns a failed result with nothing sent.
+  - An address, subject, header or attachment name with a line break or NUL, an empty or malformed address, and a custom header name that is not a header name raise `Amber::Mailer::InvalidEmailError` from `Email#to_mime`; `SMTPAdapter#deliver` returns a failed result with nothing sent. `Mailer::Base#deliver` refuses such an email for every adapter, and `MemoryAdapter` does not store it, so a test suite on the memory adapter sees the refusal too. An email with no recipients is refused.
   - One string holding several addresses (`"a@x.com, b@x.com"`) is refused: pass one address per entry.
   - New `connect_timeout` (30 seconds), `read_timeout` and `write_timeout` (5 minutes each): a stalled server fails the delivery.
   - Quoted-printable bodies are encoded on the wire; a mail client shows the same text.
 
-  **8. Markdown safe mode.** Link and image destinations keep relative URLs and the schemes `http`, `https`, `mailto`, `tel` and `ftp`, plus `data:` URLs holding a PNG, GIF, JPEG or WebP image. Other schemes (`irc:`, `sms:`, application schemes) are dropped. A numeric character reference with no `;` or with too many digits stays literal text.
+  **8. Markdown safe mode.** Link and image destinations keep relative URLs and the schemes `http`, `https`, `mailto`, `tel` and `ftp`, plus `data:` URLs holding a PNG, GIF, JPEG or WebP image. Other schemes (`irc:`, `sms:`, application schemes) are dropped. A numeric character reference with no `;` or with too many digits stays literal text. `Amber::Markdown::Rule::UNSAFE_PROTOCOL` and `UNSAFE_DATA_PROTOCOL` are removed; `SAFE_URL_SCHEMES` lists the schemes kept.
 
-  **9. Error pages are uncached.** Every error page is sent with `Cache-Control: no-store` and carries none of the failed action's caching headers, content headers or cookies.
+  **9. Error pages are uncached.** Every error page is sent with `Cache-Control: no-store` and carries none of the failed action's caching headers, content headers or cookies, those set or deleted through `cookies` included.
 
   **10. Smaller changes.**
   - `Amber::Support::MessageVerifier#verify` and `#verify_raw` raise `Amber::Exceptions::InvalidSignature` for a message with no separator (it was `IndexError`); code that rescued `IndexError` rescues `InvalidSignature`. Messages the verifier generated are unaffected.

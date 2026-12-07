@@ -28,9 +28,6 @@ module Amber
       @@registered_channel_classes = Array(NamedTuple(path: String, channel_class: Channel.class)).new
 
       MAX_SOCKET_IDLE_TIME = 100.seconds
-      # The default of `websockets.heartbeat_interval_seconds`, which sets the
-      # interval a running server uses.
-      BEAT_INTERVAL = 30.seconds
 
       # Default reconnection window: how long a disconnected socket can reconnect
       # and recover buffered messages.

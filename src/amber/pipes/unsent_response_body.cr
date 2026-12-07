@@ -32,7 +32,8 @@ module Amber
       CACHE_CONTROL_OF_AN_ERROR_PAGE = "no-store"
 
       # Discards everything written to the response of *context* so far, the
-      # headers listed above and the response's cookies, keeps the rest of
+      # headers listed above and the response's cookies (those waiting in
+      # `context.cookies` included), keeps the rest of
       # the headers, and marks the response `Cache-Control: no-store`. An
       # output a pipe wrapped the response in (the compression pipe's) is
       # abandoned with what it held, so the page that follows is sent without
@@ -49,6 +50,7 @@ module Amber
         wrapped_output.abandon if wrapped_output.is_a?(Compression::CompressedOutput)
 
         response.reset
+        context.loaded_cookies.try(&.discard_waiting)
 
         kept_headers.each { |name, list_of_values| response.headers[name] = list_of_values }
         response.headers["Cache-Control"] = CACHE_CONTROL_OF_AN_ERROR_PAGE

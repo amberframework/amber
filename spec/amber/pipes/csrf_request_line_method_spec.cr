@@ -80,18 +80,22 @@ module Amber::Pipe
     end
 
     describe CSRF::RefreshableToken do
-      it "accepts its token once and refuses a wrong or missing one" do
-        context = create_context(HTTP::Request.new("POST", "/"))
-        token = CSRF::RefreshableToken.token(context)
+      %w(signed_cookie adapter).each do |store|
+        it "accepts its token once and refuses a wrong or missing one (#{store} sessions)" do
+          with_session_store(store) do
+            context = create_context(HTTP::Request.new("POST", "/"))
+            token = CSRF::RefreshableToken.token(context)
 
-        context.params[CSRF::PARAM_KEY] = "#{token}x"
-        CSRF::RefreshableToken.valid_token?(context).should be_false
+            context.params[CSRF::PARAM_KEY] = "#{token}x"
+            CSRF::RefreshableToken.valid_token?(context).should be_false
 
-        context.params[CSRF::PARAM_KEY] = token
-        CSRF::RefreshableToken.valid_token?(context).should be_true
-        CSRF::RefreshableToken.valid_token?(context).should be_false
+            context.params[CSRF::PARAM_KEY] = token
+            CSRF::RefreshableToken.valid_token?(context).should be_true
+            CSRF::RefreshableToken.valid_token?(context).should be_false
 
-        CSRF::RefreshableToken.valid_token?(create_context(HTTP::Request.new("POST", "/"))).should be_false
+            CSRF::RefreshableToken.valid_token?(create_context(HTTP::Request.new("POST", "/"))).should be_false
+          end
+        end
       end
     end
   end

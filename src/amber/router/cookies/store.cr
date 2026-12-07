@@ -118,6 +118,14 @@ module Amber::Router::Cookies
       @delete_cookies.delete(name)
     end
 
+    # Forgets every cookie waiting to be set or expired, so none of them is
+    # written. The error page that answers a failed action calls it: the
+    # page carries none of the cookies the action set.
+    def discard_waiting : Nil
+      @set_cookies.clear
+      @delete_cookies.clear
+    end
+
     # Returns `true` when this response has a cookie to set or to expire.
     def has_cookies_to_write? : Bool
       !@set_cookies.empty? || !@delete_cookies.empty?

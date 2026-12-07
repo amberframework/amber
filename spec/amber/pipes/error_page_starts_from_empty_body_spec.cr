@@ -70,6 +70,19 @@ private class WritesThenRaisesBadRequest
   end
 end
 
+# An action that sets one cookie and deletes another through `cookies`, then
+# raises.
+private class SetsCookiesThenRaises
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context)
+    context.cookies["basket"] = "of-the-failed-request"
+    context.cookies.delete("remembered")
+    context.session["user_id"] = "7"
+    raise "Oops!"
+  end
+end
+
 private def answer(handler : HTTP::Handler, headers : HTTP::Headers = HTTP::Headers.new) : HTTP::Client::Response
   create_request_and_return_io(handler, HTTP::Request.new("GET", "/", headers))
 end
@@ -223,6 +236,25 @@ module Amber
         end
 
         response = answer(error)
+
+        response.status_code.should eq 500
+        response.headers["Set-Cookie"]?.should be_nil
+        response.cookies.size.should eq 0
+      end
+
+      it "sets none of the cookies the failed action set or deleted through `cookies`, through the whole pipeline" do
+        Amber::Server.router.draw :web do
+          get "/", HelloController, :index
+        end
+        pipeline = Pipeline.new
+        pipeline.build :web do
+          plug Error.new
+          plug Amber::Pipe::Session.new
+          plug SetsCookiesThenRaises.new
+        end
+        pipeline.prepare_pipelines
+
+        response = answer(pipeline, HTTP::Headers{"Cookie" => "remembered=yes"})
 
         response.status_code.should eq 500
         response.headers["Set-Cookie"]?.should be_nil

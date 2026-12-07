@@ -423,7 +423,6 @@ end
 | Constant | Default | Description |
 |----------|---------|-------------|
 | `MAX_SOCKET_IDLE_TIME` | `100.seconds` | Maximum idle time before disconnect |
-| `BEAT_INTERVAL` | `30.seconds` | Default of the `websockets.heartbeat_interval_seconds` setting |
 | `RECONNECT_WINDOW` | `60.seconds` | Window for connection recovery |
 | `DEFAULT_MESSAGE_BUFFER_SIZE` | `100` | Max buffered messages during disconnect |
 

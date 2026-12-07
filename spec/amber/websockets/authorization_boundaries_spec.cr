@@ -225,6 +225,19 @@ private def disconnected_session_connection(handler : HTTP::Handler, resource : 
   connection_id
 end
 
+# Every socket an example registered by hand. No request closes such a
+# socket for the example, so `close_sockets_opened_by_the_example` does,
+# and the files that run after this one find an empty registry.
+private LIST_OF_SOCKETS_OPENED_BY_AN_EXAMPLE = [] of SessionBoundSocket
+
+private def close_sockets_opened_by_the_example : Nil
+  LIST_OF_SOCKETS_OPENED_BY_AN_EXAMPLE.each do |socket|
+    socket.socket.close unless socket.socket.closed?
+    Amber::WebSockets::ClientSockets.remove_client_socket(socket)
+  end
+  LIST_OF_SOCKETS_OPENED_BY_AN_EXAMPLE.clear
+end
+
 # A `SessionBoundSocket` that is connected and stays open, as the browser
 # tab of the visitor who sends *cookie* holds it. Returns the socket and the
 # wire the server writes to.
@@ -234,6 +247,7 @@ private def open_session_socket(cookie : String?) : {SessionBoundSocket, IO::Mem
   wire = IO::Memory.new
   socket = SessionBoundSocket.new(HTTP::WebSocket.new(wire), create_context(HTTP::Request.new("GET", "/", headers)))
   Amber::WebSockets::ClientSockets.add_client_socket(socket)
+  LIST_OF_SOCKETS_OPENED_BY_AN_EXAMPLE << socket
   {socket, wire}
 end
 
@@ -497,6 +511,8 @@ module Amber
     end
 
     describe "recovery bound to the session, the default" do
+      after_each { close_sockets_opened_by_the_example }
+
       it "gives a connection of the same session its buffered messages, under the id the client knows" do
         handler = Amber::WebSockets::Server.create_endpoint("/authz/session_same", SessionBoundSocket)
         cookie = cookie_after_request { |context| context.session["user_id"] = "7" }
@@ -685,6 +701,7 @@ module Amber
             headers = HTTP::Headers{"Cookie" => cookie.to_s}
             stalled_socket = SessionBoundSocket.new(HTTP::WebSocket.new(stalled_wire), create_context(HTTP::Request.new("GET", "/", headers)))
             Amber::WebSockets::ClientSockets.add_client_socket(stalled_socket)
+            LIST_OF_SOCKETS_OPENED_BY_AN_EXAMPLE << stalled_socket
             socket, wire = open_session_socket(cookie)
 
             # Returns while the stalled socket's close frame is still unwritten.
@@ -837,6 +854,7 @@ module Amber
 
               list_of_announcements.should contain(Amber::WebSockets::ClientSockets.session_digest(session_id))
               list_of_announcements.should_not contain(session_id)
+              Amber::WebSockets::ClientSockets.session_digest("abc").should eq "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
             end
           end
         end

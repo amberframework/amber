@@ -70,7 +70,12 @@ module Amber
           token_from_request = request_token(context)
           return false unless token_from_request
 
-          Crypto::Subtle.constant_time_compare(token_from_request.to_s, token(context)) && !!context.session.delete(CSRF_KEY)
+          return false unless Crypto::Subtle.constant_time_compare(token_from_request.to_s, token(context))
+
+          # The token is spent. What `delete` returns differs by session
+          # store, so the answer does not depend on it.
+          context.session.delete(CSRF_KEY)
+          true
         end
       end
 
