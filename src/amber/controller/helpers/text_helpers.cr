@@ -30,7 +30,9 @@ module Amber::Controller::Helpers
     end
 
     # Wraps occurrences of a phrase in the text with an HTML tag.
-    # Both text and phrase are HTML-escaped before processing.
+    # The phrase is matched against the text as given, and the text is
+    # HTML-escaped as it is written out, so a phrase never matches inside
+    # the entity an escaped character becomes (`"amp"` in `&amp;`).
     #
     # ```
     # highlight("Hello World", "World")             # => "Hello <mark>World</mark>"
@@ -38,28 +40,38 @@ module Amber::Controller::Helpers
     # highlight("You found it", "found", tag: "em") # => "You <em>found</em> it"
     # ```
     def highlight(text : String, phrase : String, tag : String = "mark") : String
-      escaped_text = HTML.escape(text)
-      escaped_phrase = HTML.escape(phrase)
-      text_chars = escaped_text.chars
-      phrase_chars = escaped_phrase.chars
+      text_chars = text.chars
+      phrase_chars = phrase.chars
       phrase_size = phrase_chars.size
 
-      String.build(escaped_text.bytesize) do |io|
+      String.build(text.bytesize) do |io|
         if phrase_size == 0
           # An empty phrase marks the empty text around every character.
-          text_chars.each { |char| io << '<' << tag << "></" << tag << '>' << char }
+          text_chars.each { |char| io << '<' << tag << "></" << tag << '>'; write_escaped(io, char) }
           io << '<' << tag << "></" << tag << '>'
         else
           index = 0
           Amber::Support::TextMatching.match_starts_ignoring_case(text_chars, phrase_chars).each do |match_start|
-            (index...match_start).each { |offset| io << text_chars[offset] }
+            (index...match_start).each { |offset| write_escaped(io, text_chars[offset]) }
             io << '<' << tag << '>'
-            (match_start...match_start + phrase_size).each { |offset| io << text_chars[offset] }
+            (match_start...match_start + phrase_size).each { |offset| write_escaped(io, text_chars[offset]) }
             io << "</" << tag << '>'
             index = match_start + phrase_size
           end
-          (index...text_chars.size).each { |offset| io << text_chars[offset] }
+          (index...text_chars.size).each { |offset| write_escaped(io, text_chars[offset]) }
         end
+      end
+    end
+
+    # Writes *char* to *io* as `HTML.escape` would write it.
+    private def write_escaped(io : IO, char : Char) : Nil
+      case char
+      when '&'  then io << "&amp;"
+      when '<'  then io << "&lt;"
+      when '>'  then io << "&gt;"
+      when '"'  then io << "&quot;"
+      when '\'' then io << "&#39;"
+      else           io << char
       end
     end
 

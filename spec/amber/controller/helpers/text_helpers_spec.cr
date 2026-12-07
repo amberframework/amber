@@ -213,6 +213,26 @@ module Amber::Controller::Helpers
         controller.highlight("ab", "").should eq "<mark></mark>a<mark></mark>b<mark></mark>"
       end
 
+      it "does not match a phrase inside the entity an escaped character becomes" do
+        controller.highlight("a & b", "amp").should eq "a &amp; b"
+        controller.highlight("1 < 2", "lt").should eq "1 &lt; 2"
+        controller.highlight("say \"hi\"", "quot").should eq "say &quot;hi&quot;"
+      end
+
+      it "still matches the phrase in the text next to an escaped character" do
+        controller.highlight("amp & amp", "amp").should eq "<mark>amp</mark> &amp; <mark>amp</mark>"
+        controller.highlight("a&b", "a&b").should eq "<mark>a&amp;b</mark>"
+      end
+
+      it "escapes the text exactly as HTML.escape does" do
+        text = %(Tom & Jerry's <b>"show"</b>)
+        controller.highlight(text, "zzz").should eq HTML.escape(text)
+      end
+
+      it "escapes the characters around each mark for an empty phrase" do
+        controller.highlight("&", "").should eq "<mark></mark>&amp;<mark></mark>"
+      end
+
       it "matches an escaped phrase against the escaped text" do
         controller.highlight("Tom & Jerry", "&").should eq "Tom <mark>&amp;</mark> Jerry"
         controller.highlight("x<y", "<").should eq "x<mark>&lt;</mark>y"

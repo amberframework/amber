@@ -73,5 +73,41 @@ module Amber::Extensions
     it "returns true for valid MD5 hash string" do
       "39109a5bb10ccb7aff1313d369804b74".md5?.should eq(true)
     end
+
+    describe "#ipv6?" do
+      it "accepts IPv6 addresses in full, compressed and IPv4-embedded forms" do
+        "::1".ipv6?.should be_true
+        "::".ipv6?.should be_true
+        "2001:db8::8a2e:370:7334".ipv6?.should be_true
+        "2001:0db8:0000:0000:0000:ff00:0042:8329".ipv6?.should be_true
+        "::ffff:192.0.2.128".ipv6?.should be_true
+      end
+
+      it "accepts eight groups of four hex digits and refuses a ninth group or a fifth digit" do
+        "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff".ipv6?.should be_true
+        "1:2:3:4:5:6:7:8:9".ipv6?.should be_false
+        "12345::1".ipv6?.should be_false
+      end
+
+      it "refuses card numbers, IPv4 addresses and non-hex groups" do
+        "4111111111111111".ipv6?.should be_false
+        "192.0.2.128".ipv6?.should be_false
+        "gggg::1".ipv6?.should be_false
+        "".ipv6?.should be_false
+      end
+    end
+
+    describe "#excludes?" do
+      it "is false when the string contains the value" do
+        "hello".excludes?("ell").should be_false
+        "hello".excludes?("hello").should be_false
+        "hello".excludes?("").should be_false
+      end
+
+      it "is true when the string does not contain the value" do
+        "hello".excludes?("hello!").should be_true
+        "hello".excludes?("xyz").should be_true
+      end
+    end
   end
 end

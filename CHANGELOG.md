@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **String and Number extensions, `highlight` and `FileEncryptor` fixed
+  (#1571).** `String#ipv6?` checks IPv6 addresses (it held a card-number
+  pattern, so `"::1".ipv6?` was `false` and `"4111111111111111".ipv6?` was
+  `true`). `String#excludes?` is now the opposite of `includes?`.
+  `Number#lteq?` compiles and returns `self <= num`, and `Number#gt?`
+  replaces the uncallable `Number#self?`. `TextHelpers#highlight` matches
+  the phrase against the text before escaping it, so
+  `highlight("a & b", "amp")` returns `a &amp; b` instead of marking
+  inside the entity. `FileEncryptor.read`, `read_as_string` and
+  `encryption_key` close the files they open.
+
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When
   qualities tie, a format matched by `type/*` now beats one matched only

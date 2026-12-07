@@ -7,7 +7,7 @@ module Amber::Support
   module FileEncryptor
     def self.read(filename : String, encryption_key = self.encryption_key)
       encryptor = Amber::Support::MessageEncryptor.new(encryption_key)
-      encryptor.verify_and_decrypt(File.open(filename).gets_to_end.to_slice)
+      encryptor.verify_and_decrypt(File.open(filename, &.getb_to_end))
     end
 
     def self.write(filename : String, body : (String | Bytes), encryption_key = self.encryption_key)
@@ -20,7 +20,7 @@ module Amber::Support
     end
 
     def self.encryption_key(file = FILE_PATH)
-      ENV[ENCRYPT_ENV]? || File.open(file).read_line
+      ENV[ENCRYPT_ENV]? || File.open(file, &.read_line)
     rescue
       raise Amber::Exceptions::EncryptionKeyMissing.new(file, ENCRYPT_ENV)
     end

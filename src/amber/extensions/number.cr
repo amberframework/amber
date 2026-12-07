@@ -20,12 +20,12 @@ module Amber
         self < num
       end
 
-      def self?(num)
-        input > num
+      def gt?(num)
+        self > num
       end
 
       def lteq?(num)
-        !gt?(num)
+        self <= num
       end
 
       def between?(range)
