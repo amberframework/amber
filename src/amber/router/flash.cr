@@ -88,7 +88,8 @@ module Amber
         end
 
         # Carries the message under *key* to the next request even though it
-        # was read or set with `now`; with no *key*, carries every message.
+        # was read or set with `now`; with no *key*, carries every message,
+        # including messages set with `now`.
         def keep(key : String | Symbol | Nil = nil) : Nil
           if key
             key_name = key.to_s
