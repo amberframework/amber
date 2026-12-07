@@ -30,9 +30,9 @@ class Amber::HTTP2::ClockCheckSpecConnection < Amber::HTTP2::ServeConnection
   # When the handler goes back to its work during the next check.
   property return_to_work = ReturnToWork::Never
 
-  def initialize
+  def initialize(inline_serve_limit : Time::Span = 1.minute)
     policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
-    super(IO::Memory.new, ClockCheckSpecHandler.new, policy, inline_serve_limit: 1.minute)
+    super(IO::Memory.new, ClockCheckSpecHandler.new, policy, inline_serve_limit: inline_serve_limit)
     stream = Amber::HTTP2::Stream.new(self, 1, [Mica::HPACK::Header.new(":method", "CONNECT")], true)
     @streams[1] = stream
     @inline_tunnel = stream
@@ -68,8 +68,19 @@ class Amber::HTTP2::ClockCheckSpecConnection < Amber::HTTP2::ServeConnection
     @lock.synchronize { @is_over = true }
   end
 
+  def serves_tunnel_inline? : Bool
+    @lock.synchronize { !@stream_served_inline.nil? }
+  end
+
   def start_handlers_of_no_new_streams : Nil
     start_handlers_of_new_streams(nil)
+  end
+
+  # As for a read that opened the one stream the reader serves itself.
+  def start_handlers_beside_the_stream_served_inline : Nil
+    stream = @streams[1]
+    @list_of_new_streams << stream
+    start_handlers_of_new_streams(stream)
   end
 
   private def tunnel_handler_reads_socket? : Bool
@@ -118,6 +129,17 @@ module Amber::HTTP2
         connection.listed?.should be_true
       end
 
+      it "hands reading off and unlists a handler at its work past the inline serve limit" do
+        connection = ClockCheckSpecConnection.new(inline_serve_limit: Time::Span.zero)
+        connection.mark_listed
+        connection.wait_on_socket
+        connection.go_back_to_work
+        connection.serves_tunnel_inline?.should be_true
+        connection.check_inline_tunnel_clock.should be_false
+        connection.serves_tunnel_inline?.should be_false
+        connection.listed?.should be_false
+      end
+
       it "keeps listed a handler that goes back to work, still listed, just before the check unlists it" do
         connection = ClockCheckSpecConnection.new
         connection.mark_listed
@@ -149,6 +171,14 @@ module Amber::HTTP2
         end
         # One captured variable per call would be 1.6 MB; the allowance is
         # for other fibers of the spec process.
+        bytes_allocated.should be < 400_000
+      end
+
+      it "allocates nothing for a read that opened only the stream the reader serves itself" do
+        connection = ClockCheckSpecConnection.new
+        bytes_allocated = bytes_allocated_by do
+          100_000.times { connection.start_handlers_beside_the_stream_served_inline }
+        end
         bytes_allocated.should be < 400_000
       end
     end
