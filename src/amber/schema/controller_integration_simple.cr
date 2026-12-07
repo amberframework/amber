@@ -11,6 +11,14 @@ module Amber::Schema
       "application/cose" => :cose,
     }
 
+    # :nodoc:
+    # The media type parameters that describe each format's body, as
+    # `MEDIA_TYPE_PARAMETERS` does for `respond_with` with a block. A media
+    # range with these parameters names the format outright. Every COSE
+    # response is a COSE_Encrypt0 message (`COSE.seal_object`), so RFC 9052's
+    # `cose-type` for it is always `cose-encrypt0`.
+    SCHEMA_FORMAT_PARAMETERS = {:json => "", :cbor => "", :cose => "cose-type=cose-encrypt0"}
+
     # Among types the client names outright with equal quality, the higher wins.
     SCHEMA_FORMAT_PREFERENCE = {:json => 0, :cbor => 1, :cose => 2}
 
@@ -437,9 +445,11 @@ module Amber::Schema
     #
     # Each offered content type gets the quality (`q`) of the most specific
     # media range that names it: the bare type beats `application/*`, which
-    # beats `*/*`, and a range with a parameter the type is not sent with
-    # (`application/json;charset=utf-8`; these types are sent without
-    # parameters) counts only when no other range matches. A type with
+    # beats `*/*`. `application/cose;cose-type="cose-encrypt0"`, which names
+    # the COSE message Amber sends, beats even the bare type. A range with
+    # any other parameter (`application/json;charset=utf-8`,
+    # `application/cose;cose-type="cose-sign1"`) counts only when no other
+    # range matches. A type with
     # `q=0` is never chosen. The highest quality wins; on equal quality, a
     # type the client names outright beats one it reaches through
     # `application/*`, which beats one it reaches through `*/*`. Among
@@ -468,7 +478,7 @@ module Amber::Schema
         format = SCHEMA_FORMAT_BY_CONTENT_TYPE[content_type]?
         next unless format
 
-        quality, specificity = accepted_quality(accept, content_type)
+        quality, specificity = accepted_quality(accept, content_type, SCHEMA_FORMAT_PARAMETERS[format])
         next unless quality > 0
 
         # Quality counts most (thousandths, as RFC 9110 allows three
@@ -490,15 +500,16 @@ module Amber::Schema
     end
 
     # The quality, in thousandths, the client gives *content_type* (a
-    # lowercase media type sent without parameters), and the specificity
-    # (an `Amber::Support::AcceptHeader` constant) of the media range that
-    # set it, the most specific one that matches.
-    private def accepted_quality(accept : String, content_type : String) : {Int32, Int32}
+    # lowercase media type whose body *format_parameters* describe), and the
+    # specificity (an `Amber::Support::AcceptHeader` constant) of the media
+    # range that set it, the most specific one that matches.
+    private def accepted_quality(accept : String, content_type : String, format_parameters : String) : {Int32, Int32}
       offered = content_type.to_slice
+      offered_parameters = format_parameters.to_slice
       best_specificity = Amber::Support::AcceptHeader::NO_MATCH
       best_quality = 0
       Amber::Support::AcceptHeader.each_media_range(accept) do |media_range, range_parameters, quality|
-        specificity = Amber::Support::AcceptHeader.specificity(media_range, range_parameters, offered, Bytes.empty)
+        specificity = Amber::Support::AcceptHeader.specificity(media_range, range_parameters, offered, offered_parameters)
         next unless specificity > best_specificity
 
         best_specificity = specificity

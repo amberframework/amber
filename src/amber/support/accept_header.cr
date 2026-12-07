@@ -3,7 +3,8 @@ module Amber::Support
   # Reads the media ranges of an HTTP Accept header in place, without
   # allocating, and ranks how specifically each range names a media type, as
   # RFC 9110, section 12.5.1 describes. `respond_with` and the schema
-  # responder both negotiate through it, so they agree on every header.
+  # responder both negotiate through it, so they read every header the same
+  # way; each says which parameters its own formats have.
   module AcceptHeader
     WILDCARD_MEDIA_RANGE = "*/*".to_slice
 

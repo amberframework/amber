@@ -90,9 +90,20 @@
   `*/*` each set a format's quality ahead of a range with a parameter the
   format is not sent with, so `application/json;charset=utf-8, application/json;q=0,
   application/cbor;q=0.5` answers CBOR instead of JSON, and parameters
-  after a range's `q` are not media type parameters. On equal quality a
-  named type still beats `application/*`, which beats `*/*`, and the
-  COSE, CBOR, JSON preference among named types is unchanged.
+  after a range's `q` are not media type parameters. A range that names
+  the COSE message Amber sends, `application/cose;
+  cose-type="cose-encrypt0"`, names COSE outright; another `cose-type`
+  yields to a wildcard in the same header.
+
+  The schema responder now reads `q` as a plain decimal with up to three
+  places. Further digits are dropped, not rounded: `q=0.4999` is 0.499 and
+  `q=0.0004` is 0, which refuses the type. `q=5e-1` and `q=+0.5`, which are
+  not valid weights, now count as 0; they used to count as 0.5.
+  `respond_with` with a block now strips all ASCII and Unicode whitespace
+  around media ranges and their parameters, as the schema responder does;
+  it used to strip only spaces and tabs. In the schema responder, on equal
+  quality a named type still beats `application/*`, which beats `*/*`, and
+  the COSE, CBOR, JSON preference among named types is unchanged.
 
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When
