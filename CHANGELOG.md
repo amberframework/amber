@@ -79,6 +79,21 @@
   - A parameter key with dots and an unmatched bracket is held to `params.max_nesting_depth`; a key made only of brackets is read as a plain key.
   - An application `name` with `: `, `#`, quotes or a line break loads as one value.
 
+- **The request format answers `html` for `Accept: */*`, and the schema
+  responder negotiates by `respond_with`'s rules (#1560).**
+  `context.format` (`MimeTypes.get_request_format`) returned `nil` when the
+  first `Accept` media range was `*/*` or a type with no known extension;
+  it now answers `html`, as it does without an `Accept` header. The
+  `respond_with` of a controller with response schemas (`format: :auto`)
+  now reads the header through the same reader as `respond_with` with a
+  block (`Amber::Support::AcceptHeader`): the bare type, `application/*` and
+  `*/*` each set a format's quality ahead of a range with a parameter the
+  format is not sent with, so `application/json;charset=utf-8, application/json;q=0,
+  application/cbor;q=0.5` answers CBOR instead of JSON, and parameters
+  after a range's `q` are not media type parameters. On equal quality a
+  named type still beats `application/*`, which beats `*/*`, and the
+  COSE, CBOR, JSON preference among named types is unchanged.
+
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When
   qualities tie, a format matched by `type/*` now beats one matched only

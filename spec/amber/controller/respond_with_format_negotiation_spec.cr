@@ -94,6 +94,30 @@ describe Amber::Schema::ControllerIntegration do
           .should eq({200, "application/cbor"})
       end
 
+      it "lets the bare type govern a format over a range with a parameter the format lacks" do
+        negotiated_content_type(NegotiationOpenController, "application/json;charset=utf-8, application/json;q=0, application/cbor;q=0.5")
+          .should eq({200, "application/cbor"})
+        negotiated_content_type(NegotiationOpenController, "application/cbor;level=1, application/cbor;q=0.1, application/json;q=0.5")
+          .should eq({200, "application/json"})
+      end
+
+      it "lets a wildcard govern a format over a range with a parameter the format lacks" do
+        negotiated_content_type(NegotiationOpenController, "application/cbor;level=1, */*;q=0.5")
+          .should eq({200, "application/json"})
+        negotiated_content_type(NegotiationOpenController, "application/cbor;level=1, application/*;q=0.5")
+          .should eq({200, "application/json"})
+      end
+
+      it "uses a range with a parameter the format lacks when nothing else names the format" do
+        negotiated_content_type(NegotiationOpenController, "application/cbor;level=1, application/json;q=0.5")
+          .should eq({200, "application/cbor"})
+      end
+
+      it "reads a range's parameters only up to its q weight" do
+        negotiated_content_type(NegotiationOpenController, "application/cbor;q=0.9;level=1, application/cbor;q=0.2, application/json;q=0.5")
+          .should eq({200, "application/cbor"})
+      end
+
       it "strips Unicode whitespace around ranges and parameter names, as String#strip does" do
         negotiated_content_type(NegotiationOpenController, "application/cbor ").should eq({200, "application/cbor"})
         negotiated_content_type(NegotiationOpenController, "application/cbor; q=0, application/json")
