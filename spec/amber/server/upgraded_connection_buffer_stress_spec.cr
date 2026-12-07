@@ -16,6 +16,12 @@ require "http/web_socket"
   UPGRADE_STRESS_WEB_SOCKETS_PER_ROUND =  20
   UPGRADE_STRESS_TRAFFIC_FIBERS        =   4
   UPGRADE_STRESS_KEPT_WRITES           = 200
+  UPGRADE_STRESS_ALL_KEPT_WRITES       = UPGRADE_STRESS_ROUNDS * UPGRADE_STRESS_WEB_SOCKETS_PER_ROUND * UPGRADE_STRESS_KEPT_WRITES
+  # How long the spec waits, once the traffic and the WebSockets are done,
+  # for the kept fibers to make their last writes. Each makes 200 writes and
+  # four full collections, so the last upgrades' fibers are still writing
+  # when the traffic ends; on a loaded macOS runner 200 ms was not enough.
+  UPGRADE_STRESS_KEPT_WRITES_DEADLINE = 30.seconds
 
   # Serves `/socket` as an echoing WebSocket whose upgrade request leaves a
   # fiber writing to the retired response, and anything else as a small or
@@ -25,6 +31,11 @@ require "http/web_socket"
 
     getter kept_writes_refused_count = Atomic(Int32).new(0)
     getter kept_writes_accepted_count = Atomic(Int32).new(0)
+
+    # How many kept writes have ended, landed or refused.
+    def kept_writes_ended_count : Int32
+      @kept_writes_refused_count.get + @kept_writes_accepted_count.get
+    end
 
     def initialize
       @web_sockets = HTTP::WebSocketHandler.new do |web_socket, context|
@@ -113,6 +124,17 @@ require "http/web_socket"
     list_of_open_web_sockets.each { |web_socket| close_quietly(web_socket) }
   end
 
+  # Waits until every kept fiber has made all its writes, or until
+  # `UPGRADE_STRESS_KEPT_WRITES_DEADLINE` has passed, so the counts are read
+  # once the work they count has ended rather than after a fixed pause. A
+  # kept fiber that never finishes still fails the spec at the deadline.
+  private def wait_for_every_kept_write(app : UpgradeStressApp) : Nil
+    deadline = Time.instant + UPGRADE_STRESS_KEPT_WRITES_DEADLINE
+    while app.kept_writes_ended_count < UPGRADE_STRESS_ALL_KEPT_WRITES && Time.instant < deadline
+      sleep 10.milliseconds
+    end
+  end
+
   private def close_quietly(web_socket : HTTP::WebSocket) : Nil
     web_socket.close
   rescue IO::Error | Socket::Error
@@ -152,7 +174,7 @@ require "http/web_socket"
             finished.send(nil)
           end
           (UPGRADE_STRESS_TRAFFIC_FIBERS + 1).times { finished.receive }
-          sleep 200.milliseconds
+          wait_for_every_kept_write(app)
           GC.collect
           server.close
 
@@ -166,7 +188,7 @@ require "http/web_socket"
           end
           collected_failures.first(20).should be_empty
           app.kept_writes_accepted_count.get.should eq 0
-          app.kept_writes_refused_count.get.should eq UPGRADE_STRESS_ROUNDS * UPGRADE_STRESS_WEB_SOCKETS_PER_ROUND * UPGRADE_STRESS_KEPT_WRITES
+          app.kept_writes_refused_count.get.should eq UPGRADE_STRESS_ALL_KEPT_WRITES
           if pool = server.request_slot_pool
             list_of_taken_slots.size.should eq pool.list_of_slots.size
             pool.slot_miss_count.should be > 0
