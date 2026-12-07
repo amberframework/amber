@@ -1,0 +1,118 @@
+require "../../spec_helper"
+
+private class OverrideController < Amber::Controller::Base
+  class_property calls = 0
+
+  def show
+    self.class.calls += 1
+    "SHOWN"
+  end
+
+  def predicates
+    "get=#{get?} post=#{post?} put=#{put?} patch=#{patch?} delete=#{delete?} head=#{head?}"
+  end
+end
+
+private def override_pipeline : Amber::Pipe::Pipeline
+  Amber::Server.router.draw :csrf_override do
+    get "/csrf_override/account", OverrideController, :show
+    get "/csrf_override/predicates", OverrideController, :predicates
+    delete "/csrf_override/predicates", OverrideController, :predicates
+    patch "/csrf_override/predicates", OverrideController, :predicates
+  end
+  pipeline = Amber::Pipe::Pipeline.new
+  pipeline.build :csrf_override do
+    plug Amber::Pipe::Session.new
+    plug Amber::Pipe::CSRF.new
+  end
+  pipeline.prepare_pipelines
+  pipeline
+end
+
+module Amber::Pipe
+  describe CSRF do
+    describe "a POST that names another method" do
+      %w(GET HEAD OPTIONS TRACE CONNECT get).each do |override|
+        it "needs a token when the X-HTTP-Method-Override header names #{override}" do
+          csrf = CSRF.new
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"X-HTTP-Method-Override" => override})
+
+          expect_raises Amber::Exceptions::Forbidden do
+            make_router_call(csrf, request)
+          end
+        end
+
+        it "needs a token when the `_method` parameter names #{override}" do
+          csrf = CSRF.new
+          request = HTTP::Request.new("POST", "/?_method=#{override}")
+
+          expect_raises Amber::Exceptions::Forbidden do
+            make_router_call(csrf, request)
+          end
+        end
+      end
+
+      it "does not reach a GET action without a token, through the pipeline" do
+        pipeline = override_pipeline
+        OverrideController.calls = 0
+        context = create_context(HTTP::Request.new("POST", "/csrf_override/account", HTTP::Headers{"X-HTTP-Method-Override" => "GET"}))
+
+        pipeline.call(context)
+
+        context.response.status_code.should eq 403
+        OverrideController.calls.should eq 0
+      end
+
+      it "passes with a valid token" do
+        csrf = CSRF.new
+        request = HTTP::Request.new("POST", "/?_method=GET")
+        context = create_context(request)
+        context.params[CSRF::PARAM_KEY] = CSRF.token(context).to_s
+
+        csrf.call(context).should be_nil
+      end
+    end
+
+    it "still passes a GET, HEAD, OPTIONS, TRACE or CONNECT request line without a token" do
+      %w(GET HEAD OPTIONS TRACE CONNECT).each do |method|
+        make_router_call(CSRF.new, HTTP::Request.new(method, "/")).should be_nil
+      end
+    end
+
+    describe CSRF::RefreshableToken do
+      it "accepts its token once and refuses a wrong or missing one" do
+        context = create_context(HTTP::Request.new("POST", "/"))
+        token = CSRF::RefreshableToken.token(context)
+
+        context.params[CSRF::PARAM_KEY] = "#{token}x"
+        CSRF::RefreshableToken.valid_token?(context).should be_false
+
+        context.params[CSRF::PARAM_KEY] = token
+        CSRF::RefreshableToken.valid_token?(context).should be_true
+        CSRF::RefreshableToken.valid_token?(context).should be_false
+
+        CSRF::RefreshableToken.valid_token?(create_context(HTTP::Request.new("POST", "/"))).should be_false
+      end
+    end
+  end
+
+  describe "the request method predicates of a controller" do
+    it "are true for the request's method and false for the others" do
+      pipeline = override_pipeline
+      context = create_context(HTTP::Request.new("GET", "/csrf_override/predicates"))
+      pipeline.call(context)
+      context.content.should eq "get=true post=false put=false patch=false delete=false head=false"
+    end
+  end
+
+  describe "a request method with a letter outside ASCII" do
+    it "matches no route" do
+      pipeline = override_pipeline
+      ["GE\u{0166}", "\u{212A}GET", "GET ", ""].each do |method|
+        context = create_context(HTTP::Request.new(method, "/csrf_override/account"))
+        pipeline.call(context)
+        context.response.status_code.should eq 404
+      end
+    end
+  end
+end

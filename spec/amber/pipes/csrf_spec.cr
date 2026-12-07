@@ -9,7 +9,7 @@ module Amber
 
     describe CSRF do
       context "when requests have HTTP methods" do
-        CSRF::CHECK_METHODS.each do |method|
+        %w(PUT POST PATCH DELETE).each do |method|
           it "raises forbidden error for #{method} request" do
             set_dir_and_env
             csrf = CSRF.new
