@@ -109,12 +109,22 @@ module Amber::Pipe
     end
   end
 
-  # `HTTP::Request` itself refuses a method that is not an HTTP token (a
-  # space, a letter outside ASCII), so such a method never reaches the router.
+  # A method that is not an HTTP token (a space, a letter outside ASCII, no
+  # characters at all) never reaches a route. Crystal 1.22 refuses to build
+  # such a request (`ArgumentError`); Crystal 1.20 builds it, and then the
+  # router matches no route for it.
   describe "a request method that is a token but not uppercase ASCII letters" do
-    it "cannot be built from a method that is not an HTTP token" do
+    it "reaches no route when it is not an HTTP token" do
+      override_pipeline
       ["GE\u{0166}", "\u{212A}GET", "GET ", ""].each do |method|
-        expect_raises(ArgumentError) { HTTP::Request.new(method, "/") }
+        request = begin
+          HTTP::Request.new(method, "/csrf_override/account")
+        rescue ArgumentError
+          nil
+        end
+        next if request.nil?
+
+        Amber::Server.router.match_by_request(request).found?.should be_false
       end
     end
 

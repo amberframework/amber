@@ -310,7 +310,13 @@ module Amber
           client.close
         end
 
-        recorder.list_of_response_class_names.should eq ["Amber::Server::SlotResponse", "Amber::HTTP2::StreamResponse"]
+        # Request slots, and their `SlotResponse`, need Crystal 1.22; an
+        # older Crystal serves HTTP/1.1 with the standard library's response.
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          recorder.list_of_response_class_names.should eq ["Amber::Server::SlotResponse", "Amber::HTTP2::StreamResponse"]
+        {% else %}
+          recorder.list_of_response_class_names.should eq ["HTTP::Server::Response", "Amber::HTTP2::StreamResponse"]
+        {% end %}
       end
 
       it "raises again, with no page, once the partial body has gone to the client" do

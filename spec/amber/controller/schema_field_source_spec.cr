@@ -379,7 +379,9 @@ describe "schema fields and their declared sources" do
   end
 
   describe "a path field" do
-    Spec.before_suite do
+    # Drawn before each example: the router is shared by every spec file,
+    # and a file that runs in between may have drawn it afresh.
+    before_each do
       Amber::Server.router.draw :web do
         put "/field-source-pets/:id", PathFieldSourceController, :update
         patch "/field-source-pets/:id", PathFieldSourceController, :replace
