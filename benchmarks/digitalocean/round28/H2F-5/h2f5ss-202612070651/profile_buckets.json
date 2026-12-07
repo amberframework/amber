@@ -1,0 +1,2871 @@
+{
+  "method": "leaf-to-root walk, first naming frame; see profile_buckets.rb",
+  "files": {
+    "../H2F-5/h2f5ss-202612070651/T1-Dnew9-P1-C16-R1002-after-KXmlkem/pair1-profile/perf.folded": {
+      "cpu_seconds_sampled": 19.94,
+      "shares": {
+        "allocation and garbage collection": 22.5,
+        "kernel: network, syscalls and the virtual NIC": 27.9,
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": 4.9,
+        "Amber pipeline and controller (other)": 11.7,
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": 6.8,
+        "fibers and scheduling": 0.3,
+        "JSON, CBOR and schema": 22.4,
+        "HTTP/1.1 parse and serialize, request and header objects": 2.9,
+        "routing and parameters": 0.8
+      },
+      "naming_frames": [
+        [
+          "allocation and garbage collection",
+          "GC_mark_from",
+          8.56
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer::StringBased#consume_string",
+          5.42
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "iowrite16",
+          5.22
+        ],
+        [
+          "unattributed (no naming frame: libc, anonymous closures, core containers)",
+          "[libc.so.6]",
+          4.2
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate",
+          3.9
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Pipe::Pipeline#call",
+          3.19
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestProcessorWithDeadlines#process_with",
+          3.04
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "handle_softirqs",
+          2.68
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate_field_constraints",
+          2.63
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_malloc_kind",
+          2.53
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_generic_malloc_many",
+          2.33
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#create",
+          1.62
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_reclaim_generic",
+          1.57
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::ConnectionWithDeadlines#write",
+          1.52
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_free",
+          1.17
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "read",
+          1.17
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#string",
+          0.96
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "do_syscall_64",
+          0.96
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer#next_token",
+          0.86
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_object",
+          0.86
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#parse_request_body",
+          0.81
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_closing_blocks",
+          0.81
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_apply_to_all_blocks",
+          0.81
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_ahead",
+          0.76
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#write_content",
+          0.71
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::encrypt_counter_singles",
+          0.66
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::TypeCoercion::coerce",
+          0.66
+        ],
+        [
+          "allocation and garbage collection",
+          "clear_page_erms",
+          0.61
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#most_acceptable_format",
+          0.61
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::parse_header",
+          0.61
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "write",
+          0.61
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#end_scalar",
+          0.56
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_content_record:",
+          0.56
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::ConnectionDeadline#move_to",
+          0.56
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_build_fl",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_realloc",
+          0.51
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_add_split",
+          0.51
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_get_buf_ctx_split",
+          0.46
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestProcessorWithDeadlines::ApplyConnectionDeadlines#call",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "pvclock_clocksource_read_nowd",
+          0.46
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Headers#[]=",
+          0.46
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#write_application_data",
+          0.46
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_value",
+          0.46
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_with_one_reduction",
+          0.41
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#write",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "_raw_spin_unlock_irqrestore",
+          0.41
+        ],
+        [
+          "routing and parameters",
+          "Amber::Router::RouteSet",
+          0.41
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#remote_address:",
+          0.41
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder::Escape#write",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_hdr_marks",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_mark_and_push_stack",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__tcp_transmit_skb",
+          0.35
+        ],
+        [
+          "unattributed (no naming frame: libc, anonymous closures, core containers)",
+          "pthread_mutex_trylock",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__check_object_size.part.0",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__virt_addr_valid",
+          0.35
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_stack_inner",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "tcp_sendmsg_locked",
+          0.35
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_find_header",
+          0.35
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_reclaim_block",
+          0.3
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#enforce_schema_content_type!",
+          0.3
+        ]
+      ]
+    },
+    "../H2F-5/h2f5ss-202612070651/T1-Dnew9-P1-C16-R1002-after-KXmlkem/pair2-profile/perf.folded": {
+      "cpu_seconds_sampled": 19.95,
+      "shares": {
+        "kernel: network, syscalls and the virtual NIC": 32.9,
+        "allocation and garbage collection": 19.8,
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": 2.5,
+        "Amber pipeline and controller (other)": 12.9,
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": 6.1,
+        "fibers and scheduling": 0.6,
+        "JSON, CBOR and schema": 20.8,
+        "HTTP/1.1 parse and serialize, request and header objects": 3.6,
+        "routing and parameters": 0.7
+      },
+      "naming_frames": [
+        [
+          "allocation and garbage collection",
+          "GC_mark_from",
+          7.29
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "iowrite16",
+          4.71
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate",
+          4.41
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer::StringBased#consume_string",
+          4.15
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Pipe::Pipeline#call",
+          3.8
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestProcessorWithDeadlines#process_with",
+          3.75
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "handle_softirqs",
+          3.09
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate_field_constraints",
+          3.04
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_malloc_kind",
+          2.73
+        ],
+        [
+          "unattributed (no naming frame: libc, anonymous closures, core containers)",
+          "[libc.so.6]",
+          2.13
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "read",
+          1.87
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_generic_malloc_many",
+          1.62
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#create",
+          1.37
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::ConnectionWithDeadlines#write",
+          1.16
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "do_syscall_64",
+          1.06
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#string",
+          0.91
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_closing_blocks",
+          0.86
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer#next_token",
+          0.86
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_reclaim_generic",
+          0.86
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Request#method",
+          0.81
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "write",
+          0.81
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#parse_request_body",
+          0.76
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_realloc",
+          0.71
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::ConnectionDeadline#move_to",
+          0.71
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_header_cache_miss",
+          0.71
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_ahead",
+          0.71
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_build_fl",
+          0.71
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_object",
+          0.71
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#most_acceptable_format",
+          0.66
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_free",
+          0.66
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_content_record:",
+          0.66
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Headers#[]=",
+          0.66
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#write_content",
+          0.61
+        ],
+        [
+          "allocation and garbage collection",
+          "clear_page_erms",
+          0.61
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::parse_header",
+          0.56
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#end_scalar",
+          0.56
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::encrypt_counter_singles",
+          0.56
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder::Escape#write",
+          0.51
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_get_buf_ctx_split",
+          0.51
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "rep_movs_alternative",
+          0.51
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtnet_receive.constprop.0",
+          0.46
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_allochblk_nth",
+          0.46
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#flush",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "pvclock_clocksource_read_nowd",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__alloc_skb",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_mark_some",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_apply_to_all_blocks",
+          0.41
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestProcessorWithDeadlines::ApplyConnectionDeadlines#call",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_find_header",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__tcp_transmit_skb",
+          0.41
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Server::Response#write_headers",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "_raw_spin_unlock_irqrestore",
+          0.41
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_with_one_reduction",
+          0.35
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestProcessorWithDeadlines#process",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "sock_read_iter",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_add_split",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "kmem_cache_alloc_node",
+          0.3
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "napi_gro_receive",
+          0.3
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "vfs_write",
+          0.3
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_value",
+          0.3
+        ]
+      ]
+    },
+    "../H2F-5/h2f5ss-202612070651/T1-Dnew9-P1-C16-R1002-before-KXmlkem/pair1-profile/perf.folded": {
+      "cpu_seconds_sampled": 19.92,
+      "shares": {
+        "allocation and garbage collection": 23.1,
+        "kernel: network, syscalls and the virtual NIC": 30.4,
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": 4.3,
+        "Amber pipeline and controller (other)": 10.3,
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": 6.6,
+        "fibers and scheduling": 0.3,
+        "JSON, CBOR and schema": 20.6,
+        "HTTP/1.1 parse and serialize, request and header objects": 3.9,
+        "routing and parameters": 0.4
+      },
+      "naming_frames": [
+        [
+          "allocation and garbage collection",
+          "GC_mark_from",
+          8.16
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer::StringBased#consume_string",
+          5.32
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_malloc_kind",
+          4.21
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "handle_softirqs",
+          3.9
+        ],
+        [
+          "unattributed (no naming frame: libc, anonymous closures, core containers)",
+          "[libc.so.6]",
+          3.8
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "iowrite16",
+          3.4
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate",
+          3.14
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Pipe::Pipeline#call",
+          2.94
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestProcessorWithDeadlines#process_with",
+          2.54
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate_field_constraints",
+          2.54
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_generic_malloc_many",
+          2.18
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "read",
+          1.57
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#create",
+          1.37
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_ahead",
+          1.37
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_reclaim_generic",
+          1.27
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::ConnectionDeadline#move_to",
+          1.12
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#parse_request_body",
+          1.06
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "_raw_spin_unlock_irqrestore",
+          1.01
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer#next_token",
+          0.96
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_apply_to_all_blocks",
+          0.96
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "write",
+          0.76
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::ConnectionWithDeadlines#write",
+          0.76
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#string",
+          0.76
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Headers#unsafe_add",
+          0.76
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "pvclock_clocksource_read_nowd",
+          0.71
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_closing_blocks",
+          0.66
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#most_acceptable_format",
+          0.66
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#end_scalar",
+          0.61
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Server::Response#write_headers",
+          0.56
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_object",
+          0.56
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "net_rx_action",
+          0.56
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#write_application_data",
+          0.56
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::parse_header",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_realloc",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_header_cache_miss",
+          0.51
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_value",
+          0.51
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#write",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "clear_page_erms",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_build_fl",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_free",
+          0.51
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "do_syscall_64",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_hdr_marks",
+          0.46
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_find_header",
+          0.46
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_stack_inner",
+          0.46
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestProcessorWithDeadlines#process",
+          0.46
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "Amber::Server::SlotOutput#close",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_add_split",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__tcp_transmit_skb",
+          0.41
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::TypeCoercion::coerce",
+          0.41
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#flush",
+          0.41
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Request#matched_route",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "tcp_sendmsg_locked",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_install_header",
+          0.41
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_with_one_reduction",
+          0.41
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestProcessorWithDeadlines::ApplyConnectionDeadlines#call",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "sock_queue_rcv_skb_reason",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "sock_read_iter",
+          0.35
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#enforce_schema_content_type!",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "tcp_recvmsg_locked",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "tcp_recvmsg",
+          0.35
+        ]
+      ]
+    },
+    "../H2F-5/h2f5ss-202612070651/T1-Dnew9-P1-C16-R1002-before-KXmlkem/pair2-profile/perf.folded": {
+      "cpu_seconds_sampled": 19.95,
+      "shares": {
+        "kernel: network, syscalls and the virtual NIC": 33.6,
+        "allocation and garbage collection": 17.7,
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": 3.0,
+        "Amber pipeline and controller (other)": 12.6,
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": 7.3,
+        "fibers and scheduling": 0.6,
+        "routing and parameters": 1.1,
+        "JSON, CBOR and schema": 20.0,
+        "HTTP/1.1 parse and serialize, request and header objects": 4.2
+      },
+      "naming_frames": [
+        [
+          "allocation and garbage collection",
+          "GC_mark_from",
+          5.57
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "iowrite16",
+          4.86
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer::StringBased#consume_string",
+          4.2
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestProcessorWithDeadlines#process_with",
+          3.75
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate",
+          3.7
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Pipe::Pipeline#call",
+          3.34
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_malloc_kind",
+          3.34
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "handle_softirqs",
+          3.34
+        ],
+        [
+          "unattributed (no naming frame: libc, anonymous closures, core containers)",
+          "[libc.so.6]",
+          2.73
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "read",
+          2.13
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate_field_constraints",
+          1.82
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#create",
+          1.57
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_generic_malloc_many",
+          1.47
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::ConnectionWithDeadlines#write",
+          1.37
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::ConnectionDeadline#move_to",
+          1.16
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_ahead",
+          1.16
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#parse_request_body",
+          1.11
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "do_syscall_64",
+          1.06
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Headers#unsafe_add",
+          1.06
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_closing_blocks",
+          0.91
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#most_acceptable_format",
+          0.86
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_free",
+          0.81
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_object",
+          0.76
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#string",
+          0.76
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "write",
+          0.76
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "rep_movs_alternative",
+          0.71
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_reclaim_generic",
+          0.71
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::TypeCoercion::coerce",
+          0.71
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_realloc",
+          0.66
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#write_content",
+          0.66
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer#next_token",
+          0.66
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Request#method",
+          0.61
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#enforce_schema_content_type!",
+          0.61
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "tcp_sendmsg_locked",
+          0.61
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_with_one_reduction",
+          0.61
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Server::Response#write_headers",
+          0.61
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "_raw_spin_unlock_irqrestore",
+          0.61
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_content_record:",
+          0.56
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder::Escape#write",
+          0.56
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_build_fl",
+          0.56
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_add_split",
+          0.56
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#write",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_apply_to_all_blocks",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "clear_page_erms",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_allochblk_nth",
+          0.51
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "apparmor_file_permission",
+          0.51
+        ],
+        [
+          "routing and parameters",
+          "Amber::Router::RouteSet",
+          0.46
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_header_cache_miss",
+          0.46
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::SlotOutput#write",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "ip_protocol_deliver_rcu",
+          0.41
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#write_application_data",
+          0.41
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::parse_header",
+          0.41
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::encrypt_counter_singles",
+          0.41
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::encrypt_counter_groups",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "kmem_cache_alloc_node",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "validate_xmit_skb",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtnet_receive.constprop.0",
+          0.41
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestLoop#keeps_alive?",
+          0.41
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Server::RequestProcessorWithDeadlines::ApplyConnectionDeadlines#call",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "dev_hard_start_xmit",
+          0.35
+        ]
+      ]
+    },
+    "../H2F-5/h2f5ss-202612070651/T2-Dnew9-P1-C16-S1-R1002-after-KXmlkem/pair1-profile/perf.folded": {
+      "cpu_seconds_sampled": 19.92,
+      "shares": {
+        "allocation and garbage collection": 22.8,
+        "kernel: network, syscalls and the virtual NIC": 27.7,
+        "fibers and scheduling": 0.5,
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": 3.8,
+        "HTTP/2 framing and streams": 9.5,
+        "HPACK": 1.5,
+        "Amber pipeline and controller (other)": 4.5,
+        "HTTP/1.1 parse and serialize, request and header objects": 2.7,
+        "routing and parameters": 0.6,
+        "JSON, CBOR and schema": 21.7,
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": 4.9
+      },
+      "naming_frames": [
+        [
+          "allocation and garbage collection",
+          "GC_mark_from",
+          9.28
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer::StringBased#consume_string",
+          4.92
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "iowrite16",
+          3.65
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "handle_softirqs",
+          3.65
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Pipe::Pipeline#call",
+          3.6
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate",
+          3.45
+        ],
+        [
+          "unattributed (no naming frame: libc, anonymous closures, core containers)",
+          "[libc.so.6]",
+          3.45
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate_field_constraints",
+          2.94
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_malloc_kind",
+          2.64
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_generic_malloc_many",
+          1.67
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#create",
+          1.52
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "read",
+          1.42
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer#next_token",
+          1.32
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::ServeConnection#receive",
+          1.32
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_apply_to_all_blocks",
+          1.17
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_reclaim_generic",
+          1.17
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::Stream#serve",
+          1.12
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#string",
+          1.12
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_free",
+          0.96
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#handle_frame",
+          0.96
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::FieldRules::check_request",
+          0.76
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::TypeCoercion::coerce",
+          0.66
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#write_application_data",
+          0.66
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_ahead",
+          0.66
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "write",
+          0.66
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtnet_receive.constprop.0",
+          0.61
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#most_acceptable_format",
+          0.61
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_closing_blocks",
+          0.61
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder::Escape#write",
+          0.56
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_hdr_marks",
+          0.56
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_value",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_stack_inner",
+          0.51
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::TypeNames::generic_argument",
+          0.51
+        ],
+        [
+          "HPACK",
+          "Mica::HPACK::Decoder#lookup",
+          0.51
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#parse_request_body",
+          0.51
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Headers#[]=",
+          0.46
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer#next_char",
+          0.46
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_realloc",
+          0.46
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Request#method",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_get_buf_ctx_split",
+          0.46
+        ],
+        [
+          "HPACK",
+          "Mica::HPACK::Decoder#read_string_bytes",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "do_syscall_64",
+          0.46
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Headers#add_field_checked_by_http2_core",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "_raw_spin_unlock_irqrestore",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_find_header",
+          0.41
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#end_scalar",
+          0.41
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::encrypt_counter_singles",
+          0.41
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_object",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_header_cache_miss",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_add_split",
+          0.41
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#send_headers",
+          0.41
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Request#matched_route",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "skb_release_data",
+          0.35
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#enforce_schema_content_type!",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__tcp_transmit_skb",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "kmem_cache_free",
+          0.35
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_content_record:",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__alloc_skb",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "tcp_write_xmit",
+          0.35
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#write_header_block",
+          0.35
+        ]
+      ]
+    },
+    "../H2F-5/h2f5ss-202612070651/T2-Dnew9-P1-C16-S1-R1002-after-KXmlkem/pair2-profile/perf.folded": {
+      "cpu_seconds_sampled": 19.94,
+      "shares": {
+        "allocation and garbage collection": 20.1,
+        "kernel: network, syscalls and the virtual NIC": 34.2,
+        "fibers and scheduling": 0.6,
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": 2.5,
+        "HTTP/2 framing and streams": 10.2,
+        "HPACK": 1.0,
+        "Amber pipeline and controller (other)": 3.6,
+        "routing and parameters": 0.8,
+        "HTTP/1.1 parse and serialize, request and header objects": 2.7,
+        "JSON, CBOR and schema": 18.5,
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": 5.9
+      },
+      "naming_frames": [
+        [
+          "allocation and garbage collection",
+          "GC_mark_from",
+          7.9
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "iowrite16",
+          5.67
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer::StringBased#consume_string",
+          4.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "handle_softirqs",
+          3.5
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_malloc_kind",
+          3.19
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Pipe::Pipeline#call",
+          2.99
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate",
+          2.94
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate_field_constraints",
+          2.89
+        ],
+        [
+          "unattributed (no naming frame: libc, anonymous closures, core containers)",
+          "[libc.so.6]",
+          2.43
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::ServeConnection#receive",
+          1.62
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#handle_frame",
+          1.42
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "read",
+          1.37
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_generic_malloc_many",
+          1.27
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "do_syscall_64",
+          1.17
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::Stream#serve",
+          1.06
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer#next_token",
+          0.96
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "write",
+          0.81
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_reclaim_generic",
+          0.81
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder::Escape#write",
+          0.76
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_realloc",
+          0.71
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#parse_request_body",
+          0.71
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#create",
+          0.71
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#write_content",
+          0.66
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_closing_blocks",
+          0.66
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_build_fl",
+          0.61
+        ],
+        [
+          "allocation and garbage collection",
+          "clear_page_erms",
+          0.61
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_header_cache_miss",
+          0.61
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Headers#[]=",
+          0.61
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_ahead",
+          0.61
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_object",
+          0.56
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtnet_receive.constprop.0",
+          0.56
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#write_application_data",
+          0.56
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Headers#add_field_checked_by_http2_core",
+          0.51
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::TypeCoercion::coerce",
+          0.51
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#send_headers",
+          0.51
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_free",
+          0.51
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_content_record:",
+          0.51
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::encrypt_counter_singles",
+          0.51
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "_raw_spin_unlock_irqrestore",
+          0.51
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__check_object_size.part.0",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_add_split",
+          0.46
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_hdr_marks",
+          0.46
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_find_header",
+          0.46
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#write_header_block",
+          0.46
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Parser::ParserRegistry::normalize_content_type",
+          0.46
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_value",
+          0.46
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::FieldRules::check_request",
+          0.46
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_mark_and_push_stack",
+          0.46
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#most_acceptable_format",
+          0.46
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_with_one_reduction",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "tcp_sendmsg_locked",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "kmem_cache_free",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__virt_addr_valid",
+          0.41
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::ServeConnection#run_reader",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_apply_to_all_blocks",
+          0.41
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Request#method",
+          0.41
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#string",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "rep_movs_alternative",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_stack_inner",
+          0.35
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Any#clone",
+          0.35
+        ]
+      ]
+    },
+    "../H2F-5/h2f5ss-202612070651/T2-Dnew9-P1-C16-S1-R1002-before-KXmlkem/pair1-profile/perf.folded": {
+      "cpu_seconds_sampled": 19.92,
+      "shares": {
+        "kernel: network, syscalls and the virtual NIC": 27.8,
+        "allocation and garbage collection": 23.1,
+        "fibers and scheduling": 0.5,
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": 4.5,
+        "HTTP/2 framing and streams": 11.1,
+        "HPACK": 0.8,
+        "Amber pipeline and controller (other)": 4.5,
+        "JSON, CBOR and schema": 19.8,
+        "HTTP/1.1 parse and serialize, request and header objects": 2.1,
+        "routing and parameters": 1.0,
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": 4.9
+      },
+      "naming_frames": [
+        [
+          "allocation and garbage collection",
+          "GC_mark_from",
+          9.74
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "iowrite16",
+          4.82
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer::StringBased#consume_string",
+          4.46
+        ],
+        [
+          "unattributed (no naming frame: libc, anonymous closures, core containers)",
+          "[libc.so.6]",
+          3.96
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Pipe::Pipeline#call",
+          3.96
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate",
+          3.9
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "handle_softirqs",
+          2.94
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_malloc_kind",
+          2.59
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate_field_constraints",
+          2.33
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_generic_malloc_many",
+          1.83
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "read",
+          1.72
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#handle_frame",
+          1.57
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::ServeConnection#receive",
+          1.47
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_reclaim_generic",
+          1.06
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#create",
+          1.06
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::Stream#serve",
+          1.06
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_free",
+          0.96
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#string",
+          0.96
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#parse_request_body",
+          0.86
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "do_syscall_64",
+          0.81
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer#next_token",
+          0.76
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_closing_blocks",
+          0.76
+        ],
+        [
+          "allocation and garbage collection",
+          "clear_page_erms",
+          0.76
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#most_acceptable_format",
+          0.71
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#send_headers",
+          0.71
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_hdr_marks",
+          0.66
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_apply_to_all_blocks",
+          0.66
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "write",
+          0.61
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::FieldRules::check_request",
+          0.61
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::ServeConnection#send_response",
+          0.61
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_content_record:",
+          0.56
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#write_header_block",
+          0.56
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::encrypt_counter_singles",
+          0.56
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_build_fl",
+          0.56
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_header_cache_miss",
+          0.56
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::Socket#write_application_data",
+          0.56
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#write_content",
+          0.56
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "pvclock_clocksource_read_nowd",
+          0.51
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_object",
+          0.51
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#end_scalar",
+          0.51
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#enforce_schema_content_type!",
+          0.51
+        ],
+        [
+          "routing and parameters",
+          "Amber::Router::RouteSet",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "ip_protocol_deliver_rcu",
+          0.46
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_ahead",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_add_split",
+          0.46
+        ],
+        [
+          "HPACK",
+          "Mica::HPACK::Decoder#lookup",
+          0.46
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "dev_hard_start_xmit",
+          0.46
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_value",
+          0.46
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder::Escape#write",
+          0.46
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::StreamResponse::PooledStreamOutput#close",
+          0.46
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_reclaim_block",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_stack_inner",
+          0.41
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::Stream#stage_response_headers",
+          0.41
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer#consume_number",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "_raw_spin_unlock_irqrestore",
+          0.35
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::RequestBody#read",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__tcp_transmit_skb",
+          0.35
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_install_header",
+          0.35
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#queue_frame",
+          0.35
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_set_fl_marks",
+          0.3
+        ]
+      ]
+    },
+    "../H2F-5/h2f5ss-202612070651/T2-Dnew9-P1-C16-S1-R1002-before-KXmlkem/pair2-profile/perf.folded": {
+      "cpu_seconds_sampled": 19.93,
+      "shares": {
+        "kernel: network, syscalls and the virtual NIC": 32.6,
+        "fibers and scheduling": 0.6,
+        "allocation and garbage collection": 22.8,
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": 2.4,
+        "HTTP/2 framing and streams": 10.2,
+        "HPACK": 0.9,
+        "Amber pipeline and controller (other)": 3.3,
+        "HTTP/1.1 parse and serialize, request and header objects": 2.7,
+        "routing and parameters": 0.7,
+        "JSON, CBOR and schema": 18.4,
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": 5.3
+      },
+      "naming_frames": [
+        [
+          "allocation and garbage collection",
+          "GC_mark_from",
+          7.55
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "iowrite16",
+          4.16
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate",
+          3.8
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "handle_softirqs",
+          3.7
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer::StringBased#consume_string",
+          3.5
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_malloc_kind",
+          3.24
+        ],
+        [
+          "Amber pipeline and controller (other)",
+          "Amber::Pipe::Pipeline#call",
+          2.84
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::Definition#validate_field_constraints",
+          2.53
+        ],
+        [
+          "unattributed (no naming frame: libc, anonymous closures, core containers)",
+          "[libc.so.6]",
+          2.08
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_generic_malloc_many",
+          2.03
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "read",
+          1.98
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::ServeConnection#receive",
+          1.57
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#handle_frame",
+          1.47
+        ],
+        [
+          "allocation and garbage collection",
+          "clear_page_erms",
+          1.47
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_reclaim_generic",
+          1.42
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "do_syscall_64",
+          1.06
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_realloc",
+          0.96
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_free",
+          0.96
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#create",
+          0.91
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::Stream#serve",
+          0.86
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::encrypt_counter_singles",
+          0.86
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Parser#parse_object",
+          0.76
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#string",
+          0.71
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Headers#unsafe_add",
+          0.71
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::Stream#stage_response_headers",
+          0.71
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "_raw_spin_unlock_irqrestore",
+          0.71
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#parse_request_body",
+          0.71
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Lexer#next_token",
+          0.66
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_ahead",
+          0.66
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::Connection#write_header_block",
+          0.61
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder::Escape#write",
+          0.61
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtnet_receive.constprop.0",
+          0.61
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "tcp_sendmsg_locked",
+          0.61
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_build_fl",
+          0.61
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_header_cache_miss",
+          0.56
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__alloc_skb",
+          0.56
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_hdr_marks",
+          0.51
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#read_content_record:",
+          0.51
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::Crypto::V1::GaloisCounterModeWithProcessorInstructions::absorb_closing_blocks",
+          0.51
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "write",
+          0.51
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Request#method",
+          0.51
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::BaselineController#enforce_schema_content_type!",
+          0.46
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Amber::HTTP2::ServeConnection#send_response",
+          0.46
+        ],
+        [
+          "routing and parameters",
+          "Amber::Router::RouteSet",
+          0.46
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Builder#end_scalar",
+          0.46
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Request#matched_route",
+          0.41
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Schema::TypeCoercion::coerce",
+          0.41
+        ],
+        [
+          "JSON, CBOR and schema",
+          "JSON::Any#clone",
+          0.41
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::FieldRules::check_request",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "__inet_lookup_established",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_mark_and_push_stack",
+          0.41
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "virtqueue_add_split",
+          0.41
+        ],
+        [
+          "HTTP/1.1 parse and serialize, request and header objects",
+          "HTTP::Headers#add",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_clear_stack_inner",
+          0.41
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_find_header",
+          0.41
+        ],
+        [
+          "JSON, CBOR and schema",
+          "Amber::Benchmarks::SchemaContractHTTP::ValidatedController#most_acceptable_format",
+          0.35
+        ],
+        [
+          "kernel: network, syscalls and the virtual NIC",
+          "kmem_cache_alloc_node",
+          0.35
+        ],
+        [
+          "HTTP/2 framing and streams",
+          "Mica::HTTP2::FieldRules::regular_field_violation",
+          0.35
+        ],
+        [
+          "TLS record work (AES-GCM, record layer, TLS socket IO)",
+          "Beryl::TLS::RecordLayer#write_content",
+          0.35
+        ],
+        [
+          "allocation and garbage collection",
+          "GC_apply_to_all_blocks",
+          0.35
+        ]
+      ]
+    }
+  },
+  "cells": {
+    "T1-Dnew9-P1-C16-R1002-after-KXmlkem": {
+      "pairs": [
+        "pair1",
+        "pair2"
+      ],
+      "cpu_seconds_sampled": [
+        19.94,
+        19.95
+      ],
+      "buckets": {
+        "ML-KEM (post-quantum key exchange)": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "X25519 and other handshake public-key math": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": {
+          "median": 6.5,
+          "min": 6.1,
+          "max": 6.8
+        },
+        "TLS handshake (other)": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "HPACK": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "HTTP/2 framing and streams": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "HTTP/1.1 parse and serialize, request and header objects": {
+          "median": 3.3,
+          "min": 2.9,
+          "max": 3.6
+        },
+        "routing and parameters": {
+          "median": 0.8,
+          "min": 0.7,
+          "max": 0.8
+        },
+        "JSON, CBOR and schema": {
+          "median": 21.6,
+          "min": 20.8,
+          "max": 22.4
+        },
+        "allocation and garbage collection": {
+          "median": 21.2,
+          "min": 19.8,
+          "max": 22.5
+        },
+        "fibers and scheduling": {
+          "median": 0.5,
+          "min": 0.3,
+          "max": 0.6
+        },
+        "kernel: network, syscalls and the virtual NIC": {
+          "median": 30.4,
+          "min": 27.9,
+          "max": 32.9
+        },
+        "Amber pipeline and controller (other)": {
+          "median": 12.3,
+          "min": 11.7,
+          "max": 12.9
+        },
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": {
+          "median": 3.7,
+          "min": 2.5,
+          "max": 4.9
+        }
+      }
+    },
+    "T1-Dnew9-P1-C16-R1002-before-KXmlkem": {
+      "pairs": [
+        "pair1",
+        "pair2"
+      ],
+      "cpu_seconds_sampled": [
+        19.92,
+        19.95
+      ],
+      "buckets": {
+        "ML-KEM (post-quantum key exchange)": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "X25519 and other handshake public-key math": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": {
+          "median": 7.0,
+          "min": 6.6,
+          "max": 7.3
+        },
+        "TLS handshake (other)": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "HPACK": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "HTTP/2 framing and streams": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "HTTP/1.1 parse and serialize, request and header objects": {
+          "median": 4.1,
+          "min": 3.9,
+          "max": 4.2
+        },
+        "routing and parameters": {
+          "median": 0.8,
+          "min": 0.4,
+          "max": 1.1
+        },
+        "JSON, CBOR and schema": {
+          "median": 20.3,
+          "min": 20.0,
+          "max": 20.6
+        },
+        "allocation and garbage collection": {
+          "median": 20.4,
+          "min": 17.7,
+          "max": 23.1
+        },
+        "fibers and scheduling": {
+          "median": 0.5,
+          "min": 0.3,
+          "max": 0.6
+        },
+        "kernel: network, syscalls and the virtual NIC": {
+          "median": 32.0,
+          "min": 30.4,
+          "max": 33.6
+        },
+        "Amber pipeline and controller (other)": {
+          "median": 11.5,
+          "min": 10.3,
+          "max": 12.6
+        },
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": {
+          "median": 3.7,
+          "min": 3.0,
+          "max": 4.3
+        }
+      }
+    },
+    "T2-Dnew9-P1-C16-S1-R1002-after-KXmlkem": {
+      "pairs": [
+        "pair1",
+        "pair2"
+      ],
+      "cpu_seconds_sampled": [
+        19.92,
+        19.94
+      ],
+      "buckets": {
+        "ML-KEM (post-quantum key exchange)": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "X25519 and other handshake public-key math": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": {
+          "median": 5.4,
+          "min": 4.9,
+          "max": 5.9
+        },
+        "TLS handshake (other)": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "HPACK": {
+          "median": 1.3,
+          "min": 1.0,
+          "max": 1.5
+        },
+        "HTTP/2 framing and streams": {
+          "median": 9.9,
+          "min": 9.5,
+          "max": 10.2
+        },
+        "HTTP/1.1 parse and serialize, request and header objects": {
+          "median": 2.7,
+          "min": 2.7,
+          "max": 2.7
+        },
+        "routing and parameters": {
+          "median": 0.7,
+          "min": 0.6,
+          "max": 0.8
+        },
+        "JSON, CBOR and schema": {
+          "median": 20.1,
+          "min": 18.5,
+          "max": 21.7
+        },
+        "allocation and garbage collection": {
+          "median": 21.5,
+          "min": 20.1,
+          "max": 22.8
+        },
+        "fibers and scheduling": {
+          "median": 0.6,
+          "min": 0.5,
+          "max": 0.6
+        },
+        "kernel: network, syscalls and the virtual NIC": {
+          "median": 31.0,
+          "min": 27.7,
+          "max": 34.2
+        },
+        "Amber pipeline and controller (other)": {
+          "median": 4.1,
+          "min": 3.6,
+          "max": 4.5
+        },
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": {
+          "median": 3.2,
+          "min": 2.5,
+          "max": 3.8
+        }
+      }
+    },
+    "T2-Dnew9-P1-C16-S1-R1002-before-KXmlkem": {
+      "pairs": [
+        "pair1",
+        "pair2"
+      ],
+      "cpu_seconds_sampled": [
+        19.92,
+        19.93
+      ],
+      "buckets": {
+        "ML-KEM (post-quantum key exchange)": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "X25519 and other handshake public-key math": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "TLS record work (AES-GCM, record layer, TLS socket IO)": {
+          "median": 5.1,
+          "min": 4.9,
+          "max": 5.3
+        },
+        "TLS handshake (other)": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "HPACK": {
+          "median": 0.9,
+          "min": 0.8,
+          "max": 0.9
+        },
+        "HTTP/2 framing and streams": {
+          "median": 10.6,
+          "min": 10.2,
+          "max": 11.1
+        },
+        "HTTP/1.1 parse and serialize, request and header objects": {
+          "median": 2.4,
+          "min": 2.1,
+          "max": 2.7
+        },
+        "routing and parameters": {
+          "median": 0.9,
+          "min": 0.7,
+          "max": 1.0
+        },
+        "JSON, CBOR and schema": {
+          "median": 19.1,
+          "min": 18.4,
+          "max": 19.8
+        },
+        "allocation and garbage collection": {
+          "median": 23.0,
+          "min": 22.8,
+          "max": 23.1
+        },
+        "fibers and scheduling": {
+          "median": 0.6,
+          "min": 0.5,
+          "max": 0.6
+        },
+        "kernel: network, syscalls and the virtual NIC": {
+          "median": 30.2,
+          "min": 27.8,
+          "max": 32.6
+        },
+        "Amber pipeline and controller (other)": {
+          "median": 3.9,
+          "min": 3.3,
+          "max": 4.5
+        },
+        "unattributed (no naming frame: libc, anonymous closures, core containers)": {
+          "median": 3.5,
+          "min": 2.4,
+          "max": 4.5
+        }
+      }
+    }
+  }
+}
