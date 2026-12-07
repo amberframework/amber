@@ -25,8 +25,13 @@ shards install
 are added. The generated application uses:
 
 - Amber `2.0.0-beta.17` from `amberframework/amber`, as Amber CLI 2.0.21
-  pins it (move it to `2.0.0-beta.18` as shown under "Manual framework
-  installation", then run `minecart update amber`)
+  pins it (replace its `commit:` line with `version: 2.0.0-beta.19`, as
+  shown under "Manual framework installation", run `minecart update amber`,
+  and check that `shard.lock` lists `amber` at `2.0.0-beta.19`; with both
+  lines present, Minecart uses the commit and the app stays on the old
+  release). A MySQL app moves to crystal-mysql 0.21.0 in the same step, as
+  [Upgrading](../RELEASE_NOTES_V2_BETA19.md#upgrading) in the release notes
+  shows
 - ECR templates
 - typed, sectioned environment configuration
 - a manifest-backed static-asset pipeline for CSS, JavaScript, images, fonts,
@@ -130,7 +135,7 @@ branch:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.18
+    version: 2.0.0-beta.19
 
 crystal: ">= 1.20.0, < 2.0"
 ```

@@ -1,9 +1,13 @@
 module Amber
   module Router
     class Scope
-      @stack = [] of String
+      @stack : Array(String)
 
-      def initialize
+      def initialize(@stack : Array(String) = [] of String)
+      end
+
+      def dup : Scope
+        Scope.new(@stack.dup)
       end
 
       def push(scope : String) : Array(String)
