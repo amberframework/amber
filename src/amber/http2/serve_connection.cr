@@ -471,8 +471,16 @@ module Amber::HTTP2
           # go out directly too. Nothing below may raise once the right is
           # taken.
           direct_head = take_direct_frames_head if can_send_directly && remaining.empty?
-          # Frames the core queued meanwhile (a WINDOW_UPDATE as the stream
-          # closes) go out when the direct sender gives the right up.
+          # The core can queue a frame in this very take, after the copy-out:
+          # the END_STREAM that closes the stream
+          # (`Mica::HTTP2::Connection#close_stream`) keeps its unread
+          # request bytes for an acknowledgment, and past
+          # `CLOSED_STREAMS_KEPT` (1,024) such streams it credits the
+          # oldest one's bytes back (`credit_connection`), which queues a
+          # connection WINDOW_UPDATE once half a window is pending. The
+          # direct sender writes it as it gives the right up, so a client
+          # waiting on the connection window is not held until this
+          # stream's handler returns.
           @is_write_pending.set(true) if !direct_head.empty? && @core.outbound_bytes > 0
           # A stream the reader serves itself waits on what only a reader
           # brings in (WINDOW_UPDATE) or takes out (the writer's drain).
@@ -570,6 +578,15 @@ module Amber::HTTP2
     private def can_send_response_directly?(stream : Stream, payload : Bytes) : Bool
       return false if stream.has_ended_response?
       return false if @is_closing || @is_draining || @has_begun_teardown || @is_writing.get
+      # Frames another fiber queued wait here, with no fiber holding the
+      # right to write, between its unlock and its `#wake_writer`: the
+      # reader (a PING or SETTINGS acknowledgment), `#finish_stream`,
+      # `#reset_stream` and `#read_request_body` (a WINDOW_UPDATE or an
+      # RST_STREAM) each queue under the lock and wake the writer after
+      # releasing it. A copy-out would keep their order, but the direct
+      # head holds only this pass's own frames, so the queue's accounting
+      # (`@queued_bytesize`, the streams waiting for the queue) stays the
+      # writer's.
       return false if @core.outbound_bytes > 0
       return true if payload.empty?
       payload.size <= @core.peer_max_frame_size && payload.size <= @core.local_flow_control_window(stream.id)
