@@ -63,6 +63,11 @@ module Amber::Router
     # The longest fixed word among this set's children.
     @longest_fixed_word = 0
     @terminal_segments = Array(TerminalSegment(T)).new
+    # Kept on the root set only, and only for tree nodes that more than one
+    # route ends at: each such node's terminals, in drawn order, keyed by
+    # each terminal's priority. A path one route ends at has no entry, so
+    # lookups never touch this table and allocate nothing for it.
+    @collection_of_shared_terminals_by_priority : Hash(Int32, Array(TerminalSegment(T)))? = nil
 
     def initialize(@root = true)
       @insert_count = 0
@@ -659,7 +664,8 @@ module Amber::Router
 
       paths.each do |p|
         segments = split_path p
-        add(segments, payload, p, constraints, @insert_count)
+        list_of_terminals_at_node = add(segments, payload, p, constraints, @insert_count)
+        remember_shared_terminals(list_of_terminals_at_node) if list_of_terminals_at_node.size > 1
         @insert_count += 1
       end
     end
@@ -681,20 +687,63 @@ module Amber::Router
 
     # Recursively find or create subtrees matching a given path, and store the
     # application route at the leaf. Uses an index to avoid O(n) Array#shift.
-    protected def add(url_segments : Array(String), route : T, full_path : String, constraints : Hash(String, ParamConstraint), priority : Int32 = 0, index : Int32 = 0) : Nil
+    # Returns the terminals of the node the route ends at, the new one last.
+    protected def add(url_segments : Array(String), route : T, full_path : String, constraints : Hash(String, ParamConstraint), priority : Int32 = 0, index : Int32 = 0) : Array(TerminalSegment(T))
       @min_priority = priority if priority < @min_priority
 
       if index >= url_segments.size
-        segment = TerminalSegment(T).new(route, full_path, priority, @terminal_segments)
+        segment = TerminalSegment(T).new(route, full_path, priority)
         @terminal_segments.push segment
-        return
+        return @terminal_segments
       end
 
       segment = find_subtree! url_segments[index], constraints
-      segment.route_set.add(url_segments, route, full_path, constraints, priority, index + 1)
+      list_of_terminals_at_node = segment.route_set.add(url_segments, route, full_path, constraints, priority, index + 1)
       if segment.is_a?(GlobSegment(T))
         # After the insert, so the route's nodes below the glob exist.
         segment.route_set.note_route_below_glob(url_segments, index + 1, priority)
+      end
+      list_of_terminals_at_node
+    end
+
+    # :nodoc:
+    # Whether a route was drawn after *result*'s route on the same path (the
+    # same tree node), so it matches exactly the same requests. A hash lookup
+    # by priority; it allocates nothing.
+    def has_a_later_route_at_same_path?(result : RoutedResult(T)) : Bool
+      return false unless result.found?
+      collection_of_terminals = @collection_of_shared_terminals_by_priority
+      return false unless collection_of_terminals
+      list_of_terminals = collection_of_terminals[result.priority]?
+      return false unless list_of_terminals
+
+      # The list is in drawn order, so its last terminal is the latest one.
+      list_of_terminals.last.priority > result.priority
+    end
+
+    # :nodoc:
+    # Yields a result for each route drawn after *result*'s route on the same
+    # path, in drawn order, carrying *result*'s route parameters.
+    def each_later_result_at_same_path(result : RoutedResult(T), & : RoutedResult(T) ->) : Nil
+      return unless result.found?
+      collection_of_terminals = @collection_of_shared_terminals_by_priority
+      return unless collection_of_terminals
+      list_of_terminals = collection_of_terminals[result.priority]?
+      return unless list_of_terminals
+
+      list_of_terminals.each do |terminal|
+        next unless terminal.priority > result.priority
+
+        later_result = RoutedResult(T).new(terminal)
+        later_result.copy_params_from(result)
+        yield later_result
+      end
+    end
+
+    private def remember_shared_terminals(list_of_terminals : Array(TerminalSegment(T))) : Nil
+      collection_of_terminals = @collection_of_shared_terminals_by_priority ||= {} of Int32 => Array(TerminalSegment(T))
+      list_of_terminals.each do |terminal|
+        collection_of_terminals[terminal.priority] = list_of_terminals
       end
     end
 

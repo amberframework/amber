@@ -314,10 +314,16 @@ class HTTP::Request
   end
 
   private def first_route_taking_request(match : Amber::Router::RoutedResult(Amber::Route)) : Amber::Router::RoutedResult(Amber::Route)
-    return match unless match.has_a_later_route_at_same_path?
+    # The two cheap checks first, so a route with no constraint, or the only
+    # route on its path, is matched exactly as the router chose it.
+    first_route = match.payload?
+    return match unless first_route && first_route.request_constraint
+
+    route_set = router.routes
+    return match unless route_set.has_a_later_route_at_same_path?(match)
     return match if request_constraint_accepts?(match)
 
-    match.each_later_result_at_same_path do |later_match|
+    route_set.each_later_result_at_same_path(match) do |later_match|
       return later_match if request_constraint_accepts?(later_match)
     end
     match

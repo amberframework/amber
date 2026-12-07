@@ -206,6 +206,51 @@ module Amber
           create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/defaulted-versioned-items")).body.should eq "Index"
         end
 
+        # Router#match checks a constraint itself on a path that ends in a
+        # response extension and does not yet hand a rejected request on.
+        # These turn on with that change to src/amber/router/router.cr.
+        pending "answers the second header version on a path that ends in a response extension" do
+          Amber::Server.router.draw :web do
+            api_version "v1", strategy: :header, header: "Api-Version" do
+              get "/versioned-export.json", HelloController, :index
+            end
+            api_version "v2", strategy: :header, header: "Api-Version" do
+              get "/versioned-export.json", HelloController, :show
+            end
+          end
+          pipeline = Amber::Pipe::Pipeline.new
+          pipeline.build :web { }
+          pipeline.prepare_pipelines
+
+          first_version = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/versioned-export.json", HTTP::Headers{"Api-Version" => "v1"}))
+          first_version.body.should eq "Index"
+          second_version = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/versioned-export.json", HTTP::Headers{"Api-Version" => "v2"}))
+          second_version.status_code.should eq 200
+          second_version.body.should eq "Show"
+          undrawn_version = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/versioned-export.json", HTTP::Headers{"Api-Version" => "v3"}))
+          undrawn_version.status_code.should eq 404
+        end
+
+        pending "answers the second header version on an extension path ahead of the route without the extension" do
+          Amber::Server.router.draw :web do
+            api_version "v1", strategy: :header, header: "Api-Version" do
+              get "/versioned-report.json", HelloController, :index
+            end
+            api_version "v2", strategy: :header, header: "Api-Version" do
+              get "/versioned-report.json", HelloController, :show
+            end
+            get "/versioned-report", HelloController, :new
+          end
+          pipeline = Amber::Pipe::Pipeline.new
+          pipeline.build :web { }
+          pipeline.prepare_pipelines
+
+          second_version = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/versioned-report.json", HTTP::Headers{"Api-Version" => "v2"}))
+          second_version.body.should eq "Show"
+          undrawn_version = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/versioned-report.json", HTTP::Headers{"Api-Version" => "v3"}))
+          undrawn_version.body.should eq "New"
+        end
+
         it "does not hand a rejected request to a later route on another path" do
           Amber::Server.router.draw :web do
             api_version "v1", strategy: :header, header: "Api-Version" do

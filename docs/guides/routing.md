@@ -234,7 +234,19 @@ end
 | `Constraints::Host` | Match by full hostname |
 | `Constraints::Subdomain` | Match by subdomain |
 | `Constraints::Header` | Match by request header value |
-| `Constraints::Accept` | Match by a media type the `Accept` header lists (`Accept.new("application/json")`), or a versioned vendor type (`Accept.new("application/vnd.myapp", "v1")`) |
+| `Constraints::Accept` | Match by a media type the `Accept` header lists (see below) |
+
+`Constraints::Accept` reads each comma-separated entry of the `Accept`
+header, ignoring case, and skips an entry whose weight is zero (`;q=0`), since
+that entry refuses the type:
+
+- `Accept.new("application/json")` matches `application/json`,
+  `application/*` and `*/*` (what `curl` and most HTTP libraries send). It
+  does not match a type with a suffix, such as `application/ld+json`.
+- `Accept.new("application/vnd.myapp", "v1")` matches
+  `application/vnd.myapp.v1` with or without a suffix (`+json`, `+xml`). It
+  does not match `application/vnd.myapp.v10+json` or a wildcard range: the
+  client names the version it wants.
 
 ### URL Parameter Constraints
 
@@ -446,7 +458,11 @@ Three more rules complete the picture:
   path (same verb, same path as written, parameter names included), in drawn
   order, and the first whose constraint accepts it, or that has none,
   answers. When none does, the request gets 404; a later route on another
-  path is never tried.
+  path is never tried. Paths that end in a known response extension
+  (`get "/export.json"`) are not handed on yet: there a request the first
+  route's constraint rejects gets 404, or the route drawn without the
+  extension, and `amber routes --check` reports the later routes as
+  duplicates.
 - Routes that draw the same `:name` at the same position share one parameter
   rule, the one the first of them declared.
 - A path that ends in a known response extension (`/users/1.json`) is also
