@@ -197,6 +197,13 @@ module Amber::Markdown
     end
 
     def html_inline(node : Node, entering : Bool)
+      # Inside an image's alt text the output is an attribute value, so the
+      # HTML is written as escaped text there (and left out in safe mode).
+      if @disable_tag > 0
+        output(node.text) unless @options.safe?
+        return
+      end
+
       content = @options.safe? ? "<!-- raw HTML omitted -->" : node.text
       literal(content)
     end
@@ -309,6 +316,13 @@ module Amber::Markdown
         index = @footnote_references.size - 1
       end
       number = index + 1
+
+      # Inside an image's alt text the output is an attribute value: the
+      # reference is written as its number, with no markup.
+      if @disable_tag > 0
+        output("[#{number}]")
+        return
+      end
 
       literal(%(<sup class="footnote-ref"><a href="#fn-#{escape(label)}" id="fnref-#{escape(label)}">#{number}</a></sup>))
     end

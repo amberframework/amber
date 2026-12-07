@@ -98,6 +98,33 @@ describe "Amber::Markdown safe mode" do
     end
   end
 
+  describe "markup inside an image's alt text" do
+    it "writes a footnote reference as its number inside the alt attribute" do
+      html = render_safely("![a[^1]](x.png)\n\n[^1]: note")
+
+      image = first_element(html, "img")
+      attribute_names(image).should eq(["alt", "src"])
+      image["alt"].should eq("a[1]")
+      image["src"].should eq("x.png")
+    end
+
+    it "leaves raw HTML out of the alt attribute in safe mode" do
+      html = render_safely(%(![a<b class="x" onclick="alert(1)">c](x.png)))
+
+      image = first_element(html, "img")
+      attribute_names(image).should eq(["alt", "src"])
+      image["alt"].should eq("ac")
+    end
+
+    it "writes raw HTML as text inside the alt attribute when safe mode is off" do
+      html = Amber::Markdown.to_html(%(![a<b class="x">c](x.png)))
+
+      image = first_element(html, "img")
+      attribute_names(image).should eq(["alt", "src"])
+      image["alt"].should eq(%(a<b class="x">c))
+    end
+  end
+
   describe "destinations that are dropped" do
     {
       "javascript:alert(1)",
@@ -110,6 +137,9 @@ describe "Amber::Markdown safe mode" do
       "&#x6A;avascript:alert(1)",
       "&#74;avascript&colon;alert(1)",
       "intent://evil#Intent;end",
+      "javascript%3Aalert(1)",
+      "DATA:image/svg+xml,%3Csvg%20onload=alert(1)%3E",
+      "Data:Text/HTML,x",
       "livescript:alert(1)",
     }.each do |destination|
       it "drops a link to #{destination}" do
@@ -123,6 +153,18 @@ describe "Amber::Markdown safe mode" do
 
         first_element(html, "img")["src"].should eq("")
       end
+    end
+
+    it "drops a destination given through a link reference definition" do
+      html = render_safely("[x][r]\n\n[r]: javascript:alert(1)")
+
+      attribute_names(first_element(html, "a")).should be_empty
+    end
+
+    it "drops an image destination given through a link reference definition" do
+      html = render_safely("![r]\n\n[r]: vbscript:msgbox(1)")
+
+      first_element(html, "img")["src"].should eq("")
     end
 
     it "drops an autolink with a dropped scheme" do
@@ -157,6 +199,38 @@ describe "Amber::Markdown safe mode" do
       html = render_safely("![x](data:image/png;base64,iVBORw0KGgo=)")
 
       first_element(html, "img")["src"].should eq("data:image/png;base64,iVBORw0KGgo=")
+    end
+
+    # A control character or space written as an entity is percent-encoded
+    # in the destination, so a browser reads a relative reference, not a
+    # scheme.
+    {
+      "&#1;javascript:alert(1)"  => "%01javascript:alert(1)",
+      "&#32;javascript:alert(1)" => "%20javascript:alert(1)",
+    }.each do |destination, expected|
+      it "keeps #{destination} as the relative reference #{expected}" do
+        html = render_safely("[x](#{destination})")
+
+        first_element(html, "a")["href"].should eq(expected)
+      end
+    end
+
+    it "keeps a doubly encoded entity as the relative text it is" do
+      html = render_safely("[x](&amp;#106;avascript:alert(1))")
+
+      first_element(html, "a")["href"].should eq("&#106;avascript:alert(1)")
+    end
+
+    it "keeps a destination holding an eight-digit numeric reference as written" do
+      html = render_safely("[x](&#10000000;javascript:alert(1))")
+
+      first_element(html, "a")["href"].should eq("&#10000000;javascript:alert(1)")
+    end
+
+    it "keeps a link to a data URL holding a listed image type" do
+      html = render_safely("[x](data:image/png;base64,iVBORw0KGgo=)")
+
+      first_element(html, "a")["href"].should eq("data:image/png;base64,iVBORw0KGgo=")
     end
 
     it "keeps a destination whose encoded tab stops it from being a scheme" do
