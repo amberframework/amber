@@ -1,3 +1,4 @@
+require "wait_group"
 require "../../spec_helper"
 
 describe Amber::HTTP2::BufferPool do
@@ -48,7 +49,53 @@ describe Amber::HTTP2::BufferPool do
                     Amber::HTTP2::BufferPool::MAX_IDLE_LARGE_BUFFERS * (Amber::HTTP2::BufferPool::LARGE_BYTESIZE + 1)
     idle_bytesize.should eq 7 * 1024 * 1024
   end
+
+  # Execution contexts arrived in Crystal 1.22; on the lowest Crystal
+  # shard.yml declares, the parallel example is left out.
+  {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+    it "keeps every buffer given back at once from four threads, up to its idle cap" do
+      cap = Amber::HTTP2::BufferPool::MAX_IDLE_LARGE_BUFFERS
+      thread_count = 4
+      list_of_buffers = Array.new(cap) { Bytes.new(Amber::HTTP2::BufferPool::LARGE_BYTESIZE) }
+      context = BufferPoolRaceSpec.parallel_context
+      BufferPoolRaceSpec::ROUND_COUNT.times do |round|
+        pool = Amber::HTTP2::BufferPool.new
+        is_started = Atomic(Bool).new(false)
+        done = WaitGroup.new(thread_count)
+        thread_count.times do |thread_index|
+          context.spawn(name: "buffer pool race #{thread_index}") do
+            until is_started.get(:acquire)
+              Fiber.yield
+            end
+            (thread_index...cap).step(thread_count) { |index| pool.give_back(list_of_buffers[index]) }
+          ensure
+            done.done
+          end
+        end
+        is_started.set(true, :release)
+        done.wait
+        # A give-back that filled a slot another thread filled at the same
+        # moment would lose a buffer and leave a slot empty.
+        kept_count = pool.count_of_idle_buffers[1]
+        fail "round #{round}: kept #{kept_count} of #{cap} buffers" unless kept_count == cap
+        list_of_taken = Array.new(cap) { pool.take(Amber::HTTP2::BufferPool::LARGE_BYTESIZE).to_unsafe.address }
+        list_of_taken.uniq.size.should eq cap
+        pool.count_of_buffers_made.should eq 0
+      end
+    end
+  {% end %}
 end
+
+{% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+  module BufferPoolRaceSpec
+    ROUND_COUNT = 2_000
+
+    # Four threads for the parallel example, made once.
+    class_getter parallel_context : Fiber::ExecutionContext::Parallel do
+      Fiber::ExecutionContext::Parallel.new("buffer-pool-race", 4)
+    end
+  end
+{% end %}
 
 describe Amber::HTTP2::PlaintextWait do
   it "cannot wait on an IO with no plaintext of its own, so the caller reads into its buffer" do
