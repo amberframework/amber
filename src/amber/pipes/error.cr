@@ -26,6 +26,8 @@ module Amber
       rescue ex : Exception
         raise ex if context.response.headers_sent?
 
+        # The page is the whole body: what the failed handler wrote is dropped.
+        UnsentResponseBody.discard(context)
         render_error_page(context, ex)
       end
 
