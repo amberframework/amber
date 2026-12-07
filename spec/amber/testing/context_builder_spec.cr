@@ -46,6 +46,21 @@ describe Amber::Testing::ContextBuilder do
       context.request.headers["Authorization"].should eq("Bearer token123")
     end
 
+    it "keeps a header given once as one value" do
+      context = Amber::Testing::ContextBuilder.new
+        .header("X-Tag", "only")
+        .build
+      context.request.headers.get("X-Tag").should eq(["only"])
+    end
+
+    it "keeps every value of a header given twice" do
+      context = Amber::Testing::ContextBuilder.new
+        .header("X-Tag", "first")
+        .header("X-Tag", "second")
+        .build
+      context.request.headers.get("X-Tag").should eq(["first", "second"])
+    end
+
     it "sets the request body" do
       context = Amber::Testing::ContextBuilder.new
         .method("POST")

@@ -6,12 +6,13 @@ Amber ships with a testing framework built on Crystal's `spec` library. It provi
 
 ```crystal
 require "spec"
+require "amber/testing"
 require "../src/my_app"
 
-describe "HomeController" do
-  include Amber::Testing::RequestHelpers
-  include Amber::Testing::Assertions
+include Amber::Testing::RequestHelpers
+include Amber::Testing::Assertions
 
+describe "HomeController" do
   it "returns the home page" do
     response = get("/")
     assert_response_success(response)
@@ -21,14 +22,16 @@ describe "HomeController" do
 end
 ```
 
+`require "amber"` does not load the testing helpers; `require "amber/testing"` does. Include the helper modules at the top level of the spec file (or once in `spec/spec_helper.cr`): Crystal cannot include a module inside a `describe` block, because `describe` takes a block and a block cannot include modules. The examples below assume these lines are in place.
+
 ## RequestHelpers
 
 Include `Amber::Testing::RequestHelpers` in your spec context to make HTTP requests against the Amber application. Requests are routed through the Amber pipeline programmatically, without starting a real HTTP server.
 
 ```crystal
-describe "API" do
-  include Amber::Testing::RequestHelpers
+include Amber::Testing::RequestHelpers
 
+describe "API" do
   it "lists items" do
     response = get("/api/items")
     response.status_code.should eq(200)
@@ -106,10 +109,10 @@ response.redirect_url    # => String? (Location header)
 Include `Amber::Testing::Assertions` for domain-specific assertion helpers:
 
 ```crystal
-describe "API" do
-  include Amber::Testing::RequestHelpers
-  include Amber::Testing::Assertions
+include Amber::Testing::RequestHelpers
+include Amber::Testing::Assertions
 
+describe "API" do
   it "returns success" do
     response = get("/api/status")
     assert_response_success(response)
@@ -229,7 +232,7 @@ context = Amber::Testing::ContextBuilder.new
 |--------|-------------|
 | `method(m)` | Set HTTP method (GET, POST, PUT, PATCH, DELETE) |
 | `path(p)` | Set request path |
-| `header(key, value)` | Add a request header |
+| `header(key, value)` | Add a request header value (call again with the same key to send several values) |
 | `body(b)` | Set raw string body |
 | `json_body(data)` | Set JSON body (auto-sets Content-Type) |
 | `query_param(key, value)` | Add a query parameter |
@@ -239,12 +242,12 @@ context = Amber::Testing::ContextBuilder.new
 
 ## WebSocketHelpers
 
-Include `Amber::Testing::WebSocketHelpers` for testing WebSocket channels.
+Include `Amber::Testing::WebSocketHelpers` for testing WebSocket channels. `create_test_socket(path)` connects to the socket your routes declare at that path (for example `websocket "/chat", ChatSocket`), through your app's router, so joins and messages reach that socket's channels. A path with no socket route gets a socket with no channels. Either way, the app's routes are left as they were.
 
 ```crystal
-describe "ChatChannel" do
-  include Amber::Testing::WebSocketHelpers
+include Amber::Testing::WebSocketHelpers
 
+describe "ChatChannel" do
   it "receives messages" do
     test_socket = create_test_socket("/chat")
 
@@ -288,12 +291,13 @@ test_socket.close
 
 ```crystal
 require "spec"
+require "amber/testing"
 require "../src/my_app"
 
-describe "Users API" do
-  include Amber::Testing::RequestHelpers
-  include Amber::Testing::Assertions
+include Amber::Testing::RequestHelpers
+include Amber::Testing::Assertions
 
+describe "Users API" do
   describe "GET /api/users" do
     it "returns a list of users" do
       response = get("/api/users")

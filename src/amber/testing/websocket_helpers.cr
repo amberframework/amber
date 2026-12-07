@@ -1,4 +1,7 @@
 require "http"
+# HTTP::WebSocket.new(String), which TestWebSocket opens its client with,
+# lives in http/web_socket on agent-crystal 1.22.3 and later.
+require "http/web_socket"
 require "json"
 
 module Amber::Testing
@@ -17,8 +20,10 @@ module Amber::Testing
   # ```
   module WebSocketHelpers
     # Create a test WebSocket connection to the given path.
-    # This starts a minimal HTTP server on an unused port, connects
-    # a WebSocket client, and returns a TestWebSocket for interaction.
+    # This starts an HTTP server on an unused port, connects a WebSocket
+    # client, and returns a TestWebSocket for interaction. A path with a
+    # socket route in the app's router reaches that route's socket and
+    # channels; any other path gets a channel-less test socket.
     def create_test_socket(path : String) : TestWebSocket
       TestWebSocket.new(path)
     end
@@ -80,22 +85,35 @@ module Amber::Testing
     end
 
     private def start_server
-      ready_channel = ::Channel(Int32).new
+      server = HTTP::Server.new(server_handler)
+      @server = server
+      @port = server.bind_unused_port.port
+      spawn { server.listen }
+    end
 
-      spawn do
-        handler = Amber::WebSockets::Server.create_endpoint(@path, TestClientSocket)
-        server = HTTP::Server.new(handler)
-        @server = server
-        address = server.bind_unused_port
-        ready_channel.send(address.port)
-        server.listen
+    # The app's pipeline when the router has a socket route at the path, so
+    # the handshake reaches that route's socket as it would in the app;
+    # otherwise a handler for a channel-less `TestClientSocket`.
+    private def server_handler : HTTP::Handler
+      if Amber::Server.router.socket_route_defined?(HTTP::Request.new("GET", @path))
+        pipeline = Amber::Server.handler
+        pipeline.prepare_pipelines
+        pipeline
+      else
+        test_client_socket_handler
       end
+    end
 
-      @port = ready_channel.receive
+    # `create_endpoint` adds its handler to the app's router; this one serves
+    # only this test's server, so its route comes back out.
+    private def test_client_socket_handler : HTTP::Handler
+      handler = Amber::WebSockets::Server.create_endpoint(@path, TestClientSocket)
+      Amber::Server.router.socket_routes.reject! { |socket_route| socket_route[:handler].same?(handler) }
+      handler
     end
 
     private def connect_client
-      ws = HTTP::WebSocket.new("ws://127.0.0.1:#{@port}")
+      ws = HTTP::WebSocket.new("ws://127.0.0.1:#{@port}#{@path}")
       @client_socket = ws
 
       ws.on_message do |message|
@@ -108,9 +126,10 @@ module Amber::Testing
     end
   end
 
-  # A minimal client socket used internally by TestWebSocket.
-  # Users testing their own socket types should use WebSocketHelpers
-  # with their actual socket structs.
+  # A minimal client socket used internally by TestWebSocket on a path
+  # with no socket route. To test your own socket and channels, declare
+  # the socket route in your app's routes and open a TestWebSocket on
+  # its path.
   struct TestClientSocket < Amber::WebSockets::ClientSocket
     def on_connect : Bool
       true

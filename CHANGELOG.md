@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **`Amber::Testing` helpers and the testing guide work as documented
+  (#1570).** `ContextBuilder#header` adds a value instead of replacing the
+  previous one, so a header given twice (directly, or through
+  `build_test_context(headers:)` and the request helpers) keeps both
+  values. `TestWebSocket` and `create_test_socket` connect to the socket
+  your routes declare at the path, so its channels receive joins and
+  messages; a path with no socket route still gets a channel-less test
+  socket, and neither case leaves a route behind in
+  `Amber::Server.router`. `require "amber/testing"` now loads Amber and
+  `http/web_socket` itself, so it works before or after the app's own
+  require. The testing guide's examples include the helper modules at the
+  top level, where Crystal allows it, and the `build_controller` doc
+  comments show its real argument order (`controller, action, method,
+  path`).
+
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When
   qualities tie, a format matched by `type/*` now beats one matched only

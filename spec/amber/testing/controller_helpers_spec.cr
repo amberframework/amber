@@ -104,6 +104,14 @@ describe Amber::Testing::ControllerHelpers do
       context.request.method.should eq("POST")
       context.request.path.should eq("/users")
     end
+
+    it "keeps every value of a repeated header" do
+      headers = HTTP::Headers.new
+      headers.add("X-Tag", "first")
+      headers.add("X-Tag", "second")
+      context = ControllerHelpersAssertions.build_test_context(headers: headers)
+      context.request.headers.get("X-Tag").should eq(["first", "second"])
+    end
   end
 
   describe "#assert_controller_response" do

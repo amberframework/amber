@@ -36,9 +36,10 @@ module Amber::Testing
       self
     end
 
-    # Add a single header to the request.
+    # Adds a header value to the request. A header given more than once
+    # keeps every value, in the order given.
     def header(key : String, value : String) : self
-      @headers[key] = value
+      @headers.add(key, value)
       self
     end
 
