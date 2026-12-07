@@ -102,7 +102,7 @@ class Amber::HTTP2::ServeConnection
     previous_def
   end
 
-  private def receive(bytes : Bytes) : Stream?
+  private def receive(bytes : Bytes, borrowed_buffer : Bytes? = nil) : Stream?
     INLINE_TUNNEL_READ_COUNTS.count_receive(self)
     previous_def
   end

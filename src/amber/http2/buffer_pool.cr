@@ -131,14 +131,23 @@ module Amber::HTTP2
     # and give-backs at and above it, so in a steady load each finds its
     # slot in a step or two. The hint is only a starting point; a full
     # scan finds any idle buffer, or any empty slot, it missed.
+    #
+    # An idle count, changed after each slot a take empties or a give-back
+    # fills, lets a take from an empty pool and a give-back to a full one
+    # return at once, without a scan of every slot: at startup and in a
+    # burst past the largest one so far, when latency matters most. It is
+    # a hint too: a stale count only makes a new buffer, or leaves one to
+    # the collector, a slot could have served.
     private class IdleBuffers
       def initialize(@bytesize : Int32, count : Int32)
         @list_of_slots = Array(Slot).new(count) { Slot.new }
         @filled_below = Atomic(Int32).new(0)
+        @idle_count = Atomic(Int32).new(0)
       end
 
       # Returns an idle buffer, or nil when none is idle.
       def take? : Bytes?
+        return nil if @idle_count.get(:relaxed) <= 0
         hint = @filled_below.get(:relaxed)
         (hint - 1).downto(0) do |index|
           bytes = take_from?(index, hint)
@@ -154,6 +163,7 @@ module Amber::HTTP2
       # Keeps *bytes* idle when a slot is empty; otherwise leaves it to the
       # collector.
       def keep(bytes : Bytes) : Nil
+        return if @idle_count.get(:relaxed) >= @list_of_slots.size
         hint = @filled_below.get(:relaxed)
         (hint...@list_of_slots.size).each { |index| return if keep_in?(index, hint, bytes) }
         (hint - 1).downto(0) { |index| return if keep_in?(index, hint, bytes) }
@@ -167,12 +177,14 @@ module Amber::HTTP2
       private def take_from?(index : Int32, hint : Int32) : Bytes?
         pointer = @list_of_slots.unsafe_fetch(index).take?
         return nil unless pointer
+        @idle_count.sub(1, :relaxed)
         @filled_below.set(index, :relaxed) unless index == hint
         Bytes.new(pointer, @bytesize)
       end
 
       private def keep_in?(index : Int32, hint : Int32, bytes : Bytes) : Bool
-        return false unless @list_of_slots.unsafe_fetch(index).keep?(bytes.to_unsafe)
+        return false unless @list_of_slots.unsafe_fetch(index).try_keep(bytes.to_unsafe)
+        @idle_count.add(1, :relaxed)
         @filled_below.set(index + 1, :relaxed) unless index + 1 == hint
         true
       end
@@ -193,7 +205,7 @@ module Amber::HTTP2
 
       # Fills the slot with *pointer* when it is empty; returns whether it
       # did.
-      def keep?(pointer : Pointer(UInt8)) : Bool
+      def try_keep(pointer : Pointer(UInt8)) : Bool
         return false unless @address.get(:relaxed).null?
         _, has_kept = @address.compare_and_set(Pointer(UInt8).null, pointer, :release, :relaxed)
         has_kept

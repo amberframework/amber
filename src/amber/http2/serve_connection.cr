@@ -218,11 +218,6 @@ module Amber::HTTP2
     # (`#keep_inline_tunnel_view_valid` then replaces it). Replaced under
     # the lock; read by the fiber that holds the right to read.
     @read_buffer = ReadBuffer.new
-    # The buffer borrowed from `BufferPool` for the read under way (TLS),
-    # set by the fiber that holds the right to read before it feeds the
-    # bytes to the core; `#receive` takes it under its lock and decides
-    # there whether it is held or given back (`#hold_or_give_back_read_buffer`).
-    @buffer_being_read : Bytes? = nil
     # The borrowed buffer of the last read while request bodies still view
     # payloads Mica lent from it; it goes back to `BufferPool` once they
     # copied what they had not read (`#keep_lent_request_bytes`). Changed
@@ -778,8 +773,8 @@ module Amber::HTTP2
       has_read_bytes = false
       begin
         begin
-          read_socket do |bytes|
-            receive(bytes)
+          read_socket do |bytes, borrowed_buffer|
+            receive(bytes, borrowed_buffer)
             has_read_bytes = true
           end
         rescue error : IO::Error
@@ -797,6 +792,7 @@ module Amber::HTTP2
     private def end_inline_tunnel_socket_read : Nil
       @lock.synchronize do
         @is_tunnel_reading_socket = false
+        resume_reading_after_tunnel_serve_ended
         # The handler goes back to its own work (it raises, or reads to
         # the body's end).
         start_inline_tunnel_clock(Time.instant)
@@ -823,19 +819,20 @@ module Amber::HTTP2
     # only then gives back (or overwrites) the buffer those payloads view
     # (`#keep_lent_request_bytes`, from `#keep_lent_bytes_before_read` or,
     # for the inline tunnel's handler, `#prepare_to_wait_for_request_data`).
-    # A borrowed buffer that lent no payload goes back from `#receive`'s
-    # lock take; one whose fate a raise left undecided is left to the
-    # collector, never to the pool. A view that must outlive the right to
-    # read gets its buffer to itself (`#keep_inline_tunnel_view_valid`).
-    private def read_socket(& : Bytes ->) : Int32
+    # The borrowed buffer is yielded with the bytes, so its fate is decided
+    # by the fiber that read into it, never through connection state
+    # another reader could change: a borrowed buffer that lent no payload
+    # goes back from `#receive`'s lock take; one whose fate a raise left
+    # undecided is left to the collector, never to the pool. A view that
+    # must outlive the right to read gets its buffer to itself
+    # (`#keep_inline_tunnel_view_valid`).
+    private def read_socket(& : Bytes, Bytes? ->) : Int32
       if waiting_bytesize = PlaintextWait.wait_for_plaintext(@socket)
         return 0 if waiting_bytesize == 0
         buffer = BufferPool::INSTANCE.take(Math.min(waiting_bytesize, BufferPool::LARGE_BYTESIZE))
         count = read_into_borrowed_buffer(buffer, waiting_bytesize)
         return count if count == 0
-        # `#receive` takes it under its lock.
-        @buffer_being_read = buffer
-        yield buffer[0, count]
+        yield buffer[0, count], buffer
         count
       else
         read_buffer = @read_buffer
@@ -847,7 +844,7 @@ module Amber::HTTP2
         # `ReadBuffer` while this fiber is still in the block. A buffer it
         # replaces stays alive while a payload views it.
         read_buffer.record_read(count)
-        yield buffer[0, count]
+        yield buffer[0, count], nil
         count
       end
     end
@@ -991,7 +988,7 @@ module Amber::HTTP2
         break if @has_read_to_end
         stream = nil
         keep_lent_bytes_before_read
-        count = read_socket { |bytes| stream = receive(bytes) }
+        count = read_socket { |bytes, borrowed_buffer| stream = receive(bytes, borrowed_buffer) }
         break if count == 0
         if stream
           return false unless serve_inline(stream, generation)
@@ -1033,6 +1030,15 @@ module Amber::HTTP2
     # fiber for each request that arrived and was not reset in the same read
     # (so HEADERS and RST_STREAM together never start one). Returns the one
     # request the reader serves itself (see `#serve_inline`), or nil.
+    # *borrowed_buffer* is the buffer borrowed from `BufferPool` that
+    # *bytes* view, if any (`#read_socket`).
+    #
+    # The handler fibers start, and the list of new streams is emptied,
+    # under the same lock take that filled it: a hand-off may start another
+    # reader as soon as the core has the bytes (`#take_inline_tunnel_view`,
+    # or another fiber's right after the lock is released), and that
+    # reader's `#receive` must never meet a stream this one is still
+    # starting.
     #
     # A request that arrived whole (its body, if any, ended) while no other
     # stream is open is served by the reader itself, as HTTP/1.1 serves a
@@ -1045,7 +1051,7 @@ module Amber::HTTP2
     # away from reading, reading goes on in a new fiber, so the connection
     # never stops reading for long. Every other request gets its own
     # handler fiber.
-    private def receive(bytes : Bytes) : Stream?
+    private def receive(bytes : Bytes, borrowed_buffer : Bytes? = nil) : Stream?
       has_outbound_bytes = false
       stream_to_serve_inline = nil
       idle_read_buffer = nil
@@ -1054,11 +1060,10 @@ module Amber::HTTP2
         # read here, so a hand-off may follow this lock take.
         is_tunnel_read = @is_tunnel_reading_socket
         @is_tunnel_reading_socket = false
-        # Taken before anything here may raise: a buffer whose fate is not
-        # decided below is left to the collector.
-        buffer_being_read = @buffer_being_read
-        @buffer_being_read = nil
-        return nil if @is_over
+        if @is_over
+          resume_reading_after_tunnel_serve_ended if is_tunnel_read
+          return nil
+        end
         now = Time.instant
         @last_received_at = now
         @liveness_ping_sent_at = nil
@@ -1068,7 +1073,7 @@ module Amber::HTTP2
         @core.receive_data(bytes) { |event| apply(event) }
         # Decided before any hand-off below, so a view that must outlive the
         # right to read finds its buffer held (`#keep_inline_tunnel_view_valid`).
-        idle_read_buffer = hold_or_give_back_read_buffer(buffer_being_read) if buffer_being_read
+        idle_read_buffer = hold_or_give_back_read_buffer(borrowed_buffer) if borrowed_buffer
         @incomplete_input_since = @core.partial_frame_buffered? ? (@incomplete_input_since || now) : nil
         # A frame left unfinished starts the header timeout, nearer than
         # the deadline the watchdog sleeps toward. (A first open stream's
@@ -1076,17 +1081,37 @@ module Amber::HTTP2
         wake_watchdog if !was_stalled && @incomplete_input_since
         take_inline_tunnel_view(now) if is_tunnel_read
         has_outbound_bytes = @core.outbound_bytes > 0 || @is_closing
-        stream_to_serve_inline = take_stream_to_serve_inline(now)
+        # A read of the inline tunnel's handler serves nothing inline: its
+        # caller (`#read_socket_for_inline_tunnel`) goes back to the tunnel.
+        stream_to_serve_inline = take_stream_to_serve_inline(now) unless is_tunnel_read
+        start_handlers_of_new_streams(stream_to_serve_inline)
+        resume_reading_after_tunnel_serve_ended if is_tunnel_read
       end
-      @list_of_new_streams.each do |stream|
-        next if stream.was_reset? || stream.same?(stream_to_serve_inline)
-        handler = @handler
-        spawn(name: "amber.http2.stream") { stream.serve(handler) }
-      end
-      @list_of_new_streams.clear
       BufferPool::INSTANCE.give_back(idle_read_buffer) if idle_read_buffer
       wake_writer if has_outbound_bytes
       stream_to_serve_inline
+    end
+
+    # Starts a handler fiber for each stream the last read opened, except
+    # *stream_to_serve_inline* and those reset in the same read, and empties
+    # the list. Runs under the lock of that read (see `#receive`).
+    private def start_handlers_of_new_streams(stream_to_serve_inline : Stream?) : Nil
+      handler = @handler
+      @list_of_new_streams.each do |stream|
+        next if stream.was_reset? || stream.same?(stream_to_serve_inline)
+        spawn(name: "amber.http2.stream") { stream.serve(handler) }
+      end
+      @list_of_new_streams.clear
+    end
+
+    # Starts a reader once a read of the inline tunnel's handler ends after
+    # the tunnel's inline serve did: a fiber the upgrade block started was
+    # reading the tunnel's body when the block returned, so `#serve_inline`
+    # left the right to read with that read (two fibers never read at once)
+    # and the reader that served the tunnel ended. A no-op otherwise. Runs
+    # under the lock, once the read's bytes are applied.
+    private def resume_reading_after_tunnel_serve_ended : Nil
+      hand_off_reading if @inline_tunnel.nil?
     end
 
     # Decides, under the lock of the read that brought them, whether request
@@ -1217,6 +1242,8 @@ module Amber::HTTP2
     # right to read: no hand-off happened, or the right came back to the
     # inline tunnel (`#hand_reading_back_to_inline_tunnel`). In the second
     # case no reader's number is current, so this fiber takes its own back.
+    # Returns `false` while a fiber the tunnel's upgrade block started is
+    # still in its own read of the socket: that read keeps the right.
     private def serve_inline(stream : Stream, generation : Int32) : Bool
       begin
         stream.serve(@handler)
@@ -1232,12 +1259,19 @@ module Amber::HTTP2
           @inline_tunnel = nil
         end
         @is_inline_tunnel_waiting = false
-        if @stream_served_inline.same?(stream)
+        if !@stream_served_inline.same?(stream)
+          false
+        elsif @is_tunnel_reading_socket
+          # A fiber the upgrade block started still reads the socket for
+          # the tunnel's body: the right to read stays with that read, which
+          # starts a reader when it ends (`#resume_reading_after_tunnel_serve_ended`),
+          # and no reader's number is current until then.
+          @reader_generation += 1
+          false
+        else
           @stream_served_inline = nil
           @reader_generation = generation
           true
-        else
-          false
         end
       end
     end

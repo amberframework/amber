@@ -48,8 +48,8 @@ class Amber::HTTP2::ServeConnection
   # Reads once, feeds the bytes to the core as the reader does, then
   # raises, as a reader whose `spawn` failed after a lent DATA frame would.
   def read_once_then_raise_for_spec : Nil
-    read_socket do |bytes|
-      receive(bytes)
+    read_socket do |bytes, borrowed_buffer|
+      receive(bytes, borrowed_buffer)
       raise LentReadSpecError.new("after a lent DATA frame")
     end
   end
@@ -58,7 +58,7 @@ class Amber::HTTP2::ServeConnection
   # of the last read's payloads, then reads and feeds the core.
   def read_once_for_spec : Int32
     keep_lent_bytes_before_read
-    read_socket { |bytes| receive(bytes) }
+    read_socket { |bytes, borrowed_buffer| receive(bytes, borrowed_buffer) }
   end
 end
 
@@ -133,7 +133,6 @@ describe "Amber::HTTP2::ServeConnection reading into borrowed buffers" do
     idle_before = pool.count_of_idle_buffers
     connection.read_once_for_spec.should eq preface.size
     connection.@lent_read_buffer.should be_nil
-    connection.@buffer_being_read.should be_nil
     pool.count_of_idle_buffers.should eq idle_before
   end
 

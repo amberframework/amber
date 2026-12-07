@@ -42,7 +42,14 @@
   buffered straight to `send_frame_directly` without the tunnel's write
   lock; the connection's lock orders it, and it leaves the socket to a
   buffered send under way. A failed direct send starts its teardown from a
-  method of its own, so a direct send allocates no closure.
+  method of its own, so a direct send allocates no closure. A read that
+  opens new streams starts their handler fibers under its own lock take,
+  so a reader that a hand-off starts meanwhile never starts one twice or
+  misses one; a fiber the upgrade block started keeps the right to read
+  while it reads, so two fibers never read the socket at once. An empty
+  pool or a full one answers at once from an atomic idle count. Every
+  spec example runs under a 90-second deadline that ends the run with the
+  example's name.
 
 - **One HTTP/2 request costs about what an HTTP/1.1 request costs.** On
   Mica 0.9.0 and later (Amber now pins 0.10.0):

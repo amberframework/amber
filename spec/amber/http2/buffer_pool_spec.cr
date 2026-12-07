@@ -83,12 +83,79 @@ describe Amber::HTTP2::BufferPool do
         pool.count_of_buffers_made.should eq 0
       end
     end
+
+    it "never hands one buffer to two takers while four threads take and give back at once" do
+      thread_count = 4
+      depth = 4
+      context = BufferPoolRaceSpec.parallel_context
+      BufferPoolRaceSpec::SHARED_ROUND_COUNT.times do |round|
+        pool = Amber::HTTP2::BufferPool.new
+        # Fewer idle buffers than the threads hold at once, so takers meet
+        # on the same slots and some find the pool empty.
+        Array.new(BufferPoolRaceSpec::SEED_COUNT) { Bytes.new(Amber::HTTP2::BufferPool::LARGE_BYTESIZE) }.each { |buffer| pool.give_back(buffer) }
+        held = BufferPoolRaceSpec::HeldAddresses.new
+        is_started = Atomic(Bool).new(false)
+        done = WaitGroup.new(thread_count)
+        thread_count.times do |thread_index|
+          context.spawn(name: "buffer pool take race #{thread_index}") do
+            until is_started.get(:acquire)
+              Fiber.yield
+            end
+            BufferPoolRaceSpec::TAKE_LOOP_COUNT.times do
+              list_of_taken = Array.new(depth) { pool.take(Amber::HTTP2::BufferPool::LARGE_BYTESIZE) }
+              list_of_taken.each { |buffer| held.hold(buffer) }
+              list_of_taken.each do |buffer|
+                held.release(buffer)
+                pool.give_back(buffer)
+              end
+            end
+          ensure
+            done.done
+          end
+        end
+        is_started.set(true, :release)
+        done.wait
+        # A take that read a slot's buffer and emptied it in two steps can
+        # hand the buffer to a second taker before the first gives it back.
+        fail "round #{round}: #{held.count_of_double_takes} buffers held by two takers at once" unless held.count_of_double_takes == 0
+      end
+    end
   {% end %}
 end
 
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   module BufferPoolRaceSpec
     ROUND_COUNT = 2_000
+
+    # Rounds, and take-and-give-back loops per thread in each, of the
+    # concurrent take example.
+    SHARED_ROUND_COUNT = 200
+    TAKE_LOOP_COUNT    = 200
+
+    # Idle buffers the concurrent take example starts with: fewer than its
+    # four threads hold at once.
+    SEED_COUNT = 8
+
+    # The addresses of the buffers takers hold, so a buffer handed to a
+    # second taker before the first gave it back is counted.
+    class HeldAddresses
+      @lock = Mutex.new
+      @list_of_addresses = Set(UInt64).new
+      @count_of_double_takes = Atomic(Int32).new(0)
+
+      def hold(buffer : Bytes) : Nil
+        is_new = @lock.synchronize { @list_of_addresses.add?(buffer.to_unsafe.address) }
+        @count_of_double_takes.add(1, :relaxed) unless is_new
+      end
+
+      def release(buffer : Bytes) : Nil
+        @lock.synchronize { @list_of_addresses.delete(buffer.to_unsafe.address) }
+      end
+
+      def count_of_double_takes : Int32
+        @count_of_double_takes.get(:relaxed)
+      end
+    end
 
     # Four threads for the parallel example, made once.
     class_getter parallel_context : Fiber::ExecutionContext::Parallel do
