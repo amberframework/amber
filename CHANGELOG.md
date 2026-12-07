@@ -120,6 +120,20 @@
   the process. Beryl's CNSA 2.0 profile and ML-KEM-1024 are Beryl
   settings and are not offered through `server.ssl`.
 
+- **The flash handles String and Symbol keys the same way in every
+  accessor (#1559).** `flash.notice`, `flash.alert` and `flash["key"]`
+  mark the message as read, so it is shown once, and return `nil` when
+  unset (they raised `KeyError` before). `flash.keep` with no key carries
+  every message to the next request, and `flash.keep(:notice)` carries
+  that one (both did nothing before). `flash.now(:notice, "Hi")`
+  compiles. A message written after the old one was read, through `[]=`,
+  `notice=`, `alert=` or `redirect_to`'s `flash:` option, is carried to
+  the next request (it was dropped before).
+  - Upgrade note: `flash.notice`, `flash.alert` and `flash[String]` now
+    return `String?`. Code such as `flash.notice.upcase` must handle `nil`
+    (for example `if notice = flash.notice`).
+  - Upgrade note: `merge!` takes a `Hash(String, String)`.
+
 - **An outbound WebSocket message over HTTP/2 is copied twice and takes
   two locks, as over HTTP/1.1.** `BoundedProtocol` hands a flushed server
   frame (header and payload) to `StreamTunnel#write_message` in one call;
