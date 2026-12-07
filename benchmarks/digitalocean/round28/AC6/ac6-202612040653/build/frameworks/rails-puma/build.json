@@ -1,0 +1,18 @@
+{
+  "name": "rails-puma",
+  "tarball": "rails-puma.tar.gz",
+  "tarball_sha256": "adc8cdc4dd64fb940698f0b227692ed1d78bd5a9b6263d9d04f3c5f65a47d7cf",
+  "started_at": "2026-12-04T07:01:03Z",
+  "finished_at": "2026-12-04T07:05:57Z",
+  "source_commit": "unknown",
+  "build_host": "Linux 6.8.0-149-generic x86_64 Ubuntu 24.04.5 LTS",
+  "toolchain": {
+    "ruby": "ruby 4.0.9 (2026-10-23 revision 3e93b23afc) +PRISM [x86_64-linux]",
+    "bundler": "4.0.20",
+    "rails": "Rails 8.1.4.1",
+    "puma": "puma version 8.1.4",
+    "cc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "rustc": "rustc 1.75.0 (82e1608df 2023-12-21) (built from a source tarball)"
+  },
+  "build_command": "frameworks/rails-puma/build.sh OUT_DIR"
+}

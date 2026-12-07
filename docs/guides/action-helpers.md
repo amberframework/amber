@@ -40,6 +40,15 @@ representation from the URL extension (`.json` or `.md`) or the request's
 `application/json; charset=utf-8`. A requested format that the action did not
 declare receives `406 Response Not Acceptable`.
 
+The `Accept` header is read as RFC 9110 describes: each declared format takes
+its quality (`q`) from the most specific media range that names it
+(`application/json` before `application/*` before `*/*`), a format with `q=0`
+is refused, and the declared format with the highest quality answers. On a
+tie, a type the client names outright wins, then the one listed first in the
+header, then the one declared first in the block. When the header accepts
+none of the declared formats, the answer is `406`. Without an `Accept` header,
+or with `*/*`, the first declared format answers.
+
 Keep format-specific rendering close to its normal source: ECR in `src/views/`,
 short JSON or Markdown serialization in the controller, and reusable document
 builders in `src/services/`. Do not copy an entire ECR page into a controller

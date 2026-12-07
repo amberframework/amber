@@ -1,0 +1,29 @@
+# Round 28 AC6 Caddy row: Caddy terminates TLS 1.3 with the session certificate and proxies
+# HTTP/1.1 to the framework's plain listener on 127.0.0.1:UPSTREAM_PORT. run.sh supplies PORT,
+# UPSTREAM_PORT, TLS_CERT, TLS_KEY and BIND from the environment.
+{
+	# No admin endpoint and no automatic certificates: the certificate is the session's own.
+	admin off
+	auto_https off
+	servers {
+		# The T1 transport: HTTP/1.1 to the client.
+		protocols h1
+		# Idle cells hold keep-alive connections for minutes (Caddy's default idle is 5 minutes).
+		timeouts {
+			idle 10m
+		}
+	}
+}
+
+:{$PORT} {
+	bind {$BIND}
+	tls {$TLS_CERT} {$TLS_KEY} {
+		protocols tls1.3 tls1.3
+		curves x25519 secp256r1
+		alpn http/1.1
+	}
+	# No `log` directive: Caddy writes no access log.
+	reverse_proxy 127.0.0.1:{$UPSTREAM_PORT} {
+		header_up X-Forwarded-Proto https
+	}
+}

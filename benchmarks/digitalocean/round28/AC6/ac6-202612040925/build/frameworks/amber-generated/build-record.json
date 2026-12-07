@@ -1,0 +1,102 @@
+{
+  "name": "amber-generated",
+  "build_exit": 0,
+  "build_seconds": 370,
+  "tarball": "/opt/amber-bench/fw-out/amber-generated/amber-generated.tar.gz",
+  "tarball_sha256": "2b336a303b081721124e40a20c70a069db9f90df61e1be63ff3118123441649b",
+  "tarball_bytes": 4006642,
+  "build_json": {
+    "name": "amber-generated",
+    "tarball": "amber-generated.tar.gz",
+    "tarball_sha256": "2b336a303b081721124e40a20c70a069db9f90df61e1be63ff3118123441649b",
+    "tarball_bytes": 4006642,
+    "toolchain": {
+      "crystal-alpha": "Crystal 1.22.3 (2026-11-13)",
+      "minecart": "Minecart 2025.11.25.10 (2026-11-25)"
+    },
+    "generator": {
+      "amber_cli_commit": "c01ca63efd16b3a8fc49fc9ae4345584e23ce997",
+      "command": "amber new amber_generated --tls --no-deps --skip-agent-setup"
+    },
+    "amber_commit": "6f49f14768f9cacfcda6b529979f91530da63386",
+    "build_command": "crystal-alpha build src/amber_generated.cr --release --no-debug --mcpu=x86-64-v2 -o bin/amber_generated",
+    "built_at": "2026-12-04T09:39:08Z",
+    "build_host": "Linux 6.8.0-149-generic x86_64"
+  },
+  "build_json_names_tarball_sha256": true,
+  "framework_json": {
+    "name": "amber-generated",
+    "display_name": "Amber as generated (amber new --tls)",
+    "language": "Crystal",
+    "runtime": {
+      "name": "crystal-alpha (compiled in)",
+      "version": "1.22.3-incremental-8_2"
+    },
+    "framework": {
+      "name": "amber",
+      "version": "2.0.0-beta.17+git.commit.6f49f14768f9cacfcda6b529979f91530da63386"
+    },
+    "server": {
+      "name": "Amber::Server (HTTP::Server, Beryl TLS 1.3 through amber/tls)",
+      "version": "6f49f14768f9cacfcda6b529979f91530da63386"
+    },
+    "generator": {
+      "name": "amber_cli",
+      "commit": "c01ca63efd16b3a8fc49fc9ae4345584e23ce997",
+      "branch": "ac6-generated-defaults",
+      "command": "amber new amber_generated --tls --no-deps --skip-agent-setup"
+    },
+    "app": {
+      "name": "amber_generated",
+      "amber_commit": "6f49f14768f9cacfcda6b529979f91530da63386",
+      "amber_branch": "bench/round28-ac6-defaults",
+      "lockfile": "app/shard.lock",
+      "drop_in": [
+        "drop_in/src/controllers/bench_controller.cr",
+        "drop_in/src/schemas/bench_request_schema.cr",
+        "drop_in/config/bench_routes.cr"
+      ]
+    },
+    "pins": {
+      "homebrew": {
+        "brew_commit": "f0d978b35cf8803c7f3ac877e051949767470cd1",
+        "core_commit": "47c8ff00cad50e517123a6e5b5f17187e39a8a62",
+        "agent_crystal_tap": "crimson-knight/agent-crystal",
+        "agent_crystal_tap_url": "https://github.com/crimson-knight/homebrew-agent-crystal",
+        "agent_crystal_tap_commit": "258b7e679d4beecb534816941f8f2b2ead291db0",
+        "compiler_version": "1.22.3-incremental-8_2",
+        "amber_cli_tap": "amberframework/amber_cli",
+        "amber_cli_tap_url": "https://github.com/amberframework/homebrew-amber_cli",
+        "amber_cli_tap_commit": "49064b6a14f0b1dc080a68dc121d50410a9c1618",
+        "minecart_version": "2025.11.25.10_5",
+        "comment": "brew, core, agent-crystal tap and compiler version are harness/tools.lock.json's D-new pins; Homebrew pours each formula from its bottle and refuses a bottle whose sha256 differs from its formula at these commits (harness/remote/homebrew/). minecart comes from the amber_cli tap, bottled with the same agent-crystal."
+      },
+      "downloads": {
+        "amber_cli": {
+          "version": "c01ca63efd16b3a8fc49fc9ae4345584e23ce997",
+          "url": "https://codeload.github.com/amberframework/amber_cli/tar.gz/c01ca63efd16b3a8fc49fc9ae4345584e23ce997",
+          "sha256": "1399dba256af12d0ad031fd8660647fdf3226d6a97300312298c89ab6fd2c831"
+        }
+      },
+      "shards": {
+        "comment": "amber_cli's own shard.lock (at the commit above) and app/shard.lock record a sha256-v2 checksum per shard; minecart install --frozen refuses a shard whose tree differs."
+      },
+      "apt": "apt-build.txt",
+      "apt_comment": "build-essential and ruby with their dependency closure, at the versions and SHA256 that harness/tools.lock.json pins for the load generator (Ubuntu 24.04); harness/remote/apt_pinned.sh checks each against the signed archive index and refuses any package the list does not name."
+    },
+    "production_guides": [
+      {
+        "title": "Amber V2 configuration guide (server, TLS, connection limit, listen backlog)",
+        "url": "https://github.com/amberframework/amber/blob/6f49f14768f9cacfcda6b529979f91530da63386/docs/guides/configuration.md",
+        "what_we_applied": "Nothing beyond what amber new writes: AMBER_ENV=production, server.max_connections 3000, server.listen_backlog 4096, server.gc_free_space_divisor 0, server.gc_initial_heap_mib 8, server.ssl with AES-128-GCM and X25519 first and one session ticket, TLS 1.3 only on Beryl (require \"amber/tls\"), no request logger in production. run.sh sets only the environment the generated README names: the port, host, secret key base and certificate files."
+      },
+      {
+        "title": "Crystal reference: crystal build (release)",
+        "url": "https://crystal-lang.org/reference/latest/man/crystal/index.html",
+        "what_we_applied": "--release --no-debug --mcpu=x86-64-v2 (AC1's D-new flags, so a binary built on the load generator runs on the target's CPU)"
+      }
+    ],
+    "process_model": "1 Crystal process, single-threaded runtime (fiber per connection), AMBER_ENV=production, request logging off as generated, at most 3,000 connections (server.max_connections)"
+  },
+  "run_dir": "/opt/r28/amber-generated"
+}

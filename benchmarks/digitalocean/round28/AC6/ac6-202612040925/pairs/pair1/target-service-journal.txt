@@ -1,0 +1,270 @@
+Dec 04 09:42:34 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 09:42:34 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[4301]: 2026-12-04T09:42:34.152007Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.36 ms
+Dec 04 09:42:34 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[4301]: 2026-12-04T09:42:34.152013Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 09:42:34 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[4301]: 2026-12-04T09:42:34.152283Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at https://10.161.0.3:41019
+Dec 04 09:42:34 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[4301]: 2026-12-04T09:42:34.157197Z   INFO - amber.server: Server started in production.
+Dec 04 09:42:34 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[4301]: 2026-12-04T09:42:34.157200Z   INFO - amber.server: Startup Time 00:00:00.004928253
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 4min 58.638s CPU time, 80.7M memory peak, 0B memory swap peak.
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8048]: 2026-12-04T09:48:21.386756Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.18 ms
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8048]: 2026-12-04T09:48:21.386761Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8048]: 2026-12-04T09:48:21.386791Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at http://127.0.0.1:41020
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8048]: 2026-12-04T09:48:21.386898Z   INFO - amber.server: Server started in production.
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8048]: 2026-12-04T09:48:21.386899Z   INFO - amber.server: Startup Time 00:00:00.000118772
+Dec 04 09:48:21 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1391156,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1391494,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1391559,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1391606,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"warn","ts":1796377702.139167,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1416805,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1437793,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1446326,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1446538,"msg":"serving initial configuration"}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1490698,"logger":"tls","msg":"cleaning storage unit","storage":"FileStorage:/opt/r28/caddy/state/data/caddy"}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1502604,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 09:48:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796377702.1503956,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x1af1822d6880"}
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796378047.2991374,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"warn","ts":1796378047.2992296,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796378047.2992501,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796378047.2994208,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x1af1822d6880"}
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[8116]: {"level":"info","ts":1796378047.2994707,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench-front.service: Consumed 3min 46.755s CPU time, 92.6M memory peak, 0B memory swap peak.
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 1min 4.634s CPU time, 72.1M memory peak, 0B memory swap peak.
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 09:54:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 schema_contract_http_server-dnew[12166]: READY 10.161.0.3:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 10:00:05 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 10:00:05 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:00:05 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 10:00:05 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 4min 54.724s CPU time, 57.8M memory peak, 0B memory swap peak.
+Dec 04 10:00:05 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:00:05 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[16297]: 2026-12-04T10:00:05.630602Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.44 ms
+Dec 04 10:00:05 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[16297]: 2026-12-04T10:00:05.630610Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 10:00:05 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[16297]: 2026-12-04T10:00:05.630630Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at https://10.161.0.3:41019
+Dec 04 10:00:05 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[16297]: 2026-12-04T10:00:05.638770Z   INFO - amber.server: Server started in production.
+Dec 04 10:00:05 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[16297]: 2026-12-04T10:00:05.638776Z   INFO - amber.server: Startup Time 00:00:00.008151256
+Dec 04 10:04:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 10:04:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:04:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:04:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 3min 30.243s CPU time, 76.2M memory peak, 0B memory swap peak.
+Dec 04 10:04:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:04:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19155]: 2026-12-04T10:04:25.566390Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.44 ms
+Dec 04 10:04:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19155]: 2026-12-04T10:04:25.566395Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 10:04:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19155]: 2026-12-04T10:04:25.566412Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at http://127.0.0.1:41020
+Dec 04 10:04:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19155]: 2026-12-04T10:04:25.566506Z   INFO - amber.server: Server started in production.
+Dec 04 10:04:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19155]: 2026-12-04T10:04:25.566507Z   INFO - amber.server: Startup Time 00:00:00.000101021
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.3911643,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.3918152,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.3918529,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.391857,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"warn","ts":1796378666.3918643,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.394332,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.3964972,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.3975325,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.397552,"msg":"serving initial configuration"}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.400447,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0xf8c72820580"}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.4097288,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"6121d27c-cfd1-4b51-869d-3c195f4612ed","try_again":1796465066.4097247,"try_again_in":86399.999999302}
+Dec 04 10:04:26 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796378666.409872,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796379010.609192,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"warn","ts":1796379010.6103988,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796379010.6104457,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796379010.6106255,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0xf8c72820580"}
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[19224]: {"level":"info","ts":1796379010.610691,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench-front.service: Consumed 3min 46.625s CPU time, 103.9M memory peak, 0B memory swap peak.
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 1min 5.692s CPU time, 74.7M memory peak, 0B memory swap peak.
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 10:10:10 amber-capacity-ac6-202612040925-p1-target-exp202612041225 schema_contract_http_server-dnew[23338]: READY 10.161.0.3:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 10:16:06 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 10:16:06 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:16:06 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 10:16:06 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 4min 54.519s CPU time, 57.3M memory peak, 0B memory swap peak.
+Dec 04 10:16:06 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:16:06 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[27422]: 2026-12-04T10:16:06.693498Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.19 ms
+Dec 04 10:16:06 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[27422]: 2026-12-04T10:16:06.693504Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 10:16:06 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[27422]: 2026-12-04T10:16:06.693536Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at https://10.161.0.3:41019
+Dec 04 10:16:06 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[27422]: 2026-12-04T10:16:06.699830Z   INFO - amber.server: Server started in production.
+Dec 04 10:16:06 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[27422]: 2026-12-04T10:16:06.699835Z   INFO - amber.server: Startup Time 00:00:00.006317158
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 3min 41.414s CPU time, 56.4M memory peak, 0B memory swap peak.
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30274]: 2026-12-04T10:20:25.352684Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.14 ms
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30274]: 2026-12-04T10:20:25.352690Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30274]: 2026-12-04T10:20:25.352708Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at http://127.0.0.1:41020
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30274]: 2026-12-04T10:20:25.352786Z   INFO - amber.server: Server started in production.
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30274]: 2026-12-04T10:20:25.352787Z   INFO - amber.server: Startup Time 00:00:00.000085946
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.9890597,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.9895554,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.9895756,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.9895794,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"warn","ts":1796379625.989586,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.9900317,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.9910178,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.991416,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.9915314,"msg":"serving initial configuration"}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.9934309,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"6121d27c-cfd1-4b51-869d-3c195f4612ed","try_again":1796466025.993428,"try_again_in":86399.999998986}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.9937258,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 10:20:25 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379625.9941773,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x1f555cc7c580"}
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379971.0922143,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"warn","ts":1796379971.092284,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379971.0923111,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379971.092462,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x1f555cc7c580"}
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[30343]: {"level":"info","ts":1796379971.0924966,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench-front.service: Consumed 3min 45.869s CPU time, 63.4M memory peak, 0B memory swap peak.
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 1min 4.934s CPU time, 94.5M memory peak, 0B memory swap peak.
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 10:26:11 amber-capacity-ac6-202612040925-p1-target-exp202612041225 schema_contract_http_server-dnew[34494]: READY 10.161.0.3:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 10:32:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 10:32:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:32:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 10:32:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 4min 59.016s CPU time, 53.0M memory peak, 0B memory swap peak.
+Dec 04 10:32:07 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:32:08 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[38552]: 2026-12-04T10:32:08.035021Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.29 ms
+Dec 04 10:32:08 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[38552]: 2026-12-04T10:32:08.035026Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 10:32:08 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[38552]: 2026-12-04T10:32:08.035057Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at https://10.161.0.3:41019
+Dec 04 10:32:08 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[38552]: 2026-12-04T10:32:08.035831Z   INFO - amber.server: Server started in production.
+Dec 04 10:32:08 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[38552]: 2026-12-04T10:32:08.035834Z   INFO - amber.server: Startup Time 00:00:00.000788343
+Dec 04 10:36:37 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 10:36:37 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:36:37 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:36:37 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 3min 50.733s CPU time, 75.7M memory peak, 0B memory swap peak.
+Dec 04 10:36:37 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:36:37 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41566]: 2026-12-04T10:36:37.981707Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.13 ms
+Dec 04 10:36:37 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41566]: 2026-12-04T10:36:37.981712Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 10:36:37 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41566]: 2026-12-04T10:36:37.981727Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at http://127.0.0.1:41020
+Dec 04 10:36:37 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41566]: 2026-12-04T10:36:37.982787Z   INFO - amber.server: Server started in production.
+Dec 04 10:36:37 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41566]: 2026-12-04T10:36:37.982792Z   INFO - amber.server: Startup Time 00:00:00.001070230
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.6136556,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.614391,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.6145234,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.6145337,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"warn","ts":1796380598.614548,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.6159332,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.6169627,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.6177564,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x321506704580"}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.619215,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.6194885,"msg":"serving initial configuration"}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.6214082,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"6121d27c-cfd1-4b51-869d-3c195f4612ed","try_again":1796466998.6214054,"try_again_in":86399.999999345}
+Dec 04 10:36:38 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380598.6217399,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380942.5460577,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"warn","ts":1796380942.546152,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380942.5461724,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380942.5470707,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x321506704580"}
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[41636]: {"level":"info","ts":1796380942.5473223,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench-front.service: Consumed 3min 46.518s CPU time, 62.6M memory peak, 0B memory swap peak.
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 1min 4.212s CPU time, 73.3M memory peak, 0B memory swap peak.
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 10:42:22 amber-capacity-ac6-202612040925-p1-target-exp202612041225 schema_contract_http_server-dnew[45729]: READY 10.161.0.3:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 10:48:18 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 10:48:18 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:48:18 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 10:48:18 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 5min 1.476s CPU time, 53.1M memory peak, 0B memory swap peak.
+Dec 04 10:48:18 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:48:18 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[49854]: 2026-12-04T10:48:18.226394Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.13 ms
+Dec 04 10:48:18 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[49854]: 2026-12-04T10:48:18.226404Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 10:48:18 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[49854]: 2026-12-04T10:48:18.226424Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at https://10.161.0.3:41019
+Dec 04 10:48:18 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[49854]: 2026-12-04T10:48:18.231245Z   INFO - amber.server: Server started in production.
+Dec 04 10:48:18 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[49854]: 2026-12-04T10:48:18.231247Z   INFO - amber.server: Startup Time 00:00:00.004829832
+Dec 04 10:52:47 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 10:52:47 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:52:47 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:52:47 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 3min 53.509s CPU time, 72.5M memory peak, 0B memory swap peak.
+Dec 04 10:52:47 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:52:47 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[52985]: 2026-12-04T10:52:47.797018Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.15 ms
+Dec 04 10:52:47 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[52985]: 2026-12-04T10:52:47.797024Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 10:52:47 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[52985]: 2026-12-04T10:52:47.797040Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at http://127.0.0.1:41020
+Dec 04 10:52:47 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[52985]: 2026-12-04T10:52:47.797111Z   INFO - amber.server: Server started in production.
+Dec 04 10:52:47 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[52985]: 2026-12-04T10:52:47.797113Z   INFO - amber.server: Startup Time 00:00:00.000078356
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.3950548,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.3956206,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.3957415,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.3958147,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"warn","ts":1796381568.395825,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.3962162,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.3968213,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.3971138,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.397226,"msg":"serving initial configuration"}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.398931,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"6121d27c-cfd1-4b51-869d-3c195f4612ed","try_again":1796467968.398929,"try_again_in":86399.999999468}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.3990428,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 10:52:48 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381568.3992019,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0xd9b218b2580"}
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381913.5833952,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"warn","ts":1796381913.58346,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381913.5834765,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381913.5835931,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0xd9b218b2580"}
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[53054]: {"level":"info","ts":1796381913.5836265,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench-front.service: Consumed 3min 52.732s CPU time, 63.5M memory peak, 0B memory swap peak.
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 1min 2.241s CPU time, 73.1M memory peak, 0B memory swap peak.
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 10:58:33 amber-capacity-ac6-202612040925-p1-target-exp202612041225 schema_contract_http_server-dnew[57157]: READY 10.161.0.3:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 11:04:28 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 11:04:28 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 11:04:28 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.161.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 11:04:28 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 4min 59.676s CPU time, 53.3M memory peak, 0B memory swap peak.
+Dec 04 11:04:28 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 11:04:28 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[61365]: 2026-12-04T11:04:28.248119Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.13 ms
+Dec 04 11:04:28 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[61365]: 2026-12-04T11:04:28.248124Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 11:04:28 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[61365]: 2026-12-04T11:04:28.248138Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at https://10.161.0.3:41019
+Dec 04 11:04:28 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[61365]: 2026-12-04T11:04:28.252802Z   INFO - amber.server: Server started in production.
+Dec 04 11:04:28 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[61365]: 2026-12-04T11:04:28.252805Z   INFO - amber.server: Startup Time 00:00:00.004671463
+Dec 04 11:10:14 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 11:10:14 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 11:10:14 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 11:10:14 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 4min 57.325s CPU time, 70.1M memory peak, 0B memory swap peak.
+Dec 04 11:10:14 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 11:10:14 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[65069]: 2026-12-04T11:10:14.466798Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.15 ms
+Dec 04 11:10:14 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[65069]: 2026-12-04T11:10:14.466807Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 11:10:14 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[65069]: 2026-12-04T11:10:14.466826Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at https://10.161.0.3:41019
+Dec 04 11:10:14 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[65069]: 2026-12-04T11:10:14.467069Z   INFO - amber.server: Server started in production.
+Dec 04 11:10:14 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[65069]: 2026-12-04T11:10:14.467070Z   INFO - amber.server: Startup Time 00:00:00.000251734
+Dec 04 11:11:29 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 11:11:29 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 11:11:29 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 11:11:29 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 15.742s CPU time, 84.5M memory peak, 0B memory swap peak.
+Dec 04 11:11:29 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 11:11:29 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[66060]: 2026-12-04T11:11:29.402460Z   INFO - asset_pipeline.stateless_view: rendered 2 stateless views (464 bytes) in 0.14 ms
+Dec 04 11:11:29 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[66060]: 2026-12-04T11:11:29.402467Z   INFO - boot: warmed 2 stateless views (464 bytes, 0 failed)
+Dec 04 11:11:29 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[66060]: 2026-12-04T11:11:29.402480Z   INFO - amber.server: Amber 2.0.0-beta.17 serving application "Amber_generated" at https://10.161.0.3:41019
+Dec 04 11:11:29 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[66060]: 2026-12-04T11:11:29.406889Z   INFO - amber.server: Server started in production.
+Dec 04 11:11:29 amber-capacity-ac6-202612040925-p1-target-exp202612041225 bash[66060]: 2026-12-04T11:11:29.406892Z   INFO - amber.server: Startup Time 00:00:00.004415622
+Dec 04 11:12:35 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh...
+Dec 04 11:12:35 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 11:12:35 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/amber-generated/run.sh.
+Dec 04 11:12:35 amber-capacity-ac6-202612040925-p1-target-exp202612041225 systemd[1]: amber-bench.service: Consumed 57.981s CPU time, 41.5M memory peak, 0B memory swap peak.

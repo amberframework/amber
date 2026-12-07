@@ -1,0 +1,218 @@
+Dec 04 07:42:25 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 07:42:26 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[4954]: READY https://10.160.0.3:41019 transport=https framework=node-fastify
+Dec 04 07:48:12 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 07:48:12 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 07:48:12 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 07:48:12 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 4min 48.432s CPU time, 90.9M memory peak, 0B memory swap peak.
+Dec 04 07:48:12 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 07:48:13 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8813]: READY http://127.0.0.1:41020 transport=http framework=node-fastify
+Dec 04 07:48:13 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.1615217,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.1615493,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.1615562,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.1624393,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"warn","ts":1796370494.1624777,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.1688116,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.172324,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.1735702,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.173593,"msg":"serving initial configuration"}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.1777916,"logger":"tls","msg":"cleaning storage unit","storage":"FileStorage:/opt/r28/caddy/state/data/caddy"}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.1799285,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 07:48:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370494.1801994,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x656a8d52580"}
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370840.2166586,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"warn","ts":1796370840.2178326,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370840.2182338,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370840.2195044,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x656a8d52580"}
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[8892]: {"level":"info","ts":1796370840.219574,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench-front.service: Consumed 3min 21.176s CPU time, 107.2M memory peak, 0B memory swap peak.
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 1min 24.330s CPU time, 67.3M memory peak, 0B memory swap peak.
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 07:54:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 schema_contract_http_server-dnew[12934]: READY 10.160.0.3:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 07:59:57 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 07:59:57 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 07:59:57 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 07:59:57 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 4min 56.734s CPU time, 58.6M memory peak, 0B memory swap peak.
+Dec 04 07:59:57 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 07:59:58 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[17076]: READY https://10.160.0.3:41019 transport=https framework=node-fastify
+Dec 04 08:04:18 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 08:04:18 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:04:18 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:04:18 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 3min 33.147s CPU time, 89.2M memory peak, 0B memory swap peak.
+Dec 04 08:04:18 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20035]: READY http://127.0.0.1:41020 transport=http framework=node-fastify
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.8602061,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.8604279,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.8604484,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.8604553,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"warn","ts":1796371459.8604648,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.8610442,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.8626854,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.8629596,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.862976,"msg":"serving initial configuration"}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.8658307,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"d503fd97-0156-4ada-b106-f037e13e5bd8","try_again":1796457859.8658276,"try_again_in":86399.999999431}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.8662791,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 08:04:19 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371459.8666472,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x30257bc4c580"}
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371806.873985,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"warn","ts":1796371806.8740797,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371806.8741078,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371806.8742776,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x30257bc4c580"}
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[20118]: {"level":"info","ts":1796371806.8743474,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench-front.service: Consumed 3min 18.829s CPU time, 64.7M memory peak, 0B memory swap peak.
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 1min 22.868s CPU time, 67.4M memory peak, 0B memory swap peak.
+Dec 04 08:10:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 08:10:07 amber-capacity-ac6-202612040730-p1-target-exp202612041030 schema_contract_http_server-dnew[24137]: READY 10.160.0.3:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 08:16:04 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 08:16:04 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:16:04 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 08:16:04 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 4min 51.580s CPU time, 55.8M memory peak, 0B memory swap peak.
+Dec 04 08:16:04 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:16:06 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[28258]: READY https://10.160.0.3:41019 transport=https framework=node-fastify
+Dec 04 08:20:25 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 08:20:25 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:20:25 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:20:25 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 3min 36.448s CPU time, 142.9M memory peak, 0B memory swap peak.
+Dec 04 08:20:25 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:20:26 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31096]: READY http://127.0.0.1:41020 transport=http framework=node-fastify
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.5429566,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.5429935,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.5430017,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.5430064,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"warn","ts":1796372427.5430126,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.5471766,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.5507243,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.551695,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.5517254,"msg":"serving initial configuration"}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.556461,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x1bac2b672700"}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.5640478,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"d503fd97-0156-4ada-b106-f037e13e5bd8","try_again":1796458827.5640428,"try_again_in":86399.999999034}
+Dec 04 08:20:27 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372427.5642695,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372774.046013,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"warn","ts":1796372774.046115,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372774.048555,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372774.0497744,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x1bac2b672700"}
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[31180]: {"level":"info","ts":1796372774.0499609,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench-front.service: Consumed 3min 20.325s CPU time, 105.4M memory peak, 0B memory swap peak.
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 1min 24.417s CPU time, 68.0M memory peak, 0B memory swap peak.
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 08:26:14 amber-capacity-ac6-202612040730-p1-target-exp202612041030 schema_contract_http_server-dnew[35278]: READY 10.160.0.3:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 08:32:11 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 08:32:11 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:32:11 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 08:32:11 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 4min 53.327s CPU time, 55.0M memory peak, 0B memory swap peak.
+Dec 04 08:32:11 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:32:12 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[39522]: READY https://10.160.0.3:41019 transport=https framework=node-fastify
+Dec 04 08:36:44 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 08:36:44 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:36:44 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:36:44 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 3min 45.635s CPU time, 90.4M memory peak, 0B memory swap peak.
+Dec 04 08:36:44 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:36:44 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42650]: READY http://127.0.0.1:41020 transport=http framework=node-fastify
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.5335443,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.5343268,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.534357,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.5343626,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"warn","ts":1796373405.5343704,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.534959,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.5361419,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.536601,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.536778,"msg":"serving initial configuration"}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.5380316,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x11770d56c080"}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.5434093,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"d503fd97-0156-4ada-b106-f037e13e5bd8","try_again":1796459805.5434058,"try_again_in":86399.999999443}
+Dec 04 08:36:45 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373405.543995,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 08:42:31 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373751.9975252,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 08:42:31 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"warn","ts":1796373751.9975998,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 08:42:31 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373751.9976227,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 08:42:31 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373751.9977896,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x11770d56c080"}
+Dec 04 08:42:31 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[42730]: {"level":"info","ts":1796373751.997835,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 08:42:31 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 08:42:32 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 08:42:32 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:42:32 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench-front.service: Consumed 3min 21.445s CPU time, 66.0M memory peak, 0B memory swap peak.
+Dec 04 08:42:32 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 08:42:32 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:42:32 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:42:32 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 1min 22.566s CPU time, 68.2M memory peak, 0B memory swap peak.
+Dec 04 08:42:32 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 08:42:32 amber-capacity-ac6-202612040730-p1-target-exp202612041030 schema_contract_http_server-dnew[46823]: READY 10.160.0.3:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 08:48:29 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 08:48:29 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:48:29 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 08:48:29 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 4min 55.554s CPU time, 55.0M memory peak, 0B memory swap peak.
+Dec 04 08:48:30 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:48:31 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[51029]: READY https://10.160.0.3:41019 transport=https framework=node-fastify
+Dec 04 08:53:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 08:53:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:53:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:53:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 3min 44.940s CPU time, 77.0M memory peak, 0B memory swap peak.
+Dec 04 08:53:00 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:53:01 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54154]: READY http://127.0.0.1:41020 transport=http framework=node-fastify
+Dec 04 08:53:01 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.0289633,"msg":"maxprocs: Leaving GOMAXPROCS=1: CPU quota undefined"}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.0297937,"msg":"GOMEMLIMIT is updated","GOMEMLIMIT":432433152,"previous":9223372036854775807}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.0298145,"msg":"using config from file","file":"Caddyfile"}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.0298195,"msg":"adapted config to JSON","adapter":"caddyfile"}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"warn","ts":1796374382.0298324,"logger":"admin","msg":"admin endpoint disabled"}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.030317,"logger":"http.auto_https","msg":"automatic HTTPS is completely disabled for server","server_name":"srv0"}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.031427,"logger":"http.log","msg":"server running","name":"srv0","protocols":["h1"]}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.0318897,"msg":"autosaved config (load with --resume flag)","file":"/opt/r28/caddy/state/config/caddy/autosave.json"}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.032113,"msg":"serving initial configuration"}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.0393329,"logger":"tls.cache.maintenance","msg":"started background certificate maintenance","cache":"0x7f1da097b00"}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.077058,"logger":"tls","msg":"storage cleaning happened too recently; skipping for now","storage":"FileStorage:/opt/r28/caddy/state/data/caddy","instance":"d503fd97-0156-4ada-b106-f037e13e5bd8","try_again":1796460782.077053,"try_again_in":86399.999999147}
+Dec 04 08:53:02 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374382.0772817,"logger":"tls","msg":"finished cleaning storage units"}
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374729.6805947,"msg":"shutting down apps, then terminating","signal":"SIGTERM"}
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh...
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"warn","ts":1796374729.6824563,"msg":"exiting; byeee!! 👋","signal":"SIGTERM"}
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374729.6825047,"logger":"http","msg":"servers shutting down with eternal grace period"}
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374729.6826987,"logger":"tls.cache.maintenance","msg":"stopped background certificate maintenance","cache":"0x7f1da097b00"}
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[54238]: {"level":"info","ts":1796374729.6827614,"msg":"shutdown complete","signal":"SIGTERM","exit_code":0}
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench-front.service: Deactivated successfully.
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench-front.service - /bin/bash /opt/r28/caddy/run.sh.
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench-front.service: Consumed 3min 21.506s CPU time, 64.9M memory peak, 0B memory swap peak.
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 1min 24.104s CPU time, 66.4M memory peak, 0B memory swap peak.
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 08:58:49 amber-capacity-ac6-202612040730-p1-target-exp202612041030 schema_contract_http_server-dnew[58326]: READY 10.160.0.3:41019 filler_routes=1000 shadowed_routes=0 scope=full_http_schema_contract transport=https tls_library=beryl-0.2.5
+Dec 04 09:04:47 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem...
+Dec 04 09:04:47 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:04:47 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /opt/amber-bench/bin/schema_contract_http_server-dnew --host=10.160.0.3 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem.
+Dec 04 09:04:47 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 4min 52.491s CPU time, 53.2M memory peak, 0B memory swap peak.
+Dec 04 09:04:47 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 09:04:48 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[62453]: READY https://10.160.0.3:41019 transport=https framework=node-fastify
+Dec 04 09:10:35 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 09:10:35 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:10:35 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 09:10:35 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 4min 48.043s CPU time, 89.2M memory peak, 0B memory swap peak.
+Dec 04 09:10:35 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 09:10:36 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[66458]: READY https://10.160.0.3:41019 transport=https framework=node-fastify
+Dec 04 09:11:53 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 09:11:53 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:11:53 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 09:11:53 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 18.194s CPU time, 101.1M memory peak, 0B memory swap peak.
+Dec 04 09:11:53 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Started amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 09:11:54 amber-capacity-ac6-202612040730-p1-target-exp202612041030 bash[67488]: READY https://10.160.0.3:41019 transport=https framework=node-fastify
+Dec 04 09:13:04 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopping amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh...
+Dec 04 09:13:04 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Deactivated successfully.
+Dec 04 09:13:04 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: Stopped amber-bench.service - /bin/bash /opt/r28/node-fastify/run.sh.
+Dec 04 09:13:04 amber-capacity-ac6-202612040730-p1-target-exp202612041030 systemd[1]: amber-bench.service: Consumed 59.516s CPU time, 78.5M memory peak, 0B memory swap peak.

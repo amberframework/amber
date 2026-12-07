@@ -1,0 +1,161 @@
+{
+  "card": "AC6",
+  "pairs": 3,
+  "runs_per_cell": 5,
+  "warmup_seconds": 15,
+  "measured_seconds": 60,
+  "handshake_seconds": 10,
+  "profile_seconds": 20,
+  "target_size": "s-1vcpu-512mb-10gb",
+  "loadgen_size": "c2-8vcpu-16gb",
+  "loadgen_size_note": "On 2026-12-04 the Premium Intel sizes AC1 used were not available in nyc1 (droplet create: 'Size is not available in this region'), so the load generator is the 8-vCPU dedicated CPU-Optimized size, which PLAN 11a.1 prefers anyway; calibration and per-run load-generator CPU prove its headroom. It is also the build machine for every framework.",
+  "calibration_size": "s-4vcpu-8gb-amd",
+  "region": "nyc1",
+  "idle_levels": [
+    1000
+  ],
+  "idle_pause_seconds": 30,
+  "idle_batch": 250,
+  "purpose": "AC6 session for kemal: T1 own front and behind Caddy x P0, P1 x 16 and 256 connections on the 1,002-route table, and 1,000 held idle TLS connections; plus the amber row's own-front cells on the same droplets as a reference. 3 pairs, 5 x 60 s runs per cell.",
+  "binaries": {
+    "dnew": {
+      "commit": "HEAD",
+      "compiler": "D-new",
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "tls_library": "Beryl (Amber's vendored copy, amber/tls)",
+      "note": "amber: crystal-alpha 1.22.3-incremental-8_2 (Mica, Beryl); TLS through Amber's own listener, as AC1's D-new"
+    }
+  },
+  "cells": [
+    {
+      "framework": "kemal",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "kemal",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "kemal",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "kemal",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256,
+      "profile": true
+    },
+    {
+      "framework": "kemal",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16
+    },
+    {
+      "framework": "kemal",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256
+    },
+    {
+      "framework": "kemal",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16
+    },
+    {
+      "framework": "kemal",
+      "front": "caddy",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256
+    },
+    {
+      "framework": "kemal",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "idle"
+    },
+    {
+      "framework": "amber",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 16,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P0",
+      "connections": 256,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 16,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    },
+    {
+      "framework": "amber",
+      "front": "own",
+      "transport": "T1",
+      "routes": "R1002",
+      "kind": "throughput",
+      "payload": "P1",
+      "connections": 256,
+      "binary": "dnew",
+      "dependency_chain": "D-new"
+    }
+  ],
+  "estimated_droplet_hours_per_droplet": 2.29
+}

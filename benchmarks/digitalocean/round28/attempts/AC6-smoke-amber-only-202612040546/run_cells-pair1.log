@@ -1,0 +1,12 @@
+2026-12-04T05:54:08Z pair1 smoke amber/own/dnew/T1/R1002: exit 0
+2026-12-04T05:54:08Z pair1 serving amber/own/dnew/T1/R1002 (pid 4056); warmup T1-amber-own-P0-C16-R1002
+2026-12-04T05:54:52Z pair1 T1-amber-own-P0-C16-R1002 pair1-run1 rps=37653 requests=565090 statuses={"200"=>565090} errors={}
+2026-12-04T05:55:32Z pair1 T1-amber-own-P0-C256-R1002 pair1-run1 rps=23688 requests=355648 statuses={"200"=>355648} errors={}
+2026-12-04T05:56:04Z pair1 T1-amber-own-P1-C16-R1002 pair1-run1 rps=14575 requests=218675 statuses={"200"=>218675} errors={}
+2026-12-04T05:56:36Z pair1 T1-amber-own-P1-C256-R1002 pair1-run1 rps=12072 requests=181331 statuses={"200"=>181331} errors={}
+2026-12-04T05:56:39Z pair1 serving amber/own/dnew/T1/R1002 (pid 7342); warmup T1-amber-own-idle-R1002
+2026-12-04T05:57:15Z pair1 T1-amber-own-idle-R1002 AT 1000 1000: target established=1000 rss=76660 kB available=234936 kB
+2026-12-04T05:57:43Z pair1 T1-amber-own-idle-R1002 idle cell done: level 0=0, AT 1000=1000, after close=0
+2026-12-04T05:57:46Z pair1 profiling amber/own/dnew/T1/R1002 with its frame-pointer build, pid 8359
+2026-12-04T05:58:13Z pair1 T1-amber-own-P1-C256-R1002 profile written
+2026-12-04T05:58:14Z pair1 all cells done
