@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Header parsing is bounded so a small request cannot make the server do
+  outsized work (#PR).** `Accept` versioning, and `Connection`, cookie and `Range`
+  parsing, now take time proportional to the header's length, and a single
+  `Range` request is bounded.
+  - **Behavior change:** a `Connection` header must spell `upgrade` as a whole
+    option to trigger a WebSocket upgrade; a malformed form no longer does.
+  - **Behavior change:** a `Range` header asking for more than 100 ranges, or
+    for more bytes than the file holds, now returns the whole file once (RFC
+    9110, section 14.2).
+
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the
