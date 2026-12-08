@@ -36,6 +36,18 @@
     snapshots that pin exact `operationId` strings.
   Thanks to @renich (#1615).
 
+- **Documentation and migration guide compile and runtime fixes (#1572).**
+  Updated `docs/migration-guide.md` to keep the block parameter on
+  `Amber::Server.configure` for settings mutations, implement all abstract
+  `Amber::Adapters::SessionAdapter` methods and `store: "adapter"` in the
+  `RedisSessionAdapter` example, and fix ECR form syntax; updated
+  `docs/guides/configuration.md` and `RetirableRequestBody` docs to unwrap
+  `RequestBodyWithDeadline` before `RetirableRequestBody`; replaced broken ECR
+  `form_for` syntax in `docs/guides/action-helpers.md`; and synced the pinned
+  `mica` version in `docs/guides/performance.md` and `docs/guides/schema-api.md`
+  with `shard.yml`.
+  Thanks to @renich (#1620).
+
 ## 2.0.0-beta.20 (2026-12-08)
 
 Amber 2.0.0-beta.20 moves to Beryl 0.2.10 and Mica 0.10.2. Grant 0.31.1 is

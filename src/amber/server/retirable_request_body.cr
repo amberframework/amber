@@ -7,13 +7,16 @@ module Amber
     # S4b): a fiber that kept the body cannot put those bytes into the next
     # response.
     #
-    # On Crystal 1.22 and later, `request.body` in an HTTP/1.1 handler is
-    # this type whether request slots are on or off. Code that branches on
-    # the body's type looks at `#wrapped_body`, the stdlib body
-    # (`HTTP::FixedLengthContent`, `HTTP::ChunkedContent`, ...):
+    # On Crystal 1.22 and later, `RequestLoop` hands the app this type whether
+    # request slots are on or off, and `BuildHTTPServer` wraps it inside
+    # `Amber::Server::RequestBodyWithDeadline` whenever any HTTP/1.1 connection
+    # timeout is set, which is the default. Code that branches on the stdlib
+    # body type unwraps `RequestBodyWithDeadline#body` first and then
+    # `#wrapped_body`:
     #
     # ```
     # body = context.request.body
+    # body = body.body if body.is_a?(Amber::Server::RequestBodyWithDeadline)
     # body = body.wrapped_body if body.is_a?(Amber::Server::RetirableRequestBody)
     # body.is_a?(HTTP::FixedLengthContent)
     # ```
