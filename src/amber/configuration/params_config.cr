@@ -61,6 +61,11 @@ module Amber::Configuration
     # `Content-Length` is within this limit and `max_multipart_body_bytes`;
     # a larger body, or one without `Content-Length`, stays drained. `0`
     # turns the copy off.
+    #
+    # `HTTP::Request#method` looks for a `_method` field only in a multipart
+    # body it can put back, so this is also the longest multipart form whose
+    # `_method` field chooses the route. A longer form names its method in
+    # the query string (`action="/photos/1?_method=PATCH"`).
     property max_multipart_restore_bytes : Int64 = 8_388_608_i64
 
     # The size of one uploaded file, in bytes, counted while it streams.

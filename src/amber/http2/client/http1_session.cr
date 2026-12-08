@@ -69,7 +69,7 @@ module Amber::HTTP2
       # once: GET, HEAD, OPTIONS and TRACE, or any request carrying an
       # `Idempotency-Key` or `X-Idempotency-Key` field (Go's `isReplayable`).
       def self.idempotent?(request : ::HTTP::Request) : Bool
-        request.method.in?("GET", "HEAD", "OPTIONS", "TRACE") ||
+        request.request_line_method.in?("GET", "HEAD", "OPTIONS", "TRACE") ||
           request.headers.has_key?("Idempotency-Key") || request.headers.has_key?("X-Idempotency-Key")
       end
 

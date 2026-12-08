@@ -56,7 +56,7 @@ module Amber
           context.finalize_response!
         end
       rescue e : Amber::Exceptions::BadRequest
-        # Answer directly: routing reads the body to resolve `_method`, so the
+        # Answer directly: routing raises a rejected form body again, so the
         # Error pipe would hit the same error while re-resolving the route.
         respond_to_bad_request(context, e, e.status_code)
       rescue e : Amber::Schema::RequestParseError
@@ -78,6 +78,7 @@ module Amber
         # deleted here, unless the action kept an upload with
         # `Amber::Router::File#move_to` or `#retain!`.
         context.request.delete_uploaded_files
+        context.request.hand_back_form_body
         Amber::Jobs::Worker.end_request if track_pending_request
       end
 

@@ -104,7 +104,12 @@ module Amber
       # whose method has a lowercase letter, such as `delete`, is a different
       # method and matches no route.
       def match_by_request(request)
-        http_verb = request.opens_websocket_over_http2? ? "GET" : request.method
+        if request.opens_websocket_over_http2?
+          http_verb = "GET"
+        else
+          http_verb = request.method
+          request.enforce_form_body_limit
+        end
         return RoutedResult(Route).new(nil) unless names_a_routable_method?(http_verb)
 
         match(http_verb, request.path, request)

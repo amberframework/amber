@@ -8,11 +8,14 @@ module Amber::Router::Parsers
   class BoundedIO < IO
     getter bytes_read : Int64 = 0_i64
 
+    # :nodoc:
+    getter wrapped_io : IO
+
     @segment_limit : Int64? = nil
     @segment_name : String = ""
     @segment_bytes : Int64 = 0_i64
 
-    def initialize(@io : IO, @limit : Int64, @limit_name : String)
+    def initialize(@wrapped_io : IO, @limit : Int64, @limit_name : String)
     end
 
     # Starts counting a segment that may consume at most *limit* bytes.
@@ -27,7 +30,7 @@ module Amber::Router::Parsers
     end
 
     def read(slice : Bytes) : Int32
-      count = @io.read(slice)
+      count = @wrapped_io.read(slice)
       charge(count)
       count
     end
@@ -37,7 +40,7 @@ module Amber::Router::Parsers
     # that scans the peek buffer (such as `gets`) cannot copy more than that
     # before its `skip` trips the limit.
     def peek : Bytes?
-      peeked = @io.peek
+      peeked = @wrapped_io.peek
       return peeked unless peeked
 
       allowance = @limit - @bytes_read
@@ -50,7 +53,7 @@ module Amber::Router::Parsers
 
     def skip(bytes_count : Int) : Nil
       charge(bytes_count)
-      @io.skip(bytes_count)
+      @wrapped_io.skip(bytes_count)
     end
 
     def write(slice : Bytes) : Nil
