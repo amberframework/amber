@@ -114,8 +114,8 @@ module Amber::Schema
           nil
         end
       when Float32, Float64
-        int_value = raw.to_i64
-        if int_value >= Int32::MIN && int_value <= Int32::MAX && raw == int_value
+        int_value = whole_int64(raw)
+        if int_value && Int32::MIN <= int_value <= Int32::MAX
           JSON::Any.new(int_value.to_i32)
         else
           nil
@@ -142,8 +142,7 @@ module Amber::Schema
       when Int32
         JSON::Any.new(raw.to_i64)
       when Float32, Float64
-        int_value = raw.to_i64
-        if raw == int_value
+        if int_value = whole_int64(raw)
           JSON::Any.new(int_value)
         else
           nil
@@ -161,6 +160,18 @@ module Amber::Schema
       else
         nil
       end
+    end
+
+    # 2 to the 63rd power, the first Float64 above every Int64.
+    private FIRST_FLOAT_ABOVE_INT64 = 9_223_372_036_854_775_808.0
+
+    # Returns *number* as an Int64, or nil when it has a fraction or an Int64
+    # cannot hold it. NaN and the infinities fail the range check.
+    private def self.whole_int64(number : Float32 | Float64) : Int64?
+      return unless number >= -FIRST_FLOAT_ABOVE_INT64 && number < FIRST_FLOAT_ABOVE_INT64
+      return unless number == number.trunc
+
+      number.to_i64
     end
 
     private def self.coerce_to_float32(value : JSON::Any) : JSON::Any?
@@ -290,7 +301,8 @@ module Amber::Schema
         begin
           time = Time.unix(raw.to_i64)
           JSON::Any.new(time.to_rfc3339)
-        rescue Time::Format::Error | Time::Error | ArgumentError
+        rescue ArgumentError | OverflowError
+          # Outside the years 1 to 9999, or past Int64 once the epoch is added.
           nil
         end
       else

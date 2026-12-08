@@ -160,6 +160,11 @@
     `user[tags]` and now nests `tags` under `user`. `Params#fetch_all` on a
     multipart request returned `[]` for a body field and now returns its
     values.
+  - Upgrade note: a form keyed by record id, such as `items[1234][name]=x`,
+    gave an object and now answers 400, because the number is read as an array
+    index. An index above `max_array_index` (100) is refused, and so is one
+    more than `max_array_index_gap` (32) past the end of the array, so a first
+    index above 32 fails.
 
   Thanks to @renich (#1623).
 
@@ -223,9 +228,10 @@
   instances when no `mailer:` section is present. Applications can wire custom
   `DeliveryAdapter` backends via `config.custom_adapter = adapter` or by
   registering named factories with `Amber::Mailer::Configuration.register_adapter`.
-  - `AMBER_MAILER_SMTP_USE_TLS` takes `true`, `1`, `yes`, `false`, `0` or
-    `no` in any letter case. A blank value keeps the earlier setting, and any
-    other text stops the boot; both turned TLS off before.
+  - `AMBER_MAILER_SMTP_USE_TLS` and `AMBER_MAILER_SMTP_USE_IMPLICIT_TLS` take
+    `true`, `1`, `yes`, `false`, `0` or `no` in any letter case. A blank value
+    keeps the earlier setting, and any other text stops the boot; both were
+    read as `false` before.
   - `mailer.adapter: custom` in YAML works with `config.custom_adapter = ...`
     in an initializer.
   - Upgrade note: the `mailer:` section and the `AMBER_MAILER_*` variables
@@ -233,6 +239,12 @@
     you update. A `mailer:` section with the `smtp` adapter and an empty host
     or an invalid port now stops the boot, and an adapter name that is not
     registered raises when the mailer configuration is first used.
+  - Upgrade note: code in `Configuration.configure` wins only for the fields
+    it sets. An app that sets the host and password in code and leaves
+    `use_tls` alone had the code default, `true`, and now takes
+    `use_tls: false` from its YAML when the file says so.
+  - Settings files in the flat V1 format still ignore the `mailer:` section
+    and the `AMBER_MAILER_*` variables.
 
   Thanks to @renich (#1626).
 
@@ -267,6 +279,28 @@
       `settings.logging_v2` and now applies.
 
   Thanks to @renich (#1628).
+
+- **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
+  covers reading an issue's thread before starting, claiming work (a `/claim`
+  comment; a maintainer assigns you or adds the `claimed` label), sizing, and
+  how review works. New with it: a pull request template, `SECURITY.md`
+  (report through GitHub private vulnerability reporting), `MAINTAINERS.md`
+  (a change to a path `SECURITY.md` lists merges only with a listed
+  maintainer's recorded approval), `AGENTS.md`, a root `CONTRIBUTING.md`,
+  `docs/decisions/`, and the review rules as data in
+  `docs/contributing/review_rules.yml`. Six optional skills under
+  `.claude/skills/` cover each step, from opening an issue to re-review. The
+  CI jobs for the contribution checks arrive in a follow-up pull request.
+- **Issues open from three forms: bug, feature or change, and task.** The
+  forms keep an issue short, require what is wrong and what done looks like
+  (checks a contributor can run), and fold the depth into a companion for
+  agents. Blank issues are off, and security reports go to private
+  vulnerability reporting. The `file-issue` skill walks through it.
+- **Applications receive one new line in `CLAUDE.md`.** Amber's root
+  `CLAUDE.md` ships into applications, and it gains one line of links to
+  `AGENTS.md` and the contribution skills, for people and agents who open an
+  issue on Amber or change Amber itself. `shard.yml`'s `ai_docs.exclude`
+  keeps the contributor skills and `AGENTS.md` out of what Minecart installs.
 
 ## 2.0.0-beta.20 (2026-12-08)
 

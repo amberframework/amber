@@ -45,7 +45,48 @@ module Amber::Schema::ContractCompleteness
     field :name, String, required: true
   end
 
+  class NumberRangeSchema < Definition
+    field :starts_at, Time
+    field :age, Int32
+    field :total, Int64
+  end
+
   describe "complete schema contracts" do
+    it "reads the first and the last Unix second a Time field can hold" do
+      {-62_135_596_800_i64 => Time.utc(1, 1, 1), 253_402_300_799_i64 => Time.utc(9999, 12, 31, 23, 59, 59)}.each do |seconds, expected|
+        schema = NumberRangeSchema.new({"starts_at" => JSON::Any.new(seconds)})
+        schema.validate.failure?.should be_false
+        schema.starts_at.should eq expected
+      end
+    end
+
+    it "reads nil when a custom Time coercion returns an impossible zone offset" do
+      TypeCoercion.register("Time") { |_value| JSON::Any.new("2026-01-15T10:30:00+99:00") }
+      NumberRangeSchema.new({"starts_at" => JSON::Any.new("now")}).starts_at.should be_nil
+    ensure
+      TypeCoercion.clear_custom_coercions
+    end
+
+    it "gives a validation error for a float an integer field cannot hold" do
+      # 2 to the 63rd power is the first whole number past Int64, and a form
+      # value with those digits arrives as a float.
+      [1e300, -1e300, 9_223_372_036_854_775_808.0, Float64::INFINITY, Float64::NAN].each do |number|
+        {"age", "total"}.each do |field_name|
+          result = NumberRangeSchema.new({field_name => JSON::Any.new(number)}).validate
+          result.failure?.should be_true
+          result.errors.map(&.field).should eq [field_name]
+        end
+      end
+    end
+
+    it "gives a validation error for Unix seconds outside a Time field's range" do
+      [-62_135_596_801_i64, 253_402_300_800_i64, Int64::MIN, Int64::MAX].each do |seconds|
+        result = NumberRangeSchema.new({"starts_at" => JSON::Any.new(seconds)}).validate
+        result.failure?.should be_true
+        result.errors.map(&.field).should eq ["starts_at"]
+      end
+    end
+
     it "applies enum constraints" do
       ConditionalSchema.new({"kind" => JSON::Any.new("unknown")}).validate.failure?.should be_true
     end
