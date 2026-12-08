@@ -2,10 +2,25 @@
 
 ## Unreleased
 
+## 2.0.0-beta.20 (2026-12-08)
+
+Amber 2.0.0-beta.20 moves to Beryl 0.2.10 and Mica 0.10.2. Grant 0.31.1 is
+the Grant release that pairs with this beta, and crystal-mysql 0.21.1 the
+MySQL driver release. It also carries the routing, controller, flash,
+`Accept` and jobs fixes below, some with upgrade notes. Amber CLI 2.0.22
+still pins 2.0.0-beta.19. Notes: `RELEASE_NOTES_V2_BETA20.md`.
+
+- **Mica 0.10.2 and Beryl 0.2.10.** Beryl 0.2.10: see its
+  [release notes](https://github.com/amberframework/beryl/releases/tag/v0.2.10).
+  Mica 0.10.2: a small HTTP/2 response takes 4 fewer locks, and a received
+  DATA frame on the stream used last skips the stream table. Grant 0.31.1
+  and crystal-mysql 0.21.1 pin the same releases.
+
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the
   same answer as before.
+
 - **Reading `HTTP::Request#method` leaves the request body as it was
   (#1597).** Amber's `method` looks for a `_method` form field, and used to
   replace or drain the body to do it: a form body could not be rewound, and
@@ -66,6 +81,42 @@
   too (the prefix item of #1564). An error raised while drawing a namespace
   no longer leaves its prefix on the routes drawn after it. Contributed by
   Renich Bon Ciric (@renich).
+
+- **Flash accessors treat String and Symbol keys the same way (#1559).**
+  `flash.notice`, `flash.alert` and `flash["key"]` mark the message as read
+  and return `nil` when it is unset. `keep` carries every message, or the
+  one named; `now(:key, value)` compiles; a value written after the old one
+  was read is carried to the next request.
+  - Upgrade note: `flash.notice`, `flash.alert` and `flash[String]` return
+    `String?` (they returned `String` and raised `KeyError` when unset).
+    Code such as `flash.notice.upcase` handles `nil` first. ECR output such
+    as `<%= flash.notice %>` is unaffected.
+  - `merge!` without a block returns the flash store, not the underlying
+    Hash.
+
+- **Every `api_version` answers on a path that ends in a response extension
+  (#1557).** Header and media-type versions drawn on a path such as
+  `/export.json` are tried in drawn order, and the route audit no longer
+  reports the later ones as `Duplicate`. A constraint that rejects a request
+  is asked once.
+
+- **`context.format` and schema responses read `Accept` as `respond_with`
+  does (#1560).** `MimeTypes.get_request_format` answers `"html"` for `*/*`
+  or a type with no known extension (it returned `nil`), and its return type
+  is `String`. In a schema response, a range with a parameter the format is
+  not sent with counts only when no other range matches, and plain decimal
+  weights are read to three places. A weight above 0 always accepts the
+  type there. `respond_with` with a block strips all whitespace around
+  ranges.
+
+- **`Settings#app_config=` reaches `Amber::Jobs` (#1565).** It rebuilds
+  `Amber::Jobs.configuration` from the `jobs:` section it is given, and
+  raises `ConfigurationError`, with nothing changed, for a section that
+  cannot run. Workers already running keep the configuration they started
+  with. `Settings#jobs` returns `Amber::Jobs.configuration`.
+  `polling_interval_seconds` and `scheduler_interval_seconds` accept whole
+  numbers, and an infinite or oversized interval raises
+  `ConfigurationError`.
 
 ## 2.0.0-beta.19 (2026-12-07)
 

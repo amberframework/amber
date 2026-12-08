@@ -8,7 +8,7 @@ web app using ECR templates and the standalone Amber CLI.
 - A platform and installation method listed in the beta support guide
 - Crystal 1.20 or newer (but earlier than Crystal 2.0)
 - Git and `shards`
-- Amber CLI 2.0.21 or newer
+- Amber CLI 2.0.22 or newer
 
 Follow the [beta installation guide](beta-installation.md) if `amber --version`
 does not work yet.
@@ -24,13 +24,14 @@ shards install
 `--type web` is explicit so the command remains reproducible as more app types
 are added. The generated application uses:
 
-- Amber `2.0.0-beta.17` from `amberframework/amber`, as Amber CLI 2.0.21
-  pins it (replace its `commit:` line with `version: 2.0.0-beta.19`, as
-  shown under "Manual framework installation", run `minecart update amber`,
-  and check that `shard.lock` lists `amber` at `2.0.0-beta.19`; with both
+- Amber `2.0.0-beta.19` from `amberframework/amber`, as Amber CLI 2.0.22
+  pins it (replace its `commit:` line with `version: 2.0.0-beta.20`, as
+  shown under "Manual framework installation", run `minecart update amber grant`,
+  and check that `shard.lock` lists `amber` at `2.0.0-beta.20`; with both
   lines present, Minecart uses the commit and the app stays on the old
-  release). A MySQL app moves to crystal-mysql 0.21.0 in the same step, as
-  [Upgrading](../RELEASE_NOTES_V2_BETA19.md#upgrading) in the release notes
+  release). Grant moves to 0.31.1 and, in a
+  MySQL app, crystal-mysql to 0.21.1 in the same step, as
+  [Upgrading](../RELEASE_NOTES_V2_BETA20.md#upgrading) in the release notes
   shows
 - ECR templates
 - typed, sectioned environment configuration
@@ -135,7 +136,7 @@ branch:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.19
+    version: 2.0.0-beta.20
 
 crystal: ">= 1.20.0, < 2.0"
 ```
