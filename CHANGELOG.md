@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
+  covers reading an issue's thread before starting, claiming work (a `/claim`
+  comment; a maintainer assigns you or adds the `claimed` label), sizing, and
+  how review works. New with it: a pull request template, `SECURITY.md`
+  (report through GitHub private vulnerability reporting), `MAINTAINERS.md`
+  (a change to a path `SECURITY.md` lists merges only with a listed
+  maintainer's recorded approval), `AGENTS.md`, a root `CONTRIBUTING.md`,
+  `docs/decisions/`, and the review rules as data in
+  `docs/contributing/review_rules.yml`. Six optional skills under
+  `.claude/skills/` cover each step, from opening an issue to re-review. The
+  CI jobs for the contribution checks arrive in a follow-up pull request.
+- **Issues open from three forms: bug, feature or change, and task.** The
+  forms keep an issue short, require what is wrong and what done looks like
+  (checks a contributor can run), and fold the depth into a companion for
+  agents. Blank issues are off, and security reports go to private
+  vulnerability reporting. The `file-issue` skill walks through it.
+- **Applications receive one new line in `CLAUDE.md`.** Amber's root
+  `CLAUDE.md` ships into applications, and it gains one line of links to
+  `AGENTS.md` and the contribution skills, for people and agents who open an
+  issue on Amber or change Amber itself. `shard.yml`'s `ai_docs.exclude`
+  keeps the contributor skills and `AGENTS.md` out of what Minecart installs.
+
 ## 2.0.0-beta.20 (2026-12-08)
 
 Amber 2.0.0-beta.20 moves to Beryl 0.2.10 and Mica 0.10.2. Grant 0.31.1 is

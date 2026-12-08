@@ -1,0 +1,838 @@
+# Review rules for changes to the Amber repository itself.
+#
+# One file, three readers: amber-lsp (rules whose check is a pattern), the CI
+# checks (rules whose check kind is `ci`), and the review and grading skills
+# (every rule; `judgment` rules only there). Each reader uses only its own
+# fields. The examples are shared: the linter's specs, the grader's items and
+# the review's illustrations are these same snippets.
+#
+# Where this file lives: it uses amber-lsp's rule pack format, plus the check
+# kinds `judgment`, `ci` and `builtin` and the mode `contributor`, which
+# amber-lsp does not read yet. It sits here, outside `.amber-lsp/packs/`, so
+# amber-lsp keeps loading amber's existing packs exactly as before. It moves
+# into `.amber-lsp/packs/` once amber-lsp learns those kinds and that mode.
+# Until then the review skills read it directly.
+#
+# Three contribution checks (new specs fail on the parent commit, every spec
+# file runs in CI, the description matches the diff) arrive as CI jobs in a
+# follow-up pull request; the unreachable-code job comes in a later one.
+# Until a rule's job exists, that `ci` rule stays advisory.
+#
+# Field map (each field a rule carries -> key here):
+#   id -> id; title -> title; rules version -> rules_version;
+#   applies-to -> applies_to (+ exclude_from); detect -> check;
+#   severity -> review_severity (MAJOR or MINOR) and severity (the editor level);
+#   why with a source -> why + source; allowed exceptions -> exceptions;
+#   good and bad examples -> examples; autofix hint -> autofix_hint.
+#
+# Phase-in (since rules version 2): every rule has `enforced_from`. `enforced` rules
+# report at their review_severity and decide READY and APPROVED. `advisory`
+# rules are reported in a separate Advisory count and never block; each names
+# in `becomes_enforced_when` what must be true before it switches to
+# `enforced`, and `lines_judged` limits it to the lines a pull request adds or
+# changes.
+#
+# A change to any rule bumps rules_version here and on that rule. Every review,
+# grade and lint result records the rules_version it applied.
+
+pack: amber/review
+library: amber
+version: 1.0.0
+rules_version: 7
+untouched_code_severity: MINOR # a match on a line the change did not add or modify
+
+modes:
+  contributor:
+    context: |
+      Review rules for changes to the Amber repository (rules version 7).
+      Index: docs/decisions/README.md and .github/CONTRIBUTING.md.
+
+fixtures:
+  page_size: |
+    # Holds the number of rows one page of a listing may show.
+    struct PageSize
+      MIN = 1
+      MAX = 100
+
+      # Raised when a page size is outside `MIN..MAX` or is not a whole number.
+      class OutOfRange < ArgumentError
+      end
+
+      getter value : Int32
+
+      # Creates a page size. Raises `OutOfRange` when *value* is outside `MIN..MAX`.
+      def initialize(@value : Int32)
+        unless (MIN..MAX).includes?(value)
+          raise OutOfRange.new("page size must be between #{MIN} and #{MAX}, got #{value}")
+        end
+      end
+
+      # Parses *text* as a page size. Raises `OutOfRange` for text that is not a
+      # whole number within `MIN..MAX`, including numbers too large for `Int32`.
+      def self.parse(text : String) : PageSize
+        if number = text.to_i32?
+          new(number)
+        else
+          raise OutOfRange.new("page size must be a whole number from #{MIN} to #{MAX}, got #{text.inspect}")
+        end
+      end
+    end
+
+rules:
+  # ---------------------------------------------------------------- tests
+
+  - id: amber-review/golden-test
+    title: Every changed behavior has a golden test
+    rules_version: 7
+    enforced_from: enforced
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Add a spec that runs the intended use with real-shaped input and asserts the exact result."
+    check:
+      kind: judgment
+      assisted_by: [library/collared-spec, library/changed-method-collar]
+    why: >-
+      A golden test states how the code is meant to work; without it a reader
+      cannot tell intended behavior from accident, and later changes break it silently.
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
+    exceptions:
+      - "A change with no behavior change (refactor, formatting, comments, renames inside one method) says so under Scope in the pull request."
+    examples:
+      fixture: page_size
+      good: |
+        describe PageSize do
+          describe ".new" do
+            it "keeps a page size of 25" do
+              PageSize.new(25).value.should eq 25
+            end
+          end
+        end
+      bad: |
+        describe PageSize do
+          describe ".new" do
+            it "works" do
+              PageSize.new(25).should_not be_nil
+            end
+          end
+        end
+    autofix_hint: "Write one `it` per public behavior: call it with typical input and assert the exact value with `eq`."
+
+  - id: amber-review/boundary-smallest-valid
+    title: The smallest valid value passes
+    rules_version: 7
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Add a spec showing the smallest valid value is accepted."
+    check:
+      kind: judgment
+      assisted_by: [library/collared-spec, library/changed-method-collar]
+    why: >-
+      Off-by-one defects live at the edge; a spec at the smallest valid value
+      proves the lower bound is inclusive where the code says it is.
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07); amber_cli docs/rule-packs.md, \"Collared specs\" (library/collared-spec): https://github.com/amberframework/amber_cli/blob/main/docs/rule-packs.md#collared-specs-and-private-callers"
+    exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
+      - "An input with no lower bound (any String, any Bool): the description's Testing section says so, or a spec context is named `no lower bound: <reason>`."
+    examples:
+      fixture: page_size
+      good: |
+        context "at the boundary: the smallest page size, 1" do
+          it "accepts it" do
+            PageSize.new(PageSize::MIN).value.should eq 1
+          end
+        end
+      bad: |
+        it "accepts a small page size" do
+          PageSize.new(5).value.should eq 5
+        end
+    autofix_hint: "Name the context `at the boundary: ...` and use the bound constant itself: `PageSize.new(PageSize::MIN)`."
+
+  - id: amber-review/boundary-largest-valid
+    title: The largest valid value passes
+    rules_version: 7
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Add a spec showing the largest valid value is accepted."
+    check:
+      kind: judgment
+      assisted_by: [library/collared-spec, library/changed-method-collar]
+    why: >-
+      The upper edge is where limits, buffer sizes and integer widths fail; a
+      spec at the largest valid value proves the bound is where the code claims.
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07); amber_cli docs/rule-packs.md, \"Collared specs\" (library/collared-spec): https://github.com/amberframework/amber_cli/blob/main/docs/rule-packs.md#collared-specs-and-private-callers"
+    exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
+      - "An input with no upper bound (any String, a stream read to its end): the description's Testing section says so, or a spec context is named `no upper bound: <reason>`."
+      - "A bound too large to reach in a spec is tested through a small configured cap, and the description's Testing section says so."
+    examples:
+      fixture: page_size
+      good: |
+        context "at the boundary: the largest page size, 100" do
+          it "accepts it" do
+            PageSize.new(PageSize::MAX).value.should eq 100
+          end
+        end
+      bad: |
+        it "accepts a large page size" do
+          PageSize.new(50).value.should eq 50
+        end
+    autofix_hint: "Name the context `at the boundary: ...` and use the bound constant itself: `PageSize.new(PageSize::MAX)`."
+
+  - id: amber-review/boundary-below-smallest
+    title: One step below the smallest valid value fails with the specific error
+    rules_version: 7
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Add a spec for one step below the smallest valid value that asserts the error class and message."
+    check:
+      kind: judgment
+      assisted_by: [library/collared-spec, library/changed-method-collar]
+    why: >-
+      Proving the edge value passes says nothing about the value just outside;
+      asserting the specific error proves the input is refused the way the code promises.
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
+    exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
+      - "An input with no lower bound: the description's Testing section says so, or a spec context is named `no lower bound: <reason>`."
+    examples:
+      fixture: page_size
+      good: |
+        context "just past the boundary: a page size of 0" do
+          it "raises OutOfRange naming the range" do
+            expect_raises(PageSize::OutOfRange, "page size must be between 1 and 100, got 0") do
+              PageSize.new(PageSize::MIN - 1)
+            end
+          end
+        end
+      bad: |
+        context "just past the boundary: a page size of 0" do
+          it "fails" do
+            expect_raises(Exception) do
+              PageSize.new(0)
+            end
+          end
+        end
+    autofix_hint: "Name the context `just past the boundary: ...` and use `expect_raises(TheErrorClass, \"the message\")` with `MIN - 1`."
+
+  - id: amber-review/boundary-above-largest
+    title: One step above the largest valid value fails with the specific error
+    rules_version: 7
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Add a spec for one step above the largest valid value that asserts the error class and message."
+    check:
+      kind: judgment
+      assisted_by: [library/collared-spec, library/changed-method-collar]
+    why: >-
+      A limit that is never tested from outside is a limit nobody knows holds;
+      the specific error proves the code refuses it rather than failing later.
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07); amber_cli docs/rule-packs.md, \"Collared specs\" (library/collared-spec): https://github.com/amberframework/amber_cli/blob/main/docs/rule-packs.md#collared-specs-and-private-callers"
+    exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
+      - "An input with no upper bound: the description's Testing section says so, or a spec context is named `no upper bound: <reason>`."
+    examples:
+      fixture: page_size
+      good: |
+        context "just past the boundary: a page size of 101" do
+          it "raises OutOfRange naming the range" do
+            expect_raises(PageSize::OutOfRange, "page size must be between 1 and 100, got 101") do
+              PageSize.new(PageSize::MAX + 1)
+            end
+          end
+        end
+      bad: |
+        context "far past the limit" do
+          it "does not crash on 1000" do
+            PageSize.new(1000) rescue nil
+          end
+        end
+    autofix_hint: "Name the context `just past the boundary: ...` and use `expect_raises(TheErrorClass, \"the message\")` with `MAX + 1`."
+
+  - id: amber-review/specific-error-asserted
+    title: A failure spec names the error class
+    rules_version: 2
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Name the error class (and message) this input must raise instead of `Exception`."
+    check:
+      kind: line_regex
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?\bexpect_raises\(\s*Exception\s*\)'
+    why: >-
+      `expect_raises(Exception)` passes for any failure, including a crash the
+      change introduced; naming the class and message proves the intended refusal.
+    source: "Crystal Spec API, Spec::Expectations#expect_raises: https://crystal-lang.org/api/latest/Spec/Expectations.html#expect_raises%28klass%3AT.class%2Cmessage%3AString%7CRegex%7CNil%3Dnil%2Cfile%3D__FILE__%2Cline%3D__LINE__%2C%26%29forallT-instance-method"
+    exceptions:
+      - "A spec of code whose documented contract is to raise any Exception (for example an error-handling pipe test) names that in a comment on the line."
+    examples:
+      fixture: page_size
+      good: |
+        expect_raises(PageSize::OutOfRange, "page size must be between 1 and 100, got 101") do
+          PageSize.new(101)
+        end
+      bad: |
+        expect_raises(Exception) do
+          PageSize.new(101)
+        end
+    autofix_hint: "Replace `Exception` with the raised class and add its message as the second argument."
+
+  - id: amber-review/operation-breaking-boundaries-first
+    title: Boundaries that break the operation are tested before business limits
+    rules_version: 7
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Test the inputs that stop the operation (overflow, empty, nil, too large to read, bad encoding) before the business limits."
+    check:
+      kind: judgment
+    why: >-
+      A value that overflows a type, exhausts memory or crashes a parser breaks
+      the program for everyone; a business limit only refuses one request. The first kind matters more.
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
+    exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
+      - "An input whose type cannot overflow or be empty (an enum, a Bool): the description's Testing section says so."
+    examples:
+      fixture: page_size
+      good: |
+        it "refuses a page size too large for Int32 with OutOfRange" do
+          expect_raises(PageSize::OutOfRange, %(page size must be a whole number from 1 to 100, got "2147483648")) do
+            PageSize.parse("2147483648")
+          end
+        end
+      bad: |
+        # Only the business limit is tested; "2147483648" and "" are never tried.
+        it "refuses 101" do
+          expect_raises(PageSize::OutOfRange) { PageSize.parse("101") }
+        end
+    autofix_hint: "List each input's type limits first (Int32::MAX + 1, empty string, nil, oversize body), then the business bounds."
+
+  - id: amber-review/each-field-fails-alone
+    title: Each field fails on its own
+    rules_version: 7
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Write one failure spec per field, with every other field valid."
+    check:
+      kind: judgment
+    why: >-
+      When every field is handled safely on its own, one spec per invalid field
+      covers the failures without testing every combination; a spec where several
+      fields are wrong at once cannot show which one was refused.
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
+    exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
+      - "Fields that are only invalid together (a start after an end) get one spec for that pair, named for the pair."
+    examples:
+      fixture: page_size
+      good: |
+        record ListingParams, page_size : PageSize, sort : String
+
+        it "refuses a page size of 0 when the sort is valid" do
+          expect_raises(PageSize::OutOfRange, "page size must be between 1 and 100, got 0") do
+            ListingParams.new(PageSize.new(0), "title")
+          end
+        end
+      bad: |
+        record ListingParams, page_size : PageSize, sort : String
+
+        it "refuses bad params" do
+          expect_raises(PageSize::OutOfRange) do
+            ListingParams.new(PageSize.new(0), "")
+          end
+        end
+    autofix_hint: "Start from one valid value per field; change exactly one field per failure spec."
+
+  - id: amber-review/new-tests-fail-on-parent
+    title: New tests fail on the parent commit
+    rules_version: 3
+    enforced_from: advisory
+    becomes_enforced_when: "The CI job that runs `fail_on_parent` runs on every pull request to v2-dev and is green on v2-dev."
+    modes: [contributor]
+    applies_to: ["spec/**"]
+    severity: error
+    review_severity: MAJOR
+    message: "A new or changed spec must fail on the parent commit with an assertion, and pass on the branch."
+    check:
+      kind: ci
+      program: fail_on_parent
+    why: >-
+      A test that passes before and after the change proves nothing about the
+      change; an assertion failure on the parent and a pass on the branch is the proof.
+    source: ".github/CONTRIBUTING.md, \"Never a MINOR\" (a new test that passes on the parent commit)"
+    exceptions:
+      - "A change with no behavior change (refactor, docs) has no new behavior spec; Scope says so."
+      - "A spec of a new class fails on the parent with a compile error, which is weak evidence; the pull request says so and the review weighs it."
+    examples:
+      fixture: page_size
+      good: |
+        # Parent: PageSize.new(0) was accepted.
+        # Parent run:  1) refuses a page size of 0 -- Expected PageSize::OutOfRange but nothing was raised
+        # Branch run:  1 example, 0 failures
+        it "refuses a page size of 0" do
+          expect_raises(PageSize::OutOfRange, "page size must be between 1 and 100, got 0") do
+            PageSize.new(0)
+          end
+        end
+      bad: |
+        # Passes on both the parent and the branch: it proves nothing about the fix.
+        it "keeps a page size of 25" do
+          PageSize.new(25).value.should eq 25
+        end
+    autofix_hint: "Run the new spec file on the parent in a scratch worktree; if it passes there, it does not test the change."
+
+  - id: amber-review/spec-loosened-needs-reason
+    title: A deleted or loosened spec has a reason and a same-layer replacement
+    rules_version: 3
+    enforced_from: enforced
+    modes: [contributor]
+    applies_to: ["spec/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "State why this spec was deleted, skipped or loosened, and add a replacement at the same layer."
+    check:
+      kind: judgment
+    why: >-
+      Changing `eq` to `be >=`, dropping an error class, or skipping a spec changes
+      what the project promises; without a reason and a replacement it hides a regression.
+    source: ".github/CONTRIBUTING.md, \"Never a MINOR\" (a deleted, skipped or loosened spec)"
+    exceptions:
+      - "A spec removed together with the public behavior it tested, when the pull request lists the removal under API changes."
+    examples:
+      good: |
+        # Pull request, Testing: "406 for an unmatched Accept moved from the
+        # controller spec to spec/amber/router/responder_spec.cr, same request layer."
+        it "answers 406 when no format matches the Accept header" do
+          context = build_context(accept: "application/xml")
+          respond_with_json_only(context)
+          context.response.status_code.should eq 406
+        end
+      bad: |
+        it "answers an error when no format matches the Accept header" do
+          context = build_context(accept: "application/xml")
+          respond_with_json_only(context)
+          context.response.status_code.should be >= 400
+        end
+    autofix_hint: "Restore the exact assertion, or write the replacement at the same layer and name both in the Testing section."
+
+  # ------------------------------------------------------- public API shape
+
+  - id: amber-review/public-api-doc-comment
+    title: Public API has a doc comment
+    rules_version: 2
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Add a doc comment above this public definition, or mark it `# :nodoc:` if it is internal."
+    check:
+      kind: builtin
+      rule: fsdd/doc-block-required
+    why: >-
+      `crystal docs` publishes the comment directly above each public type and
+      method; with none, users and their agents must read the source to learn the contract.
+    source: "Crystal reference, Documenting code: https://crystal-lang.org/reference/latest/syntax_and_semantics/documenting_code.html"
+    exceptions:
+      - "Internal public API marked `# :nodoc:` on its first comment line."
+      - "Methods generated by `getter`, `property` and `record`, which the macro documents."
+    examples:
+      good: |
+        # Returns the session id carried by *request*.
+        # Raises `MissingSessionCookie` when the request has no session cookie.
+        def session_id(request : HTTP::Request) : String
+      bad: |
+        def session_id(request : HTTP::Request) : String
+    autofix_hint: "Write a third-person summary first (\"Returns ...\"), name parameters in *italics*, and the errors it raises."
+
+  - id: amber-review/public-method-full-signature
+    title: Public methods declare a return type and parameter types
+    rules_version: 3
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Declare the return type (and every parameter type) of this public method."
+    check:
+      kind: builtin
+      rule: fsdd/method-type-signature
+      also: library/public-return-type
+    why: >-
+      A full signature makes the contract readable in the docs and catches a wrong
+      return at the definition instead of at a distant caller; it also narrows what
+      the compiler must infer.
+    source: "Crystal reference, Type restrictions: https://crystal-lang.org/reference/latest/syntax_and_semantics/type_restrictions.html; .github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
+    exceptions:
+      - "`initialize`, which has no return type."
+      - "`private` and `protected` methods, which are not public API."
+      - "Macro-generated definitions inside `macro` bodies, where the type is a macro variable."
+    examples:
+      good: |
+        # Returns how many pages *total_rows* fill at *page_size* rows per page.
+        def page_count(total_rows : Int32, page_size : PageSize) : Int32
+          (total_rows + page_size.value - 1) // page_size.value
+        end
+      bad: |
+        def page_count(total_rows, page_size)
+          (total_rows + page_size.value - 1) // page_size.value
+        end
+    autofix_hint: "Add `: Type` after each parameter and ` : ReturnType` after the parameter list; use `: Nil` for methods called for effect."
+
+  # ----------------------------------------------------------- anti-patterns
+
+  - id: amber-review/not-nil-to-drop-nil
+    title: "`not_nil!` is not used to drop nil from a union"
+    rules_version: 2
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Narrow with `if value = maybe`, or raise a named error, instead of `not_nil!`."
+    check:
+      kind: line_regex
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?\.not_nil!'
+    why: >-
+      Crystal's API docs say `not_nil!` "should be avoided if possible and is often
+      considered a code smell" and is "a last resort"; it turns a type the compiler
+      would check into an untyped crash at run time.
+    source: "Crystal API, Object#not_nil!: https://crystal-lang.org/api/latest/Object.html#not_nil%21-instance-method"
+    exceptions:
+      - "Specs (`spec/**` is outside applies_to)."
+      - "A value the compiler cannot narrow (a class variable read across fibers already guarded by a lock), with a one-line comment saying why on that line."
+    examples:
+      good: |
+        # Returns the session id carried by *request*.
+        # Raises `MissingSessionCookie` when the request has no session cookie.
+        def session_id(request : HTTP::Request) : String
+          if cookie = request.cookies["session_id"]?
+            cookie.value
+          else
+            raise MissingSessionCookie.new("request has no session_id cookie")
+          end
+        end
+      bad: |
+        def session_id(request : HTTP::Request) : String
+          request.cookies["session_id"]?.not_nil!.value
+        end
+    autofix_hint: "Assign in the condition (`if cookie = ...`), copy instance variables to a local first, and raise a named error in the else branch."
+
+  - id: amber-review/one-query-per-row
+    title: No query runs once per row
+    rules_version: 3
+    enforced_from: advisory
+    becomes_enforced_when: "one release after the rules land"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**", "examples/**", "docs/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Load the association once for the whole list (`includes`) instead of querying inside the loop."
+    check:
+      kind: judgment
+      proposed_operation: query_call_inside_iteration_block
+    why: >-
+      A query inside a loop over rows sends one database round trip per row, so a
+      page that works with ten rows stalls with ten thousand.
+    source: "Grant docs, eager loading (docs/advanced/performance/eager-loading.md in the Grant repository); .github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
+    exceptions:
+      - "A loop with a fixed small bound stated in a comment (for example one query per configured database, at boot)."
+    examples:
+      good: |
+        list_of_posts = Post.includes(:comments).limit(50).to_a
+        list_of_posts.each do |post|
+          Log.info { "#{post.title}: #{post.comments.size} comments" }
+        end
+      bad: |
+        Post.all.each do |post|
+          Log.info { "#{post.title}: #{post.comments.count} comments" }
+        end
+    autofix_hint: "Add `.includes(:association)` to the query that loads the list, then read the loaded association inside the loop."
+
+  - id: amber-review/unreachable-code
+    title: No unreachable code
+    rules_version: 4
+    enforced_from: advisory
+    becomes_enforced_when: "A CI job that runs `crystal tool unreachable --format=json $(find spec -name '*_spec.cr' | sort)` runs on every pull request to v2-dev and is green on v2-dev."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Remove code that can never run, or the condition that makes it unreachable."
+    check:
+      kind: ci
+      program: crystal_tool_unreachable
+      command: "crystal tool unreachable --format=json $(find spec -name '*_spec.cr' | sort)"
+    why: >-
+      Code that never runs is never tested, misleads the reader about what the
+      program does, and is where a planted change hides; `crystal tool unreachable`
+      lists methods nothing calls.
+    source: "Crystal reference, crystal tool unreachable: https://crystal-lang.org/reference/latest/man/crystal/index.html#crystal-tool-unreachable; .github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
+    exceptions:
+      - "Public API that only applications call; a spec must call it, so it is reachable from spec/."
+      - "Platform branches (`{% if flag?(:linux) %}`) reached on another runner of the CI matrix."
+    examples:
+      good: |
+        # Writes *status* and *body*, then stops the action by raising `HaltError`.
+        def halt!(status : Int32, body : String = "") : NoReturn
+          response.status_code = status
+          response.print(body)
+          raise HaltError.new(status)
+        end
+      bad: |
+        def halt!(status : Int32, body : String = "") : NoReturn
+          response.status_code = status
+          raise HaltError.new(status)
+          response.print(body)
+        end
+    autofix_hint: "Move the statement before the `raise`/`return`, or delete it; delete methods nothing calls."
+
+  # ---------------------------------------------------- long-running paths
+
+  - id: amber-review/unbounded-collection
+    title: A collection a recurring path appends to has a cap or a reachable removal, and its drain raises when it cannot drain
+    rules_version: 5
+    enforced_from: enforced
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Cap this collection or remove from it on a path that runs, and make its drain raise when it has nowhere to drain to."
+    check:
+      kind: judgment
+      tracked_in: "https://github.com/amberframework/amber_cli/issues/106"
+    why: >-
+      A collection that a scheduled task, a spawn loop, a long-lived object's
+      method or a request handler appends to, and that outlives one pass, grows
+      for as long as the process runs unless something removes from it. A drain
+      that returns quietly when it cannot drain turns a missing setting into
+      memory that climbs until the process is killed, with no error anywhere.
+    source: "The project lead's ruling, 2026-12-08; the compiler-based check is tracked in amberframework/amber_cli#106: https://github.com/amberframework/amber_cli/issues/106"
+    exceptions:
+      - "A collection bounded by construction, with the bound stated in a comment (one entry per configured route, filled once at boot)."
+      - "A collection owned by one pass and dropped at its end (a local inside one request or one job run)."
+    examples:
+      good: |
+        # Holds what each request did until the next audit upload.
+        class AuditTrail
+          # The most entries held; the oldest is dropped past it.
+          MAX_ENTRIES = 10_000
+
+          # Raised when the trail cannot be uploaded.
+          class DrainFailed < Exception
+          end
+
+          @list_of_entries = Deque(String).new
+
+          def initialize(@upload_target : URI)
+          end
+
+          # Records *entry*, dropping the oldest entry once `MAX_ENTRIES` are held.
+          def record(entry : String) : Nil
+            @list_of_entries.shift if @list_of_entries.size >= MAX_ENTRIES
+            @list_of_entries << entry
+          end
+
+          # Uploads and clears every entry. Raises `DrainFailed` when the upload fails.
+          def drain : Nil
+            unless upload(@upload_target, @list_of_entries)
+              raise DrainFailed.new("audit upload to #{@upload_target} failed with #{@list_of_entries.size} entries held")
+            end
+            @list_of_entries.clear
+          end
+        end
+      bad: |
+        # Holds what each request did until the next audit upload. Every
+        # request calls `record`; a periodic task calls `drain`. When no upload
+        # target was configured, `drain` returns quietly, so the array grows on
+        # the main fiber all day.
+        class AuditTrail
+          @list_of_entries = [] of String
+
+          def initialize(@upload_target : URI?)
+          end
+
+          def record(entry : String) : Nil
+            @list_of_entries << entry
+          end
+
+          def drain : Nil
+            upload_target = @upload_target
+            return unless upload_target
+            upload(upload_target, @list_of_entries)
+            @list_of_entries.clear
+          end
+        end
+    autofix_hint: "Give the collection a cap (a constant, with the oldest entry dropped, or a `Deque` checked on each append) or remove entries on a path that runs, require the drain's target at construction, and raise a named error when the drain fails."
+
+  - id: amber-review/whole-list-search-on-repeated-path
+    title: A path that runs repeatedly looks values up in a Set, a Hash index or sorted data with `bsearch`, not by scanning an Array
+    rules_version: 5
+    enforced_from: advisory
+    becomes_enforced_when: "amber-lsp reports a linear search on a repeated path (tracked in amberframework/amber_cli#106) and that check is green on v2-dev, or the project lead switches it on"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: info
+    review_severity: MINOR
+    message: "Build a Set or a Hash index once, or `bsearch` sorted data, instead of scanning the Array on every call."
+    check:
+      kind: judgment
+      tracked_in: "https://github.com/amberframework/amber_cli/issues/106"
+    why: >-
+      `find`, `includes?`, `index` and `select.first` over an Array read every
+      element until a match; on a path that runs per request, per message or per
+      loop pass, the cost grows with the list and with the traffic at once.
+    source: "The project lead's ruling, 2026-12-08; the compiler-based check is tracked in amberframework/amber_cli#106: https://github.com/amberframework/amber_cli/issues/106"
+    exceptions:
+      - "A list with a small fixed bound stated in a comment (the HTTP methods, a few configured hosts)."
+      - "A search that runs once, at boot or in a command-line tool."
+    examples:
+      good: |
+        # Built once from the configuration; each request checks it in constant time.
+        ALLOWED_ORIGINS = Set{"https://app.example.com", "https://admin.example.com"}
+
+        # Returns true when *origin* may make cross-origin requests.
+        def allowed_origin?(origin : String) : Bool
+          ALLOWED_ORIGINS.includes?(origin)
+        end
+      bad: |
+        # Runs on every request, scanning the whole list each time.
+        def allowed_origin?(origin : String, list_of_allowed_origins : Array(String)) : Bool
+          list_of_allowed_origins.includes?(origin)
+        end
+    autofix_hint: "Turn the Array into a Set (`to_set`) or a Hash keyed by what is looked up, built once outside the repeated path; for sorted data use `bsearch`."
+
+  # ------------------------------------------------------------ dependencies
+
+  - id: amber-review/pinned-shard-dependencies
+    title: Shard dependencies are pinned to an exact version and locked with a checksum
+    rules_version: 3
+    enforced_from: enforced
+    modes: [contributor]
+    applies_to: ["shard.yml"]
+    severity: error
+    review_severity: MAJOR
+    message: "Pin this dependency to an exact `version:` (or a full `commit:`) and commit shard.lock with its checksum."
+    check:
+      kind: line_regex
+      pattern: '^\s+(?:branch:|version:\s*["'']?\s*(?:~>|>=|>|<|\*))'
+    why: >-
+      A range or a branch can be repointed after review, so the code that runs is
+      not the code that was read; an exact version plus the lockfile checksum makes
+      installs fail closed on any change.
+    source: "amber's shard.lock records sha256 checksums, and CI installs with `shards install --frozen`"
+    exceptions:
+      - "The top-level `crystal:` range, which states compiler compatibility, not a dependency."
+      - "A pre-release dependency pinned by full 40-character `commit:` with a comment naming the release it waits for."
+    examples:
+      good: |
+        dependencies:
+          mica:
+            github: amberframework/mica
+            version: "0.10.1"
+      bad: |
+        dependencies:
+          mica:
+            github: amberframework/mica
+            branch: main
+    autofix_hint: "Set `version: \"X.Y.Z\"`, run `shards lock`, and commit shard.lock; CI installs with `--frozen`."
+
+  - id: amber-review/pinned-ci-actions
+    title: CI actions are pinned to a full commit SHA
+    rules_version: 2
+    enforced_from: enforced
+    modes: [contributor]
+    applies_to: [".github/workflows/*.yml"]
+    severity: error
+    review_severity: MAJOR
+    message: "Pin this action to its full 40-character commit SHA, with the tag in a trailing comment."
+    check:
+      kind: line_regex
+      pattern: '^\s*-?\s*uses:\s*(?!\./)[^@\s#]+@(?![0-9a-f]{40}\b)'
+    why: >-
+      A tag such as `v7` can be moved to different code at any time; a commit SHA
+      cannot, so the workflow that runs is the one that was reviewed.
+    source: "GitHub docs, Security hardening for GitHub Actions, using third-party actions: https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-third-party-actions"
+    exceptions:
+      - "Local actions (`uses: ./path`)."
+    examples:
+      good: |
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      bad: |
+        - uses: actions/checkout@v7
+    autofix_hint: "Resolve the tag to its commit (`git ls-remote https://github.com/OWNER/REPO refs/tags/TAG`) and keep the tag as a comment."
+
+  - id: amber-review/shard-yml-is-a-manifest
+    title: shard.yml holds package metadata only
+    rules_version: 2
+    enforced_from: enforced
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["shard.yml"]
+    severity: error
+    review_severity: MAJOR
+    message: "Move this out of shard.yml; settings belong in Amber's configuration API, tool settings in the tool's own file."
+    check:
+      kind: line_regex
+      pattern: '^(?!(?:name|version|authors|description|crystal|license|repository|homepage|documentation|dependencies|development_dependencies|targets|executables|libraries|scripts|ai_docs|ai_assistant)\s*:)[A-Za-z_][\w-]*\s*:'
+    why: >-
+      Shards reads only its documented keys and silently skips the rest, and the
+      compiler never reads the file, so a setting placed there looks configured but does nothing.
+    source: "Shards, shard.yml specification: https://github.com/crystal-lang/shards/blob/master/docs/shard.yml.adoc"
+    exceptions:
+      - "`ai_docs` and `ai_assistant`, which minecart reads as package metadata about the shard's documentation."
+    examples:
+      good: |
+        name: amber
+        version: 2.0.0-beta.19
+        crystal: ">= 1.20.0, < 2.0"
+        license: MIT
+      bad: |
+        name: amber
+        version: 2.0.0-beta.19
+        session:
+          store: redis
+    autofix_hint: "Put the setting in the typed configuration (`config/environments/<env>.yml` read by `Amber::Configuration`), or in the tool's own config file."

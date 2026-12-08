@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Opening an issue on Amber, or changing Amber itself:** follow [AGENTS.md](https://github.com/amberframework/amber/blob/v2-dev/AGENTS.md) in the amberframework/amber repository. Before you open an issue, follow the file-issue skill: [`.claude/skills/file-issue/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/file-issue/SKILL.md). Before you write code for an issue, follow take-work: [`.claude/skills/take-work/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/take-work/SKILL.md).
+
 ## Project Overview
 
 Amber V2 is a web application framework written in Crystal. It provides an efficient, cohesive framework that embraces Crystal's language philosophies with near-zero runtime dependencies.

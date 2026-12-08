@@ -1,0 +1,111 @@
+name: Bug
+description: Amber does something it should not, or fails to do what its docs say.
+labels: ["kind:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Writing this issue, person or agent:** follow the file-issue skill, [`.claude/skills/file-issue/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/file-issue/SKILL.md). Each field below says what it needs, so the form alone is enough when you have not read the skill. **Before you write code for any issue, people and agents alike:** read [AGENTS.md](https://github.com/amberframework/amber/blob/v2-dev/AGENTS.md) and run the take-work skill (`.claude/skills/take-work/SKILL.md`). It reads the thread, checks for a claim, and claims the issue with `/claim`.
+
+        Keep it short: people read an issue they can take in at a glance. Put long logs, traces and design notes in the last field or in an attached file. Mark every type, method, file and setting as code.
+
+        Sizing is done by whoever takes the issue (the take-work skill). It never stands in the way of a claim.
+
+        Issue form version 2.
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched open and closed issues and pull requests for this problem, and linked any I found.
+          required: true
+        - label: This is not a security problem. A security problem goes to private vulnerability reporting (SECURITY.md), never to a public issue.
+          required: true
+  - type: textarea
+    id: what-is-wrong
+    attributes:
+      label: What is wrong
+      description: The symptom a person would recognize, in two or three sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: The smallest program, request or spec that shows it, as numbered steps.
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: What should happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: What happens instead, and how often.
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Amber (version or commit), Crystal (`crystal --version`), and the operating system with its version.
+      placeholder: |
+        Amber: 2.0.0-beta.19
+        Crystal: 1.22.1
+        Operating system: macOS 15.5
+    validations:
+      required: true
+  - type: textarea
+    id: what-we-found
+    attributes:
+      label: What we found
+      description: The facts that changed the picture, as a short list. Give a file and line for each (`src/amber/router/router.cr:64`).
+      placeholder: |
+        - `path/to/file.cr:LINE`: what it does.
+  - type: textarea
+    id: open-question
+    attributes:
+      label: The open question
+      description: Only when there is one. A real question, in bold, on its own line, then one sentence on why it is the question.
+      placeholder: "**Should a missing file stop startup, or only log a warning?** Both are safe for development; only one is safe for production."
+  - type: textarea
+    id: done
+    attributes:
+      label: What done looks like
+      description: Checks a contributor can run, one per line. Each is a spec name or a command, with its expected result.
+      placeholder: |
+        - [ ] `crystal spec spec/amber/router/router_spec.cr`: "answers HEAD on a GET route" passes.
+        - [ ] `curl -I http://localhost:3000/health` returns 200.
+    validations:
+      required: true
+  - type: textarea
+    id: warning
+    attributes:
+      label: Warning
+      description: One trap that would burn whoever takes this, if you know one.
+      placeholder: "The two statements in `end_inline_tunnel_socket_read` must stay in this order, or `#perform` waits forever."
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What this issue leaves out, and where the attachment is, if there is one.
+      placeholder: "Leaves out HTTP/2. Full trace attached: trace.txt."
+  - type: textarea
+    id: agent-companion
+    attributes:
+      label: For agents (optional)
+      description: The longer companion for an agent with no history in the project. Links, the evidence, and the decisions already made, so nobody re-argues them. Wrap it in `<details>` so it stays collapsed, or attach a file when it is long.
+      placeholder: |
+        <details><summary>For agents: links, evidence and decisions already made</summary>
+
+        ...
+
+        </details>
