@@ -20,7 +20,7 @@ module Amber::Router::Parsers
       return HTTP::Params.new unless body
 
       max_form_body_bytes = budget.limits.max_form_body_bytes.to_i64
-      declared_length = declared_content_length(request)
+      declared_length = request.declared_content_length
       if declared_length && declared_length > max_form_body_bytes
         return parse_stream(request, body, budget)
       end
@@ -31,7 +31,20 @@ module Amber::Router::Parsers
       form
     end
 
-    private def self.parse_stream(request : HTTP::Request, body : IO, budget : ParamBudget) : HTTP::Params
+    # :nodoc:
+    # Reads *body*, declared to be *declared_length* bytes long, into memory.
+    # A body longer than that is returned as the bytes read so far followed
+    # by the rest.
+    def self.copy_body(body : IO, declared_length : Int64) : IO
+      copy = IO::Memory.new(RecordingReader.first_block_bytes(declared_length))
+      copied_length = ::IO.copy(body, copy, declared_length + 1)
+      copy.rewind
+      copied_length > declared_length ? ChainedReader.new([copy, body] of IO) : copy
+    end
+
+    # :nodoc:
+    # Parses *body* with the charset *request* declares.
+    def self.parse_stream(request : HTTP::Request, body : IO, budget : ParamBudget) : HTTP::Params
       charset = declared_charset(request)
       return budget.parse_form(body) unless charset
 
@@ -51,18 +64,6 @@ module Amber::Router::Parsers
         # The message leaves out the client's charset and decoder text.
         raise Amber::Exceptions::BadRequest.new("The form body could not be decoded with its declared charset")
       end
-    end
-
-    # The request's `Content-Length` as a non-negative number, or nil when it
-    # is missing or not a number.
-    private def self.declared_content_length(request : HTTP::Request) : Int64?
-      header_value = request.headers["Content-Length"]?
-      return unless header_value
-
-      declared_length = header_value.to_i64?
-      return unless declared_length
-      return if declared_length < 0
-      declared_length
     end
 
     private def self.declared_charset(request : HTTP::Request) : String?
