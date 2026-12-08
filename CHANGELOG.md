@@ -122,6 +122,11 @@
     `user[tags]` and now nests `tags` under `user`. `Params#fetch_all` on a
     multipart request returned `[]` for a body field and now returns its
     values.
+  - Upgrade note: a form keyed by record id, such as `items[1234][name]=x`,
+    gave an object and now answers 400, because the number is read as an array
+    index. An index above `max_array_index` (100) is refused, and so is one
+    more than `max_array_index_gap` (32) past the end of the array, so a first
+    index above 32 fails.
 
   Thanks to @renich (#1623).
 
@@ -196,10 +201,14 @@
     you update. A `mailer:` section with the `smtp` adapter and an empty host
     or an invalid port now stops the boot, and an adapter name that is not
     registered raises when the mailer configuration is first used.
+  - Upgrade note: code in `Configuration.configure` wins only for the fields
+    it sets. An app that sets the host and password in code and leaves
+    `use_tls` alone had the code default, `true`, and now takes
+    `use_tls: false` from its YAML when the file says so.
+  - Settings files in the flat V1 format still ignore the `mailer:` section
+    and the `AMBER_MAILER_*` variables.
 
   Thanks to @renich (#1626).
-
-#1628 lands separately.
 
 ## 2.0.0-beta.20 (2026-12-08)
 
