@@ -7,8 +7,6 @@ module Amber::Markdown
     @footnote_references = [] of String
     @footnote_definitions = {} of String => String
     @toc_entries = [] of {level: Int32, text: String, anchor: String}
-    @collecting_heading_text = false
-    @heading_text_builder = String::Builder.new
 
     HEADINGS = %w(h1 h2 h3 h4 h5 h6)
 
@@ -17,17 +15,14 @@ module Amber::Markdown
       if entering
         newline
         tag(tag_name, attrs(node))
-        toc(node) if @options.toc
-        @collecting_heading_text = true
-        @heading_text_builder = String::Builder.new
-      else
-        if @collecting_heading_text
-          @collecting_heading_text = false
-          heading_text = @heading_text_builder.to_s
+        heading_text = extract_plain_text(node)
+        unless heading_text.empty?
           level = node.data["level"].as(Int32)
           anchor = heading_anchor(heading_text)
           @toc_entries << {level: level, text: heading_text, anchor: anchor}
+          toc_anchor(anchor) if @options.toc
         end
+      else
         tag(tag_name, end_tag: true)
         newline
       end
@@ -241,9 +236,6 @@ module Amber::Markdown
 
     def text(node : Node, entering : Bool)
       output(node.text)
-      if @collecting_heading_text
-        @heading_text_builder << node.text
-      end
     end
 
     def table(node : Node, entering : Bool)
@@ -346,7 +338,7 @@ module Amber::Markdown
       io = String::Builder.new
       io << %(<ul class="toc">\n)
       @toc_entries.each do |entry|
-        io << %(<li class="toc-level-#{entry[:level]}"><a href="#anchor-#{entry[:anchor]}">#{escape(entry[:text])}</a></li>\n)
+        io << %(<li class="toc-level-#{entry[:level]}"><a href="#anchor-#{escape(entry[:anchor])}">#{escape(entry[:text])}</a></li>\n)
       end
       io << %(</ul>\n)
       io.to_s
@@ -422,17 +414,31 @@ module Amber::Markdown
       true
     end
 
-    private def toc(node : Node)
-      return unless node.type.heading?
-
-      {% if Crystal::VERSION < "1.2.0" %}
-        title = URI.encode(node.first_child.text)
-        @output_io << %(<a id="anchor-) << title << %(" class="anchor" href="#anchor-) << title << %("></a>)
-      {% else %}
-        title = URI.encode_path(node.first_child.text)
-        @output_io << %(<a id="anchor-) << title << %(" class="anchor" href="#anchor-) << title << %("></a>)
-      {% end %}
+    private def toc_anchor(anchor : String) : Nil
+      title = escape(anchor)
+      @output_io << %(<a id="anchor-) << title << %(" class="anchor" href="#anchor-) << title << %("></a>)
       @last_output = ">"
+    end
+
+    private def extract_plain_text(node : Node) : String
+      String.build do |io|
+        append_plain_text(node, io)
+      end
+    end
+
+    private def append_plain_text(node : Node, io : IO) : Nil
+      child = node.first_child?
+      while child
+        case child.type
+        when .text?, .code?
+          io << child.text
+        when .soft_break?, .line_break?
+          io << ' '
+        else
+          append_plain_text(child, io)
+        end
+        child = child.next?
+      end
     end
 
     private def attrs(node : Node)

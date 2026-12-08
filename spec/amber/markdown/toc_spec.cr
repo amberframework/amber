@@ -1,12 +1,12 @@
 require "spec"
 require "../../../src/amber/markdown"
 
-describe "Table of Contents Generation" do
-  describe "Amber::Markdown.to_html_with_toc" do
-    it "returns html and toc as a named tuple" do
+describe Amber::Markdown do
+  describe ".to_html_with_toc" do
+    it "returns html and toc as a named tuple with matching heading anchors" do
       result = Amber::Markdown.to_html_with_toc("# Hello")
-      result[:html].should contain("<h1>Hello</h1>")
-      result[:toc].should be_a(String)
+      result[:html].should contain(%(<h1><a id="anchor-Hello" class="anchor" href="#anchor-Hello"></a>Hello</h1>))
+      result[:toc].should contain(%(href="#anchor-Hello"))
     end
 
     it "generates a toc with heading entries" do
@@ -45,9 +45,42 @@ describe "Table of Contents Generation" do
       markdown = "# Title\n\nParagraph text.\n\n## Subtitle"
       result = Amber::Markdown.to_html_with_toc(markdown)
 
-      result[:html].should contain("<h1>Title</h1>")
+      result[:html].should contain(%(<h1><a id="anchor-Title" class="anchor" href="#anchor-Title"></a>Title</h1>))
       result[:html].should contain("<p>Paragraph text.</p>")
-      result[:html].should contain("<h2>Subtitle</h2>")
+      result[:html].should contain(%(<h2><a id="anchor-Subtitle" class="anchor" href="#anchor-Subtitle"></a>Subtitle</h2>))
+    end
+
+    context "at the boundary: formatted headings, inline code, and caller option isolation" do
+      it "emits matching heading anchors and TOC links for formatted and inline-code headings" do
+        markdown = "# **Bold** Title\n\n## *Em* `code` & \"Quote\""
+        result = Amber::Markdown.to_html_with_toc(markdown)
+
+        result[:html].should contain(%(id="anchor-Bold%20Title"))
+        result[:toc].should contain(%(<a href="#anchor-Bold%20Title">Bold Title</a>))
+        result[:html].should contain(%(id="anchor-Em%20code%20%26%20%22Quote%22"))
+        result[:toc].should contain(%(<a href="#anchor-Em%20code%20%26%20%22Quote%22">Em code &amp; &quot;Quote&quot;</a>))
+      end
+
+      it "preserves caller options without mutating them when enabling heading anchors" do
+        options = Amber::Markdown::Options.new(safe: true)
+        result = Amber::Markdown.to_html_with_toc("# Title\n\n<script>x</script>", options)
+
+        options.toc.should be_false
+        result[:html].should contain(%(id="anchor-Title"))
+        result[:html].should contain("<!-- raw HTML omitted -->")
+      end
+    end
+
+    context "just past the boundary: empty heading with toc enabled" do
+      it "renders the empty heading without crashing or emitting an empty anchor" do
+        html = Amber::Markdown.to_html("# ", Amber::Markdown::Options.new(toc: true))
+        html.should eq("<h1></h1>\n")
+        html.includes?(%(id="anchor-")).should be_false
+
+        result = Amber::Markdown.to_html_with_toc("# ")
+        result[:html].should eq("<h1></h1>\n")
+        result[:toc].should eq("")
+      end
     end
 
     it "includes all heading levels in the toc" do
@@ -69,6 +102,82 @@ describe "Table of Contents Generation" do
       result = Amber::Markdown.to_html("# Hello", options)
       result.should contain(%(id="anchor-))
       result.should contain(%(class="anchor"))
+    end
+  end
+end
+
+describe Amber::Markdown::HTMLRenderer do
+  describe "#heading" do
+    it "renders heading anchors from full nested plain text when toc is enabled" do
+      options = Amber::Markdown::Options.new(toc: true)
+      document = Amber::Markdown::Parser.parse("# **Bold** `code` Title", options)
+      renderer = Amber::Markdown::HTMLRenderer.new(options)
+      html = renderer.render(document)
+
+      html.should contain(%(id="anchor-Bold%20code%20Title"))
+      html.should contain(%(href="#anchor-Bold%20code%20Title"))
+    end
+
+    context "at the boundary: multi-level headings with links, images, emphasis, and multiline breaks" do
+      it "extracts link, image alt, emphasis, and multiline Setext plain text for anchors" do
+        options = Amber::Markdown::Options.new(toc: true)
+        source = "## [Docs](https://example.com) *Guide*\n\n# ![Logo](logo.png) Title\n\nLine 1\nLine 2\n==="
+        document = Amber::Markdown::Parser.parse(source, options)
+        renderer = Amber::Markdown::HTMLRenderer.new(options)
+        html = renderer.render(document)
+
+        html.should contain(%(id="anchor-Docs%20Guide"))
+        html.should contain(%(id="anchor-Logo%20Title"))
+        html.should contain(%(id="anchor-Line%201%20Line%202"))
+      end
+    end
+
+    context "just past the boundary: empty heading with no child nodes" do
+      it "skips emitting an empty anchor without raising" do
+        options = Amber::Markdown::Options.new(toc: true)
+        document = Amber::Markdown::Parser.parse("# ", options)
+        renderer = Amber::Markdown::HTMLRenderer.new(options)
+        html = renderer.render(document)
+
+        html.should eq("<h1></h1>\n")
+        html.includes?(%(id="anchor-")).should be_false
+      end
+    end
+  end
+
+  describe "#generate_toc_html" do
+    it "generates TOC links matching rendered heading anchors including inline code" do
+      options = Amber::Markdown::Options.new(toc: true)
+      document = Amber::Markdown::Parser.parse("# **Bold** `code` Title", options)
+      renderer = Amber::Markdown::HTMLRenderer.new(options)
+      html = renderer.render(document)
+      toc = renderer.generate_toc_html
+
+      html.should contain(%(id="anchor-Bold%20code%20Title"))
+      toc.should eq(%(<ul class="toc">\n<li class="toc-level-1"><a href="#anchor-Bold%20code%20Title">Bold code Title</a></li>\n</ul>\n))
+    end
+
+    context "at the boundary: heading with HTML-special characters" do
+      it "escapes text and percent-encoded anchors in TOC links" do
+        options = Amber::Markdown::Options.new(toc: true)
+        document = Amber::Markdown::Parser.parse("# A & B", options)
+        renderer = Amber::Markdown::HTMLRenderer.new(options)
+        renderer.render(document)
+        toc = renderer.generate_toc_html
+
+        toc.should contain(%(<a href="#anchor-A%20%26%20B">A &amp; B</a>))
+      end
+    end
+
+    context "just past the boundary: only an empty heading in the document" do
+      it "returns an empty TOC string" do
+        options = Amber::Markdown::Options.new(toc: true)
+        document = Amber::Markdown::Parser.parse("# ", options)
+        renderer = Amber::Markdown::HTMLRenderer.new(options)
+        renderer.render(document)
+
+        renderer.generate_toc_html.should be_empty
+      end
     end
   end
 end
