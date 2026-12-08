@@ -4,7 +4,7 @@ Six skills: file-issue, then one per stage of a change. An agent loads the one f
 
 | Stage | Skill | Who runs it | When | What it leaves for the next stage |
 |---|---|---|---|---|
-| 0 | [file-issue](file-issue/SKILL.md) | whoever reports a problem | before opening an issue | an issue in one form's sections, with every required field filled, linked to related issues and pull requests, posted only after its person's yes |
+| 0 | [file-issue](file-issue/SKILL.md) | whoever reports a problem | before opening an issue | a short issue in one form's order (what is wrong, what we found, the open question, checks to run, one warning), the depth folded into a companion for agents, linked to related issues and pull requests, posted only after its person's yes |
 | 1 | [take-work](take-work/SKILL.md) | the contributor | before any code | the claim comment and the sizing table on the issue; a branch from `v2-dev`; a draft pull request with `Closes #N` |
 | 2 | [prepare-pull-request](prepare-pull-request/SKILL.md) | the author | the change is written and its specs pass | the description with every template section filled; decision records under `docs/decisions/`; evidence files with their commands; the fail-on-parent output for both commits; the boundary table |
 | 3 | [pre-review](pre-review/SKILL.md) | the author | after prepare-pull-request, before asking for review | twelve checks, each PASS, FAIL, ADVISORY or N/A, an Advisory count, and READY or NOT READY (decided by the enforced checks only), posted as a comment; the pull request is marked ready only on READY |

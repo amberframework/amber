@@ -13,14 +13,15 @@ Questions and early feature ideas go to [GitHub Discussions](https://github.com/
 
 ## How work is stated
 
-An issue that someone with no history in the project can pick up has four parts, in this order:
+An issue nobody opens has failed, however accurate it is. An issue that someone with no history in the project can pick up is short, in this order:
 
-1. **What is wrong**: the symptom a user would recognize, with the Amber and Crystal versions.
-2. **What we found**: the facts that changed the picture (the failing spec, the line, the measurement).
-3. **The open question**: written as a question, in bold, on its own line, then one sentence on why it is the question. Write "None" when the fix is clear.
-4. **What done looks like**: the specs that must pass and the behavior that must stay unchanged.
+1. **What is wrong**: the symptom a user would recognize, in two or three sentences. A bug adds steps to reproduce, the expected result, the actual result, and the Amber, Crystal and operating system versions.
+2. **What we found**: a short list, each line with a file and line.
+3. **The open question**, when there is one: in bold, on its own line, then one sentence on why it is the question.
+4. **What done looks like**: checks a contributor can run, each a spec name or a command with its expected result. These checks are the test; nobody tests it separately.
+5. **One warning** for the trap, and **one note on scope** that says where the attachment is.
 
-Keep the body short enough to read in one screen. Attach long detail (logs, traces, benchmark tables, design notes) as a file on the issue and link it. An issue with several separate defects gets a task list, one line per defect; each line is ticked with the pull request number that fixes it.
+Everything else (links, logs, traces, line-by-line evidence, decisions already made) goes in a companion for agents, folded in a `<details>` block at the end of the body, or in a file attached to the issue when it is long. Mark every type, method, file and command as code. Whoever takes the issue sizes it (the take-work skill); sizing never stands in the way of a claim. An issue with several separate defects gets a task list, one line per defect; each line is ticked with the pull request number that fixes it.
 
 ## Claiming and releasing work
 
@@ -47,7 +48,7 @@ A size measures how much is unknown and how much can go wrong, not hours. It is 
 | 7 | Is the smallest or largest valid value of some input undecided? | #1584 (a sixth format overflowed a `UInt16`); #1582 (`q=0` and version bounds) |
 | 8 | Does it change state that outlives one request (class variables, pools, shared buffers, router scopes)? | #1552 and #1585 (shared mutable `Scope`); #1529 (request slots and cross-request safety fixes) |
 
-Yes count to points: 0 is **1**, 1 is **2**, 2 is **3**, 3 is **5**, 4 is **8**, 5 or more is **13**. Split a 13 before anyone claims it, and look for a split at 8.
+Yes count to points: 0 is **1**, 1 is **2**, 2 is **3**, 3 is **5**, 4 is **8**, 5 or more is **13**. Sizing never stands in the way of a claim: whoever takes the issue sizes it, claims it, and at 8 or 13 proposes a split in the same comment.
 
 Post the answers as one comment on the issue, ending with `Sizing rubric v1: N points`. When a change sized small turns out hard, say on the issue which question should have been a yes; that is how the questions improve. A new rubric version is replayed on past issues before it is used, and old scores keep the version they were made with.
 
@@ -114,7 +115,7 @@ Anything the project must trust runs in CI the project controls; anything that o
 
 | Step | How it is enforced | Where you see it |
 |---|---|---|
-| Open an issue in the takeable shape | **Prompt:** the file-issue skill (search first, one problem per issue, pick the form, fill each field). **Gate:** the issue forms require where it applies and what done looks like, and for a bug the reproduction, the behavior and the versions; blank issues are off | the form at **New issue**; `.claude/skills/file-issue/SKILL.md` |
+| Open an issue in the takeable shape | **Prompt:** the file-issue skill (search first, one problem per issue, pick the form, a short body in a fixed order, the depth folded into a companion for agents). **Gate:** the issue forms require what is wrong and what done looks like, and for a bug the steps, the expected result, the actual result and the versions; blank issues are off | the form at **New issue**; `.claude/skills/file-issue/SKILL.md` |
 | Security problems stay private | **Gate:** the issue chooser links private vulnerability reporting, and the bug form requires a box saying the report is not a security problem | **New issue**; [SECURITY.md](../SECURITY.md) |
 | Read AGENTS.md and run take-work before any code | **Prompt:** the first lines of every issue form, and the comment a workflow posts on every new issue | the form; the issue's first comment |
 | A maintainer confirms the issue | **Judgment:** whether a change is wanted is a product call | a maintainer's comment on the issue |

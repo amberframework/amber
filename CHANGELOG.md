@@ -3,8 +3,9 @@
 ## Unreleased
 
 - **The contributor process is enforced.** Issues open from three forms
-  (bug, feature or change, task) that require where the work applies and
-  what done looks like; blank issues are off and security reports go to
+  (bug, feature or change, task) that keep the body short, require what is
+  wrong and what done looks like (checks a contributor can run), and fold the
+  depth into a companion for agents; blank issues are off and security reports go to
   private vulnerability reporting. A `/claim` comment assigns the issue and
   adds the `claimed` label, `/release` gives it back, and a daily workflow
   asks quiet holders after 7 days and releases the claim 7 days after an

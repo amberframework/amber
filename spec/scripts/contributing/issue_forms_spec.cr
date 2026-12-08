@@ -92,19 +92,39 @@ describe "issue forms" do
     end
   end
 
-  it "requires what done looks like and where it applies on every form" do
+  it "requires what is wrong and what done looks like on every form" do
     IssueFormsSpec::LIST_OF_FORM_FILE_NAMES.each do |file_name|
       form = IssueFormsSpec.form(file_name)
+      form.requires?("what-is-wrong").should be_true
       form.requires?("done").should be_true
-      form.requires?("where").should be_true
     end
   end
 
-  it "requires the reproduction, the behavior and the versions on a bug" do
+  it "requires the steps, the expected result, the actual result and the versions on a bug" do
     form = IssueFormsSpec.form("bug.yml")
     form.requires?("reproduction").should be_true
-    form.requires?("expected-and-actual").should be_true
+    form.requires?("expected").should be_true
+    form.requires?("actual").should be_true
     form.requires?("versions").should be_true
+  end
+
+  it "keeps the depth optional, offering a folded companion for agents on every form" do
+    IssueFormsSpec::LIST_OF_FORM_FILE_NAMES.each do |file_name|
+      form = IssueFormsSpec.form(file_name)
+      companion = form.body.find { |element| element.id == "agent-companion" }
+      companion.should_not be_nil
+      companion.try(&.required?).should be_false
+      form.requires?("what-we-found").should be_false
+      form.requires?("open-question").should be_false
+    end
+  end
+
+  it "says that whoever takes the issue does the sizing" do
+    IssueFormsSpec::LIST_OF_FORM_FILE_NAMES.each do |file_name|
+      opening_text = IssueFormsSpec.form(file_name).body.first.attributes.value || ""
+      opening_text.should contain "Sizing is done by whoever takes the issue"
+      opening_text.should contain "Issue form version 2"
+    end
   end
 
   it "turns blank issues off and sends security reports to private vulnerability reporting" do

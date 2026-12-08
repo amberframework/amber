@@ -5,57 +5,70 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Agents filing this issue:** follow the file-issue skill (`.claude/skills/file-issue/SKILL.md`).
+        **Agents filing this issue:** follow the file-issue skill (`.claude/skills/file-issue/SKILL.md`). **Before you write code for any issue, people and agents alike:** read [AGENTS.md](https://github.com/amberframework/amber/blob/v2-dev/AGENTS.md) and run the take-work skill (`.claude/skills/take-work/SKILL.md`). It reads the thread, checks for a claim, and claims the issue with `/claim`.
 
-        **Before you write code for any issue, people and agents alike:** read [AGENTS.md](https://github.com/amberframework/amber/blob/v2-dev/AGENTS.md) and run the take-work skill (`.claude/skills/take-work/SKILL.md`). It reads the thread, checks for a claim, and claims the issue with `/claim`.
+        Keep it short: people read an issue they can take in at a glance. Put long logs, traces and design notes in the last field or in an attached file. Mark every type, method, file and setting as code.
 
-        An idea that is not yet agreed belongs in [Discussions](https://github.com/amberframework/amber/discussions) first. A change starts once a maintainer confirms it on this issue.
+        Sizing is done by whoever takes the issue (the take-work skill). It never stands in the way of a claim.
+
+        Issue form version 2.
   - type: checkboxes
     id: before
     attributes:
       label: Before you file
       options:
-        - label: I searched open and closed issues, pull requests and Discussions for this change.
+        - label: I searched open and closed issues, pull requests and Discussions for this, and linked any I found.
           required: true
   - type: textarea
-    id: what-should-change
+    id: what-is-wrong
     attributes:
-      label: What should change, and for whom
-      description: The behavior you want and the application or user it serves. Name the behavior, not the implementation.
-    validations:
-      required: true
-  - type: input
-    id: where
-    attributes:
-      label: Where it applies
-      description: The types, pipes, settings or guides this touches, as exactly as you know them.
-      placeholder: "Amber::Router, docs/guides/routing.md"
+      label: What is wrong
+      description: What an application or a user cannot do today, in two or three sentences. Name the need, not the implementation. An idea nobody has agreed to yet goes to Discussions first.
     validations:
       required: true
   - type: textarea
     id: what-we-found
     attributes:
       label: What we found
-      description: Facts that change the picture (current behavior with its file and line, a measurement, a linked Discussion). Write "None yet" when you have none.
-      value: None yet
-    validations:
-      required: true
+      description: The facts that changed the picture, as a short list. Give a file and line for each (`src/amber/router/router.cr:64`).
+      placeholder: |
+        - `path/to/file.cr:LINE`: what it does.
   - type: textarea
     id: open-question
     attributes:
       label: The open question
-      description: The decision a maintainer must make first, in bold, then one sentence on why. Write "None" when the change is clear.
-      value: None
-    validations:
-      required: true
+      description: Only when there is one. A real question, in bold, on its own line, then one sentence on why it is the question.
+      placeholder: "**Should a missing file stop startup, or only log a warning?** Both are safe for development; only one is safe for production."
   - type: textarea
     id: done
     attributes:
       label: What done looks like
-      description: The specs that must pass, the upgrade note an application needs, and the behavior that must stay unchanged, one checkbox each.
+      description: Checks a contributor can run, one per line. Each is a spec name or a command, with its expected result.
       placeholder: |
-        - [ ] A spec showing the new behavior:
-        - [ ] Upgrade note (old behavior, new behavior), or "no change for existing applications":
-        - [ ] Behavior that must stay unchanged:
+        - [ ] `crystal spec spec/amber/router/router_spec.cr`: "answers HEAD on a GET route" passes.
+        - [ ] `curl -I http://localhost:3000/health` returns 200.
     validations:
       required: true
+  - type: textarea
+    id: warning
+    attributes:
+      label: Warning
+      description: One trap that would burn whoever takes this, if you know one.
+      placeholder: "The two statements in `end_inline_tunnel_socket_read` must stay in this order, or `#perform` waits forever."
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What this issue leaves out, and where the attachment is, if there is one.
+      placeholder: "Leaves out HTTP/2. Full trace attached: trace.txt."
+  - type: textarea
+    id: agent-companion
+    attributes:
+      label: For agents (optional)
+      description: The longer companion for an agent with no history in the project. Links, the evidence, and the decisions already made, so nobody re-argues them. Wrap it in `<details>` so it stays collapsed, or attach a file when it is long.
+      placeholder: |
+        <details><summary>For agents: links, evidence and decisions already made</summary>
+
+        ...
+
+        </details>
