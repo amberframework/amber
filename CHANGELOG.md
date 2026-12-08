@@ -22,23 +22,25 @@ pins 2.0.0-beta.19. Notes: `RELEASE_NOTES_V2_BETA20.md`.
   the bytes in place instead of building an iterator. Every method gets the
   same answer as before.
 
-- **A request whose body an action, a 404 or a halted filter never reads no
-  longer desyncs a keep-alive connection on Crystal before 1.21.1.** Amber
-  replaces `request.body` with a connection-deadline wrapper (and, for a
-  form, a size-bounded or re-readable reader). On Crystal 1.20.0 and 1.21.0
-  the standard library's HTTP/1.1 loop checks `request.body` only after the
-  handler and does not recognize the wrapper, so it kept a connection whose
-  body was left unread and parsed the leftover bytes as the next request.
-  With default connection deadlines (on since 2.0.0-beta.19) a POST whose
-  body the application ignores — an action that does not read it, a 404, or
-  a before_action that halts — let a request smuggled in that body run.
-  Amber now records the body the server built and restores it on every exit
-  path, so the server's loop drains or closes an unread body. Crystal 1.21.1
-  and later, and Amber's own request loop on Crystal 1.22 and later, were
-  never affected. Applications that cannot move off Crystal 1.20.0/1.21.0 at
-  once can turn the connection deadlines off, which stops the body from being
-  wrapped: set `server.keep_alive_timeout_seconds: 0`, and, when the app sets
-  any of `request_head_timeout_seconds`, `request_body_timeout_seconds`,
+- **Security: a request whose body an action, a 404 or a halted filter never
+  reads no longer desyncs a keep-alive connection on Crystal before 1.21.1
+  (#1619).** Amber replaces `request.body` with a connection-deadline wrapper
+  (and, for a form, a size-bounded or re-readable reader). On Crystal 1.20.x
+  and 1.21.0 the standard library's HTTP/1.1 loop checks `request.body` only
+  after the handler and does not recognize the wrapper, so it kept a
+  connection whose body was left unread and parsed the leftover bytes as the
+  next request. With default connection deadlines (on since 2.0.0-beta.19) a
+  POST whose body the application ignores (an action that does not read it, a
+  404, or a before_action that halts) let a request smuggled in that body
+  run. 2.0.0-beta.18 is affected when the app sets a connection timeout.
+  Amber now records the body the server built and restores it when the
+  request ends, so the server's loop closes a connection whose body was left
+  unread. Crystal 1.21.1 and later, and Amber's own request loop on Crystal
+  1.22 and later, were never affected. Applications that cannot move off
+  Crystal 1.20.x or 1.21.0 at once can turn the connection deadlines off,
+  which stops the body from being wrapped: set
+  `server.keep_alive_timeout_seconds: 0`, and, when the app sets any of
+  `request_head_timeout_seconds`, `request_body_timeout_seconds`,
   `write_timeout_seconds` or `keep_alive_timeout_under_pressure_seconds`, set
   those to `0` as well (they are `0` by default, so a default app needs only
   the keep-alive line). This gives up the idle keep-alive timeout and
