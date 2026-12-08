@@ -106,13 +106,17 @@ module Amber
         def call(context : HTTP::Server::Context) : Nil
           @deadline.start_handling_request
           context.request.peer_presence = @peer_presence
-          if web_socket_upgrade_with_a_body?(context.request)
-            refuse_upgrade_with_a_body(context.response)
-            return
-          end
           # Remember the body the server built before wrapping it, so it can
           # be put back after the request (HTTP::Request#restore_server_body).
           context.request.record_server_body
+          if status = context.request.misread_framing_refusal
+            refuse_and_close(context.response, status)
+            return
+          end
+          if web_socket_upgrade_with_a_body?(context.request)
+            refuse_and_close(context.response, HTTP::Status::BAD_REQUEST)
+            return
+          end
           if body = context.request.body
             context.request.body = RequestBodyWithDeadline.new(body, @deadline)
           end
@@ -155,12 +159,12 @@ module Amber
         # response and would drop `Connection: close`: the server's loop would
         # then keep the connection after a compressed body (Crystal before
         # 1.21.1) and read the unread bytes as the next request.
-        private def refuse_upgrade_with_a_body(response : HTTP::Server::Response) : Nil
+        private def refuse_and_close(response : HTTP::Server::Response, status : HTTP::Status) : Nil
           @deadline.await_next_request
-          response.status = :bad_request
+          response.status = status
           response.headers["Connection"] = "close"
           response.content_type = "text/plain"
-          response.print("400 Bad Request\n")
+          response.print("#{status.code} #{status.description}\n")
         end
 
         private def hand_over_connection(context : HTTP::Server::Context, client_stopped_reading : Bool) : Nil

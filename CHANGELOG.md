@@ -24,7 +24,7 @@ where there is one.
 connection timeout.
 On 2.0.0-beta.11 and earlier, the same Crystal versions also read an unread gzip or
 deflate body as the next request, with default settings; update to beta.20.
-**Not affected:** apps built with crystal-alpha 1.22.3.
+Apps built with crystal-alpha 1.22.3 do not have this unread-body problem.
 
 When an action did not read a request's body, the standard library's HTTP/1.1 loop on
 Crystal 1.20.0 to 1.20.3 and 1.21.0 kept the connection open and read that body as the
@@ -48,6 +48,21 @@ request that carried a gzip or deflate body was refused with a 400, but the conn
 stayed open and the standard library's loop read that body as the next request. In beta.20
 the 400 says `Connection: close` and the connection is closed. The stopgap above covers
 this case too, with the same limits.
+
+**Headers Crystal misread:** Crystal before 1.22 builds a request body only when
+`Transfer-Encoding` is exactly `chunked`, and keeps a header name with a space before its
+colon (`Content-Length :`) as a different header. The body's bytes could then stay on the
+connection and be read as the next request. This affects every 2.0.0 beta before this one,
+with default settings, on Crystal before 1.22, including 1.21.1. beta.20 answers such a
+request with a 501 or a 400 and closes the connection; building with Crystal 1.22.3 or
+later covers this too. A chunked body whose trailer holds a control character had the same
+effect; beta.20 treats it as a failed read, as Crystal 1.22.3 does. The stopgap above does
+not cover these cases.
+
+**Behavior changes on Crystal before 1.22:** a request with a header name that is not a
+token gets a 400, folded header lines and lines without a colon included, and
+`HTTP::Client` raises `IO::Error` when a chunked response has an invalid trailer. Crystal
+1.22.3 also refuses both.
 
 **One narrower case:** an app that turns on `params.accepts_encoded_request_bodies` and,
 on the same Crystal versions, leaves a gzip or deflate body unread is not covered by the
@@ -75,8 +90,8 @@ sessions).
 
 #### A small request could make the server do outsized work
 
-**Affected:** `Range` requests — every 2.0.0 beta before this one. `Connection` parsing —
-beta.7 to beta.19. Cookie parsing — beta.10 to beta.19. `Accept` versioning — beta.19.
+**Affected:** `Range` requests and `Connection` parsing — every 2.0.0 beta before this one.
+Cookie parsing — beta.10 to beta.19. `Accept` versioning — beta.19.
 
 Certain request headers were parsed in a way where a short, crafted header cost the
 server disproportionate CPU, and a crafted `Range` header could make it send far more

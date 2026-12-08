@@ -29,6 +29,12 @@ module Amber
         # path (with deadlines off, this handler is the outermost Amber entry).
         context.request.record_server_body
 
+        # With connection deadlines on, the server has already refused it.
+        if status = context.request.misread_framing_refusal
+          respond_to_misread_framing(context, status)
+          return
+        end
+
         # Checked before routing, because routing can read the body to resolve
         # `_method`, and before every pipe.
         if refuses_content_encoding?(context.request)
@@ -189,6 +195,16 @@ module Amber
         response.headers["Connection"] = "close"
         response.content_type = "text/plain"
         response.print("415 Unsupported Media Type\n")
+      end
+
+      # See `HTTP::Request#misread_framing_refusal`.
+      private def respond_to_misread_framing(context : HTTP::Server::Context, status : HTTP::Status) : Nil
+        write_application_security_headers(context)
+        response = context.response
+        response.status = status
+        response.headers["Connection"] = "close"
+        response.content_type = "text/plain"
+        response.print("#{status.code} #{status.description}\n")
       end
 
       # A socket-only route has no HTTP route payload, so only an HTTP

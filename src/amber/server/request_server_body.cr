@@ -4,6 +4,7 @@
   require "compress/zlib"
 {% end %}
 require "http/request"
+require "./chunked_content_trailer"
 
 # Reopens `HTTP::Request` with the body the HTTP server built for a request,
 # so Amber can put it back on every exit path. This lives in its own file,
@@ -65,4 +66,36 @@ class HTTP::Request
         recorded.is_a?(Compress::Zlib::Reader)
     {% end %}
   end
+
+  # :nodoc:
+  # The status to refuse this HTTP/1 request with when Crystal's parser may
+  # have left its body on the connection, where it would be read as the next
+  # request; `nil` for every other request. The caller answers with it and
+  # closes the connection. Read after `record_server_body`.
+  #
+  # Crystal 1.22 refuses both cases in its own parser. Before that:
+  #
+  # * A body is built only for a `Transfer-Encoding` of exactly `chunked`, so
+  #   `Chunked` or `gzip` leaves the body unread: 501 (RFC 9112, section 6.1).
+  # * A header name that is not a token is kept as it came, so
+  #   `Content-Length : 5` declares no body: 400 (RFC 9112, section 5.1).
+  def misread_framing_refusal : HTTP::Status?
+    {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+      return unless version.starts_with?("HTTP/1.")
+      return HTTP::Status::BAD_REQUEST unless headers.all? { |name, _| header_name_is_token?(name) }
+      return HTTP::Status::NOT_IMPLEMENTED if @original_server_body.nil? && headers.has_key?("Transfer-Encoding")
+    {% end %}
+    nil
+  end
+
+  {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
+    private def header_name_is_token?(name : String) : Bool
+      return false if name.empty?
+
+      name.to_slice.all? do |byte|
+        character = byte.unsafe_chr
+        character.ascii_alphanumeric? || character.in?('!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~')
+      end
+    end
+  {% end %}
 end

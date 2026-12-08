@@ -30,6 +30,11 @@ class UnreadBodyController < Amber::Controller::Base
     "held"
   end
 
+  def read_to_the_end
+    request.body.try(&.gets_to_end)
+    "read"
+  end
+
   def answer_with_status
     response.respond_with_status(409)
     ""
@@ -108,6 +113,7 @@ private LIST_OF_ANSWERS = {
 private def unread_body_pipeline : Amber::Pipe::Pipeline
   Amber::Server.router.draw :unread_body do
     post "/unread-body/ignore", UnreadBodyController, :ignore
+    post "/unread-body/read", UnreadBodyController, :read_to_the_end
     post "/unread-body/status", UnreadBodyController, :answer_with_status
     post "/unread-body/reset", UnreadBodyController, :reset_the_response
     post "/unread-body/keep", UnreadBodyController, :ask_for_keep_alive
@@ -293,6 +299,61 @@ describe "a WebSocket upgrade request that carries a body" do
         received.should start_with("HTTP/1.1 400 Bad Request\r\n")
         received.should contain("\r\nConnection: close\r\n")
         received.should end_with("\r\n\r\n400 Bad Request\n")
+      end
+    end
+  end
+end
+
+# Crystal 1.22's parser refuses these itself; before that, Amber does, except
+# that Crystal answers 400 to a `POST` or `PUT` whose `Transfer-Encoding` it
+# builds no body for.
+describe "a request whose body framing Crystal may misread" do
+  {"on" => DEADLINES_ON, "off" => DEADLINES_OFF}.each do |state, timeouts|
+    {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}.each do |method|
+      it "gets one refusal and a close for #{method}, with connection deadlines #{state}" do
+        as_one_chunk = "#{HELD_REQUEST.bytesize.to_s(16)}\r\n#{HELD_REQUEST}\r\n0\r\n\r\n"
+        list_of_framings = {
+          "Transfer-Encoding: Chunked", "Transfer-Encoding: chunked, chunked", "Transfer-Encoding: gzip",
+          "Transfer-Encoding: gzip, chunked", "Transfer-Encoding: identity", "Transfer-Encoding:",
+          "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked", "Transfer-Encoding : chunked",
+          "Content-Length : #{HELD_REQUEST.bytesize}", "Content-Length\t: #{HELD_REQUEST.bytesize}",
+          " Content-Length: #{HELD_REQUEST.bytesize}",
+        }
+        with_server(unread_body_pipeline, timeouts) do |port|
+          list_of_framings.each do |framing|
+            {"", "Upgrade: websocket\r\n"}.each do |extra_header|
+              {HELD_REQUEST, as_one_chunk}.each do |body|
+                received = expect_one_answer_and_a_close(port, "#{method} /unread-body/ignore HTTP/1.1\r\nHost: x\r\n" \
+                                                               "Connection: keep-alive\r\n#{extra_header}#{framing}\r\n\r\n#{body}")
+                # A reset after the answer can take it from the client's buffer.
+                received.should match(/\AHTTP\/1\.1 (400|501) /) unless received.empty?
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+describe "a chunked body that the action reads to its end" do
+  {"on" => DEADLINES_ON, "off" => DEADLINES_OFF}.each do |state, timeouts|
+    it "ends the connection after an invalid trailer, with connection deadlines #{state}" do
+      with_server(unread_body_pipeline, timeouts) do |port|
+        {"", "Content-Type: application/x-www-form-urlencoded\r\n"}.each do |extra_header|
+          expect_one_answer_and_a_close(port, "POST /unread-body/read HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n#{extra_header}" \
+                                              "Transfer-Encoding: chunked\r\n\r\n3\r\na=1\r\n0\r\nX: \u0001\r\n#{HELD_REQUEST}")
+        end
+      end
+    end
+
+    it "keeps the connection after a valid trailer, with connection deadlines #{state}" do
+      with_server(unread_body_pipeline, timeouts) do |port|
+        HELD_REQUEST_RUNS.set(0)
+        received, _ = exchange(port, "POST /unread-body/read HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n" \
+                                     "Transfer-Encoding: chunked\r\n\r\n3\r\na=1\r\n0\r\nX: 1\r\n\r\n" + HELD_REQUEST.sub("keep-alive", "close"))
+        received.scan("HTTP/1.1 200 ").size.should eq 2
+        HELD_REQUEST_RUNS.get.should eq 1
       end
     end
   end
