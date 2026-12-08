@@ -36,6 +36,16 @@ module Amber
           return
         end
 
+        # The application accepts encoded bodies. On Crystal before 1.21.1 the
+        # server inflated a gzip or deflate body into a reader its keep-alive
+        # loop does not drain, so an action, 404 or halt that leaves it unread
+        # would keep the connection and let leftover bytes be read as the next
+        # request. Close the connection, set before the handler so it goes out
+        # with the response headers.
+        if context.request.server_body_inflated?
+          context.response.headers["Connection"] = "close"
+        end
+
         raise Amber::Exceptions::RouteNotFound.new(context.request) unless context.valid_route?
 
         http_route = context.request.matched_route.payload?
