@@ -45,9 +45,10 @@ end
 ```
 
 A handshake runs no pipes, so a pipe plugged into `:web` does not protect
-the socket. Route constraints and the `Origin` check do apply. Authenticate
-in `on_connect`, as [Client Sockets](#client-sockets) shows; the one above
-accepts everyone.
+the socket. Route constraints do apply, and so does the `Origin` check,
+which stops pages of other sites (see [Handshake Origin](#handshake-origin)).
+Authenticate in `on_connect`, as [Client Sockets](#client-sockets) shows; the
+one above accepts everyone.
 
 ## Channels
 
@@ -141,7 +142,7 @@ end
 
 A `ClientSocket` struct maps a user to a WebSocket connection. Authentication and authorization happen here, and the socket subscribes to one or more channels.
 
-A handshake runs no pipes, so `on_connect` is where a connection is authenticated. It reads the session and cookies itself; a value that a pipe sets on the context, such as a current user, is not there.
+A handshake runs no pipes, so `on_connect` is where a connection is authenticated. It reads the session and cookies itself; a value that a pipe sets on the context, such as a current user, is not there. Look the user up in `on_connect` if accounts can be blocked or deleted. Sign out with `session.destroy`, which also closes the visitor's open sockets (see [When a Session Ends](#when-a-session-ends)). Authorize each room in the channel's `handle_joined`.
 
 ```crystal
 struct UserSocket < Amber::WebSockets::ClientSocket

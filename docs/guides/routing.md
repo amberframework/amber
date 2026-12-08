@@ -425,10 +425,11 @@ end
 ```
 
 A WebSocket handshake runs no pipes, whichever `routes` block its
-`websocket` line is in. Route constraints and the `Origin` check (see
-`websockets.allowed_origins` in the [Configuration Guide](configuration.md#websocketsconfig))
-do apply. Authenticate the visitor in the socket's `on_connect`, which can
-read the session without `Amber::Pipe::Session`:
+`websocket` line is in. Route constraints do apply, and so does the
+`Origin` check, which stops pages of other sites (see
+[Handshake Origin](websockets.md#handshake-origin)). Authenticate the
+visitor in the socket's `on_connect`, which can read the session without
+`Amber::Pipe::Session`:
 
 ```crystal
 struct UserSocket < Amber::WebSockets::ClientSocket
@@ -440,6 +441,11 @@ struct UserSocket < Amber::WebSockets::ClientSocket
   end
 end
 ```
+
+Look the user up here if accounts can be blocked or deleted. Sign out with
+`session.destroy`, which also closes the visitor's open sockets (see
+[When a Session Ends](websockets.md#when-a-session-ends)). Authorize each
+room in the channel's `handle_joined`.
 
 A `websocket` line inside a `constraint` block is held to that constraint:
 a handshake that fails it gets a 404. Nested `constraint` blocks combine,
