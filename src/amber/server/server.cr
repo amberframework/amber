@@ -93,7 +93,6 @@ module Amber
       server_settings = settings.server
       ApplyCollectorSettings.new(server_settings).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
-      warn_about_a_random_secret_key_base
       handler.prepare_pipelines
       Amber::Jobs.auto_start
       server = build_http_server(server_settings)
@@ -133,8 +132,8 @@ module Amber
     # :nodoc:
     #
     # Logs a warning when this process signs cookies with a random secret.
-    def warn_about_a_random_secret_key_base : Nil
-      return if settings.has_a_configured_secret_key_base?
+    def self.warn_about_a_random_secret_key_base : Nil
+      return if Amber.settings.has_a_configured_secret_key_base?
 
       Log.warn do
         "No secret_key_base is set, so this process signs cookies with a random one. " \
@@ -272,7 +271,7 @@ module Amber
     def check_listener_settings! : Nil
       # Settings changed in config/settings.cr after they loaded are checked here.
       settings.server.check_connection_settings!
-      check_secret_key_base!
+      self.class.check_secret_key_base!
       if unix_socket_path
         Amber::Configuration::ServerConfig.check_unix_socket!(settings.server_terminates_tls?, settings.process_count)
       end
@@ -285,8 +284,14 @@ module Amber
       end
     end
 
-    private def check_secret_key_base! : Nil
-      return if settings.has_a_configured_secret_key_base?
+    # :nodoc:
+    #
+    # Raises `Amber::Exceptions::ConfigurationError` in production when no
+    # `secret_key_base` is configured, or only a blank one. `run` and `start`
+    # check it before they fork or bind, and `BuildHTTPServer` checks it for a
+    # program that binds its own listeners.
+    def self.check_secret_key_base! : Nil
+      return if Amber.settings.has_a_configured_secret_key_base?
       return unless Amber.env.production?
 
       raise Amber::Exceptions::ConfigurationError.new(

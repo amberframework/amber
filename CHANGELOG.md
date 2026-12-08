@@ -24,7 +24,8 @@
     accept forged cookies until the last one stops.
   - In production, a missing or blank secret stops the server at start with
     the command that makes one. In every other environment each process uses
-    a random secret and logs a warning at start.
+    a random secret and logs a warning at start. A custom server built with
+    `Amber::Server::BuildHTTPServer` gets the same check and warning.
   - `AMBER_SERVER_SECRET_KEY_BASE` also fills a missing secret for a flat
     settings file or no file, and a blank variable no longer clears the
     secret in the file.
@@ -32,9 +33,14 @@
   - Upgrade notes:
     - `MessageVerifier.new` and `MessageEncryptor.new` raise `ArgumentError`
       for a blank secret. Read the secret from `settings.secret_key_base`;
-      `settings.server.secret_key_base` can be blank. A blank
-      `AMBER_ENCRYPTION_KEY` raises too: before you update, decrypt a settings
-      file written with one and encrypt it again with a real key.
+      `settings.server.secret_key_base` can be blank.
+    - A blank `AMBER_ENCRYPTION_KEY` counts as not set, so the key comes from
+      `.encryption_key`; with no key there either, Amber raises
+      `EncryptionKeyMissing`, which names both. Before you update, open a
+      settings file written with an empty key with
+      `Amber::Support::FileEncryptor.read` on the old Amber version, then
+      encrypt it again with a real key. `amber encrypt` cannot open it: it
+      refuses keys under 32 bytes.
     - Links, tokens and stored values the app signed or encrypted with the
       empty key no longer verify or decrypt. Re-encrypt stored values with
       the new secret before you update.

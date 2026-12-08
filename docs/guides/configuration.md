@@ -428,7 +428,8 @@ Amber::TLS::Backend.bind_listener(server, "0.0.0.0", 2053, key_file, cert_file, 
 server.listen
 ```
 
-`BuildHTTPServer` checks the connection settings, raises the open file
+`BuildHTTPServer` checks the [application secret](#the-application-secret)
+and the connection settings, raises the open file
 limit for `max_connections`, maps the request slot pool, logs the limits,
 and returns the server; one connection limit covers every listener bound
 to it. Each listener holds one connection slot while it waits to accept, so
@@ -1080,7 +1081,7 @@ Amber signs and encrypts cookies with `settings.secret_key_base`. Make one with 
 
 In a flat (V1) settings file, the file's `secret_key_base` wins over the variable. Assigning a blank value with `settings.secret_key_base =` clears the secret, so check that a credential is present before you assign it.
 
-In production the server does not start without a secret. In every other environment each process makes a random one and logs a warning: sessions end when the process stops.
+In production the server does not start without a secret, and `Amber::Server::BuildHTTPServer` refuses to build one for a program that binds its own listeners. In every other environment each process makes a random one and logs a warning: sessions end when the process stops.
 
 Assigning `settings.app_config = config` with no secret in `config` keeps the secret configured before. The host, port, process count and TLS files come from `config`.
 

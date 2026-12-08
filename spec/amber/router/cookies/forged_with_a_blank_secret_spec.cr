@@ -125,7 +125,7 @@ describe "A cookie forged with a blank secret" do
 
       sealed = ForgedCookie.encrypted_version_2("1", blank_secret)
       expect_raises(Exception, "Decryption failed") { encryptor.verify_and_decrypt(sealed) }
-      expect_raises(Exception) { encryptor.decrypt(sealed) }
+      expect_raises(Exception, "Version 1 message does not decrypt") { encryptor.decrypt(sealed) }
     end
   end
 

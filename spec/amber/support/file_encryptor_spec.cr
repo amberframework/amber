@@ -83,6 +83,42 @@ describe Amber::Support::FileEncryptor do
       end
     end
 
+    context "with a blank AMBER_ENCRYPTION_KEY" do
+      it "reads the key file" do
+        key_path = File.tempname("amber-file-encryptor-blank-variable")
+        begin
+          File.write(key_path, "#{secret_key}\n")
+
+          ["", "  "].each do |blank_key|
+            with_temporary_encryptor_env(blank_key) do
+              Amber::Support::FileEncryptor.encryption_key(key_path).should eq(secret_key)
+            end
+          end
+        ensure
+          File.delete?(key_path)
+        end
+      end
+
+      it "names the variable and the file when the key file is missing or blank" do
+        key_path = File.tempname("amber-file-encryptor-no-key")
+        expected_message = "Please set it via '#{key_path}' or 'ENV[AMBER_ENCRYPTION_KEY]'"
+        begin
+          [nil, "\n", "  \n"].each do |key_file_content|
+            File.write(key_path, key_file_content) if key_file_content
+            [nil, "", "  "].each do |blank_key|
+              with_temporary_encryptor_env(blank_key) do
+                expect_raises(Amber::Exceptions::EncryptionKeyMissing, expected_message) do
+                  Amber::Support::FileEncryptor.encryption_key(key_path)
+                end
+              end
+            end
+          end
+        ensure
+          File.delete?(key_path)
+        end
+      end
+    end
+
     context "just past the boundary: missing or empty key file" do
       it "raises EncryptionKeyMissing when the key file does not exist or is empty" do
         missing_key_path = File.tempname("amber-file-encryptor-missing-key")
