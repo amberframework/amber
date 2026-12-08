@@ -144,6 +144,19 @@ module Amber::Router::Parsers
         end
       end
 
+      context "at the boundary: an empty value before another value" do
+        it "keeps the empty value in the entries and in the schema data" do
+          boundary = "B1563EmptyFirst"
+          body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\n\r\n" \
+                 "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\nruby\r\n" \
+                 "--#{boundary}--\r\n"
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
+
+          request.params.fetch_all("tags[]").should eq(["", "ruby"])
+          Amber::Schema::Parser::ParserRegistry.parse_request(request)["tags"].as_a.map(&.as_s).should eq(["", "ruby"])
+        end
+      end
+
       context "just past the boundary: missing boundary header" do
         it "raises Amber::Exceptions::BadRequest" do
           request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data"}, "body")

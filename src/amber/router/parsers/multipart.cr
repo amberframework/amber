@@ -59,7 +59,9 @@ module Amber::Router::Parsers
     # `Types::Params` hash and the full multi-value `HTTP::Params` entries.
     def self.parse_parts_with_entries(request : HTTP::Request, budget : ParamBudget) : Tuple(Types::Params, HTTP::Params, Types::Files)
       multipart_params = Types::Params.new
-      multipart_entries = HTTP::Params.new
+      # `HTTP::Params#add` drops an earlier empty value, so the values are
+      # gathered here: `tags[]=` then `tags[]=ruby` keeps both.
+      values_by_name = {} of String => Array(String)
       files = Types::Files.new
       list_of_created_files = [] of Amber::Router::File
       limits = budget.limits
@@ -78,14 +80,14 @@ module Amber::Router::Parsers
           else
             field_value = budget.read_value(upload.body)
             multipart_params[upload.name] = field_value
-            multipart_entries.add(upload.name, field_value)
+            values_by_name.put_if_absent(upload.name) { [] of String } << field_value
           end
         end
       rescue ex
         delete_all(list_of_created_files)
         raise ex
       end
-      {multipart_params, multipart_entries, files}
+      {multipart_params, HTTP::Params.new(values_by_name), files}
     end
 
     # :nodoc:

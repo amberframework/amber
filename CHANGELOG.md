@@ -114,6 +114,15 @@
   through `ParamBudget#read_file` instead of calling non-existent
   `IO#size`, and adds an `HTTP::Request` overload delegating to
   `MultipartParser.parse_multipart_request`.
+  - A repeated multipart field keeps an earlier empty value: `tags[]=` then
+    `tags[]=ruby` gives `["", "ruby"]`.
+  - Upgrade note: in schema form data, `items[0][name]=alice` gave the object
+    `{"items": {"0": {"name": "alice"}}}` and now gives the array
+    `{"items": [{"name": "alice"}]}`; `user[tags][]=ruby` gave the flat key
+    `user[tags]` and now nests `tags` under `user`. `Params#fetch_all` on a
+    multipart request returned `[]` for a body field and now returns its
+    values.
+
   Thanks to @renich (#1623).
 
 - **Schema time coercion, Int64 validators, null presence groups, GET media-type checks, response negotiation, and file `min_size` enforce their contracts (#1562).**
