@@ -55,6 +55,25 @@ describe "Request path allocation" do
     end
   end
 
+  describe "Amber::Router::Router#match_by_request" do
+    # "GETs" is checked to its last letter and then matches no route, so the
+    # call costs the empty result it returns and whatever the check costs.
+    it "checks the request method's letters without allocating" do
+      router = Amber::Router::Router.new
+      request = HTTP::Request.new("GETs", "/notes/1")
+      router.match_by_request(request)
+      empty_results = bytes_allocated_by do
+        64.times { Amber::Router::RoutedResult(Amber::Route).new(nil) }
+      end
+      found = 0
+      allocated = bytes_allocated_by do
+        64.times { found += 1 if router.match_by_request(request).found? }
+      end
+      found.should eq 0
+      allocated.should eq empty_results
+    end
+  end
+
   describe "Amber::Router::Parsers::ParamBudget#read_document" do
     it "returns a small body straight from its scratch buffer" do
       budget = Amber::Router::Parsers::ParamBudget.new(Amber::Configuration::ParamsConfig.new)
