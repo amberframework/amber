@@ -276,15 +276,19 @@ module Amber::Schema
         list_of_offered_content_types = declared.empty? ? ["application/json"] : declared
       end
 
-      selected_format = negotiate_schema_format(format, list_of_offered_content_types)
+      selected_format = if schema_entry && format == :auto && (accept = request.headers["Accept"]?) && accept_header_has_ranges?(accept)
+                          most_acceptable_format(accept, list_of_offered_content_types)
+                        else
+                          negotiate_schema_format(format, list_of_offered_content_types)
+                        end
       if schema_entry
-        selected_content_type = schema_content_type(selected_format)
-        unless list_of_offered_content_types.includes?(selected_content_type)
+        if selected_format.nil? || !list_of_offered_content_types.includes?(schema_content_type(selected_format))
           response.status_code = 406
           response.content_type = "application/json"
+          error_detail = selected_format ? "The declared response schema does not provide #{schema_content_type(selected_format)}" : "The declared response schema cannot satisfy the Accept header"
           response.print Amber::Schema::ResponseFormatters::JSONResponse.new.error_response(
             406,
-            "The declared response schema does not provide #{selected_content_type}",
+            error_detail,
             "response_media_type_not_acceptable"
           )
           context.content = ""
@@ -458,17 +462,35 @@ module Amber::Schema
     # types named outright with equal quality, COSE beats CBOR beats JSON;
     # among wildcard matches, JSON wins.
     #
-    # When no offered type is acceptable, the answer is the format the client
-    # prefers among all three, so a response schema can refuse it with 406.
-    # With no Accept header, or none of the three acceptable, it is JSON.
+    # When no offered type is acceptable on an endpoint without a response
+    # schema, the answer falls back to the preferred format among all three or
+    # the default offered format. With no `Accept` header, or only blank/empty
+    # list elements, it returns `default_offered_format`.
     private def negotiate_schema_format(requested : Symbol, list_of_offered_content_types : Array(String)) : Symbol
       return requested unless requested == :auto
       accept = request.headers["Accept"]?
-      return :json unless accept
+      return default_offered_format(list_of_offered_content_types) if accept.nil? || !accept_header_has_ranges?(accept)
 
       most_acceptable_format(accept, list_of_offered_content_types) ||
         most_acceptable_format(accept, SCHEMA_RESPONSE_CONTENT_TYPES) ||
-        :json
+        default_offered_format(list_of_offered_content_types)
+    end
+
+    private def accept_header_has_ranges?(accept : String) : Bool
+      accept.each_char do |char|
+        return true if char != ',' && !char.whitespace?
+      end
+      false
+    end
+
+    private def default_offered_format(list_of_offered_content_types : Array(String)) : Symbol
+      return :json if list_of_offered_content_types.includes?("application/json")
+      list_of_offered_content_types.each do |content_type|
+        if format = SCHEMA_FORMAT_BY_CONTENT_TYPE[content_type]?
+          return format
+        end
+      end
+      :json
     end
 
     # The format among *list_of_content_types* the client accepts most, or nil
@@ -529,7 +551,7 @@ module Amber::Schema
     end
 
     private def enforce_schema_content_type!(schema_class : Amber::Schema::Definition.class) : Nil
-      return unless request.body
+      return unless Amber::Schema::Parser::ParserRegistry.request_has_body?(request)
       declared = schema_class.content_types
       allowed = declared.empty? ? ["application/json"] : declared
       actual = (request.headers["Content-Type"]? || "").split(';', 2).first.downcase.strip

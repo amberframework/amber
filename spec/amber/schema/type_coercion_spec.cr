@@ -174,6 +174,44 @@ module Amber::Schema
           result = TypeCoercion.coerce(value, "Time")
           result.should be_nil
         end
+
+        it "preserves RFC 3339 time-of-day and fractional seconds without truncating to midnight" do
+          result = TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.123456Z"), "Time")
+          result.should_not be_nil
+          result.try(&.as_s).should eq("2026-01-15T10:30:00.123456Z")
+
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.100Z"), "Time").try(&.as_s).should eq("2026-01-15T10:30:00.100Z")
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.5Z"), "Time").try(&.as_s).should eq("2026-01-15T10:30:00.500Z")
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.123400Z"), "Time").try(&.as_s).should eq("2026-01-15T10:30:00.123400Z")
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.123456700Z"), "Time").try(&.as_s).should eq("2026-01-15T10:30:00.123456700Z")
+          TypeCoercion.coerce(JSON::Any.new("2023-12-25 10:30:00.500"), "Time").try(&.as_s).should eq("2023-12-25T10:30:00.500Z")
+
+          offset = TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00+02:00"), "Time")
+          offset.try(&.as_s).should eq("2026-01-15T08:30:00Z")
+        end
+      end
+
+      context "at the boundary: exact RFC 3339 subsecond and calendar date boundaries" do
+        it "coerces 9-digit nanoseconds and exact date-only strings" do
+          nano = TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.123456789Z"), "Time")
+          nano.try(&.as_s).should eq("2026-01-15T10:30:00.123456789Z")
+
+          date_only = TypeCoercion.coerce(JSON::Any.new("2026-01-15"), "Time")
+          date_only.try(&.as_s).should eq("2026-01-15T00:00:00Z")
+        end
+      end
+
+      context "just past the boundary: invalid RFC 3339 times, offsets, and trailing garbage" do
+        it "returns nil instead of truncating invalid timestamps, offsets, or suffixes" do
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T99:99:99Z"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T24:00:00Z"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00+24:00"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00+02:60"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00+99:99"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15 10:30:00 +2400"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15garbage"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00Zgarbage"), "Time").should be_nil
+        end
       end
 
       context "UUID coercion" do

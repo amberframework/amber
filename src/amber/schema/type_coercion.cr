@@ -251,42 +251,71 @@ module Amber::Schema
         # Handle empty string
         return nil if raw.empty?
 
-        # Try parsing with each format
+        if Amber::Support::TextFormats.iso8601_datetime?(raw, allow_space_separator: true)
+          if time = parse_strict_iso8601(raw)
+            return JSON::Any.new(format_rfc3339(time)) if time.year >= 1000 && time.year <= 9999
+          end
+          return nil
+        end
+
+        # Try parsing with each non-ISO format, verifying full-string consumption
+        # so trailing garbage or invalid timestamps are never truncated.
+        has_iso_t = raw.includes?('T')
         TIME_FORMATS.each do |format|
+          next if !has_iso_t && format.includes?('T')
           begin
             time = Time.parse(raw, format, Time::Location::UTC)
+            # Reject out-of-range offsets such as +2400 accepted by POSIX TZ.
+            next unless time.offset.abs < 86_400
             # Validate the parsed time makes sense (year should be reasonable)
-            # This helps avoid issues like parsing "25-12-2023" as year 0025
-            if time.year >= 1000 && time.year <= 9999
-              # Return the ISO8601 string representation
-              return JSON::Any.new(time.to_rfc3339)
+            # and consumed the entire string without ignoring trailing text.
+            if time.year >= 1000 && time.year <= 9999 && time.to_s(format) == raw
+              return JSON::Any.new(format_rfc3339(time))
             end
-          rescue Time::Format::Error
-            # Continue to next format
-          rescue ArgumentError
-            # Invalid date (e.g., month 25)
+          rescue Time::Format::Error | Time::Error | ArgumentError
             # Continue to next format
           end
         end
 
-        # Try ISO8601 parsing as fallback
-        begin
-          time = Time.parse_iso8601(raw)
-          return JSON::Any.new(time.to_rfc3339)
-        rescue
-          nil
-        end
+        nil
       when Int32, Int64
         # Treat as Unix timestamp
         begin
           time = Time.unix(raw.to_i64)
           JSON::Any.new(time.to_rfc3339)
-        rescue
+        rescue Time::Format::Error | Time::Error | ArgumentError
           nil
         end
       else
         nil
       end
+    end
+
+    private def self.parse_strict_iso8601(raw : String) : Time?
+      Time.parse_rfc3339(raw)
+    rescue Time::Format::Error
+      begin
+        Time.parse_iso8601(raw)
+      rescue Time::Format::Error | Time::Error | ArgumentError
+        nil
+      end
+    rescue Time::Error | ArgumentError
+      nil
+    end
+
+    # Crystal's `Time#to_rfc3339` accepts only 0, 3, 6, or 9 fraction digits.
+    private def self.format_rfc3339(time : Time) : String
+      nanosecond = time.nanosecond
+      return time.to_rfc3339 if nanosecond == 0
+
+      fraction_digits = if nanosecond % 1_000_000 == 0
+                          3
+                        elsif nanosecond % 1_000 == 0
+                          6
+                        else
+                          9
+                        end
+      time.to_rfc3339(fraction_digits: fraction_digits)
     end
 
     private def self.coerce_to_uuid(value : JSON::Any) : JSON::Any?

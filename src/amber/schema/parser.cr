@@ -64,11 +64,39 @@ module Amber::Schema
         end
       end
 
+      # Returns whether *request* carries a body payload or declares a
+      # `Content-Type` header. An empty body with `Content-Length: 0` or an
+      # empty `IO::Memory` and no `Content-Type` header has no body to validate
+      # or parse.
+      def self.request_has_body?(request : HTTP::Request) : Bool
+        body = request.body
+        return false unless body
+
+        content_type = request.headers["Content-Type"]?
+        return true if content_type && !content_type.blank?
+
+        if body.is_a?(IO::Memory) && body.size > 0
+          return true
+        end
+
+        begin
+          if content_length = request.content_length
+            return content_length > 0
+          end
+        rescue ArgumentError | OverflowError
+          return true
+        end
+
+        return false if body.is_a?(IO::Memory)
+
+        true
+      end
+
       # A schema accepts only the media types the registry knows, including
       # those with a registered body parser. This runs
       # on every call, before cached request data is returned.
       private def self.reject_unsupported_media_type!(request : HTTP::Request, schema_class : Definition.class | Nil) : Nil
-        return unless schema_class && request.body
+        return unless schema_class && request_has_body?(request)
         content_type = request.headers["Content-Type"]?
         return if get(content_type)
 
@@ -84,7 +112,7 @@ module Amber::Schema
           return parse_with_registered_parser(request, request_body_parser)
         end
 
-        if request.body && xml_media_type?(media_type)
+        if request_has_body?(request) && xml_media_type?(media_type)
           raise UnsupportedMediaTypeError.new(media_type)
         end
 
@@ -105,7 +133,7 @@ module Amber::Schema
           )
           request.guard_body_read { COSE.decrypt_object(request.body || IO::Memory.new, provider, max_document_body_bytes(request)) }
         else
-          return {} of String => JSON::Any unless request.body
+          return {} of String => JSON::Any unless request_has_body?(request)
           if schema_class
             raise UnsupportedMediaTypeError.new(media_type.empty? ? "missing" : media_type)
           end
