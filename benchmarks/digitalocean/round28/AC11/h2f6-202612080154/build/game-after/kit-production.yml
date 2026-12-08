@@ -1,0 +1,118 @@
+name: sample_game_relay
+
+server:
+  host: 127.0.0.1
+  port: 4232
+  # Set AMBER_SERVER_SECRET_KEY_BASE in the host's app.env; reopen and seat
+  # tokens are signed with it.
+  secret_key_base: ""
+  # HTTP/2 is off: both listeners speak HTTP/1.1 only (the TLS listener
+  # offers ALPN http/1.1 alone, and the plain listener takes no h2c), so
+  # every phone opens its WebSocket with an HTTP/1.1 Upgrade. Measured in
+  # AC11 droplet session ac11-202612050815 (results: AC11 final/RESULTS.md in
+  # the capacity program's reports; raw data in amber
+  # benchmarks/digitalocean/round28/AC11/ac11-202612050815; same binary,
+  # three $4 s-1vcpu-512mb-10gb droplets, WebSockets on TLS 1.3, rooms of 4):
+  # over HTTP/2 the relay held about 349 KiB per player above its resting
+  # memory against 131 KiB over HTTP/1.1, every HTTP/2 ramp reached the
+  # droplet's 512 MiB near 800 players (one ended in the kernel's out of
+  # memory killer), and the median players held fell from 900 to 0. Turn it
+  # on with AMBER_SERVER_HTTP2_ENABLED=true (no rebuild) once Amber's HTTP/2
+  # memory fix is measured on a droplet at least matching HTTP/1.1.
+  #
+  # With it on, the TLS listener offers ALPN h2 and http/1.1, and Chrome opens
+  # a WebSocket over HTTP/2 (RFC 8441 extended CONNECT) only on an HTTP/2
+  # connection it already holds to the socket's origin. Measured with
+  # tooling/web_socket_transport_check.rb (chrome-headless-shell 158, two
+  # phones playing, m4-mini-02, 2026-12-05): a page served by the TLS
+  # listener opens its socket over h2; with `extended_connect: false` (or
+  # AMBER_SERVER_HTTP2_EXTENDED_CONNECT=false) over HTTP/1.1; a page from
+  # another origin (Caddy on 443) taking the TLS route opens it over h2 only
+  # after relay_link.js's warm-up fetch of the kit's warm_up route on the TLS
+  # origin.
+  http2:
+    enabled: false
+    extended_connect: true
+  # Amber's HTTP/1.1 limits, on both listeners (one server, built by Amber's
+  # Server::BuildHTTPServer). None of them reaches a WebSocket once it is
+  # upgraded, or an HTTP/2 connection (server.http2's own timeouts apply):
+  # a phone's game socket stays open for as long as the game runs.
+  #
+  # Open connections over both listeners together: every phone holds one
+  # WebSocket, so this is sized for a 1,500-player target plus 500 for page
+  # loads, warm-ups and reconnects. Past it new connections wait in the
+  # listen backlog until one closes. It counts connections; it is not a
+  # memory guard. On a small droplet memory is bounded by gc_max_heap_mib
+  # (192, below) and the droplet itself, which bind well before 2,000: AC11
+  # measured about 900 HTTP/1.1 players at most on a $4 (512 MiB) box.
+  # Each listener parks one slot while it waits to accept, so the busier
+  # listener serves at most 1,999.
+  max_connections: 2000
+  # Cloudflare reaches the TLS listener directly and keeps an idle origin
+  # connection 900 s, a limit no plan can change; an origin that closes
+  # first can make it answer 520. 905 sits above it, and above Caddy's
+  # 2-minute pool on the plain listener (Amber's docs/guides/configuration.md,
+  # the proxy table). Amber's default of 150 suits Caddy alone.
+  keep_alive_timeout_seconds: 905
+  # Near max_connections (90%), idle keep-alive connections give their slot
+  # to waiting ones after 5 s instead of 905.
+  keep_alive_timeout_under_pressure_seconds: 5
+  # A request head (TLS handshake included, for a connection's first
+  # request) must arrive within 10 s, so a client that connects and sends
+  # nothing, or a byte at a time, cannot hold a slot. The WebSocket upgrade
+  # is one short GET head.
+  request_head_timeout_seconds: 10
+  # The relay takes no large uploads; 30 s covers a slow phone's request body.
+  request_body_timeout_seconds: 30
+  # A response must keep moving at 64 KiB per 30 s (about 2 KiB/s), which
+  # the game's page and wasm downloads meet even on a poor mobile link.
+  write_timeout_seconds: 30
+  # A ceiling on the garbage collector's heap, so a relay that ever ran away
+  # stops and is restarted by its supervisor instead of the kernel's out of
+  # memory killer picking a process on the droplet. Measured in AC11 session
+  # ac11gc-202612042205 (amber benchmarks/digitalocean/round28/AC11, a $4
+  # s-1vcpu-512mb-10gb droplet, WebSockets on TLS 1.3, rooms of 4, every
+  # message relayed): the relay allocates about 11 to 21 bytes per relayed
+  # message, its heap peaked at 50 MiB at 600 players and collections were
+  # rarer than one in three minutes, so the collector's other settings stay
+  # at their defaults (a free space divisor of 1, a 32 MiB starting heap
+  # and incremental mode added memory or pauses and gained nothing). 192 MiB
+  # is about four times that peak and leaves the droplet room for the kernel.
+  gc_max_heap_mib: 192
+
+# Which pages may open the game's socket (Amber's websockets.allowed_origins).
+# Amber answers 403 to a browser whose page is on another origin than the
+# socket, port included, and the direct route crosses ports: the page is on
+# 443, the socket on the TLS port. This file leaves the section out because
+# tooling/deploy.rb adds it to each release that has a tls_port, listing the
+# origin of config/deploy.json's public_url and nothing else. A game whose
+# players use more than one address writes the section here itself, with
+# every address (docs/guide.md, "Which pages may open the game's socket").
+
+# The TLS listener (Cloudflare's direct route) seats as many connections as
+# server.max_connections, so neither route caps players below the other.
+tls_listener:
+  max_open_connections: 2000
+
+# The largest frame a phone may send: the smallest that carries a party_copy
+# (MessageKindSet#smallest_websocket_message_bytes: twice the party_copy limit
+# plus the envelope allowance at the default max_world_bytes), so no socket can make the relay
+# parse a bigger frame. Raise it with max_world_bytes; the relay refuses to
+# boot below it.
+params:
+  max_websocket_message_bytes: 61440
+
+static:
+  headers:
+    Cache-Control: "no-cache"
+
+logging:
+  severity: "info"
+  colorize: false
+
+webrtc:
+  enabled: true
+  list_of_stun_urls: []
+  list_of_turn_urls: []
+  turn_shared_secret: ""
+  turn_credential_seconds: 21600

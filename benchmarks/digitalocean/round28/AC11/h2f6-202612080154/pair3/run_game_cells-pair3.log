@@ -1,0 +1,21 @@
+2026-12-08T02:07:58Z pair3 transport cells in order: after-h2, before, after-h1; relay_load --transport present
+2026-12-08T02:07:59Z pair3 after-h2/ramp: relay pid 9640; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300,325,350,375 games
+2026-12-08T02:20:04Z pair3 after-h2/ramp: stopped after 10 steps (g0: delivery_p99)
+2026-12-08T02:20:05Z pair3 after-h2/hold-1-225games: relay pid 10650; settling 10 s, then 225,225,225,225,225,225,225,225,225,225 games
+2026-12-08T02:22:26Z pair3 after-h2/hold-1-225games: stopped after 2 steps (g0: delivery_p99)
+2026-12-08T02:22:26Z pair3 after-h2/hold-2-200games: relay pid 10867; settling 10 s, then 200,200,200,200,200,200,200,200,200,200 games
+2026-12-08T02:32:58Z pair3 after-h2/hold-2-200games: passed after 10 steps
+2026-12-08T02:32:58Z pair3 after-h2: ceiling 800 players
+2026-12-08T02:32:58Z pair3 before/ramp: relay pid 11695; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300,325,350,375 games
+2026-12-08T02:45:03Z pair3 before/ramp: stopped after 9 steps (g1: delivery_p99)
+2026-12-08T02:45:04Z pair3 before/hold-1-225games: relay pid 12714; settling 10 s, then 225,225,225,225,225,225,225,225,225,225 games
+2026-12-08T02:50:29Z pair3 before/hold-1-225games: stopped after 5 steps (g0: delivery_p99)
+2026-12-08T02:50:30Z pair3 before/hold-2-200games: relay pid 13166; settling 10 s, then 200,200,200,200,200,200,200,200,200,200 games
+2026-12-08T03:01:01Z pair3 before/hold-2-200games: passed after 10 steps
+2026-12-08T03:01:01Z pair3 before: ceiling 800 players
+2026-12-08T03:01:02Z pair3 after-h1/ramp: relay pid 14020; settling 10 s, then 25,50,75,100,125,150,175,200,225,250,275,300,325,350,375 games
+2026-12-08T03:13:08Z pair3 after-h1/ramp: stopped after 10 steps (g1: delivery_p99)
+2026-12-08T03:13:08Z pair3 after-h1/hold-1-225games: relay pid 15097; settling 10 s, then 225,225,225,225,225,225,225,225,225,225 games
+2026-12-08T03:23:41Z pair3 after-h1/hold-1-225games: passed after 10 steps
+2026-12-08T03:23:41Z pair3 after-h1: ceiling 900 players
+2026-12-08T03:23:41Z pair3 pair done: after-h2 800, before 800, after-h1 900

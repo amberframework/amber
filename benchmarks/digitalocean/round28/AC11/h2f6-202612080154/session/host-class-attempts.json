@@ -1,0 +1,86 @@
+[
+  {
+    "role": "p3-loadgen",
+    "attempt": 1,
+    "droplet_id": 627492813,
+    "name": "amber-capacity-h2f6-202612080154-p3-loadgen-exp202612080454",
+    "size": "s-8vcpu-16gb-intel",
+    "model_name": "DO-Premium-Intel",
+    "bogomips": 3990.62,
+    "verdict": "recorded (not gated)",
+    "created_at": "2026-12-08T01:54:50Z",
+    "destroyed_at": null
+  },
+  {
+    "role": "p2-loadgen",
+    "attempt": 1,
+    "droplet_id": 627492818,
+    "name": "amber-capacity-h2f6-202612080154-p2-loadgen-exp202612080454",
+    "size": "s-8vcpu-16gb-intel",
+    "model_name": "DO-Premium-Intel",
+    "bogomips": 3990.62,
+    "verdict": "recorded (not gated)",
+    "created_at": "2026-12-08T01:54:51Z",
+    "destroyed_at": null
+  },
+  {
+    "role": "p1-loadgen",
+    "attempt": 1,
+    "droplet_id": 627492812,
+    "name": "amber-capacity-h2f6-202612080154-p1-loadgen-exp202612080454",
+    "size": "s-8vcpu-16gb-intel",
+    "model_name": "DO-Premium-Intel",
+    "bogomips": 4200.0,
+    "verdict": "recorded (not gated)",
+    "created_at": "2026-12-08T01:54:48Z",
+    "destroyed_at": null
+  },
+  {
+    "role": "p2-target",
+    "attempt": 1,
+    "droplet_id": 627492809,
+    "name": "amber-capacity-h2f6-202612080154-p2-target-exp202612080454",
+    "size": "s-1vcpu-512mb-10gb",
+    "model_name": "DO-Regular",
+    "bogomips": 4988.28,
+    "verdict": "rejected",
+    "created_at": "2026-12-08T01:54:48Z",
+    "destroyed_at": "2026-12-08T01:56:16Z"
+  },
+  {
+    "role": "p1-target",
+    "attempt": 1,
+    "droplet_id": 627492810,
+    "name": "amber-capacity-h2f6-202612080154-p1-target-exp202612080454",
+    "size": "s-1vcpu-512mb-10gb",
+    "model_name": "DO-Regular",
+    "bogomips": 5387.34,
+    "verdict": "accepted",
+    "created_at": "2026-12-08T01:54:59Z",
+    "destroyed_at": null
+  },
+  {
+    "role": "p3-target",
+    "attempt": 1,
+    "droplet_id": 627492819,
+    "name": "amber-capacity-h2f6-202612080154-p3-target-exp202612080454",
+    "size": "s-1vcpu-512mb-10gb",
+    "model_name": "DO-Regular",
+    "bogomips": 5387.34,
+    "verdict": "accepted",
+    "created_at": "2026-12-08T01:55:07Z",
+    "destroyed_at": null
+  },
+  {
+    "role": "p2-target",
+    "attempt": 2,
+    "droplet_id": 627493339,
+    "name": "amber-capacity-h2f6-202612080154-p2-target-exp202612080454",
+    "size": "s-1vcpu-512mb-10gb",
+    "model_name": "DO-Regular",
+    "bogomips": 5387.34,
+    "verdict": "accepted",
+    "created_at": "2026-12-08T01:56:44Z",
+    "destroyed_at": null
+  }
+]

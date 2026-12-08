@@ -1,0 +1,132 @@
+== systemd timers (before, as the image booted, 2026-12-08T01:56:33Z)
+$ systemctl list-timers --all
+NEXT                                 LEFT LAST PASSED UNIT                           ACTIVATES
+Tue 2026-12-08 02:00:00 UTC      3min 26s -         - sysstat-collect.timer          sysstat-collect.service
+Tue 2026-12-08 02:00:07 UTC      3min 34s -         - update-notifier-download.timer update-notifier-download.service
+Tue 2026-12-08 02:08:49 UTC         12min -         - droplet-agent-update.timer     droplet-agent-update.service
+Tue 2026-12-08 02:10:05 UTC         13min -         - systemd-tmpfiles-clean.timer   systemd-tmpfiles-clean.service
+Tue 2026-12-08 02:15:00 UTC         18min -         - fwupd-refresh.timer            fwupd-refresh.service
+Tue 2026-12-08 06:54:59 UTC      4h 58min -         - apt-daily-upgrade.timer        apt-daily-upgrade.service
+Tue 2026-12-08 08:37:22 UTC            6h -         - motd-news.timer                motd-news.service
+Tue 2026-12-08 11:41:58 UTC            9h -         - apt-daily.timer                apt-daily.service
+Wed 2026-12-09 00:00:00 UTC           22h -         - dpkg-db-backup.timer           dpkg-db-backup.service
+Wed 2026-12-09 00:00:00 UTC           22h -         - logrotate.timer                logrotate.service
+Wed 2026-12-09 00:07:00 UTC           22h -         - sysstat-summary.timer          sysstat-summary.service
+Wed 2026-12-09 08:56:08 UTC      1 day 6h -         - man-db.timer                   man-db.service
+Sun 2026-12-13 03:10:02 UTC        5 days -         - e2scrub_all.timer              e2scrub_all.service
+Mon 2026-12-14 01:29:41 UTC        5 days -         - fstrim.timer                   fstrim.service
+Thu 2026-12-17 11:46:38 UTC 1 week 2 days -         - update-notifier-motd.timer     update-notifier-motd.service
+-                                       - -         - apport-autoreport.timer        apport-autoreport.service
+-                                       - -         - snapd.snap-repair.timer        snapd.snap-repair.service
+-                                       - -         - ua-timer.timer                 ua-timer.service
+
+18 timers listed.
+$ systemctl list-unit-files --type=timer --state=enabled
+apport-autoreport.timer        enabled enabled
+apt-daily-upgrade.timer        enabled enabled
+apt-daily.timer                enabled enabled
+dpkg-db-backup.timer           enabled enabled
+droplet-agent-update.timer     enabled enabled
+e2scrub_all.timer              enabled enabled
+fstrim.timer                   enabled enabled
+fwupd-refresh.timer            enabled enabled
+logrotate.timer                enabled enabled
+man-db.timer                   enabled enabled
+mdcheck_continue.timer         enabled enabled
+mdcheck_start.timer            enabled enabled
+mdmonitor-oneshot.timer        enabled enabled
+motd-news.timer                enabled enabled
+snapd.snap-repair.timer        enabled enabled
+sysstat-collect.timer          enabled enabled
+sysstat-summary.timer          enabled enabled
+ua-timer.timer                 enabled enabled
+update-notifier-download.timer enabled enabled
+update-notifier-motd.timer     enabled enabled
+$ systemctl list-units --type=service --state=running
+  cron.service                loaded active running Regular background program processing daemon
+  dbus.service                loaded active running D-Bus System Message Bus
+  droplet-agent.service       loaded active running The DigitalOcean Droplet Agent
+  getty@tty1.service          loaded active running Getty on tty1
+  ModemManager.service        loaded active running Modem Manager
+  multipathd.service          loaded active running Device-Mapper Multipath Device Controller
+  packagekit.service          loaded active running PackageKit Daemon
+  polkit.service              loaded active running Authorization Manager
+  rsyslog.service             loaded active running System Logging Service
+  serial-getty@ttyS0.service  loaded active running Serial Getty on ttyS0
+  ssh.service                 loaded active running OpenBSD Secure Shell server
+  systemd-journald.service    loaded active running Journal Service
+  systemd-logind.service      loaded active running User Login Management
+  systemd-networkd.service    loaded active running Network Configuration
+  systemd-resolved.service    loaded active running Network Name Resolution
+  systemd-timesyncd.service   loaded active running Network Time Synchronization
+  systemd-udevd.service       loaded active running Rule-based Manager for Device Events and Files
+  udisks2.service             loaded active running Disk Manager
+  unattended-upgrades.service loaded active running Unattended Upgrades Shutdown
+  user@0.service              loaded active running User Manager for UID 0
+$ free -m
+               total        used        free      shared  buff/cache   available
+Mem:             458         179         115           4         187         278
+Swap:              0           0           0
+  droplet-agent-update.timer: unit file in /etc/systemd/system, disabled (is-enabled: disabled)
+  droplet-agent-update.service: unit file in /etc/systemd/system, disabled (is-enabled: static)
+stopped and masked timers: apport-autoreport.timer apt-daily-upgrade.timer apt-daily.timer dpkg-db-backup.timer droplet-agent-update.timer e2scrub_all.timer fstrim.timer fwupd-refresh.timer logrotate.timer man-db.timer mdcheck_continue.timer mdcheck_start.timer mdmonitor-oneshot.timer motd-news.timer snapd.snap-repair.timer sysstat-collect.timer sysstat-summary.timer systemd-sysupdate-reboot.timer systemd-sysupdate.timer systemd-tmpfiles-clean.timer ua-timer.timer update-notifier-download.timer update-notifier-motd.timer xfs_scrub_all.timer
+stopped and masked services: apport-autoreport.service apt-daily-upgrade.service apt-daily.service dpkg-db-backup.service droplet-agent-update.service e2scrub_all.service fstrim.service fwupd-refresh.service fwupd.service logrotate.service man-db.service mdcheck_continue.service mdcheck_start.service mdmonitor-oneshot.service motd-news.service snapd.snap-repair.service sysstat-collect.service sysstat-summary.service systemd-sysupdate-reboot.service systemd-sysupdate.service systemd-tmpfiles-clean.service ua-timer.service unattended-upgrades.service update-notifier-download.service update-notifier-motd.service xfs_scrub_all.service 
+Failed to stop iperf3.service: Unit iperf3.service not loaded.
+
+Running kernel seems to be up-to-date.
+
+No services need to be restarted.
+
+No containers need to be restarted.
+
+No user sessions are running outdated binaries.
+
+No VM guests are running outdated hypervisor (qemu) binaries on this host.
+apt pinned install ok: 6 packages
+  droplet-agent-update.timer: unit file in /etc/systemd/system, disabled (is-enabled: disabled)
+  droplet-agent-update.service: unit file in /etc/systemd/system, disabled (is-enabled: static)
+stopped and masked timers: droplet-agent-update.timer systemd-tmpfiles-clean.timer
+stopped and masked services:  apt-daily-upgrade.service apt-daily.service droplet-agent-update.service fwupd-refresh.service fwupd.service man-db.service motd-news.service unattended-upgrades.service 
+== systemd timers (after, 2026-12-08T01:57:57Z)
+$ systemctl list-timers --all
+NEXT LEFT LAST PASSED UNIT                         ACTIVATES
+-       - -         - systemd-tmpfiles-clean.timer -
+
+1 timers listed.
+$ systemctl list-unit-files --type=timer --state=enabled
+$ systemctl list-units --type=service --state=running
+  cron.service               loaded active running Regular background program processing daemon
+  dbus.service               loaded active running D-Bus System Message Bus
+  droplet-agent.service      loaded active running The DigitalOcean Droplet Agent
+  getty@tty1.service         loaded active running Getty on tty1
+  ModemManager.service       loaded active running Modem Manager
+  multipathd.service         loaded active running Device-Mapper Multipath Device Controller
+  packagekit.service         loaded active running PackageKit Daemon
+  polkit.service             loaded active running Authorization Manager
+  rsyslog.service            loaded active running System Logging Service
+  serial-getty@ttyS0.service loaded active running Serial Getty on ttyS0
+  ssh.service                loaded active running OpenBSD Secure Shell server
+  systemd-journald.service   loaded active running Journal Service
+  systemd-logind.service     loaded active running User Login Management
+  systemd-networkd.service   loaded active running Network Configuration
+  systemd-resolved.service   loaded active running Network Name Resolution
+  systemd-timesyncd.service  loaded active running Network Time Synchronization
+  systemd-udevd.service      loaded active running Rule-based Manager for Device Events and Files
+  udisks2.service            loaded active running Disk Manager
+  user@0.service             loaded active running User Manager for UID 0
+$ free -m
+               total        used        free      shared  buff/cache   available
+Mem:             458         145         124           4         213         312
+Swap:              0           0           0
+$ systemctl list-timers (active timers only)
+NEXT LEFT LAST PASSED UNIT ACTIVATES
+
+0 timers listed.
+Pass --all to see loaded but inactive timers, too.
+timers still scheduled (active): 0
+net.core.somaxconn = 4096
+net.ipv4.tcp_max_syn_backlog = 8192
+vm.max_map_count = 262144
+conntrack not loaded
+perf version 6.8.12
+target ready

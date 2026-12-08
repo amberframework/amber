@@ -1,0 +1,156 @@
+{
+  "players": 700,
+  "rows": [
+    {
+      "pair": 1,
+      "cell": "before",
+      "reached": true,
+      "last_step_players": 900,
+      "passed": true,
+      "fail_reasons": [
+
+      ],
+      "relay_cpu_us_per_message_handled": 20.21,
+      "delivery_p99_ms": 14.7,
+      "process_kb_per_player": 168.41,
+      "gc_collections": 2
+    },
+    {
+      "pair": 1,
+      "cell": "after-h1",
+      "reached": true,
+      "last_step_players": 1100,
+      "passed": true,
+      "fail_reasons": [
+
+      ],
+      "relay_cpu_us_per_message_handled": 20.51,
+      "delivery_p99_ms": 14.8,
+      "process_kb_per_player": 167.98,
+      "gc_collections": 2
+    },
+    {
+      "pair": 1,
+      "cell": "after-h2",
+      "reached": true,
+      "last_step_players": 900,
+      "passed": true,
+      "fail_reasons": [
+
+      ],
+      "relay_cpu_us_per_message_handled": 21.49,
+      "delivery_p99_ms": 24.3,
+      "process_kb_per_player": 182.35,
+      "gc_collections": 2
+    },
+    {
+      "pair": 2,
+      "cell": "before",
+      "reached": true,
+      "last_step_players": 900,
+      "passed": true,
+      "fail_reasons": [
+
+      ],
+      "relay_cpu_us_per_message_handled": 20.8,
+      "delivery_p99_ms": 13.6,
+      "process_kb_per_player": 166.5,
+      "gc_collections": 2
+    },
+    {
+      "pair": 2,
+      "cell": "after-h1",
+      "reached": true,
+      "last_step_players": 1000,
+      "passed": true,
+      "fail_reasons": [
+
+      ],
+      "relay_cpu_us_per_message_handled": 19.93,
+      "delivery_p99_ms": 31.0,
+      "process_kb_per_player": 169.36,
+      "gc_collections": 2
+    },
+    {
+      "pair": 2,
+      "cell": "after-h2",
+      "reached": true,
+      "last_step_players": 900,
+      "passed": true,
+      "fail_reasons": [
+
+      ],
+      "relay_cpu_us_per_message_handled": 22.25,
+      "delivery_p99_ms": 25.2,
+      "process_kb_per_player": 172.21,
+      "gc_collections": 4
+    },
+    {
+      "pair": 3,
+      "cell": "before",
+      "reached": true,
+      "last_step_players": 900,
+      "passed": true,
+      "fail_reasons": [
+
+      ],
+      "relay_cpu_us_per_message_handled": 19.46,
+      "delivery_p99_ms": 13.4,
+      "process_kb_per_player": 169.39,
+      "gc_collections": 2
+    },
+    {
+      "pair": 3,
+      "cell": "after-h1",
+      "reached": true,
+      "last_step_players": 1000,
+      "passed": true,
+      "fail_reasons": [
+
+      ],
+      "relay_cpu_us_per_message_handled": 19.2,
+      "delivery_p99_ms": 11.9,
+      "process_kb_per_player": 169.07,
+      "gc_collections": 2
+    },
+    {
+      "pair": 3,
+      "cell": "after-h2",
+      "reached": true,
+      "last_step_players": 1000,
+      "passed": true,
+      "fail_reasons": [
+
+      ],
+      "relay_cpu_us_per_message_handled": 20.55,
+      "delivery_p99_ms": 20.2,
+      "process_kb_per_player": 172.02,
+      "gc_collections": 5
+    }
+  ],
+  "median_pairs": [
+    1,
+    2,
+    3
+  ],
+  "medians": {
+    "before": {
+      "relay_cpu_us_per_message_handled": 20.21,
+      "delivery_p99_ms": 13.6,
+      "process_kb_per_player": 168.41,
+      "gc_collections": 2
+    },
+    "after-h1": {
+      "relay_cpu_us_per_message_handled": 19.93,
+      "delivery_p99_ms": 14.8,
+      "process_kb_per_player": 169.07,
+      "gc_collections": 2
+    },
+    "after-h2": {
+      "relay_cpu_us_per_message_handled": 21.49,
+      "delivery_p99_ms": 24.3,
+      "process_kb_per_player": 172.21,
+      "gc_collections": 4
+    }
+  }
+}
