@@ -106,5 +106,27 @@ describe Amber::Mailer::Configuration do
         config.build_adapter
       end
     end
+
+    context "at the boundary: :custom adapter with custom_adapter instance assigned" do
+      it "returns the configured custom DeliveryAdapter" do
+        config = Amber::Mailer::Configuration.instance
+        custom = Amber::Mailer::MemoryAdapter.new
+        config.adapter = :custom
+        config.custom_adapter = custom
+
+        config.build_adapter.should be(custom)
+      end
+    end
+
+    context "just past the boundary: :custom adapter without a configured instance or factory" do
+      it "raises ArgumentError explaining how to configure a custom adapter" do
+        config = Amber::Mailer::Configuration.instance
+        config.adapter = :custom
+
+        expect_raises(ArgumentError, /Custom mailer adapter is not configured/) do
+          config.build_adapter
+        end
+      end
+    end
   end
 end

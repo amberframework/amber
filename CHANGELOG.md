@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **YAML `mailer:` settings and `AMBER_MAILER_*` overrides reach `Amber::Mailer::Configuration`, and custom `DeliveryAdapter`s can be wired (#1566).**
+  `Amber::Mailer::Configuration.instance` now initializes lazily from
+  `Amber.settings.mailer` via `Configuration.from_settings`, and
+  `Amber::Environment::Settings#app_config=` atomically rebuilds it whenever
+  `AppConfig#has_mailer_settings?` is true without disturbing code-configured
+  instances when no `mailer:` section is present. Applications can wire custom
+  `DeliveryAdapter` backends via `config.custom_adapter = adapter` or by
+  registering named factories with `Amber::Mailer::Configuration.register_adapter`.
+
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the

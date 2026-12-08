@@ -150,7 +150,8 @@ end
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `adapter` | `:memory` | Delivery backend (`:memory` or `:smtp`) |
+| `adapter` | `:memory` | Delivery backend: `:memory`, `:smtp`, `:custom`, or a registered adapter symbol |
+| `custom_adapter` | `nil` | Custom `DeliveryAdapter` instance; assigning a non-nil adapter selects `:custom` |
 | `smtp_host` | `"localhost"` | SMTP server hostname |
 | `smtp_port` | `587` | SMTP server port |
 | `smtp_username` | `nil` | SMTP AUTH LOGIN username |
@@ -163,7 +164,13 @@ end
 
 ### YAML Configuration
 
-Mailer settings can be placed in your environment YAML files:
+Mailer settings can be placed in your environment YAML files. On first read,
+`Amber::Mailer::Configuration.instance` initializes lazily from
+`Amber.settings.mailer` including any `AMBER_MAILER_*` overrides, so calling
+`Amber::Mailer::Configuration.configure` in an initializer takes precedence
+over YAML. Assigning `settings.app_config = config` copies and applies `mailer:`
+when present without applying `AMBER_MAILER_*` variables, and leaves an
+existing configuration untouched when `mailer:` is absent.
 
 ```yaml
 mailer:
@@ -313,7 +320,7 @@ class SendGridAdapter < Amber::Mailer::DeliveryAdapter
   def initialize(@api_key : String)
   end
 
-  def deliver(email : Email) : DeliveryResult
+  def deliver(email : Amber::Mailer::Email) : Amber::Mailer::DeliveryResult
     # Implement your delivery logic
     response = HTTP::Client.post(
       "https://api.sendgrid.com/v3/mail/send",
@@ -322,11 +329,32 @@ class SendGridAdapter < Amber::Mailer::DeliveryAdapter
     )
 
     if response.status_code == 202
-      DeliveryResult.new(is_successful: true)
+      Amber::Mailer::DeliveryResult.new(is_successful: true)
     else
-      DeliveryResult.new(is_successful: false, error: response.body)
+      Amber::Mailer::DeliveryResult.new(is_successful: false, error: response.body)
     end
   end
+end
+```
+
+Wire a custom adapter instance directly in an initializer:
+
+```crystal
+Amber::Mailer::Configuration.configure do |config|
+  config.custom_adapter = SendGridAdapter.new(ENV["SENDGRID_API_KEY"])
+end
+```
+
+Or register a named factory before the first `Amber::Mailer::Configuration.instance`
+read so YAML `mailer.adapter` or `AMBER_MAILER_ADAPTER` can select it:
+
+```crystal
+Amber::Mailer::Configuration.register_adapter(:sendgrid) do |_config|
+  SendGridAdapter.new(ENV["SENDGRID_API_KEY"])
+end
+
+Amber::Mailer::Configuration.configure do |config|
+  config.adapter = :sendgrid
 end
 ```
 

@@ -123,6 +123,10 @@ module Amber::Environment
       # Reject an allowed WebSocket origin no browser could send, at boot.
       app_config.websockets.validate!
 
+      # Reject invalid SMTP host or port settings at boot while leaving custom
+      # adapter names to be resolved once initializers register their factories.
+      app_config.mailer.validate!
+
       # Build a Settings instance backed by the AppConfig
       settings = build_settings_from_app_config(app_config)
       settings

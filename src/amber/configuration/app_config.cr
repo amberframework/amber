@@ -27,8 +27,11 @@ module Amber::Configuration
     @[YAML::Field(ignore: true)]
     @jobs_present : Bool = false
 
-    @[YAML::Field(key: "mailer")]
+    @[YAML::Field(key: "mailer", presence: true)]
     property mailer : MailerConfig = MailerConfig.new
+
+    @[YAML::Field(ignore: true)]
+    @mailer_present : Bool = false
 
     @[YAML::Field(key: "static")]
     property static : StaticConfig = StaticConfig.new
@@ -74,6 +77,12 @@ module Amber::Configuration
     # `jobs:` section, or code changed `jobs` from the defaults.
     def has_jobs_settings? : Bool
       @jobs_present || jobs != JobsConfig.new
+    end
+
+    # Returns true when this config says how to send mail: its YAML had a
+    # `mailer:` section, or code changed `mailer` from the defaults.
+    def has_mailer_settings? : Bool
+      @mailer_present || mailer != MailerConfig.new
     end
 
     # Retrieve a registered custom configuration section by key and type.
