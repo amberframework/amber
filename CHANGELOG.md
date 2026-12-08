@@ -60,6 +60,17 @@
   `:id_type` or re-scan substituted values. `docs/guides/routing.md` now
   documents `all_routes`, `route_table`, and `RoutePrinter.print_routes`
   instead of the nonexistent `route_list`.
+  - Route parameter names may hold any character the router accepts:
+    `redirect_to` fills `/posts/:post-id`, `/:2fa`, `/:año` and both
+    placeholders of `/:year-:month`.
+  - Upgrade note: socket URLs move. `websocket "/chat", ChatSocket` inside
+    `namespace "/admin"` was served at `/chat` and is now served at
+    `/admin/chat`; inside `api_version "v1"` it moves from `/chat` to
+    `/v1/chat`. Update the URL your clients connect to, or move the
+    `websocket` line out of the block to keep the old one. A path that
+    repeats the prefix (`websocket "/admin/chat"` inside
+    `namespace "/admin"`) should drop it.
+
   Thanks to @renich (#1621).
 
 - **`Amber::Markdown` collects multiple footnotes, fixes TOC anchors and
