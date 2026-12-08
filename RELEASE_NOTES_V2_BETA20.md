@@ -6,22 +6,65 @@ Grant 0.31.1 is the Grant release that pairs with this beta, and
 crystal-mysql 0.21.1 the MySQL driver release. It also carries the routing,
 controller, flash, `Accept` and jobs fixes merged since beta.19.
 
-**Security: built with Crystal 1.20.x or 1.21.0? Upgrade.** An attacker
-could hide a second request in a request body the application leaves unread,
-and the server ran it (HTTP request smuggling on a keep-alive HTTP/1.1
-connection; #1619, below). Apps on 2.0.0-beta.19 are affected by default, and
-apps on 2.0.0-beta.18 when they set a connection timeout. Crystal 1.21.1 and
-later were never affected.
-
 The current Amber CLI is 2.0.22, which generates apps pinned to
 2.0.0-beta.19. Move an app to this beta by hand (see Upgrading).
+
+## Security
+
+This release fixes security issues in the Amber V2 betas. We recommend every
+V2 app update. If you cannot update at once, the notes below give a stopgap
+where there is one.
+
+### A request could be read as two (request smuggling)
+
+**Affected:** apps built with Crystal 1.20.x (1.20.0, 1.20.1, 1.20.2, 1.20.3) or
+1.21.0 - on 2.0.0-beta.19 by default, and on 2.0.0-beta.18 when the app sets a
+connection timeout.
+**Not affected:** apps built with crystal-alpha 1.22.3 or Crystal 1.21.1 and later,
+which were never affected.
+
+When an action did not read a request's body, the standard library's HTTP/1.1 loop on
+Crystal 1.20.0 to 1.20.3 and 1.21.0 kept the connection open and read that body as the
+next request. Behind a proxy that shares one connection between visitors, one visitor's
+request could be attributed to another. In beta.20 the connection is closed instead
+(#1619).
+
+On Crystal 1.20.x and 1.21.0 that loop checks the body only after the handler; Crystal
+1.21.1 was the first to guard it. beta.19 turned connection deadlines on by default,
+which is what exposed this; beta.18 reaches the same code only when an app sets a
+connection timeout (they default to off there).
+
+**What to do:** update to beta.20. If you cannot, build with Crystal 1.21.1 or later,
+or set `keep_alive_timeout_seconds: 0` (and the other connection timeouts, if your app
+sets any) in your server config; that stopgap gives up idle-connection reaping.
+
+**One narrower case:** an app that turns on `params.accepts_encoded_request_bodies` and,
+on Crystal before 1.21.1, leaves a gzip or deflate body unread is not covered by the
+stopgap above, because the standard library replaces such a body with a decompressing
+reader the loop does not recognize. beta.20 closes that connection too (#1629); apps that cannot
+take the release should answer such requests with `Connection: close`, as Amber's default
+415 response already does.
+
+### A channel could send a message to the wrong room
+
+**Affected:** apps whose WebSocket channels rebroadcast a client's message.
+
+A client's payload could name a topic it had not joined, so a message could reach a room
+the sender was not in. A passed topic, or the sender's own room, now decides delivery;
+the payload cannot.
+
+**Also:** a WebSocket handshake runs no pipes, so a login pipe does not protect a socket
+route — authenticate in the socket's `on_connect`. The guides now say this, with an
+example.
 
 ## Changes
 
 Read the entries marked "Upgrade note" and "Changed" before you upgrade.
 
 - **Mica 0.10.2 and Beryl 0.2.10.** Beryl 0.2.10: see its
-  [release notes](https://github.com/amberframework/beryl/releases/tag/v0.2.10).
+  [release notes](https://github.com/amberframework/beryl/releases/tag/v0.2.10)
+  and security advisory
+  [GHSA-wj64-4q29-w3qj](https://github.com/amberframework/beryl/security/advisories/GHSA-wj64-4q29-w3qj).
   Mica 0.10.2: a small HTTP/2 response takes 4 fewer locks, and a received
   DATA frame on the stream used last skips the stream table. Grant 0.31.1
   pins the same two releases, and crystal-mysql 0.21.1 the same Beryl.
@@ -30,31 +73,6 @@ Read the entries marked "Upgrade note" and "Changed" before you upgrade.
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the
   same answer as before.
-
-- **Security: a request whose body an action, a 404 or a halted filter never
-  reads no longer desyncs a keep-alive connection on Crystal before 1.21.1
-  (#1619).** Amber replaces `request.body` with a connection-deadline wrapper
-  (and, for a form, a size-bounded or re-readable reader). On Crystal 1.20.x
-  and 1.21.0 the standard library's HTTP/1.1 loop checks `request.body` only
-  after the handler and does not recognize the wrapper, so it kept a
-  connection whose body was left unread and parsed the leftover bytes as the
-  next request. With default connection deadlines (on since 2.0.0-beta.19) a
-  POST whose body the application ignores (an action that does not read it, a
-  404, or a before_action that halts) let a request smuggled in that body
-  run. 2.0.0-beta.18 is affected when the app sets a connection timeout.
-  Amber now records the body the server built and restores it when the
-  request ends, so the server's loop closes a connection whose body was left
-  unread. Crystal 1.21.1 and later, and Amber's own request loop on Crystal
-  1.22 and later, were never affected. Applications that cannot move off
-  Crystal 1.20.x or 1.21.0 at once can turn the connection deadlines off,
-  which stops the body from being wrapped: set
-  `server.keep_alive_timeout_seconds: 0`, and, when the app sets any of
-  `request_head_timeout_seconds`, `request_body_timeout_seconds`,
-  `write_timeout_seconds` or `keep_alive_timeout_under_pressure_seconds`, set
-  those to `0` as well (they are `0` by default, so a default app needs only
-  the keep-alive line). This gives up the idle keep-alive timeout and
-  whichever of those deadlines were in use; upgrading Crystal to 1.21.1 or
-  later, or taking this fix, is the real remedy.
 
 - **Reading `HTTP::Request#method` leaves the request body as it was
   (#1597).** Amber's `method` looks for a `_method` form field, and used to
@@ -161,6 +179,20 @@ Read the entries marked "Upgrade note" and "Changed" before you upgrade.
     in code, so call `Amber::Jobs.configure` after it. A config with no
     `jobs:` section and default `jobs` values leaves the jobs configuration
     as it is.
+
+- **Channel messages and `presence_diff` events reach the sockets in the
+  room (#1570, #1492).** A message goes to the topic the channel names, or
+  to the topic the sender joined; a payload cannot choose the room. A
+  channel that called `rebroadcast!` with the message `handle_message`
+  received, as the `Channel` doc comment shows, sent it to the channel's
+  path (`"chat"`), which no socket joins, and `presence_diff` events went
+  there too; both now reach the room. `broadcast!(message, topic)` passes
+  *topic* on; it used to drop it. A send that fails on one subscriber's TLS
+  connection no longer keeps the message from the others.
+
+  Upgrade note: clients now receive `presence_diff` events on every join
+  and leave, including a socket's own `leave`; a client that does not use
+  them should ignore that event.
 
 ## Upgrading
 
