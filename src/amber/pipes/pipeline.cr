@@ -3,6 +3,7 @@
   require "compress/gzip"
   require "compress/zlib"
 {% end %}
+require "../server/request_server_body"
 
 module Amber
   module Pipe
@@ -22,6 +23,11 @@ module Amber
         websocket = context.websocket?
         track_pending_request = !websocket
         Amber::Jobs::Worker.begin_request if track_pending_request
+
+        # Remember the server's own request body before routing or a pipe can
+        # replace it, so `restore_server_body` can put it back on every exit
+        # path (with deadlines off, this handler is the outermost Amber entry).
+        context.request.record_server_body
 
         # Checked before routing, because routing can read the body to resolve
         # `_method`, and before every pipe.
@@ -78,7 +84,7 @@ module Amber
         # deleted here, unless the action kept an upload with
         # `Amber::Router::File#move_to` or `#retain!`.
         context.request.delete_uploaded_files
-        context.request.hand_back_form_body
+        context.request.restore_server_body
         Amber::Jobs::Worker.end_request if track_pending_request
       end
 

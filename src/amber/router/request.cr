@@ -4,6 +4,7 @@ require "./route"
 require "./request_scheme"
 require "./client_address"
 require "../http2/request_line_method"
+require "../server/request_server_body"
 
 class HTTP::Request
   METHOD          = "_method"
@@ -16,7 +17,6 @@ class HTTP::Request
   @request_constraint_check_passed = false
   @requested_method : String?
   @effective_method : String?
-  @holds_form_body_to_limit = false
   @params : Amber::Router::Params?
   @param_budget : Amber::Router::Parsers::ParamBudget?
   @body_rejection : (Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError)?
@@ -189,7 +189,6 @@ class HTTP::Request
       return
     end
 
-    @holds_form_body_to_limit = true
     current_body = body
     guard_body_read do
       if body_length = known_body_length
@@ -198,20 +197,6 @@ class HTTP::Request
         self.body = Amber::Router::Parsers::BoundedIO.new(current_body, limit, limit_name)
       end
     end
-  end
-
-  # :nodoc:
-  # Puts back the body the server gave the request, when a POST form's body
-  # is still the stream it arrived as. The HTTP server of Crystal before
-  # 1.21.1 looks at `request.body` after the handler to see whether the
-  # connection can serve another request, and knows only its own body types.
-  def hand_back_form_body : Nil
-    return unless @holds_form_body_to_limit
-
-    current_body = body
-    current_body = current_body.wrapped_io if current_body.is_a?(Amber::Router::Parsers::BoundedIO)
-    current_body = current_body.body if current_body.is_a?(Amber::Server::RequestBodyWithDeadline)
-    self.body = current_body
   end
 
   # Returns the URL-encoded form fields of the body, for any request
