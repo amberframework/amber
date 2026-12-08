@@ -1,0 +1,758 @@
+{
+  "card": "H2F-6",
+  "session_id": "h2f6ss-202612080146",
+  "pair": 1,
+  "region": "nyc1",
+  "target": {
+    "name": "amber-capacity-h2f6ss-202612080146-p1-target-exp202612080446",
+    "id": 627490152,
+    "size": "s-1vcpu-512mb-10gb",
+    "region": "nyc1",
+    "image_id": 255376831,
+    "public_ip": "143.198.175.55",
+    "vpc_ip": "10.160.0.4",
+    "created_at": "2026-12-08T01:47:05Z"
+  },
+  "loadgen": {
+    "name": "amber-capacity-h2f6ss-202612080146-p1-loadgen-exp202612080446",
+    "id": 627490153,
+    "size": "s-8vcpu-16gb-intel",
+    "region": "nyc1",
+    "image_id": 255376831,
+    "public_ip": "137.184.60.66",
+    "vpc_ip": "10.160.0.5",
+    "created_at": "2026-12-08T01:47:00Z"
+  },
+  "vpc": {
+    "id": "2dfff27b-7fff-4953-bc2c-fcd0dd3cb75a",
+    "name": "amber-capacity-h2f6ss-202612080146",
+    "ip_range": "10.160.0.0/20"
+  },
+  "amber_commit": "8618e8d489f0489daf37b33e55b1b2092f4507ee",
+  "binaries": {
+    "before": {
+      "commit": "e585b44b553aabb9f9e2ab073bb87ec9072c0ed1",
+      "overlay": [
+        "benchmarks/schema_contract_http_server.cr"
+      ],
+      "from": "e585b44b553aabb9f9e2ab073bb87ec9072c0ed1",
+      "compiler": "D-new-9",
+      "compiler_lock": {
+        "homebrew": {
+          "brew_commit": "f0d978b35cf8803c7f3ac877e051949767470cd1",
+          "core_commit": "47c8ff00cad50e517123a6e5b5f17187e39a8a62",
+          "tap": "crimson-knight/homebrew-agent-crystal",
+          "tap_commit": "e8907f00cbf3f3fc76b6aa254c2a0ee76d7f9c1f",
+          "compiler_version": "1.22.3-incremental-9",
+          "bottle_sha256_in_formula": {
+            "x86_64_linux": "fee951e02aff593dbf5c91b44092a7b6fbddbc0a3a7e824356ce0a751e29886a",
+            "arm64_linux": "a7e1a8ce3b9e547cd0845eef884235be7285beecdfbb3119e1026540ae7eef80",
+            "arm64_tahoe": "27858db8b0e88a4397b8fa11d22590d16bf3c91fe046bfd4b2d4bf139b77d7d8"
+          },
+          "bottle_sha256_note": "the bottle lines of Formula/agent-crystal.rb at tap_commit (version 1.22.3-incremental-9, no revision); Homebrew refuses a bottle whose sha256 differs. The droplets pour x86_64_linux; the Mac minis poured arm64_tahoe and matched it (AC11 mini-toolchain.md). The formula's depends_on list is the same as at D-new's tap commit, so D-new's brew and core commits serve it."
+        },
+        "description": "crystal-alpha 1.22.3-incremental-9 (the kit's toolchain.lock.json compiler since kit#16): D-new's chain (Mica, Beryl, no OpenSSL or PCRE2) one release later. Installed by the same vendored amber_cli installer; a session uses D-new or D-new-9, never both (one Homebrew prefix holds one agent-crystal version).",
+        "installer_source": {
+          "repository": "amberframework/amber_cli",
+          "commit": "b70496c5e0e2e7932239fcdca91ff47c975070cf",
+          "files": {
+            "scripts/homebrew_pinned.sh": "30dcecf821392109df75cc2125e970d6a5817d2c621878cafdaf4336c94e63bb",
+            "scripts/install_released_crystal_alpha.sh": "4f49a30ddd16f6f1c670a90b212f4a50f5533991d9adac9b25b70b2c19808da7"
+          }
+        }
+      },
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "tls_library": "Beryl 0.2.8 (X25519MLKEM768 first), amber/tls",
+      "note": "AC11 before: Amber at e585b44b553a, crystal-alpha 1.22.3-incremental-9 (D-new-9), shards dnew9-beryl-0.2.8-mica-0.10.0, served by Amber::HTTP2::DualProtocolServer (--http2).",
+      "shards": {
+        "source": "harness/shards/dnew9-beryl-0.2.8-mica-0.10.0 (tools.lock.json benchmark_shards dnew9-beryl-0.2.8-mica-0.10.0)",
+        "installed": {
+          "beryl": {
+            "version": "0.2.8",
+            "checksum": "sha256-v2:3c518fee03c27d78587f454232a456de008f055443ca47c76c104094d8ff5a93"
+          },
+          "mica": {
+            "version": "0.10.0",
+            "checksum": "sha256-v2:b76337e2e0c9532f74c20b7f50fc32f0ccc0ab0877b9e86bc77f346b78efef08"
+          }
+        },
+        "minecart": {
+          "path": "/opt/homebrew/Cellar/minecart/2025.11.25.10_6/bin/minecart",
+          "version": "Minecart 2025.11.25.10 (2026-11-25)"
+        },
+        "minecart_output": "I: dependency 'mica' uses an exact version \"0.10.0\"; commit plus the lock checksum is stronger\nI: dependency 'beryl' uses an exact version \"0.2.8\"; commit plus the lock checksum is stronger\nI: Resolving dependencies\nI: Fetching https://github.com/amberframework/beryl.git\nI: Fetching https://github.com/amberframework/mica.git\nI: Installing mica (0.10.0)\nI: Installing beryl (0.2.8)\nI: Installed AI docs for mica (2 files)\n"
+      },
+      "compiler_version": "Crystal 1.22.3 (2026-11-13)\n\nLLVM: 21.1.8\nDefault target: x86_64-unknown-linux-gnu",
+      "link_symbol_families": "pcre2_\t0\nSSL_\t0\nOPENSSL_\t0\nEVP_\t0\nyaml_\t0\nGC_\t0\nxml\t0\ninflate\t0\niconv\t0\n",
+      "link_readelf_file": "build/before/link-readelf.txt",
+      "build_command": "/opt/amber-bench/toolchains/D-new-9/bin/crystal build benchmarks/schema_contract_http_server.cr --release --mcpu=x86-64-v2 -Dbenchmark_diagnostics -Dbenchmark_tls_beryl -o /opt/amber-bench/bin/schema_contract_http_server-before",
+      "link_ldd": "\tlinux-vdso.so.1 (0x00007ffc9ddfe000)\n\tlibm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000078d4d1b2f000)\n\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000078d4d1b01000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000078d4d0e00000)\n\t/lib64/ld-linux-x86-64.so.2 (0x000078d4d1c21000)\n",
+      "link_needed": " 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]\n 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x0000000000000001 (NEEDED)             Shared library: [ld-linux-x86-64.so.2]\n",
+      "link_nm_undefined_file": "build/before/link-nm-undefined.txt"
+    },
+    "after": {
+      "commit": "c8c3b816c574ae718b7245c3c87d1e020b795daa",
+      "overlay": [
+        "benchmarks/schema_contract_http_server.cr"
+      ],
+      "from": "c8c3b816c574ae718b7245c3c87d1e020b795daa",
+      "compiler": "D-new-9",
+      "compiler_lock": {
+        "homebrew": {
+          "brew_commit": "f0d978b35cf8803c7f3ac877e051949767470cd1",
+          "core_commit": "47c8ff00cad50e517123a6e5b5f17187e39a8a62",
+          "tap": "crimson-knight/homebrew-agent-crystal",
+          "tap_commit": "e8907f00cbf3f3fc76b6aa254c2a0ee76d7f9c1f",
+          "compiler_version": "1.22.3-incremental-9",
+          "bottle_sha256_in_formula": {
+            "x86_64_linux": "fee951e02aff593dbf5c91b44092a7b6fbddbc0a3a7e824356ce0a751e29886a",
+            "arm64_linux": "a7e1a8ce3b9e547cd0845eef884235be7285beecdfbb3119e1026540ae7eef80",
+            "arm64_tahoe": "27858db8b0e88a4397b8fa11d22590d16bf3c91fe046bfd4b2d4bf139b77d7d8"
+          },
+          "bottle_sha256_note": "the bottle lines of Formula/agent-crystal.rb at tap_commit (version 1.22.3-incremental-9, no revision); Homebrew refuses a bottle whose sha256 differs. The droplets pour x86_64_linux; the Mac minis poured arm64_tahoe and matched it (AC11 mini-toolchain.md). The formula's depends_on list is the same as at D-new's tap commit, so D-new's brew and core commits serve it."
+        },
+        "description": "crystal-alpha 1.22.3-incremental-9 (the kit's toolchain.lock.json compiler since kit#16): D-new's chain (Mica, Beryl, no OpenSSL or PCRE2) one release later. Installed by the same vendored amber_cli installer; a session uses D-new or D-new-9, never both (one Homebrew prefix holds one agent-crystal version).",
+        "installer_source": {
+          "repository": "amberframework/amber_cli",
+          "commit": "b70496c5e0e2e7932239fcdca91ff47c975070cf",
+          "files": {
+            "scripts/homebrew_pinned.sh": "30dcecf821392109df75cc2125e970d6a5817d2c621878cafdaf4336c94e63bb",
+            "scripts/install_released_crystal_alpha.sh": "4f49a30ddd16f6f1c670a90b212f4a50f5533991d9adac9b25b70b2c19808da7"
+          }
+        }
+      },
+      "build_flags": [
+        "--release",
+        "--mcpu=x86-64-v2",
+        "-Dbenchmark_diagnostics",
+        "-Dbenchmark_tls_beryl"
+      ],
+      "tls_library": "Beryl 0.2.9 (X25519MLKEM768 first), amber/tls",
+      "note": "AC11 after: Amber at c8c3b816c574, crystal-alpha 1.22.3-incremental-9 (D-new-9), shards dnew9-beryl-0.2.9-mica-0.10.1, served by Amber::HTTP2::DualProtocolServer (--http2).",
+      "shards": {
+        "source": "harness/shards/dnew9-beryl-0.2.9-mica-0.10.1 (tools.lock.json benchmark_shards dnew9-beryl-0.2.9-mica-0.10.1)",
+        "installed": {
+          "beryl": {
+            "version": "0.2.9",
+            "checksum": "sha256-v2:8d1b19dcb2bdd20bd17321e684ac9d1bf450eb0f6294ccf53019e11a011ddd60"
+          },
+          "mica": {
+            "version": "0.10.1",
+            "checksum": "sha256-v2:f283dfc5c5f0886f99641ab9b25b5ea33732b1ef2654b50f6948a8dd23c6e6f8"
+          }
+        },
+        "minecart": {
+          "path": "/opt/homebrew/Cellar/minecart/2025.11.25.10_6/bin/minecart",
+          "version": "Minecart 2025.11.25.10 (2026-11-25)"
+        },
+        "minecart_output": "I: dependency 'mica' uses an exact version \"0.10.1\"; commit plus the lock checksum is stronger\nI: dependency 'beryl' uses an exact version \"0.2.9\"; commit plus the lock checksum is stronger\nI: Resolving dependencies\nI: Fetching https://github.com/amberframework/beryl.git\nI: Fetching https://github.com/amberframework/mica.git\nI: Installing mica (0.10.1)\nI: Installing beryl (0.2.9)\nI: Installed AI docs for mica (2 files)\n"
+      },
+      "compiler_version": "Crystal 1.22.3 (2026-11-13)\n\nLLVM: 21.1.8\nDefault target: x86_64-unknown-linux-gnu",
+      "link_symbol_families": "pcre2_\t0\nSSL_\t0\nOPENSSL_\t0\nEVP_\t0\nyaml_\t0\nGC_\t0\nxml\t0\ninflate\t0\niconv\t0\n",
+      "link_readelf_file": "build/after/link-readelf.txt",
+      "build_command": "/opt/amber-bench/toolchains/D-new-9/bin/crystal build benchmarks/schema_contract_http_server.cr --release --mcpu=x86-64-v2 -Dbenchmark_diagnostics -Dbenchmark_tls_beryl -o /opt/amber-bench/bin/schema_contract_http_server-after",
+      "link_ldd": "\tlinux-vdso.so.1 (0x00007ffc477db000)\n\tlibm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x0000722a7f1f0000)\n\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x0000722a7f1c2000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x0000722a7e400000)\n\t/lib64/ld-linux-x86-64.so.2 (0x0000722a7f2e2000)\n",
+      "link_needed": " 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]\n 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]\n 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x0000000000000001 (NEEDED)             Shared library: [ld-linux-x86-64.so.2]\n",
+      "link_nm_undefined_file": "build/after/link-nm-undefined.txt"
+    }
+  },
+  "binary_sha256": {
+    "schema_contract_http_server-before": "99b75be824f6dc75ca995c0d3c42ee50ca21010d477e4872097b4ad9031d0eb7",
+    "schema_contract_http_server-before-profile": "848dd0b84b361f48a334d7b9c11f2597c5f915c559b8abdf85faf7fe8877343e",
+    "calibration_responder": "88c26228f0d69c7e52c47f3073139a101eda7b8fc25e9f28635a59fecdeea2c6",
+    "hold_idle_connections": "873e343cbb2c38361ed5d1a1a31b464e59e35d02c2f047614e16b9339f7523da",
+    "schema_contract_http_server-after": "2b692057735e7c4d7259afcf1f056ea7dc29bff3ed8f02e825865f4991d30391",
+    "schema_contract_http_server-after-profile": "0ce7783f433fc574e140564573bca3bfe4e482333fa4bcd4110dcde96e2ec875",
+    "h2tools.tar.gz": "706166d34c7737dbaf5bba4db24271647a6bbbf300b6ccc936c0c402d0ef3580"
+  },
+  "tls_certificate_file": "build/before/tls-certificate.txt",
+  "tools": {
+    "oha": {
+      "version": "1.14.0",
+      "url": "https://github.com/hatoo/oha/releases/download/v1.14.0/oha-linux-amd64",
+      "sha256": "6fc16b5f9901fd2266b1a2b49b1689f76f91ddc7c96f2d0d08b161a870f7ef18",
+      "tls_note": "oha 1.14.0 (Cargo.lock: rustls 0.23.37, aws-lc-rs provider) is expected to offer X25519MLKEM768 by default; kept at 1.14.0 because the T1 cells' handshake captures show it negotiating X25519MLKEM768 against the D-new mlkem setting (analyze.rb marks a cell invalid otherwise)."
+    },
+    "flamegraph-stackcollapse-perf": {
+      "version": "41fee1f99f9276008b7cd112fca19dc3ea84ac32",
+      "url": "https://raw.githubusercontent.com/brendangregg/FlameGraph/41fee1f99f9276008b7cd112fca19dc3ea84ac32/stackcollapse-perf.pl",
+      "sha256": "74faa47a29d8df07cb06731dfd8bb94dc4c165b9d811ac6b4c9449eea2ac25d8"
+    },
+    "flamegraph-svg": {
+      "version": "41fee1f99f9276008b7cd112fca19dc3ea84ac32",
+      "url": "https://raw.githubusercontent.com/brendangregg/FlameGraph/41fee1f99f9276008b7cd112fca19dc3ea84ac32/flamegraph.pl",
+      "sha256": "088f82e6848a4f12a56e1e8e8170ee6761fccf12e5615cd64630f6b087c99ea7"
+    },
+    "openssl-3.5.10": {
+      "version": "3.5.10",
+      "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+      "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "sha256_source": "the release's openssl-3.5.10.tar.gz.sha256 on github.com/openssl/openssl and www.openssl.org/source (both match the tarball), checked 2026-12-04"
+    },
+    "libev-4.33": {
+      "version": "4.33",
+      "url": "https://dist.schmorp.de/libev/Attic/libev-4.33.tar.gz",
+      "sha256": "507eb7b8d1015fbec5b935f34ebed15bf346bed04a11ab82b8eee848c4205aea",
+      "sha256_source": "dist.schmorp.de publishes no digest; this is the sha256 in Homebrew core's libev 4.33 formula, which matches the tarball, checked 2026-12-04"
+    },
+    "c-ares-1.34.9": {
+      "version": "1.34.9",
+      "url": "https://github.com/c-ares/c-ares/releases/download/v1.34.9/c-ares-1.34.9.tar.gz",
+      "sha256": "9364b70a12eb59a06830fb488d9357f90100dff0d98b23ea3593a183d43e6f2f",
+      "sha256_source": "the subject digest in the release's SLSA provenance c-ares-1.34.9.intoto.jsonl (matches the tarball), checked 2026-12-04"
+    },
+    "nghttp2-1.69.0": {
+      "version": "1.69.0",
+      "url": "https://github.com/nghttp2/nghttp2/releases/download/v1.69.0/nghttp2-1.69.0.tar.gz",
+      "sha256": "c866b7477cbb7512ab6863a685027adbb1bb8da8fc3bab7429ed43d3281d5aa9",
+      "sha256_source": "the release's checksums.txt on github.com/nghttp2/nghttp2 (matches the tarball), checked 2026-12-04",
+      "version_note": "1.69.0 is the newest release that builds with C++20; 1.70.0 and 1.71.0 require C++23 (<print>, std::expected), which Ubuntu 24.04's g++ 13 lacks. The report format, --groups, --log-file and the TLS lines are the same."
+    }
+  },
+  "h2tools": {
+    "description": "AC3 HTTP/2 load tools, built once per session on the builder by remote/build_h2tools.sh into /opt/amber-bench/h2tools (RPATH to that prefix), packed as h2tools.tar.gz and copied to every load generator by sha256: OpenSSL 3.5.10 (LTS; s_time and the client library, offering X25519MLKEM768 and X25519 key shares), h2load and nghttp from nghttp2 1.69.0 on libev 4.33 and c-ares 1.34.9, and the Crystal client tools hold_idle_connections and run_full_handshakes on D-old linked to that OpenSSL.",
+    "sources": [
+      "openssl-3.5.10",
+      "nghttp2-1.69.0",
+      "libev-4.33",
+      "c-ares-1.34.9"
+    ],
+    "h2load_groups": "*X25519MLKEM768:*X25519:P-256",
+    "h2load_groups_note": "h2load's own default is X25519:P-256:P-384:P-521; every T2 cell passes this list, Chrome's offer (key shares for both groups), so the server's setting decides the group.",
+    "versions": "== /opt/amber-bench/h2tools/bin/openssl version -a\nOpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)\nbuilt on: Tue Dec  8 01:51:24 2026 UTC\nplatform: linux-x86_64\noptions:  bn(64,64)\ncompiler: gcc -fPIC -pthread -m64 -Wa,--noexecstack -Wall -O3 -DOPENSSL_USE_NODELETE -DL_ENDIAN -DOPENSSL_PIC -DOPENSSL_BUILDING_OPENSSL -DNDEBUG -I/opt/amber-bench/h2tools/include\nOPENSSLDIR: \"/opt/amber-bench/h2tools/ssl\"\nENGINESDIR: \"/opt/amber-bench/h2tools/lib/engines-3\"\nMODULESDIR: \"/opt/amber-bench/h2tools/lib/ossl-modules\"\nSeeding source: os-specific\nCPUINFO: OPENSSL_ia32cap=0xfffa3223478bffff:0x00000018019c07a9:0x00000000a4000000:0x0000000000000000:0x0000000000000000\n== h2load --version\nh2load nghttp2/1.69.0\n== nghttp --version\nnghttp nghttp2/1.69.0\n== ldd h2load\n\tlinux-vdso.so.1 (0x00007ffc505a8000)\n\tlibnghttp2.so.14 => /opt/amber-bench/h2tools/lib/libnghttp2.so.14 (0x00007a5eb76b4000)\n\tlibev.so.4 => /opt/amber-bench/h2tools/lib/libev.so.4 (0x00007a5eb76a2000)\n\tlibssl.so.3 => /opt/amber-bench/h2tools/lib/libssl.so.3 (0x00007a5eb7590000)\n\tlibcrypto.so.3 => /opt/amber-bench/h2tools/lib/libcrypto.so.3 (0x00007a5eb6e00000)\n\tlibstdc++.so.6 => /lib/x86_64-linux-gnu/libstdc++.so.6 (0x00007a5eb6a00000)\n\tlibm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007a5eb749e000)\n\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007a5eb7470000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007a5eb6600000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007a5eb773b000)\n== ldd hold_idle_connections\n\tlinux-vdso.so.1 (0x00007ffd7737b000)\n\tlibz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x000071e60bfbf000)\n\tlibssl.so.3 => /opt/amber-bench/h2tools/lib/libssl.so.3 (0x000071e60bead000)\n\tlibcrypto.so.3 => /opt/amber-bench/h2tools/lib/libcrypto.so.3 (0x000071e60b400000)\n\tlibpcre2-8.so.0 => /lib/x86_64-linux-gnu/libpcre2-8.so.0 (0x000071e60bb66000)\n\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x000071e60be7f000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000071e60b000000)\n\t/lib64/ld-linux-x86-64.so.2 (0x000071e60bfe4000)\n== ldd run_full_handshakes\n\tlinux-vdso.so.1 (0x00007ffd0bdd0000)\n\tlibz.so.1 => /lib/x86_64-linux-gnu/libz.so.1 (0x00007d20a7b1f000)\n\tlibssl.so.3 => /opt/amber-bench/h2tools/lib/libssl.so.3 (0x00007d20a76ee000)\n\tlibcrypto.so.3 => /opt/amber-bench/h2tools/lib/libcrypto.so.3 (0x00007d20a7000000)\n\tlibpcre2-8.so.0 => /lib/x86_64-linux-gnu/libpcre2-8.so.0 (0x00007d20a7a85000)\n\tlibm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007d20a6f17000)\n\tlibgcc_s.so.1 => /lib/x86_64-linux-gnu/libgcc_s.so.1 (0x00007d20a7a55000)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007d20a6c00000)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007d20a7b44000)\n== openssl list -tls-groups (default client offer)\nsecp256r1:secp384r1:secp521r1:x25519:x448:brainpoolP256r1tls13:brainpoolP384r1tls13:brainpoolP512r1tls13:ffdhe2048:ffdhe3072:ffdhe4096:ffdhe6144:ffdhe8192:MLKEM512:MLKEM768:MLKEM1024:SecP256r1MLKEM768:X25519MLKEM768:SecP384r1MLKEM1024\n",
+    "archive_sha256": "706166d34c7737dbaf5bba4db24271647a6bbbf300b6ccc936c0c402d0ef3580"
+  },
+  "benchmark_shards": {
+    "dnew-beryl-7ae0e3b": {
+      "dir": "shards/dnew-beryl-7ae0e3b",
+      "description": "AC3 D-new build only: Amber's runtime shards with Beryl at main 7ae0e3b (X25519MLKEM768 first offered group, amberframework/beryl#57 and #58; no release tag). Installed with `minecart install --frozen`, which checks each sha256-v2 checksum; Amber's own shard.yml keeps Beryl 0.2.6.",
+      "beryl": {
+        "commit": "7ae0e3b93e1d15bb7630d90341044ee85892a7ca",
+        "checksum": "sha256-v2:ddb747910ccb54d0262c471b1c128c674d59ee68b55ed8d9d4f86374338dae32"
+      },
+      "mica": {
+        "commit": "36badd67f0ef3ebad632b0a5e53262af9ffe3deb",
+        "checksum": "sha256-v2:b6720b98dc698d4685b0c7d91b06f639595109fdad7c54364026e84404eea6c4"
+      }
+    },
+    "dnew-beryl-7ae0e3b-mica-5882861": {
+      "dir": "shards/dnew-beryl-7ae0e3b-mica-5882861",
+      "description": "AC11 single-stream build only: dnew-beryl-7ae0e3b with Mica at 5882861 (branch perf/http2-reuse-buffers, block forms of receive_data and data_to_send; no release tag yet). Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "commit": "7ae0e3b93e1d15bb7630d90341044ee85892a7ca",
+        "checksum": "sha256-v2:ddb747910ccb54d0262c471b1c128c674d59ee68b55ed8d9d4f86374338dae32"
+      },
+      "mica": {
+        "commit": "5882861459ae7a045c87a59103d4a330ea34f657",
+        "checksum": "sha256-v2:033543c168f82ea148ec177978174f81026ed11915457aa0a355eba385af4457"
+      }
+    },
+    "dnew-beryl-7ae0e3b-mica-01bb4e2": {
+      "dir": "shards/dnew-beryl-7ae0e3b-mica-01bb4e2",
+      "description": "AC11 single-stream pass 3 build only: dnew-beryl-7ae0e3b with Mica at 01bb4e2 (mica#58 after its final review; no release tag yet). Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "commit": "7ae0e3b93e1d15bb7630d90341044ee85892a7ca",
+        "checksum": "sha256-v2:ddb747910ccb54d0262c471b1c128c674d59ee68b55ed8d9d4f86374338dae32"
+      },
+      "mica": {
+        "commit": "01bb4e24b640e4d9e3dfdfbca7cf2acdeb241bbd",
+        "checksum": "sha256-v2:8eab50d31eb48c84d63bb888725b2e68242dc994fcb76f7eb02a505976d2d6db"
+      }
+    },
+    "dnew-beryl-7ae0e3b-mica-cd4c2be": {
+      "dir": "shards/dnew-beryl-7ae0e3b-mica-cd4c2be",
+      "description": "AC11 single-stream pass 3 build only: dnew-beryl-7ae0e3b with Mica at cd4c2be (branch perf/http2-lone-stream-fast-paths on mica#58; no release tag yet). Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "commit": "7ae0e3b93e1d15bb7630d90341044ee85892a7ca",
+        "checksum": "sha256-v2:ddb747910ccb54d0262c471b1c128c674d59ee68b55ed8d9d4f86374338dae32"
+      },
+      "mica": {
+        "commit": "cd4c2be11567648dc12ebc516d4f216d7434a49b",
+        "checksum": "sha256-v2:00592f315fe599444ce66d60ba628493722c7999d6abb11977f5cbd47923f21d"
+      }
+    },
+    "dnew-beryl-7ae0e3b-mica-08fb3c5": {
+      "dir": "shards/dnew-beryl-7ae0e3b-mica-08fb3c5",
+      "description": "AC11 single-stream pass 4 build only: dnew-beryl-7ae0e3b with Mica at 08fb3c5 (branch perf/http2-lone-stream-fast-paths, mica#59: HPACK table fields checked once per connection; no release tag yet). Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "commit": "7ae0e3b93e1d15bb7630d90341044ee85892a7ca",
+        "checksum": "sha256-v2:ddb747910ccb54d0262c471b1c128c674d59ee68b55ed8d9d4f86374338dae32"
+      },
+      "mica": {
+        "commit": "08fb3c59905ae80da1022d07675dc1504a613289",
+        "checksum": "sha256-v2:c595e95a46cd528a81cc3c9a0d1ee08d54b56ffdfebaba0030db9e369daa6c7c"
+      }
+    },
+    "dnew-beryl-7ae0e3b-mica-9dbaf3b": {
+      "dir": "shards/dnew-beryl-7ae0e3b-mica-9dbaf3b",
+      "description": "AC11 single-stream pass 4 build only: dnew-beryl-7ae0e3b with Mica at 9dbaf3b (branch perf/http2-lone-stream-fast-paths, mica#59: HPACK table fields checked once per connection; no release tag yet). Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "commit": "7ae0e3b93e1d15bb7630d90341044ee85892a7ca",
+        "checksum": "sha256-v2:ddb747910ccb54d0262c471b1c128c674d59ee68b55ed8d9d4f86374338dae32"
+      },
+      "mica": {
+        "commit": "9dbaf3bb5fe68da3b1d236a2192f3370a61c3b49",
+        "checksum": "sha256-v2:f85f38b48ba9089b0562762e744bb35db00c17f867f7b09304b78c7af6c4cb22"
+      }
+    },
+    "dnew9-beryl-0.2.8-mica-0.7.0": {
+      "dir": "shards/dnew9-beryl-0.2.8-mica-0.7.0",
+      "description": "H2F-5 single-stream build only: Amber cba54b08's own shard.lock runtime entries (before (the Amber the game kit shipped at b81ae43)), Mica 0.7.0 and Beryl 0.2.8. Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "version": "0.2.8",
+        "checksum": "sha256-v2:3c518fee03c27d78587f454232a456de008f055443ca47c76c104094d8ff5a93"
+      },
+      "mica": {
+        "version": "0.7.0",
+        "checksum": "sha256-v2:c70826cc5d6f9d64ca0c2066d14b455290bb4ef2f4e8633527147b8eede168f4"
+      }
+    },
+    "dnew9-beryl-0.2.8-mica-0.10.0": {
+      "dir": "shards/dnew9-beryl-0.2.8-mica-0.10.0",
+      "description": "H2F-5 single-stream build only: Amber e585b44b's own shard.lock runtime entries (after (merged heads of amber#1547, #1548, #1550, #1575, #1576)), Mica 0.10.0 and Beryl 0.2.8. Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "version": "0.2.8",
+        "checksum": "sha256-v2:3c518fee03c27d78587f454232a456de008f055443ca47c76c104094d8ff5a93"
+      },
+      "mica": {
+        "version": "0.10.0",
+        "checksum": "sha256-v2:b76337e2e0c9532f74c20b7f50fc32f0ccc0ab0877b9e86bc77f346b78efef08"
+      }
+    },
+    "dnew9-beryl-0.2.9-mica-0.10.1": {
+      "dir": "shards/dnew9-beryl-0.2.9-mica-0.10.1",
+      "description": "H2F-6 single-stream build only: the runtime entries of Amber v2.0.0-beta.19's own shard.lock (c8c3b816), Mica 0.10.1 and Beryl 0.2.9. Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "version": "0.2.9",
+        "checksum": "sha256-v2:8d1b19dcb2bdd20bd17321e684ac9d1bf450eb0f6294ccf53019e11a011ddd60"
+      },
+      "mica": {
+        "version": "0.10.1",
+        "checksum": "sha256-v2:f283dfc5c5f0886f99641ab9b25b5ea33732b1ef2654b50f6948a8dd23c6e6f8"
+      }
+    }
+  },
+  "apt_lock": {
+    "target": [
+      {
+        "spec": "iperf3=3.16-1build2",
+        "sha256": "33659f1b60346439ae6ce808c567563c4a0be8a63a22e08ee12f0392e669d72f"
+      },
+      {
+        "spec": "libgc1=1:8.2.6-1build1",
+        "sha256": "67d4d83f1c7f3bc240d44f4d9133e08d0da3e5069e50e6dd15ea998af7bccd06"
+      },
+      {
+        "spec": "libiperf0=3.16-1build2",
+        "sha256": "75b5cdbeb48fa7798b1d3e5c80f74b0d4ea42b4c5bfa7c8129f808336bf173f9"
+      },
+      {
+        "spec": "libsctp1=1.0.19+dfsg-2build1",
+        "sha256": "744b9178739db560cc7eb8da41ac58798443b4ec9227bc3ccea66d8b527f69b9"
+      },
+      {
+        "spec": "linux-libc-dev=6.8.0-151.151",
+        "sha256": "badd744a9dc7e43c53975ac08d88e23dd13223f2334637c25fd9b9e9bb5d236d"
+      },
+      {
+        "spec": "linux-tools-common=6.8.0-151.151",
+        "sha256": "953d51879d4690a59138d9f2ec933bd703c928d75c4448681a7880d323bc7579"
+      }
+    ],
+    "loadgen": [
+      {
+        "spec": "binutils-common=2.42-4ubuntu2.11",
+        "sha256": "8f1c43b47462f3afcf2d68fe444ecbe301272aac76139442204f5afd2ca48f54"
+      },
+      {
+        "spec": "binutils-x86-64-linux-gnu=2.42-4ubuntu2.11",
+        "sha256": "693b6f0278e4627105579535c3ecb6d2594d7b89c25cd2946d499c575a319acb"
+      },
+      {
+        "spec": "binutils=2.42-4ubuntu2.11",
+        "sha256": "79ca084c77df63e9b4508ca3d92764231115540c0ca4e288a30f0f203807ead3"
+      },
+      {
+        "spec": "build-essential=12.10ubuntu1",
+        "sha256": "9b2159b95a4c01937309783c7c8a6ec8dfbcb7ffd604951c9713ac52ee9c7268"
+      },
+      {
+        "spec": "bzip2=1.0.8-5.1ubuntu0.1",
+        "sha256": "60fb79214dd8366fa39d7e69911294e72b9f1a4425a3d22f211359c8626e4b9e"
+      },
+      {
+        "spec": "cpp-13-x86-64-linux-gnu=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "2ca48bf0c2d6465bc39322899715a85d934b4d7442dd5586a7bebbe3ce0f806b"
+      },
+      {
+        "spec": "cpp-13=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "c7535331fbb183c802c3bf4b6b210872dcc12d0421b3212b3c4b940f2c59ed3a"
+      },
+      {
+        "spec": "cpp-x86-64-linux-gnu=4:13.2.0-7ubuntu1",
+        "sha256": "85059b30960de3582e8612740614da3dfe47241d0368a28dea686188cf7648dd"
+      },
+      {
+        "spec": "cpp=4:13.2.0-7ubuntu1",
+        "sha256": "b51f8094760f7b41afdcb1fe1b5a57fc64b75a090859918af17450a10f8c7d31"
+      },
+      {
+        "spec": "dpkg-dev=1.22.6ubuntu6.6",
+        "sha256": "70da073557dbed76dc14eb1e682e7ec30fcb736f3d98812490a4c785b4c481cb"
+      },
+      {
+        "spec": "g++-13-x86-64-linux-gnu=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "0bd6af6164252d4ea9170d201ee4c10a3120fe0fc04985a00be3bc9076353844"
+      },
+      {
+        "spec": "g++-13=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "0f3ef964b8a91a9cd7bebfd126839a21941c55547cadcf4aa00204bc8cc43985"
+      },
+      {
+        "spec": "g++-x86-64-linux-gnu=4:13.2.0-7ubuntu1",
+        "sha256": "145b027a542db5b21f85d4f9e242f51c62c69914fc484adb3a4881ca8e2f3913"
+      },
+      {
+        "spec": "g++=4:13.2.0-7ubuntu1",
+        "sha256": "800a84b369c64b18d65f0fb5c1533de0446c880ee4f1cadad64e3363327f63f0"
+      },
+      {
+        "spec": "gcc-13-base=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "e859aca26585bb91113a451f1e66bc0e5283cb08797d679aacc1d936ae6dff8e"
+      },
+      {
+        "spec": "gcc-13-x86-64-linux-gnu=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "a134b0319a82d14581b3a14820d2832af4ec9778ed8b9b4ddaeecfb0555ec325"
+      },
+      {
+        "spec": "gcc-13=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "7438ff160b020a74970672189ecae25d0ca650de6d7f543f12a3134192cffbd9"
+      },
+      {
+        "spec": "gcc-x86-64-linux-gnu=4:13.2.0-7ubuntu1",
+        "sha256": "72e79089a10e381360bfc6f03c5e5d8c2ff177d6dbac2cd7ffb3cc1383f57591"
+      },
+      {
+        "spec": "gcc=4:13.2.0-7ubuntu1",
+        "sha256": "0e0bb8b25153ed1c44ab92bc219eed469fcb5820c5c0bc6454b2fd366a33d3ee"
+      },
+      {
+        "spec": "icu-devtools=74.2-1ubuntu3.3",
+        "sha256": "a700b7f36d53cfd5dfcab2701c35537736229dab4490e02c30d781881c9092f7"
+      },
+      {
+        "spec": "iperf3=3.16-1build2",
+        "sha256": "33659f1b60346439ae6ce808c567563c4a0be8a63a22e08ee12f0392e669d72f"
+      },
+      {
+        "spec": "jq=1.7.1-3ubuntu0.24.04.3",
+        "sha256": "da7ab71a9a6f83fa43578bc73cb04c215c5d505cdd49e3a50d488d439d7cafbf"
+      },
+      {
+        "spec": "libasan8=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "8321aac6230fa1da320e76eb6288b7436164624aec449ed3933ea6c4cc86daac"
+      },
+      {
+        "spec": "libatomic1=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "fe49cbbc7be753528380c724a8eef5f1e31dffa9221f692c5069048d81c7449d"
+      },
+      {
+        "spec": "libbinutils=2.42-4ubuntu2.11",
+        "sha256": "db89b9cbe748872d98619c7b24adcf5c4ec2ea71f10e4695c2d0ffef7c52412b"
+      },
+      {
+        "spec": "libcc1-0=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "454456436ca767817a860557263d7cc2489f0a410f03efff4c0bb236d579ec09"
+      },
+      {
+        "spec": "libctf-nobfd0=2.42-4ubuntu2.11",
+        "sha256": "989d5582b6aa676c0294e57f5ce2eb5fec5b015af9c487596ba67227deda49ac"
+      },
+      {
+        "spec": "libctf0=2.42-4ubuntu2.11",
+        "sha256": "d2b4a3a616f6e2ab84746c3d4cae97a01155121337a830807594f515fccffc70"
+      },
+      {
+        "spec": "libdpkg-perl=1.22.6ubuntu6.6",
+        "sha256": "db57f9f0608f78001b5f468e03541fdb88b7e30a07b46d0bcdb57a916a6e8c11"
+      },
+      {
+        "spec": "libgc-dev=1:8.2.6-1build1",
+        "sha256": "e5d9a3129688bcf6722c381561aeef1c938e7a70bcade830c04c04e55cfa0744"
+      },
+      {
+        "spec": "libgc1=1:8.2.6-1build1",
+        "sha256": "67d4d83f1c7f3bc240d44f4d9133e08d0da3e5069e50e6dd15ea998af7bccd06"
+      },
+      {
+        "spec": "libgcc-13-dev=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "cd689db2691edaa10f37329307292796bb599e722e0505c79e14caaa1fe9a93a"
+      },
+      {
+        "spec": "libgmp-dev=2:6.3.0+dfsg-2ubuntu6.1",
+        "sha256": "a9847b5ecfff791a46cb198f29a06d9d23a20afdfdd434812f2b44ccfb61d46a"
+      },
+      {
+        "spec": "libgmpxx4ldbl=2:6.3.0+dfsg-2ubuntu6.1",
+        "sha256": "6f59344240b6dc139ed23ef236b8aa146e5d25e23aa90e79f814e2e4cc4b5752"
+      },
+      {
+        "spec": "libgomp1=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "e8a95ec58125b4933597f30ff56c2ae10edf90f287262e366d4b6edea3019144"
+      },
+      {
+        "spec": "libgprofng0=2.42-4ubuntu2.11",
+        "sha256": "2c11ce1f8344de57a86e8a351fa74984d53b426486bb14b93420d5aa8ac0e4b0"
+      },
+      {
+        "spec": "libhwasan0=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "2195318cfe68fe16b601913ef7b33c9a900372f57861643fdc9ae6fef84534cd"
+      },
+      {
+        "spec": "libicu-dev=74.2-1ubuntu3.3",
+        "sha256": "a004ed336d9505b49be4f2b02da1f0a4f624b19d64e4d0e6d5bac6c4f62de971"
+      },
+      {
+        "spec": "libicu74=74.2-1ubuntu3.3",
+        "sha256": "8f7ffb2b03dbad52edd6244b80ea17a08c6ac72852a0755c799cfa0ad29548d0"
+      },
+      {
+        "spec": "libiperf0=3.16-1build2",
+        "sha256": "75b5cdbeb48fa7798b1d3e5c80f74b0d4ea42b4c5bfa7c8129f808336bf173f9"
+      },
+      {
+        "spec": "libisl23=0.26-3build1.1",
+        "sha256": "4e040926e50fb961fae9bf95660189d468336a4a17bc321872c434fc8f777e7f"
+      },
+      {
+        "spec": "libitm1=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "1fca498129dd3510294809d77ee754f72a9de281111200e9b7b9a5adf37faa9f"
+      },
+      {
+        "spec": "libjq1=1.7.1-3ubuntu0.24.04.3",
+        "sha256": "57b6846719ac84caf7b3949f98d0f9177bba5eb7c13d23d13cdb301efbd4eeff"
+      },
+      {
+        "spec": "liblsan0=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "dc0c2a1a053e833ba4d71e1ec2ba4244fe301761ad4a91d6725f927a52d86a14"
+      },
+      {
+        "spec": "libmpc3=1.3.1-1build1.1",
+        "sha256": "cebe6098bb3d66fdacac9dc6fe406a651216d9c00f27c3f9c159d15d96cdf864"
+      },
+      {
+        "spec": "libpcre2-16-0=10.42-4ubuntu2.2",
+        "sha256": "a6365e17d88d5fb6223fe2b8cb4c8c65425aeac056e1a212a0151c95e83edf38"
+      },
+      {
+        "spec": "libpcre2-32-0=10.42-4ubuntu2.2",
+        "sha256": "8415cabfaad4fce8633538d93f81f22ee1cef7b74dd7b323741424d17b10d898"
+      },
+      {
+        "spec": "libpcre2-dev=10.42-4ubuntu2.2",
+        "sha256": "572714fe3fbe1b49ffb4c5a483223c663a51948e0d8590add1620917326f3d21"
+      },
+      {
+        "spec": "libpcre2-posix3=10.42-4ubuntu2.2",
+        "sha256": "90e4f67c2ce096716520ce190d7ae642714ddf692947bbe66e26272ace3cdf8d"
+      },
+      {
+        "spec": "libpkgconf3=1.8.1-2build1",
+        "sha256": "fc3a57e8f931ec06cb7c51acc56878f1fec247ff02a7adcab26905c2faeb2792"
+      },
+      {
+        "spec": "libquadmath0=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "dc8f0ca542e09d662f29370c8393c016440dd4bc5c996c5fcc19f632b63ce3b0"
+      },
+      {
+        "spec": "libruby3.2=3.2.3-1ubuntu0.24.04.9",
+        "sha256": "d78acc7e277aa74b5eb44851e02c7812ba254ab25c44840e6b8a06ae84d1d950"
+      },
+      {
+        "spec": "libruby=1:3.2~ubuntu1",
+        "sha256": "73aa1a6a68c054b0cb7bef6dd8730f0d569849a5f295e9d42dce5e69c1798a18"
+      },
+      {
+        "spec": "libsctp1=1.0.19+dfsg-2build1",
+        "sha256": "744b9178739db560cc7eb8da41ac58798443b4ec9227bc3ccea66d8b527f69b9"
+      },
+      {
+        "spec": "libsframe1=2.42-4ubuntu2.11",
+        "sha256": "e0bde78ba820853f76a9a7a8748ba8442f35b7d777a6a37c1bf29cbf203fefc0"
+      },
+      {
+        "spec": "libssl-dev=3.0.13-0ubuntu3.18",
+        "sha256": "a45c99ce55d665a421ad64762bd9d764c6036e0c88fe8355108522497989e74e"
+      },
+      {
+        "spec": "libssl3t64=3.0.13-0ubuntu3.18",
+        "sha256": "c2c941886904b537c1ce781eb0f6a4ff212c57daa699a1c721863693422049b9"
+      },
+      {
+        "spec": "libstdc++-13-dev=13.3.0-6ubuntu2~24.04.1",
+        "sha256": "ee5633e863e19c3381ed97842ce35ed32ede96a3d1ae4e94c051d3036fe21347"
+      },
+      {
+        "spec": "libtsan2=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "8cbcc9b3ae5ef23b449383d47a9035b27596e307d7dce7df9b83d47a7acd1d91"
+      },
+      {
+        "spec": "libubsan1=14.2.0-4ubuntu2~24.04.1",
+        "sha256": "a16dea3abe2dcac99bcfae27e7e5672fde64573c3c170dcb0cd55631238f9814"
+      },
+      {
+        "spec": "libxml2-dev=2.9.14+dfsg-1.3ubuntu3.10",
+        "sha256": "4cf2446fb0d658e26791f308effc29f8c21befa6460003550f4fa9996d28d3ee"
+      },
+      {
+        "spec": "libyaml-dev=0.2.5-1build1",
+        "sha256": "3df9f1cb482eb008460fb8950bb86df1f0d691230dc9174483ca313f80d424c8"
+      },
+      {
+        "spec": "lto-disabled-list=47",
+        "sha256": "cac0f63c88188f376bb4df10a2af2b49a607bbef97a57db50ed58f678c21eee9"
+      },
+      {
+        "spec": "make=4.3-4.1build2",
+        "sha256": "1fe6a815b56c7b6e9ce4086a363f09444bbd0a0d30e230c453d0b78e44b57a99"
+      },
+      {
+        "spec": "openssl=3.0.13-0ubuntu3.18",
+        "sha256": "613feb6d98ad1d1b11738063dd075c4d1695295f4fe62e6b28ea020bedb534cd"
+      },
+      {
+        "spec": "pkg-config=1.8.1-2build1",
+        "sha256": "16bda455d9216da31ad55d72df5a7380cb9d5ac32a2393941cab262a4e5b526f"
+      },
+      {
+        "spec": "pkgconf-bin=1.8.1-2build1",
+        "sha256": "7a812f05ee1610154b433e2ad54f6e4163fcbb306b9fb31afe959afb2e5e1545"
+      },
+      {
+        "spec": "pkgconf=1.8.1-2build1",
+        "sha256": "834a58031069d97d7cfb8b2f5bfd5effc69cecf7f30cc362071875f1f8dc1828"
+      },
+      {
+        "spec": "rake=13.0.6-3",
+        "sha256": "2ebe2591a30542c28d6bc6c8be638ab61cc1295875f364385ade895b23f8492d"
+      },
+      {
+        "spec": "ruby-net-telnet=0.2.0-1",
+        "sha256": "ece1fdca00a6a9565a4e425e13cfb320b247280a71d44e11bfee28fd6a7df2b5"
+      },
+      {
+        "spec": "ruby-rubygems=3.4.20-1",
+        "sha256": "9cb6041d902b74fd6e9373b24922e788bc2d1ed4360705ca6b53945d67b32087"
+      },
+      {
+        "spec": "ruby-sdbm=1.0.0-5build4",
+        "sha256": "102edbeafb3cc21d00e97c55c0c1b2651ef57913e6966b45d286361f2ddd2f5c"
+      },
+      {
+        "spec": "ruby-webrick=1.8.1-1ubuntu0.2",
+        "sha256": "7275a9563e0cd328f6043fc0360886c522b253f280e309a1864549bea8f25d88"
+      },
+      {
+        "spec": "ruby-xmlrpc=0.3.2-2",
+        "sha256": "9690c5b65b147d22f2b90dbb694c5d2af81ffa68f1a58f094e2afb91f3b20c3c"
+      },
+      {
+        "spec": "ruby3.2=3.2.3-1ubuntu0.24.04.9",
+        "sha256": "e667044e5971efa09ebddeeb874201968c79e1396e94356a3fee4494a1dd7e3b"
+      },
+      {
+        "spec": "ruby=1:3.2~ubuntu1",
+        "sha256": "b4e5390889e4502ce1e88ea016c5fe1ddf2cc4886df5b0652c0dd1eb06fbbf3a"
+      },
+      {
+        "spec": "rubygems-integration=1.18",
+        "sha256": "67b466d6297adeae37786a123ad029153961c4cbdcdd6cf50a6e6964e2d37342"
+      },
+      {
+        "spec": "zlib1g-dev=1:1.3.dfsg-3.1ubuntu2.3",
+        "sha256": "419902a649e1078f24596cdf31ced9c839519828790f59888056fcdcd58e8a28"
+      }
+    ]
+  },
+  "image": {
+    "slug": "ubuntu-24-04-x64",
+    "id": 255376831,
+    "name": "Ubuntu 24.04 (LTS) x64",
+    "kernel": "6.8.0-149-generic"
+  },
+  "prices": {
+    "s-1vcpu-512mb-10gb": {
+      "hourly_usd": 0.00595,
+      "monthly_usd": 4
+    },
+    "s-4vcpu-8gb-intel": {
+      "hourly_usd": 0.08333,
+      "monthly_usd": 56
+    },
+    "s-8vcpu-16gb-intel": {
+      "hourly_usd": 0.16667,
+      "monthly_usd": 112
+    }
+  },
+  "target_host": "== uname\nLinux amber-capacity-h2f6ss-202612080146-p1-target-exp202612080446 6.8.0-149-generic #149-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:21:10 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux\n== os-release\nPRETTY_NAME=\"Ubuntu 24.04.5 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nVERSION=\"24.04.5 LTS (Noble Numbat)\"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\nHOME_URL=\"https://www.ubuntu.com/\"\nSUPPORT_URL=\"https://help.ubuntu.com/\"\nBUG_REPORT_URL=\"https://bugs.launchpad.net/ubuntu/\"\nPRIVACY_POLICY_URL=\"https://www.ubuntu.com/legal/terms-and-policies/privacy-policy\"\nUBUNTU_CODENAME=noble\nLOGO=ubuntu-logo\n== lscpu\nArchitecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           40 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  1\nOn-line CPU(s) list:                     0\nVendor ID:                               GenuineIntel\nBIOS Vendor ID:                          QEMU\nModel name:                              DO-Regular\nBIOS Model name:                         pc-i440fx-6.1  CPU @ 2.0GHz\nBIOS CPU family:                         1\nCPU family:                              6\nModel:                                   79\nThread(s) per core:                      1\nCore(s) per socket:                      1\nSocket(s):                               1\nStepping:                                1\nBogoMIPS:                                3990.62\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss syscall nx rdtscp lm constant_tsc rep_good nopl xtopology cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault pti ssbd ibrs ibpb tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap xsaveopt arat vnmi md_clear\nVirtualization:                          VT-x\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               32 KiB (1 instance)\nL1i cache:                               32 KiB (1 instance)\nL2 cache:                                4 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0\nVulnerability Gather data sampling:      Not affected\nVulnerability Indirect target selection: Mitigation; Aligned branch/return thunks\nVulnerability Itlb multihit:             KVM: Mitigation: VMX disabled\nVulnerability L1tf:                      Mitigation; PTE Inversion; VMX conditional cache flushes, SMT disabled\nVulnerability Mds:                       Mitigation; Clear CPU buffers; SMT Host state unknown\nVulnerability Meltdown:                  Mitigation; PTI\nVulnerability Mmio stale data:           Vulnerable: Clear CPU buffers attempted, no microcode; SMT Host state unknown\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Retpolines; IBPB conditional; IBRS_FW; STIBP disabled; RSB filling; PBRSB-eIBRS Not affected; BHI Retpoline\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n== meminfo\nMemTotal:         469220 kB\nMemFree:           30580 kB\nMemAvailable:     311652 kB\nBuffers:            8380 kB\nCached:           260688 kB\n",
+  "loadgen_host": "== uname\nLinux amber-capacity-h2f6ss-202612080146-p1-loadgen-exp202612080446 6.8.0-149-generic #149-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:21:10 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux\n== os-release\nPRETTY_NAME=\"Ubuntu 24.04.5 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nVERSION=\"24.04.5 LTS (Noble Numbat)\"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\nHOME_URL=\"https://www.ubuntu.com/\"\nSUPPORT_URL=\"https://help.ubuntu.com/\"\nBUG_REPORT_URL=\"https://bugs.launchpad.net/ubuntu/\"\nPRIVACY_POLICY_URL=\"https://www.ubuntu.com/legal/terms-and-policies/privacy-policy\"\nUBUNTU_CODENAME=noble\nLOGO=ubuntu-logo\n== lscpu\nArchitecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           40 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  8\nOn-line CPU(s) list:                     0-7\nVendor ID:                               GenuineIntel\nBIOS Vendor ID:                          QEMU\nModel name:                              DO-Premium-Intel\nBIOS Model name:                         pc-i440fx-6.1  CPU @ 2.0GHz\nBIOS CPU family:                         1\nCPU family:                              6\nModel:                                   85\nThread(s) per core:                      1\nCore(s) per socket:                      8\nSocket(s):                               1\nStepping:                                7\nBogoMIPS:                                3990.62\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault ssbd ibrs ibpb ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb xsaveopt xsavec xgetbv1 arat vnmi pku ospke arch_capabilities\nVirtualization:                          VT-x\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               256 KiB (8 instances)\nL1i cache:                               256 KiB (8 instances)\nL2 cache:                                32 MiB (8 instances)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-7\nVulnerability Gather data sampling:      Unknown: Dependent on hypervisor status\nVulnerability Indirect target selection: Mitigation; Aligned branch/return thunks\nVulnerability Itlb multihit:             KVM: Mitigation: VMX disabled\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Vulnerable: Clear CPU buffers attempted, no microcode; SMT Host state unknown\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Mitigation; Enhanced IBRS\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI SW loop, KVM SW loop\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n== meminfo\nMemTotal:       16375612 kB\nMemFree:         7976600 kB\nMemAvailable:   15459000 kB\nBuffers:          199464 kB\nCached:          7065148 kB\n",
+  "cell": {
+    "transport": "T2",
+    "dependency_chain": "D-new-9",
+    "payload": "P0",
+    "connections": 16,
+    "routes": "R1002",
+    "binary": "after",
+    "env_tag": "after",
+    "kx": "mlkem",
+    "http2_server": true,
+    "streams": 1,
+    "tls_groups": [
+      "X25519MLKEM768",
+      "X25519"
+    ],
+    "kind": "throughput",
+    "name": "T2-Dnew9-P0-C16-S1-R1002-after-KXmlkem"
+  },
+  "run_dir": "/opt/amber-bench/results/cells/T2-Dnew9-P0-C16-S1-R1002-after-KXmlkem/pair1-run1",
+  "server_pid": 8257,
+  "server_arguments": [
+    "--host=10.160.0.4",
+    "--port=41019",
+    "--gc-stats=/var/lib/amber-bench/gc.tsv",
+    "--filler-routes=1000",
+    "--shadowed-routes=0",
+    "--tls-key=/opt/amber-bench/tls/key.pem",
+    "--tls-cert=/opt/amber-bench/tls/cert.pem",
+    "--http2",
+    "--max-concurrent-streams=256",
+    "--tls-groups=X25519MLKEM768,X25519"
+  ],
+  "measured_window_utc": [
+    "2026-12-08T02:12:52.048Z",
+    "2026-12-08T02:13:58.418Z"
+  ],
+  "measured_seconds": 60,
+  "load_tool": "h2load",
+  "oha_command": null,
+  "h2load_command": [
+    "/opt/amber-bench/h2tools/bin/h2load",
+    "-D",
+    "60",
+    "-c",
+    "16",
+    "-m",
+    "1",
+    "-t",
+    "4",
+    "--groups=*X25519MLKEM768:*X25519:P-256",
+    "--log-file=/tmp/h2load-<run>.log",
+    "https://10.160.0.4:41019/bench/filler/0/1"
+  ],
+  "handshake_command": null
+}

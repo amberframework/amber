@@ -1,0 +1,78 @@
+2026-12-08T02:01:28Z pair1 serving before --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 before (pid 3993); warmup T1-Dnew9-P0-C16-R1002-before-KXmlkem
+2026-12-08T02:03:14Z pair1 T1-Dnew9-P0-C16-R1002-before-KXmlkem pair1-run1 rps=28808 requests=1729016 statuses={"200"=>1729016} errors={}
+2026-12-08T02:04:32Z pair1 T1-Dnew9-P1-C16-R1002-before-KXmlkem pair1-run1 rps=14197 requests=852053 statuses={"200"=>852053} errors={}
+2026-12-08T02:05:54Z pair1 T2-Dnew9-P0-C16-S1-R1002-before-KXmlkem pair1-run1 rps=28309 requests=1698513 statuses={"200"=>1698513} errors={}
+2026-12-08T02:07:03Z pair1 T2-Dnew9-P1-C16-S1-R1002-before-KXmlkem pair1-run1 rps=15268 requests=916074 statuses={"200"=>916074} errors={}
+2026-12-08T02:08:35Z pair1 T2-Dnew9-P0-C16-S10-R1002-before-KXmlkem pair1-run1 rps=102269 requests=6136130 statuses={"200"=>6136130} errors={}
+2026-12-08T02:09:43Z pair1 T2-Dnew9-P1-C16-S10-R1002-before-KXmlkem pair1-run1 rps=20664 requests=1239830 statuses={"200"=>1239830} errors={}
+2026-12-08T02:09:46Z pair1 serving after --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 after (pid 8257); warmup T1-Dnew9-P0-C16-R1002-after-KXmlkem
+2026-12-08T02:11:34Z pair1 T1-Dnew9-P0-C16-R1002-after-KXmlkem pair1-run1 rps=25373 requests=1522792 statuses={"200"=>1522792} errors={}
+2026-12-08T02:12:51Z pair1 T1-Dnew9-P1-C16-R1002-after-KXmlkem pair1-run1 rps=13699 requests=822195 statuses={"200"=>822195} errors={}
+2026-12-08T02:14:13Z pair1 T2-Dnew9-P0-C16-S1-R1002-after-KXmlkem pair1-run1 rps=26015 requests=1560909 statuses={"200"=>1560909} errors={}
+2026-12-08T02:15:22Z pair1 T2-Dnew9-P1-C16-S1-R1002-after-KXmlkem pair1-run1 rps=14824 requests=889427 statuses={"200"=>889427} errors={}
+2026-12-08T02:16:52Z pair1 T2-Dnew9-P0-C16-S10-R1002-after-KXmlkem pair1-run1 rps=94063 requests=5643800 statuses={"200"=>5643800} errors={}
+2026-12-08T02:18:05Z pair1 T2-Dnew9-P1-C16-S10-R1002-after-KXmlkem pair1-run1 rps=24191 requests=1451460 statuses={"200"=>1451460} errors={}
+2026-12-08T02:18:08Z pair1 serving before --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 before (pid 12553); warmup T1-Dnew9-P1-C16-R1002-before-KXmlkem
+2026-12-08T02:19:40Z pair1 T1-Dnew9-P1-C16-R1002-before-KXmlkem pair1-run2 rps=15152 requests=909307 statuses={"200"=>909307} errors={}
+2026-12-08T02:21:09Z pair1 T2-Dnew9-P0-C16-S1-R1002-before-KXmlkem pair1-run2 rps=27276 requests=1636556 statuses={"200"=>1636556} errors={}
+2026-12-08T02:22:21Z pair1 T2-Dnew9-P1-C16-S1-R1002-before-KXmlkem pair1-run2 rps=14555 requests=873327 statuses={"200"=>873327} errors={}
+2026-12-08T02:23:59Z pair1 T2-Dnew9-P0-C16-S10-R1002-before-KXmlkem pair1-run2 rps=107573 requests=6454400 statuses={"200"=>6454400} errors={}
+2026-12-08T02:25:07Z pair1 T2-Dnew9-P1-C16-S10-R1002-before-KXmlkem pair1-run2 rps=22528 requests=1351690 statuses={"200"=>1351690} errors={}
+2026-12-08T02:25:10Z pair1 serving after --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 after (pid 15981); warmup T1-Dnew9-P0-C16-R1002-after-KXmlkem
+2026-12-08T02:26:56Z pair1 T1-Dnew9-P0-C16-R1002-after-KXmlkem pair1-run2 rps=28608 requests=1716810 statuses={"200"=>1716810} errors={}
+2026-12-08T02:28:15Z pair1 T1-Dnew9-P1-C16-R1002-after-KXmlkem pair1-run2 rps=15116 requests=907228 statuses={"200"=>907228} errors={}
+2026-12-08T02:29:38Z pair1 T2-Dnew9-P0-C16-S1-R1002-after-KXmlkem pair1-run2 rps=29266 requests=1755960 statuses={"200"=>1755960} errors={}
+2026-12-08T02:30:46Z pair1 T2-Dnew9-P1-C16-S1-R1002-after-KXmlkem pair1-run2 rps=13614 requests=816850 statuses={"200"=>816850} errors={}
+2026-12-08T02:32:21Z pair1 T2-Dnew9-P0-C16-S10-R1002-after-KXmlkem pair1-run2 rps=97889 requests=5873350 statuses={"200"=>5873350} errors={}
+2026-12-08T02:33:34Z pair1 T2-Dnew9-P1-C16-S10-R1002-after-KXmlkem pair1-run2 rps=22610 requests=1356600 statuses={"200"=>1356600} errors={}
+2026-12-08T02:33:37Z pair1 serving before --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 before (pid 20291); warmup T1-Dnew9-P0-C16-R1002-before-KXmlkem
+2026-12-08T02:35:24Z pair1 T1-Dnew9-P0-C16-R1002-before-KXmlkem pair1-run2 rps=30309 requests=1819016 statuses={"200"=>1819016} errors={}
+2026-12-08T02:36:51Z pair1 T2-Dnew9-P0-C16-S1-R1002-before-KXmlkem pair1-run3 rps=28745 requests=1724709 statuses={"200"=>1724709} errors={}
+2026-12-08T02:38:03Z pair1 T2-Dnew9-P1-C16-S1-R1002-before-KXmlkem pair1-run3 rps=15821 requests=949269 statuses={"200"=>949269} errors={}
+2026-12-08T02:39:51Z pair1 T2-Dnew9-P0-C16-S10-R1002-before-KXmlkem pair1-run3 rps=106950 requests=6417010 statuses={"200"=>6417010} errors={}
+2026-12-08T02:41:05Z pair1 T2-Dnew9-P1-C16-S10-R1002-before-KXmlkem pair1-run3 rps=24379 requests=1462720 statuses={"200"=>1462720} errors={}
+2026-12-08T02:41:07Z pair1 serving after --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 after (pid 23899); warmup T1-Dnew9-P0-C16-R1002-after-KXmlkem
+2026-12-08T02:42:53Z pair1 T1-Dnew9-P0-C16-R1002-after-KXmlkem pair1-run3 rps=29731 requests=1784145 statuses={"200"=>1784145} errors={}
+2026-12-08T02:44:11Z pair1 T1-Dnew9-P1-C16-R1002-after-KXmlkem pair1-run3 rps=14286 requests=857309 statuses={"200"=>857309} errors={}
+2026-12-08T02:45:40Z pair1 T2-Dnew9-P0-C16-S1-R1002-after-KXmlkem pair1-run3 rps=27918 requests=1675059 statuses={"200"=>1675059} errors={}
+2026-12-08T02:46:52Z pair1 T2-Dnew9-P1-C16-S1-R1002-after-KXmlkem pair1-run3 rps=14195 requests=851724 statuses={"200"=>851724} errors={}
+2026-12-08T02:48:53Z pair1 T2-Dnew9-P0-C16-S10-R1002-after-KXmlkem pair1-run3 rps=102522 requests=6151340 statuses={"200"=>6151340} errors={}
+2026-12-08T02:50:06Z pair1 T2-Dnew9-P1-C16-S10-R1002-after-KXmlkem pair1-run3 rps=23925 requests=1435510 statuses={"200"=>1435510} errors={}
+2026-12-08T02:50:08Z pair1 serving before --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 before (pid 28271); warmup T1-Dnew9-P0-C16-R1002-before-KXmlkem
+2026-12-08T02:51:55Z pair1 T1-Dnew9-P0-C16-R1002-before-KXmlkem pair1-run3 rps=30204 requests=1812522 statuses={"200"=>1812522} errors={}
+2026-12-08T02:53:12Z pair1 T1-Dnew9-P1-C16-R1002-before-KXmlkem pair1-run3 rps=15209 requests=912728 statuses={"200"=>912728} errors={}
+2026-12-08T02:54:23Z pair1 T2-Dnew9-P1-C16-S1-R1002-before-KXmlkem pair1-run4 rps=15416 requests=924954 statuses={"200"=>924954} errors={}
+2026-12-08T02:56:24Z pair1 T2-Dnew9-P0-C16-S10-R1002-before-KXmlkem pair1-run4 rps=100672 requests=6040290 statuses={"200"=>6040290} errors={}
+2026-12-08T02:57:32Z pair1 T2-Dnew9-P1-C16-S10-R1002-before-KXmlkem pair1-run4 rps=25651 requests=1539060 statuses={"200"=>1539060} errors={}
+2026-12-08T02:57:35Z pair1 serving after --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 after (pid 31943); warmup T1-Dnew9-P0-C16-R1002-after-KXmlkem
+2026-12-08T02:59:20Z pair1 T1-Dnew9-P0-C16-R1002-after-KXmlkem pair1-run4 rps=30658 requests=1839874 statuses={"200"=>1839874} errors={}
+2026-12-08T03:00:38Z pair1 T1-Dnew9-P1-C16-R1002-after-KXmlkem pair1-run4 rps=13401 requests=804296 statuses={"200"=>804296} errors={}
+2026-12-08T03:02:00Z pair1 T2-Dnew9-P0-C16-S1-R1002-after-KXmlkem pair1-run4 rps=27110 requests=1626623 statuses={"200"=>1626623} errors={}
+2026-12-08T03:03:09Z pair1 T2-Dnew9-P1-C16-S1-R1002-after-KXmlkem pair1-run4 rps=14690 requests=881420 statuses={"200"=>881420} errors={}
+2026-12-08T03:04:52Z pair1 T2-Dnew9-P0-C16-S10-R1002-after-KXmlkem pair1-run4 rps=99463 requests=5967750 statuses={"200"=>5967750} errors={}
+2026-12-08T03:06:01Z pair1 T2-Dnew9-P1-C16-S10-R1002-after-KXmlkem pair1-run4 rps=23575 requests=1414480 statuses={"200"=>1414480} errors={}
+2026-12-08T03:06:04Z pair1 serving before --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 before (pid 36330); warmup T1-Dnew9-P0-C16-R1002-before-KXmlkem
+2026-12-08T03:07:49Z pair1 T1-Dnew9-P0-C16-R1002-before-KXmlkem pair1-run4 rps=29631 requests=1778774 statuses={"200"=>1778774} errors={}
+2026-12-08T03:09:07Z pair1 T1-Dnew9-P1-C16-R1002-before-KXmlkem pair1-run4 rps=14342 requests=860778 statuses={"200"=>860778} errors={}
+2026-12-08T03:10:30Z pair1 T2-Dnew9-P0-C16-S1-R1002-before-KXmlkem pair1-run4 rps=27433 requests=1645998 statuses={"200"=>1645998} errors={}
+2026-12-08T03:12:10Z pair1 T2-Dnew9-P0-C16-S10-R1002-before-KXmlkem pair1-run5 rps=104942 requests=6296500 statuses={"200"=>6296500} errors={}
+2026-12-08T03:13:19Z pair1 T2-Dnew9-P1-C16-S10-R1002-before-KXmlkem pair1-run5 rps=25620 requests=1537180 statuses={"200"=>1537180} errors={}
+2026-12-08T03:13:22Z pair1 serving after --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 after (pid 40112); warmup T1-Dnew9-P0-C16-R1002-after-KXmlkem
+2026-12-08T03:15:07Z pair1 T1-Dnew9-P0-C16-R1002-after-KXmlkem pair1-run5 rps=29996 requests=1800201 statuses={"200"=>1800201} errors={}
+2026-12-08T03:16:24Z pair1 T1-Dnew9-P1-C16-R1002-after-KXmlkem pair1-run5 rps=13322 requests=799488 statuses={"200"=>799488} errors={}
+2026-12-08T03:17:47Z pair1 T2-Dnew9-P0-C16-S1-R1002-after-KXmlkem pair1-run5 rps=27655 requests=1659294 statuses={"200"=>1659294} errors={}
+2026-12-08T03:18:57Z pair1 T2-Dnew9-P1-C16-S1-R1002-after-KXmlkem pair1-run5 rps=14488 requests=869272 statuses={"200"=>869272} errors={}
+2026-12-08T03:20:46Z pair1 T2-Dnew9-P0-C16-S10-R1002-after-KXmlkem pair1-run5 rps=83740 requests=5024370 statuses={"200"=>5024370} errors={}
+2026-12-08T03:21:55Z pair1 T2-Dnew9-P1-C16-S10-R1002-after-KXmlkem pair1-run5 rps=21336 requests=1280160 statuses={"200"=>1280160} errors={}
+2026-12-08T03:21:58Z pair1 serving before --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 before (pid 44491); warmup T1-Dnew9-P0-C16-R1002-before-KXmlkem
+2026-12-08T03:23:45Z pair1 T1-Dnew9-P0-C16-R1002-before-KXmlkem pair1-run5 rps=11925 requests=716148 statuses={"200"=>716148} errors={}
+2026-12-08T03:25:03Z pair1 T1-Dnew9-P1-C16-R1002-before-KXmlkem pair1-run5 rps=9104 requests=546527 statuses={"200"=>546527} errors={}
+2026-12-08T03:26:24Z pair1 T2-Dnew9-P0-C16-S1-R1002-before-KXmlkem pair1-run5 rps=10468 requests=628076 statuses={"200"=>628076} errors={}
+2026-12-08T03:27:32Z pair1 T2-Dnew9-P1-C16-S1-R1002-before-KXmlkem pair1-run5 rps=8040 requests=482429 statuses={"200"=>482429} errors={}
+2026-12-08T03:27:35Z pair1 profiling before --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 before with its frame-pointer build, pid 47506
+2026-12-08T03:28:24Z pair1 T1-Dnew9-P1-C16-R1002-before-KXmlkem profile written
+2026-12-08T03:29:14Z pair1 T2-Dnew9-P1-C16-S1-R1002-before-KXmlkem profile written
+2026-12-08T03:29:17Z pair1 profiling after --host=10.160.0.4 --port=41019 --gc-stats=/var/lib/amber-bench/gc.tsv --filler-routes=1000 --shadowed-routes=0 --tls-key=/opt/amber-bench/tls/key.pem --tls-cert=/opt/amber-bench/tls/cert.pem --http2 --max-concurrent-streams=256 --tls-groups=X25519MLKEM768,X25519 after with its frame-pointer build, pid 48399
+2026-12-08T03:30:08Z pair1 T1-Dnew9-P1-C16-R1002-after-KXmlkem profile written
+2026-12-08T03:30:58Z pair1 T2-Dnew9-P1-C16-S1-R1002-after-KXmlkem profile written
+2026-12-08T03:30:58Z pair1 all cells done
