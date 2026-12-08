@@ -110,4 +110,17 @@ describe Contributing::CheckDescriptionHasEverySection do
       5,
     ).perform.passed?.should be_true
   end
+
+  it "reads the line the prepare-pull-request skill tells authors to write" do
+    check(filled_description("5; prepare-pull-request skill version 3")).passed?.should be_true
+  end
+
+  it "reads a rules_version in code style" do
+    check(filled_description("5`")).passed?.should be_true
+    check(filled_description("`5`")).passed?.should be_true
+  end
+
+  it "reads the whole number, so 50 is not 5" do
+    check(filled_description("50")).list_of_details.first.should contain "says rules_version 50"
+  end
 end

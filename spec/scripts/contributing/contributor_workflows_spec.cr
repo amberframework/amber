@@ -81,4 +81,13 @@ describe "contributor-process workflows" do
     text = "    run: echo one\n    run: |\n      echo two\n      echo three\n    name: next\n"
     ContributorWorkflowsSpec.list_of_run_scripts(text).should eq ["echo one", "      echo two\n      echo three"]
   end
+
+  it "runs the gates for a comment only from the author, a member or a collaborator" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    text.should contain %(contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+  end
+
+  it "lets a running job finish, so later events cannot keep canceling the gates" do
+    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").should_not contain "cancel-in-progress: true"
+  end
 end

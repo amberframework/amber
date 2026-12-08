@@ -36,10 +36,10 @@ Everything else (links, logs, traces, line-by-line evidence, decisions already m
 
 Work moves through four states, shown on the issue and its pull request: **Ready** (open and confirmed by a maintainer, with no assignee and no `claimed` label), **Claimed**, **In review** and **Done**.
 
-- **Claim:** comment `/claim` on a line of its own on the issue (add "branch `fix/N-short-name`" on the next line if you like). A workflow assigns you, adds the `claimed` label and replies with what the claim means. When someone else holds the issue, it says who and changes nothing. Claim one item of a multi-item issue by naming it in the same comment.
+- **Claim:** comment `/claim` on a line of its own on the issue (add "branch `fix/N-short-name`" on the next line if you like). A workflow assigns you, adds the `claimed` label and replies with what the claim means. When someone else holds the issue, it says who and changes nothing. No reply after a few minutes means GitHub dropped the run: comment again. Claim one item of a multi-item issue by naming it in the same comment.
 - **Show progress:** open a draft pull request with `Closes #N` at your first commit. It appears on the issue at once, so nobody starts the same work.
 - **In review:** mark the pull request ready for review; the work is now **In review**. It is **Done** when the pull request merges.
-- **Release:** comment `/release` on a line of its own when you stop. The workflow removes you and the `claimed` label, and the issue is **Ready** again. A maintainer's `/release` releases any holder. Your branch stays, and the next person may build on it with credit.
+- **Release:** comment `/release` on a line of its own when you stop. The workflow removes you and the `claimed` label, and the issue is **Ready** again. A `/release` from a maintainer listed in [MAINTAINERS.md](../MAINTAINERS.md) releases any holder. Your branch stays, and the next person may build on it with credit.
 - **Stale claims:** after 7 days with no comment from the holder on the issue and no update to a pull request of theirs that links it, a workflow asks on the issue whether they are still working on it. After 7 more days with no answer, it releases the claim with a note. Nobody takes over a claim without that question asked in public first. ([Decision record 0002](../docs/decisions/0002-claims-lapse-after-two-quiet-weeks.md))
 
 ## Sizing
@@ -135,16 +135,22 @@ Anything the project must trust runs in CI the project controls; anything that o
 | A claim someone else holds | **Prompt:** `/claim` on a held issue is refused with the holder's name | the workflow's reply on the issue |
 | Stale claims | **Prompt:** the daily workflow asks the holder after 7 quiet days and releases the claim 7 days after an unanswered question | comments on the issue |
 | Size the work | **Judgment:** the answers need evidence a person weighs; the take-work skill writes the table | the sizing comment on the issue |
-| Link the issue | **Gate:** `contributor-process/issue-linked` fails until the description says `Closes #N` for an open issue, or `No issue: <why>`; whether that reason holds is a maintainer's **judgment** | the pull request's checks |
+| Link the issue | **Gate:** `contributor-process/issue-linked` fails until the description says `Closes #N` for an open issue (at most 10), or `No issue: <why>`; whether that reason holds is a maintainer's **judgment** | the pull request's checks |
 | Fill in the template | **Gate:** `contributor-process/description` fails until every section is filled in and the rules version is current | the pull request's checks |
-| The author's gate (pre-review) | **Gate:** `contributor-process/author-gate` fails until the author's newest pre-review result names the current head, the current rules version and `Verdict: READY`. The result is the author's own report: the gate shows it was given for this commit, CI and review show whether it is true | the pull request's checks; the pre-review comment |
+| The author's gate (pre-review) | **Gate:** `contributor-process/author-gate` fails until the newest pre-review result from the author, or from a maintainer listed in MAINTAINERS.md, names the current head, the current rules version and `Verdict: READY`. It passes with "docs only" when every changed file is Markdown outside SECURITY.md's list. The result is a person's own report: the gate shows it was given for this commit, CI and review show whether it is true | the pull request's checks; the pre-review comment |
 | CI passes | **Gate:** the CI workflow's jobs | the pull request's checks |
-| An always-reviewed path changed | **Gate:** `contributor-process/maintainer-review` fails until a maintainer listed in [MAINTAINERS.md](../MAINTAINERS.md), other than the author, approves the current head with a GitHub review; or, when the author is a listed maintainer whose agent wrote the change, until that maintainer comments `Approved: <full head SHA>`. Whether the review beside such a comment is independent is a **judgment**, because the account is the same | the pull request's checks |
+| An always-reviewed path changed | **Gate:** `contributor-process/maintainer-review` fails until a maintainer listed in [MAINTAINERS.md](../MAINTAINERS.md), other than the author, approves the current head with a GitHub review; or, when the author is a listed maintainer (by hand, or through an agent under that account), until that maintainer comments `Approved: <full head SHA>`. A change of 300 files or more needs the same approval, because GitHub does not list them all. Whether the review beside such a comment is independent is a **judgment**, because the account is the same | the pull request's checks |
 | First pull request | **Prompt:** a comment naming the five checks, `/recheck` and the skills | the pull request's first comment |
 | Review verdict, MAJOR and MINOR | **Judgment:** a reviewer applies [`review_rules.yml`](../docs/contributing/review_rules.yml); the rules with a pattern also run in the pre-review scan | the review |
 | One concern per pull request | **Judgment:** what counts as one concern depends on the change | the review |
 
-A status runs again on every push and every edit of the description. After anything else (a claim, an approval, a new pre-review comment from someone other than the author), comment `/recheck` on the pull request. A pre-review comment from the author reruns the checks by itself. The statuses bind once a maintainer makes them required for `v2-dev` in the repository's branch rules. How the statuses are set: [decision record 0001](../docs/decisions/0001-pull-request-gates-are-statuses-set-from-v2-dev.md).
+A status runs again on every push and every edit of the description. A pre-review result posted by the author or a maintainer reruns them too. After anything else (a claim, an approving review, a later request for changes), comment `/recheck` on the pull request; it works for the author, members and collaborators. The statuses bind once a maintainer makes them required for `v2-dev` in the repository's branch rules. How the statuses are set: [decision record 0001](../docs/decisions/0001-pull-request-gates-are-statuses-set-from-v2-dev.md).
+
+Cases with their own rule:
+
+- **Opened before the process:** pull requests numbered up to 1629 pass `description` and `author-gate`. The other three statuses judge them like any other.
+- **A bot's pull request, or an author who stopped answering:** a maintainer listed in MAINTAINERS.md edits the description (a bot's gets `No issue: <why>`), runs pre-review on the head and posts the result.
+- **Two open pull requests on one commit:** a status belongs to the commit, so each gate passes only when it passes for both. Close one or push a new commit, then comment `/recheck`. Past three on one commit, every gate fails.
 
 ## Decisions
 

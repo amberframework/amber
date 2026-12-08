@@ -1,3 +1,4 @@
+require "./check_issue_is_linked"
 require "./gate_result"
 require "./github/issue"
 require "./linked_issues_in_description"
@@ -13,6 +14,9 @@ module Contributing
     end
 
     def perform : GateResult
+      if @linked_issues.links_too_many_issues?
+        return GateResult.new(CONTEXT, GateState::Failure, "Closes too many issues to check (see #{CheckIssueIsLinked::CONTEXT}).")
+      end
       unless @linked_issues.links_an_issue?
         if @linked_issues.states_why_no_issue_applies?
           return GateResult.new(CONTEXT, GateState::Success, "No issue to claim: the description states why.")

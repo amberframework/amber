@@ -11,7 +11,7 @@ module ContributingSpec
     getter comments_by_number = Hash(Int32, Array(Contributing::Github::Comment)).new { |hash, key| hash[key] = [] of Contributing::Github::Comment }
     getter timeline_events_by_number = Hash(Int32, Array(Contributing::Github::TimelineEvent)).new { |hash, key| hash[key] = [] of Contributing::Github::TimelineEvent }
     getter pull_requests_by_number = {} of Int32 => Contributing::Github::PullRequest
-    getter changed_files_by_number = Hash(Int32, Array(Contributing::Github::ChangedFile)).new { |hash, key| hash[key] = [] of Contributing::Github::ChangedFile }
+    getter changed_files_by_sha = Hash(String, Array(Contributing::Github::ChangedFile)).new { |hash, key| hash[key] = [] of Contributing::Github::ChangedFile }
     getter reviews_by_number = Hash(Int32, Array(Contributing::Github::Review)).new { |hash, key| hash[key] = [] of Contributing::Github::Review }
     getter list_of_logins_github_refuses_to_assign = [] of String
 
@@ -24,7 +24,11 @@ module ContributingSpec
     # Every status set: {sha, result}.
     getter list_of_statuses = [] of {String, Contributing::GateResult}
 
+    # Every issue number read, in order.
+    getter list_of_issue_numbers_read = [] of Int32
+
     def issue(number : Int32) : Contributing::Github::Issue
+      list_of_issue_numbers_read << number
       issues_by_number[number]? || raise Contributing::GithubRequestFailed.new(404, "GET issue #{number} answered 404")
     end
 
@@ -32,7 +36,11 @@ module ContributingSpec
       comments_by_number[number]
     end
 
+    # The issue whose timeline GitHub fails to answer for, if a spec sets one.
+    property issue_number_with_a_failing_timeline : Int32? = nil
+
     def list_of_timeline_events(number : Int32) : Array(Contributing::Github::TimelineEvent)
+      raise Contributing::GithubRequestFailed.new(502, "GET timeline of #{number} answered 502") if number == issue_number_with_a_failing_timeline
       timeline_events_by_number[number]
     end
 
@@ -44,8 +52,12 @@ module ContributingSpec
       pull_requests_by_number[number]? || raise Contributing::GithubRequestFailed.new(404, "GET pull request #{number} answered 404")
     end
 
-    def list_of_changed_files(number : Int32) : Array(Contributing::Github::ChangedFile)
-      changed_files_by_number[number]
+    def list_of_open_pull_requests_to(branch_name : String) : Array(Contributing::Github::PullRequest)
+      pull_requests_by_number.values.select { |pull_request| pull_request.state == "open" && pull_request.base.ref == branch_name }
+    end
+
+    def comparison_with_branch(branch_name : String, head_sha : String) : Contributing::Github::CommitComparison
+      Contributing::Github::CommitComparison.new(changed_files_by_sha[head_sha])
     end
 
     def list_of_reviews(number : Int32) : Array(Contributing::Github::Review)

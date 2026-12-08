@@ -57,4 +57,11 @@ describe Contributing::AlwaysReviewedPaths do
     paths.covers?("scripts/contributing/check_pull_request_gates.cr").should be_true
     paths.covers?("src/amber/router/router.cr").should be_false
   end
+
+  it "keeps the repository's listed files whose names have no dot or slash" do
+    paths = Contributing::AlwaysReviewedPaths.new(File.read(File.expand_path("../../../SECURITY.md", __DIR__)))
+    paths.covers?("Dockerfile").should be_true
+    paths.covers?("Makefile").should be_true
+    paths.list_of_patterns.should_not contain "ai_docs"
+  end
 end

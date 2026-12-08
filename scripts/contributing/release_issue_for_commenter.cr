@@ -2,7 +2,7 @@ require "./claim_rules"
 require "./github_connection"
 
 module Contributing
-  # When the holder of a claim, or a maintainer, comments `/release`,
+  # When the holder of a claim, or a listed maintainer, comments `/release`,
   # removes the holder (a maintainer's release removes every holder) and the
   # `claimed` label, and replies that the issue is open to anyone. Anyone
   # else gets a reply naming who may release it.

@@ -8,14 +8,15 @@
   an unanswered question. Five statuses on every pull request to `v2-dev`
   (`contributor-process/description`, `issue-linked`, `issue-claimed`,
   `author-gate`, `maintainer-review`) say what is missing; they bind once a
-  maintainer makes them required. New issues and first-time contributors'
-  pull requests get one comment naming the next step. Nothing in this entry
-  ships into applications.
+  maintainer makes them required. A change to Markdown files only, outside
+  `SECURITY.md`'s list, needs no pre-review result. New issues and first-time
+  contributors' pull requests get one comment naming the next step. Nothing in
+  this entry ships into applications.
 - **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
   covers reading an issue's thread before starting, claiming work (a `/claim`
-  comment), sizing, and how review works. New with it: a pull request template, `SECURITY.md`
-  (report through GitHub private vulnerability reporting), `MAINTAINERS.md`
-  (a change to a path `SECURITY.md` lists merges only with a listed
+  comment), sizing, and how review works. New with it: a pull request
+  template, `SECURITY.md` (report through GitHub private vulnerability
+  reporting), `MAINTAINERS.md` (a change to a path `SECURITY.md` lists merges only with a listed
   maintainer's recorded approval), `AGENTS.md`, a root `CONTRIBUTING.md`,
   `docs/decisions/`, and the review rules as data in
   `docs/contributing/review_rules.yml`. Six optional skills under

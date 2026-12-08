@@ -19,14 +19,16 @@ private def pre_review_comment(head : String = "a" * 40, rules_version : String 
 end
 
 private def check(list_of_comments : Array(Contributing::Github::Comment)) : Contributing::GateResult
-  Contributing::CheckAuthorGateIsReadyForHead.new(list_of_comments, "contributor", "a" * 40, 5).perform
+  Contributing::CheckAuthorGateIsReadyForHead.new(
+    list_of_comments, "contributor", "a" * 40, 5, Contributing::ListedMaintainers.new("| @maintainer | Maintainer |\n"), false,
+  ).perform
 end
 
 describe Contributing::CheckAuthorGateIsReadyForHead do
   it "passes the author's READY result for the current head and rules version" do
     result = check([pre_review_comment])
     result.passed?.should be_true
-    result.summary.should contain "author's report"
+    result.summary.should contain "@contributor's report"
   end
 
   it "fails when the author posted no result, naming the skill to run" do
@@ -35,7 +37,7 @@ describe Contributing::CheckAuthorGateIsReadyForHead do
     result.list_of_details.last.should contain ".claude/skills/pre-review/SKILL.md"
   end
 
-  it "fails a result someone other than the author posted" do
+  it "fails a result someone other than the author or a listed maintainer posted" do
     check([pre_review_comment(author_login: "someone-else")]).state.failure?.should be_true
   end
 
@@ -58,5 +60,15 @@ describe Contributing::CheckAuthorGateIsReadyForHead do
 
   it "judges the newest result, so a later NOT READY replaces an earlier READY" do
     check([pre_review_comment(id: 1_i64), pre_review_comment(verdict: "NOT READY (FAIL: 2)", id: 2_i64)]).state.failure?.should be_true
+  end
+
+  it "passes a listed maintainer's result, for a bot or an author who stopped answering" do
+    result = check([pre_review_comment(author_login: "maintainer")])
+    result.passed?.should be_true
+    result.summary.should contain "@maintainer's report"
+  end
+
+  it "reads a rules version followed by a semicolon" do
+    check([pre_review_comment(rules_version: "5; skill version 5")]).passed?.should be_true
   end
 end

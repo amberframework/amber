@@ -97,4 +97,12 @@ describe Contributing::RemindOrReleaseStaleClaims do
     sweep(connection)
     connection.list_of_writes.should be_empty
   end
+
+  it "reviews the other claims when GitHub fails on one, then raises naming it" do
+    connection = connection_with_claim(7)
+    connection.issues_by_number[11] = ContributingSpec.build_issue(11, list_of_assignee_logins: ["holder"], list_of_label_names: ["claimed"])
+    connection.issue_number_with_a_failing_timeline = 12
+    expect_raises(Contributing::CheckError, "#12") { sweep(connection) }
+    connection.list_of_writes.should eq ["comment #11"]
+  end
 end

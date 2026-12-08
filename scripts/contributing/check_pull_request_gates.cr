@@ -5,6 +5,7 @@ require "./check_description_has_every_section"
 require "./check_error"
 require "./check_issue_is_claimed_by_author"
 require "./check_issue_is_linked"
+require "./github/commit_comparison"
 require "./github_connection"
 require "./github_request_failed"
 require "./linked_issues_in_description"
@@ -18,6 +19,10 @@ module Contributing
   # set to pending first, so a run that stops part way leaves the pull
   # request blocked rather than passed. With *sets_statuses* false it only
   # prints the results.
+  #
+  # A commit status belongs to a commit, not to a pull request. When several
+  # open pull requests share the head commit, a gate passes only when it
+  # passes for each of them.
   #
   # The template, rule data, security policy and maintainers list are the gated branch's own
   # files, read from the workflow's checkout of that branch; nothing the
@@ -33,6 +38,20 @@ module Contributing
       CheckAuthorGateIsReadyForHead::CONTEXT,
       CheckAlwaysReviewedPathsAreApproved::CONTEXT,
     }
+
+    # The newest issue or pull request number when the process landed. Work
+    # opened up to it passes the gates below, so it does not turn red for
+    # steps that did not exist when it was opened.
+    NEWEST_NUMBER_BEFORE_THE_PROCESS = 1629
+
+    LIST_OF_CONTEXTS_EARLIER_WORK_PASSES = {
+      CheckDescriptionHasEverySection::CONTEXT,
+      CheckAuthorGateIsReadyForHead::CONTEXT,
+    }
+
+    # The most open pull requests on one head commit the gates judge; past
+    # it every gate fails, because each one judged costs API requests.
+    MAXIMUM_PULL_REQUESTS_ON_ONE_HEAD = 3
 
     getter list_of_results : Array(GateResult) = [] of GateResult
 
@@ -61,29 +80,85 @@ module Contributing
 
       rules_version = RulesVersionInRuleData.new(@rule_data_text).rules_version
       raise CheckError.new("docs/contributing/review_rules.yml has no top-level rules_version line") unless rules_version
+      list_of_others_on_this_head = @connection.list_of_open_pull_requests_to(GATED_BRANCH).select do |other|
+        other.number != pull_request.number && other.head.sha == head_sha
+      end
+
+      if list_of_others_on_this_head.size >= MAXIMUM_PULL_REQUESTS_ON_ONE_HEAD
+        @list_of_results = results_for_too_many_pull_requests
+      else
+        comparison = @connection.comparison_with_branch(GATED_BRANCH, head_sha)
+        @list_of_results = judge(pull_request, comparison, rules_version)
+        list_of_others_on_this_head.each do |other|
+          list_of_other_results = judge(other, comparison, rules_version)
+          @list_of_results = @list_of_results.map_with_index do |result, index|
+            result_both_agree_on(result, other.number, list_of_other_results[index])
+          end
+        end
+      end
+      list_of_results.each { |result| @connection.set_status(head_sha, result, @run_url) } if @sets_statuses
+      print_results(pull_request, head_sha)
+    end
+
+    # Returns the five results for *pull_request*, in LIST_OF_CONTEXTS order.
+    private def judge(pull_request : Github::PullRequest, comparison : Github::CommitComparison, rules_version : Int32) : Array(GateResult)
       author_login = pull_request.user.login
+      head_sha = pull_request.head.sha
       description = PullRequestDescription.new(pull_request.description)
       linked_issues = LinkedIssuesInDescription.new(description, @repository)
       issues_by_number = read_linked_issues(linked_issues)
-      list_of_comments = @connection.list_of_comments(@pull_request_number)
+      list_of_comments = @connection.list_of_comments(pull_request.number)
+      always_reviewed_paths = AlwaysReviewedPaths.new(@security_policy_text)
+      listed_maintainers = ListedMaintainers.new(@maintainers_text)
 
-      @list_of_results = [
+      list_of_gate_results = [
         CheckDescriptionHasEverySection.new(description, PullRequestDescription.new(@template_text), rules_version).perform,
         CheckIssueIsLinked.new(linked_issues, issues_by_number).perform,
         CheckIssueIsClaimedByAuthor.new(linked_issues, issues_by_number, author_login).perform,
-        CheckAuthorGateIsReadyForHead.new(list_of_comments, author_login, head_sha, rules_version).perform,
+        CheckAuthorGateIsReadyForHead.new(
+          list_of_comments,
+          author_login,
+          head_sha,
+          rules_version,
+          listed_maintainers,
+          changes_only_documentation?(comparison, always_reviewed_paths),
+        ).perform,
         CheckAlwaysReviewedPathsAreApproved.new(
-          @connection.list_of_changed_files(@pull_request_number),
-          AlwaysReviewedPaths.new(@security_policy_text),
-          ListedMaintainers.new(@maintainers_text),
-          @connection.list_of_reviews(@pull_request_number),
+          comparison,
+          always_reviewed_paths,
+          listed_maintainers,
+          @connection.list_of_reviews(pull_request.number),
           list_of_comments,
           author_login,
           head_sha,
         ).perform,
       ]
-      list_of_results.each { |result| @connection.set_status(head_sha, result, @run_url) } if @sets_statuses
-      print_results(pull_request, head_sha)
+      return list_of_gate_results if pull_request.number > NEWEST_NUMBER_BEFORE_THE_PROCESS
+      list_of_gate_results.map do |result|
+        next result unless LIST_OF_CONTEXTS_EARLIER_WORK_PASSES.includes?(result.context)
+        GateResult.new(result.context, GateState::Success, "##{pull_request.number} was opened before the process.")
+      end
+    end
+
+    # Returns true when every changed file is known, is Markdown, and is
+    # outside the paths SECURITY.md lists.
+    private def changes_only_documentation?(comparison : Github::CommitComparison, always_reviewed_paths : AlwaysReviewedPaths) : Bool
+      list_of_paths = comparison.list_of_paths
+      return false if list_of_paths.empty? || !comparison.lists_every_file?
+      list_of_paths.all? { |path| path.downcase.ends_with?(".md") && !always_reviewed_paths.covers?(path) }
+    end
+
+    private def result_both_agree_on(result : GateResult, other_number : Int32, other_result : GateResult) : GateResult
+      return result if !result.passed? || other_result.passed?
+      GateResult.new(result.context, GateState::Failure,
+        "##{other_number} has the same head commit and fails this gate. Fix or close it, or push a new commit, then `/recheck`.",
+        ["##{other_number}: #{other_result.summary}"])
+    end
+
+    private def results_for_too_many_pull_requests : Array(GateResult)
+      LIST_OF_CONTEXTS.map do |context|
+        GateResult.new(context, GateState::Failure, "More than #{MAXIMUM_PULL_REQUESTS_ON_ONE_HEAD} open pull requests share this head commit. Close the copies, then `/recheck`.")
+      end.to_a
     end
 
     private def mark_every_gate_pending(head_sha : String) : Nil
@@ -95,6 +170,7 @@ module Contributing
 
     private def read_linked_issues(linked_issues : LinkedIssuesInDescription) : Hash(Int32, Github::Issue?)
       issues_by_number = {} of Int32 => Github::Issue?
+      return issues_by_number if linked_issues.links_too_many_issues?
       linked_issues.list_of_issue_numbers.each do |issue_number|
         issues_by_number[issue_number] = begin
           @connection.issue(issue_number)

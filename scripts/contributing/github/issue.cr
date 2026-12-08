@@ -14,7 +14,7 @@ module Contributing
       getter title : String = ""
       getter state : String = "open"
       getter body : String? = nil
-      getter user : User
+      getter user : User = User::DELETED_ACCOUNT
       getter author_association : String = "NONE"
       getter created_at : Time
       getter updated_at : Time

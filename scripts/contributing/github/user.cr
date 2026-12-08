@@ -10,6 +10,10 @@ module Contributing
       # The login of the workflow's own token, which posts every reply.
       ACTIONS_BOT_LOGIN = "github-actions[bot]"
 
+      # Stands in for the null GitHub sends when an account was deleted. No
+      # login holds a space, so it never matches a real account.
+      DELETED_ACCOUNT = new("deleted account")
+
       getter login : String
       getter type : String = "User"
 

@@ -1,5 +1,7 @@
+require "./stated_rules_version"
+
 module Contributing
-  # The author's gate result the pre-review skill prints, read from a
+  # The result the pre-review skill prints, read from a
   # comment: its `Head:` commit, its `Rules version:` and its last
   # `Verdict:` line. A comment without the line `pre-review result` holds
   # no result.
@@ -17,7 +19,7 @@ module Contributing
         elsif stripped_line.starts_with?("Head:")
           @head_sha = stripped_line.lchop("Head:").strip.split(/[\s;,]/).first?
         elsif stripped_line.starts_with?("Rules version:")
-          @rules_version = stripped_line.lchop("Rules version:").strip.split.first?.try(&.to_i?)
+          @rules_version = StatedRulesVersion.leading_number?(stripped_line.lchop("Rules version:"))
         elsif stripped_line.starts_with?("Verdict:")
           @verdict = stripped_line.lchop("Verdict:").strip
         end

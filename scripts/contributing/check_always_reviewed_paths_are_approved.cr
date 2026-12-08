@@ -1,7 +1,7 @@
 require "./always_reviewed_paths"
 require "./gate_result"
-require "./github/changed_file"
 require "./github/comment"
+require "./github/commit_comparison"
 require "./github/review"
 require "./listed_maintainers"
 
@@ -11,10 +11,11 @@ module Contributing
   # lists, for its current head. The approval is an approving GitHub review
   # of the head from a listed maintainer other than the author (each
   # reviewer's newest verdict counts, so a later request for changes
-  # withdraws it). When the author is a listed maintainer, whose agents work
-  # under that account, it may instead be that maintainer's comment holding a
+  # withdraws it). When the author is a listed maintainer (by hand, or through
+  # an agent under that account), it may instead be that maintainer's comment holding a
   # line `Approved: <full head SHA>`; the independent review that goes with
-  # it is a person's judgment, which no workflow can check.
+  # it is a person's judgment, which no workflow can check. A change too
+  # large for GitHub to list every file needs the same approval.
   class CheckAlwaysReviewedPathsAreApproved
     CONTEXT = "contributor-process/maintainer-review"
 
@@ -22,7 +23,7 @@ module Contributing
     PATHS_IN_SUMMARY = 2
 
     def initialize(
-      @list_of_changed_files : Array(Github::ChangedFile),
+      @comparison : Github::CommitComparison,
       @always_reviewed_paths : AlwaysReviewedPaths,
       @listed_maintainers : ListedMaintainers,
       @list_of_reviews : Array(Github::Review),
@@ -33,8 +34,8 @@ module Contributing
     end
 
     def perform : GateResult
-      list_of_covered_paths = @always_reviewed_paths.list_of_paths_covered(@list_of_changed_files.flat_map(&.list_of_paths)).uniq
-      if list_of_covered_paths.empty?
+      list_of_covered_paths = @always_reviewed_paths.list_of_paths_covered(@comparison.list_of_paths)
+      if list_of_covered_paths.empty? && @comparison.lists_every_file?
         return GateResult.new(CONTEXT, GateState::Success, "No path SECURITY.md lists as always reviewed changed.")
       end
 
@@ -46,17 +47,29 @@ module Contributing
         return GateResult.new(CONTEXT, GateState::Success, "@#{@author_login} (a listed maintainer) recorded approval of #{short_head} in a comment.")
       end
 
-      named_paths = list_of_covered_paths.first(PATHS_IN_SUMMARY).join(", ")
-      named_paths += " and #{list_of_covered_paths.size - PATHS_IN_SUMMARY} more" if list_of_covered_paths.size > PATHS_IN_SUMMARY
       maintainers = @listed_maintainers.list_of_logins.map { |login| "@#{login}" }.join(", ")
       GateResult.new(CONTEXT, GateState::Failure,
-        "Changes #{named_paths}: needs a listed maintainer's recorded approval of this head.",
+        "#{reason_for_approval(list_of_covered_paths)}: needs a listed maintainer's recorded approval of this head.",
         [
-          "This pull request changes paths SECURITY.md lists as always reviewed: #{list_of_covered_paths.join(", ")}.",
+          detail_of_reason(list_of_covered_paths),
           "A maintainer listed in MAINTAINERS.md (#{maintainers.empty? ? "none listed" : maintainers}) other than @#{@author_login} approves head #{@head_sha} with a GitHub review. A push after the approval needs a new approval.",
-          "When the author is a listed maintainer whose agent wrote the change, that maintainer reviews the head independently and records approval with a comment holding the line `Approved: #{@head_sha}`.",
-          "Author: say in the description why these paths change. Maintainer: after approving with a review, comment `/recheck` on this pull request.",
+          "When the author is a listed maintainer (by hand, or through an agent under that account), that maintainer records approval with a comment holding the line `Approved: #{@head_sha}`, beside an independent review of that head.",
+          "Author: say in the description why these paths change. Maintainer: after approving with a review, or requesting changes after an approval, comment `/recheck` on this pull request.",
         ])
+    end
+
+    private def reason_for_approval(list_of_covered_paths : Array(String)) : String
+      return "Too many files for GitHub to list" unless @comparison.lists_every_file?
+      named_paths = list_of_covered_paths.first(PATHS_IN_SUMMARY).join(", ")
+      return "Changes #{named_paths}" if list_of_covered_paths.size <= PATHS_IN_SUMMARY
+      "Changes #{named_paths} and #{list_of_covered_paths.size - PATHS_IN_SUMMARY} more"
+    end
+
+    private def detail_of_reason(list_of_covered_paths : Array(String)) : String
+      unless @comparison.lists_every_file?
+        return "This pull request changes #{Github::CommitComparison::MAXIMUM_LISTED_FILES} files or more, and GitHub does not list them all, so it is treated as changing an always-reviewed path. Splitting it also works."
+      end
+      "This pull request changes paths SECURITY.md lists as always reviewed: #{list_of_covered_paths.join(", ")}."
     end
 
     private def login_of_approving_reviewer : String?

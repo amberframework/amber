@@ -47,12 +47,17 @@ module Contributing
       Github::PullRequest.from_json(request("GET", "#{repository_path}/pulls/#{number}").body)
     end
 
-    def list_of_changed_files(number : Int32) : Array(Github::ChangedFile)
-      list_of_files = [] of Github::ChangedFile
-      each_page("#{repository_path}/pulls/#{number}/files") do |page|
-        list_of_files.concat(Array(Github::ChangedFile).from_json(page))
+    def list_of_open_pull_requests_to(branch_name : String) : Array(Github::PullRequest)
+      list_of_pull_requests = [] of Github::PullRequest
+      each_page("#{repository_path}/pulls?state=open&base=#{URI.encode_www_form(branch_name)}") do |page|
+        list_of_pull_requests.concat(Array(Github::PullRequest).from_json(page))
       end
-      list_of_files
+      list_of_pull_requests
+    end
+
+    # The first page lists the files; `per_page=1` trims only the commits.
+    def comparison_with_branch(branch_name : String, head_sha : String) : Github::CommitComparison
+      Github::CommitComparison.from_json(request("GET", "#{repository_path}/compare/#{branch_name}...#{head_sha}?per_page=1").body)
     end
 
     def list_of_reviews(number : Int32) : Array(Github::Review)

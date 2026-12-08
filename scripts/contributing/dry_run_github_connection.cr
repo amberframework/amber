@@ -28,8 +28,12 @@ module Contributing
       @reading_connection.pull_request(number)
     end
 
-    def list_of_changed_files(number : Int32) : Array(Github::ChangedFile)
-      @reading_connection.list_of_changed_files(number)
+    def list_of_open_pull_requests_to(branch_name : String) : Array(Github::PullRequest)
+      @reading_connection.list_of_open_pull_requests_to(branch_name)
+    end
+
+    def comparison_with_branch(branch_name : String, head_sha : String) : Github::CommitComparison
+      @reading_connection.comparison_with_branch(branch_name, head_sha)
     end
 
     def list_of_reviews(number : Int32) : Array(Github::Review)

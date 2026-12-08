@@ -14,6 +14,9 @@ module Contributing
     end
 
     def perform : GateResult
+      if @linked_issues.links_too_many_issues?
+        return GateResult.new(CONTEXT, GateState::Failure, "Closes more than #{LinkedIssuesInDescription::MAXIMUM_LINKED_ISSUES} issues: split the pull request, or name fewer issues.")
+      end
       unless @linked_issues.links_an_issue?
         if @linked_issues.states_why_no_issue_applies?
           return GateResult.new(CONTEXT, GateState::Success, "No issue: the description states why; a maintainer judges the reason.")

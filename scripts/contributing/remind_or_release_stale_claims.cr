@@ -1,5 +1,8 @@
+require "json"
+require "./check_error"
 require "./claim_rules"
 require "./github_connection"
+require "./github_request_failed"
 
 module Contributing
   # Once a day, for every open issue labeled `claimed`: asks each holder who
@@ -12,19 +15,32 @@ module Contributing
     def initialize(@connection : GithubConnection, @now : Time, @output : IO)
     end
 
+    # Reviews every claim, then raises `CheckError` naming the issues GitHub
+    # gave no usable answer for, so one bad answer neither stops the rest nor
+    # goes unseen.
     def perform : Nil
+      list_of_failed_issue_numbers = [] of Int32
       @connection.list_of_open_issues_labeled(ClaimRules::LABEL_NAME).each do |issue|
-        if issue.list_of_assignees.empty?
-          @output.puts "##{issue.number}: labeled `claimed` with no assignee; a maintainer decides who holds it."
-          next
-        end
-        list_of_events = @connection.list_of_timeline_events(issue.number)
-        list_of_released_logins = issue.list_of_assignee_logins.select do |holder_login|
-          review_claim(issue, holder_login, list_of_events)
-        end
-        if !list_of_released_logins.empty? && (issue.list_of_assignee_logins - list_of_released_logins).empty?
-          @connection.remove_label(issue.number, ClaimRules::LABEL_NAME)
-        end
+        review_claims_on(issue)
+      rescue error : GithubRequestFailed | JSON::ParseException
+        list_of_failed_issue_numbers << issue.number
+        @output.puts "##{issue.number}: #{error.message}"
+      end
+      return if list_of_failed_issue_numbers.empty?
+      raise CheckError.new("Could not review the claims on #{list_of_failed_issue_numbers.map { |number| "##{number}" }.join(", ")}; the next run tries again.")
+    end
+
+    private def review_claims_on(issue : Github::Issue) : Nil
+      if issue.list_of_assignees.empty?
+        @output.puts "##{issue.number}: labeled `claimed` with no assignee; a maintainer decides who holds it."
+        return
+      end
+      list_of_events = @connection.list_of_timeline_events(issue.number)
+      list_of_released_logins = issue.list_of_assignee_logins.select do |holder_login|
+        review_claim(issue, holder_login, list_of_events)
+      end
+      if !list_of_released_logins.empty? && (issue.list_of_assignee_logins - list_of_released_logins).empty?
+        @connection.remove_label(issue.number, ClaimRules::LABEL_NAME)
       end
     end
 

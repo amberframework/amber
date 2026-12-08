@@ -1,5 +1,6 @@
 require "./gate_result"
 require "./pull_request_description"
+require "./stated_rules_version"
 
 module Contributing
   # Gate: the description has every `## ` section of the pull request
@@ -43,7 +44,7 @@ module Contributing
       section = @description.section_named?(RULES_VERSION_SECTION)
       return nil unless section
       text_after_key = section.body.split("rules_version:", 2)[1]?
-      stated_version = text_after_key ? text_after_key.strip.split.first?.try(&.to_i?) : nil
+      stated_version = text_after_key ? StatedRulesVersion.leading_number?(text_after_key) : nil
       if stated_version.nil?
         "Under \"#{RULES_VERSION_SECTION}\", write `review_rules.yml rules_version: #{@rules_version}` (the number at the top of docs/contributing/review_rules.yml)."
       elsif stated_version != @rules_version

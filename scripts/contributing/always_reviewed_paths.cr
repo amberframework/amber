@@ -1,10 +1,13 @@
 module Contributing
   # The paths SECURITY.md lists under "Paths that always get a maintainer's
-  # review": every `code span` on a bullet of that section that looks like
-  # a path. `dir/**` covers every file below `dir`; `*` matches within one
+  # review": every `code span` on a bullet of that section except the
+  # keys in LIST_OF_KEYS_THAT_ARE_NOT_PATHS. `dir/**` covers every file below `dir`; `*` matches within one
   # path segment.
   class AlwaysReviewedPaths
     SECTION_HEADING = "## Paths that always get a maintainer's review"
+
+    # Code spans in the section that name a key inside a file, not a file.
+    LIST_OF_KEYS_THAT_ARE_NOT_PATHS = {"ai_docs"}
 
     getter list_of_patterns : Array(String) = [] of String
 
@@ -18,7 +21,7 @@ module Contributing
         next unless inside_the_section && line.lstrip.starts_with?("- ")
         line.scan(/`([^`]+)`/) do |match|
           pattern = match[1]
-          next unless looks_like_a_path?(pattern)
+          next if LIST_OF_KEYS_THAT_ARE_NOT_PATHS.includes?(pattern)
           @list_of_patterns << pattern unless @list_of_patterns.includes?(pattern)
         end
       end
@@ -42,12 +45,6 @@ module Contributing
       else
         path == pattern
       end
-    end
-
-    # A path has a dot or a slash and no spaces; `ai_docs` (a key, not a
-    # file) is left out.
-    private def looks_like_a_path?(text : String) : Bool
-      (text.includes?('/') || text.includes?('.')) && !text.includes?(' ')
     end
   end
 end

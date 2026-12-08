@@ -1,4 +1,5 @@
 require "spec"
+require "../../../scripts/contributing/github/commit_comparison"
 require "../../../scripts/contributing/github/event"
 require "../../../scripts/contributing/github/timeline_event"
 
@@ -66,7 +67,7 @@ describe Contributing::Github::Event do
     issue.has_label?("claimed").should be_true
     comment.id.should eq 4400000001_i64
     comment.body.should eq "/claim"
-    comment.from_a_maintainer?.should be_false
+    comment.author_association.should eq "FIRST_TIME_CONTRIBUTOR"
   end
 
   it "reads a pull_request_target payload" do
@@ -103,5 +104,26 @@ describe Contributing::Github::TimelineEvent do
     event = Contributing::Github::TimelineEvent.from_json(%({"event": "committed", "sha": "abc"}))
     event.created_at.should be_nil
     event.mentioning_pull_request?.should be_nil
+  end
+end
+
+describe Contributing::Github::Comment do
+  it "reads a comment whose account was deleted" do
+    comment = Contributing::Github::Comment.from_json(%({"id": 1, "body": null, "user": null, "created_at": "2026-12-08T00:00:00Z"}))
+    comment.user.login.should eq "deleted account"
+    comment.body.should eq ""
+  end
+end
+
+describe Contributing::Github::CommitComparison do
+  it "reads the files of a comparison, with a renamed file's old path" do
+    json = %({"status": "ahead", "files": [{"filename": "b.cr", "previous_filename": "a.cr", "status": "renamed"}]})
+    Contributing::Github::CommitComparison.from_json(json).list_of_paths.should eq ["b.cr", "a.cr"]
+  end
+
+  it "raises on an answer with no file list, so the gates stay pending" do
+    expect_raises(JSON::SerializableError, "files") do
+      Contributing::Github::CommitComparison.from_json(%({"status": "ahead"}))
+    end
   end
 end

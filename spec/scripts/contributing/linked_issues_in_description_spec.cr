@@ -35,12 +35,24 @@ describe Contributing::LinkedIssuesInDescription do
   end
 
   it "refuses a No issue line whose reason is under three words" do
-    linked_issues("No issue: typo").states_why_no_issue_applies?.should be_false
+    linked_issues("No issue: fixes typo").states_why_no_issue_applies?.should be_false
   end
 
   it "reads an empty description as neither" do
     linked = linked_issues("")
     linked.links_an_issue?.should be_false
     linked.states_why_no_issue_applies?.should be_false
+  end
+
+  it "accepts a No issue reason of exactly three words" do
+    linked_issues("No issue: fixes a typo").states_why_no_issue_applies?.should be_true
+  end
+
+  it "allows 10 linked issues and stops reading at 11" do
+    text = (1..10).map { |number| "Closes ##{number}" }.join('\n')
+    linked_issues(text).links_too_many_issues?.should be_false
+    linked = linked_issues("#{text}\nCloses #11\nCloses #12")
+    linked.links_too_many_issues?.should be_true
+    linked.list_of_issue_numbers.size.should eq 11
   end
 end

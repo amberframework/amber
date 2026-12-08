@@ -1,6 +1,6 @@
 require "./gate_result"
-require "./github/changed_file"
 require "./github/comment"
+require "./github/commit_comparison"
 require "./github/issue"
 require "./github/pull_request"
 require "./github/review"
@@ -27,8 +27,11 @@ module Contributing
     # Returns pull request *number*.
     abstract def pull_request(number : Int32) : Github::PullRequest
 
-    # Returns every file pull request *number* changes.
-    abstract def list_of_changed_files(number : Int32) : Array(Github::ChangedFile)
+    # Returns every open pull request to *branch_name*.
+    abstract def list_of_open_pull_requests_to(branch_name : String) : Array(Github::PullRequest)
+
+    # Returns what commit *head_sha* changes against *branch_name*.
+    abstract def comparison_with_branch(branch_name : String, head_sha : String) : Github::CommitComparison
 
     # Returns every review of pull request *number*, oldest first.
     abstract def list_of_reviews(number : Int32) : Array(Github::Review)

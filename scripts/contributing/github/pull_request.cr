@@ -17,7 +17,7 @@ module Contributing
       getter body : String? = nil
       getter state : String = "open"
       getter draft : Bool = false
-      getter user : User
+      getter user : User = User::DELETED_ACCOUNT
       getter head : CommitRef
       getter base : CommitRef
       getter author_association : String = "NONE"

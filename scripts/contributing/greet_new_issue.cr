@@ -33,7 +33,7 @@ module Contributing
       **How work on this issue starts** (the full guide: [CONTRIBUTING](#{blob}/.github/CONTRIBUTING.md#claiming-and-releasing-work)).
 
       1. Read this issue, every comment, and every pull request linked to it. If it has an assignee or the `claimed` label, someone holds it: pick another issue, or ask them here whether they want help.
-      2. To take it, comment `/claim` on a line of its own. A workflow assigns you, adds the `claimed` label, and replies with what the claim means. `/release` gives it back.
+      2. To take it, comment `/claim` on a line of its own. A workflow assigns you, adds the `claimed` label, and replies with what the claim means. `/release` gives it back. No reply after a few minutes? Comment again.
       3. Open a draft pull request against `v2-dev` with `Closes ##{@issue_number}` at your first commit.
 
       #{ClaimRules.lapse_rule}

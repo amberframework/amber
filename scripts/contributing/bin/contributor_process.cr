@@ -11,12 +11,14 @@
 # Options: --dry-run prints every write instead of making it; --pull-request N
 # names the pull request for check-gates when the event does not.
 require "option_parser"
+require "random/secure"
 require "../check_pull_request_gates"
 require "../dry_run_github_connection"
 require "../github/event"
 require "../github_rest_connection"
 require "../greet_first_time_pull_request"
 require "../greet_new_issue"
+require "../listed_maintainers"
 require "../remind_or_release_stale_claims"
 require "../respond_to_issue_comment"
 
@@ -42,6 +44,13 @@ event_path = ENV["GITHUB_EVENT_PATH"]?
 event = event_path ? Contributing::Github::Event.from_json(File.read(event_path)) : Contributing::Github::Event.new
 run_url = "#{ENV["GITHUB_SERVER_URL"]? || "https://github.com"}/#{repository}/actions/runs/#{ENV["GITHUB_RUN_ID"]? || "0"}"
 
+# Output repeats text from outside the project (file names, comments). The
+# runner reads a log line starting with `::` as a command, so commands stay
+# off, under a token nobody can guess, until this program exits.
+stop_commands_token = Random::Secure.hex(16)
+STDOUT.puts "::stop-commands::#{stop_commands_token}"
+at_exit { STDOUT.puts "::#{stop_commands_token}::" }
+
 connection : Contributing::GithubConnection = Contributing::GithubRestConnection.new(repository, token)
 connection = Contributing::DryRunGithubConnection.new(connection, STDOUT) if dry_run
 
@@ -58,7 +67,8 @@ when "respond-to-comment"
   issue = event.issue
   comment = event.comment
   abort "respond-to-comment needs an issue_comment event" unless issue && comment
-  Contributing::RespondToIssueComment.new(issue.number, issue.thread_of_a_pull_request?, comment, connection, STDOUT).perform
+  listed_maintainers = Contributing::ListedMaintainers.new(File.read("MAINTAINERS.md"))
+  Contributing::RespondToIssueComment.new(issue.number, issue.thread_of_a_pull_request?, comment, listed_maintainers, connection, STDOUT).perform
 when "check-gates"
   pull_request_number = pull_request_number_option
   pull_request_number = event.pull_request.try(&.number) || event.issue.try(&.number) || 0 if pull_request_number == 0

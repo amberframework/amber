@@ -14,7 +14,7 @@ private def check(
   maintainers_text : String = "| @maintainer | Maintainer |\n| @lead | Project lead |\n",
 ) : Contributing::GateResult
   Contributing::CheckAlwaysReviewedPathsAreApproved.new(
-    list_of_paths.map { |path| Contributing::Github::ChangedFile.new(path) },
+    Contributing::Github::CommitComparison.new(list_of_paths.map { |path| Contributing::Github::ChangedFile.new(path) }),
     Contributing::AlwaysReviewedPaths.new("## Paths that always get a maintainer's review\n\n- `src/amber/pipes/csrf.cr`, `.github/workflows/**`\n"),
     Contributing::ListedMaintainers.new(maintainers_text),
     list_of_reviews,
@@ -94,11 +94,20 @@ describe Contributing::CheckAlwaysReviewedPathsAreApproved do
 
   it "covers a file renamed out of an always-reviewed path" do
     result = Contributing::CheckAlwaysReviewedPathsAreApproved.new(
-      [Contributing::Github::ChangedFile.new("src/amber/pipes/old_csrf.cr", "src/amber/pipes/csrf.cr")],
+      Contributing::Github::CommitComparison.new([Contributing::Github::ChangedFile.new("src/amber/pipes/old_csrf.cr", "src/amber/pipes/csrf.cr")]),
       Contributing::AlwaysReviewedPaths.new("## Paths that always get a maintainer's review\n\n- `src/amber/pipes/csrf.cr`\n"),
       Contributing::ListedMaintainers.new("| @maintainer | Maintainer |\n"),
       [] of Contributing::Github::Review, [] of Contributing::Github::Comment, "contributor", head_sha,
     ).perform
     result.state.failure?.should be_true
+  end
+
+  it "passes 299 unlisted files, and at 300 needs an approval because GitHub may have cut the list" do
+    list_of_paths = (1..300).map { |number| "filler/file_#{number}.txt" }
+    check(list_of_paths.first(299)).passed?.should be_true
+    result = check(list_of_paths)
+    result.state.failure?.should be_true
+    result.summary.should contain "Too many files"
+    check(list_of_paths, [review("maintainer")]).passed?.should be_true
   end
 end

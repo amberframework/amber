@@ -102,17 +102,24 @@ jobs:
   check-gates:
     name: Set the pull request gates
     # Runs on every push and description edit, and on a pull request comment
-    # from its author (a pre-review result) or holding /recheck.
+    # that holds /recheck, a pre-review result or an approval, from the
+    # author, a member or a collaborator. Each run costs API requests, so
+    # nobody else's comment starts one.
     if: >-
       github.event_name == 'pull_request_target' ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        github.event.comment.user.type != 'Bot' &&
-       (github.event.comment.user.login == github.event.issue.user.login || contains(github.event.comment.body, '/recheck')))
+       (github.event.comment.user.login == github.event.issue.user.login ||
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)) &&
+       (contains(github.event.comment.body, '/recheck') || contains(github.event.comment.body, 'pre-review result') ||
+        contains(github.event.comment.body, 'approved')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
       group: contributor-process-gates-${{ github.event.pull_request.number || github.event.issue.number }}
-      cancel-in-progress: true
+      # A run always finishes: canceling would let a stream of events keep an
+      # old status standing. GitHub keeps the newest waiting run.
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: read
