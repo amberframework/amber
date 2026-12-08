@@ -170,15 +170,11 @@ Then run `shards install` and follow [routing](docs/guides/routing.md) and [conf
 
 </details>
 
-## Who runs Amber
+## The people behind Amber
 
-<img src="docs/brand/icon-build.svg" width="22" height="22" align="top" alt="">&nbsp; **Lead maintainer:** [crimson-knight](https://github.com/crimson-knight) builds Amber today and is responsible for it.
+Amber is built and maintained by [crimson-knight](https://github.com/crimson-knight) and [AgentC Consulting](https://agentc.consulting), with recent help from [renich](https://github.com/renich) and [tcoatswo](https://github.com/tcoatswo).
 
-<img src="docs/brand/icon-schemas.svg" width="22" height="22" align="top" alt="">&nbsp; **Backed by:** [AgentC Consulting](https://agentc.consulting) funds the work and supports Amber.
-
-<img src="docs/brand/icon-manners.svg" width="22" height="22" align="top" alt="">&nbsp; **Recent contributors:** [renich](https://github.com/renich), [tcoatswo](https://github.com/tcoatswo) and [you, next](.github/CONTRIBUTING.md).
-
-Amber began in 2017 with an earlier team, and we thank [everyone who has contributed](https://github.com/amberframework/amber/graphs/contributors).
+Thanks to [everyone who has contributed](https://github.com/amberframework/amber/graphs/contributors) since 2017. [Come build with us](.github/CONTRIBUTING.md).
 
 [MIT license](LICENSE)
 
