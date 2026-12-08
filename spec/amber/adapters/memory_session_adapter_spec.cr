@@ -207,6 +207,23 @@ describe Amber::Adapters::MemorySessionAdapter do
       adapter.exists?(session_id, "key1").should be_false
     end
 
+    it "does not revive a session that has already expired when its TTL is reset" do
+      adapter = Amber::Adapters::MemorySessionAdapter.new
+      session_id = "expired_session"
+
+      adapter.set(session_id, "user_id", "42")
+      adapter.expire(session_id, 1) # 1 second TTL
+
+      sleep(1.1.seconds) # the session is now expired but not yet cleaned up
+
+      # `touch` resets the TTL through `expire`, with no read that would have
+      # evicted the expired entry first. The session must stay gone.
+      adapter.expire(session_id, 120)
+
+      adapter.empty?(session_id).should be_true
+      adapter.get(session_id, "user_id").should be_nil
+    end
+
     it "handles expiration of non-existent sessions gracefully" do
       adapter = Amber::Adapters::MemorySessionAdapter.new
 

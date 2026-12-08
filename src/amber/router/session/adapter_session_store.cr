@@ -80,9 +80,17 @@ module Amber::Router::Session
       adapter.get(session_id, key.to_s)
     end
 
+    # Stores *value* as a String, or deletes *key* when *value* is `nil`, so
+    # `session[:user_id] = nil` signs a visitor out: a later
+    # `session["user_id"]?` is `nil`, as it is in the cookie store, rather than
+    # an empty String that still reads as present.
     def []=(key : String | Symbol, value)
       @is_changed = true
-      adapter.set(session_id, key.to_s, value.to_s)
+      if value.nil?
+        adapter.delete(session_id, key.to_s)
+      else
+        adapter.set(session_id, key.to_s, value.to_s)
+      end
     end
 
     def has_key?(key : String | Symbol) : Bool
