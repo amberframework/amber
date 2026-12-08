@@ -27,7 +27,7 @@ WORDS="session cookie expiry" # two to four words from the problem
 ```
 
 1. Decide if it is a security problem. Ask: could someone read or change another user's data, get past a CSRF, CORS or session check, make Amber use more memory or work than its limits allow, run code, or learn a secret? If yes, stop. Report it through private vulnerability reporting (`https://github.com/$REPO/security/advisories/new`), as SECURITY.md says. Never in a public issue.
-2. Search for the same problem, open and closed:
+2. Pick the repository whose code has the problem. The `amber` command (`amber new`, `amber db`, `amber-lsp`) lives in `amberframework/amber_cli`; the framework in `amberframework/amber`; TLS and crypto in `amberframework/beryl`; regular expressions in `amberframework/mica`. Work against Amber V2 (`v2-dev`); Amber 1.x (`master`) takes only problems that stop an existing app from compiling or running. Search for the same problem there, open and closed:
    ```sh
    gh issue list -R $REPO --state all --search "$WORDS" --json number,title,state,url
    gh pr list -R $REPO --state all --search "$WORDS" --json number,title,state,url

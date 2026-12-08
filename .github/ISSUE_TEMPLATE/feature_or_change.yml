@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Agents filing this issue:** follow the file-issue skill (`.claude/skills/file-issue/SKILL.md`). **Before you write code for any issue, people and agents alike:** read [AGENTS.md](https://github.com/amberframework/amber/blob/v2-dev/AGENTS.md) and run the take-work skill (`.claude/skills/take-work/SKILL.md`). It reads the thread, checks for a claim, and claims the issue with `/claim`.
+        **Writing this issue, person or agent:** follow the file-issue skill, [`.claude/skills/file-issue/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/file-issue/SKILL.md). Each field below says what it needs, so the form alone is enough when you have not read the skill. **Before you write code for any issue, people and agents alike:** read [AGENTS.md](https://github.com/amberframework/amber/blob/v2-dev/AGENTS.md) and run the take-work skill (`.claude/skills/take-work/SKILL.md`). It reads the thread, checks for a claim, and claims the issue with `/claim`.
 
         Keep it short: people read an issue they can take in at a glance. Put long logs, traces and design notes in the last field or in an attached file. Mark every type, method, file and setting as code.
 
