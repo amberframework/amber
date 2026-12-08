@@ -97,7 +97,7 @@ Send messages to all subscribers of a channel topic:
 ```crystal
 class ChatChannel < Amber::WebSockets::Channel
   def handle_message(client_socket, message)
-    # Broadcast to all subscribers of this channel's topic
+    # Send the message to every subscriber of the topic the sender joined
     rebroadcast!(message)
 
     # broadcast! is an alias for rebroadcast!
@@ -105,6 +105,11 @@ class ChatChannel < Amber::WebSockets::Channel
   end
 end
 ```
+
+A message goes to the topic the channel names, or to the topic the sender
+joined. `rebroadcast!(message)` sends the received message to the topic the
+sender joined; `rebroadcast!(message["payload"], "chat:archive")` sends its
+payload, as the `payload` of a `"message"` event, to `chat:archive`.
 
 ### Broadcasting from Outside a Channel
 
@@ -290,7 +295,7 @@ process (the relay's own code, without TLS or the network) it allocated
 
 ## Presence Tracking
 
-Amber automatically tracks which sockets are present in each channel topic. When a socket joins or leaves, a `presence_diff` event is broadcast to all subscribers.
+Amber automatically tracks which sockets are present in each channel, across all of its topics. When a socket joins or leaves a topic, a `presence_diff` event is sent to the subscribers of that topic.
 
 ### Accessing Presence Data
 
@@ -308,13 +313,13 @@ class ChatChannel < Amber::WebSockets::Channel
   end
 end
 
-# Class-level access
-ChatChannel.presence_list("chat:lobby")
+# Class-level access, by the channel's path: every socket in any "chat:*" topic
+ChatChannel.presence_list("chat")
 ```
 
 ### Presence Diff Events
 
-When a socket joins or leaves a channel, a `presence_diff` event is automatically broadcast:
+When a socket joins or leaves a topic, a `presence_diff` event is sent to the subscribers of that topic (`chat:lobby`):
 
 ```json
 {
