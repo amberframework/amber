@@ -1,7 +1,7 @@
 # Working on Amber
 
 Amber V2 is a web framework in Crystal. Work targets the `v2-dev` branch.
-These six rules apply to every change, from people and from agents.
+These eight rules apply to every change, from people and from agents.
 
 1. Read the issue, every comment on it, and every pull request linked to it or naming `#N`, before you start and again before you open your pull request; if someone has claimed it, pick another issue. [How](.github/CONTRIBUTING.md#before-you-start)
 2. Claim the issue with a comment ("Taking this, branch `fix/N-short-name`") and open a draft pull request with `Closes #N` at your first commit. [How](.github/CONTRIBUTING.md#claiming-and-releasing-work)
@@ -9,6 +9,8 @@ These six rules apply to every change, from people and from agents.
 4. Fill every section of the [pull request template](.github/pull_request_template.md); write "None" in a section that has nothing.
 5. CI on the pull request is the proof: a result that ran only on your machine is labeled unverified. [Why](.github/CONTRIBUTING.md#how-review-works)
 6. Report security problems only through the private channel in [SECURITY.md](SECURITY.md); the fix and its credit go public with the release.
+7. Before an agent posts, comments, pushes or opens anything (an issue comment, a pull request, a review, a gist, a push), it shows the person it works for the exact text and the command, and runs it only after they say yes.
+8. A reviewer relies on CI for build and spec results. Build or run someone else's pull request only in a disposable container or VM that holds no credentials: compiling Crystal runs the pull request's macros.
 
 Optional step-by-step skills for each stage (take-work, prepare-pull-request, pre-review, code-review, re-review): [.claude/skills/README.md](.claude/skills/README.md).
 

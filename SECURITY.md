@@ -19,9 +19,9 @@ A failing spec that runs under `crystal spec` is ideal.
 
 ## What happens next
 
-1. We acknowledge the report within 7 days and confirm or decline it, with a severity, within 14 days.
+1. We aim to acknowledge a report within 7 days and to confirm or decline it, with a severity, within 14 days.
 2. We fix it in private, with a spec that fails on the parent commit and passes with the fix.
-3. The fix ships in one release, together with any related fixes found while working on it, within 90 days of the report (sooner when it is critical or being exploited). The advisory and a CHANGELOG entry are published with that release, and we request a CVE for confirmed issues.
+3. We aim to ship the fix in one release, together with any related fixes found while working on it, within 90 days of the report (sooner when it is critical or being exploited). When we cannot meet a date, we say so in the advisory and give a new one. The advisory and a CHANGELOG entry are published with that release, and we request a CVE for confirmed issues.
 4. We credit you in the advisory and the CHANGELOG, unless you would rather stay anonymous.
 
 ## Supported versions
@@ -33,19 +33,21 @@ A failing spec that runs under `crystal spec` is ideal.
 
 ## Paths that always get a maintainer's review
 
-A pull request that changes any of these gets a review from a maintainer, whoever wrote it and however small it is:
+A pull request that changes a file matching any of these paths gets a review from a maintainer other than its author, whoever wrote it and however small it is. Each path exists in the repository; `**` means every file below that folder.
 
-- Sign-in and authentication helpers
-- Sessions and session stores
-- Cookies, including signing and encryption
-- CSRF protection
-- CORS
-- WebSockets and channels
-- Encryption and key handling (`FileEncryptor`, message verifiers, Beryl usage)
-- The mailer
-- Configuration loading (environment files, `AMBER_*` overrides, secrets)
-- Build and release scripts, CI workflows, and the Dockerfile
-- Dependency changes (`shard.yml`, `shard.lock`)
+- `src/amber/pipes/session.cr`, `src/amber/router/session.cr`, `src/amber/router/session/**`, `src/amber/adapters/*session*`: sessions and session stores
+- `src/amber/router/cookies.cr`, `src/amber/router/cookies/**`: cookies, including signing and encryption
+- `src/amber/pipes/csrf.cr`, `src/amber/controller/helpers/csrf.cr`: CSRF protection
+- `src/amber/pipes/cors.cr`: CORS
+- `src/amber/websockets/**`: WebSockets and channels
+- `src/amber/support/file_encryptor.cr`, `src/amber/support/message_encryptor.cr`, `src/amber/support/message_verifier.cr`, `src/amber/support/message_authentication.cr`: encryption and key handling
+- `src/amber/tls.cr`: the HTTPS listener and the mailer's TLS
+- `src/amber/support/trusted_proxies.cr`, `src/amber/pipes/client_ip.cr`, `src/amber/router/client_address.cr`: client addresses and trusted proxies
+- `src/amber/mailer.cr`, `src/amber/mailer/**`: the mailer
+- `src/amber/configuration.cr`, `src/amber/configuration/**`, `src/amber/environment.cr`, `src/amber/environment/**`: configuration loading, `AMBER_*` overrides and secrets
+- `scripts/**`, `.github/workflows/**`, `.circleci/**`, `Dockerfile`, `Makefile`: build, release and CI
+- `shard.yml`, `shard.lock`: dependencies
+- `docs/contributing/review_rules.yml`, `.claude/skills/**`, `.claude/CLAUDE.md`, `AGENTS.md`, `.github/CONTRIBUTING.md`, `.github/pull_request_template.md`, `SECURITY.md`: the review process itself, because these files decide what blocks a merge
 
 ## How trust works here
 

@@ -4,10 +4,12 @@ Thank you for helping. Amber V2 work targets the `v2-dev` branch; Amber 1.x (`ma
 
 ## Before you start
 
+Questions and early feature ideas go to [GitHub Discussions](https://github.com/amberframework/amber/discussions); open an issue once there is a defect or an agreed change.
+
 1. Every change starts from an issue. If none exists, open one in the shape below and wait for a maintainer to confirm it on the issue before opening a pull request.
-1. Read the issue, every comment on it, and its Development panel (linked pull requests). Search open pull requests for `#N`: `gh pr list -R amberframework/amber --search "#N"`.
-2. If someone has claimed it, or an open pull request already fixes it, pick another issue, or ask on the issue whether they want help.
-3. Do both checks again just before you open your pull request. Two people fixing one bug wastes both their time.
+2. Read the issue, every comment on it, and its Development panel (linked pull requests). Search open pull requests for `#N`: `gh pr list -R amberframework/amber --search "#N"`.
+3. If someone has claimed it, or an open pull request already fixes it, pick another issue, or ask on the issue whether they want help.
+4. Do steps 2 and 3 again just before you open your pull request. Two people fixing one bug wastes both their time.
 
 ## How work is stated
 
@@ -54,7 +56,7 @@ Post the answers as one comment on the issue, ending with `Sizing rubric v1: N p
 Every pull request is reviewed the same way, whoever wrote it.
 
 - **CI on the pull request is the proof.** A result that ran only on the author's machine counts as unverified, and the description labels it so. If CI does not run a check the change depends on, adding that CI job is part of the change. Three contribution checks (new specs fail on the parent commit, every spec file runs in some CI job, the description's sections and file list match the diff) arrive as CI jobs in a follow-up pull request; until then the reviewer does those steps by hand, and their absence is not a missing CI check.
-- **The rules are data.** The review applies [`docs/contributing/review_rules.yml`](../docs/contributing/review_rules.yml) and writes which `rules_version` it applied. Rules with a pattern are checked by amber-lsp; rules marked `judgment` are checked by the reviewer.
+- **The rules are data.** The review applies [`docs/contributing/review_rules.yml`](../docs/contributing/review_rules.yml) and writes which `rules_version` it applied. Rules with a pattern are checked by the scan in the pre-review skill (amber-lsp will check them once it reads this file); rules with kind `builtin` use amber-lsp's own rules; rules marked `judgment` are checked by the reviewer.
 - **The review states** the commit it read, a verdict (APPROVED or NEEDS CHANGES), each finding as MAJOR or MINOR, and the rules version.
 - **Re-review** judges each MAJOR again against the new commits, and reviews whatever else the new commits changed.
 
@@ -103,7 +105,7 @@ Every review lists both groups. Only the first group can stop a merge. The secon
 
 - New specs fail on the parent commit: once the CI job that checks it (it arrives in a follow-up pull request) runs on every pull request and is green on `v2-dev`.
 - No unreachable code: once a CI job running `crystal tool unreachable` (a later pull request) runs on every pull request and is green on `v2-dev`.
-- One release after the rules land, judged only on the lines a pull request adds or changes: doc comments on public API; full type signatures on public methods; upgrade notes; boundary tests at both edges and one step outside, with the specific error asserted, operation-breaking boundaries first, and one failing spec per field; no `not_nil!` to drop nil; no query per row; `shard.yml` holding package metadata only.
+- One release after the rules land, judged only on the lines a pull request adds or changes: doc comments on public API; full type signatures on public methods; upgrade notes; boundary tests at both edges and one step outside, with the specific error asserted, operation-breaking boundaries first, and one failing spec per field; no `not_nil!` to drop nil; no query per row.
 - Review aids with no switch date yet: clean commits whose subjects name the issue, callers of changed code covered by specs, and a small model reading the change correctly.
 
 ## Decisions

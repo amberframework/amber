@@ -2,6 +2,7 @@
 By filing an issue you agree to follow Amber's Code of Conduct: https://github.com/amberframework/amber/blob/v2-dev/.github/CODE_OF_CONDUCT.md
 A security problem goes to the private report described in SECURITY.md, never to a public issue: https://github.com/amberframework/amber/security/advisories/new
 Keep the body short enough to read in one screen. Attach long logs, traces and tables as files and link them.
+Questions and early feature ideas go to GitHub Discussions: https://github.com/amberframework/amber/discussions. Open an issue once there is a defect or an agreed change.
 The four headings below are the shape CONTRIBUTING.md describes under "How work is stated".
 -->
 

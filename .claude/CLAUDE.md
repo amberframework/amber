@@ -1,6 +1,6 @@
 # Changing Amber itself
 
-Claude Code reads this file in a checkout of the amber repository. Applications never receive it: Minecart copies only a dependency's `.claude/skills/`, `.claude/agents/` and `.claude/commands/` entries, its root `CLAUDE.md` and its `AGENTS.md`, and amber's `shard.yml` excludes the contributor skills and `AGENTS.md` from that copy.
+Claude Code reads this file in a checkout of the amber repository. Applications never receive it: Minecart copies a dependency's `.claude/skills/`, `.claude/agents/` and `.claude/commands/` entries, its root `CLAUDE.md`, its `AGENTS.md`, the files listed under `ai_docs.include`, and its `.mcp.json`, and amber's `shard.yml` excludes the contributor skills and `AGENTS.md` from that copy.
 
 - Read [AGENTS.md](../AGENTS.md) first; it holds the rules for every change to this repository.
 - The contributing guide (claiming, sizing, review): [.github/CONTRIBUTING.md](../.github/CONTRIBUTING.md).

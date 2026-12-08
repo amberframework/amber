@@ -10,8 +10,8 @@
   `docs/contributing/review_rules.yml`, and five optional skills for each
   stage of a change under `.claude/skills/`. Applications are unchanged:
   `shard.yml`'s `ai_docs.exclude` keeps the contributor skills and
-  `AGENTS.md` out of what Minecart installs. The CI checks that run the
-  `ci` review rules arrive in a follow-up pull request.
+  `AGENTS.md` out of what Minecart installs. The CI jobs for the
+  contribution checks arrive in a follow-up pull request.
 
 - **Controller filters run in subclasses and stop after a halt; an action
   keeps the body it wrote (#1558).** A subclass runs its parent's
