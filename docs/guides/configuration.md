@@ -662,14 +662,18 @@ ends does not hold the request up: the response is retired at once, the
 fiber's write raises `IO::Error`, and the connection is closed instead of
 serving another request.
 
-On Crystal 1.22 and later, with request slots on or off, `request.body` in an
-HTTP/1.1 handler is an `Amber::Server::RetirableRequestBody`, which wraps the
-body stdlib built and refuses reads once the request has ended. Code that
-branches on the body's type (`is_a?(HTTP::FixedLengthContent)`, say) should
-look at `body.wrapped_body`, which is the stdlib body type:
+On `Amber::Server::BuildHTTPServer` and `Amber::Server#start`, whenever any
+HTTP/1.1 connection timeout is set, which is the default because
+`server.keep_alive_timeout_seconds` defaults to 150, `request.body` in an
+HTTP/1.1 handler is wrapped by `Amber::Server::RequestBodyWithDeadline`; on
+Crystal 1.22 and later, with request slots on or off, that wrapper in turn holds
+an `Amber::Server::RetirableRequestBody`, which wraps the body stdlib built and
+refuses reads once the request has ended. Code that branches on the body's type
+such as `is_a?(HTTP::FixedLengthContent)` should unwrap both layers in order:
 
 ```crystal
 body = context.request.body
+body = body.body if body.is_a?(Amber::Server::RequestBodyWithDeadline)
 body = body.wrapped_body if body.is_a?(Amber::Server::RetirableRequestBody)
 if body.is_a?(HTTP::FixedLengthContent)
   # ...

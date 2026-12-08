@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Documentation and migration guide compile and runtime fixes (#1572).**
+  Updated `docs/migration-guide.md` to keep the block parameter on
+  `Amber::Server.configure` for settings mutations, implement all abstract
+  `Amber::Adapters::SessionAdapter` methods and `store: "adapter"` in the
+  `RedisSessionAdapter` example, and fix ECR form syntax; updated
+  `docs/guides/configuration.md` and `RetirableRequestBody` docs to unwrap
+  `RequestBodyWithDeadline` before `RetirableRequestBody`; replaced broken ECR
+  `form_for` syntax in `docs/guides/action-helpers.md`; and synced the pinned
+  `mica` version in `docs/guides/performance.md` and `docs/guides/schema-api.md`
+  with `shard.yml`.
+
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the
