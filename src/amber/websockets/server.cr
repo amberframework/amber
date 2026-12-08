@@ -170,6 +170,15 @@ module Amber
             ws_session.run
           end
         end
+
+        # The test `Context#websocket?` makes, in place of the one in
+        # `HTTP::WebSocketHandler`: see `Amber::Support::ConnectionHeader`.
+        private def websocket_upgrade_request?(request)
+          upgrade = request.headers["Upgrade"]?
+          return false unless upgrade && upgrade.compare("websocket", case_insensitive: true) == 0
+
+          Amber::Support::ConnectionHeader.lists?(request.headers, "upgrade")
+        end
       end
     end
 
