@@ -38,12 +38,50 @@ connection timeout (they default to off there).
 or set `keep_alive_timeout_seconds: 0` (and the other connection timeouts, if your app
 sets any) in your server config; that stopgap gives up idle-connection reaping.
 
+**A refused WebSocket upgrade:** on the same Crystal versions, and in the same two betas
+(beta.19 by default, beta.18 when the app sets a connection timeout), a WebSocket upgrade
+request that carried a gzip or deflate body was refused with a 400, but the connection
+stayed open and the standard library's loop read that body as the next request. In beta.20
+the 400 says `Connection: close` and the connection is closed. The stopgap above covers
+this case.
+
 **One narrower case:** an app that turns on `params.accepts_encoded_request_bodies` and,
 on Crystal before 1.21.1, leaves a gzip or deflate body unread is not covered by the
 stopgap above, because the standard library replaces such a body with a decompressing
-reader the loop does not recognize. beta.20 closes that connection too (#1629); apps that cannot
-take the release should answer such requests with `Connection: close`, as Amber's default
-415 response already does.
+reader the loop does not recognize. beta.20 closes that connection too, whatever answers
+the request, including an answer that resets the response's headers such as
+`respond_with_status` (#1629). Apps that cannot take the release should send
+`Connection: close` on the final answer to such requests, as Amber's default 415 response
+already does.
+
+### Signing out did not clear a server-side session
+
+**Affected:** apps using a server-side session store (`adapter`, e.g. Redis or a
+database) that sign a visitor out by setting the session key to `nil`
+(`session[:user_id] = nil`). The default signed-cookie session store is not affected.
+
+Setting a key to `nil` stored an empty value instead of removing it, so a check such as
+`if session["user_id"]?` still treated the visitor as signed in. `session.destroy`
+always signed out correctly.
+
+**What to do:** update to beta.20. On a persistent store, clear sessions that already
+hold an empty value once on upgrade (delete the empty `user_id` field, or end all
+sessions).
+
+### A small request could make the server do outsized work
+
+**Affected:** `Accept` versioning — beta.19. `Connection`, cookie and `Range` parsing —
+beta.18 and beta.19.
+
+Certain request headers were parsed in a way where a short, crafted header cost the
+server disproportionate CPU, and a crafted `Range` header could make it send far more
+data than the file holds. All four now parse in time proportional to their length, and
+one `Range` request is bounded.
+
+**Behavior changes:** a `Connection` header must now spell `upgrade` as a valid option
+(malformed forms no longer trigger a WebSocket upgrade); a `Range` header asking for
+more than 100 ranges, or for more bytes than the file holds, now returns the whole file
+once.
 
 ### A channel could send a message to the wrong room
 
