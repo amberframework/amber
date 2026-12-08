@@ -48,8 +48,11 @@ module Amber
 
       def draw(valve : Symbol, namespace : String, &)
         scope.push(namespace)
-        with DSL::Router.new(self, valve, scope) yield
-        scope.pop
+        begin
+          with DSL::Router.new(self, valve, scope) yield
+        ensure
+          scope.pop
+        end
       end
 
       # Adds *route* to the table. The routing DSL also passes where it drew

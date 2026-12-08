@@ -12,11 +12,12 @@ module Amber
                    @handler : HTTP::Server::Context ->,
                    @action : Symbol = :index,
                    @valve : Symbol = :web,
-                   @scope : Router::Scope = Router::Scope.new,
+                   scope : Router::Scope = Router::Scope.new,
                    @controller : String = "",
                    constraints : Hash | NamedTuple = {} of String => Router::ParamConstraint,
                    @name : Symbol? = nil,
                    @request_constraint : Router::Constraint? = nil)
+      @scope = scope.dup
       @params = {} of String => String
       @constraints = Router::ParamConstraints.normalize(constraints)
     end

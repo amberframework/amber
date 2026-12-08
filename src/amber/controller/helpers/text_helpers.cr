@@ -30,7 +30,8 @@ module Amber::Controller::Helpers
     end
 
     # Wraps occurrences of a phrase in the text with an HTML tag.
-    # Both text and phrase are HTML-escaped before processing.
+    # Text is HTML-escaped in the output so phrases match the raw text
+    # without splitting HTML entities.
     #
     # ```
     # highlight("Hello World", "World")             # => "Hello <mark>World</mark>"
@@ -38,28 +39,44 @@ module Amber::Controller::Helpers
     # highlight("You found it", "found", tag: "em") # => "You <em>found</em> it"
     # ```
     def highlight(text : String, phrase : String, tag : String = "mark") : String
-      escaped_text = HTML.escape(text)
-      escaped_phrase = HTML.escape(phrase)
-      text_chars = escaped_text.chars
-      phrase_chars = escaped_phrase.chars
+      text_chars = text.chars
+      phrase_chars = phrase.chars
       phrase_size = phrase_chars.size
 
-      String.build(escaped_text.bytesize) do |io|
+      String.build(text.bytesize) do |io|
         if phrase_size == 0
           # An empty phrase marks the empty text around every character.
-          text_chars.each { |char| io << '<' << tag << "></" << tag << '>' << char }
+          text_chars.each do |char|
+            io << '<' << tag << "></" << tag << '>'
+            append_escaped_char(io, char)
+          end
           io << '<' << tag << "></" << tag << '>'
         else
           index = 0
           Amber::Support::TextMatching.match_starts_ignoring_case(text_chars, phrase_chars).each do |match_start|
-            (index...match_start).each { |offset| io << text_chars[offset] }
+            append_escaped_chars(io, text_chars, index, match_start)
             io << '<' << tag << '>'
-            (match_start...match_start + phrase_size).each { |offset| io << text_chars[offset] }
+            append_escaped_chars(io, text_chars, match_start, match_start + phrase_size)
             io << "</" << tag << '>'
             index = match_start + phrase_size
           end
-          (index...text_chars.size).each { |offset| io << text_chars[offset] }
+          append_escaped_chars(io, text_chars, index, text_chars.size)
         end
+      end
+    end
+
+    private def append_escaped_chars(io : IO, chars : Array(Char), start_index : Int32, end_index : Int32) : Nil
+      (start_index...end_index).each { |offset| append_escaped_char(io, chars[offset]) }
+    end
+
+    private def append_escaped_char(io : IO, char : Char) : Nil
+      case char
+      when '&'  then io << "&amp;"
+      when '<'  then io << "&lt;"
+      when '>'  then io << "&gt;"
+      when '"'  then io << "&quot;"
+      when '\'' then io << "&#39;"
+      else           io << char
       end
     end
 
