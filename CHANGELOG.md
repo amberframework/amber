@@ -48,6 +48,20 @@
   with `shard.yml`.
   Thanks to @renich (#1620).
 
+- **Router introspection, namespaced WebSockets, and parameter
+  substitution work consistently (#1556).** Auto-registered companion
+  `HEAD` and `OPTIONS` routes no longer overwrite primary route metadata
+  in `Router#all_routes` or `Router#match_by_controller_action`.
+  `websocket` declarations inside `namespace`, scoped `routes`, and
+  URL-based `api_version` blocks now prepend the enclosing scope in both
+  `Amber::DSL::Router` and `Amber::DSL::SchemaRouter`.
+  `Route#substitute_keys_in_path` now scans parameter placeholders in a
+  single pass on full identifier boundaries so `:id` does not corrupt
+  `:id_type` or re-scan substituted values. `docs/guides/routing.md` now
+  documents `all_routes`, `route_table`, and `RoutePrinter.print_routes`
+  instead of the nonexistent `route_list`.
+  Thanks to @renich (#1621).
+
 ## 2.0.0-beta.20 (2026-12-08)
 
 Amber 2.0.0-beta.20 moves to Beryl 0.2.10 and Mica 0.10.2. Grant 0.31.1 is
