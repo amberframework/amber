@@ -7,8 +7,9 @@ module Amber::Markdown::Rule
     SEPARATOR = /^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$|^\|\s*:?-+:?\s*\|\s*$/
 
     def match(parser : Parser, container : Node) : MatchValue
-      # Tables can only appear at the document level or inside block quotes/items,
-      # and only when the current tip is a paragraph (the header row is the paragraph text)
+      # Tables are a GFM extension and can only appear at the document level or
+      # inside block quotes/items when the current tip is a paragraph
+      return MatchValue::None unless parser.options.gfm
       return MatchValue::None if parser.indented
       return MatchValue::None unless container.type.paragraph?
 
@@ -55,15 +56,12 @@ module Amber::Markdown::Rule
 
       # Create header cells
       header_cells.each_with_index do |cell_text, i|
+        break if i >= column_count
         cell = Node.new(Node::Type::TableCell)
         cell.open = false
         cell.text = cell_text.strip
         cell.data["header"] = true
-        if i < alignments.size
-          cell.data["align"] = alignments[i]
-        else
-          cell.data["align"] = ""
-        end
+        cell.data["align"] = alignments[i]
         header_row.append_child(cell)
       end
 

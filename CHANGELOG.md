@@ -14,6 +14,215 @@
   after a fresh independent review finds no MAJOR, and the comment says so.
   New issues and first-time contributors' pull requests get one comment naming
   the next step. Nothing in this entry ships into applications.
+
+- **`Amber::Testing` helpers and the testing guide work as documented
+  (#1570).** `ContextBuilder#header` keeps earlier values for the same
+  header name with `@headers.add` instead of overwriting them, so
+  `json_body` followed by `header("Content-Type", ...)` sends two values.
+  `TestWebSocket` and `create_test_socket` route registered socket paths
+  through `Amber::Server.handler` so route constraints and the handshake
+  checks run as in production, leave `Amber::Server.router.socket_routes`
+  unchanged, accept an explicit `socket_class`, forward the full path and
+  query string, and synchronize `list_of_received_messages` so it returns
+  a copy. `build_controller` accepts both `(Controller, :action, method,
+  path)` and `(Controller, method, path)`. `require "amber/testing"` now
+  loads Amber and `http/web_socket` itself, and `docs/guides/testing.md`
+  includes helper modules at the top level with a runnable WebSocket
+  channel example.
+  Thanks to @renich (#1592).
+
+- **OpenAPI documents emit unique `operationId`s, body `source_name`
+  wire keys, and merged `dependentRequired` lists (#1564).**
+  `Amber::Schema::OpenAPI.generate` now prefixes each `operationId` with
+  its lowercase HTTP verb such as `get_PetController_index` and
+  `head_PetController_index`, and appends a numeric suffix such as `_2`
+  when multiple paths share the same verb, controller, and action.
+  Request-body component `properties`, `required`, `dependentRequired`,
+  and `allOf` references now use each body field's non-empty
+  `source_name` wire key to match runtime parsing. Multiple
+  `requires_together` groups sharing a field now merge and deduplicate
+  into `dependentRequired` instead of overwriting earlier groups, and
+  single-field groups omit empty dependency lists.
+  - Upgrade note: generated OpenAPI `operationId` values now include the
+    lowercase HTTP verb prefix, such as `get_UsersController_index`
+    instead of `UsersController_index`. Update generated clients or
+    snapshots that pin exact `operationId` strings.
+  Thanks to @renich (#1615).
+
+- **Documentation and migration guide compile and runtime fixes (#1572).**
+  Updated `docs/migration-guide.md` to keep the block parameter on
+  `Amber::Server.configure` for settings mutations, implement all abstract
+  `Amber::Adapters::SessionAdapter` methods and `store: "adapter"` in the
+  `RedisSessionAdapter` example, and fix ECR form syntax; updated
+  `docs/guides/configuration.md` and `RetirableRequestBody` docs to unwrap
+  `RequestBodyWithDeadline` before `RetirableRequestBody`; replaced broken ECR
+  `form_for` syntax in `docs/guides/action-helpers.md`; and synced the pinned
+  `mica` version in `docs/guides/performance.md` and `docs/guides/schema-api.md`
+  with `shard.yml`.
+  Thanks to @renich (#1620).
+
+- **Router introspection, namespaced WebSockets, and parameter
+  substitution work consistently (#1556).** Auto-registered companion
+  `HEAD` and `OPTIONS` routes no longer overwrite primary route metadata
+  in `Router#all_routes` or `Router#match_by_controller_action`.
+  `websocket` declarations inside `namespace`, scoped `routes`, and
+  URL-based `api_version` blocks now prepend the enclosing scope in both
+  `Amber::DSL::Router` and `Amber::DSL::SchemaRouter`.
+  `Route#substitute_keys_in_path` now scans parameter placeholders in a
+  single pass on full identifier boundaries so `:id` does not corrupt
+  `:id_type` or re-scan substituted values. `docs/guides/routing.md` now
+  documents `all_routes`, `route_table`, and `RoutePrinter.print_routes`
+  instead of the nonexistent `route_list`.
+  - Route parameter names may hold any character the router accepts:
+    `redirect_to` fills `/posts/:post-id`, `/:2fa`, `/:año` and both
+    placeholders of `/:year-:month`.
+  - Upgrade note: socket URLs move. `websocket "/chat", ChatSocket` inside
+    `namespace "/admin"` was served at `/chat` and is now served at
+    `/admin/chat`; inside `api_version "v1"` it moves from `/chat` to
+    `/v1/chat`. Update the URL your clients connect to, or move the
+    `websocket` line out of the block to keep the old one. A path that
+    repeats the prefix (`websocket "/admin/chat"` inside
+    `namespace "/admin"`) should drop it.
+
+  Thanks to @renich (#1621).
+
+- **`Amber::Markdown` collects multiple footnotes, fixes TOC anchors and
+  empty headings, honors `gfm: false`, aligns table header columns, and
+  fixes `advance_next_nonspace` (#1569).** Footnote definitions are now
+  collected after walking paragraph nodes so unlinking the first
+  definition no longer aborts traversal. Heading anchors and TOC entries
+  now extract full plain text across formatted and inline-code children,
+  handle empty headings without raising `NilAssertionError`, and
+  `to_html_with_toc` enables heading anchors automatically without
+  mutating the caller's `Options`. `Options#gfm` now defaults to `true`
+  to match existing rendering behavior and disables tables,
+  strikethrough, task lists, and bare URL autolinks when set to `false`.
+  Table header rows truncate extra columns to match the separator row,
+  `Parser::Block#advance_next_nonspace` assigns `@column =
+  @next_nonspace_column`, and `docs/guides/markdown.md` documents the
+  `render_markdown` controller helper.
+  - Upgrade note: `Amber::Markdown.to_html_with_toc` now emits heading
+    anchor elements inside headings in `:html` so `:toc` links resolve
+    by default. `Amber::Markdown::Options#gfm` now defaults to `true`
+    and actively gates GFM extensions when set to `false`.
+  - Link definitions on the lines right after a footnote definition resolve,
+    after one-word and longer footnotes.
+  - Upgrade note: a table header row with more cells than its separator row
+    rendered every cell and now renders as many as the separator row has.
+    Text after a tab-indented `>` had extra leading spaces and no longer
+    does.
+
+  Thanks to @renich (#1622).
+
+- **Schema form and multipart parsers preserve nested arrays, repeated
+  multipart fields, and compile `JSONParser.parse_multipart` (#1563).**
+  `QueryParser` and `JSONParser` now nest bracketed array keys such as
+  `user[tags][]`, `items[0][name]`, and `items[0][tags][]` cleanly while
+  enforcing `max_nesting_depth` including the trailing `[]` array level.
+  `Amber::Router::Params` caches multi-value multipart entries via
+  `multipart_form_params` and `fetch_all` so repeated fields such as
+  `tags[]=ruby` and `tags[]=crystal` are preserved through
+  `ParserRegistry.parse_request` and `MultipartParser.parse_router_params`.
+  `JSONParser.parse_multipart` now reads `HTTP::FormData::Part` bodies
+  through `ParamBudget#read_file` instead of calling non-existent
+  `IO#size`, and adds an `HTTP::Request` overload delegating to
+  `MultipartParser.parse_multipart_request`.
+  - A repeated multipart field keeps an earlier empty value: `tags[]=` then
+    `tags[]=ruby` gives `["", "ruby"]`.
+  - Upgrade note: in schema form data, `items[0][name]=alice` gave the object
+    `{"items": {"0": {"name": "alice"}}}` and now gives the array
+    `{"items": [{"name": "alice"}]}`; `user[tags][]=ruby` gave the flat key
+    `user[tags]` and now nests `tags` under `user`. `Params#fetch_all` on a
+    multipart request returned `[]` for a body field and now returns its
+    values.
+  - Upgrade note: a form keyed by record id, such as `items[1234][name]=x`,
+    gave an object and now answers 400, because the number is read as an array
+    index. An index above `max_array_index` (100) is refused, and so is one
+    more than `max_array_index_gap` (32) past the end of the array, so a first
+    index above 32 fails.
+
+  Thanks to @renich (#1623).
+
+- **Schema time coercion, Int64 validators, null presence groups, GET media-type checks, response negotiation, and file `min_size` enforce their contracts (#1562).**
+  `TypeCoercion.coerce` for `Time` now parses RFC 3339 and ISO 8601 timestamps
+  with subsecond precision instead of truncating to midnight, and `TypeCoercion`,
+  `Validator::Format`, and `Definition` reject invalid times and trailing text on
+  `date`, `time`, and `iso8601`/`datetime` values via single-pass checks in
+  `Amber::Support::TextFormats`; `Validator::Range`, `Min`, `Max`, and `Enum`
+  use `as_i64` without `OverflowError` outside `Int32`; `requires_together` and
+  `requires_one_of` treat JSON `null` as absent; bodyless requests with empty
+  `IO::Memory` or `Content-Length: 0` and no `Content-Type` header no longer
+  fail with HTTP `415`; `respond_with` returns `406` when `Accept` rejects all
+  declared response schema types including `q=0` and defaults to the declared
+  media type such as `application/cbor` when `Accept` is omitted or blank; and
+  file fields declaring only `min_size:` now run `FileUploadValidator`.
+  - A `Time` field still accepts dates without leading zeros (`1/5/2026`).
+  - Upgrade notes:
+    - `format: "date"` accepted `2026-1-5`, which is now a validation error;
+      send `2026-01-05`.
+    - A `Time` field given a date and time with a `T` and no zone
+      (`2026-01-15T10:30:00`, or `2026-01-15T10:30` from a browser's
+      `datetime-local` field) kept only the date, at midnight. It now keeps
+      the time, read as UTC.
+    - A `Time` field read `2026-01-15 10:30:00 +0200` as 10:30 UTC and now
+      reads it as 08:30 UTC.
+    - `respond_with` answered 200 with JSON when `Accept` named no type the
+      response schema offers, and now answers 406.
+
+  Thanks to @renich (#1625).
+
+- **Schema DSL, typed collection getters, conditional branches, and response
+  helpers compile and enforce their contracts (#1561).** Typed `Hash(String, T)`
+  and `Array(T)` field getters now decode `Int32`, `UUID`, `Time`, `JSON::Any`,
+  and nested collection elements consistently; `DSL#array` defaults to
+  `Array(::JSON::Any)` with matching `TypeCoercion` support; `field` accepts
+  array, tuple, hash, and named-tuple `default:` literals; `when_field` and
+  `when_present` allow fields without named arguments, accept `null` on
+  inactive branches, and reject `null` on active required branches; `validate`
+  block form and `from_query`/`from_path`/`from_body`/`from_header` blocks
+  expand cleanly without shadowing `field`; `uses_*_params?` inspects direct
+  field `source:` declarations as well as source blocks; and
+  `ControllerIntegration#validation_failed?`, top-level `ValidatedRequest`
+  subclasses, `ResponseBuilder#http_status`, `JSONResponse#format_result`, and
+  `ErrorFormatter.summarize`/`.to_html` all compile and behave as documented.
+  - `ResponseBuilder#http_status` gives a request parse error's own status:
+    415 for an unsupported media type, where it gave 400.
+  - Upgrade note: `ResponseBuilder#http_status` gave 400 for a missing
+    required field and other validation errors and now gives 422. A missing
+    field declared with `default: nil` was a validation error and now passes.
+    `uses_body_params?` was true only for a schema with a `from_body` block
+    and is now true for any schema with a body field.
+
+  Thanks to @renich (#1624).
+
+- **YAML `mailer:` settings and `AMBER_MAILER_*` overrides reach `Amber::Mailer::Configuration`, and custom `DeliveryAdapter`s can be wired (#1566).**
+  `Amber::Mailer::Configuration.instance` now initializes lazily from
+  `Amber.settings.mailer` via `Configuration.from_settings`, and
+  `Amber::Environment::Settings#app_config=` atomically rebuilds it whenever
+  `AppConfig#has_mailer_settings?` is true without disturbing code-configured
+  instances when no `mailer:` section is present. Applications can wire custom
+  `DeliveryAdapter` backends via `config.custom_adapter = adapter` or by
+  registering named factories with `Amber::Mailer::Configuration.register_adapter`.
+  - `AMBER_MAILER_SMTP_USE_TLS` and `AMBER_MAILER_SMTP_USE_IMPLICIT_TLS` take
+    `true`, `1`, `yes`, `false`, `0` or `no` in any letter case. A blank value
+    keeps the earlier setting, and any other text stops the boot; both were
+    read as `false` before.
+  - `mailer.adapter: custom` in YAML works with `config.custom_adapter = ...`
+    in an initializer.
+  - Upgrade note: the `mailer:` section and the `AMBER_MAILER_*` variables
+    were ignored when mail was sent and now take effect, so check them before
+    you update. A `mailer:` section with the `smtp` adapter and an empty host
+    or an invalid port now stops the boot, and an adapter name that is not
+    registered raises when the mailer configuration is first used.
+  - Upgrade note: code in `Configuration.configure` wins only for the fields
+    it sets. An app that sets the host and password in code and leaves
+    `use_tls` alone had the code default, `true`, and now takes
+    `use_tls: false` from its YAML when the file says so.
+  - Settings files in the flat V1 format still ignore the `mailer:` section
+    and the `AMBER_MAILER_*` variables.
+
+  Thanks to @renich (#1626).
+
 - **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
   covers reading an issue's thread before starting, claiming work (a `/claim`
   comment), sizing, and how review works. New with it: a pull request

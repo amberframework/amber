@@ -65,16 +65,24 @@ module Amber::Schema::Validator
     end
 
     private def validate_date(value : String) : Bool
+      return false unless Support::TextFormats.iso_date?(value)
+
       Time.parse(value, "%Y-%m-%d", Time::Location::UTC)
       true
-    rescue
+    rescue Time::Format::Error | ArgumentError
       false
     end
 
     private def validate_datetime(value : String) : Bool
-      Time.parse_iso8601(value)
+      return false unless Support::TextFormats.iso8601_datetime?(value)
+
+      begin
+        Time.parse_rfc3339(value)
+      rescue Time::Format::Error
+        Time.parse_iso8601(value)
+      end
       true
-    rescue
+    rescue Time::Format::Error | Time::Error | ArgumentError
       false
     end
 
@@ -85,7 +93,7 @@ module Amber::Schema::Validator
       # Then validate it can be parsed as a time
       Time.parse(value, "%H:%M:%S", Time::Location::UTC)
       true
-    rescue
+    rescue Time::Format::Error | ArgumentError
       false
     end
   end

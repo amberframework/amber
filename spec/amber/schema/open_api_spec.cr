@@ -36,6 +36,82 @@ class OpenAPISchemaController < Amber::Controller::Base
   response_schema :create, OpenAPIResponseSchema, status: 201, description: "User created"
 end
 
+class OpenAPI1564PetsController < Amber::Controller::Base
+  def index
+    ""
+  end
+
+  def index_2
+    ""
+  end
+
+  def update
+    ""
+  end
+end
+
+class OpenAPI1564SecondPetsController < Amber::Controller::Base
+  def index
+    ""
+  end
+end
+
+class OpenAPI1564SourceNameSchema < Amber::Schema::Definition
+  field :display_name, String, required: true, source_name: "display-name"
+  field :single_char, String, source_name: "x"
+  field :lat, Float64, source_name: "lat-deg"
+  field :lng, Float64, source_name: "lng-deg"
+  field :alt, Float64, source_name: "alt-m"
+  requires_together :lat, :lng
+  requires_together :lat, :alt
+  field :contact_email, String, source_name: "contact-email"
+  field :contact_phone, String, source_name: "contact-phone"
+  requires_one_of :contact_email, :contact_phone
+  field :account_kind, String, enum: ["person", "business"], source_name: "account-kind"
+  when_field :account_kind, "business" do
+    field :company_name, String, required: true, source_name: "company-name"
+  end
+end
+
+class OpenAPI1564SourceNameController < Amber::Controller::Base
+  schema :create, OpenAPI1564SourceNameSchema
+
+  def create
+    ""
+  end
+end
+
+class OpenAPI1564OverlapGroupsSchema < Amber::Schema::Definition
+  field :alpha, String
+  field :beta, String
+  field :gamma, String
+  field :delta, String
+  requires_together :alpha, :beta, :gamma
+  requires_together :alpha, :beta
+  requires_together :alpha, :delta
+end
+
+class OpenAPI1564OverlapGroupsController < Amber::Controller::Base
+  schema :create, OpenAPI1564OverlapGroupsSchema
+
+  def create
+    ""
+  end
+end
+
+class OpenAPI1564EdgeSchema < Amber::Schema::Definition
+  field :fallback_label, String, required: true, source_name: ""
+  requires_together :fallback_label
+end
+
+class OpenAPI1564EdgeController < Amber::Controller::Base
+  schema :create, OpenAPI1564EdgeSchema
+
+  def create
+    ""
+  end
+end
+
 describe Amber::Schema::OpenAPI do
   it "generates request, response, parameter, binary media, and validation documentation from one contract" do
     Amber::Schema::RouteRegistry.clear
@@ -84,5 +160,137 @@ describe Amber::Schema::OpenAPI do
     relationships.should contain("company_name")
   ensure
     Amber::Schema::RouteRegistry.clear
+  end
+
+  describe "#generate" do
+    it "emits unique operationIds across GET, auto-registered HEAD, PUT, and PATCH routes" do
+      Amber::Schema::RouteRegistry.clear
+      router = Amber::Router::Router.new
+      router.draw :api do
+        namespace "/api/v1" do
+          get "/pets", OpenAPI1564PetsController, :index
+          put "/pets/:id", OpenAPI1564PetsController, :update
+          patch "/pets/:id", OpenAPI1564PetsController, :update
+        end
+      end
+
+      document = JSON.parse(Amber::Schema::OpenAPI.generate(title: "Pets API", version: "1.0.0"))
+      pets_path = document["paths"]["/api/v1/pets"].as_h
+      pets_path.has_key?("options").should be_false
+      pets_path["get"]["operationId"].as_s.should eq("get_OpenAPI1564PetsController_index")
+      pets_path["head"]["operationId"].as_s.should eq("head_OpenAPI1564PetsController_index")
+
+      pet_path = document["paths"]["/api/v1/pets/{id}"].as_h
+      pet_path["put"]["operationId"].as_s.should eq("put_OpenAPI1564PetsController_update")
+      pet_path["patch"]["operationId"].as_s.should eq("patch_OpenAPI1564PetsController_update")
+
+      list_of_operation_ids = document["paths"].as_h.values.flat_map do |path_item|
+        path_item.as_h.values.compact_map(&.["operationId"]?.try(&.as_s))
+      end
+      list_of_operation_ids.uniq.size.should eq(list_of_operation_ids.size)
+    ensure
+      Amber::Schema::RouteRegistry.clear
+    end
+
+    context "at the boundary: same verb, controller, and action mounted on multiple paths" do
+      it "disambiguates duplicate operationIds without colliding with existing suffixed action names" do
+        Amber::Schema::RouteRegistry.clear
+        Amber::Schema::RouteRegistry.add_route({controller: "OpenAPI1564PetsController", action: "index", verb: "GET", path: "/v1/pets"})
+        Amber::Schema::RouteRegistry.add_route({controller: "OpenAPI1564PetsController", action: "index_2", verb: "GET", path: "/v1/pets-v2"})
+        Amber::Schema::RouteRegistry.add_route({controller: "OpenAPI1564PetsController", action: "index", verb: "GET", path: "/v2/pets"})
+        Amber::Schema::RouteRegistry.add_route({controller: "OpenAPI1564PetsController", action: "index", verb: "GET", path: "/v3/pets"})
+
+        document = JSON.parse(Amber::Schema::OpenAPI.generate(title: "Pets API", version: "1.0.0"))
+        document["paths"]["/v1/pets"]["get"]["operationId"].as_s.should eq("get_OpenAPI1564PetsController_index")
+        document["paths"]["/v1/pets-v2"]["get"]["operationId"].as_s.should eq("get_OpenAPI1564PetsController_index_2")
+        document["paths"]["/v2/pets"]["get"]["operationId"].as_s.should eq("get_OpenAPI1564PetsController_index_3")
+        document["paths"]["/v3/pets"]["get"]["operationId"].as_s.should eq("get_OpenAPI1564PetsController_index_4")
+      ensure
+        Amber::Schema::RouteRegistry.clear
+      end
+    end
+
+    context "at the boundary: overwriting the same path and verb releases the prior operationId" do
+      it "does not skip suffix numbers when an earlier route at the same slot is replaced" do
+        Amber::Schema::RouteRegistry.clear
+        Amber::Schema::RouteRegistry.add_route({controller: "OpenAPI1564PetsController", action: "index", verb: "GET", path: "/slot"})
+        Amber::Schema::RouteRegistry.add_route({controller: "OpenAPI1564SecondPetsController", action: "index", verb: "GET", path: "/slot"})
+        Amber::Schema::RouteRegistry.add_route({controller: "OpenAPI1564PetsController", action: "index", verb: "GET", path: "/other"})
+
+        document = JSON.parse(Amber::Schema::OpenAPI.generate(title: "Pets API", version: "1.0.0"))
+        document["paths"]["/slot"]["get"]["operationId"].as_s.should eq("get_OpenAPI1564SecondPetsController_index")
+        document["paths"]["/other"]["get"]["operationId"].as_s.should eq("get_OpenAPI1564PetsController_index")
+      ensure
+        Amber::Schema::RouteRegistry.clear
+      end
+    end
+
+    context "at the boundary: body fields with source_name across properties, required, dependentRequired, and allOf" do
+      it "emits wire names consistently and merges multiple requires_together groups" do
+        Amber::Schema::RouteRegistry.clear
+        Amber::Schema::RouteRegistry.add_route({controller: "OpenAPI1564SourceNameController", action: "create", verb: "POST", path: "/items"})
+
+        document = JSON.parse(Amber::Schema::OpenAPI.generate(title: "Items API", version: "1.0.0"))
+        component = document["components"]["schemas"]["OpenAPI1564SourceNameSchemaRequestBody"]
+        properties = component["properties"].as_h
+        properties.has_key?("display-name").should be_true
+        properties.has_key?("display_name").should be_false
+        properties.has_key?("x").should be_true
+        properties.has_key?("single_char").should be_false
+
+        required = component["required"].as_a.map(&.as_s)
+        required.should contain("display-name")
+        required.should_not contain("display_name")
+
+        dependent_required = component["dependentRequired"].as_h
+        dependent_required["lat-deg"].as_a.map(&.as_s).should eq(["lng-deg", "alt-m"])
+        dependent_required["lng-deg"].as_a.map(&.as_s).should eq(["lat-deg"])
+        dependent_required["alt-m"].as_a.map(&.as_s).should eq(["lat-deg"])
+
+        all_of = component["allOf"].as_a
+        conditional = all_of.find { |entry| entry.as_h.has_key?("if") } || fail("expected conditional allOf entry")
+        conditional["if"]["required"].as_a.map(&.as_s).should eq(["account-kind"])
+        conditional["if"]["properties"].as_h.has_key?("account-kind").should be_true
+        conditional["then"]["required"].as_a.map(&.as_s).should eq(["company-name"])
+
+        one_of = all_of.find { |entry| entry.as_h.has_key?("oneOf") } || fail("expected oneOf allOf entry")
+        one_of_fields = one_of["oneOf"].as_a.flat_map { |alt| alt["required"].as_a.map(&.as_s) }
+        one_of_fields.should eq(["contact-email", "contact-phone"])
+      ensure
+        Amber::Schema::RouteRegistry.clear
+      end
+    end
+
+    context "at the boundary: overlapping requires_together groups with shared members" do
+      it "merges dependencies without duplicating shared fields" do
+        Amber::Schema::RouteRegistry.clear
+        Amber::Schema::RouteRegistry.add_route({controller: "OpenAPI1564OverlapGroupsController", action: "create", verb: "POST", path: "/overlap"})
+
+        document = JSON.parse(Amber::Schema::OpenAPI.generate(title: "Overlap API", version: "1.0.0"))
+        dependent_required = document["components"]["schemas"]["OpenAPI1564OverlapGroupsSchemaRequestBody"]["dependentRequired"].as_h
+        dependent_required["alpha"].as_a.map(&.as_s).should eq(["beta", "gamma", "delta"])
+        dependent_required["beta"].as_a.map(&.as_s).should eq(["alpha", "gamma"])
+        dependent_required["gamma"].as_a.map(&.as_s).should eq(["alpha", "beta"])
+        dependent_required["delta"].as_a.map(&.as_s).should eq(["alpha"])
+      ensure
+        Amber::Schema::RouteRegistry.clear
+      end
+    end
+
+    context "just past the boundary: empty source_name and single-field requires_together" do
+      it "falls back to the field name for empty source_name and omits empty dependentRequired lists" do
+        Amber::Schema::RouteRegistry.clear
+        Amber::Schema::RouteRegistry.add_route({controller: "OpenAPI1564EdgeController", action: "create", verb: "POST", path: "/edge"})
+
+        document = JSON.parse(Amber::Schema::OpenAPI.generate(title: "Edge API", version: "1.0.0"))
+        component = document["components"]["schemas"]["OpenAPI1564EdgeSchemaRequestBody"]
+        component["properties"].as_h.has_key?("fallback_label").should be_true
+        component["properties"].as_h.has_key?("").should be_false
+        component["required"].as_a.map(&.as_s).should eq(["fallback_label"])
+        component.as_h.has_key?("dependentRequired").should be_false
+      ensure
+        Amber::Schema::RouteRegistry.clear
+      end
+    end
   end
 end

@@ -8,7 +8,8 @@ require "./markdown/parser"
 
 module Amber
   module Markdown
-    def self.to_html(source : String, options = Options.new) : String
+    # Renders Markdown *source* to HTML using *options*.
+    def self.to_html(source : String, options : Options = Options.new) : String
       return "" if source.empty?
 
       document = Parser.parse(source, options)
@@ -16,16 +17,22 @@ module Amber
       renderer.render(document)
     end
 
-    # Renders markdown to HTML and also generates a table of contents.
-    # Returns a named tuple with `:html` and `:toc` keys.
-    # The `:toc` value is an HTML string containing a `<ul>` list of headings.
-    # The `toc` option on `Options` should be set to `true` for anchor links
-    # to be generated in the headings.
-    def self.to_html_with_toc(source : String, options = Options.new) : {html: String, toc: String}
+    # Renders Markdown *source* to HTML and generates a table of contents.
+    # Returns a named tuple with `:html` and `:toc` keys where `:toc` is a
+    # `<ul>` list linking to the heading anchors emitted in `:html`.
+    def self.to_html_with_toc(source : String, options : Options = Options.new) : {html: String, toc: String}
       return {html: "", toc: ""} if source.empty?
 
-      document = Parser.parse(source, options)
-      renderer = HTMLRenderer.new(options)
+      toc_options = if options.toc
+                      options
+                    else
+                      copy = options.dup
+                      copy.toc = true
+                      copy
+                    end
+
+      document = Parser.parse(source, toc_options)
+      renderer = HTMLRenderer.new(toc_options)
       html = renderer.render(document)
       toc = renderer.generate_toc_html
 
