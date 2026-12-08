@@ -17,7 +17,8 @@ module Amber::Schema
       field {{name}}, Bool, required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 
-    macro array(name, of type = JSON::Any, required = false, **options)
+    # Declares an array field, defaulting to `Array(::JSON::Any)` elements.
+    macro array(name, of type = ::JSON::Any, required = false, **options)
       field {{name}}, Array({{type}}), required: {{required}}{% for key, value in options %}, {{key.id}}: {{value}}{% end %}
     end
 

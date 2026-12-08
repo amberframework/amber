@@ -329,6 +329,35 @@ module Amber::Schema
           TypeCoercion.coerce(JSON::Any.new("Infinity"), "Float64").should be_nil
         end
       end
+
+      context "JSON::Any and Array(JSON::Any) coercion" do
+        it "preserves JSON::Any values, mixed Array(JSON::Any) elements, and root-qualified built-in types" do
+          raw = JSON::Any.new([JSON::Any.new("a"), JSON::Any.new(1_i64), JSON::Any.new(nil)])
+          TypeCoercion.coerce(JSON::Any.new("raw"), "JSON::Any").should eq(JSON::Any.new("raw"))
+          TypeCoercion.coerce(raw, "Array(JSON::Any)").should eq(raw)
+
+          uuid = UUID.random.to_s
+          TypeCoercion.coerce(JSON::Any.new(uuid), "::UUID").should eq(JSON::Any.new(uuid))
+          TypeCoercion.coerce(JSON::Any.new([JSON::Any.new(uuid)]), "::Array(::UUID)").should eq(JSON::Any.new([JSON::Any.new(uuid)]))
+          TypeCoercion.coerce(JSON::Any.new({"a" => JSON::Any.new("7")}), "::Hash(::String, ::Int32)").should eq(JSON::Any.new({"a" => JSON::Any.new(7)}))
+          TypeCoercion.coerce(JSON::Any.new({"a" => JSON::Any.new(nil)}), "::Hash(::String, ::JSON::Any)").should eq(JSON::Any.new({"a" => JSON::Any.new(nil)}))
+        end
+      end
+
+      context "at the boundary: empty Array(JSON::Any) and JSON array string" do
+        it "accepts an empty array and parses a JSON array string" do
+          empty = JSON::Any.new([] of JSON::Any)
+          TypeCoercion.coerce(empty, "Array(JSON::Any)").should eq(empty)
+          TypeCoercion.coerce(JSON::Any.new(%([1, "x", null])), "Array(JSON::Any)").try(&.as_a.size).should eq(3)
+        end
+      end
+
+      context "just past the boundary: non-array value for Array(JSON::Any)" do
+        it "returns nil for a hash or invalid JSON string" do
+          TypeCoercion.coerce(JSON::Any.new({"k" => JSON::Any.new("v")}), "Array(JSON::Any)").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("{bad"), "Array(JSON::Any)").should be_nil
+        end
+      end
     end
 
     describe "custom coercion" do

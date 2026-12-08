@@ -97,20 +97,22 @@ module Amber::Schema
       build(format).to_json
     end
 
-    # HTTP status code based on response status
+    # HTTP status code based on response status.
     def http_status : Int32
       case @status
-      when Status::Success
+      in Status::Success
         200
-      when Status::PartialSuccess
+      in Status::PartialSuccess
         206
-      when Status::Error
+      in Status::Error
         has_validation_errors? ? 422 : 400
       end
     end
 
     private def has_validation_errors? : Bool
-      @errors.any? { |e| e.is_a?(ValidationError) }
+      @errors.any? do |error|
+        !error.is_a?(RequestParseError) && (error.class != Error || !error.field.empty?)
+      end
     end
 
     # Factory methods for common responses

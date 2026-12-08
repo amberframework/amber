@@ -196,9 +196,13 @@ module Amber::Schema
       schema.as(T)
     end
 
-    # Helper to check if validation passed
+    # Returns whether request schema validation ran and failed.
     def validation_failed? : Bool
-      @validation_result && @validation_result.failure?
+      if result = @validation_result
+        result.failure?
+      else
+        false
+      end
     end
 
     # Respond with a NamedTuple, such as `respond_with({title: "latest", count: 1})`.

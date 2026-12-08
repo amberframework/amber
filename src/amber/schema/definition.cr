@@ -202,6 +202,79 @@ module Amber::Schema
 
     # DSL Macros
 
+    # :nodoc:
+    macro to_json_any(value)
+      {% if value.is_a?(ArrayLiteral) || value.is_a?(TupleLiteral) %}
+        ::JSON::Any.new([
+          {% for item in value %}
+            to_json_any({{item}}),
+          {% end %}
+        ] of ::JSON::Any)
+      {% elsif value.is_a?(HashLiteral) %}
+        ::JSON::Any.new({
+          {% for k, v in value %}
+            ({{k}}).to_s => to_json_any({{v}}),
+          {% end %}
+        } of String => ::JSON::Any)
+      {% elsif value.is_a?(NamedTupleLiteral) %}
+        ::JSON::Any.new({
+          {% for k, v in value %}
+            {{k.stringify}} => to_json_any({{v}}),
+          {% end %}
+        } of String => ::JSON::Any)
+      {% else %}
+        ::JSON::Any.new({{value}})
+      {% end %}
+    end
+
+    # :nodoc:
+    macro decode_field_value(expr, target_type)
+      {% type_str = target_type.stringify %}
+      {% clean_type = type_str.starts_with?("::") ? type_str[2..-1] : type_str %}
+      {% if clean_type == "JSON::Any" %}
+        ({{expr}})
+      {% elsif clean_type == "String" %}
+        ({{expr}}).as_s
+      {% elsif clean_type == "Int32" %}
+        ({{expr}}).as_i
+      {% elsif clean_type == "Int64" %}
+        ({{expr}}).as_i64
+      {% elsif clean_type == "Float32" %}
+        ({{expr}}).as_f32
+      {% elsif clean_type == "Float64" %}
+        ({{expr}}).as_f
+      {% elsif clean_type == "Bool" %}
+        ({{expr}}).as_bool
+      {% elsif clean_type == "Time" %}
+        ::Time.parse_iso8601(({{expr}}).as_s)
+      {% elsif clean_type == "UUID" %}
+        ::UUID.new(({{expr}}).as_s)
+      {% elsif target_type.is_a?(Generic) && (target_type.name.stringify == "Array" || target_type.name.stringify == "::Array") && target_type.type_vars.size == 1 %}
+        {% elem_type = target_type.type_vars[0] %}
+        {% if elem_type.stringify == "JSON::Any" || elem_type.stringify == "::JSON::Any" %}
+          ({{expr}}).as_a
+        {% else %}
+          ({{expr}}).as_a.map { |%item| decode_field_value(%item, {{elem_type}}) }
+        {% end %}
+      {% elsif target_type.is_a?(Generic) && (target_type.name.stringify == "Hash" || target_type.name.stringify == "::Hash") && target_type.type_vars.size == 2 && (target_type.type_vars[0].stringify == "String" || target_type.type_vars[0].stringify == "::String") %}
+        {% val_type = target_type.type_vars[1] %}
+        {% if val_type.stringify == "JSON::Any" || val_type.stringify == "::JSON::Any" %}
+          ({{expr}}).as_h
+        {% else %}
+          ({{expr}}).as_h.transform_values { |%val| decode_field_value(%val, {{val_type}}) }
+        {% end %}
+      {% else %}
+        begin
+          %raw = ({{expr}}).raw
+          if %raw.is_a?({{target_type}})
+            %raw
+          else
+            raise ::TypeCastError.new("Cannot cast #{%raw.class} to #{{{target_type.stringify}}}")
+          end
+        end
+      {% end %}
+    end
+
     # Define a field in the schema
     macro field(name, type, **options)
       {% field_name = name.id.stringify %}
@@ -213,219 +286,47 @@ module Amber::Schema
               (options[:format] && !%w(email url uri uuid iso8601 datetime date time ipv4 ipv6 hostname).includes?(options[:format])) %}
         ::Amber::Schema::PatternEngine.use_regex
       {% end %}
-      
-      # Field will be stored in class variable
-      
+
       # Add to class storage
-      @@fields[{{field_name}}] = FieldDef.new(
+      @@fields[{{field_name}}] = ::Amber::Schema::Definition::FieldDef.new(
         {{field_name}},
         {{type_name}},
         {{required}},
-        {% if options.has_key?(:default) %}JSON::Any.new({{default}}){% else %}nil{% end %},
+        {% if options.has_key?(:default) && !default.is_a?(NilLiteral) %}to_json_any({{default}}){% else %}nil{% end %},
         {{source.id}}
       )
-      
+
       {% if required %}
         @@required_fields << {{field_name}}
       {% end %}
-      
+
       # Store options in field definition
       {% for key, value in options %}
         {% unless key == :required || key == :default || key == :source %}
-          {% if value.is_a?(HashLiteral) %}
-            # Convert hash literals to JSON-compatible format
-            hash_value = {} of String => JSON::Any
-            {% for k, v in value %}
-              hash_value[{{k.stringify}}] = JSON::Any.new({{v}})
-            {% end %}
-            @@fields[{{field_name}}].options[{{key.stringify}}] = JSON::Any.new(hash_value)
-          {% elsif value.is_a?(ArrayLiteral) || value.is_a?(TupleLiteral) %}
-            @@fields[{{field_name}}].options[{{key.stringify}}] = JSON::Any.new([
-              {% for item in value %}
-                JSON::Any.new({{item}}),
-              {% end %}
-            ] of JSON::Any)
-          {% else %}
-            @@fields[{{field_name}}].options[{{key.stringify}}] = JSON::Any.new({{value}})
-          {% end %}
+          @@fields[{{field_name}}].options[{{key.stringify}}] = to_json_any({{value}})
         {% end %}
       {% end %}
-      
+
       # Create getter for the field
       def {{name.id}} : {{type}}?
         if validated = @validated_data
           if value = validated[{{field_name}}]?
             return nil if value.raw.nil?
-            {% if type.stringify == "String" %}
-              return value.as_s
-            {% elsif type.stringify == "Int32" %}
-              return value.as_i
-            {% elsif type.stringify == "Int64" %}
-              return value.as_i64
-            {% elsif type.stringify == "Float32" %}
-              return value.as_f32
-            {% elsif type.stringify == "Float64" %}
-              return value.as_f
-            {% elsif type.stringify == "Bool" %}
-              return value.as_bool
-            {% elsif type.stringify.starts_with?("Array(") %}
-              {% element_type = type.stringify[6..-2] %}
-              return value.as_a.map do |item|
-                {% if element_type == "String" %}
-                  item.as_s
-                {% elsif element_type == "Int32" %}
-                  item.as_i
-                {% elsif element_type == "Int64" %}
-                  item.as_i64
-                {% elsif element_type == "Float32" %}
-                  item.as_f32
-                {% elsif element_type == "Float64" %}
-                  item.as_f
-                {% elsif element_type == "Bool" %}
-                  item.as_bool
-                {% elsif element_type == "Hash(String, JSON::Any)" %}
-                  item.as_h
-                {% else %}
-                  item.raw.as({{element_type}})
-                {% end %}
-              end
-            {% elsif type.stringify.starts_with?("Hash(") %}
-              return value.as_h
-            {% elsif type.stringify == "Time" %}
-              return Time.parse_iso8601(value.as_s)
-            {% elsif type.stringify == "UUID" %}
-              return ::UUID.new(value.as_s)
-            {% else %}
-              return value.raw.as({{type}})
-            {% end %}
+            return decode_field_value(value, {{type}})
           end
           return nil
         end
 
         if value = @raw_data[{{field_name}}]?
-          # Use type coercion system
           if coerced = ::Amber::Schema::TypeCoercion.coerce(value, {{type_name}})
-            {% if type.stringify == "String" %}
-              coerced.as_s
-            {% elsif type.stringify == "Int32" %}
-              coerced.as_i
-            {% elsif type.stringify == "Int64" %}
-              coerced.as_i64
-            {% elsif type.stringify == "Float32" %}
-              coerced.as_f32
-            {% elsif type.stringify == "Float64" %}
-              coerced.as_f
-            {% elsif type.stringify == "Bool" %}
-              coerced.as_bool
-            {% elsif type.stringify.starts_with?("Array(") %}
-              # Extract element type from Array(ElementType)
-              {% element_type = type.stringify[6..-2] %}
-              if array = coerced.as_a?
-                array.map do |item|
-                  {% if element_type == "String" %}
-                    item.as_s? || item.to_s
-                  {% elsif element_type == "Int32" %}
-                    item.as_i? || item.as_s.to_i32
-                  {% elsif element_type == "Int64" %}
-                    item.as_i64? || item.as_s.to_i64
-                  {% elsif element_type == "Float32" %}
-                    item.as_f32? || item.as_s.to_f32
-                  {% elsif element_type == "Float64" %}
-                    item.as_f? || item.as_s.to_f64
-                  {% elsif element_type == "Bool" %}
-                    item.as_bool? || (item.as_s? == "true")
-                  {% elsif element_type == "Hash(String, JSON::Any)" %}
-                    item.as_h
-                  {% else %}
-                    item.raw
-                  {% end %}
-                end
-              else
-                nil
-              end
-            {% elsif type.stringify.starts_with?("Hash(") %}
-              coerced.as_h
-            {% elsif type.stringify == "Time" %}
-              # Coercion returns ISO8601 string, parse it
-              if str = coerced.as_s?
-                Time.parse_iso8601(str)
-              end
-            {% elsif type.stringify == "UUID" %}
-              # Coercion returns validated UUID string
-              if str = coerced.as_s?
-                ::UUID.new(str)
-              end
-            {% elsif type.stringify == "Hash(String, JSON::Any)" %}
-              # Return hash data directly
-              coerced.as_h
-            {% else %}
-              coerced.raw.as({{type}})
-            {% end %}
-          else
-            nil
+            decode_field_value(coerced, {{type}})
           end
         elsif default = self.class.fields[{{field_name}}].default
-          # Apply coercion to default value too
           if coerced = ::Amber::Schema::TypeCoercion.coerce(default, {{type_name}})
-            {% if type.stringify == "String" %}
-              coerced.as_s
-            {% elsif type.stringify == "Int32" %}
-              coerced.as_i
-            {% elsif type.stringify == "Int64" %}
-              coerced.as_i64
-            {% elsif type.stringify == "Float32" %}
-              coerced.as_f32
-            {% elsif type.stringify == "Float64" %}
-              coerced.as_f
-            {% elsif type.stringify == "Bool" %}
-              coerced.as_bool
-            {% elsif type.stringify.starts_with?("Array(") %}
-              # Extract element type from Array(ElementType)
-              {% element_type = type.stringify[6..-2] %}
-              if array = coerced.as_a?
-                array.map do |item|
-                  {% if element_type == "String" %}
-                    item.as_s? || item.to_s
-                  {% elsif element_type == "Int32" %}
-                    item.as_i? || item.as_s.to_i32
-                  {% elsif element_type == "Int64" %}
-                    item.as_i64? || item.as_s.to_i64
-                  {% elsif element_type == "Float32" %}
-                    item.as_f32? || item.as_s.to_f32
-                  {% elsif element_type == "Float64" %}
-                    item.as_f? || item.as_s.to_f64
-                  {% elsif element_type == "Bool" %}
-                    item.as_bool? || (item.as_s? == "true")
-                  {% elsif element_type == "Hash(String, JSON::Any)" %}
-                    item.as_h
-                  {% else %}
-                    item.raw
-                  {% end %}
-                end
-              else
-                nil
-              end
-            {% elsif type.stringify == "Time" %}
-              if str = coerced.as_s?
-                Time.parse_iso8601(str)
-              end
-            {% elsif type.stringify == "UUID" %}
-              if str = coerced.as_s?
-                ::UUID.new(str)
-              end
-            {% elsif type.stringify == "Hash(String, JSON::Any)" %}
-              # Return hash data directly
-              coerced.as_h
-            {% else %}
-              coerced.raw.as({{type}})
-            {% end %}
-          else
-            nil
+            decode_field_value(coerced, {{type}})
           end
-        else
-          nil
         end
-      rescue
+      rescue ::TypeCastError | ::KeyError | ::ArgumentError | ::Time::Format::Error | ::OverflowError
         nil
       end
     end
@@ -539,17 +440,20 @@ module Amber::Schema
     macro when_field(field, value, &block)
       {% condition_field = field.id.stringify %}
       {% expressions = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
-      %current_conditional = ConditionalGroup.new({{condition_field}}, JSON::Any.new({{value}}))
+      %current_conditional = ::Amber::Schema::Definition::ConditionalGroup.new({{condition_field}}, to_json_any({{value}}))
       {% for expression in expressions %}
         {% unless expression.is_a?(Call) && expression.name == "field" %}
           {% raise "when_field blocks only support field declarations" %}
         {% end %}
         {{expression}}
         {% conditional_name = expression.args[0].id.stringify %}
-        {% required_argument = expression.named_args.find { |argument| argument.name == "required" } %}
+        {% required_argument = expression.named_args ? expression.named_args.find { |argument| argument.name == "required" } : nil %}
         {% required = required_argument ? required_argument.value : false %}
         @@required_fields.delete({{conditional_name}})
-        %current_conditional.fields << @@fields[{{conditional_name}}]
+        %conditional_field = @@fields[{{conditional_name}}]
+        %conditional_field.required = false
+        @@fields[{{conditional_name}}] = %conditional_field
+        %current_conditional.fields << %conditional_field
         {% if required %}
           %current_conditional.required_fields << {{conditional_name}}
         {% end %}
@@ -557,20 +461,24 @@ module Amber::Schema
       @@conditional_groups << %current_conditional
     end
 
+    # Define conditional field requirements applied whenever *field* is present.
     macro when_present(field, &block)
       {% condition_field = field.id.stringify %}
       {% expressions = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
-      %current_conditional = ConditionalGroup.new({{condition_field}}, JSON::Any.new("__present__"))
+      %current_conditional = ::Amber::Schema::Definition::ConditionalGroup.new({{condition_field}}, ::JSON::Any.new("__present__"))
       {% for expression in expressions %}
         {% unless expression.is_a?(Call) && expression.name == "field" %}
           {% raise "when_present blocks only support field declarations" %}
         {% end %}
         {{expression}}
         {% conditional_name = expression.args[0].id.stringify %}
-        {% required_argument = expression.named_args.find { |argument| argument.name == "required" } %}
+        {% required_argument = expression.named_args ? expression.named_args.find { |argument| argument.name == "required" } : nil %}
         {% required = required_argument ? required_argument.value : false %}
         @@required_fields.delete({{conditional_name}})
-        %current_conditional.fields << @@fields[{{conditional_name}}]
+        %conditional_field = @@fields[{{conditional_name}}]
+        %conditional_field.required = false
+        @@fields[{{conditional_name}}] = %conditional_field
+        %current_conditional.fields << %conditional_field
         {% if required %}
           %current_conditional.required_fields << {{conditional_name}}
         {% end %}
@@ -578,93 +486,46 @@ module Amber::Schema
       @@conditional_groups << %current_conditional
     end
 
-    # Parameter source blocks
-    macro from_query
-      %current_source = SourceBlock.new(ParamSource::Query)
-      
-      macro field(name, type, **options)
-        # Add field with query source
-        field \{{name}}, \{{type}}, source: ParamSource::Query, \{{**options}}
-        
-        # Also track in source block
-        field_def = FieldDef.new(
-          \{{name.stringify}},
-          \{{type.stringify}},
-          \{{options[:required] || false}},
-          source: ParamSource::Query
-        )
-        %current_source.fields << field_def
-      end
-      
-      {{yield}}
-      
+    # :nodoc:
+    macro define_source_block(param_source, block_name, &block)
+      {% expressions = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
+      %current_source = ::Amber::Schema::Definition::SourceBlock.new({{param_source}})
+      {% for expression in expressions %}
+        {% unless expression.is_a?(Call) && expression.name == "field" && expression.args.size == 2 %}
+          {% raise "#{block_name.id} blocks only support field declarations" %}
+        {% end %}
+        field {{expression.args[0]}}, {{expression.args[1]}}, source: {{param_source}}{% if expression.named_args %}{% for argument in expression.named_args %}{% unless argument.name == "source" %}, {{argument.name}}: {{argument.value}}{% end %}{% end %}{% end %}
+        %current_source.fields << @@fields[{{expression.args[0].id.stringify}}]
+      {% end %}
       @@source_blocks << %current_source
     end
 
-    macro from_path
-      %current_source = SourceBlock.new(ParamSource::Path)
-      
-      macro field(name, type, **options)
-        # Add field with path source
-        field \{{name}}, \{{type}}, source: ParamSource::Path, \{{**options}}
-        
-        # Also track in source block
-        field_def = FieldDef.new(
-          \{{name.stringify}},
-          \{{type.stringify}},
-          \{{options[:required] || false}},
-          source: ParamSource::Path
-        )
-        %current_source.fields << field_def
+    # Declares fields sourced from URL query parameters.
+    macro from_query(&block)
+      define_source_block(::Amber::Schema::ParamSource::Query, from_query) do
+        {{block.body}}
       end
-      
-      {{yield}}
-      
-      @@source_blocks << %current_source
     end
 
-    macro from_body
-      %current_source = SourceBlock.new(ParamSource::Body)
-      
-      macro field(name, type, **options)
-        # Add field with body source
-        field \{{name}}, \{{type}}, source: ParamSource::Body, \{{**options}}
-        
-        # Also track in source block
-        field_def = FieldDef.new(
-          \{{name.stringify}},
-          \{{type.stringify}},
-          \{{options[:required] || false}},
-          source: ParamSource::Body
-        )
-        %current_source.fields << field_def
+    # Declares fields sourced from route path parameters.
+    macro from_path(&block)
+      define_source_block(::Amber::Schema::ParamSource::Path, from_path) do
+        {{block.body}}
       end
-      
-      {{yield}}
-      
-      @@source_blocks << %current_source
     end
 
-    macro from_header
-      %current_source = SourceBlock.new(ParamSource::Header)
-      
-      macro field(name, type, **options)
-        # Add field with header source
-        field \{{name}}, \{{type}}, source: ParamSource::Header, \{{**options}}
-        
-        # Also track in source block
-        field_def = FieldDef.new(
-          \{{name.stringify}},
-          \{{type.stringify}},
-          \{{options[:required] || false}},
-          source: ParamSource::Header
-        )
-        %current_source.fields << field_def
+    # Declares fields sourced from the request body.
+    macro from_body(&block)
+      define_source_block(::Amber::Schema::ParamSource::Body, from_body) do
+        {{block.body}}
       end
-      
-      {{yield}}
-      
-      @@source_blocks << %current_source
+    end
+
+    # Declares fields sourced from HTTP request headers.
+    macro from_header(&block)
+      define_source_block(::Amber::Schema::ParamSource::Header, from_header) do
+        {{block.body}}
+      end
     end
 
     # Add a custom validator
@@ -676,10 +537,10 @@ module Amber::Schema
           # The context.schema is the actual instance being validated
           # We need to call the method on it, but since it adds to @errors
           # and those get transferred later, it should work
-          
+
           # Save the error count before calling the method
           error_count_before = context.schema.errors.size
-          
+
           # Use a case statement to handle different schema types
           case context.schema
           when self
@@ -687,14 +548,20 @@ module Amber::Schema
           else
             # This shouldn't happen but handle gracefully
           end
-          
+
           # Check if new errors were added
           error_count_after = context.schema.errors.size
-          
+
           # The errors are already in @errors, they'll be handled by run_validators
         end
       {% else %}
-        @@validators << Validator::Custom.new({{block}})
+        {% if block.is_a?(Nop) %}
+          {% raise "validate requires a method name or a block" %}
+        {% end %}
+        {% block_argument = block.args.empty? ? nil : block.args.first %}
+        @@validators << ::Amber::Schema::Validator::Custom.new do |{% if block_argument %}{{block_argument.id}}{% else %}context{% end %}|
+          {{block.body}}
+        end
       {% end %}
     end
 
@@ -990,8 +857,13 @@ module Amber::Schema
         if should_apply_conditional?(group)
           # Validate required fields in this group
           group.required_fields.each do |field_name|
-            unless @raw_data.has_key?(field_name)
+            if !@raw_data.has_key?(field_name)
               @errors << ::Amber::Schema::RequiredFieldError.new(field_name)
+            elsif (value = @raw_data[field_name]?) && value.raw.nil?
+              if field_def = self.class.fields[field_name]?
+                error_info = ::Amber::Schema::TypeCoercion.coercion_error(field_name, value, field_def.type)
+                @errors << ::Amber::Schema::TypeMismatchError.new(field_name, field_def.type, error_info.source_type)
+              end
             end
           end
 
@@ -1028,20 +900,28 @@ module Amber::Schema
       @@required_fields
     end
 
+    # Returns whether any field or source block reads from route path parameters.
     def self.uses_path_params? : Bool
-      @@source_blocks.any? { |block| block.source == ParamSource::Path }
+      source_blocks.any? { |block| block.source == ParamSource::Path } ||
+        fields.any? { |_, field_def| field_def.source == ParamSource::Path }
     end
 
+    # Returns whether any field or source block reads from URL query parameters.
     def self.uses_query_params? : Bool
-      @@source_blocks.any? { |block| block.source == ParamSource::Query }
+      source_blocks.any? { |block| block.source == ParamSource::Query } ||
+        fields.any? { |_, field_def| field_def.source == ParamSource::Query }
     end
 
+    # Returns whether any field or source block reads from the request body.
     def self.uses_body_params? : Bool
-      @@source_blocks.any? { |block| block.source == ParamSource::Body }
+      source_blocks.any? { |block| block.source == ParamSource::Body } ||
+        fields.any? { |_, field_def| field_def.source == ParamSource::Body }
     end
 
+    # Returns whether any field or source block reads from HTTP request headers.
     def self.uses_header_params? : Bool
-      @@source_blocks.any? { |block| block.source == ParamSource::Header }
+      source_blocks.any? { |block| block.source == ParamSource::Header } ||
+        fields.any? { |_, field_def| field_def.source == ParamSource::Header }
     end
 
     # Parse incoming data and return a result
