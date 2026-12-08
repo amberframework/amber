@@ -1,3 +1,4 @@
+require "random/secure"
 require "yaml"
 
 module Amber::Environment
@@ -167,9 +168,24 @@ module Amber::Environment
       value
     end
 
-    # Returns the application's secret key base, reading from
-    # `server.secret_key_base` once the backing `AppConfig` exists.
+    # Signs and encrypts cookies in a process that has no configured secret.
+    private RANDOM_SECRET_KEY_BASE = Random::Secure.urlsafe_base64(32)
+
+    # Returns the secret that signs and encrypts cookies: the configured one,
+    # reading from `server.secret_key_base` once the backing `AppConfig`
+    # exists, or this process's random secret when that is blank, so the key
+    # is never empty. `server.secret_key_base` stays as it was configured.
     def secret_key_base : String
+      has_a_configured_secret_key_base? ? configured_secret_key_base : RANDOM_SECRET_KEY_BASE
+    end
+
+    # Returns whether a settings file, an `AMBER_*` variable or code set a
+    # `secret_key_base` that is not blank.
+    def has_a_configured_secret_key_base? : Bool
+      !configured_secret_key_base.blank?
+    end
+
+    private def configured_secret_key_base : String
       if app_config = @_app_config
         app_config.server.secret_key_base
       else

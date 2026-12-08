@@ -263,7 +263,8 @@ module Amber::Configuration
       if v = ENV["AMBER_SERVER_PROCESS_COUNT"]?
         config.process_count = v.to_i
       end
-      if v = ENV["AMBER_SERVER_SECRET_KEY_BASE"]?
+      # A blank variable keeps the secret from the settings file.
+      if (v = ENV["AMBER_SERVER_SECRET_KEY_BASE"]?) && !v.blank?
         config.secret_key_base = v
       end
       if v = ENV["AMBER_SERVER_TRUSTED_PROXIES"]?
@@ -617,6 +618,17 @@ module Amber::Configuration
       end
       if v = ENV["AMBER_SECURITY_HEADERS_STRICT_TRANSPORT_SECURITY"]?
         config.strict_transport_security = v
+      end
+    end
+
+    # :nodoc:
+    # Gives *settings* from a flat (V1) file, or from no file, the secret in
+    # `AMBER_SERVER_SECRET_KEY_BASE` when they have none of their own.
+    def self.fill_secret_key_base(settings : Amber::Environment::Settings) : Nil
+      return if settings.has_a_configured_secret_key_base?
+
+      if v = ENV["AMBER_SERVER_SECRET_KEY_BASE"]?
+        settings.secret_key_base = v
       end
     end
 

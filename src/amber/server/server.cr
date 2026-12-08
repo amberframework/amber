@@ -93,6 +93,12 @@ module Amber
       server_settings = settings.server
       ApplyCollectorSettings.new(server_settings).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
+      unless settings.has_a_configured_secret_key_base?
+        Log.warn do
+          "No secret_key_base is set, so this process signs cookies with a random one. " \
+          "Sessions end when it stops and other processes refuse them; set AMBER_SERVER_SECRET_KEY_BASE or server.secret_key_base."
+        end
+      end
       handler.prepare_pipelines
       Amber::Jobs.auto_start
       server = build_http_server(server_settings)

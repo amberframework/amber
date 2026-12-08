@@ -208,6 +208,33 @@
   UNIX domain sockets as `CredentialNotARegularFile` or
   `CredentialsDirectoryNotFound`; and `ServerConfig#check_connection_settings!`
   validates `request_slots` so `BuildHTTPServer` rejects invalid slot settings.
+  - Cookies are never signed or encrypted with an empty key. When no
+    `secret_key_base` is configured, each process uses a random one and logs
+    a warning at start. `AMBER_SERVER_SECRET_KEY_BASE` also fills a missing
+    secret for a flat (V1) settings file or no file, and a blank variable no
+    longer clears the secret in the file.
+  - Upgrade notes:
+    - Values assigned in code to `settings.server` (`host`, `port`,
+      `port_reuse`, `process_count`, `ssl.key_file`, `ssl.cert_file`,
+      `secret_key_base`) were ignored by the server and now take effect. An
+      app that set the secret this way signs cookies with the new value, so
+      its users sign in again once.
+    - Invalid `server.request_slots` values in YAML or
+      `AMBER_SERVER_REQUEST_SLOTS_*` were accepted and now stop the server at
+      start, as does `enabled: true` on Crystal before 1.22.
+    - An app with no `secret_key_base`, or a blank one, signed cookies with
+      an empty key, including an app from `amber new` run in production
+      without `AMBER_SERVER_SECRET_KEY_BASE`. Set a secret before you update:
+      its users sign in again once. Without one, sessions end at each restart
+      and are not shared between processes.
+    - A UNIX socket in place of a credential file raised
+      `CredentialUnreadable` and now raises `CredentialNotARegularFile`; in
+      place of the directory it raised `CredentialsDirectoryUnreadable` and
+      now raises `CredentialsDirectoryNotFound`. `CredentialsError` covers
+      all four.
+    - `logging.colorize: false` in a flat file was ignored by
+      `settings.logging_v2` and now applies.
+
   Thanks to @renich (#1628).
 
 ## 2.0.0-beta.20 (2026-12-08)
