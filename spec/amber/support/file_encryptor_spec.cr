@@ -13,6 +13,16 @@ private def open_fd_count : Int32?
   Dir.children(fd_directory).size
 end
 
+{% if flag?(:unix) %}
+  # Opens and closes *path* and returns the descriptor number it got. Unix
+  # hands out the lowest free number, so the number rises when a call before
+  # it left a file open. It needs no descriptor directory, so it also checks
+  # on the systems where `open_fd_count` returns nil.
+  private def next_free_descriptor(path : String) : Int32
+    File.open(path, &.fd)
+  end
+{% end %}
+
 private def with_temporary_encryptor_env(key : String? = nil, &)
   previous_key = ENV[Amber::Support::ENCRYPT_ENV]?
   begin
@@ -35,7 +45,7 @@ describe Amber::Support::FileEncryptor do
   secret_key = ENV[Amber::Support::ENCRYPT_ENV]
 
   describe ".encryption_key" do
-    it "reads the encryption key from a file without trailing newline" do
+    it "drops the trailing newline when it reads the key from a file" do
       key_path = File.tempname("amber-file-encryptor-key")
       begin
         File.write(key_path, "#{secret_key}\n")
@@ -155,4 +165,38 @@ describe Amber::Support::FileEncryptor do
       end
     end
   end
+
+  {% if flag?(:unix) %}
+    describe "file descriptors on any Unix" do
+      it "closes the encrypted file after a read" do
+        encrypted_path = File.tempname("amber-file-encryptor-next-fd")
+        Amber::Support::FileEncryptor.write(encrypted_path, "fd check payload", secret_key)
+        GC.disable
+        begin
+          descriptor_before = next_free_descriptor(encrypted_path)
+          Amber::Support::FileEncryptor.read_as_string(encrypted_path, secret_key).should eq("fd check payload")
+          next_free_descriptor(encrypted_path).should eq(descriptor_before)
+        ensure
+          GC.enable
+          File.delete?(encrypted_path)
+        end
+      end
+
+      it "closes the key file after reading the key" do
+        key_path = File.tempname("amber-file-encryptor-key-next-fd")
+        File.write(key_path, "#{secret_key}\n")
+        GC.disable
+        begin
+          with_temporary_encryptor_env(nil) do
+            descriptor_before = next_free_descriptor(key_path)
+            Amber::Support::FileEncryptor.encryption_key(key_path).should eq(secret_key)
+            next_free_descriptor(key_path).should eq(descriptor_before)
+          end
+        ensure
+          GC.enable
+          File.delete?(key_path)
+        end
+      end
+    end
+  {% end %}
 end
