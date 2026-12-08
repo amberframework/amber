@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Schema form and multipart parsers preserve nested arrays, repeated
+  multipart fields, and compile `JSONParser.parse_multipart` (#1563).**
+  `QueryParser` and `JSONParser` now nest bracketed array keys such as
+  `user[tags][]`, `items[0][name]`, and `items[0][tags][]` cleanly while
+  enforcing `max_nesting_depth` including the trailing `[]` array level.
+  `Amber::Router::Params` caches multi-value multipart entries via
+  `multipart_form_params` and `fetch_all` so repeated fields such as
+  `tags[]=ruby` and `tags[]=crystal` are preserved through
+  `ParserRegistry.parse_request` and `MultipartParser.parse_router_params`.
+  `JSONParser.parse_multipart` now reads `HTTP::FormData::Part` bodies
+  through `ParamBudget#read_file` instead of calling non-existent
+  `IO#size`, and adds an `HTTP::Request` overload delegating to
+  `MultipartParser.parse_multipart_request`.
+
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the

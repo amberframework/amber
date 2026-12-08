@@ -115,6 +115,44 @@ module Amber::Router::Parsers
         Dir.glob(::File.join(Amber::Router::File.upload_directory, "amber-multipart-body*")).should eq list_of_copies_before
       end
     end
+
+    describe ".parse_with_entries" do
+      it "preserves repeated multipart field values in arrival order alongside collapsed params" do
+        boundary = "B1563Entries"
+        body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\nruby\r\n" \
+               "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\ncrystal\r\n" \
+               "--#{boundary}--\r\n"
+        request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
+
+        collapsed, entries, files, body_copy = Multipart.parse_with_entries(request)
+        collapsed["tags[]"].should eq("crystal")
+        entries.fetch_all("tags[]").should eq(["ruby", "crystal"])
+        files.should be_empty
+        Amber::Router::File.discard(body_copy) if body_copy
+      end
+
+      context "at the boundary: single field entry" do
+        it "returns the single entry in both collapsed params and HTTP::Params" do
+          boundary = "B1563Single"
+          body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nalice\r\n--#{boundary}--\r\n"
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
+
+          collapsed, entries, _files, body_copy = Multipart.parse_with_entries(request)
+          collapsed["name"].should eq("alice")
+          entries.fetch_all("name").should eq(["alice"])
+          Amber::Router::File.discard(body_copy) if body_copy
+        end
+      end
+
+      context "just past the boundary: missing boundary header" do
+        it "raises Amber::Exceptions::BadRequest" do
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data"}, "body")
+          expect_raises(Amber::Exceptions::BadRequest, "The multipart request has no boundary in its Content-Type.") do
+            Multipart.parse_with_entries(request)
+          end
+        end
+      end
+    end
   end
 end
 
@@ -141,6 +179,110 @@ module Amber::Router
         request.delete_uploaded_files
 
         request.body.as(IO).gets_to_end.should_not be_empty
+      end
+    end
+
+    describe "#multipart_form_params" do
+      it "returns all repeated multipart field values from the cached parse" do
+        boundary = "B1563Params"
+        body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\nruby\r\n" \
+               "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\ncrystal\r\n" \
+               "--#{boundary}--\r\n"
+        request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
+
+        request.params.multipart_form_params.fetch_all("tags[]").should eq(["ruby", "crystal"])
+        request.params.multipart_params["tags[]"].should eq("crystal")
+      end
+
+      context "at the boundary: non-multipart request" do
+        it "returns an empty HTTP::Params instance" do
+          request = HTTP::Request.new("GET", "/?a=1")
+          request.params.multipart_form_params.empty?.should be_true
+        end
+      end
+
+      context "just past the boundary: multipart body exceeding max_params" do
+        it "raises ParameterLimitExceeded for max_params" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_params = 1
+          boundary = "B1563MaxParams"
+          body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\nruby\r\n" \
+                 "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\ncrystal\r\n" \
+                 "--#{boundary}--\r\n"
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+            request.params.multipart_form_params
+          end
+          error.limit_name.should eq("max_params")
+        end
+
+        it "re-raises a remembered body rejection even after _method cached multipart entries" do
+          boundary = "B1563Rejected"
+          body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"_method\"\r\n\r\nPUT\r\n" \
+                 "--#{boundary}\r\nContent-Disposition: form-data; name=\"items[999999999]\"\r\n\r\nx\r\n" \
+                 "--#{boundary}--\r\n"
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
+          request.method.should eq("PUT")
+
+          expect_raises(Amber::Schema::RequestParseError, /max_array_index/) do
+            Amber::Schema::Parser::ParserRegistry.parse_request(request)
+          end
+
+          expect_raises(Amber::Schema::RequestParseError, /max_array_index/) do
+            request.params.multipart_form_params
+          end
+        end
+      end
+    end
+
+    describe "#fetch_all" do
+      it "returns all repeated values for a multipart field" do
+        boundary = "B1563FetchAll"
+        body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\nruby\r\n" \
+               "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\ncrystal\r\n" \
+               "--#{boundary}--\r\n"
+        request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
+
+        request.params.fetch_all("tags[]").should eq(["ruby", "crystal"])
+      end
+
+      context "at the boundary: query param takes precedence over multipart body" do
+        it "returns query values when the key is present in the query string" do
+          boundary = "B1563Precedence"
+          body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"tag\"\r\n\r\nbody\r\n--#{boundary}--\r\n"
+          request = HTTP::Request.new("POST", "/?tag=query1&tag=query2", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
+
+          request.params.fetch_all("tag").should eq(["query1", "query2"])
+        end
+      end
+
+      context "just past the boundary: absent multipart key or rejected cached body" do
+        it "returns an empty array for an unknown key" do
+          boundary = "B1563Missing"
+          body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\nruby\r\n--#{boundary}--\r\n"
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
+
+          request.params.fetch_all("absent").should be_empty
+        end
+
+        it "re-raises a remembered body rejection instead of serving cached multipart entries" do
+          boundary = "B1563FetchRejected"
+          body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"_method\"\r\n\r\nPUT\r\n" \
+                 "--#{boundary}\r\nContent-Disposition: form-data; name=\"items[999999999]\"\r\n\r\nx\r\n" \
+                 "--#{boundary}--\r\n"
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, body)
+          request.method.should eq("PUT")
+
+          expect_raises(Amber::Schema::RequestParseError, /max_array_index/) do
+            Amber::Schema::Parser::ParserRegistry.parse_request(request)
+          end
+
+          expect_raises(Amber::Schema::RequestParseError, /max_array_index/) do
+            request.params.fetch_all("items[999999999]")
+          end
+        end
       end
     end
   end
