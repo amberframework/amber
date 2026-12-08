@@ -176,7 +176,7 @@ Then run `shards install` and follow [routing](docs/guides/routing.md) and [conf
 
 <img src="docs/brand/icon-schemas.svg" width="22" height="22" align="top" alt="">&nbsp; **Backed by:** [AgentC Consulting](https://agentc.consulting) funds the work and supports Amber.
 
-<img src="docs/brand/icon-manners.svg" width="22" height="22" align="top" alt="">&nbsp; **Contributing to V2:** [renich](https://github.com/renich), [tcoatswo](https://github.com/tcoatswo) and [you, next](.github/CONTRIBUTING.md).
+<img src="docs/brand/icon-manners.svg" width="22" height="22" align="top" alt="">&nbsp; **Recent contributors:** [renich](https://github.com/renich), [tcoatswo](https://github.com/tcoatswo) and [you, next](.github/CONTRIBUTING.md).
 
 Amber began in 2017 with an earlier team, and we thank [everyone who has contributed](https://github.com/amberframework/amber/graphs/contributors).
 
