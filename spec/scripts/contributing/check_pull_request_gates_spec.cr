@@ -152,6 +152,7 @@ describe Contributing::CheckPullRequestGates do
     connection.failing_status_codes_by_issue_number[12] = 502
     expect_raises(Contributing::GithubRequestFailed, "answered 502") { run_gates(connection) }
     connection.newest_status(Contributing::CheckIssueIsLinked::CONTEXT).try(&.state).should eq Contributing::GateState::Pending
+    connection.newest_status(Contributing::CheckIssueIsLinked::CONTEXT).try(&.summary).should eq "Checking... If this stays, comment /recheck on the pull request."
   end
 
   it "fails the description, link and claim gates for an empty description" do

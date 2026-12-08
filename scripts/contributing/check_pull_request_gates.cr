@@ -41,6 +41,10 @@ module Contributing
       CheckAlwaysReviewedPathsAreApproved::CONTEXT,
     }
 
+    # What each status says until the run judges it. It names the way out for
+    # a run that stopped part way.
+    TEXT_WHILE_CHECKING = "Checking... If this stays, comment /recheck on the pull request."
+
     # The newest issue or pull request number when the process landed. Work
     # opened up to it passes the checks below, so it does not turn red for
     # steps that did not exist when it was opened.
@@ -181,7 +185,7 @@ module Contributing
     private def mark_every_status_pending(head_sha : String) : Nil
       return unless @sets_statuses
       LIST_OF_CONTEXTS.each do |context|
-        @connection.set_status(head_sha, GateResult.new(context, GateState::Pending, "Checking..."), @run_url)
+        @connection.set_status(head_sha, GateResult.new(context, GateState::Pending, TEXT_WHILE_CHECKING), @run_url)
       end
     end
 

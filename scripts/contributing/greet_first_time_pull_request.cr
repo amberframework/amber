@@ -38,7 +38,7 @@ module Contributing
       - `#{CheckAuthorGateIsReadyForHead::CONTEXT}`: your result from the pre-review skill, posted here as a comment, naming this pull request's current head commit and ending `Verdict: READY`. Each push needs a fresh one. A change to Markdown files only, outside SECURITY.md's list, passes without it.
       - `#{CheckAlwaysReviewedPathsAreApproved::CONTEXT}`: when you change a path [SECURITY.md](#{blob}/SECURITY.md) lists, a maintainer named in [MAINTAINERS.md](#{blob}/MAINTAINERS.md) approves this head.
 
-      What else blocks a merge today, and what starts blocking later: [CONTRIBUTING](#{blob}/.github/CONTRIBUTING.md#what-blocks-a-merge-today-and-what-starts-blocking-later). The checks run again on every push and description edit; after anything else (a claim, an approval), comment `/recheck` here.
+      What blocks a merge today, and what starts blocking later: [CONTRIBUTING](#{blob}/.github/CONTRIBUTING.md#what-blocks-a-merge-today-and-what-starts-blocking-later). The checks run again on every push and description edit; after anything else (a claim, an approval), comment `/recheck` here.
 
       Agents: read [AGENTS.md](#{blob}/AGENTS.md) and the [skills for each stage](#{blob}/.claude/skills/README.md) (prepare-pull-request, then pre-review) before you push again, and show the person you work for every comment before you post it.
       MARKDOWN
