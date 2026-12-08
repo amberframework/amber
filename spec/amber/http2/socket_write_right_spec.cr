@@ -67,6 +67,50 @@ describe Amber::HTTP2::SocketWriteRight do
   end
 
   {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+    it "gives the right to the fiber that asks, or tells the holder it was asked, as both act at once on two threads" do
+      write_right = Amber::HTTP2::SocketWriteRight.new(IO::Memory.new)
+      context = Fiber::ExecutionContext::Parallel.new("socket-write-right-release", 2)
+      deadline = Time.instant + 3.seconds
+      # The round the asker may start (-1 ends it), and the last it finished.
+      started_round = Atomic(Int32).new(0)
+      finished_round = Atomic(Int32).new(0)
+      has_asker_taken = false
+      finished = Channel({Int32, Int32}).new(1)
+      context.spawn(name: "asks") do
+        round = 1
+        loop do
+          while (started = started_round.get) == round - 1
+            Intrinsics.pause
+          end
+          break if started == -1
+          (round % 13).times { Intrinsics.pause }
+          has_asker_taken = write_right.take_or_ask
+          finished_round.set(round)
+          round += 1
+        end
+      end
+      context.spawn(name: "gives up") do
+        round = 0
+        count_of_lost_requests = 0
+        while round < 500_000 && (round % 1_024 != 0 || Time.instant < deadline)
+          write_right.take_for_direct_send
+          round += 1
+          started_round.set(round)
+          (round % 17).times { Intrinsics.pause }
+          was_asked = write_right.give_up
+          while finished_round.get != round
+            Intrinsics.pause
+          end
+          count_of_lost_requests += 1 unless was_asked || has_asker_taken
+        end
+        started_round.set(-1)
+        finished.send({round, count_of_lost_requests})
+      end
+      round_count, count_of_lost_requests = finished.receive
+      round_count.should be > 0
+      count_of_lost_requests.should eq 0
+    end
+
     it "gives the right to one fiber at a time, loses no request for a writer and no credit, on four threads" do
       write_right = Amber::HTTP2::SocketWriteRight.new(IO::Memory.new)
       context = Fiber::ExecutionContext::Parallel.new("socket-write-right", 4)

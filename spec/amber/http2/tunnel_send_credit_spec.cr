@@ -130,11 +130,11 @@ module TunnelSendCreditSpec
       wait_until { client.stream(@tunnel_id).status == 200 && !connection.@write_right.held? }
     end
 
-    # Waits for the block to return true, failing the spec after 10 seconds.
-    def wait_until(file = __FILE__, line = __LINE__, & : -> Bool) : Nil
-      deadline = Time.instant + 10.seconds
+    # Waits for the block to return true, failing the spec after *limit*.
+    def wait_until(limit : Time::Span = 10.seconds, file = __FILE__, line = __LINE__, & : -> Bool) : Nil
+      deadline = Time.instant + limit
       until yield
-        fail "waited 10 seconds", file, line if Time.instant > deadline
+        fail "waited #{limit}", file, line if Time.instant > deadline
         sleep 1.millisecond
       end
     end
@@ -146,6 +146,7 @@ module TunnelSendCreditSpec
 
     # Sends one message directly, which lends the tunnel the whole credit.
     def lend_credit : Nil
+      wait_until { !@connection.@write_right.held? }
       send_message
       credit.should eq WHOLE_CREDIT_BYTESIZE
     end
@@ -260,6 +261,30 @@ describe Amber::HTTP2::StreamTunnel do
       end
     end
 
+    it "sends a message with a longer head than it takes through the connection" do
+      TunnelSendCreditSpec.serving do |scene|
+        scene.lend_credit
+        scene.tunnel.write_message(Bytes.new(15, '1'.ord.to_u8), Bytes.new(100, '2'.ord.to_u8))
+        scene.wait_until { scene.client.received_data_bytesize.get == 102 + 115 }
+        scene.order_received("12").should eq "12"
+      end
+    end
+
+    it "keeps the credit while the client's messages arrive one by one, and writes the WINDOW_UPDATE they bring" do
+      TunnelSendCreditSpec.serving do |scene|
+        scene.lend_credit
+        count_before = scene.client.count_of_window_updates_received.get
+        # The 33rd message passes half the stream's window; nothing follows it.
+        (1..33).each do |count|
+          scene.client.send_body(scene.tunnel_id, Bytes.new(1_000), ends_stream: false)
+          scene.wait_until { scene.connection.@core.@streams[scene.tunnel_id].received_content_bytes == count * 1_000 }
+        end
+        scene.credit.should eq TunnelSendCreditSpec::WHOLE_CREDIT_BYTESIZE
+        # Written at once, not when the watchdog next looks (seconds later).
+        scene.wait_until(1.second) { scene.client.count_of_window_updates_received.get > count_before }
+      end
+    end
+
     it "uses the client's windows to the last byte, and not past it" do
       TunnelSendCreditSpec.serving do |scene|
         message_count, rest = TunnelSendCreditSpec::WINDOW_BYTESIZE.divmod(TunnelSendCreditSpec::MESSAGE_BYTESIZE)
@@ -269,7 +294,8 @@ describe Amber::HTTP2::StreamTunnel do
         finished = Channel(Nil).new(1)
         spawn { scene.send_message('z'); finished.send(nil) }
         scene.wait_until { !scene.connection.@list_of_streams_waiting_for_window.empty? }
-        scene.client.received_data_bytesize.get.should eq TunnelSendCreditSpec::WINDOW_BYTESIZE
+        scene.wait_until { scene.client.received_data_bytesize.get >= TunnelSendCreditSpec::WINDOW_BYTESIZE }
+        scene.list_of_frame_names.sum(&.split[1].to_i).should eq TunnelSendCreditSpec::WINDOW_BYTESIZE
         scene.client.send_window_update(0, 500)
         scene.client.send_window_update(scene.tunnel_id, 500)
         finished.receive
