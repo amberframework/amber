@@ -60,6 +60,13 @@ module Amber::Schema::ContractCompleteness
       end
     end
 
+    it "reads nil when a custom Time coercion returns an impossible zone offset" do
+      TypeCoercion.register("Time") { |_value| JSON::Any.new("2026-01-15T10:30:00+99:00") }
+      NumberRangeSchema.new({"starts_at" => JSON::Any.new("now")}).starts_at.should be_nil
+    ensure
+      TypeCoercion.clear_custom_coercions
+    end
+
     it "gives a validation error for Unix seconds outside a Time field's range" do
       [-62_135_596_801_i64, 253_402_300_800_i64, Int64::MIN, Int64::MAX].each do |seconds|
         result = NumberRangeSchema.new({"starts_at" => JSON::Any.new(seconds)}).validate

@@ -326,7 +326,7 @@ module Amber::Schema
             decode_field_value(coerced, {{type}})
           end
         end
-      rescue ::TypeCastError | ::KeyError | ::ArgumentError | ::Time::Format::Error | ::OverflowError
+      rescue ::TypeCastError | ::KeyError | ::ArgumentError | ::Time::Format::Error | ::Time::Error | ::OverflowError
         nil
       end
     end
