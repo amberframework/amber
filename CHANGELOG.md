@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Signing out clears a server-side session (#PR).** On a server-side session
+  store (`adapter`, e.g. Redis or a database), setting a session key to `nil`
+  (`session[:user_id] = nil`) now removes the key instead of storing an empty
+  value, so a check such as `if session["user_id"]?` no longer treats a
+  signed-out visitor as signed in. The signed-cookie store was not affected,
+  and `session.destroy` always signed out correctly.
+  - The in-memory session adapter no longer revives an already-expired session
+    when its TTL is reset.
+  - **Upgrade note:** on a persistent store, clear sessions that already hold
+    an empty value once on upgrade — delete the empty `user_id` field, or end
+    all sessions.
+
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the
