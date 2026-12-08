@@ -1,21 +1,18 @@
 <!--
-Have you read Amber's Code of Conduct? By filing an Issue, you are expected to comply with it, including treating everyone with respect: https://github.com/amberframework/amber/blob/master/.github/CODE_OF_CONDUCT.md
-Do you want to ask a question? Are you looking for support? The Amber message board is the best place for getting support: https://gitter.im/amberframework/amber
+By filing an issue you agree to follow Amber's Code of Conduct: https://github.com/amberframework/amber/blob/v2-dev/.github/CODE_OF_CONDUCT.md
+A security problem goes to the private report described in SECURITY.md, never to a public issue: https://github.com/amberframework/amber/security/advisories/new
+Keep the body short enough to read in one screen. Attach long logs, traces and tables as files and link them.
+The four headings below are the shape CONTRIBUTING.md describes under "How work is stated".
 -->
 
-### Submitting questions
+### What is wrong
 
-- If the question is something like "how do I do X?", consider using [StackOverflow](http://stackoverflow.com/questions/tagged/amber-framework)
-- If the question is specific to another shard, please post an issue to the shards issue tracking system.
+[The symptom a user would recognize.]
 
-### Description
+Steps to reproduce:
 
-[Description of the issue]
-
-### Steps to Reproduce
-
-1. [First Step]
-2. [Second Step]
+1. [First step]
+2. [Second step]
 3. [and so on...]
 
 **Expected behavior:** [What you expect to happen]
@@ -24,10 +21,17 @@ Do you want to ask a question? Are you looking for support? The Amber message bo
 
 **Reproduces how often:** [What percentage of the time does it reproduce?]
 
-### Versions
+**Versions:** [The output of `amber --version` and `crystal --version`, the Amber version or commit, and the operating system and its version.]
 
-You can get this information from copy and pasting the output of `amber --version` and `crystal --version` from the command line. Also, please include the OS and what version of the OS you're running.
+### What we found
 
-### Additional Information
+[The facts that change the picture: the failing spec, the line, the measurement. Write "None yet" when you have none.]
 
-Any additional information, configuration or data that might be necessary to reproduce the issue.
+### The open question
+
+**[The question, in bold, on its own line.]** [One sentence on why it is the question. Write "None" when the fix is clear.]
+
+### What done looks like
+
+- [ ] [A spec that must pass]
+- [ ] [Behavior that must stay unchanged]
