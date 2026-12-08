@@ -2,7 +2,7 @@
 # Builds the animated README banner, in light and dark, for a wide page
 # (hero-*.svg, 1280x440) and for a phone (hero-phone-*.svg, 720x930).
 # The terminal types one real command, then shows what that command writes.
-# It plays once and rests on the finished state.
+# It loops slowly and rests on the finished state.
 # Usage: hero.rb <art-dir> <out-dir>
 require_relative 'amber_kit'
 include AmberKit
@@ -24,18 +24,18 @@ THEMES = {
                accent: '#A93D08', edge: '#D9AD7E', glow: '#FFC777', glow_alpha: '.55', prompt: '#D95B0A' }
 }.freeze
 
-# One 9-second play. The first frame is already complete, so a browser that
-# holds the animation shows the finished terminal: it clears at 1.6 s, types
+# A 14-second loop that mostly rests. The first frame is already complete, so a browser that
+# holds the animation shows the finished terminal: it clears at 2.5 s, types
 # the command, adds the parts one by one, and rests complete.
 def part_frames(index)
-  shown = 52 + index * 5
-  "@keyframes part-#{index} { 0%, 16% { opacity: 1; transform: none; } 18%, #{shown}% { opacity: 0; transform: translateY(8px); } #{shown + 5}%, 100% { opacity: 1; transform: none; } }"
+  shown = 42 + index * 3
+  "@keyframes part-#{index} { 0%, 16% { opacity: 1; transform: none; } 18%, #{shown}% { opacity: 0; transform: translateY(8px); } #{shown + 3}%, 100% { opacity: 1; transform: none; } }"
 end
 
 STYLE = <<~CSS.freeze
-  .typed { animation: typed 9s 1 both; transform-box: fill-box; transform-origin: left center; }
-  @keyframes typed { 0%, 17.9% { transform: scaleX(1); } 18%, 22% { transform: scaleX(0); animation-timing-function: steps(#{COMMAND.size}, end); } 48%, 100% { transform: scaleX(1); } }
-  #{PARTS.each_index.map { |index| ".part-#{index} { animation: part-#{index} 9s 1 both; } #{part_frames(index)}" }.join("\n  ")}
+  .typed { animation: typed 14s infinite both; transform-box: fill-box; transform-origin: left center; }
+  @keyframes typed { 0%, 17.9% { transform: scaleX(1); } 18%, 22% { transform: scaleX(0); animation-timing-function: steps(#{COMMAND.size}, end); } 38%, 100% { transform: scaleX(1); } }
+  #{PARTS.each_index.map { |index| ".part-#{index} { animation: part-#{index} 14s infinite both; } #{part_frames(index)}" }.join("\n  ")}
   @media (prefers-reduced-motion: reduce) { .typed, .part { animation: none !important; } }
 CSS
 
