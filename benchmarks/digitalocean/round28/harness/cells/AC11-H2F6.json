@@ -5,7 +5,7 @@
   "target_size": "s-1vcpu-512mb-10gb",
   "loadgen_size": "s-8vcpu-16gb-intel",
   "loadgen_size_note": "As AC0 and AC1: the 8-vCPU Premium Intel shared size; per-step load-generator CPU (loadgen_busy_share) and the generator CPU cap prove its headroom.",
-  "purpose": "H2F-6 (week relay): co-op players held on one $4 droplet, three cells on the same droplet pairs, H2F-5 method unchanged: before (amber_game_kit ea14414, amber_game_kit#27: Amber v2-dev e585b44b, Mica 0.10.0, HTTP/1.1), after-h1 (amber_game_kit FILL_KIT_COMMIT, amber_game_kit#28: Amber v2.0.0-beta.19 c8c3b816 with amber#1577, #1578, #1579, Mica 0.10.1, Beryl 0.2.9; production.yml as shipped, http2 off) and after-h2 (the same binary and YAML with AMBER_SERVER_HTTP2_ENABLED=true, RFC 8441 WebSockets over HTTP/2, one phone per connection); ramp to 1,500 players and 10-minute holds, every phase on a fresh relay, the order rotating by one cell per pair.",
+  "purpose": "H2F-6 (week relay): co-op players held on one $4 droplet, three cells on the same droplet pairs, H2F-5 method unchanged: before (amber_game_kit ea14414, amber_game_kit#27: Amber v2-dev e585b44b, Mica 0.10.0, HTTP/1.1), after-h1 (amber_game_kit 7b78c2a638059beaaa14166a8fd167b399c29066, amber_game_kit#28: Amber v2.0.0-beta.19 c8c3b816 with amber#1577, #1578, #1579, Mica 0.10.1, Beryl 0.2.9; production.yml as shipped, http2 off) and after-h2 (the same binary and YAML with AMBER_SERVER_HTTP2_ENABLED=true, RFC 8441 WebSockets over HTTP/2, one phone per connection); ramp to 1,500 players and 10-minute holds, every phase on a fresh relay, the order rotating by one cell per pair.",
   "compiler": "D-new-9",
   "compiler_note": "crystal-alpha 1.22.3-incremental-9 (tools.lock.json D-new-9), the kit's own toolchain.lock.json compiler, for the after relay and relay_load. The before relay names its own compiler (kit_builds) and builds on p2-loadgen (builder_roles: one Homebrew prefix holds one agent-crystal version).",
   "relay_build_flags": [
@@ -20,8 +20,8 @@
     "-Dpreview_mt",
     "-Dexecution_context"
   ],
-  "kit_commit": "FILL_KIT_COMMIT",
-  "kit_commit_note": "amber_game_kit FILL_KIT_COMMIT (branch repin-amber-beta19, amber_game_kit#28 head; the session runs before the PR merges, so kit_commit_on_branch names the PR branch): sample_game/relay/shard.lock pins Amber c8c3b816c574ae718b7245c3c87d1e020b795daa (tag v2.0.0-beta.19), checksum sha256-v2:c7c0caccdbf738626613efeb983ef2856bfad47666e3817c3befec476432784a, Mica 0.10.1 (sha256-v2:f283dfc5...c6e6f8), Beryl 0.2.9 (sha256-v2:8d1b19dc...11ddd60). production.yml unchanged from ea14414 (http2 off, max_connections 2000, lifted to 100,000 by the harness).",
+  "kit_commit": "7b78c2a638059beaaa14166a8fd167b399c29066",
+  "kit_commit_note": "amber_game_kit 7b78c2a638059beaaa14166a8fd167b399c29066 (branch repin-amber-beta19, amber_game_kit#28 head; the session runs before the PR merges, so kit_commit_on_branch names the PR branch): sample_game/relay/shard.lock pins Amber c8c3b816c574ae718b7245c3c87d1e020b795daa (tag v2.0.0-beta.19), checksum sha256-v2:c7c0caccdbf738626613efeb983ef2856bfad47666e3817c3befec476432784a, Mica 0.10.1 (sha256-v2:f283dfc5...c6e6f8), Beryl 0.2.9 (sha256-v2:8d1b19dc...11ddd60). production.yml settings unchanged from ea14414, comments only (http2 off, max_connections 2000, lifted to 100,000 by the harness).",
   "kit_builds": [
     {
       "label": "before",
@@ -29,7 +29,7 @@
     },
     {
       "label": "after",
-      "kit_commit": "FILL_KIT_COMMIT"
+      "kit_commit": "7b78c2a638059beaaa14166a8fd167b399c29066"
     }
   ],
   "kit_builds_note": "before: amber_game_kit ea14414 (the H2F-5 after build, Amber e585b44b, Mica 0.10.0). after: the #28 head. Both build with D-new-9 on one builder; relay_load is built from after and drives all three cells.",
