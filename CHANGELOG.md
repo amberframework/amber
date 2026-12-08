@@ -32,7 +32,7 @@
 
 - **A compressed request body the application accepts but an action leaves
   unread no longer keeps a keep-alive connection open on Crystal before
-  1.21.1.** When `params.accepts_encoded_request_bodies` is on, a `gzip` or
+  1.21.1 (#1629).** When `params.accepts_encoded_request_bodies` is on, a `gzip` or
   `deflate` request body reaches the application. Crystal before 1.21.1
   inflates it into a decompressing reader (GHSA-jfq5-c3x6-w7jj) that the
   standard library's HTTP/1.1 loop drains only when it is `FixedLengthContent`
