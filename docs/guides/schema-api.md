@@ -168,7 +168,7 @@ An application that needs another body format registers a parser for that
 media type once at boot, then lists the media type in the action's schema.
 For XML, Mica (`amberframework/mica`), a pure-Crystal XML parser, reads a body
 into the same fields a JSON object gives, so one schema serves both formats.
-Amber depends on Mica itself (for HTTP/2 and compression) at exactly 0.10.1,
+Amber depends on Mica itself (for HTTP/2 and compression) at exactly 0.10.2,
 so `minecart install --frozen` already puts it in `lib/`, locked in the app's
 `shard.lock` by version and checksum. Because the app requires
 `mica/xml/fields` itself, list `mica` in its `shard.yml` at Amber's exact
@@ -178,7 +178,7 @@ version, so the pin is visible in the app:
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.10.1"
+    version: "0.10.2"
 ```
 
 A different version or commit stops the install with a resolution conflict
