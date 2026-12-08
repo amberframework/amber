@@ -63,10 +63,10 @@ UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print 
 10. Write the description. Copy every `## ` heading of `.github/pull_request_template.md` in order and fill each from the diff, writing `None` under a heading with nothing:
     - Issue: `Closes #N`, or the item of a multi-item issue.
     - Files in reading order: exactly the files of `git diff --name-only "$BASE" HEAD`, the file that explains the shape first, one line each.
-    - Scope: one of the four phrases in the template's comment.
+    - Scope: one of the phrases in the template's comment.
     - Testing: the fail-on-parent block quotes the failing assertion lines from `parent.txt` and the summary line from `branch.txt`; then the boundary table from step 7.
     - Checklist: tick a box only when it holds; an unticked box names the gap after it.
-    - Rules version applied: `review_rules.yml rules_version: <n>; prepare-pull-request skill version 3`.
+    - Rules version applied: `review_rules.yml rules_version: <n>; prepare-pull-request skill version 4`.
 11. Check the file list mechanically, then publish the description:
     ```sh
     git diff --name-only "$BASE" HEAD | sort > "$SCRATCH/diff_files.txt"

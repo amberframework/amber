@@ -60,7 +60,7 @@ You run this on your own pull request, so building and running its code here is 
 |---|---|---|---|
 | 1 | Own work cleaned | advisory | `git status --short` is clean (in your checkout; without one, judge the diff alone); no debug output (`puts`, `p`, `pp`), scratch or evidence files in the diff; every commit subject names the issue; no "wip" subject |
 | 2 | The code was run | enforced | you or a CI job on the head exercised the changed path (a spec run or a program); quote its last line; formatter clean (`crystal tool format --check`, locally or in that job) |
-| 3 | Specs exercise the changed code | enforced | each changed method in `src/` is called by a changed spec through the real method, not a copy or a double; rule `amber-review/spec-loosened-needs-reason` holds |
+| 3 | Specs exercise the changed code | enforced | each changed method in `src/` is called by a spec through the real method, not a copy or a double (by a changed spec when its behavior changed); rule `amber-review/spec-loosened-needs-reason` holds |
 | 4 | A golden test exists | enforced | rule `amber-review/golden-test` holds for each changed behavior |
 | 5 | Boundaries at both edges and one step outside | per rule | the four `amber-review/boundary-*` rules, `amber-review/specific-error-asserted`, `amber-review/operation-breaking-boundaries-first` and `amber-review/each-field-fails-alone` hold; the description's boundary table names each spec (when the template at `BASE` has one) |
 | 6 | New specs fail on the parent | per rule | prepare-pull-request step 6 gives no NO EVIDENCE and no BROKEN example; quote its command and the parent's failing assertion |

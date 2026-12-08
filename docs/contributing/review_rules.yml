@@ -98,7 +98,7 @@ rules:
       cannot tell intended behavior from accident, and later changes break it silently.
     source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
-      - "A change with no behavior change (formatting, comments, renames inside one method) says so under Scope in the pull request."
+      - "A change with no behavior change (refactor, formatting, comments, renames inside one method) says so under Scope in the pull request."
     examples:
       fixture: page_size
       good: |
@@ -138,6 +138,7 @@ rules:
       proves the lower bound is inclusive where the code says it is.
     source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07); amber_cli docs/rule-packs.md, \"Collared specs\" (library/collared-spec): https://github.com/amberframework/amber_cli/blob/main/docs/rule-packs.md#collared-specs-and-private-callers"
     exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
       - "An input with no lower bound (any String, any Bool): the description's Testing section says so, or a spec context is named `no lower bound: <reason>`."
     examples:
       fixture: page_size
@@ -172,6 +173,7 @@ rules:
       spec at the largest valid value proves the bound is where the code claims.
     source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07); amber_cli docs/rule-packs.md, \"Collared specs\" (library/collared-spec): https://github.com/amberframework/amber_cli/blob/main/docs/rule-packs.md#collared-specs-and-private-callers"
     exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
       - "An input with no upper bound (any String, a stream read to its end): the description's Testing section says so, or a spec context is named `no upper bound: <reason>`."
       - "A bound too large to reach in a spec is tested through a small configured cap, and the description's Testing section says so."
     examples:
@@ -207,6 +209,7 @@ rules:
       asserting the specific error proves the input is refused the way the code promises.
     source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
       - "An input with no lower bound: the description's Testing section says so, or a spec context is named `no lower bound: <reason>`."
     examples:
       fixture: page_size
@@ -247,6 +250,7 @@ rules:
       the specific error proves the code refuses it rather than failing later.
     source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07); amber_cli docs/rule-packs.md, \"Collared specs\" (library/collared-spec): https://github.com/amberframework/amber_cli/blob/main/docs/rule-packs.md#collared-specs-and-private-callers"
     exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
       - "An input with no upper bound: the description's Testing section says so, or a spec context is named `no upper bound: <reason>`."
     examples:
       fixture: page_size
@@ -316,6 +320,7 @@ rules:
       the program for everyone; a business limit only refuses one request. The first kind matters more.
     source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
       - "An input whose type cannot overflow or be empty (an enum, a Bool): the description's Testing section says so."
     examples:
       fixture: page_size
@@ -351,6 +356,7 @@ rules:
       fields are wrong at once cannot show which one was refused.
     source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
+      - "A change with no behavior change (refactor, formatting, comments) says so under Scope in the pull request."
       - "Fields that are only invalid together (a start after an end) get one spec for that pair, named for the pair."
     examples:
       fixture: page_size
