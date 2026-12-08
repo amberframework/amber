@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Schema DSL, typed collection getters, conditional branches, and response
+  helpers compile and enforce their contracts (#1561).** Typed `Hash(String, T)`
+  and `Array(T)` field getters now decode `Int32`, `UUID`, `Time`, `JSON::Any`,
+  and nested collection elements consistently; `DSL#array` defaults to
+  `Array(::JSON::Any)` with matching `TypeCoercion` support; `field` accepts
+  array, tuple, hash, and named-tuple `default:` literals; `when_field` and
+  `when_present` allow fields without named arguments, accept `null` on
+  inactive branches, and reject `null` on active required branches; `validate`
+  block form and `from_query`/`from_path`/`from_body`/`from_header` blocks
+  expand cleanly without shadowing `field`; `uses_*_params?` inspects direct
+  field `source:` declarations as well as source blocks; and
+  `ControllerIntegration#validation_failed?`, top-level `ValidatedRequest`
+  subclasses, `ResponseBuilder#http_status`, `JSONResponse#format_result`, and
+  `ErrorFormatter.summarize`/`.to_html` all compile and behave as documented.
+
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the

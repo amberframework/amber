@@ -42,8 +42,9 @@ module Amber::Schema
         return custom_func.call(value)
       end
 
-      # Handle built-in types
-      case target_type
+      # Handle built-in types, normalizing optional root `::` qualifiers.
+      normalized_type = target_type.lchop("::")
+      case normalized_type
       when "String"
         coerce_to_string(value)
       when "Int32"
@@ -60,10 +61,12 @@ module Amber::Schema
         coerce_to_time(value)
       when "UUID"
         coerce_to_uuid(value)
+      when "JSON::Any"
+        value
       else
-        if element_type = TypeNames.array_element_type(target_type)
+        if element_type = TypeNames.array_element_type(normalized_type)
           coerce_to_array(value, element_type)
-        elsif value_type = TypeNames.string_hash_value_type(target_type)
+        elsif value_type = TypeNames.string_hash_value_type(normalized_type.starts_with?("Hash(::String, ") ? "Hash(String, #{normalized_type[15..]}" : normalized_type)
           coerce_to_hash(value, value_type)
         else
           # Unknown types require an explicitly registered coercion. Silently
@@ -325,8 +328,10 @@ module Amber::Schema
     end
 
     private def self.coerce_to_array(value : JSON::Any, element_type : String) : JSON::Any?
+      normalized_element = element_type.lchop("::")
       case raw = value.raw
       when Array
+        return value if normalized_element == "JSON::Any"
         # Already an array, coerce elements
         coerced_elements = [] of JSON::Any
         raw.each do |element|
@@ -354,7 +359,7 @@ module Amber::Schema
           end
         rescue
           # Not valid JSON, try comma-separated values for simple types
-          case element_type
+          case normalized_element
           when "String", "Int32", "Int64", "Float32", "Float64"
             elements = raw.split(',').map(&.strip)
             coerced_elements = [] of JSON::Any
@@ -384,7 +389,7 @@ module Amber::Schema
         raw.each do |key, val|
           key_str = key.to_s
           # Special handling for JSON::Any - don't coerce, just keep as-is
-          if value_type == "JSON::Any"
+          if value_type.lchop("::") == "JSON::Any"
             coerced_hash[key_str] = val.is_a?(JSON::Any) ? val : JSON::Any.new(val)
           elsif coerced = coerce(val, value_type)
             coerced_hash[key_str] = coerced

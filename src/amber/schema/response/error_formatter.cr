@@ -1,3 +1,5 @@
+require "html"
+
 # Error formatting utilities for responses
 module Amber::Schema::ResponseFormatters
   class ErrorFormatter
@@ -83,12 +85,12 @@ module Amber::Schema::ResponseFormatters
       end
     end
 
-    # Create human-readable error summary
+    # Creates a human-readable summary of *errors*.
     def self.summarize(errors : Array(Error)) : String
       return "No errors" if errors.empty?
 
       if errors.size == 1
-        errors.first.message
+        errors.first.message || ""
       else
         field_count = errors.map(&.field).uniq.size
         "#{errors.size} validation errors in #{field_count} fields"
@@ -112,7 +114,7 @@ module Amber::Schema::ResponseFormatters
       lines.join("\n")
     end
 
-    # Convert errors to HTML (for error pages)
+    # Renders *errors* as an HTML-escaped list for error pages.
     def self.to_html(errors : Array(Error)) : String
       return "" if errors.empty?
 
@@ -122,7 +124,7 @@ module Amber::Schema::ResponseFormatters
 
       errors.each do |error|
         field_label = error.field.empty? ? "" : %{<strong>#{HTML.escape(error.field)}:</strong> }
-        html += %{<li>#{field_label}#{HTML.escape(error.message)}</li>}
+        html += %{<li>#{field_label}#{HTML.escape(error.message || "")}</li>}
       end
 
       html += %{</ul>}

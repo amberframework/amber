@@ -957,3 +957,337 @@ module Amber::Schema
     end
   end
 end
+
+class TypedCollectionsSchema1561 < Amber::Schema::Definition
+  field :scores, Hash(String, Int32)
+  field :ids, Array(UUID)
+  field :timestamps, Array(Time)
+  field :items, Array(JSON::Any)
+  field :matrix, Array(Array(Int32))
+  field :tags, Array(String), default: ["general"]
+  field :settings, Hash(String, String), default: {"role" => "guest"}
+  field :empty_tags, Array(String), default: [] of String
+  field :optional_note, String, default: nil
+  field :root_uuid, ::UUID
+  field :root_uuids, ::Array(::UUID)
+  field :root_scores, ::Hash(::String, ::Int32)
+  field :root_meta, ::Hash(::String, ::JSON::Any)
+end
+
+module ShadowedTimeNamespace1561
+  class Time
+  end
+
+  class Schema < Amber::Schema::Definition
+    field :name, String, required: true
+    field :when_at, ::Time
+
+    when_field :name, "special" do
+      field :tag, String
+    end
+  end
+end
+
+class NonStringHashKeySchema1561 < Amber::Schema::Definition
+  field :lookup, Hash(Int32, String)
+end
+
+class ConditionalAccountSchema1561 < Amber::Schema::Definition
+  field :kind, String, required: true, enum: ["person", "business"]
+
+  when_field :kind, "person" do
+    field :first_name, String, required: true
+    field :nickname, String
+  end
+
+  when_field :kind, "business" do
+    field :company_name, String, required: true
+  end
+
+  when_present :promo_code do
+    field :discount_note, String
+    field :discount_reason, String, required: true
+  end
+
+  field :promo_code, String
+end
+
+class BlockValidateSchema1561 < Amber::Schema::Definition
+  field :a, Int32
+  field :b, Int32
+
+  validate do |context|
+    first = context.field_value("a").try(&.as_i?)
+    second = context.field_value("b").try(&.as_i?)
+    if first && second && first > second
+      context.add_error(Amber::Schema::CustomValidationError.new("a", "must be <= b"))
+    end
+  end
+end
+
+class SourceBlocksSchema1561 < Amber::Schema::Definition
+  from_query do
+    field :page, Int32
+    field :limit, Int32, default: 20, min: 1
+  end
+
+  from_path do
+    field :id, Int64, required: true
+  end
+
+  from_body do
+    field :title, String, required: true
+  end
+
+  from_header do
+    field :request_id, String
+  end
+
+  field :fallback_body, String
+end
+
+class DirectSourceSchema1561 < Amber::Schema::Definition
+  field :id, Int64, required: true, source: Amber::Schema::ParamSource::Path
+  field :filter, String, source: Amber::Schema::ParamSource::Query
+  field :token, String, source: Amber::Schema::ParamSource::Header
+end
+
+class QueryOnlySchema1561 < Amber::Schema::Definition
+  field :q, String, source: Amber::Schema::ParamSource::Query
+end
+
+class BodyOnlySchema1561 < Amber::Schema::Definition
+  field :title, String
+end
+
+describe Amber::Schema::Definition do
+  describe "typed collection getters and collection defaults" do
+    it "returns typed Hash and Array values before and after validate" do
+      uuid = UUID.random
+      schema = TypedCollectionsSchema1561.new({
+        "scores"      => JSON::Any.new({"alice" => JSON::Any.new(10_i64), "bob" => JSON::Any.new("20")}),
+        "ids"         => JSON::Any.new([JSON::Any.new(uuid.to_s)]),
+        "timestamps"  => JSON::Any.new([JSON::Any.new("2026-01-15T10:30:00Z")]),
+        "items"       => JSON::Any.new([JSON::Any.new("alpha"), JSON::Any.new(42_i64), JSON::Any.new(nil)]),
+        "matrix"      => JSON::Any.new([JSON::Any.new([JSON::Any.new(1_i64), JSON::Any.new(2_i64)])]),
+        "root_uuid"   => JSON::Any.new(uuid.to_s),
+        "root_uuids"  => JSON::Any.new([JSON::Any.new(uuid.to_s)]),
+        "root_scores" => JSON::Any.new({"k" => JSON::Any.new(7_i64)}),
+        "root_meta"   => JSON::Any.new({"empty" => JSON::Any.new(nil)}),
+      })
+
+      schema.scores.should eq({"alice" => 10, "bob" => 20})
+      schema.ids.should eq([uuid])
+      schema.tags.should eq(["general"])
+      schema.settings.should eq({"role" => "guest"})
+      schema.empty_tags.should eq([] of String)
+      schema.optional_note.should be_nil
+      schema.root_uuid.should eq(uuid)
+      schema.root_uuids.should eq([uuid])
+      schema.root_scores.should eq({"k" => 7})
+      schema.root_meta.should eq({"empty" => JSON::Any.new(nil)})
+
+      result = schema.validate
+      result.success?.should be_true
+      schema.scores.should eq({"alice" => 10, "bob" => 20})
+      schema.ids.should eq([uuid])
+      schema.timestamps.should eq([Time.utc(2026, 1, 15, 10, 30, 0)])
+      schema.items.try(&.size).should eq(3)
+      schema.matrix.should eq([[1, 2]])
+      schema.tags.should eq(["general"])
+      schema.settings.should eq({"role" => "guest"})
+      schema.empty_tags.should eq([] of String)
+      schema.optional_note.should be_nil
+      schema.root_uuid.should eq(uuid)
+      schema.root_uuids.should eq([uuid])
+      schema.root_scores.should eq({"k" => 7})
+      schema.root_meta.should eq({"empty" => JSON::Any.new(nil)})
+    end
+
+    it "compiles inside namespaces shadowing Time and for non-String-keyed Hash fields" do
+      shadowed = ShadowedTimeNamespace1561::Schema.new({
+        "name"    => JSON::Any.new("special"),
+        "when_at" => JSON::Any.new("2026-01-15T10:30:00Z"),
+        "tag"     => JSON::Any.new("ok"),
+      })
+      shadowed.validate.success?.should be_true
+      shadowed.when_at.should eq(Time.utc(2026, 1, 15, 10, 30, 0))
+      shadowed.tag.should eq("ok")
+
+      non_string_hash = NonStringHashKeySchema1561.new({} of String => JSON::Any)
+      non_string_hash.validate.success?.should be_true
+      non_string_hash.lookup.should be_nil
+    end
+
+    it "handles empty collections and rejects non-coercible typed hash entries" do
+      empty_schema = TypedCollectionsSchema1561.new({
+        "scores" => JSON::Any.new({} of String => JSON::Any),
+        "ids"    => JSON::Any.new([] of JSON::Any),
+      })
+      empty_schema.validate.success?.should be_true
+      empty_schema.scores.should eq({} of String => Int32)
+      empty_schema.ids.should eq([] of UUID)
+
+      invalid_schema = TypedCollectionsSchema1561.new({
+        "scores" => JSON::Any.new({"alice" => JSON::Any.new("not-an-int")}),
+      })
+      invalid_schema.validate.failure?.should be_true
+      invalid_schema.scores.should be_nil
+    end
+  end
+
+  describe "#validate" do
+    it "validates active conditional branches" do
+      schema = ConditionalAccountSchema1561.new({
+        "kind"       => JSON::Any.new("person"),
+        "first_name" => JSON::Any.new("Ada"),
+        "nickname"   => JSON::Any.new("Lovelace"),
+      })
+
+      schema.validate.success?.should be_true
+      schema.first_name.should eq("Ada")
+      schema.nickname.should eq("Lovelace")
+    end
+
+    context "at the boundary: inactive conditional branch receives explicit null" do
+      it "accepts null for fields required only on inactive branches" do
+        schema = ConditionalAccountSchema1561.new({
+          "kind"            => JSON::Any.new("person"),
+          "first_name"      => JSON::Any.new("Ada"),
+          "company_name"    => JSON::Any.new(nil),
+          "discount_reason" => JSON::Any.new(nil),
+        })
+
+        schema.validate.success?.should be_true
+        schema.company_name.should be_nil
+      end
+    end
+
+    context "just past the boundary: active conditional required field is missing or null" do
+      it "rejects missing or explicit null required fields on an active conditional branch" do
+        null_active = ConditionalAccountSchema1561.new({
+          "kind"       => JSON::Any.new("person"),
+          "first_name" => JSON::Any.new(nil),
+        }).validate
+        null_active.success?.should be_false
+        null_active.errors.any? { |error| error.field == "first_name" && error.is_a?(Amber::Schema::TypeMismatchError) }.should be_true
+
+        present_missing = ConditionalAccountSchema1561.new({
+          "kind"       => JSON::Any.new("person"),
+          "first_name" => JSON::Any.new("Ada"),
+          "promo_code" => JSON::Any.new("SAVE10"),
+        }).validate
+        present_missing.success?.should be_false
+        present_missing.errors.any? { |error| error.field == "discount_reason" && error.is_a?(Amber::Schema::RequiredFieldError) }.should be_true
+      end
+    end
+  end
+
+  describe "block validate macro" do
+    it "runs custom block validators declared on top-level Definition subclasses" do
+      BlockValidateSchema1561.new({
+        "a" => JSON::Any.new(1_i64),
+        "b" => JSON::Any.new(5_i64),
+      }).validate.success?.should be_true
+
+      bad = BlockValidateSchema1561.new({
+        "a" => JSON::Any.new(10_i64),
+        "b" => JSON::Any.new(2_i64),
+      }).validate
+      bad.failure?.should be_true
+      bad.errors.first.field.should eq("a")
+      bad.errors.first.message.should eq("must be <= b")
+    end
+  end
+
+  describe "from_query, from_path, from_body, and from_header macros" do
+    it "assigns each block's source without shadowing subsequent default Body fields" do
+      fields = SourceBlocksSchema1561.fields
+      fields["page"].source.should eq(Amber::Schema::ParamSource::Query)
+      fields["limit"].source.should eq(Amber::Schema::ParamSource::Query)
+      fields["id"].source.should eq(Amber::Schema::ParamSource::Path)
+      fields["title"].source.should eq(Amber::Schema::ParamSource::Body)
+      fields["request_id"].source.should eq(Amber::Schema::ParamSource::Header)
+      fields["fallback_body"].source.should eq(Amber::Schema::ParamSource::Body)
+
+      schema = SourceBlocksSchema1561.new({
+        "id"    => JSON::Any.new(7_i64),
+        "title" => JSON::Any.new("Hello"),
+      })
+      schema.validate.success?.should be_true
+      schema.limit.should eq(20)
+    end
+  end
+
+  describe ".uses_path_params?" do
+    it "returns true when a field declares source: ParamSource::Path directly" do
+      DirectSourceSchema1561.uses_path_params?.should be_true
+    end
+
+    context "at the boundary: path field declared via from_path block" do
+      it "returns true for source block declarations" do
+        SourceBlocksSchema1561.uses_path_params?.should be_true
+      end
+    end
+
+    context "just past the boundary: schema with no path fields" do
+      it "returns false when only query fields exist" do
+        QueryOnlySchema1561.uses_path_params?.should be_false
+      end
+    end
+  end
+
+  describe ".uses_query_params?" do
+    it "returns true when a field declares source: ParamSource::Query directly" do
+      DirectSourceSchema1561.uses_query_params?.should be_true
+    end
+
+    context "at the boundary: query field declared via from_query block" do
+      it "returns true for source block declarations" do
+        SourceBlocksSchema1561.uses_query_params?.should be_true
+      end
+    end
+
+    context "just past the boundary: schema with no query fields" do
+      it "returns false when only body fields exist" do
+        BodyOnlySchema1561.uses_query_params?.should be_false
+      end
+    end
+  end
+
+  describe ".uses_body_params?" do
+    it "returns true when fields use the default Body source" do
+      BodyOnlySchema1561.uses_body_params?.should be_true
+    end
+
+    context "at the boundary: body field declared via from_body block" do
+      it "returns true for source block declarations" do
+        SourceBlocksSchema1561.uses_body_params?.should be_true
+      end
+    end
+
+    context "just past the boundary: schema with no body fields" do
+      it "returns false when all fields come from query, path, or header" do
+        DirectSourceSchema1561.uses_body_params?.should be_false
+      end
+    end
+  end
+
+  describe ".uses_header_params?" do
+    it "returns true when a field declares source: ParamSource::Header directly" do
+      DirectSourceSchema1561.uses_header_params?.should be_true
+    end
+
+    context "at the boundary: header field declared via from_header block" do
+      it "returns true for source block declarations" do
+        SourceBlocksSchema1561.uses_header_params?.should be_true
+      end
+    end
+
+    context "just past the boundary: schema with no header fields" do
+      it "returns false when only query fields exist" do
+        QueryOnlySchema1561.uses_header_params?.should be_false
+      end
+    end
+  end
+end
