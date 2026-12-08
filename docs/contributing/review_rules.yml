@@ -38,13 +38,13 @@
 pack: amber/review
 library: amber
 version: 1.0.0
-rules_version: 6
+rules_version: 7
 untouched_code_severity: MINOR # a match on a line the change did not add or modify
 
 modes:
   contributor:
     context: |
-      Review rules for changes to the Amber repository (rules version 6).
+      Review rules for changes to the Amber repository (rules version 7).
       Index: docs/decisions/README.md and .github/CONTRIBUTING.md.
 
 fixtures:
@@ -83,7 +83,7 @@ rules:
 
   - id: amber-review/golden-test
     title: Every changed behavior has a golden test
-    rules_version: 6
+    rules_version: 7
     enforced_from: enforced
     modes: [contributor]
     applies_to: ["src/**", "spec/**"]
@@ -121,7 +121,7 @@ rules:
 
   - id: amber-review/boundary-smallest-valid
     title: The smallest valid value passes
-    rules_version: 6
+    rules_version: 7
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -156,7 +156,7 @@ rules:
 
   - id: amber-review/boundary-largest-valid
     title: The largest valid value passes
-    rules_version: 6
+    rules_version: 7
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -192,7 +192,7 @@ rules:
 
   - id: amber-review/boundary-below-smallest
     title: One step below the smallest valid value fails with the specific error
-    rules_version: 6
+    rules_version: 7
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -233,7 +233,7 @@ rules:
 
   - id: amber-review/boundary-above-largest
     title: One step above the largest valid value fails with the specific error
-    rules_version: 6
+    rules_version: 7
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -304,7 +304,7 @@ rules:
 
   - id: amber-review/operation-breaking-boundaries-first
     title: Boundaries that break the operation are tested before business limits
-    rules_version: 6
+    rules_version: 7
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -339,7 +339,7 @@ rules:
 
   - id: amber-review/each-field-fails-alone
     title: Each field fails on its own
-    rules_version: 6
+    rules_version: 7
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
