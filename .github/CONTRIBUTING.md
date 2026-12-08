@@ -34,7 +34,7 @@ Everything else (links, logs, traces, line-by-line evidence, decisions already m
 
 ## Claiming and releasing work
 
-Work moves through four states, shown on the issue and its pull request: **Ready** (open and confirmed by a maintainer, with no assignee and no `claimed` label), **Claimed**, **In review** and **Done**.
+Work moves through four states. You read each one from the issue and its pull request: **Ready** (the issue is open, a maintainer's comment confirms it, and it has no assignee and no `claimed` label), **Claimed** (it has an assignee or the `claimed` label), **In review** (its pull request is open and no longer a draft) and **Done** (the pull request is merged).
 
 - **Claim:** comment `/claim` on a line of its own on the issue (add "branch `fix/N-short-name`" on the next line if you like). A workflow assigns you, adds the `claimed` label and replies with what the claim means. When someone else holds the issue, it says who and changes nothing. No reply after a few minutes means GitHub dropped the run: comment again. Claim one item of a multi-item issue by naming it in the same comment.
 - **Show progress:** open a draft pull request with `Closes #N` at your first commit. It appears on the issue at once, so nobody starts the same work.

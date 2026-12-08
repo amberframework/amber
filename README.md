@@ -24,6 +24,14 @@ See the [beta installation guide](docs/beta-installation.md) for supported
 platforms and an end-to-end verification procedure, or the
 [migration guide](docs/migration-guide.md) when upgrading an Amber 1.x app.
 
+**Amber** is a web application framework written in [Crystal](https://crystal-lang.org/) inspired by Kemal, Rails, Phoenix, Flutter and other popular application frameworks.
+
+The original purpose of Amber was not to create yet another framework, but to take advantage of the beautiful Crystal language capabilities and provide engineers and the Crystal community with an efficient, cohesive, well maintained web framework that embraces the language philosophies, conventions, and guidelines.
+
+This is still mostly true, however, in the era of AI things are changing. Amber is embracing the use of AI for coding help and has begun making significant changes to support enabling automous AI assistants (aka coding agents) for writing projects.
+
+Amber borrows concepts that have already been battle tested and successful, and embraces new concepts through team and community collaboration and analysis, which also aligns with Crystal's philosophy.
+
 ## Contributing, opening an issue, or picking up work
 
 People and agents follow the same steps. Start with [AGENTS.md](AGENTS.md) (nine rules, one screen), then follow the skill for the step you are on:
@@ -36,14 +44,6 @@ People and agents follow the same steps. Start with [AGENTS.md](AGENTS.md) (nine
 | When you review a pull request | code-review, then re-review after each push | [`.claude/skills/code-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/code-review/SKILL.md), [`.claude/skills/re-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/re-review/SKILL.md) |
 
 Each skill is a plain Markdown file: a person reads it as a checklist, and an agent loads it as instructions. The full process is in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
-
-**Amber** is a web application framework written in [Crystal](https://crystal-lang.org/) inspired by Kemal, Rails, Phoenix, Flutter and other popular application frameworks.
-
-The original purpose of Amber was not to create yet another framework, but to take advantage of the beautiful Crystal language capabilities and provide engineers and the Crystal community with an efficient, cohesive, well maintained web framework that embraces the language philosophies, conventions, and guidelines.
-
-This is still mostly true, however, in the era of AI things are changing. Amber is embracing the use of AI for coding help and has begun making significant changes to support enabling automous AI assistants (aka coding agents) for writing projects.
-
-Amber borrows concepts that have already been battle tested and successful, and embraces new concepts through team and community collaboration and analysis, which also aligns with Crystal's philosophy.
 
 ## How Complete Is Amber?
 
@@ -180,7 +180,7 @@ Code Triage? Join us on [codetriage](https://www.codetriage.com/amberframework/a
 
 [![Open Source Contributors](https://www.codetriage.com/amberframework/amber/badges/users.svg)](https://www.codetriage.com/amberframework/amber)
 
-Amber is a community effort and we want You to be part of it. How to open an issue, pick up work and get a pull request merged is at the top of this page, under "Contributing, opening an issue, or picking up work", and in full in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
+Amber is a community effort and we want You to be part of it. How to open an issue, pick up work and get a pull request merged is near the top of this page, under "Contributing, opening an issue, or picking up work", and in full in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## Contributors
 

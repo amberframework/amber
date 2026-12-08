@@ -112,7 +112,7 @@ describe Contributing::CheckDescriptionHasEverySection do
   end
 
   it "reads the line the prepare-pull-request skill tells authors to write" do
-    check(filled_description("5; prepare-pull-request skill version 3")).passed?.should be_true
+    check(filled_description("5; prepare-pull-request skill version 4")).passed?.should be_true
   end
 
   it "reads a rules_version in code style" do
