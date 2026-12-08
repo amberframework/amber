@@ -221,6 +221,7 @@ class RelayRoomChannel < Amber::WebSockets::Channel
     when "payload_to_topic"  then rebroadcast!(msg["payload"], msg["topic"].as_s)
     when "broadcast_payload" then broadcast!(msg["payload"], msg["topic"].as_s)
     when "message_to_topic"  then rebroadcast!(msg, "relay_room:archive")
+    when "payload_as_h"      then rebroadcast!(msg["payload"].as_h)
     end
   end
 end

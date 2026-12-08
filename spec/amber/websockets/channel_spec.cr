@@ -327,6 +327,18 @@ module Amber
         end
       end
 
+      it "payload_as_h: a client payload Hash cannot name its own room; it goes to the topic the sender joined" do
+        with_relay_room do |sender, lobby_inbox, archive_inbox, chat_inbox|
+          payload = JSON.parse(%({"event": "presence_diff", "topic": "relay_room:archive", "payload": "text"}))
+          sender.send({event: "message", topic: "relay_room:lobby", subject: "payload_as_h", payload: payload}.to_json)
+
+          message = JSON.parse(receive_within(lobby_inbox).should_not be_nil)
+          message.should eq JSON.parse({event: "message", topic: "relay_room:lobby", payload: payload}.to_json)
+          receive_within(archive_inbox, 100.milliseconds).should be_nil
+          receive_within(chat_inbox, 100.milliseconds).should be_nil
+        end
+      end
+
       it "sends the received message as it is to the topic it was sent on, for a sender in two topics" do
         with_relay_room do |sender, lobby_inbox, archive_inbox, _|
           join_and_wait(sender, "relay_room:archive", 2)

@@ -67,6 +67,20 @@
   no longer leaves its prefix on the routes drawn after it. Contributed by
   Renich Bon Ciric (@renich).
 
+- **Channel messages and `presence_diff` events reach the sockets in the
+  room (#1570, #1492).** A message goes to the topic the channel names, or
+  to the topic the sender joined; a payload cannot choose the room. A
+  channel that called `rebroadcast!` with the message `handle_message`
+  received, as the `Channel` doc comment shows, sent it to the channel's
+  path (`"chat"`), which no socket joins, and `presence_diff` events went
+  there too; both now reach the room. `broadcast!(message, topic)` passes
+  *topic* on; it used to drop it. A send that fails on one subscriber's TLS
+  connection no longer keeps the message from the others.
+
+  Behavior change: clients now receive `presence_diff` events on every join
+  and leave, including a socket's own `leave`; a client that does not use
+  them should ignore that event.
+
 ## 2.0.0-beta.19 (2026-12-07)
 
 Amber 2.0.0-beta.19 is a security release. HTTP method names are now
@@ -238,20 +252,6 @@ Amber CLI 2.0.21 still pins 2.0.0-beta.17. Notes:
 - **Schema DSL `validates` and `validates_if` compile in top-level schemas
   (#1549, #1486).** Block arguments and constants resolve for a schema
   declared outside `Amber::Schema`. Contributed by @renich.
-
-- **Channel messages and `presence_diff` events reach the sockets in the
-  room (#1570, #1492).** A message goes to the topic the channel names, or
-  to the topic the sender joined; a payload cannot choose the room. A
-  channel that called `rebroadcast!` with the message `handle_message`
-  received, as the `Channel` doc comment shows, sent it to the channel's
-  path (`"chat"`), which no socket joins, and `presence_diff` events went
-  there too; both now reach the room. `broadcast!(message, topic)` passes
-  *topic* on; it used to drop it. A send that fails on one subscriber's TLS
-  connection no longer keeps the message from the others.
-
-  Behavior change: clients now receive `presence_diff` events on every join
-  and leave, including a socket's own `leave`; a client that does not use
-  them should ignore that event.
 
 - **`respond_with` ranks `type/*` above `*/*` and compares media range
   parameters with the format's own (follow-up to #1584, #1560).** When
