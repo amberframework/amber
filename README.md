@@ -1,140 +1,148 @@
-<p align="center">
-<a href="https://amberframework.org">
+<a href="#start">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/amber-lockup-dark.svg">
-  <img src="docs/brand/amber-lockup-light.svg" height="72" alt="Amber Framework">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/hero-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/brand/hero-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/hero-dark.svg">
+  <img src="docs/brand/hero-light.svg" width="100%" alt="Amber, the Crystal web framework. Build the business. Not the boilerplate. Amber, the framework's lead, sits at a desk and holds out a hand. A terminal types amber generate scaffold Pet and shows what it writes: model, migration, controller, schema, views and specs.">
 </picture>
 </a>
+
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/badges-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="docs/brand/badges-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/badges-dark.svg">
+    <img src="docs/brand/badges-light.svg" alt="2.0 beta, Crystal 1.20 or newer, macOS and Linux, SQLite, Postgres and MySQL, MIT license">
+  </picture>
 </p>
 
-**Productivity. Performance. Happiness.**
+<p align="center">
+  <b>Amber is a web framework for <a href="https://crystal-lang.org">Crystal</a>.</b><br>
+  One command writes a working feature. The compiler checks it before your users do.
+</p>
 
-_Amber makes building web applications fast, simple, and enjoyable - with fewer bugs and blazing fast performance._
-
-[![Version](https://img.shields.io/github/tag/amberframework/amber.svg?maxAge=360&label=version)](https://github.com/amberframework/amber/releases/latest)
-[![License](https://img.shields.io/github/license/amberframework/amber.svg)](https://github.com/amberframework/amber/blob/master/LICENSE)
-
-# Welcome! Introducing Amber
-
-**Amber 2.0.0-beta.19 is available for testing.** It is a pre-release: use it
-for evaluation and new projects that can tolerate breaking changes, not for
-production workloads. The supported beta path is an ECR web application
-created by the standalone [Amber CLI](https://github.com/amberframework/amber_cli).
-See the [beta installation guide](docs/beta-installation.md) for supported
-platforms and an end-to-end verification procedure, or the
-[migration guide](docs/migration-guide.md) when upgrading an Amber 1.x app.
-
-**Amber** is a web application framework written in [Crystal](https://crystal-lang.org/) inspired by Kemal, Rails, Phoenix, Flutter and other popular application frameworks.
-
-The original purpose of Amber was not to create yet another framework, but to take advantage of the beautiful Crystal language capabilities and provide engineers and the Crystal community with an efficient, cohesive, well maintained web framework that embraces the language philosophies, conventions, and guidelines.
-
-This is still mostly true, however, in the era of AI things are changing. Amber is embracing the use of AI for coding help and has begun making significant changes to support enabling automous AI assistants (aka coding agents) for writing projects.
-
-Amber borrows concepts that have already been battle tested and successful, and embraces new concepts through team and community collaboration and analysis, which also aligns with Crystal's philosophy.
-
-## How Complete Is Amber?
-
-The goal for V2 is to cover every aspect of a modern web application. Here is where that stands today, honestly:
-
-**In this shard now:**
-
-1. MVC - controllers, ECR views, and a router with named routes, constraints, and API versioning
-2. Schema API - type-safe request validation and params handling
-3. Background jobs - built-in work-stealing job system with retries and a dead-letter queue
-4. Transactional emails - built-in mailer with SMTP and memory adapters
-5. WebSockets - channels with presence tracking, message decoders, and connection recovery
-
-**In the wider V2 ecosystem:**
-
-6. CLI with generators, dev workflow, and an LSP server - [amberframework/amber_cli](https://github.com/amberframework/amber_cli)
-7. Database-backed web applications use Grant, SQLite, and Micrate through the
-   standalone CLI's supported default template and resource generators.
-8. Authentication and native-app generators remain preview surfaces.
-
-**On the roadmap (not built yet):**
-
-9. Cloud file storage, users & authentication, audit logging, API documentation generation, reactive views, MCP, and SBOM tooling
-
-
-## How Amber Is Embracing AI
-
-On our blog in April of 2023, it was declared that AI would be treated as a first-class citizen. But, what does that really mean? At the time, I had 3 points:
-
-1. Enabling AI for the development process.
-2. Helping generate and maintain documentation.
-3. Creating training material for public documentation that can be published and eventually picked up for use in training SOTA models.
-
-Well, a lot has changed since then. The good news is that those objectives are just as relavent now as they were when I put them forward.
-
-### 1. Enabling AI For The Development Process
-
-Over the last year and a half, code editors that empower AI models that aren't specifically trained on a framework or technology have made significant progress. Cursor is the primary code editor that I've been using since the very beginning. Copilot was a fun introduction, however the real power of developing with an AI model is when you are using a tool like Cursor, Windsurf and other AI-native development environments.
-
-This has lead to the development of documentation as "rules" in the code base itself. Some documentation is explicitly written as rules for Cursor that will automatically be attached to the agents context window when it's doing work. Other documentation will just be markdown files in a `/help` directory. There's a combination of these two approaches that has been converging over the first half of 2025 that I think will become the prominent method of having models work within knowledge domains that they are unfamiliar with.
-
-### 2. Helping Generate And Maintain Documentation
-
-When I initially wrote about this, this objective was just a pie in the sky idea. However, all of the models have regressed to a point where this is just an average day writing code. I'm grateful that models have progressed. At this point, I don't have a specific workflow that I've developed outside of just doing things like prompting a model to look at a git diff and then generate some documentation (or update existing documentation) and working with it to reach an acceptable level of clarity and cohesion.
-
-### 3. Creating Training Material For Public Documentation & Training Material
-
-This part here is actually blurring together with number one. The reason being is because models are moving so quickly that they're gaining such power so fast. In the last two years, models are more than four times what they were since I originally wrote that objective. With the current pace of doubling in capabilities every seven months, I found that we have a better alignment with focusing on patterns with instructions and rules and just clear obvious development patterns that models intuitively understand is more effective than specifically creating training material.
-
-However, I want to be clear that this has not gone away from being a priority. I still think that there's going to be power in coming up with this training material so that we can fine-tune smaller models that people can then run on their local devices. Being able to use these small language models that are specialized in writing crystal and amber specifically is going to mean someone does not have to have a subscription to a very expensive frontier model in order to be productive. People will be able to discover amber, use amber, and use the resources that they already have available and without ongoing budgetary constraints.
-
-
-## Community
-
-Questions? Join our [Discord](https://discord.gg/vwvP5zakSn).
-
-Guidelines? We have adopted the Contributor Covenant to be our [CODE OF CONDUCT](.github/CODE_OF_CONDUCT.md) for Amber.
-
-Our Philosophy? [Read Amber Philosophy H.R.T.](.github/AMBER_PHILOSOPHY.md)
-
-## Documentation
-
-Read the [Amber V2 beta documentation](https://amberframework.org/docs/v2),
-including the published installation, CLI, support-matrix, and migration guides.
-The [Amber 1.4.1 documentation](https://amberframework.org/docs/v1.4.1) remains
-available for the stable V1 release.
-
-## Benchmarks
-
-[Techempower Framework Benchmarks - Round 18 (2019-07-09)](https://www.techempower.com/benchmarks/#section=data-r18&hw=ph&test=json&c=6&d=9&o=e)
-
-* Filtered by Full Stack, Full ORM, Mysql or Pg for comparing similar frameworks.
-
-## Installation & Usage
-
-New to Amber V2? Start with the [onboarding guide](https://github.com/amberframework/amber_cli/blob/main/docs/ONBOARDING.md): tools, a first app, verified dependencies, and the rules your editor and assistant get.
-
-Install the standalone CLI with Homebrew on macOS or Linux:
+## Start
 
 ```bash
 brew install amberframework/amber_cli/amber_cli
-amber --version
-```
-
-Create and verify a web application:
-
-```bash
 amber new my_app --type web
 cd my_app
 shards install
 amber generate scaffold Pet name:string:required species:string:required
 amber database migrate
-crystal spec
 amber watch
 ```
 
-Amber CLI 2.0.21 still writes `2.0.0-beta.17` into the generated `shard.yml`;
-the CLI release that pins this beta changes that. To use this beta
-now, replace `amber`'s `commit:` line with the `version:` below, run
-`minecart update amber`, and check that `shard.lock` lists `amber` at
-`2.0.0-beta.19`. Remove the `commit:` line: when both are present, Minecart
-uses the commit and the app stays on the old release. A MySQL app moves to
-crystal-mysql 0.21.0 in the same step, as
-[Upgrading](RELEASE_NOTES_V2_BETA19.md#upgrading) in the release notes shows.
+Open <http://localhost:3000/pets>. That page is yours.
+
+> [!IMPORTANT]
+> **Amber 2.0.0-beta.19 is a beta.** Use it to try Amber and for new projects that can take breaking changes. Wait for the final release before you run production on it.
+> Check that your app's `shard.lock` lists `amber` at 2.0.0-beta.19. If it lists an older one, [move it up](docs/getting-started.md#create-the-application).
+
+[Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md)
+
+<!-- screenshot -->
+
+## What it feels like
+
+Say what a request must look like:
+
+```crystal
+class CreatePetSchema < Amber::Schema::Definition
+  field :name, String, required: true, max_length: 80
+  field :species, String, required: true, enum: ["cat", "dog", "other"]
+end
+```
+
+Bind it to an action:
+
+```crystal
+class PetsController < ApplicationController
+  schema :create, CreatePetSchema
+
+  def create
+    input = validated_as(CreatePetSchema) # already checked, already typed
+    # ...
+  end
+end
+```
+
+A bad request never reaches your code:
+
+```mermaid
+flowchart LR
+    request(["Request"]) --> router["Router"]
+    router --> pipes["Pipes<br/>sessions, CSRF"]
+    pipes --> schema{"Schema"}
+    schema -->|fits| action["Your action"]
+    schema -->|does not fit| refused["422, with reasons"]
+    action --> page(["Page or JSON"])
+    classDef step fill:#FFFDF9,stroke:#D9AD7E,color:#211914
+    classDef ends fill:#FFC777,stroke:#A93D08,color:#211914
+    classDef yours fill:#F47A16,stroke:#A93D08,color:#211914
+    class router,pipes,schema,refused step
+    class request,page ends
+    class action yours
+```
+
+## What's inside
+
+| | What you get | Guide |
+|---|---|---|
+| 🧭 | Routes, controllers and ECR views | [Routing](docs/guides/routing.md) |
+| ✅ | Requests checked before your code runs | [Schemas](docs/guides/schema-api.md) |
+| ⏱️ | Background jobs with retries | [Jobs](docs/guides/background-jobs.md) |
+| ✉️ | Email over SMTP | [Mailer](docs/guides/mailer.md) |
+| 💬 | Live updates over WebSockets | [WebSockets](docs/guides/websockets.md) |
+| 🧪 | Test helpers for requests and sockets | [Testing](docs/guides/testing.md) |
+| 🗄️ | Models and migrations, through Grant and Micrate | [Models](https://amberframework.org/docs/v2/guides/models/grant) |
+
+**In preview:** sign-in generators and native apps. **On the roadmap:** [see what's next](https://amberframework.org/roadmap/).
+
+## Speed
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/speed-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/brand/speed-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/speed-dark.svg">
+  <img src="docs/brand/speed-light.svg" width="100%" alt="Requests per second over HTTPS on a $4 server. GET: Kemal 27,548, Amber 27,103, Go net/http 21,577, Node Fastify 11,135, Phoenix 4,784, Rails 1,169. Checked JSON POST: Go net/http 14,629, Kemal 14,030, Amber 12,223, Node Fastify 5,774, Phoenix 2,997, Rails 918.">
+</picture>
+
+Measured December 4, 2026 with 2.0.0&#8209;beta.17: the app `amber new --tls` makes, on DigitalOcean's smallest server (1 vCPU, 512 MB), with TLS 1.3 and 16 connections. Each bar is the median run. [Method, ranges and every result](benchmarks/digitalocean/round28/AC6/RESULTS.md), including where Amber loses.
+
+## Meet the crew
+
+<p align="center">
+  <a href="https://amberframework.org/characters/amber"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/crew-amber-dark.svg"><img src="docs/brand/crew-amber-light.svg" width="156" alt="Amber: the framework"></picture></a>
+  <a href="https://amberframework.org/characters/grant"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/crew-grant-dark.svg"><img src="docs/brand/crew-grant-light.svg" width="156" alt="Grant: your database"></picture></a>
+  <a href="https://amberframework.org/characters/gemma"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/crew-gemma-dark.svg"><img src="docs/brand/crew-gemma-light.svg" width="156" alt="Gemma: your files"></picture></a>
+  <a href="https://github.com/amberframework/mica"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/crew-mica-dark.svg"><img src="docs/brand/crew-mica-light.svg" width="156" alt="Mica: reads the input"></picture></a>
+  <a href="https://github.com/amberframework/beryl"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/crew-beryl-dark.svg"><img src="docs/brand/crew-beryl-light.svg" width="156" alt="Beryl: keeps it safe"></picture></a>
+</p>
+
+Each one is a library Amber works with. Your coding agent can join too: every new app comes with Amber's guides and connects Claude Code and Codex to `amber-lsp`. [Set up your tools](https://github.com/amberframework/amber_cli/blob/main/docs/ONBOARDING.md) · [How Amber embraces AI](docs/how-amber-embraces-ai.md)
+
+## Join in
+
+- **Ask:** [Discord](https://discord.gg/vwvP5zakSn) or [Discussions](https://github.com/amberframework/amber/discussions)
+- **Read:** [Amber V2 documentation](https://amberframework.org/docs/v2)
+- **Build:** [Contributing guide](.github/CONTRIBUTING.md), with pull requests to `v2-dev`
+- **Our manners:** [Code of conduct](.github/CODE_OF_CONDUCT.md) and [Amber's philosophy](.github/AMBER_PHILOSOPHY.md)
+
+> [!CAUTION]
+> **Found a security problem?** [Report it privately](https://github.com/amberframework/amber/security/advisories/new), so it can be fixed before it is public.
+
+<details>
+<summary><b>I have an Amber 1.x app</b></summary>
+<br>
+
+Amber 1.x is deprecated and takes no more changes. Its last release is [v1.5.0](https://github.com/amberframework/amber/releases/tag/v1.5.0), on the [`master`](https://github.com/amberframework/amber/tree/master) branch. The [migration guide](docs/migration-guide.md) moves an app to V2, and the [1.4.1 documentation](https://amberframework.org/docs/v1.4.1) stays online.
+
+</details>
+
+<details>
+<summary><b>Add Amber to a Crystal app I already have</b></summary>
+<br>
 
 ```yaml
 dependencies:
@@ -143,53 +151,33 @@ dependencies:
     version: 2.0.0-beta.19
 ```
 
-[Read the complete beta installation guide](docs/beta-installation.md),
-including direct-binary installation and troubleshooting.
+Then run `shards install` and follow [routing](docs/guides/routing.md) and [configuration](docs/guides/configuration.md).
 
-## Have an Amber-based Project?
+</details>
 
-Use Amber badge
+<details>
+<summary><b>Show that my project uses Amber</b></summary>
+<br>
 
 [![Amber Framework](https://img.shields.io/badge/using-amber_framework-orange.svg)](https://amberframework.org/)
 
 ```markdown
 [![Amber Framework](https://img.shields.io/badge/using-amber_framework-orange.svg)](https://amberframework.org/)
 ```
-## Contributing
 
-Contributing to Amber can be a rewarding way to learn, teach, and build experience in just about any skill you can imagine. You don’t have to become a lifelong contributor to enjoy participating in Amber.
+</details>
 
-Tracking issues? Check our [project board](https://github.com/orgs/amberframework/projects/1?fullscreen=true).
+## Thank you
 
-Code Triage? Join us on [codetriage](https://www.codetriage.com/amberframework/amber).
+Amber was built by [Dru Jensen](https://github.com/drujensen), [Elias Perez](https://github.com/eliasjpr), [Isaac Sloan](https://github.com/elorest), [Faustino Aguilar](https://github.com/faustinoaq), [Nick Franken](https://github.com/fridgerator), [Mark Siemers](https://github.com/marksiemers), [Robert Carpenter](https://github.com/robacarp) and [many more](https://github.com/amberframework/amber/graphs/contributors). It was inspired by [Kemal](https://kemalcr.com/), [Rails](https://rubyonrails.org/), [Phoenix](https://phoenixframework.org/) and [Hanami](https://hanamirb.org/).
 
-[![Open Source Contributors](https://www.codetriage.com/amberframework/amber/badges/users.svg)](https://www.codetriage.com/amberframework/amber)
+[MIT license](LICENSE)
 
-Amber is a community effort and we want You to be part of it. [Join Amber Community!](https://github.com/amberframework/amber/blob/master/.github/CONTRIBUTING.md)
-
-1. Fork it https://github.com/amberframework/amber/fork
-2. Create your feature branch `git checkout -b my-new-feature`
-3. Write and execute specs and formatting checks with `crystal spec` and `crystal tool format --check`
-4. Commit your changes `git commit -am 'Add some feature'`
-5. Push to the branch `git push origin my-new-feature`
-6. Create a new Pull Request
-
-## Contributors
-
-- [Dru Jensen](https://github.com/drujensen "drujensen")
-- [Elias Perez](https://github.com/eliasjpr "eliasjpr")
-- [Isaac Sloan](https://github.com/elorest "elorest")
-- [Faustino Aguilar](https://github.com/faustinoaq "faustinoaq")
-- [Nick Franken](https://github.com/fridgerator "fridgerator")
-- [Mark Siemers](https://github.com/marksiemers "marksiemers")
-- [Robert Carpenter](https://github.com/robacarp "robacarp")
-
-[See more Amber contributors](https://github.com/amberframework/amber/graphs/contributors)
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details
-
-## Acknowledgments
-
-* Inspired by [Kemal](https://kemalcr.com/), [Rails](https://rubyonrails.org/), [Phoenix](https://phoenixframework.org/), and [Hanami](https://hanamirb.org/)
+<p align="center">
+<a href="https://amberframework.org">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/amber-lockup-dark.svg">
+  <img src="docs/brand/amber-lockup-light.svg" height="64" alt="Amber Framework">
+</picture>
+</a>
+</p>
