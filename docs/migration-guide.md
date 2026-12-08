@@ -469,7 +469,7 @@ V2 uses typed configuration sections organized under a single `AppConfig` class,
 name: "my_app"
 host: "0.0.0.0"
 port: 3000
-secret_key_base: "abc123"
+secret_key_base: "" # your app's secret
 redis_url: "redis://localhost:6379"
 ```
 
@@ -481,7 +481,7 @@ name: "my_app"
 server:
   host: "0.0.0.0"
   port: 3000
-  secret_key_base: "abc123"
+  secret_key_base: "" # your app's secret
   port_reuse: true
   process_count: 1
   ssl:
@@ -521,7 +521,7 @@ Every configuration property can be overridden with an environment variable foll
 
 ```bash
 AMBER_SERVER_PORT=8080
-AMBER_SERVER_SECRET_KEY_BASE=my_secret
+AMBER_SERVER_SECRET_KEY_BASE="$(cat /etc/my_app/secret_key_base)" # made once with: openssl rand -hex 32
 DATABASE_URL=postgres://prod-host/my_app
 AMBER_SESSION_STORE=adapter
 AMBER_SESSION_ADAPTER=redis

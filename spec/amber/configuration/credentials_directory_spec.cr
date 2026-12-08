@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "file_utils"
+require "socket"
 
 private FIXTURE_CREDENTIALS_DIRECTORY = File.expand_path("./spec/support/credentials/app_service")
 
@@ -79,6 +80,17 @@ private def with_scratch_directories(&)
   Dir.mkdir_p(outside)
   begin
     yield credentials, outside
+  ensure
+    FileUtils.rm_rf(scratch)
+  end
+end
+
+private def with_short_socket_directory(&)
+  base_dir = Dir.tempdir.bytesize > 60 ? "/tmp" : Dir.tempdir
+  scratch = File.join(base_dir, "ac-#{Random::Secure.hex(4)}")
+  Dir.mkdir_p(scratch)
+  begin
+    yield scratch
   ensure
     FileUtils.rm_rf(scratch)
   end
@@ -305,6 +317,38 @@ module Amber::Configuration
           CredentialsDirectory.new(credentials).read.should be_empty
         end
       end
+
+      context "at the boundary: single-hop symlink to a regular file" do
+        it "reads the linked regular file cleanly" do
+          with_scratch_directories do |credentials, _outside|
+            File.write(File.join(credentials, "target_key"), "secret-value")
+            File.symlink("target_key", File.join(credentials, "alias_key"))
+
+            CredentialsDirectory.new(credentials).read["alias_key"].should eq "secret-value"
+          end
+        end
+      end
+
+      context "just past the boundary: UNIX domain socket as entry or directory path" do
+        it "raises CredentialNotARegularFile for a UNIX socket entry and CredentialsDirectoryNotFound for a socket directory" do
+          with_short_socket_directory do |credentials|
+            sock_path = File.join(credentials, "sock_key")
+            server = UNIXServer.new(sock_path)
+            begin
+              expect_raises(Amber::Exceptions::CredentialNotARegularFile, /sock_key/) do
+                CredentialsDirectory.new(credentials).read
+              end
+
+              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound) do
+                CredentialsDirectory.new(sock_path).read
+              end
+            ensure
+              server.close
+              File.delete?(sock_path)
+            end
+          end
+        end
+      end
     end
 
     describe "#read_credential" do
@@ -339,6 +383,41 @@ module Amber::Configuration
 
           expect_raises(Amber::Exceptions::CredentialNotFound) do
             CredentialsDirectory.new(credentials).read_credential("dangling_key")
+          end
+        end
+      end
+
+      context "at the boundary: symlink inside the directory to a regular credential" do
+        it "reads the credential value through the symlink" do
+          with_scratch_directories do |credentials, _outside|
+            File.write(File.join(credentials, "real_key"), "ok-value")
+            File.symlink("real_key", File.join(credentials, "link_key"))
+
+            CredentialsDirectory.new(credentials).read_credential("link_key").should eq "ok-value"
+          end
+        end
+      end
+
+      context "just past the boundary: UNIX domain socket entry, symlink to socket, or socket directory" do
+        it "raises CredentialNotARegularFile for a socket entry or symlink to socket, and CredentialsDirectoryNotFound when directory is a socket" do
+          with_short_socket_directory do |credentials|
+            sock_path = File.join(credentials, "sock_key")
+            server = UNIXServer.new(sock_path)
+            begin
+              File.symlink("sock_key", File.join(credentials, "sock_link"))
+              expect_raises(Amber::Exceptions::CredentialNotARegularFile, /sock_key/) do
+                CredentialsDirectory.new(credentials).read_credential("sock_key")
+              end
+              expect_raises(Amber::Exceptions::CredentialNotARegularFile, /sock_link/) do
+                CredentialsDirectory.new(credentials).read_credential("sock_link")
+              end
+              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound) do
+                CredentialsDirectory.new(sock_path).read_credential("any")
+              end
+            ensure
+              server.close
+              File.delete?(sock_path)
+            end
           end
         end
       end
@@ -450,10 +529,73 @@ module Amber::Configuration
       end
     end
 
+    describe "#read_credential?" do
+      it "reads an existing credential or returns nil when absent" do
+        directory = CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY)
+        directory.read_credential?("database_url").should eq "postgres://fixture:fixture@localhost/fixture_app"
+        directory.read_credential?("no_such_key").should be_nil
+      end
+
+      context "at the boundary: dangling symlink inside the directory" do
+        it "returns nil without raising" do
+          with_scratch_directories do |credentials, _outside|
+            File.symlink("missing_target", File.join(credentials, "dangling_link"))
+            CredentialsDirectory.new(credentials).read_credential?("dangling_link").should be_nil
+          end
+        end
+      end
+
+      context "just past the boundary: UNIX domain socket entry or socket directory" do
+        it "raises CredentialNotARegularFile for a socket entry and CredentialsDirectoryNotFound for a socket directory" do
+          with_short_socket_directory do |credentials|
+            sock_path = File.join(credentials, "sock_key")
+            server = UNIXServer.new(sock_path)
+            begin
+              expect_raises(Amber::Exceptions::CredentialNotARegularFile, /sock_key/) do
+                CredentialsDirectory.new(credentials).read_credential?("sock_key")
+              end
+              expect_raises(Amber::Exceptions::CredentialsDirectoryNotFound) do
+                CredentialsDirectory.new(sock_path).read_credential?("any")
+              end
+            ensure
+              server.close
+              File.delete?(sock_path)
+            end
+          end
+        end
+      end
+    end
+
     describe "#read_for" do
       it "raises CredentialPathTraversal for a declared key that is not a plain file name" do
         expect_raises(Amber::Exceptions::CredentialPathTraversal, /escape/) do
           CredentialsDirectory.new(FIXTURE_CREDENTIALS_DIRECTORY).read_for(SpecTraversingCredentials)
+        end
+      end
+
+      context "at the boundary: directory missing optional declared files" do
+        it "returns only the declared credentials present in the directory" do
+          with_scratch_directories do |credentials, _outside|
+            File.write(File.join(credentials, "secret_key_base"), "agentc-placeholder:present-value")
+            CredentialsDirectory.new(credentials).read_for(SpecAppCredentials).should eq({"secret_key_base" => "agentc-placeholder:present-value"})
+          end
+        end
+      end
+
+      context "just past the boundary: declared credential is a UNIX domain socket" do
+        it "raises CredentialNotARegularFile" do
+          with_short_socket_directory do |credentials|
+            sock_path = File.join(credentials, "secret_key_base")
+            server = UNIXServer.new(sock_path)
+            begin
+              expect_raises(Amber::Exceptions::CredentialNotARegularFile, /secret_key_base/) do
+                CredentialsDirectory.new(credentials).read_for(SpecAppCredentials)
+              end
+            ensure
+              server.close
+              File.delete?(sock_path)
+            end
+          end
         end
       end
     end

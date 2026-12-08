@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+- **Security: cookies are never signed or encrypted with an empty key, and
+  the server does not start in production without a `secret_key_base`.**
+  - Who is affected: an app on 2.0.0-beta.1 through 2.0.0-beta.20 whose
+    `secret_key_base` is missing or blank. An app made with `amber new` is
+    affected in production unless `AMBER_SERVER_SECRET_KEY_BASE` or
+    `server.secret_key_base` was set. Anyone who can reach an affected app,
+    with no account, can forge a session cookie and act as any user,
+    including an administrator, when the app keeps its login in the session
+    cookie, which is the default.
+  - What to do: run `openssl rand -hex 32` once and set the result as
+    `AMBER_SERVER_SECRET_KEY_BASE`, the same value for every process and host
+    of the app, then update. Before this update a flat (V1) settings file
+    ignores that variable, so in a flat file set `secret_key_base` in the
+    file. Then review recent account and administrator activity, and treat
+    anything the app kept in an encrypted cookie as readable by whoever
+    obtained that cookie.
+  - Everyone signs in again once. "Remember me" cookies, carts and flash
+    messages kept in cookies are lost, and a form opened before the update
+    fails its CSRF check once. In a rolling deploy, the old processes
+    accept forged cookies until the last one stops.
+  - In production, a missing or blank secret stops the server at start with
+    the command that makes one. In every other environment each process uses
+    a random secret and logs a warning at start. A custom server built with
+    `Amber::Server::BuildHTTPServer` gets the same check and warning.
+  - `AMBER_SERVER_SECRET_KEY_BASE` also fills a missing secret for a flat
+    settings file or no file, and a blank variable no longer clears the
+    secret in the file.
+  - A blank entry in `previous_secrets` is ignored.
+  - Upgrade notes:
+    - `MessageVerifier.new` and `MessageEncryptor.new` raise `ArgumentError`
+      for a blank secret. Read the secret from `settings.secret_key_base`;
+      `settings.server.secret_key_base` can be blank.
+    - A blank `AMBER_ENCRYPTION_KEY` counts as not set, so the key comes from
+      `.encryption_key`; with no key there either, Amber raises
+      `EncryptionKeyMissing`, which names both. Before you update, open a
+      settings file written with an empty key with
+      `Amber::Support::FileEncryptor.read` on the old Amber version, then
+      encrypt it again with a real key. `amber encrypt` cannot open it: it
+      refuses keys under 32 bytes.
+    - Links, tokens and stored values the app signed or encrypted with the
+      empty key no longer verify or decrypt. Re-encrypt stored values with
+      the new secret before you update.
+    - `server.validate!` refuses a production secret made only of spaces.
+
 - **Claims are automated, and pull requests show what is missing.** A `/claim`
   comment assigns the issue and adds the `claimed` label, `/release` gives it
   back, and a daily workflow asks quiet holders after 7 days and releases the
@@ -222,6 +266,38 @@
     and the `AMBER_MAILER_*` variables.
 
   Thanks to @renich (#1626).
+
+- **Configuration loader, settings sync, `EnvOverride`, `CredentialsDirectory`, and `BuildHTTPServer` fixes (#1568).**
+  `Amber::Environment::Loader#detect_format` now treats empty, comment-only, and
+  non-mapping YAML as V1 instead of crashing on `Nil`; `Amber::Environment::Settings`
+  keeps flat server properties synchronized with `settings.server` and preserves
+  `logging.colorize: false` in V1-to-V2 conversion; `SectionField.write_every_field`
+  serializes nilable collection element types such as `Hash(String, String?)` so
+  `EnvOverride` reaches absent custom sections; `CredentialsDirectory` classifies
+  UNIX domain sockets as `CredentialNotARegularFile` or
+  `CredentialsDirectoryNotFound`; and `ServerConfig#check_connection_settings!`
+  validates `request_slots` so `BuildHTTPServer` rejects invalid slot settings.
+  - Upgrade notes:
+    - Values assigned in code to `settings.server` (`host`, `port`,
+      `port_reuse`, `process_count`, `ssl.key_file`, `ssl.cert_file`,
+      `secret_key_base`) were ignored by the server and now take effect. An
+      app that set the secret this way signs cookies with the new value, so
+      its users sign in again once.
+    - A config assigned with `settings.app_config = config` now also supplies
+      the host, port, process count and TLS files the server uses. When it
+      has no `secret_key_base`, the secret configured before stays in use.
+    - Invalid `server.request_slots` values in YAML or
+      `AMBER_SERVER_REQUEST_SLOTS_*` were accepted and now stop the server at
+      start, as does `enabled: true` on Crystal before 1.22.
+    - A UNIX socket in place of a credential file raised
+      `CredentialUnreadable` and now raises `CredentialNotARegularFile`; in
+      place of the directory it raised `CredentialsDirectoryUnreadable` and
+      now raises `CredentialsDirectoryNotFound`. `CredentialsError` covers
+      all four.
+    - `logging.colorize: false` in a flat file was ignored by
+      `settings.logging_v2` and now applies.
+
+  Thanks to @renich (#1628).
 
 - **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
   covers reading an issue's thread before starting, claiming work (a `/claim`

@@ -1,3 +1,4 @@
+require "random/secure"
 require "yaml"
 
 module Amber::Environment
@@ -36,16 +37,16 @@ module Amber::Environment
     end
 
     property database_url : String = ""
-    property host : String = "localhost"
+    @host : String = "localhost"
     property name : String = "Amber_App"
-    property port : Int32 = 3000
-    property port_reuse : Bool = true
-    property process_count : Int32 = 1
-    property secret_key_base : String = ""
+    @port : Int32 = 3000
+    @port_reuse : Bool = true
+    @process_count : Int32 = 1
+    @secret_key_base : String = ""
     property previous_secrets : Array(String) = [] of String
     property secrets : Hash(String, String) = {} of String => String
-    property ssl_key_file : String?
-    property ssl_cert_file : String?
+    @ssl_key_file : String?
+    @ssl_cert_file : String?
 
     @[YAML::Field(key: "logging")]
     property logging_config : Hash(String, String | Bool | Array(String)) = Logging::DEFAULTS
@@ -84,6 +85,167 @@ module Amber::Environment
 
     def initialize
       @secret_key_base = Random::Secure.urlsafe_base64(32)
+    end
+
+    # Returns the configured bind host, reading from `server.host` once the
+    # backing `AppConfig` exists so programmatic `settings.server.host` updates
+    # stay visible to callers reading `settings.host`.
+    def host : String
+      if app_config = @_app_config
+        app_config.server.host
+      else
+        @host
+      end
+    end
+
+    # Sets the bind host and mirrors it to `server.host` when the backing
+    # `AppConfig` is already initialized.
+    def host=(value : String) : String
+      @host = value
+      if app_config = @_app_config
+        app_config.server.host = value
+      end
+      value
+    end
+
+    # Returns the configured bind port, reading from `server.port` once the
+    # backing `AppConfig` exists.
+    def port : Int32
+      if app_config = @_app_config
+        app_config.server.port
+      else
+        @port
+      end
+    end
+
+    # Sets the bind port and mirrors it to `server.port` when the backing
+    # `AppConfig` is already initialized.
+    def port=(value : Int32) : Int32
+      @port = value
+      if app_config = @_app_config
+        app_config.server.port = value
+      end
+      value
+    end
+
+    # Returns whether `SO_REUSEPORT` is enabled, reading from
+    # `server.port_reuse` once the backing `AppConfig` exists.
+    def port_reuse : Bool
+      if app_config = @_app_config
+        app_config.server.port_reuse
+      else
+        @port_reuse
+      end
+    end
+
+    # Sets `port_reuse` and mirrors it to `server.port_reuse` when the backing
+    # `AppConfig` is already initialized.
+    def port_reuse=(value : Bool) : Bool
+      @port_reuse = value
+      if app_config = @_app_config
+        app_config.server.port_reuse = value
+      end
+      value
+    end
+
+    # Returns the configured worker process count, reading from
+    # `server.process_count` once the backing `AppConfig` exists.
+    def process_count : Int32
+      if app_config = @_app_config
+        app_config.server.process_count
+      else
+        @process_count
+      end
+    end
+
+    # Sets the worker process count and mirrors it to `server.process_count`
+    # when the backing `AppConfig` is already initialized.
+    def process_count=(value : Int32) : Int32
+      @process_count = value
+      if app_config = @_app_config
+        app_config.server.process_count = value
+      end
+      value
+    end
+
+    # Signs and encrypts cookies in a process that has no configured secret.
+    private RANDOM_SECRET_KEY_BASE = Random::Secure.urlsafe_base64(32)
+
+    # Returns the secret that signs and encrypts cookies: the configured one,
+    # reading from `server.secret_key_base` once the backing `AppConfig`
+    # exists, or this process's random secret when none is configured, so the
+    # key is never empty. `server.secret_key_base` stays as it was configured.
+    # In production the server does not start on the random secret.
+    def secret_key_base : String
+      configured_secret = configured_secret_key_base
+      configured_secret.blank? ? RANDOM_SECRET_KEY_BASE : configured_secret
+    end
+
+    # Returns whether a settings file, an `AMBER_*` variable or code set a
+    # `secret_key_base` that is not blank.
+    def has_a_configured_secret_key_base? : Bool
+      !configured_secret_key_base.blank?
+    end
+
+    # An `AppConfig` assigned in code may have no secret of its own; the one
+    # configured before it then stays in use.
+    private def configured_secret_key_base : String
+      if app_config = @_app_config
+        app_config_secret = app_config.server.secret_key_base
+        return app_config_secret unless app_config_secret.blank?
+      end
+      @secret_key_base
+    end
+
+    # Sets the application's secret key base and mirrors it to
+    # `server.secret_key_base` when the backing `AppConfig` is already
+    # initialized.
+    def secret_key_base=(value : String) : String
+      @secret_key_base = value
+      if app_config = @_app_config
+        app_config.server.secret_key_base = value
+      end
+      value
+    end
+
+    # Returns the configured TLS private key path, reading from
+    # `server.ssl.key_file` once the backing `AppConfig` exists.
+    def ssl_key_file : String?
+      if app_config = @_app_config
+        app_config.server.ssl.key_file
+      else
+        @ssl_key_file
+      end
+    end
+
+    # Sets the TLS private key path and mirrors it to `server.ssl.key_file`
+    # when the backing `AppConfig` is already initialized.
+    def ssl_key_file=(value : String?) : String?
+      @ssl_key_file = value
+      if app_config = @_app_config
+        app_config.server.ssl.key_file = value
+      end
+      value
+    end
+
+    # Returns the configured TLS certificate path, reading from
+    # `server.ssl.cert_file` once the backing `AppConfig` exists.
+    def ssl_cert_file : String?
+      if app_config = @_app_config
+        app_config.server.ssl.cert_file
+      else
+        @ssl_cert_file
+      end
+    end
+
+    # Sets the TLS certificate path and mirrors it to `server.ssl.cert_file`
+    # when the backing `AppConfig` is already initialized.
+    def ssl_cert_file=(value : String?) : String?
+      @ssl_cert_file = value
+      if app_config = @_app_config
+        app_config.server.ssl.cert_file = value
+      end
+      value
     end
 
     # Returns `true` when Amber itself terminates TLS, which is when both
@@ -205,6 +367,10 @@ module Amber::Environment
     # subsystem configurations stay as they are. Workers already running keep
     # the configuration they started with.
     #
+    # When *config* has no `server.secret_key_base`, `secret_key_base` keeps the
+    # secret configured before. The host, port, process count and TLS files come
+    # from *config*.
+    #
     # The settings are copied here, so later changes to `jobs_v2` or `mailer`
     # do not reach the running subsystem. `AMBER_JOBS_*` and `AMBER_MAILER_*`
     # variables apply to settings files as they load, not to a config assigned
@@ -217,6 +383,7 @@ module Amber::Environment
     def app_config=(config : Amber::Configuration::AppConfig) : Amber::Configuration::AppConfig
       jobs_configuration = Amber::Jobs::Configuration.from_settings(config.jobs) if config.has_jobs_settings?
       mailer_configuration = Amber::Mailer::Configuration.from_settings(config.mailer) if config.has_mailer_settings?
+      @secret_key_base = configured_secret_key_base
       @_app_config = config
       Amber::Jobs.configuration = jobs_configuration if jobs_configuration
       Amber::Mailer::Configuration.instance = mailer_configuration if mailer_configuration
@@ -264,7 +431,8 @@ module Amber::Environment
 
       logging_val = @logging_config
       config.logging.severity = logging_val["severity"]?.try(&.to_s) || "debug"
-      config.logging.colorize = logging_val["colorize"]?.try { |v| v.as(Bool) } || true
+      colorize_value = logging_val["colorize"]?
+      config.logging.colorize = colorize_value.is_a?(Bool) ? colorize_value : true
       config.logging.color = logging_val["color"]?.try(&.to_s) || "light_cyan"
       if filter = logging_val["filter"]?
         config.logging.filter = filter.as(Array(String))

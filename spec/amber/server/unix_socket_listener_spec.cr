@@ -304,5 +304,37 @@ describe Amber::Server do
         Amber::Server.instance.check_listener_settings!
       end
     end
+
+    it "rejects programmatic settings.server.process_count > 1 and settings.server.ssl with unix_socket" do
+      settings = Amber.settings
+      original_unix_socket = settings.server.unix_socket
+      original_process_count = settings.server.process_count
+      original_key_file = settings.server.ssl.key_file
+      original_cert_file = settings.server.ssl.cert_file
+      original_port = settings.server.port
+      begin
+        settings.server.port = 8080
+        settings.port.should eq 8080
+        settings.server.unix_socket = "/run/app.sock"
+        settings.server.process_count = 4
+        expect_raises(Amber::Exceptions::ConfigurationError, /process_count/) do
+          Amber::Server.instance.check_listener_settings!
+        end
+
+        settings.server.process_count = 1
+        settings.server.ssl.key_file = __FILE__
+        settings.server.ssl.cert_file = __FILE__
+        Amber::Server.instance.ssl_enabled?.should be_truthy
+        expect_raises(Amber::Exceptions::ConfigurationError, /server\.ssl/) do
+          Amber::Server.instance.check_listener_settings!
+        end
+      ensure
+        settings.server.unix_socket = original_unix_socket
+        settings.server.process_count = original_process_count
+        settings.server.ssl.key_file = original_key_file
+        settings.server.ssl.cert_file = original_cert_file
+        settings.server.port = original_port
+      end
+    end
   end
 end

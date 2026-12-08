@@ -42,6 +42,54 @@ module Amber::Environment
         loader = Loader.new(:test, "./spec/support/config/")
         loader.detect_format(v2_content).should eq :v2
       end
+
+      context "at the boundary: empty, whitespace-only, and comment-only YAML" do
+        it "treats empty, blank, comment-only, and document-marker YAML as V1 and loads default settings" do
+          loader = Loader.new(:test, "./spec/support/config/")
+          ["", "   \n  \n", "# comment only\n", "---\n"].each do |content|
+            loader.detect_format(content).should eq :v1
+          end
+
+          dir = File.tempname("amber-comment-only-yaml")
+          config_path = File.join(dir, "development.yml")
+          begin
+            Dir.mkdir_p(dir)
+            File.write(config_path, "# comment only\n")
+            loaded = Loader.new("development", dir).settings
+            loaded.should be_a Amber::Environment::Settings
+            loaded.host.should eq "localhost"
+            loaded.port.should eq 3000
+          ensure
+            File.delete?(config_path)
+            Dir.delete(dir) if Dir.exists?(dir)
+          end
+        end
+      end
+
+      context "just past the boundary: non-mapping top-level YAML, scalar server key, or malformed YAML" do
+        it "returns :v1 for a top-level sequence without crashing and fails on malformed YAML" do
+          loader = Loader.new(:test, "./spec/support/config/")
+          loader.detect_format("- item\n").should eq :v1
+          loader.detect_format("server: scalar\n").should eq :v1
+
+          expect_raises(YAML::ParseException) do
+            loader.detect_format("a: [unterminated\n")
+          end
+
+          dir = File.tempname("amber-seq-yaml")
+          config_path = File.join(dir, "development.yml")
+          begin
+            Dir.mkdir_p(dir)
+            File.write(config_path, "- item\n")
+            expect_raises(YAML::ParseException) do
+              Loader.new("development", dir).settings
+            end
+          ensure
+            File.delete?(config_path)
+            Dir.delete(dir) if Dir.exists?(dir)
+          end
+        end
+      end
     end
 
     describe "V2 YAML loading" do

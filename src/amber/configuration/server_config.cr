@@ -402,9 +402,10 @@ module Amber::Configuration
     end
 
     # Raises `Amber::Exceptions::ConfigurationError` naming the first
-    # connection, collector or TLS setting outside its range. `validate!`
-    # runs it when the settings load, and `Amber::Server#start` runs it again,
-    # so a value changed in `config/settings.cr` is checked too.
+    # connection, collector, TLS or request-slot setting outside its range.
+    # `validate!` runs it when the settings load, and `Amber::Server#start`
+    # and `BuildHTTPServer#perform` run it again, so a value changed in
+    # `config/settings.cr` is checked too.
     def check_connection_settings! : Nil
       unless @gc_free_space_divisor >= 0
         raise Amber::Exceptions::ConfigurationError.new(
@@ -479,6 +480,7 @@ module Amber::Configuration
       end
 
       ssl.validate!
+      request_slots.validate!
     end
 
     def validate!(environment : Amber::Environment::Env? = nil) : Nil
@@ -503,21 +505,20 @@ module Amber::Configuration
       end
 
       if environment && environment.production?
-        if @secret_key_base.empty?
+        if @secret_key_base.blank?
           raise Amber::Exceptions::ConfigurationError.new(
             "server.secret_key_base must be set in production"
           )
         end
       end
 
-      if !@secret_key_base.empty? && @secret_key_base.size < 32
+      if !@secret_key_base.blank? && @secret_key_base.size < 32
         raise Amber::Exceptions::ConfigurationError.new(
           "server.secret_key_base should be at least 32 characters, got #{@secret_key_base.size}"
         )
       end
 
       http2.validate!
-      request_slots.validate!
 
       if listens_on_unix_socket?
         self.class.check_unix_socket!(ssl.is_enabled?, @process_count)

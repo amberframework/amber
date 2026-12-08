@@ -11,7 +11,9 @@ module Amber::Environment
     def self.settings
       @@settings ||= Loader.new(env.to_s, path).settings
     rescue Amber::Exceptions::Environment
-      @@settings = Settings.from_yaml("default: settings")
+      default_settings = Settings.from_yaml("default: settings")
+      Amber::Configuration::EnvOverride.fill_secret_key_base(default_settings)
+      @@settings = default_settings
     end
 
     # Returns true once `settings` has been loaded. Sections registered after
