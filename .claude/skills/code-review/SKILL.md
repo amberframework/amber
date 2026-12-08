@@ -1,11 +1,11 @@
 ---
 name: code-review
-description: Load when you are asked to review someone's pull request to an amberframework repository and give a verdict. It reads the pull request, its issue, the review rule data and CI, and produces a criteria table, MAJOR and MINOR findings with file and line, what was verified, and a last line "Verdict - MAJOR, MINOR, head SHA". For a pull request you reviewed before and the author has since pushed, use re-review.
+description: Load when you are asked to review someone's pull request to amberframework/amber and give a verdict. It reads the pull request, its issue, the review rule data and CI, and produces a criteria table, MAJOR and MINOR findings with file and line, what was verified, and a last line "Verdict - MAJOR, MINOR, head SHA". For a pull request you reviewed before and the author has since pushed, use re-review.
 ---
 
 # code-review
 
-Skill version: 6
+Skill version: 7
 Stage 4 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The reviewer runs it. It reuses pre-review step 3 (the rule scan). Rely on the project's CI for build and spec results: read the code, the diff and the CI logs, and do not build or run the pull request on your own machine. When you want to build or run someone else's pull request (a spec you write, the fail-on-parent run, a failing input), do it only inside a disposable container or VM that holds no GitHub token, SSH key or other credential, because compiling Crystal runs the code's macros, so building a pull request runs its author's programs as you.
 
@@ -56,7 +56,7 @@ The Category column names the kind of each row (`test`, `api`, `anti-pattern`, `
 
 ```text
 # Review: <REPO>#<PR> "<title>"
-Skill version: 6
+Skill version: 7
 Rules version: <rules_version>
 Reviewed commit: <full SHA>
 Base: <target branch> at <full SHA>

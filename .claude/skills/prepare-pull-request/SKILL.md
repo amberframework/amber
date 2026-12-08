@@ -1,11 +1,11 @@
 ---
 name: prepare-pull-request
-description: Load when your change to an amberframework repository is written and its specs pass, and you are about to write the pull request description, record decisions, attach evidence or get the branch ready for review. It fills every section of the pull request template from the diff, writes decision records, runs the new specs on the parent commit, builds the boundary table and covers the git steps. Run pre-review after it.
+description: Load when your change to amberframework/amber is written and its specs pass, and you are about to write the pull request description, record decisions, attach evidence or get the branch ready for review. It fills every section of the pull request template from the diff, writes decision records, runs the new specs on the parent commit, builds the boundary table and covers the git steps. Run pre-review after it.
 ---
 
 # prepare-pull-request
 
-Skill version: 3
+Skill version: 4
 Stage 2 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The author runs it. Its fail-on-parent run (step 6) is the one later stages point to.
 
@@ -81,7 +81,7 @@ Two parts: this summary, then the description itself.
 
 ```text
 prepare-pull-request result
-Skill version: 3
+Skill version: 4
 Rules version: <rules_version>
 Pull request: <REPO>#<PR> (draft | ready | merged)
 Base: $UPSTREAM/v2-dev at <full SHA> (fetched <YYYY-MM-DD HH:MM> UTC); head <full SHA>

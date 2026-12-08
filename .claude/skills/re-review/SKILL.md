@@ -1,11 +1,11 @@
 ---
 name: re-review
-description: Load when a pull request to an amberframework repository that already has a code-review result (a "Verdict - MAJOR, MINOR, head SHA" line) has new commits from its author and you are asked to review it again. It judges each open MAJOR fresh from only the finding and the relevant part of the delta, then reviews what the delta changed that no finding asked for, and ends with the same Verdict line naming the new head.
+description: Load when a pull request to amberframework/amber that already has a code-review result (a "Verdict - MAJOR, MINOR, head SHA" line) has new commits from its author and you are asked to review it again. It judges each open MAJOR fresh from only the finding and the relevant part of the delta, then reviews what the delta changed that no finding asked for, and ends with the same Verdict line naming the new head.
 ---
 
 # re-review
 
-Skill version: 3
+Skill version: 4
 Stage 5 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The reviewer runs it after the author pushes. It reuses code-review steps 1, 2, 4 to 10 and 12 to 13.
 
@@ -60,7 +60,7 @@ As in code-review, rely on CI for build and spec results, and build or run the p
 
 ```text
 # Re-review: <REPO>#<PR> "<title>"
-Skill version: 3
+Skill version: 4
 Rules version: <rules_version> (earlier review: <its rules version> | not stated)
 Earlier review: head <full old SHA>; Verdict: MAJOR: <n>, MINOR: <n>
 Reviewed commit: <full new SHA>

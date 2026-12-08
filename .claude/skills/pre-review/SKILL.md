@@ -1,11 +1,11 @@
 ---
 name: pre-review
-description: Load after prepare-pull-request and before you mark a pull request to an amberframework repository ready or ask anyone to review it. The author's gate - twelve named checks, each PASS, FAIL or N/A with one line of evidence, ending READY or NOT READY. Not for reviewing someone else's pull request (use code-review).
+description: Load after prepare-pull-request and before you mark a pull request to amberframework/amber ready or ask anyone to review it. The author's gate - twelve named checks, each PASS, FAIL or N/A with one line of evidence, ending READY or NOT READY. Not for reviewing someone else's pull request (use code-review).
 ---
 
 # pre-review
 
-Skill version: 4
+Skill version: 5
 Stage 3 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The author runs it on their own pull request. The checks are the ones the reviewer applies, run earlier, so the reviewer finds nothing you could have found alone. Its step 3 (the rule scan) is the one code-review points to.
 
@@ -79,7 +79,7 @@ N/A is allowed only where the check cannot apply (for example check 5 for a chan
 
 ```text
 pre-review result
-Skill version: 4
+Skill version: 5
 Rules version: <rules_version>
 Pull request: <REPO>#<PR> "<title>"
 Head: <full SHA>; base v2-dev at <full SHA>

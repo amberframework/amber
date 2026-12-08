@@ -7,8 +7,8 @@ require "../spec_helper"
 # `AGENTS.md`. It skips any path that starts with an entry of `ai_docs.exclude`
 # in the dependency's shard.yml (`AIDocs#excluded?` in Minecart's
 # src/ai_docs.cr). These specs hold amber's shard.yml to that list, so the
-# contributor files stay in this repository and applications receive exactly
-# what they received before the contributor files were added.
+# contributor files stay in this repository and applications receive the
+# same set of files as before the contributor files were added.
 module AiDocsDistributionSpec
   SHARD_MANIFEST_PATH = File.expand_path("../../shard.yml", __DIR__)
   SKILLS_PATH         = File.expand_path("../../.claude/skills", __DIR__)
