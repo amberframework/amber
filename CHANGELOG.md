@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Mica 0.10.2.** A small HTTP/2 response takes 4 fewer locks (Mica's
+  shared outbound buffers are lock-free), and a received DATA frame on the
+  stream used last skips the stream table. Grant 0.31.0 pins Mica 0.10.1, so
+  an app that uses Grant stays on 2.0.0-beta.19 until a Grant release pins
+  0.10.2.
+
 - **Controller filters run in subclasses and stop after a halt; an action
   keeps the body it wrote (#1558).** A subclass runs its parent's
   `before_action` and `after_action` filters as well as its own, and a
