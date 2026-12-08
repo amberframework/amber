@@ -11,24 +11,38 @@ module Amber::Markdown::Rule
     end
 
     def token(parser : Parser, container : Node) : Nil
-      has_reference_defs = false
+      return unless container.text[0]? == '['
 
-      while container.text[0]? == '[' &&
-            !footnote_definition_line?(container.text) &&
-            (pos = parser.inline_lexer.reference(container.text, parser.refmap)) && pos > 0
-        container.text = container.text.byte_slice(pos)
-        has_reference_defs = true
+      has_reference_defs = false
+      # Footnote lines are set aside so the link definitions after them are
+      # read too, then put back for `Parser::Block` to collect.
+      footnote_text = String::Builder.new
+
+      while container.text[0]? == '['
+        if (footnote_bytesize = leading_footnote_bytesize(container.text)) > 0
+          footnote_text << container.text.byte_slice(0, footnote_bytesize)
+          container.text = container.text.byte_slice(footnote_bytesize)
+        elsif (pos = parser.inline_lexer.reference(container.text, parser.refmap)) > 0
+          container.text = container.text.byte_slice(pos)
+          has_reference_defs = true
+        else
+          break
+        end
       end
 
+      container.text = footnote_text.to_s + container.text unless footnote_text.empty?
       container.unlink if has_reference_defs && container.text.each_char.all? &.ascii_whitespace?
     end
 
-    private def footnote_definition_line?(text : String) : Bool
-      if first_line = text.each_line.first?
-        first_line.matches?(Parser::Block::FOOTNOTE_DEF_PATTERN)
-      else
-        false
+    # Returns the size of the footnote definition lines *text* starts with, or
+    # 0 when its first line is not one.
+    private def leading_footnote_bytesize(text : String) : Int32
+      bytesize = 0
+      text.each_line(chomp: false) do |line|
+        break unless line.chomp.matches?(Parser::Block::FOOTNOTE_DEF_PATTERN)
+        bytesize += line.bytesize
       end
+      bytesize
     end
 
     def can_contain?(type)

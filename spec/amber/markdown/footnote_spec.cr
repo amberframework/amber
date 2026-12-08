@@ -119,6 +119,20 @@ describe Amber::Markdown::Rule::Paragraph do
       end
     end
 
+    context "at the boundary: link definitions on the lines after a footnote definition" do
+      it "resolves the links after one-word and longer footnotes, and keeps the footnotes" do
+        ["Note.", "A longer note with several words."].each do |note|
+          html = Amber::Markdown.to_html("See [the guide][guide] and [the API][api].[^1][^2]\n\n[^1]: #{note}\n[guide]: /guide\n[^2]: Second.\n[api]: /api")
+          html.should contain(%(<a href="/guide">the guide</a>))
+          html.should contain(%(<a href="/api">the API</a>))
+          html.should contain(%(<li id="fn-1">\n<p>#{note} <a href="#fnref-1">&#8617;</a></p>\n</li>))
+          html.should contain(%(<li id="fn-2">\n<p>Second. <a href="#fnref-2">&#8617;</a></p>\n</li>))
+          html.should_not contain("[guide]:")
+          html.should_not contain("[api]:")
+        end
+      end
+    end
+
     context "just past the boundary: unreferenced single-word footnote definition" do
       it "removes the footnote paragraph without populating refmap or emitting a footnotes section" do
         options = Amber::Markdown::Options.new

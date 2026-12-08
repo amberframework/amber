@@ -92,6 +92,13 @@
     anchor elements inside headings in `:html` so `:toc` links resolve
     by default. `Amber::Markdown::Options#gfm` now defaults to `true`
     and actively gates GFM extensions when set to `false`.
+  - Link definitions on the lines right after a footnote definition resolve,
+    after one-word and longer footnotes.
+  - Upgrade note: a table header row with more cells than its separator row
+    rendered every cell and now renders as many as the separator row has.
+    Text after a tab-indented `>` had extra leading spaces and no longer
+    does.
+
   Thanks to @renich (#1622).
 
 - **Schema form and multipart parsers preserve nested arrays, repeated
