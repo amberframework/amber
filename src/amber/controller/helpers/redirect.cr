@@ -15,7 +15,9 @@ module Amber::Controller::Helpers
     end
 
     def redirect_back(**args)
-      Redirector.new(request.headers["Referer"].to_s, **args).redirect(self)
+      # Without a `Referer` header the location is empty, which the
+      # redirector rejects with `Exceptions::Controller::Redirect`.
+      Redirector.new(request.headers["Referer"]? || "", **args).redirect(self)
     end
   end
 
@@ -58,11 +60,23 @@ module Amber::Controller::Helpers
       controller.halt!(status, "Redirecting to #{url_path}")
     end
 
+    # Adds `params` to the query of `location`: after `?` when the location
+    # has no query, after `&` when it has one, and before any `#fragment`.
     private def encode_query_string(location, params)
-      if !params.nil? && !params.empty?
-        return location + "?" + HTTP::Params.encode(params).to_s
+      return location if params.nil? || params.empty?
+
+      fragment_index = location.index('#') || location.size
+      path_and_query = location[0, fragment_index]
+      String.build do |url|
+        url << path_and_query
+        if !path_and_query.includes?('?')
+          url << '?'
+        elsif !path_and_query.ends_with?('?') && !path_and_query.ends_with?('&')
+          url << '&'
+        end
+        HTTP::Params.encode(url, params)
+        url << location[fragment_index..]
       end
-      location
     end
 
     private def raise_redirect_error(location)
