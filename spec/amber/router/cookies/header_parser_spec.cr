@@ -27,6 +27,36 @@ describe Amber::Router::Cookies::HeaderParser do
     cookies_from(%(é=1; b=2)).should eq({"b" => "2"})
   end
 
+  it "takes exactly the single-byte names the cookie type takes" do
+    (0..255).each do |byte|
+      name = String.new(Bytes[byte.to_u8])
+      is_taken = begin
+        HTTP::Cookie.new(name, "1")
+        true
+      rescue IO::Error
+        false
+      end
+      # "a" on both sides keeps whitespace inside the name.
+      cookies_from("a#{name}a=1").has_key?("a#{name}a").should eq(is_taken)
+    end
+  end
+
+  it "skips a pair with an invalid name for no more memory than a valid pair takes" do
+    valid, invalid = {"ab=1; ", "a(=1; "}.map do |pair|
+      header = pair * 2_000
+      bytes = 0_u64
+      2.times do
+        GC.collect
+        before = GC.stats.total_bytes
+        Amber::Router::Cookies::HeaderParser.each_cookie(header) { }
+        bytes = GC.stats.total_bytes - before
+      end
+      bytes
+    end
+    # A raised and rescued error takes several times the memory of a cookie.
+    invalid.should be <= valid
+  end
+
   it "answers no cookies for an empty header" do
     cookies_from("").should be_empty
   end
