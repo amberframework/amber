@@ -12,6 +12,19 @@ class NegotiationJSONOnlyController < Amber::Controller::Base
   end
 end
 
+class NegotiationCBOROnlyResponseSchema < Amber::Schema::Definition
+  content_type "application/cbor"
+  field :title, String, required: true
+end
+
+class NegotiationCBOROnlyController < Amber::Controller::Base
+  response_schema :show, NegotiationCBOROnlyResponseSchema
+
+  def show
+    respond_with({title: "latest"})
+  end
+end
+
 class NegotiationOpenController < Amber::Controller::Base
   def show
     respond_with({title: "latest"})
@@ -206,6 +219,53 @@ describe Amber::Schema::ControllerIntegration do
       it "answers 406 when the client accepts only CBOR" do
         negotiated_content_type(NegotiationJSONOnlyController, "application/cbor")
           .should eq({406, "application/json"})
+      end
+
+      it "answers 406 when the client refuses JSON with q=0" do
+        negotiated_content_type(NegotiationJSONOnlyController, "application/json;q=0")
+          .should eq({406, "application/json"})
+        negotiated_content_type(NegotiationJSONOnlyController, "application/json;q=0, */*")
+          .should eq({406, "application/json"})
+        negotiated_content_type(NegotiationJSONOnlyController, "text/html")
+          .should eq({406, "application/json"})
+      end
+    end
+
+    context "on an endpoint whose response schema offers only CBOR" do
+      it "defaults to application/cbor when Accept is omitted, empty, or contains only empty list elements" do
+        negotiated_content_type(NegotiationCBOROnlyController, nil)
+          .should eq({200, "application/cbor"})
+        negotiated_content_type(NegotiationCBOROnlyController, "")
+          .should eq({200, "application/cbor"})
+        negotiated_content_type(NegotiationCBOROnlyController, ", ,")
+          .should eq({200, "application/cbor"})
+      end
+
+      it "answers 406 when the client refuses CBOR with q=0 or asks only for JSON" do
+        negotiated_content_type(NegotiationCBOROnlyController, "application/cbor;q=0")
+          .should eq({406, "application/json"})
+        negotiated_content_type(NegotiationCBOROnlyController, "application/json")
+          .should eq({406, "application/json"})
+      end
+    end
+  end
+
+  describe "#respond_with" do
+    it "writes the declared CBOR response type when Accept is omitted" do
+      negotiated_content_type(NegotiationCBOROnlyController, nil).should eq({200, "application/cbor"})
+    end
+
+    context "at the boundary: wildcard Accept on CBOR-only response schema" do
+      it "serves application/cbor for */*" do
+        negotiated_content_type(NegotiationCBOROnlyController, "*/*").should eq({200, "application/cbor"})
+      end
+    end
+
+    context "just past the boundary: client rejects the only offered media type with q=0" do
+      it "returns 406 instead of falling back to 200 JSON" do
+        status, _content_type = negotiated_content_type(NegotiationJSONOnlyController, "application/json;q=0")
+        status.should eq(406)
+        status.should_not eq(200)
       end
     end
   end

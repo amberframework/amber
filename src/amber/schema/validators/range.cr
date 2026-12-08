@@ -13,16 +13,16 @@ module Amber::Schema::Validator
 
       number = case value.raw
                when Int
-                 value.as_i.to_f64
+                 value.as_i64.to_f64
                when Float
                  value.as_f
                else
                  return # Skip validation for non-numeric types
                end
 
-      if @min && number < @min.not_nil!
+      if (min = @min) && number < min
         context.add_error(RangeError.new(@field_name, @min, @max, number))
-      elsif @max && number > @max.not_nil!
+      elsif (max = @max) && number > max
         context.add_error(RangeError.new(@field_name, @min, @max, number))
       end
     end
@@ -38,7 +38,7 @@ module Amber::Schema::Validator
 
       number = case value.raw
                when Int
-                 value.as_i.to_f64
+                 value.as_i64.to_f64
                when Float
                  value.as_f
                else
@@ -61,7 +61,7 @@ module Amber::Schema::Validator
 
       number = case value.raw
                when Int
-                 value.as_i.to_f64
+                 value.as_i64.to_f64
                when Float
                  value.as_f
                else

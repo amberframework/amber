@@ -957,3 +957,108 @@ module Amber::Schema
     end
   end
 end
+
+class EventRuntimeSchema1562 < Amber::Schema::Definition
+  field :starts_at, Time, required: true
+  field :day, String, format: "date"
+  field :clock, String, format: "time"
+  field :published_at, String, format: "iso8601"
+  field :snowflake_id, Int64, max: 9_007_199_254_740_992_i64
+end
+
+class LocationPairSchema1562 < Amber::Schema::Definition
+  field :latitude, Float64
+  field :longitude, Float64
+  requires_together :latitude, :longitude
+end
+
+class ContactOneOfSchema1562 < Amber::Schema::Definition
+  field :email, String
+  field :phone, String
+  requires_one_of :email, :phone
+end
+
+class UploadMinSizeOnlySchema1562 < Amber::Schema::Definition
+  field :avatar, Hash(String, JSON::Any), min_size: 100
+end
+
+describe Amber::Schema::Definition do
+  describe "#validate" do
+    it "preserves RFC 3339 timestamps, validates presence groups, and enforces min_size-only uploads" do
+      event = EventRuntimeSchema1562.new({
+        "starts_at"    => JSON::Any.new("2026-01-15T10:30:00.123456Z"),
+        "day"          => JSON::Any.new("2026-01-15"),
+        "clock"        => JSON::Any.new("10:30:00"),
+        "published_at" => JSON::Any.new("2026-01-15T10:30:00Z"),
+      })
+      result = event.validate
+      result.success?.should be_true
+      validated = event.validated_data || fail("expected validated_data")
+      validated["starts_at"].as_s.should contain("10:30:00")
+
+      upload = UploadMinSizeOnlySchema1562.new({
+        "avatar" => JSON::Any.new({
+          "filename"     => JSON::Any.new("a.png"),
+          "size"         => JSON::Any.new(100_i64),
+          "content_type" => JSON::Any.new("image/png"),
+        }),
+      })
+      upload.validate.success?.should be_true
+    end
+
+    context "at the boundary: null values in presence groups" do
+      it "treats all-null requires_together as absent and single non-null requires_one_of as satisfied" do
+        LocationPairSchema1562.new({
+          "latitude"  => JSON::Any.new(nil),
+          "longitude" => JSON::Any.new(nil),
+        }).validate.success?.should be_true
+
+        ContactOneOfSchema1562.new({
+          "email" => JSON::Any.new("ada@example.com"),
+          "phone" => JSON::Any.new(nil),
+        }).validate.success?.should be_true
+      end
+    end
+
+    context "just past the boundary: null presence violations, invalid timestamps/formats, and undersized min_size-only upload" do
+      it "rejects partial null requires_together, all-null requires_one_of, bad dates/times, and undersized files" do
+        loc = LocationPairSchema1562.new({
+          "latitude"  => JSON::Any.new(40.7),
+          "longitude" => JSON::Any.new(nil),
+        }).validate
+        loc.success?.should be_false
+        loc.errors.any? { |error| error.code == "requires_together" }.should be_true
+
+        contact = ContactOneOfSchema1562.new({
+          "email" => JSON::Any.new(nil),
+        }).validate
+        contact.success?.should be_false
+        contact.errors.any? { |error| error.code == "requires_one_of" }.should be_true
+
+        bad_event = EventRuntimeSchema1562.new({
+          "starts_at"    => JSON::Any.new("2026-01-15T99:99:99Z"),
+          "day"          => JSON::Any.new("2026-01-15garbage"),
+          "clock"        => JSON::Any.new("10:30garbage"),
+          "published_at" => JSON::Any.new("2026-01-15T10:30:00+99:99"),
+          "snowflake_id" => JSON::Any.new(9_007_199_254_740_993_i64),
+        }).validate
+        bad_event.success?.should be_false
+        bad_event.errors.map(&.field).should contain("starts_at")
+        bad_event.errors.map(&.field).should contain("day")
+        bad_event.errors.map(&.field).should contain("clock")
+        bad_event.errors.map(&.field).should contain("published_at")
+        bad_event.errors.map(&.field).should contain("snowflake_id")
+
+        small_upload = UploadMinSizeOnlySchema1562.new({
+          "avatar" => JSON::Any.new({
+            "filename"     => JSON::Any.new("a.png"),
+            "size"         => JSON::Any.new(10_i64),
+            "content_type" => JSON::Any.new("image/png"),
+          }),
+        }).validate
+        small_upload.success?.should be_false
+        small_upload.errors.any? { |error| error.code == "file_too_small" }.should be_true
+      end
+    end
+  end
+end

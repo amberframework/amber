@@ -474,8 +474,10 @@ module Amber::Schema
       @@requires_together_groups << {{fields.map { |field| field.id.stringify }}}.to_a
       @@validators << ::Amber::Schema::Validator::Custom.new do |context|
         field_names = {{fields.map { |field| field.id.stringify }}}.to_a
-        present_fields = field_names.select { |f| context.field_exists?(f) }
-        
+        present_fields = field_names.select do |field_name|
+          (value = context.field_value(field_name)) && !value.raw.nil?
+        end
+
         if present_fields.size > 0 && present_fields.size < field_names.size
           missing = field_names - present_fields
           context.add_error(::Amber::Schema::CustomValidationError.new(
@@ -492,8 +494,10 @@ module Amber::Schema
       @@requires_one_of_groups << {{fields.map { |field| field.id.stringify }}}.to_a
       @@validators << ::Amber::Schema::Validator::Custom.new do |context|
         field_names = {{fields.map { |field| field.id.stringify }}}.to_a
-        present_fields = field_names.select { |f| context.field_exists?(f) }
-        
+        present_fields = field_names.select do |field_name|
+          (value = context.field_value(field_name)) && !value.raw.nil?
+        end
+
         if present_fields.size == 0
           context.add_error(::Amber::Schema::CustomValidationError.new(
             field_names.first,
@@ -764,52 +768,44 @@ module Amber::Schema
       # Validate based on options like min, max, format, etc.
       options = field_def.options
 
-      # For numeric constraints, try to coerce to appropriate numeric type first
-      if min = options["min"]?
-        numeric_value = nil
+      # For numeric constraints, compare exact Int64 values when both sides are
+      # integers so 64-bit values above 2^53 do not lose precision in Float64.
+      if options.has_key?("min") || options.has_key?("max")
+        int_value : Int64? = nil
+        numeric_value : Float64? = nil
 
-        # Try to get numeric value, including coercion from string
         if field_def.type.includes?("Int")
           if coerced = ::Amber::Schema::TypeCoercion.coerce(value, "Int64")
-            numeric_value = coerced.as_i64.to_f64
+            int_value = coerced.as_i64
+            numeric_value = int_value.to_f64
           end
         elsif field_def.type.includes?("Float")
           if coerced = ::Amber::Schema::TypeCoercion.coerce(value, "Float64")
             numeric_value = coerced.as_f
           end
-        elsif value.as_i?
-          numeric_value = value.as_i.to_f64
-        elsif value.as_f?
-          numeric_value = value.as_f
+        elsif raw_int = value.as_i64?
+          int_value = raw_int
+          numeric_value = raw_int.to_f64
+        elsif float_value = value.as_f?
+          numeric_value = float_value
         end
 
-        if numeric_value
-          if numeric_value < min.as_f
+        if min = options["min"]?
+          if int_value && (min_int = min.as_i64?)
+            if int_value < min_int
+              @errors << ::Amber::Schema::RangeError.new(field_name, min: min_int.to_f64, value: int_value.to_f64)
+            end
+          elsif numeric_value && numeric_value < min.as_f
             @errors << ::Amber::Schema::RangeError.new(field_name, min: min.as_f, value: numeric_value)
           end
         end
-      end
 
-      if max = options["max"]?
-        numeric_value = nil
-
-        # Try to get numeric value, including coercion from string
-        if field_def.type.includes?("Int")
-          if coerced = ::Amber::Schema::TypeCoercion.coerce(value, "Int64")
-            numeric_value = coerced.as_i64.to_f64
-          end
-        elsif field_def.type.includes?("Float")
-          if coerced = ::Amber::Schema::TypeCoercion.coerce(value, "Float64")
-            numeric_value = coerced.as_f
-          end
-        elsif value.as_i?
-          numeric_value = value.as_i.to_f64
-        elsif value.as_f?
-          numeric_value = value.as_f
-        end
-
-        if numeric_value
-          if numeric_value > max.as_f
+        if max = options["max"]?
+          if int_value && (max_int = max.as_i64?)
+            if int_value > max_int
+              @errors << ::Amber::Schema::RangeError.new(field_name, max: max_int.to_f64, value: int_value.to_f64)
+            end
+          elsif numeric_value && numeric_value > max.as_f
             @errors << ::Amber::Schema::RangeError.new(field_name, max: max.as_f, value: numeric_value)
           end
         end
@@ -875,8 +871,9 @@ module Amber::Schema
 
       # File validation (for File type fields)
       if field_def.type == "Hash(String, JSON::Any)" &&
-         (options.has_key?("max_size") || options.has_key?("allowed_types") ||
-         options.has_key?("allowed_extensions") || options.has_key?("filename_pattern"))
+         (options.has_key?("min_size") || options.has_key?("max_size") ||
+         options.has_key?("allowed_types") || options.has_key?("allowed_extensions") ||
+         options.has_key?("filename_pattern"))
         file_errors = Parser::FileUploadValidator.validate_file(field_name, value, options)
         file_errors.each { |error| @errors << error }
       end
@@ -908,21 +905,42 @@ module Amber::Schema
         end
       when "iso8601", "datetime"
         begin
-          Time.parse_iso8601(string_value)
-        rescue
+          unless ::Amber::Support::TextFormats.iso8601_datetime?(string_value)
+            @errors << ::Amber::Schema::InvalidFormatError.new(field_name, "ISO8601 datetime", string_value)
+            return
+          end
+          begin
+            Time.parse_rfc3339(string_value)
+          rescue Time::Format::Error
+            Time.parse_iso8601(string_value)
+          end
+        rescue Time::Format::Error | Time::Error | ArgumentError
           @errors << ::Amber::Schema::InvalidFormatError.new(field_name, "ISO8601 datetime", string_value)
         end
       when "date"
         begin
+          unless ::Amber::Support::TextFormats.iso_date?(string_value)
+            @errors << ::Amber::Schema::InvalidFormatError.new(field_name, "date (YYYY-MM-DD)", string_value)
+            return
+          end
           Time.parse(string_value, "%F", Time::Location::UTC)
-        rescue
+        rescue Time::Format::Error | ArgumentError
           @errors << ::Amber::Schema::InvalidFormatError.new(field_name, "date (YYYY-MM-DD)", string_value)
         end
       when "time"
         begin
-          time_format = string_value.size == 5 ? "%H:%M" : "%H:%M:%S"
-          Time.parse(string_value, time_format, Time::Location::UTC)
-        rescue
+          time_format = case string_value.bytesize
+                        when 5 then "%H:%M"
+                        when 8 then "%H:%M:%S"
+                        else
+                          @errors << ::Amber::Schema::InvalidFormatError.new(field_name, "time (HH:MM[:SS])", string_value)
+                          return
+                        end
+          parsed = Time.parse(string_value, time_format, Time::Location::UTC)
+          unless parsed.to_s(time_format) == string_value
+            @errors << ::Amber::Schema::InvalidFormatError.new(field_name, "time (HH:MM[:SS])", string_value)
+          end
+        rescue Time::Format::Error | ArgumentError
           @errors << ::Amber::Schema::InvalidFormatError.new(field_name, "time (HH:MM[:SS])", string_value)
         end
       when "ipv4"

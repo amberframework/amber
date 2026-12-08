@@ -98,6 +98,21 @@
   `MultipartParser.parse_multipart_request`.
   Thanks to @renich (#1623).
 
+- **Schema time coercion, Int64 validators, null presence groups, GET media-type checks, response negotiation, and file `min_size` enforce their contracts (#1562).**
+  `TypeCoercion.coerce` for `Time` now parses RFC 3339 and ISO 8601 timestamps
+  with subsecond precision instead of truncating to midnight, and `TypeCoercion`,
+  `Validator::Format`, and `Definition` reject invalid times and trailing text on
+  `date`, `time`, and `iso8601`/`datetime` values via single-pass checks in
+  `Amber::Support::TextFormats`; `Validator::Range`, `Min`, `Max`, and `Enum`
+  use `as_i64` without `OverflowError` outside `Int32`; `requires_together` and
+  `requires_one_of` treat JSON `null` as absent; bodyless requests with empty
+  `IO::Memory` or `Content-Length: 0` and no `Content-Type` header no longer
+  fail with HTTP `415`; `respond_with` returns `406` when `Accept` rejects all
+  declared response schema types including `q=0` and defaults to the declared
+  media type such as `application/cbor` when `Accept` is omitted or blank; and
+  file fields declaring only `min_size:` now run `FileUploadValidator`.
+  Thanks to @renich (#1625).
+
 ## 2.0.0-beta.20 (2026-12-08)
 
 Amber 2.0.0-beta.20 moves to Beryl 0.2.10 and Mica 0.10.2. Grant 0.31.1 is
