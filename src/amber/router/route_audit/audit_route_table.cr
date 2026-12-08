@@ -140,29 +140,15 @@ module Amber::Router::RouteAudit
     # of them keeps a request from it. Nor does any route drawn after the
     # first of them on another path: the first matches every request *path*
     # matches and wins over those. Only the routes drawn before it compete.
-    #
-    # A path that ends in a response extension (`/export.json`) is the
-    # exception: `Router#match` checks the first route's constraint itself
-    # there and does not hand a rejected request on, so every earlier route
-    # still competes.
+    # A path that ends in a response extension (`/export.json`) follows the
+    # same rule, because `Router#match` hands a rejected request on there too.
     private def list_of_competing_paths(path : ExpandedPath, list_of_earlier : Array(ExpandedPath)) : Array(ExpandedPath)
-      return list_of_earlier if spells_response_extension?(path)
-
       list_of_same_tree_path = list_of_earlier.select { |earlier| earlier.stored_path == path.stored_path }
       return list_of_earlier if list_of_same_tree_path.empty?
       return list_of_earlier unless list_of_same_tree_path.all?(&.route.request_constraint)
 
       first_priority = list_of_same_tree_path.min_of(&.priority)
       list_of_earlier.select { |earlier| earlier.priority < first_priority }
-    end
-
-    # Whether *path* ends in a fixed segment that spells a known response
-    # extension, as `Router#match` reads it.
-    private def spells_response_extension?(path : ExpandedPath) : Bool
-      last_element = path.list_of_elements.last?
-      return false unless last_element && last_element.kind.fixed?
-
-      Router::PATH_EXTENSIONS.any? { |extension| last_element.text.ends_with?(extension) }
     end
 
     private def part_prefix(whole_route : Bool) : String
@@ -321,9 +307,6 @@ module Amber::Router::RouteAudit
 
     private def constraint_note(earlier : ExpandedPath, path : ExpandedPath) : String
       return "" unless earlier.route.request_constraint
-      if earlier.stored_path == path.stored_path && spells_response_extension?(path)
-        return " The earlier route sits in a constraint block on this same path, but the path ends in a response extension: there a request the earlier route's constraint rejects is not handed on to later routes on the path, so later versions on it are unreachable and get 404 (or the route without the extension)."
-      end
       " The earlier route sits in a constraint block; a request its constraint rejects goes on only to later routes drawn on that same path (parameter names included), or gets 404, so it still never reaches this one."
     end
 
