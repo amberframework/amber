@@ -555,10 +555,12 @@ that may match the same requests.
 
 ## Route Introspection
 
-The router supports inspecting registered routes at runtime via the `RoutePrinter`:
+The router supports inspecting registered routes at runtime via `all_routes`, `route_table`, and `RoutePrinter`:
 
 ```crystal
-Amber::Server.router.route_list
+Amber::Server.router.all_routes
+Amber::Server.router.route_table
+Amber::Router::RoutePrinter.print_routes
 ```
 
 This is useful for debugging and building admin panels that display all application routes.

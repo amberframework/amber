@@ -57,16 +57,20 @@ module Amber
 
       # Adds *route* to the table. The routing DSL also passes where it drew
       # the route and whether a verb line drew it on its own (a HEAD or
-      # OPTIONS companion); `RouteAudit` reports with them.
-      def add(route : Route, declared_in_file : String = "", declared_on_line : Int32 = 0, drawn_as_companion : Bool = false)
+      # OPTIONS companion); `RouteAudit` reports with them. Companion routes
+      # do not overwrite primary route metadata in `@routes_hash` or
+      # `@named_routes`.
+      def add(route : Route, declared_in_file : String = "", declared_on_line : Int32 = 0, drawn_as_companion : Bool = false) : Nil
         build_node(route.verb, route.resource)
         @list_of_first_priorities << @routes.insert_count
         @list_of_drawn_routes << DrawnRoute.new(route, declared_in_file, declared_on_line, drawn_as_companion)
         @extension_routes_drawn ||= spells_extension?(route.trail)
         @routes.add(route.trail, route, route.constraints)
-        @routes_hash["#{route.controller.downcase}##{route.action.to_s.downcase}"] = route
-        if route_name = route.name
-          @named_routes[route_name] = route
+        unless drawn_as_companion
+          @routes_hash["#{route.controller.downcase}##{route.action.to_s.downcase}"] = route
+          if route_name = route.name
+            @named_routes[route_name] = route
+          end
         end
       end
 
