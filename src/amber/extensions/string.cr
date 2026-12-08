@@ -26,8 +26,8 @@ module Amber
       end
 
       # ip v6 validation
-      def ipv6?
-        !!self.match(/^(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|6(?:011|5[0-9][0-9])[0-9]{12}|3[47][0-9]{13}|3(?:0[0-5]|[68][0-9])[0-9]{11}|(?:2131|1800|35\d{3})\d{11})$/)
+      def ipv6? : Bool
+        Support::TextFormats.ipv6?(self)
       end
 
       # mac address validation
@@ -95,8 +95,8 @@ module Amber
         !!self.match(Support::LocaleFormat::PHONE_FORMAT[locale])
       end
 
-      def excludes?(value)
-        !!self.includes?(value)
+      def excludes?(value) : Bool
+        !self.includes?(value)
       end
 
       # time string validation

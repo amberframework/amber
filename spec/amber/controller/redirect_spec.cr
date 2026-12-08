@@ -26,6 +26,34 @@ module Amber::Controller::Helpers
           assert_expected_response?(controller, "/some_path?user_id=123", 302)
           controller.response.headers["location"] = ""
         end
+
+        it "joins params to a location that has a query with '&'" do
+          controller = build_controller
+          redirector = Redirector.new("/search?q=1", params: {"page" => "2"})
+          redirector.redirect(controller)
+          assert_expected_response?(controller, "/search?q=1&page=2", 302)
+        end
+
+        it "adds params to a location that ends in '?' without another separator" do
+          controller = build_controller
+          redirector = Redirector.new("/search?", params: {"page" => "2"})
+          redirector.redirect(controller)
+          assert_expected_response?(controller, "/search?page=2", 302)
+        end
+
+        it "adds params before the location's fragment" do
+          controller = build_controller
+          redirector = Redirector.new("/search?q=1#results", params: {"page" => "2"})
+          redirector.redirect(controller)
+          assert_expected_response?(controller, "/search?q=1&page=2#results", 302)
+        end
+
+        it "adds params with '?' before a fragment when the location has no query" do
+          controller = build_controller
+          redirector = Redirector.new("/search#results", params: {"page" => "2"})
+          redirector.redirect(controller)
+          assert_expected_response?(controller, "/search?page=2#results", 302)
+        end
       end
 
       context "with flash" do
@@ -114,6 +142,14 @@ module Amber::Controller::Helpers
 
       it "raises an error" do
         controller = build_controller("")
+        expect_raises Exceptions::Controller::Redirect do
+          controller.redirect_back
+        end
+      end
+
+      it "raises Exceptions::Controller::Redirect when the request has no Referer header" do
+        request = HTTP::Request.new("GET", "/")
+        controller = HelloController.new(create_context(request))
         expect_raises Exceptions::Controller::Redirect do
           controller.redirect_back
         end
