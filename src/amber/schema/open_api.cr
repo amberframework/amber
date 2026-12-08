@@ -29,22 +29,26 @@ module Amber::Schema::OpenAPI
 
   private def paths : Hash(String, JSON::Any)
     result = {} of String => JSON::Any
+    used_operation_ids = Set(String).new
     RouteRegistry.all.each do |route|
       verb = route[:verb].downcase
       next if verb == "options"
       path = open_api_path(route[:path])
       operations = result[path]?.try(&.as_h) || {} of String => JSON::Any
-      operations[verb] = JSON::Any.new(operation(route))
+      if previous_id = operations[verb]?.try(&.["operationId"]?.try(&.as_s?))
+        used_operation_ids.delete(previous_id)
+      end
+      operations[verb] = JSON::Any.new(operation(route, verb, used_operation_ids))
       result[path] = JSON::Any.new(operations)
     end
     result
   end
 
-  private def operation(route) : Hash(String, JSON::Any)
+  private def operation(route, verb : String, used_operation_ids : Set(String)) : Hash(String, JSON::Any)
     controller = route[:controller]
     action = route[:action]
     operation = {
-      "operationId" => JSON::Any.new(operation_id(controller, action)),
+      "operationId" => JSON::Any.new(unique_operation_id(verb, controller, action, used_operation_ids)),
       "responses"   => JSON::Any.new(responses(controller, action)),
     } of String => JSON::Any
 
@@ -112,7 +116,7 @@ module Amber::Schema::OpenAPI
       location = parameter_location(field.source)
       next unless location
       parameter = {
-        "name"     => JSON::Any.new(field.options["source_name"]?.try(&.as_s?) || field.name),
+        "name"     => JSON::Any.new(wire_name_for(field)),
         "in"       => JSON::Any.new(location),
         "required" => JSON::Any.new(field.required || location == "path"),
         "schema"   => JSON::Any.new(json_schema_for(field)),
@@ -155,19 +159,22 @@ module Amber::Schema::OpenAPI
     # recursive schema cannot recurse forever during document generation.
     result[name] = JSON::Any.new({} of String => JSON::Any)
     properties = {} of String => JSON::Any
-    schema_class.fields.each do |field_name, field|
+    schema_class.fields.each do |_field_name, field|
       next if request_body && !body_source?(field.source)
-      properties[field_name] = JSON::Any.new(component_schema_for(result, schema_class, field))
+      properties[property_name_for(field, request_body)] = JSON::Any.new(component_schema_for(result, schema_class, field))
     end
     schema = {
       "type"                 => JSON::Any.new("object"),
       "properties"           => JSON::Any.new(properties),
       "additionalProperties" => JSON::Any.new(schema_class.additional_properties?),
     } of String => JSON::Any
-    required = schema_class.required_fields.select do |field_name|
-      !request_body || body_source?(schema_class.fields[field_name].source)
+    required = schema_class.required_fields.compact_map do |field_name|
+      field = schema_class.fields[field_name]?
+      next unless field
+      next if request_body && !body_source?(field.source)
+      JSON::Any.new(property_name_for(field, request_body))
     end
-    schema["required"] = JSON::Any.new(required.map { |name| JSON::Any.new(name) }) unless required.empty?
+    schema["required"] = JSON::Any.new(required) unless required.empty?
     add_relationships(schema, schema_class, request_body)
     result[name] = JSON::Any.new(schema)
   end
@@ -196,37 +203,53 @@ module Amber::Schema::OpenAPI
     schema_class : Definition.class,
     request_body : Bool,
   ) : Nil
-    included = schema_class.fields.select do |_name, field|
-      !request_body || body_source?(field.source)
-    end.keys
+    included_fields = {} of String => String
+    schema_class.fields.each do |field_name, field|
+      next if request_body && !body_source?(field.source)
+      included_fields[field_name] = property_name_for(field, request_body)
+    end
 
-    dependent_required = {} of String => JSON::Any
+    dependent_required_map = {} of String => Array(String)
     schema_class.requires_together_groups.each do |group|
-      fields = group.select { |field| included.includes?(field) }
-      next unless fields.size == group.size
-      fields.each do |field|
-        dependencies = fields.reject { |candidate| candidate == field }
-        dependent_required[field] = JSON::Any.new(dependencies.map { |name| JSON::Any.new(name) })
+      wire_fields = group.compact_map { |field_name| included_fields[field_name]? }
+      next unless wire_fields.size == group.size
+      wire_fields.each do |field_wire_name|
+        list_of_dependencies = dependent_required_map[field_wire_name]? ||
+                               (dependent_required_map[field_wire_name] = [] of String)
+        wire_fields.each do |candidate|
+          next if candidate == field_wire_name
+          list_of_dependencies << candidate unless list_of_dependencies.includes?(candidate)
+        end
+        dependent_required_map.delete(field_wire_name) if list_of_dependencies.empty?
       end
     end
-    schema["dependentRequired"] = JSON::Any.new(dependent_required) unless dependent_required.empty?
+    unless dependent_required_map.empty?
+      dependent_required = {} of String => JSON::Any
+      dependent_required_map.each do |field_wire_name, list_of_dependencies|
+        dependent_required[field_wire_name] = JSON::Any.new(
+          list_of_dependencies.map { |name| JSON::Any.new(name) }
+        )
+      end
+      schema["dependentRequired"] = JSON::Any.new(dependent_required)
+    end
 
     all_of = [] of JSON::Any
     schema_class.conditional_groups.each do |group|
-      next unless included.includes?(group.condition_field)
-      required = group.required_fields.select { |field| included.includes?(field) }
+      condition_wire_name = included_fields[group.condition_field]?
+      next unless condition_wire_name
+      required = group.required_fields.compact_map { |field_name| included_fields[field_name]? }
       next if required.empty?
 
       condition = if group.condition_value.as_s? == "__present__"
                     {
-                      "required" => JSON::Any.new([JSON::Any.new(group.condition_field)]),
+                      "required" => JSON::Any.new([JSON::Any.new(condition_wire_name)]),
                     } of String => JSON::Any
                   else
                     {
                       "properties" => JSON::Any.new({
-                        group.condition_field => JSON::Any.new({"const" => group.condition_value} of String => JSON::Any),
+                        condition_wire_name => JSON::Any.new({"const" => group.condition_value} of String => JSON::Any),
                       } of String => JSON::Any),
-                      "required" => JSON::Any.new([JSON::Any.new(group.condition_field)]),
+                      "required" => JSON::Any.new([JSON::Any.new(condition_wire_name)]),
                     } of String => JSON::Any
                   end
       all_of << JSON::Any.new({
@@ -238,11 +261,11 @@ module Amber::Schema::OpenAPI
     end
 
     schema_class.requires_one_of_groups.each do |group|
-      fields = group.select { |field| included.includes?(field) }
-      next unless fields.size == group.size
-      alternatives = fields.map do |field|
+      wire_fields = group.compact_map { |field_name| included_fields[field_name]? }
+      next unless wire_fields.size == group.size
+      alternatives = wire_fields.map do |field_wire_name|
         JSON::Any.new({
-          "required" => JSON::Any.new([JSON::Any.new(field)]),
+          "required" => JSON::Any.new([JSON::Any.new(field_wire_name)]),
         } of String => JSON::Any)
       end
       all_of << JSON::Any.new({"oneOf" => JSON::Any.new(alternatives)} of String => JSON::Any)
@@ -311,8 +334,32 @@ module Amber::Schema::OpenAPI
     "#/components/schemas/#{request_body_component_name(schema_class)}"
   end
 
-  private def operation_id(controller : String, action : String) : String
-    "#{controller.gsub("::", "_")}_#{action}"
+  private def wire_name_for(field : Definition::FieldDef) : String
+    if source_name = field.options["source_name"]?.try(&.as_s?)
+      return source_name unless source_name.empty?
+    end
+    field.name
+  end
+
+  private def property_name_for(field : Definition::FieldDef, request_body : Bool) : String
+    request_body ? wire_name_for(field) : field.name
+  end
+
+  private def unique_operation_id(
+    verb : String,
+    controller : String,
+    action : String,
+    used_operation_ids : Set(String),
+  ) : String
+    base = "#{verb}_#{controller.gsub("::", "_")}_#{action}"
+    candidate = base
+    suffix = 2
+    while used_operation_ids.includes?(candidate)
+      candidate = "#{base}_#{suffix}"
+      suffix += 1
+    end
+    used_operation_ids << candidate
+    candidate
   end
 
   # Rewrites each route parameter (`:id`, a colon then an ASCII letter or

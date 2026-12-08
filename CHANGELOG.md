@@ -18,6 +18,24 @@
   channel example.
   Thanks to @renich (#1592).
 
+- **OpenAPI documents emit unique `operationId`s, body `source_name`
+  wire keys, and merged `dependentRequired` lists (#1564).**
+  `Amber::Schema::OpenAPI.generate` now prefixes each `operationId` with
+  its lowercase HTTP verb such as `get_PetController_index` and
+  `head_PetController_index`, and appends a numeric suffix such as `_2`
+  when multiple paths share the same verb, controller, and action.
+  Request-body component `properties`, `required`, `dependentRequired`,
+  and `allOf` references now use each body field's non-empty
+  `source_name` wire key to match runtime parsing. Multiple
+  `requires_together` groups sharing a field now merge and deduplicate
+  into `dependentRequired` instead of overwriting earlier groups, and
+  single-field groups omit empty dependency lists.
+  - Upgrade note: generated OpenAPI `operationId` values now include the
+    lowercase HTTP verb prefix, such as `get_UsersController_index`
+    instead of `UsersController_index`. Update generated clients or
+    snapshots that pin exact `operationId` strings.
+  Thanks to @renich (#1615).
+
 ## 2.0.0-beta.20 (2026-12-08)
 
 Amber 2.0.0-beta.20 moves to Beryl 0.2.10 and Mica 0.10.2. Grant 0.31.1 is
