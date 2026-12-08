@@ -48,6 +48,7 @@ A pull request that changes a file matching any of these paths gets a review fro
 - `scripts/**`, `.github/workflows/**`, `.circleci/**`, `Dockerfile`, `Makefile`: build, release and CI
 - `shard.yml`, `shard.lock`: dependencies
 - `docs/contributing/review_rules.yml`, `.claude/skills/**`, `.claude/CLAUDE.md`, `AGENTS.md`, `.github/CONTRIBUTING.md`, `.github/pull_request_template.md`, `SECURITY.md`: the review process itself, because these files decide what blocks a merge
+- `CLAUDE.md`, `.claude/skills/guides/**`, `docs/guides/**`, `.amber-lsp/**`, `shard.yml`'s `ai_docs` section, `spec/amber/ai_docs_distribution_spec.cr`: files that ship into every generated application (Minecart copies the first three into its assistant context, and amber-lsp reads `.amber-lsp/` from `lib/amber/`), and the spec that decides which assistant files ship. The application templates themselves live in amber_cli, not in this repository.
 
 ## How trust works here
 

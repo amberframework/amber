@@ -5,7 +5,7 @@ description: Load when your change to an amberframework repository is written an
 
 # prepare-pull-request
 
-Skill version: 2
+Skill version: 3
 Stage 2 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The author runs it. Its fail-on-parent run (step 6) is the one later stages point to.
 
@@ -27,7 +27,7 @@ UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print 
 
 `UPSTREAM` names your remote for amberframework/amber (in a fork it is often `upstream`, and `origin` is your fork). Fetch and compare against `$UPSTREAM/v2-dev`; push only to your own branch. You build and run your own code here; that is safe because it is yours.
 
-1. Run take-work steps 1 to 4 again. When someone else has claimed the issue or opened a pull request for it since, stop and ask on the issue.
+1. Run take-work steps 1 to 4 again. When someone else has claimed the issue or opened a pull request for it since, stop and ask on the issue. Write the question to `question.md`; the command is `gh issue comment $N -R $REPO --body-file question.md`. Ask first: show the person you work for the exact text and the command, and run it only after they say yes. Without a yes, keep the file and post nothing.
 2. Fetch, then compare only against the remote target branch:
    ```sh
    git fetch $UPSTREAM
@@ -66,7 +66,7 @@ UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print 
     - Scope: one of the four phrases in the template's comment.
     - Testing: the fail-on-parent block quotes the failing assertion lines from `parent.txt` and the summary line from `branch.txt`; then the boundary table from step 7.
     - Checklist: tick a box only when it holds; an unticked box names the gap after it.
-    - Rules version applied: `review_rules.yml rules_version: <n>; prepare-pull-request skill version 2`.
+    - Rules version applied: `review_rules.yml rules_version: <n>; prepare-pull-request skill version 3`.
 11. Check the file list mechanically, then publish the description:
     ```sh
     git diff --name-only "$BASE" HEAD | sort > "$SCRATCH/diff_files.txt"
@@ -81,7 +81,7 @@ Two parts: this summary, then the description itself.
 
 ```text
 prepare-pull-request result
-Skill version: 2
+Skill version: 3
 Rules version: <rules_version>
 Pull request: <REPO>#<PR> (draft | ready | merged)
 Base: $UPSTREAM/v2-dev at <full SHA> (fetched <YYYY-MM-DD HH:MM> UTC); head <full SHA>
