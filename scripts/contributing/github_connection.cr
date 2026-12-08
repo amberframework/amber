@@ -1,0 +1,59 @@
+require "./gate_result"
+require "./github/changed_file"
+require "./github/collaborator_permission"
+require "./github/comment"
+require "./github/issue"
+require "./github/pull_request"
+require "./github/review"
+require "./github/timeline_event"
+
+module Contributing
+  # What the contributor process reads from and writes to one GitHub
+  # repository. `GithubRestConnection` talks to the API; the specs use an
+  # in-memory connection, and `--dry-run` prints writes instead of making them.
+  abstract class GithubConnection
+    # Returns issue (or pull request thread) *number*. Raises
+    # `GithubRequestFailed` when it does not exist.
+    abstract def issue(number : Int32) : Github::Issue
+
+    # Returns every comment on issue or pull request *number*, oldest first.
+    abstract def list_of_comments(number : Int32) : Array(Github::Comment)
+
+    # Returns every timeline event of issue *number*, oldest first.
+    abstract def list_of_timeline_events(number : Int32) : Array(Github::TimelineEvent)
+
+    # Returns every open issue (pull requests left out) labeled *label_name*.
+    abstract def list_of_open_issues_labeled(label_name : String) : Array(Github::Issue)
+
+    # Returns pull request *number*.
+    abstract def pull_request(number : Int32) : Github::PullRequest
+
+    # Returns every file pull request *number* changes.
+    abstract def list_of_changed_files(number : Int32) : Array(Github::ChangedFile)
+
+    # Returns every review of pull request *number*, oldest first.
+    abstract def list_of_reviews(number : Int32) : Array(Github::Review)
+
+    # Returns *login*'s permission on the repository.
+    abstract def permission_of(login : String) : Github::CollaboratorPermission
+
+    # Posts *body* as a comment on issue or pull request *number*.
+    abstract def add_comment(number : Int32, body : String) : Nil
+
+    # Assigns *login* to issue *number*. Returns true when GitHub accepted
+    # the assignment (it quietly skips someone it may not assign).
+    abstract def add_assignee(number : Int32, login : String) : Bool
+
+    # Removes *login* from the assignees of issue *number*.
+    abstract def remove_assignee(number : Int32, login : String) : Nil
+
+    # Adds the label *label_name* to issue *number*.
+    abstract def add_label(number : Int32, label_name : String) : Nil
+
+    # Removes the label *label_name* from issue *number*, if it is there.
+    abstract def remove_label(number : Int32, label_name : String) : Nil
+
+    # Sets *result* as a commit status on commit *sha*, linking *target_url*.
+    abstract def set_status(sha : String, result : GateResult, target_url : String) : Nil
+  end
+end

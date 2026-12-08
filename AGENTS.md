@@ -4,9 +4,9 @@ Amber V2 is a web framework in Crystal. Work targets the `v2-dev` branch.
 These eight rules apply to every change, from people and from agents.
 
 1. Read the issue, every comment on it, and every pull request linked to it or naming `#N`, before you start and again before you open your pull request; if someone has claimed it, pick another issue. [How](.github/CONTRIBUTING.md#before-you-start)
-2. Claim the issue with a comment ("Taking this, branch `fix/N-short-name`") and open a draft pull request with `Closes #N` at your first commit. [How](.github/CONTRIBUTING.md#claiming-and-releasing-work)
+2. Claim the issue by commenting `/claim` on a line of its own (a workflow assigns you, or names who holds it), and open a draft pull request with `Closes #N` at your first commit. [How](.github/CONTRIBUTING.md#claiming-and-releasing-work)
 3. Write code and specs to the review rules in [`docs/contributing/review_rules.yml`](docs/contributing/review_rules.yml): a golden test, boundary tests at both edges with the specific error asserted, doc comments and full type signatures on public code. [Rules](.github/CONTRIBUTING.md#how-review-works)
-4. Fill every section of the [pull request template](.github/pull_request_template.md); write "None" in a section that has nothing.
+4. Fill every section of the [pull request template](.github/pull_request_template.md); write "None" in a section that has nothing. Five `contributor-process/...` statuses on the pull request say what is still missing: read them with `gh pr checks N -R amberframework/amber`. [What they check](.github/CONTRIBUTING.md#how-the-process-is-enforced)
 5. CI on the pull request is the proof: a result that ran only on your machine is labeled unverified. [Why](.github/CONTRIBUTING.md#how-review-works)
 6. Report security problems only through the private channel in [SECURITY.md](SECURITY.md); the fix and its credit go public with the release.
 7. Before an agent posts, comments, pushes or opens anything (an issue comment, a pull request, a review, a gist, a push), it shows the person it works for the exact text and the command, and runs it only after they say yes.

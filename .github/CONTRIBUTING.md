@@ -26,11 +26,11 @@ Keep the body short enough to read in one screen. Attach long detail (logs, trac
 
 Work moves through four states, shown on the issue and its pull request: **Ready** (open and confirmed by a maintainer, with no assignee and no `claimed` label), **Claimed**, **In review** and **Done**.
 
-- **Claim:** comment on the issue: "Taking this, branch `fix/N-short-name`." A maintainer assigns you, or adds the `claimed` label when GitHub will not let us assign you; the issue is now **Claimed**. Claim one item of a multi-item issue by naming it.
+- **Claim:** comment `/claim` on a line of its own on the issue (add "branch `fix/N-short-name`" after it if you like). A workflow assigns you, adds the `claimed` label and replies with what the claim means. When someone else holds the issue, it says who and changes nothing. Claim one item of a multi-item issue by naming it in the same comment.
 - **Show progress:** open a draft pull request with `Closes #N` at your first commit. It appears on the issue at once, so nobody starts the same work.
 - **In review:** mark the pull request ready for review; the work is now **In review**. It is **Done** when the pull request merges.
-- **Release:** comment "Releasing this" when you stop; a maintainer removes the assignee or the `claimed` label, and the issue is **Ready** again. Your branch stays, and the next person may build on it with credit.
-- **Stale claims:** after 7 days with no commit or comment, a maintainer asks on the issue whether you are still working on it. After 7 more days with no answer, the issue goes back to **Ready** with a note. Nobody takes over a claim without that question asked in public first.
+- **Release:** comment `/release` on a line of its own when you stop. The workflow removes you and the `claimed` label, and the issue is **Ready** again. A maintainer's `/release` releases any holder. Your branch stays, and the next person may build on it with credit.
+- **Stale claims:** after 7 days with no comment from the holder on the issue and no update to a pull request of theirs that links it, a workflow asks on the issue whether they are still working on it. After 7 more days with no answer, it releases the claim with a note. Nobody takes over a claim without that question asked in public first. ([Decision record 0002](../docs/decisions/0002-claims-lapse-after-two-quiet-weeks.md))
 
 ## Sizing
 
@@ -55,7 +55,7 @@ Post the answers as one comment on the issue, ending with `Sizing rubric v1: N p
 
 Every pull request is reviewed the same way, whoever wrote it.
 
-- **CI on the pull request is the proof.** A result that ran only on the author's machine counts as unverified, and the description labels it so. If CI does not run a check the change depends on, adding that CI job is part of the change. Three contribution checks (new specs fail on the parent commit, every spec file runs in some CI job, the description's sections and file list match the diff) arrive as CI jobs in a follow-up pull request; until then the reviewer does those steps by hand, and their absence is not a missing CI check.
+- **CI on the pull request is the proof.** A result that ran only on the author's machine counts as unverified, and the description labels it so. If CI does not run a check the change depends on, adding that CI job is part of the change. Five contributor-process checks also run on every pull request to `v2-dev` and appear as statuses named `contributor-process/...` (see [How the process is enforced](#how-the-process-is-enforced)). Three contribution checks (new specs fail on the parent commit, every spec file runs in some CI job, the description's sections and file list match the diff) arrive as CI jobs in a follow-up pull request; until then the reviewer does those steps by hand, and their absence is not a missing CI check.
 - **The rules are data.** The review applies [`docs/contributing/review_rules.yml`](../docs/contributing/review_rules.yml) and writes which `rules_version` it applied. Rules with a pattern are checked by the scan in the pre-review skill (amber-lsp will check them once it reads this file); rules with kind `builtin` use amber-lsp's own rules; rules marked `judgment` are checked by the reviewer.
 - **The review states** the commit it read, a verdict (APPROVED or NEEDS CHANGES), each finding as MAJOR or MINOR, and the rules version.
 - **Re-review** judges each MAJOR again against the new commits, and reviews whatever else the new commits changed.
@@ -68,7 +68,7 @@ Every pull request is reviewed the same way, whoever wrote it.
 - Work that can get stuck with no recovery: a job, fiber or connection that can stop without reaching success or a visible failure.
 - A claim in the description that the diff contradicts (a file in "Files in reading order" the diff does not change, "no behavior change" with changed behavior).
 - A change to a public method, setting or default with no upgrade note (a sentence stating the old behavior and the new one, in the description, the CHANGELOG, or a guide the change updates). Advisory for now: see the next section.
-- A security-sensitive path changed without a maintainer's review: a GitHub review, or a comment giving a verdict on the change, from a maintainer other than the author.
+- A security-sensitive path changed without a maintainer's approval: an approving GitHub review on the pull request's current head, from a maintainer other than the author (the `contributor-process/maintainer-review` status checks it).
 
 **MINOR** (fix it in this pull request or file an issue for it):
 
@@ -107,6 +107,32 @@ Every review lists both groups. Only the first group can stop a merge. The secon
 - No unreachable code: once a CI job running `crystal tool unreachable` (a later pull request) runs on every pull request and is green on `v2-dev`.
 - One release after the rules land, judged only on the lines a pull request adds or changes: doc comments on public API; full type signatures on public methods; upgrade notes; boundary tests at both edges and one step outside, with the specific error asserted, operation-breaking boundaries first, and one failing spec per field; no `not_nil!` to drop nil; no query per row.
 - Review aids with no switch date yet: clean commits whose subjects name the issue, callers of changed code covered by specs, and a small model reading the change correctly.
+
+## How the process is enforced
+
+Anything the project must trust runs in CI the project controls; anything that only helps lives in a skill. Each step below is one of three kinds: a **gate** (a required field or a status that must pass before a merge), a **prompt** (a comment that puts the next step in front of you and your agent at the moment it applies), or a **judgment** (a person decides, and the reason it stays with a person is given).
+
+| Step | How it is enforced | Where you see it |
+|---|---|---|
+| Open an issue in the takeable shape | **Gate:** the issue forms require where it applies and what done looks like, and for a bug the reproduction, the behavior and the versions; blank issues are off | the form at **New issue** |
+| Security problems stay private | **Gate:** the issue chooser links private vulnerability reporting, and the bug form requires a box saying the report is not a security problem | **New issue**; [SECURITY.md](../SECURITY.md) |
+| Read AGENTS.md and run take-work before any code | **Prompt:** the first lines of every issue form, and the comment a workflow posts on every new issue | the form; the issue's first comment |
+| A maintainer confirms the issue | **Judgment:** whether a change is wanted is a product call | a maintainer's comment on the issue |
+| Read the thread before starting | **Prompt:** the new-issue comment and the take-work skill; **judgment** of whether it was read, because no workflow can see what someone read | the issue's first comment |
+| Claim the issue | **Gate:** `/claim` assigns you; the `contributor-process/issue-claimed` status fails until every issue the pull request closes is assigned to its author | the workflow's reply on the issue; the pull request's checks |
+| A claim someone else holds | **Prompt:** `/claim` on a held issue is refused with the holder's name | the workflow's reply on the issue |
+| Stale claims | **Prompt:** the daily workflow asks the holder after 7 quiet days and releases the claim 7 days after an unanswered question | comments on the issue |
+| Size the work | **Judgment:** the answers need evidence a person weighs; the take-work skill writes the table | the sizing comment on the issue |
+| Link the issue | **Gate:** `contributor-process/issue-linked` fails until the description says `Closes #N` for an open issue, or `No issue: <why>`; whether that reason holds is a maintainer's **judgment** | the pull request's checks |
+| Fill in the template | **Gate:** `contributor-process/description` fails until every section is filled in and the rules version is current | the pull request's checks |
+| The author's gate (pre-review) | **Gate:** `contributor-process/author-gate` fails until the author's newest pre-review result names the current head, the current rules version and `Verdict: READY`. The result is the author's own report: the gate shows it was given for this commit, CI and review show whether it is true | the pull request's checks; the pre-review comment |
+| CI passes | **Gate:** the CI workflow's jobs | the pull request's checks |
+| An always-reviewed path changed | **Gate:** `contributor-process/maintainer-review` fails until a maintainer other than the author approves the current head | the pull request's checks |
+| First pull request | **Prompt:** a comment naming the five checks, `/recheck` and the skills | the pull request's first comment |
+| Review verdict, MAJOR and MINOR | **Judgment:** a reviewer applies [`review_rules.yml`](../docs/contributing/review_rules.yml); the rules with a pattern also run in the pre-review scan | the review |
+| One concern per pull request | **Judgment:** what counts as one concern depends on the change | the review |
+
+A status runs again on every push and every edit of the description. After anything else (a claim, an approval, a new pre-review comment from someone other than the author), comment `/recheck` on the pull request. A pre-review comment from the author reruns the checks by itself. The statuses bind once a maintainer makes them required for `v2-dev` in the repository's branch rules. How the statuses are set: [decision record 0001](../docs/decisions/0001-pull-request-gates-are-statuses-set-from-v2-dev.md).
 
 ## Decisions
 

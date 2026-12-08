@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **The contributor process is enforced.** Issues open from three forms
+  (bug, feature or change, task) that require where the work applies and
+  what done looks like; blank issues are off and security reports go to
+  private vulnerability reporting. A `/claim` comment assigns the issue and
+  adds the `claimed` label, `/release` gives it back, and a daily workflow
+  asks quiet holders after 7 days and releases the claim 7 days after an
+  unanswered question. Five statuses on every pull request to `v2-dev`
+  (`contributor-process/description`, `issue-linked`, `issue-claimed`,
+  `author-gate`, `maintainer-review`) say what is missing; they bind once a
+  maintainer makes them required. New issues and first-time contributors'
+  pull requests get one comment naming the next step. The review rules gain
+  `amber-review/unbounded-collection` (enforced) and
+  `amber-review/whole-list-search-on-repeated-path` (advisory), at
+  rules_version 5. Applications are unchanged.
+
 - **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
   covers reading an issue's thread before starting, claiming work (with the
   `claimed` label), sizing, and how review works; a new pull request

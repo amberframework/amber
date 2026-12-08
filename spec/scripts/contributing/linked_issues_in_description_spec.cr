@@ -1,0 +1,46 @@
+require "spec"
+require "../../../scripts/contributing/linked_issues_in_description"
+
+private def linked_issues(body : String) : Contributing::LinkedIssuesInDescription
+  Contributing::LinkedIssuesInDescription.new(Contributing::PullRequestDescription.new(body), "amberframework/amber")
+end
+
+describe Contributing::LinkedIssuesInDescription do
+  it "reads Closes #N under the Issue heading" do
+    linked_issues("## Issue\nCloses #1598.").list_of_issue_numbers.should eq [1598]
+  end
+
+  it "reads every closing keyword, the owner/repo form and the issue URL, each number once" do
+    body = "Fixes #1. resolves amberframework/amber#2. Closed: https://github.com/amberframework/amber/issues/3. Closes #1."
+    linked_issues(body).list_of_issue_numbers.should eq [1, 2, 3]
+  end
+
+  it "ignores a number with no closing keyword" do
+    linked_issues("Related to #12 and see #13.").links_an_issue?.should be_false
+  end
+
+  it "ignores another repository's issue" do
+    linked_issues("Closes crystal-lang/crystal#15000").links_an_issue?.should be_false
+  end
+
+  it "ignores the template's own placeholder, which is a comment" do
+    linked_issues("## Issue\nCloses #<!-- number -->.").links_an_issue?.should be_false
+  end
+
+  it "accepts a No issue line with a reason of three words or more" do
+    linked = linked_issues("## Issue\nNo issue: fixes a typo in the README")
+    linked.links_an_issue?.should be_false
+    linked.states_why_no_issue_applies?.should be_true
+    linked.reason_for_no_issue.should eq "fixes a typo in the README"
+  end
+
+  it "refuses a No issue line whose reason is under three words" do
+    linked_issues("No issue: typo").states_why_no_issue_applies?.should be_false
+  end
+
+  it "reads an empty description as neither" do
+    linked = linked_issues("")
+    linked.links_an_issue?.should be_false
+    linked.states_why_no_issue_applies?.should be_false
+  end
+end

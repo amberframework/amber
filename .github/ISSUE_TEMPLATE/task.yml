@@ -1,0 +1,38 @@
+name: Task
+description: Work that is neither a bug nor a feature, such as docs, tests, CI, a refactor or a dependency update.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Before you write code for any issue, people and agents alike:** read [AGENTS.md](https://github.com/amberframework/amber/blob/v2-dev/AGENTS.md) and run the take-work skill (`.claude/skills/take-work/SKILL.md`). It reads the thread, checks for a claim, and claims the issue with `/claim`.
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched open and closed issues and pull requests for this task.
+          required: true
+  - type: textarea
+    id: what-to-do
+    attributes:
+      label: What to do, and why
+      description: The work and the reason for it, in a few sentences.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where it applies
+      description: The files, folders, workflows or guides involved.
+      placeholder: ".github/workflows/ci.yml"
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: What done looks like
+      description: How a reviewer tells the task is finished (a CI job passing, a guide page updated, a spec added), one checkbox each.
+      placeholder: |
+        - [ ]
+    validations:
+      required: true

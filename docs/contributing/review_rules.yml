@@ -38,13 +38,13 @@
 pack: amber/review
 library: amber
 version: 1.0.0
-rules_version: 4
+rules_version: 5
 untouched_code_severity: MINOR # a match on a line the change did not add or modify
 
 modes:
   contributor:
     context: |
-      Review rules for changes to the Amber repository (rules version 4).
+      Review rules for changes to the Amber repository (rules version 5).
       Index: docs/decisions/README.md and .github/CONTRIBUTING.md.
 
 fixtures:
@@ -622,6 +622,122 @@ rules:
           response.print(body)
         end
     autofix_hint: "Move the statement before the `raise`/`return`, or delete it; delete methods nothing calls."
+
+  # ---------------------------------------------------- long-running paths
+
+  - id: amber-review/unbounded-collection
+    title: A collection a recurring path appends to has a cap or a reachable removal, and its drain raises when it cannot drain
+    rules_version: 5
+    enforced_from: enforced
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: warning
+    review_severity: MAJOR
+    message: "Cap this collection or remove from it on a path that runs, and make its drain raise when it has nowhere to drain to."
+    check:
+      kind: judgment
+      tracked_in: "https://github.com/amberframework/amber_cli/issues/106"
+    why: >-
+      A collection that a scheduled task, a spawn loop, a long-lived object's
+      method or a request handler appends to, and that outlives one pass, grows
+      for as long as the process runs unless something removes from it. A drain
+      that returns quietly when it cannot drain turns a missing setting into
+      memory that climbs until the process is killed, with no error anywhere.
+    source: "The project lead's ruling, 2026-12-08; the compiler-based check is tracked in amberframework/amber_cli#106: https://github.com/amberframework/amber_cli/issues/106"
+    exceptions:
+      - "A collection bounded by construction, with the bound stated in a comment (one entry per configured route, filled once at boot)."
+      - "A collection owned by one pass and dropped at its end (a local inside one request or one job run)."
+    examples:
+      good: |
+        # Holds what each request did until the next audit upload.
+        class AuditTrail
+          # The most entries held; the oldest is dropped past it.
+          MAX_ENTRIES = 10_000
+
+          # Raised when the trail cannot be uploaded.
+          class DrainFailed < Exception
+          end
+
+          @list_of_entries = Deque(String).new
+
+          def initialize(@upload_target : URI)
+          end
+
+          # Records *entry*, dropping the oldest entry once `MAX_ENTRIES` are held.
+          def record(entry : String) : Nil
+            @list_of_entries.shift if @list_of_entries.size >= MAX_ENTRIES
+            @list_of_entries << entry
+          end
+
+          # Uploads and clears every entry. Raises `DrainFailed` when the upload fails.
+          def drain : Nil
+            unless upload(@upload_target, @list_of_entries)
+              raise DrainFailed.new("audit upload to #{@upload_target} failed with #{@list_of_entries.size} entries held")
+            end
+            @list_of_entries.clear
+          end
+        end
+      bad: |
+        # Holds what each request did until the next audit upload. Every
+        # request calls `record`; a periodic task calls `drain`. When no upload
+        # target was configured, `drain` returns quietly, so the array grows on
+        # the main fiber all day.
+        class AuditTrail
+          @list_of_entries = [] of String
+
+          def initialize(@upload_target : URI?)
+          end
+
+          def record(entry : String) : Nil
+            @list_of_entries << entry
+          end
+
+          def drain : Nil
+            upload_target = @upload_target
+            return unless upload_target
+            upload(upload_target, @list_of_entries)
+            @list_of_entries.clear
+          end
+        end
+    autofix_hint: "Give the collection a cap (a constant, with the oldest entry dropped, or a `Deque` checked on each append) or remove entries on a path that runs, require the drain's target at construction, and raise a named error when the drain fails."
+
+  - id: amber-review/whole-list-search-on-repeated-path
+    title: A path that runs repeatedly looks values up in a Set, a Hash index or sorted data with `bsearch`, not by scanning an Array
+    rules_version: 5
+    enforced_from: advisory
+    becomes_enforced_when: "amber-lsp reports a linear search on a repeated path (tracked in amberframework/amber_cli#106) and that check is green on v2-dev, or the project lead switches it on"
+    lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
+    modes: [contributor]
+    applies_to: ["src/**"]
+    severity: info
+    review_severity: MINOR
+    message: "Build a Set or a Hash index once, or `bsearch` sorted data, instead of scanning the Array on every call."
+    check:
+      kind: judgment
+      tracked_in: "https://github.com/amberframework/amber_cli/issues/106"
+    why: >-
+      `find`, `includes?`, `index` and `select.first` over an Array read every
+      element until a match; on a path that runs per request, per message or per
+      loop pass, the cost grows with the list and with the traffic at once.
+    source: "The project lead's ruling, 2026-12-08; the compiler-based check is tracked in amberframework/amber_cli#106: https://github.com/amberframework/amber_cli/issues/106"
+    exceptions:
+      - "A list with a small fixed bound stated in a comment (the HTTP methods, a few configured hosts)."
+      - "A search that runs once, at boot or in a command-line tool."
+    examples:
+      good: |
+        # Built once from the configuration; each request checks it in constant time.
+        ALLOWED_ORIGINS = Set{"https://app.example.com", "https://admin.example.com"}
+
+        # Returns true when *origin* may make cross-origin requests.
+        def allowed_origin?(origin : String) : Bool
+          ALLOWED_ORIGINS.includes?(origin)
+        end
+      bad: |
+        # Runs on every request, scanning the whole list each time.
+        def allowed_origin?(origin : String, list_of_allowed_origins : Array(String)) : Bool
+          list_of_allowed_origins.includes?(origin)
+        end
+    autofix_hint: "Turn the Array into a Set (`to_set`) or a Hash keyed by what is looked up, built once outside the repeated path; for sorted data use `bsearch`."
 
   # ------------------------------------------------------------ dependencies
 

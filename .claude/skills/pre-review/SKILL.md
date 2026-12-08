@@ -5,7 +5,7 @@ description: Load after prepare-pull-request and before you mark a pull request 
 
 # pre-review
 
-Skill version: 4
+Skill version: 5
 Stage 3 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The author runs it on their own pull request. The checks are the ones the reviewer applies, run earlier, so the reviewer finds nothing you could have found alone. Its step 3 (the rule scan) is the one code-review points to.
 
@@ -73,13 +73,13 @@ You run this on your own pull request, so building and running its code here is 
 
 N/A is allowed only where the check cannot apply (for example check 5 for a change with no input, stated under Scope), with the reason as evidence.
 
-6. The verdict is READY when no check is FAIL, otherwise NOT READY. ADVISORY checks never change the verdict; they show what will start blocking. Fix each FAIL and run this skill again on the new head. Mark the pull request ready (`gh pr ready $PR -R $REPO`) only on READY, and paste the Output as a comment so the reviewer can read it: `gh pr comment $PR -R $REPO --body-file pre_review.md`. Both commands change the pull request in public: print `pre_review.md` and both commands, then ask first: show the person you work for the exact text and the command, and run it only after they say yes. Without a yes, keep the file and post nothing.
+6. The verdict is READY when no check is FAIL, otherwise NOT READY. ADVISORY checks never change the verdict; they show what will start blocking. Fix each FAIL and run this skill again on the new head. Mark the pull request ready (`gh pr ready $PR -R $REPO`) only on READY, and paste the Output as a comment so the reviewer can read it: `gh pr comment $PR -R $REPO --body-file pre_review.md`. Post the Output unchanged, from the pull request author's account: the `contributor-process/author-gate` status reads your newest comment that has the line `pre-review result`, and passes only when its `Head:` is the pull request's current head, its `Rules version:` is current and its last `Verdict:` is `READY`. After every push, run this skill again and post the new Output. Both commands change the pull request in public: print `pre_review.md` and both commands, then ask first: show the person you work for the exact text and the command, and run it only after they say yes. Without a yes, keep the file and post nothing.
 
 ## Output
 
 ```text
 pre-review result
-Skill version: 4
+Skill version: 5
 Rules version: <rules_version>
 Pull request: <REPO>#<PR> "<title>"
 Head: <full SHA>; base v2-dev at <full SHA>

@@ -1,0 +1,100 @@
+require "spec"
+require "./support/fake_github_connection"
+require "../../../scripts/contributing/remind_or_release_stale_claims"
+
+private def now : Time
+  ContributingSpec::NOW
+end
+
+private def connection_with_claim(claimed_days_ago : Int32) : ContributingSpec::FakeGithubConnection
+  connection = ContributingSpec::FakeGithubConnection.new
+  connection.issues_by_number[12] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["holder"], list_of_label_names: ["claimed"])
+  connection.timeline_events_by_number[12] << Contributing::Github::TimelineEvent.new(
+    "assigned", created_at: now - claimed_days_ago.days, assignee: Contributing::Github::User.new("holder"))
+  connection
+end
+
+private def question_event(days_ago : Int32, author : Contributing::Github::User = Contributing::Github::User.new("github-actions[bot]", "Bot")) : Contributing::Github::TimelineEvent
+  Contributing::Github::TimelineEvent.new(
+    "commented", created_at: now - days_ago.days, user: author,
+    body: "#{Contributing::ClaimRules.question_marker("holder")}\n@holder, are you still working on this?")
+end
+
+private def sweep(connection : ContributingSpec::FakeGithubConnection) : Nil
+  Contributing::RemindOrReleaseStaleClaims.new(connection, now, IO::Memory.new).perform
+end
+
+describe Contributing::RemindOrReleaseStaleClaims do
+  it "leaves a claim alone while its holder was active within 7 days" do
+    connection = connection_with_claim(6)
+    sweep(connection)
+    connection.list_of_writes.should be_empty
+  end
+
+  it "asks the holder in public, naming the release date, after 7 quiet days" do
+    connection = connection_with_claim(7)
+    sweep(connection)
+    connection.list_of_writes.should eq ["comment #12"]
+    question = connection.posted_comments_by_number[12].last
+    question.should contain Contributing::ClaimRules.question_marker("holder")
+    question.should contain "@holder, are you still working on this?"
+    question.should contain "2026-12-15"
+  end
+
+  it "counts a comment from the holder as activity" do
+    connection = connection_with_claim(20)
+    connection.timeline_events_by_number[12] << Contributing::Github::TimelineEvent.new(
+      "commented", created_at: now - 2.days, user: Contributing::Github::User.new("holder"), body: "Still on it.")
+    sweep(connection)
+    connection.list_of_writes.should be_empty
+  end
+
+  it "counts an update to the holder's pull request that links the issue as activity" do
+    connection = connection_with_claim(20)
+    pull_request = ContributingSpec.build_issue(50, author_login: "holder", updated_at: now - 1.day, pull_request: true)
+    connection.timeline_events_by_number[12] << Contributing::Github::TimelineEvent.new(
+      "cross-referenced", created_at: now - 19.days, source: Contributing::Github::TimelineSource.new(pull_request))
+    sweep(connection)
+    connection.list_of_writes.should be_empty
+  end
+
+  it "waits while the question is under 7 days old" do
+    connection = connection_with_claim(10)
+    connection.timeline_events_by_number[12] << question_event(3)
+    sweep(connection)
+    connection.list_of_writes.should be_empty
+  end
+
+  it "releases the holder and removes the label 7 days after an unanswered question" do
+    connection = connection_with_claim(14)
+    connection.timeline_events_by_number[12] << question_event(7)
+    sweep(connection)
+    connection.issues_by_number[12].list_of_assignees.should be_empty
+    connection.issues_by_number[12].has_label?("claimed").should be_false
+    connection.posted_comments_by_number[12].last.should contain "Released @holder's claim"
+  end
+
+  it "keeps the claim when the holder answered the question" do
+    connection = connection_with_claim(14)
+    connection.timeline_events_by_number[12] << question_event(8)
+    connection.timeline_events_by_number[12] << Contributing::Github::TimelineEvent.new(
+      "commented", created_at: now - 5.days, user: Contributing::Github::User.new("holder"), body: "Yes, still working.")
+    sweep(connection)
+    connection.list_of_writes.should be_empty
+  end
+
+  it "ignores the marker in a comment a person wrote, so nobody can start the clock" do
+    connection = connection_with_claim(8)
+    connection.timeline_events_by_number[12] << question_event(7, Contributing::Github::User.new("prankster"))
+    sweep(connection)
+    connection.issues_by_number[12].assigned_to?("holder").should be_true
+    connection.list_of_writes.should eq ["comment #12"]
+  end
+
+  it "leaves a label with no assignee to a maintainer" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12] = ContributingSpec.build_issue(12, list_of_label_names: ["claimed"])
+    sweep(connection)
+    connection.list_of_writes.should be_empty
+  end
+end

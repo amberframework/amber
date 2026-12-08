@@ -1,0 +1,11 @@
+# Every issue starts from a form, so it arrives in the shape someone with no
+# history in the project can pick up (.github/CONTRIBUTING.md, "How work is
+# stated"). Security reports never go to a public issue.
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/amberframework/amber/security/advisories/new
+    about: Report it privately through GitHub's private vulnerability reporting, as SECURITY.md describes. Never in a public issue.
+  - name: Ask a question or float an early idea
+    url: https://github.com/amberframework/amber/discussions
+    about: Questions and ideas that are not yet an agreed change go to Discussions. Open an issue once there is a defect or an agreed change.

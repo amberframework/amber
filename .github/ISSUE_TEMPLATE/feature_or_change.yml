@@ -1,0 +1,59 @@
+name: Feature or change
+description: Amber should do something new, or do something differently.
+labels: ["kind:enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Before you write code for any issue, people and agents alike:** read [AGENTS.md](https://github.com/amberframework/amber/blob/v2-dev/AGENTS.md) and run the take-work skill (`.claude/skills/take-work/SKILL.md`). It reads the thread, checks for a claim, and claims the issue with `/claim`.
+
+        An idea that is not yet agreed belongs in [Discussions](https://github.com/amberframework/amber/discussions) first. A change starts once a maintainer confirms it on this issue.
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched open and closed issues, pull requests and Discussions for this change.
+          required: true
+  - type: textarea
+    id: what-should-change
+    attributes:
+      label: What should change, and for whom
+      description: The behavior you want and the application or user it serves. Name the behavior, not the implementation.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where it applies
+      description: The types, pipes, settings or guides this touches, as exactly as you know them.
+      placeholder: "Amber::Router, docs/guides/routing.md"
+    validations:
+      required: true
+  - type: textarea
+    id: what-we-found
+    attributes:
+      label: What we found
+      description: Facts that change the picture (current behavior with its file and line, a measurement, a linked Discussion). Write "None yet" when you have none.
+      value: None yet
+    validations:
+      required: true
+  - type: textarea
+    id: open-question
+    attributes:
+      label: The open question
+      description: The decision a maintainer must make first, in bold, then one sentence on why. Write "None" when the change is clear.
+      value: None
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: What done looks like
+      description: The specs that must pass, the upgrade note an application needs, and the behavior that must stay unchanged, one checkbox each.
+      placeholder: |
+        - [ ] A spec showing the new behavior:
+        - [ ] Upgrade note (old behavior, new behavior), or "no change for existing applications":
+        - [ ] Behavior that must stay unchanged:
+    validations:
+      required: true

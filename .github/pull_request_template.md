@@ -1,7 +1,7 @@
-<!-- Keep every heading. Write "None" under a heading that has nothing. A CI check that reads these sections arrives in a follow-up pull request. -->
+<!-- Keep every heading. Write "None" under a heading that has nothing. The status contributor-process/description checks that every section is filled in; contributor-process/issue-linked and issue-claimed read the Issue section. -->
 
 ## Issue
-Closes #<!-- number -->. <!-- For an issue with several items, name the items this closes. -->
+Closes #<!-- number -->. <!-- An issue you claimed with /claim. For an issue with several items, name the items this closes. When no issue applies (a typo, a broken link), replace this line with: No issue: <why, in a few words> -->
 
 ## What
 <!-- One to three sentences naming the types, methods, pipes or settings this changes. -->
