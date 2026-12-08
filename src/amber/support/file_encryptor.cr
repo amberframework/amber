@@ -19,8 +19,14 @@ module Amber::Support
       String.new(read(filename, encryption_key))
     end
 
+    # Returns the key in `AMBER_ENCRYPTION_KEY`, or the first line of *file*
+    # when that variable is missing or blank. Raises
+    # `Amber::Exceptions::EncryptionKeyMissing` when neither holds a key.
     def self.encryption_key(file = FILE_PATH)
-      ENV[ENCRYPT_ENV]? || File.open(file, &.read_line)
+      key = ENV[ENCRYPT_ENV]?.presence || File.open(file, &.read_line)
+      raise Amber::Exceptions::EncryptionKeyMissing.new(file, ENCRYPT_ENV) if key.blank?
+
+      key
     rescue IO::Error
       raise Amber::Exceptions::EncryptionKeyMissing.new(file, ENCRYPT_ENV)
     end

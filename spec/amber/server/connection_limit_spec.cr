@@ -1273,17 +1273,27 @@ describe Amber::Server do
       it "builds the server with a connection limit and hands it the request slot pool" do
         server_settings = Amber::Configuration::ServerConfig.new
         server_settings.max_connections = 1
-        server_settings.request_slots.enabled = true
-        server = Amber::Server.instance.build_http_server(server_settings)
-        pool = server.request_slot_pool.should_not be_nil
-        pool.stop_trimming
-        server.connection_limit.should_not be_nil
-        # `-Damber_slot_guards` caps a pool at RequestSlotPool::GUARDED_MAX_COUNT.
-        {% if flag?(:amber_slot_guards) %}
-          pool.count.should eq Amber::Server::RequestSlotPool::GUARDED_MAX_COUNT
-        {% else %}
-          pool.count.should eq 1_025
-        {% end %}
+        if request_loop_available?
+          server_settings.request_slots.enabled = true
+          server = Amber::Server.instance.build_http_server(server_settings)
+          pool = server.request_slot_pool.should_not be_nil
+          pool.stop_trimming
+          server.connection_limit.should_not be_nil
+          # `-Damber_slot_guards` caps a pool at RequestSlotPool::GUARDED_MAX_COUNT.
+          {% if flag?(:amber_slot_guards) %}
+            pool.count.should eq Amber::Server::RequestSlotPool::GUARDED_MAX_COUNT
+          {% else %}
+            pool.count.should eq 1_025
+          {% end %}
+        else
+          server = Amber::Server.instance.build_http_server(server_settings)
+          server.request_slot_pool.should be_nil
+          server.connection_limit.should_not be_nil
+          server_settings.request_slots.enabled = true
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.request_slots.enabled needs Crystal 1.22") do
+            Amber::Server.instance.build_http_server(server_settings)
+          end
+        end
       end
     end
 
@@ -1292,19 +1302,31 @@ describe Amber::Server do
         server_settings = Amber::Configuration::ServerConfig.new
         server_settings.max_connections = 0
         server_settings.keep_alive_timeout_seconds = 0
-        server_settings.request_slots.enabled = true
-        server = Amber::Server.instance.build_http_server(server_settings)
-        pool = server.request_slot_pool.should_not be_nil
-        pool.stop_trimming
-        server.connection_limit.should be_nil
-        server.reaper.should be_nil
-        server.@processor.is_a?(Amber::Server::RequestProcessorWithDeadlines).should be_false
-        # `-Damber_slot_guards` caps a pool at RequestSlotPool::GUARDED_MAX_COUNT.
-        {% if flag?(:amber_slot_guards) %}
-          pool.count.should eq Amber::Server::RequestSlotPool::GUARDED_MAX_COUNT
-        {% else %}
-          pool.count.should eq 2_048
-        {% end %}
+        if request_loop_available?
+          server_settings.request_slots.enabled = true
+          server = Amber::Server.instance.build_http_server(server_settings)
+          pool = server.request_slot_pool.should_not be_nil
+          pool.stop_trimming
+          server.connection_limit.should be_nil
+          server.reaper.should be_nil
+          server.@processor.is_a?(Amber::Server::RequestProcessorWithDeadlines).should be_false
+          # `-Damber_slot_guards` caps a pool at RequestSlotPool::GUARDED_MAX_COUNT.
+          {% if flag?(:amber_slot_guards) %}
+            pool.count.should eq Amber::Server::RequestSlotPool::GUARDED_MAX_COUNT
+          {% else %}
+            pool.count.should eq 2_048
+          {% end %}
+        else
+          server = Amber::Server.instance.build_http_server(server_settings)
+          server.request_slot_pool.should be_nil
+          server.connection_limit.should be_nil
+          server.reaper.should be_nil
+          server.@processor.is_a?(Amber::Server::RequestProcessorWithDeadlines).should be_false
+          server_settings.request_slots.enabled = true
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.request_slots.enabled needs Crystal 1.22") do
+            Amber::Server.instance.build_http_server(server_settings)
+          end
+        end
       end
     end
   end

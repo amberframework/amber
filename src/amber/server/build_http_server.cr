@@ -16,6 +16,11 @@ module Amber
     # them. It checks the connection settings first and logs the limits it
     # applies.
     #
+    # In production it raises `Amber::Exceptions::ConfigurationError` when the
+    # app has no `secret_key_base`, or only a blank one. In every other
+    # environment it logs a warning: the process signs cookies with a random
+    # secret.
+    #
     # `Server#start` runs it. A program that binds its own listeners, such as
     # a plain listener and a TLS listener in one process, runs it too and
     # binds every listener on the one server it returns, so each listener is
@@ -40,7 +45,9 @@ module Amber
       end
 
       def perform : Amber::HTTP2::DualProtocolServer
+        Server.check_secret_key_base!
         server_settings.check_connection_settings!
+        Server.warn_about_a_random_secret_key_base
         max_connections = Server.effective_max_connections(server_settings.max_connections)
         timeouts = ConnectionTimeouts.from_server_config(server_settings)
         Log.info { Server.describe_connection_settings(max_connections, server_settings.listen_backlog, timeouts) }

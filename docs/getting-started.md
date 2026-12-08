@@ -110,7 +110,7 @@ name: "my_app"
 server:
   host: "127.0.0.1"
   port: 3000
-  secret_key_base: "replace_this_in_production"
+  secret_key_base: "" # paste the output of: openssl rand -hex 32
 
 logging:
   severity: "debug"
@@ -122,6 +122,10 @@ Environment variables override YAML values:
 ```bash
 AMBER_SERVER_HOST=0.0.0.0 AMBER_SERVER_PORT=8080 amber watch
 ```
+
+Production needs a secret: the server does not start there without one. Run
+`openssl rand -hex 32` once and set the result as `AMBER_SERVER_SECRET_KEY_BASE`,
+the same value for every process and host of the app.
 
 See the [configuration guide](guides/configuration.md) for every section and
 override.

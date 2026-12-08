@@ -9,7 +9,8 @@ module Amber::Support
   #
   # *digest* is `:sha256` (the default), `:sha384` or `:sha512`; `:sha1` is
   # accepted for cookies signed by Amber 1. Messages signed with any of
-  # *previous_secrets* still verify, for key rotation.
+  # *previous_secrets* still verify, for key rotation; a blank one is ignored.
+  # A blank *secret* raises `ArgumentError`: anyone could sign with it.
   class MessageVerifier
     Log = ::Log.for(self)
 
@@ -21,6 +22,8 @@ module Amber::Support
     @digest : Symbol
 
     def initialize(@secret : String, digest : Symbol | String = :sha256, @previous_secrets = [] of String)
+      raise ArgumentError.new("MessageVerifier needs a secret that is not blank") if @secret.blank?
+
       @digest = MessageAuthentication.supported_digest_name(digest)
     end
 
@@ -61,6 +64,8 @@ module Amber::Support
       else
         # Try previous secrets for key rotation support
         @previous_secrets.each do |old_secret|
+          next if old_secret.blank?
+
           if signed_under?(old_secret, data, digest)
             Log.info { "Message verified with rotated secret key" }
             return decode(data)
@@ -96,6 +101,8 @@ module Amber::Support
 
     private def try_previous_secrets(data : String, digest : String) : String?
       @previous_secrets.each do |old_secret|
+        next if old_secret.blank?
+
         if signed_under?(old_secret, data, digest)
           Log.info { "Message verified with rotated secret key" }
           return String.new(decode(data))
