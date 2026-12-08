@@ -463,7 +463,7 @@ describe Amber::HTTP2::ServeConnection do
         # The reader queues the PING's acknowledgment and wants the writer,
         # which the direct sender holds.
         client.write_frame(H2::PingFrame.new(7_u64, ack: false))
-        DirectSendRaceSpec.wait_until { connection.@is_write_pending.get }.should be_true
+        DirectSendRaceSpec.wait_until { connection.@write_right.writer_asked? }.should be_true
         gated_socket.release_held_write
 
         # Nothing else happens on the connection: only the direct sender's

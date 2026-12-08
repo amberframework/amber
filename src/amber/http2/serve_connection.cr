@@ -30,7 +30,9 @@ module Amber::HTTP2
   #   has no writer fiber. A WebSocket message on a tunnel takes the right
   #   itself when nothing is queued and writes its frame straight from its
   #   own buffers (`#send_frame_directly`), giving the right up without the
-  #   lock; a lone stream's response does the same with its HEADERS and
+  #   lock; the messages after it take the right without the lock too, on
+  #   send credit that message left with the tunnel (`SocketWriteRight`,
+  #   `#take_back_tunnel_send_credit`); a lone stream's response does the same with its HEADERS and
   #   DATA when they fit one frame and the windows, or with its HEADERS
   #   alone when it has no body (`#send_response`). Any
   #   error while writing (not only an `IO::Error`) gives up the right to
@@ -76,7 +78,7 @@ module Amber::HTTP2
 
     # The longest head a direct send (`#send_frame_directly`) takes: a
     # WebSocket frame header with a 64-bit length and a masking key.
-    DIRECT_SEND_MAX_HEAD_BYTESIZE = 14
+    DIRECT_SEND_MAX_HEAD_BYTESIZE = StreamTunnel::MOST_MESSAGE_HEAD_BYTESIZE
 
     # The most bytes a response's direct send (see `#send_response`) writes
     # before its payload: the response's HEADERS frame, when it goes out
@@ -135,6 +137,11 @@ module Amber::HTTP2
     # The slot pool every stream's fresh output takes its buffer from, or
     # `nil` with request slots off.
     getter request_slot_pool : Amber::Server::RequestSlotPool?
+    # The right to write the socket (see `#write_outbound`), shared with the
+    # connection's tunnels: the lone tunnel takes it without the lock on send
+    # credit, every other fiber under the lock. A direct sender gives it up
+    # without the lock.
+    protected getter write_right : SocketWriteRight
     # The limits and timeouts this connection runs under.
     getter policy : ConnectionPolicy
 
@@ -171,16 +178,6 @@ module Amber::HTTP2
     @forced_close_started_at : Time::Instant? = nil
     @has_shut_down_socket = false
     @is_over = false
-    # Whether a fiber holds the right to write to the socket (see
-    # `#write_outbound`). Taken only under the lock; given up under the
-    # lock, except by a direct send (`#send_frame_directly`), which gives it
-    # up without the lock and then reads `@is_write_pending`.
-    @is_writing = Atomic(Bool).new(false)
-    # Set, under the lock and before it reads `@is_writing`, by every fiber
-    # that wants the writer (`#take_right_to_write`), so a direct sender
-    # that gives the right up without the lock sees that bytes or a close
-    # wait for a writer; cleared by the fiber that takes the right.
-    @is_write_pending = Atomic(Bool).new(false)
     # Where a direct send builds what it writes before its payload, to write
     # it as one slice: the DATA frame's header and the WebSocket frame's
     # header (`#send_frame_directly`), or a response's HEADERS frame and the
@@ -259,6 +256,7 @@ module Amber::HTTP2
                    @inline_serve_limit : Time::Span = INLINE_SERVE_LIMIT,
                    @request_slot_pool : Amber::Server::RequestSlotPool? = nil)
       @core = ::Mica::HTTP2::Connection.new(:server, @policy.limits)
+      @write_right = SocketWriteRight.new(@socket)
       if pool = @request_slot_pool
         @request_slot_source = Amber::Server::RequestSlotSource.new(pool, pool.buffer_bytesize)
       end
@@ -323,6 +321,7 @@ module Amber::HTTP2
       list_of_tunnels = [] of StreamTunnel
       @lock.synchronize do
         return if @is_draining || @is_over || @is_closing || @core.closed?
+        take_back_tunnel_send_credit
         @is_draining = true
         @has_told_tunnels_of_drain = true
         @drain_started_at = Time.instant
@@ -411,6 +410,7 @@ module Amber::HTTP2
         direct_head = Bytes.empty
         sends_payload_directly = false
         @lock.synchronize do
+          take_back_tunnel_send_credit
           check_stream_open(stream)
           # Bytes for a response another call already ended (a fiber the
           # handler started, still writing after the handler returned) go
@@ -482,7 +482,7 @@ module Amber::HTTP2
           # direct sender writes it as it gives the right up, so a client
           # waiting on the connection window is not held until this
           # stream's handler returns.
-          @is_write_pending.set(true) if !direct_head.empty? && @core.outbound_bytes > 0
+          @write_right.ask_for_writer if !direct_head.empty? && @core.outbound_bytes > 0
           # A stream the reader serves itself waits on what only a reader
           # brings in (WINDOW_UPDATE) or takes out (the writer's drain).
           hand_off_reading(stream) if must_wait
@@ -538,6 +538,12 @@ module Amber::HTTP2
     # record and one socket write). The payload is copied only by the
     # socket (Beryl: into its pending plaintext, then while sealing).
     #
+    # The same take of the lock leaves send credit with the tunnel, unless
+    # the connection is draining, so its next messages need no lock
+    # (`StreamTunnel#write_message`) until the credit is spent or taken back
+    # (`#take_back_tunnel_send_credit`). Nothing else lends credit, so the
+    # conditions above hold whenever some is lent.
+    #
     # A write that fails gives up the right to write and closes the
     # connection, as on the queued path, and raises to the caller. Raises
     # `StreamClosedError` when the stream was reset or the connection
@@ -550,21 +556,55 @@ module Amber::HTTP2
       return false if data_bytesize > Int32::MAX
       frame_head = Bytes.empty
       @lock.synchronize do
+        take_back_tunnel_send_credit
         check_stream_open(stream)
         # A tunnel message that skipped the tunnel's write lock waits for
         # the bytes a buffered send is handing over (see `StreamTunnel#write_message`).
         return false if stream.tunnel.try(&.sends_buffered_bytes?)
-        return false if @is_closing || @has_begun_teardown || @is_writing.get || @streams.size > 1
+        return false if @is_closing || @has_begun_teardown || @write_right.held? || @streams.size > 1
         return false if stream.has_ended_response? || !stream.has_sent_headers?
         frame_head = direct_send_head(::Mica::HTTP2::FRAME_HEADER_SIZE + head.size)
         return false unless @core.take_data_frame_header_for_direct_send(stream.id, data_bytesize.to_i32, frame_head)
-        take_right_to_write_directly
+        @write_right.take_for_direct_send
+        lend_tunnel_send_credit(stream) unless @is_draining
       end
       (frame_head + ::Mica::HTTP2::FRAME_HEADER_SIZE).copy_from(head)
       write_directly(frame_head[0, ::Mica::HTTP2::FRAME_HEADER_SIZE + head.size], payload)
       true
     rescue error : ::Mica::HTTP2::ConnectionStateError
       raise StreamClosedError.new(error.message)
+    end
+
+    # Reserves send window in the core and lends it to *stream*'s tunnel.
+    # Runs under the lock, once the core gave *stream* a frame header for a
+    # direct send: its HEADERS were sent and no frame waits before its next.
+    private def lend_tunnel_send_credit(stream : Stream) : Nil
+      credit = @core.reserve_send_credit(stream.id, SocketWriteRight::MOST_CREDIT_BYTESIZE)
+      @write_right.lend_credit(stream.id, credit) if credit > 0
+    end
+
+    # Takes back the send credit lent to the tunnel and returns what it did
+    # not use to the core, whose windows are then exact. A message the
+    # tunnel is sending on credit at this moment goes out whole, before any
+    # frame queued from now on; the next one takes the lock. Runs under the
+    # lock, before (or in the same hold of the lock as) whatever depends on
+    # the windows, on the stream being alone or open, or on the right to
+    # write being taken only under the lock:
+    #
+    # - the core handling what the client sent, other than one plain DATA
+    #   frame for the tunnel (`#receive`): another stream, a SETTINGS
+    #   change, whose acknowledgment is queued in that hold of the lock, a
+    #   WINDOW_UPDATE, RST_STREAM, GOAWAY;
+    # - a send through the core, on any stream (`#send_response`,
+    #   `#send_frame_directly`), END_STREAM included;
+    # - the end of a stream (`#forget_stream`), a drain (`#start_drain`), a
+    #   close (`#begin_closing`) and a failed write (`#give_up_writing`).
+    private def take_back_tunnel_send_credit : Nil
+      return_send_credit_to_core(*@write_right.take_back_credit)
+    end
+
+    private def return_send_credit_to_core(stream_id : Int32, unused_bytesize : Int32) : Nil
+      @core.return_send_credit(stream_id, unused_bytesize) if unused_bytesize > 0
     end
 
     # Returns whether the next pass of *stream*'s response, with *payload*,
@@ -578,7 +618,7 @@ module Amber::HTTP2
     # Runs under the lock, before the stream's headers are queued.
     private def can_send_response_directly?(stream : Stream, payload : Bytes) : Bool
       return false if stream.has_ended_response?
-      return false if @is_closing || @is_draining || @has_begun_teardown || @is_writing.get
+      return false if @is_closing || @is_draining || @has_begun_teardown || @write_right.held?
       # Frames another fiber queued can wait here, with no fiber holding the
       # right to write, when the connection's fibers run on a parallel
       # execution context: the reader (for example a PING acknowledgment or
@@ -617,7 +657,7 @@ module Amber::HTTP2
       frame_head = head + queued_bytesize
       sends_payload = @core.take_data_frame_header_for_direct_send(stream.id, payload_bytesize, frame_head, ends_stream)
       head_bytesize = sends_payload ? queued_bytesize + ::Mica::HTTP2::FRAME_HEADER_SIZE : queued_bytesize
-      take_right_to_write_directly if head_bytesize > 0
+      @write_right.take_for_direct_send if head_bytesize > 0
       {head[0, head_bytesize], sends_payload}
     end
 
@@ -631,7 +671,7 @@ module Amber::HTTP2
     private def take_direct_frames_head : Bytes
       return Bytes.empty if @core.outbound_bytes == 0
       head = take_queued_frames_into_direct_send_head(0)
-      take_right_to_write_directly unless head.empty?
+      @write_right.take_for_direct_send unless head.empty?
       head
     end
 
@@ -648,28 +688,25 @@ module Amber::HTTP2
       head[0, queued_bytesize + trailing_bytesize]
     end
 
-    # Takes the right to write for a direct sender, which checked no fiber
-    # holds it. Runs under the lock.
-    private def take_right_to_write_directly : Nil
-      @is_writing.set(true)
-      @is_write_pending.set(false)
-    end
-
-    # Writes *head*, then *payload*, and flushes once (on TLS, one record
-    # and one socket write), holding the right to write a direct sender
-    # took; then gives the right up. A write that fails gives up the right
-    # to write and closes the connection, as on the queued path, and raises
-    # to the caller.
+    # Writes *head*, then *payload*, and flushes once, holding the right to
+    # write a direct sender took; then gives the right up. A write that
+    # fails gives up the right to write and closes the connection, as on the
+    # queued path, and raises to the caller.
     private def write_directly(head : Bytes, payload : Bytes) : Nil
       begin
-        @socket.write(head)
-        @socket.write(payload) unless payload.empty?
-        @socket.flush
+        @write_right.write(head, payload)
       rescue error
-        tear_down_in_writer_fiber if give_up_writing(error)
+        close_after_failed_write(error)
         raise error
       end
-      give_up_right_to_write_after_direct_send
+      write_outbound if @write_right.give_up
+    end
+
+    # Gives up the right to write after a direct sender's write failed with
+    # *error*, and closes the connection.
+    # collar: none, needs a live connection; the failed write cases of direct_send_race_spec.cr and tunnel_send_credit_spec.cr drive it
+    protected def close_after_failed_write(error : Exception) : Nil
+      tear_down_in_writer_fiber if give_up_writing(error)
     end
 
     # Returns the buffer a direct send builds its head in, at least
@@ -682,21 +719,6 @@ module Amber::HTTP2
       head = @direct_send_head
       return head if head.size >= bytesize
       @direct_send_head = Bytes.new(Math.pw2ceil(Math.max(bytesize, ::Mica::HTTP2::FRAME_HEADER_SIZE + DIRECT_SEND_MAX_HEAD_BYTESIZE)))
-    end
-
-    # Gives up the right to write after a direct send, without the lock in
-    # the common case: nothing was queued meanwhile, so no writer is
-    # wanted. A fiber that wanted the writer while this one held the right
-    # set `@is_write_pending` before it saw the right held (see
-    # `#take_right_to_write`); since `@is_writing` is cleared before the
-    # flag is read, this fiber sees that flag, and then writes what waits
-    # (or closes the connection) as any sender does.
-    private def give_up_right_to_write_after_direct_send : Nil
-      # Clear, then read: read first, and a fiber that sets the flag between
-      # the read and the clear finds the right held and leaves its frames
-      # with no writer. No spec can force that interleaving.
-      @is_writing.set(false)
-      write_outbound if @is_write_pending.get
     end
 
     # Returns the response *stream*'s handler writes: around a fresh slot
@@ -1035,10 +1057,11 @@ module Amber::HTTP2
     # Copies what the request bodies have not read yet of the DATA payloads
     # Mica lent from the last read. Runs in a reader fiber, which holds the
     # right to read, before it reads the socket again. Only that fiber
-    # changes the list of those bodies, so an empty list (no request body
-    # took a payload) is seen without the lock.
+    # changes the list of those bodies and the borrowed buffer held for
+    # them, so an empty list with no buffer (no request body took a payload)
+    # is seen without the lock.
     private def keep_lent_bytes_before_read : Nil
-      return if @list_of_bodies_holding_lent_bytes.empty?
+      return if @list_of_bodies_holding_lent_bytes.empty? && @lent_read_buffer.nil?
       @lock.synchronize { keep_lent_request_bytes }
     end
 
@@ -1132,6 +1155,7 @@ module Amber::HTTP2
     end
 
     private def forget_stream(stream : Stream) : Nil
+      take_back_tunnel_send_credit
       @streams.delete(stream.id)
       @list_of_streams_waiting_for_window.delete(stream)
       @list_of_streams_waiting_for_queue.delete(stream)
@@ -1239,6 +1263,11 @@ module Amber::HTTP2
         was_stalled = !@incomplete_input_since.nil?
         # Abuse windows (resets, control frames) follow the clock.
         @core.tick(now - @started_at)
+        if is_tunnel_read && take_lone_tunnel_frame(bytes, borrowed_buffer, now)
+          has_outbound_bytes = @core.outbound_bytes > 0 || @is_closing
+          next
+        end
+        take_back_tunnel_send_credit
         @core.receive_data(bytes) { |event| apply(event) }
         # Decided before any hand-off below, so a view that must outlive the
         # right to read finds its buffer held (`#keep_inline_tunnel_view_valid`).
@@ -1259,6 +1288,38 @@ module Amber::HTTP2
       BufferPool::INSTANCE.give_back(idle_read_buffer) if idle_read_buffer
       wake_writer if has_outbound_bytes
       stream_to_serve_inline
+    end
+
+    # Takes a read of the inline tunnel's handler that brought exactly one
+    # plain DATA frame for the tunnel (one WebSocket message, most often)
+    # straight into the empty view of its body, and returns `true`. The core
+    # makes the same checks and credits the same bytes as for any DATA frame
+    # (`Mica::HTTP2::Connection#receive_lone_data_frame`), without an event,
+    # and `#apply` and `#take_inline_tunnel_view` would leave the same view,
+    # clock and credit.
+    #
+    # The connection holds *borrowed_buffer* (TLS), which the view lies in,
+    # until the next read or a hand-off, as it does for payloads request
+    # bodies view; with none (h2c) the view lies in the `ReadBuffer`, which
+    # a hand-off replaces (`#keep_inline_tunnel_view_valid`).
+    #
+    # Returns `false`, having changed nothing, for any other read, or when a
+    # sender waiting for window needs a reader. Runs under the lock of that
+    # read (see `#receive`), which the handler began with its tunnel the
+    # connection's only stream (`#prepare_to_wait_for_request_data`); only
+    # that read could have brought another, and nothing hands reading off
+    # during it.
+    private def take_lone_tunnel_frame(bytes : Bytes, borrowed_buffer : Bytes?, now : Time::Instant) : Bool
+      tunnel = @inline_tunnel
+      return false unless tunnel && @list_of_streams_waiting_for_window.empty?
+      body = tunnel.request_body
+      return false unless body && body.can_view_next_bytes?
+      payload = @core.receive_lone_data_frame(bytes, tunnel.id)
+      return false unless payload
+      body.view_lent_bytes(payload)
+      @lent_read_buffer = borrowed_buffer
+      start_inline_tunnel_clock(now)
+      true
     end
 
     # Starts a handler fiber for each stream the last read opened, except
@@ -1585,12 +1646,13 @@ module Amber::HTTP2
     # that holds the right to read.
     private def keep_lent_request_bytes : Nil
       list_of_bodies = @list_of_bodies_holding_lent_bytes
-      return if list_of_bodies.empty?
-      list_of_bodies.each do |body|
-        body.keep_lent_bytes
-        body.listed_for_lent_bytes = false
+      unless list_of_bodies.empty?
+        list_of_bodies.each do |body|
+          body.keep_lent_bytes
+          body.listed_for_lent_bytes = false
+        end
+        list_of_bodies.clear
       end
-      list_of_bodies.clear
       # No payload views the borrowed buffer any longer.
       if lent_read_buffer = @lent_read_buffer
         @lent_read_buffer = nil
@@ -1639,6 +1701,7 @@ module Amber::HTTP2
     # `CLOSE_GRACE_PERIOD`; a close in good order is bounded by the write
     # and drain timeouts instead. Runs under the lock.
     private def begin_closing(reason : String, is_forced : Bool = false) : Nil
+      take_back_tunnel_send_credit
       unless @is_closing
         Log.debug { "HTTP/2 connection closing: #{reason}" }
         @is_closing = true
@@ -1711,21 +1774,14 @@ module Amber::HTTP2
     # lock.
     #
     # The caller wants the writer (bytes are queued, or the connection
-    # closes), so it first sets `@is_write_pending`, and only then reads
-    # `@is_writing`. A direct sender gives the right up without the lock:
-    # it clears `@is_writing`, and only then reads `@is_write_pending`
-    # (`#give_up_right_to_write_after_direct_send`). Both atomics are
-    # sequentially consistent, so at least one side sees the other: this
-    # caller finds the right free and takes it, or the direct sender finds
-    # the flag set and writes what waits. No queued byte is left without a
-    # writer.
+    # closes). While another fiber holds the right, that fiber is asked for
+    # it in the same atomic operation (`SocketWriteRight#take_or_ask`): a
+    # queued writer looks at the core's queue again under the lock before it
+    # gives the right up, and a direct sender, which gives it up without the
+    # lock, learns in that one operation that it was asked
+    # (`SocketWriteRight#give_up`). No queued byte is left without a writer.
     private def take_right_to_write : Bool
-      # Set, then read: the mirror of the direct sender's clear, then read.
-      @is_write_pending.set(true)
-      return false if @is_writing.get || @has_begun_teardown
-      @is_writing.set(true)
-      @is_write_pending.set(false)
-      true
+      !@has_begun_teardown && @write_right.take_or_ask
     end
 
     # Has the process-wide watchdog check this connection now: a nearer
@@ -1811,7 +1867,8 @@ module Amber::HTTP2
     # on a socket write could wait forever on a client that is itself
     # blocked writing. A write that raises anything gives up the right and
     # closes the connection, then raises on to the sender.
-    private def write_outbound : Nil
+    # collar: none, needs a live connection; every spec that sends over HTTP/2 drives it, direct_send_race_spec.cr its races
+    protected def write_outbound : Nil
       @lock.synchronize do
         return unless take_right_to_write
       end
@@ -1842,7 +1899,7 @@ module Amber::HTTP2
     # connection by force. Returns `true` when the caller must tear it down.
     private def give_up_writing(error : Exception) : Bool
       @lock.synchronize do
-        @is_writing.set(false)
+        return_send_credit_to_core(*@write_right.give_up_and_take_back_credit)
         # The right to write is given up here, so the writer's buffer goes
         # back with it.
         give_back_outbound_copy
@@ -1883,7 +1940,7 @@ module Amber::HTTP2
         end
         must_tear_down = false
         if copy.empty?
-          @is_writing.set(false)
+          @write_right.give_up_with_nothing_to_write
           # The writer lets go of its buffer with the right to write, so a
           # connection at rest keeps none.
           give_back_outbound_copy

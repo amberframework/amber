@@ -269,6 +269,24 @@ module Amber::HTTP2
       true
     end
 
+    # Returns whether bytes may go straight into the view
+    # (`#view_lent_bytes`): the view is empty, no chunk and no uncredited
+    # byte waits before them, and the body takes data. Runs under the
+    # connection's lock, in the fiber reading the body.
+    protected def can_view_next_bytes? : Bool
+      @view.empty? && @first_chunk.nil? && @unacknowledged_bytesize == 0 && accepts_data?
+    end
+
+    # Makes *payload*, non-empty bytes Mica lent and already credited, the
+    # view, as `#append` and then `#take_view` would. Runs under the
+    # connection's lock, in the fiber reading the body, once
+    # `#can_view_next_bytes?` held.
+    protected def view_lent_bytes(payload : Bytes) : Nil
+      @has_received_data = true
+      @may_view_lent_bytes.set(true, :release)
+      @view = payload
+    end
+
     # Returns `true` while the view may point into a read buffer Mica lent.
     protected def may_view_lent_bytes? : Bool
       @may_view_lent_bytes.get(:acquire)

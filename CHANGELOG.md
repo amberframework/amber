@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A WebSocket over HTTP/2 touches less memory per message.** On a
+  connection whose only stream is the WebSocket, a message that arrives in
+  one DATA frame goes straight from the read into the handler's view, with
+  no event. The messages sent after a first one leave on send credit that
+  message reserved, without the connection's lock, until something else
+  needs the connection: another stream, any other frame from the client, a
+  larger message, a drain or a close. Flow control, frame order, timeouts
+  and errors are unchanged. Needs the Mica release after 0.10.2
+  (`receive_lone_data_frame`, `reserve_send_credit`).
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the

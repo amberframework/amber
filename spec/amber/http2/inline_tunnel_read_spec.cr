@@ -67,12 +67,14 @@ private class InlineTunnelReadCounts
   @armed_connection : Amber::HTTP2::ServeConnection? = nil
   @count_of_body_takes = 0
   @count_of_receives = 0
+  @count_of_lone_frames = 0
 
   def arm(connection : Amber::HTTP2::ServeConnection) : Nil
     @lock.synchronize do
       @armed_connection = connection
       @count_of_body_takes = 0
       @count_of_receives = 0
+      @count_of_lone_frames = 0
     end
   end
 
@@ -86,6 +88,15 @@ private class InlineTunnelReadCounts
 
   def count_receive(connection : Amber::HTTP2::ServeConnection) : Nil
     @lock.synchronize { @count_of_receives += 1 if @armed_connection.same?(connection) }
+  end
+
+  def count_lone_frame(connection : Amber::HTTP2::ServeConnection) : Nil
+    @lock.synchronize { @count_of_lone_frames += 1 if @armed_connection.same?(connection) }
+  end
+
+  # The reads taken straight into the view (`#take_lone_tunnel_frame`).
+  def count_of_lone_frames : Int32
+    @lock.synchronize { @count_of_lone_frames }
   end
 
   def counts : {Int32, Int32}
@@ -107,6 +118,12 @@ class Amber::HTTP2::ServeConnection
   private def receive(bytes : Bytes, borrowed_buffer : Bytes? = nil) : Stream?
     INLINE_TUNNEL_READ_COUNTS.count_receive(self)
     previous_def
+  end
+
+  private def take_lone_tunnel_frame(bytes : Bytes, borrowed_buffer : Bytes?, now : Time::Instant) : Bool
+    is_taken = previous_def
+    INLINE_TUNNEL_READ_COUNTS.count_lone_frame(self) if is_taken
+    is_taken
   end
 
   # Returns `true` while the inline tunnel's handler is timed at its work
@@ -225,6 +242,7 @@ private def check_two_lock_takes_per_paced_message(waits_on_plaintext : Bool) : 
     end
     body_takes, receives = INLINE_TUNNEL_READ_COUNTS.counts
     receives.should eq INLINE_TUNNEL_READ_MESSAGE_COUNT
+    INLINE_TUNNEL_READ_COUNTS.count_of_lone_frames.should eq INLINE_TUNNEL_READ_MESSAGE_COUNT
     # One body take per message (the one after the last may have run).
     body_takes.should be >= INLINE_TUNNEL_READ_MESSAGE_COUNT - 1
     body_takes.should be <= INLINE_TUNNEL_READ_MESSAGE_COUNT + 1
@@ -366,7 +384,27 @@ private def check_hand_back_after_a_reset_body(waits_on_plaintext : Bool) : Nil
   end
 end
 
+# The last message before the tunnel ends was viewed in a borrowed buffer
+# that no request body lists: the reader gives it back before its next read.
+private def check_buffer_given_back_after_the_tunnel_ends : Nil
+  handler = InlineTunnelReadHandler.new
+  serving_inline_tunnel_read_connection(handler, waits_on_plaintext: true) do |client, connection|
+    stream_id = open_inline_tunnel_read_websocket(client)
+    close_frame = IO::Memory.new
+    HTTP::WebSocket::Protocol.new(close_frame, masked: true).close
+    INLINE_TUNNEL_READ_COUNTS.arm(connection)
+    client.send_body(stream_id, close_frame.to_slice, ends_stream: false)
+    inline_tunnel_read_eventually { client.stream(stream_id).has_ended? }.should be_true
+    INLINE_TUNNEL_READ_COUNTS.count_of_lone_frames.should eq 1
+    inline_tunnel_read_eventually { connection.@lock.synchronize { connection.@lent_read_buffer.nil? } }.should be_true
+  end
+end
+
 describe "Amber::HTTP2::ServeConnection's inline tunnel reading its own socket" do
+  it "gives the borrowed buffer of the tunnel's last message back once the tunnel ended (as over TLS)" do
+    check_buffer_given_back_after_the_tunnel_ends
+  end
+
   describe "a paced message, one socket read each" do
     it "costs one locked body read and one read of the kept ReadBuffer (h2c)" do
       check_two_lock_takes_per_paced_message(waits_on_plaintext: false)
