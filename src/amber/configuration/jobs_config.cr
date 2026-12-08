@@ -4,6 +4,10 @@ module Amber::Configuration
   class JobsConfig
     include YAML::Serializable
 
+    # A `Time::Span` counts whole seconds in an Int64, so an interval is below
+    # 2**63 seconds. Infinity is not.
+    private INTERVAL_SECONDS_LIMIT = 2.0 ** 63
+
     property adapter : String = "memory"
     property queues : Array(String) = ["default"]
     property workers : Int32 = 1
@@ -49,15 +53,15 @@ module Amber::Configuration
         )
       end
 
-      unless @polling_interval_seconds > 0
+      unless 0 < @polling_interval_seconds < INTERVAL_SECONDS_LIMIT
         raise Amber::Exceptions::ConfigurationError.new(
-          "jobs.polling_interval_seconds must be positive, got #{@polling_interval_seconds}"
+          "jobs.polling_interval_seconds must be a positive number of seconds that fits a Time::Span, got #{@polling_interval_seconds}"
         )
       end
 
-      unless @scheduler_interval_seconds > 0
+      unless 0 < @scheduler_interval_seconds < INTERVAL_SECONDS_LIMIT
         raise Amber::Exceptions::ConfigurationError.new(
-          "jobs.scheduler_interval_seconds must be positive, got #{@scheduler_interval_seconds}"
+          "jobs.scheduler_interval_seconds must be a positive number of seconds that fits a Time::Span, got #{@scheduler_interval_seconds}"
         )
       end
     end

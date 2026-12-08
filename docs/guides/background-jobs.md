@@ -202,7 +202,7 @@ YAML file; changes made in code afterward (`Amber::Jobs.configure` or
 `Amber::Server.configure`) take precedence. The two intervals take whole or
 decimal seconds. The settings are checked when the
 configuration is built: fewer than one worker, a polling or scheduler interval
-that is not positive, or an `adapter` other than `memory` raises
+that is not a positive, finite number, or an `adapter` other than `memory` raises
 `Amber::Exceptions::ConfigurationError`. A custom adapter is set in code with
 `Amber::Jobs.adapter = ...`, and `adapter` stays out of the YAML:
 

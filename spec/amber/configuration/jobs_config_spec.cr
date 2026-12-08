@@ -110,6 +110,25 @@ module Amber::Configuration
         end
       end
 
+      it "raises on an interval too long for a Time::Span, infinity included" do
+        ["inf", "1e300", "9223372036854775808"].each do |seconds|
+          expect_raises(Amber::Exceptions::ConfigurationError, /jobs\.polling_interval_seconds/) do
+            Amber::Jobs::Configuration.from_settings(JobsConfig.from_yaml("polling_interval_seconds: #{seconds}\n"))
+          end
+          expect_raises(Amber::Exceptions::ConfigurationError, /jobs\.scheduler_interval_seconds/) do
+            Amber::Jobs::Configuration.from_settings(JobsConfig.from_yaml("scheduler_interval_seconds: #{seconds}\n"))
+          end
+        end
+      end
+
+      it "accepts the longest interval a Time::Span holds" do
+        longest = (2.0 ** 63).prev_float
+        config = JobsConfig.new
+        config.polling_interval_seconds = longest
+        config.scheduler_interval_seconds = longest
+        Amber::Jobs::Configuration.from_settings(config).polling_interval.total_seconds.should eq longest
+      end
+
       it "raises on zero scheduler interval" do
         config = JobsConfig.new
         config.scheduler_interval_seconds = 0.0
