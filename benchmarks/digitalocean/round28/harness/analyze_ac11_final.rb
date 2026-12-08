@@ -6,7 +6,13 @@
 # the transport evidence (ALPN answers and each generator process's sockets over h1 and h2).
 # Per cell: lowest pair, median and best; per pair: each cell side by side.
 #   /usr/bin/ruby analyze_ac11_final.rb SESSION_DIR      # writes SESSION_DIR/final_figures.json and final_table.md
+#
+# Load-generator steal (Ac11Measures.loadgen_steal): every hold's disturbed minutes are tabled, and a
+# hold with any is undecided. A pair with undecided counts above what it held gives a range, and so can
+# the median. Sessions from before the rule keep their recorded verdicts; their disturbed minutes are
+# worked out from the saved samples.
 require "json"
+require_relative "remote/ac11_measures"
 
 def median(list_of_values)
   sorted = list_of_values.compact.sort
@@ -46,14 +52,34 @@ def generator_step_lines(dir)
 end
 
 def phase_dirs(cell_dir)
-  [File.join(cell_dir, "ramp"), *Dir[File.join(cell_dir, "hold-*")].sort].select { |dir| File.directory?(dir) }
+  %w[equal-load-* ramp* hold-*].flat_map { |pattern| Dir[File.join(cell_dir, pattern)].sort }.select { |dir| File.directory?(dir) }
+end
+
+# A phase's load-generator steal: as recorded, or from its saved samples, or nil without either.
+def phase_steal(session_dir, pair, phase)
+  return phase["loadgen_steal"] if phase["loadgen_steal"]
+  dir = File.join(session_dir, "pair#{pair}", phase["phase"].to_s)
+  return nil unless File.exist?(File.join(dir, "loadgen_proc_stat.tsv"))
+  Ac11Measures.loadgen_steal(dir, Ac11Measures::LOADGEN_STEAL_LIMIT, Array(phase["list_of_steps"]).size)
+end
+
+# The median the pairs give, as [lowest, highest]: equal unless an undecided count could move it.
+def players_median_range(cell_rows)
+  [median(cell_rows.map { |row| row["ceiling_players"] || 0 }),
+   median(cell_rows.map { |row| [row["ceiling_players"] || 0, *row["undecided_players"]].max })]
+end
+
+# "800", or "700 to 800 (undecided)" when steal left a higher count open.
+def shown_range(low, high)
+  low == high ? shown(low, 0) : "#{shown(low, 0)} to #{shown(high, 0)} (undecided)"
 end
 
 def cell_figures(session_dir, pair, label)
   summary = JSON.parse(File.read(File.join(session_dir, "pair#{pair}", "summary-pair#{pair}.json")))
   result = summary.fetch("transports").fetch(label, {})
   cell_dir = File.join(session_dir, "pair#{pair}", label)
-  figures = {"pair" => pair, "label" => label, "position" => result["position"], "ceiling_players" => result["ceiling_players"] || 0,
+  figures = {"pair" => pair, "label" => label, "position" => result["position"], "ceiling_players" => result["ceiling_players"] || (Array(result["undecided_games"]).empty? ? 0 : nil),
+             "undecided_players" => Array(result["undecided_games"]).map { |games| games * 4 },
              "error" => result["error"], "transport_unavailable" => result["transport_unavailable"]}
   all_lines = phase_dirs(cell_dir).flat_map { |dir| generator_step_lines(dir) }
   figures["generator_errors"] = all_lines.sum { |line| line["generator_errors"].to_i }
@@ -64,10 +90,15 @@ def cell_figures(session_dir, pair, label)
   ramp = result["ramp"] || {}
   figures["ramp_last_passing_players"] = (ramp["steps"] || []).take_while { |step| step["passed"] }.map { |step| step["players"] }.last
   figures["ramp_stop"] = ramp.dig("generator_verdict", "reason")
-  figures["holds"] = Array(result["holds"]).map { |hold| "#{hold["phase"].to_s.split("/").last} #{hold["passed"] ? "held" : "failed"}" }
+  figures["holds"] = Array(result["holds"]).map { |hold| "#{hold["phase"].to_s.split("/").last} #{Ac11Measures.hold_verdict(hold)}" }
+  figures["hold_steal"] = Array(result["holds"]).map do |hold|
+    {"hold" => hold["phase"].to_s.split("/").last, "verdict" => Ac11Measures.hold_verdict(hold), "is_rule_applied" => hold.key?("loadgen_steal"),
+     "loadgen_steal" => phase_steal(session_dir, pair, hold)}
+  end
+  figures["ramp_stopped_while_disturbed"] = !ramp.empty? && (phase_steal(session_dir, pair, ramp) || {})["stopping_minute_disturbed"] == true
   # Each phase's memory stop, recorded apart (remote/run_ac11_cells.rb add_memory_end): the relay's
   # heap ceiling (server.gc_max_heap_mib), the kernel's out of memory killer, or the MemAvailable floor.
-  list_of_phases = [ramp, *Array(result["holds"])].reject(&:empty?)
+  list_of_phases = [*Array(result["equal_load"]), ramp, *Array(result["holds"])].reject(&:empty?)
   figures["memory_end_recorded"] = !list_of_phases.empty? && list_of_phases.all? { |phase| phase.key?("memory_end") }
   figures["memory_stops"] = list_of_phases.map do |phase|
     # A session before memory_end recorded only the floor; heap ceiling and OOM kill read as unknown.
@@ -76,7 +107,7 @@ def cell_figures(session_dir, pair, label)
     causes.empty? ? nil : "#{phase["phase"].to_s.split("/").last}: #{causes.join("+")}"
   end.compact
   figures["alpn"] = ramp.dig("transport", "alpn")
-  figures["transport_verified_every_phase"] = [ramp, *Array(result["holds"])].all? { |phase| phase.dig("transport", "verified") }
+  figures["transport_verified_every_phase"] = [*Array(result["equal_load"]), ramp, *Array(result["holds"])].all? { |phase| phase.dig("transport", "verified") }
   held = Array(result["holds"]).find { |hold| hold["passed"] }
   return figures unless held
   steps = held.fetch("steps")
@@ -117,7 +148,9 @@ rows = pairs.flat_map { |pair| labels.map { |label| cell_figures(session_dir, pa
 per_cell = labels.map do |label|
   cell_rows = rows.select { |row| row["label"] == label }
   ceilings = cell_rows.map { |row| row["ceiling_players"] }
-  {"label" => label, "players_lowest" => ceilings.min, "players_median" => median(ceilings), "players_best" => ceilings.max,
+  median_low, median_high = players_median_range(cell_rows)
+  {"label" => label, "players_lowest" => ceilings.compact.min, "players_median" => median_low == median_high ? median_low : nil,
+   "players_median_range" => [median_low, median_high], "players_best" => ceilings.compact.max,
    "generator_errors_total" => cell_rows.sum { |row| row["generator_errors"] },
    "medians_over_pairs" => %w[relay_cpu_us_per_relayed_message relay_cpu_us_per_message_handled relay_kib_per_player relay_rss_kib_per_player_gross
                               gc_pause_p99_ms gc_collections_per_minute delivery_p99_ms_worst_minute].to_h { |key| [key, median(cell_rows.map { |row| row[key] })] }}
@@ -126,16 +159,27 @@ File.write(File.join(session_dir, "final_figures.json"), JSON.pretty_generate({"
 
 table = +"# AC11 final figures, session #{File.basename(session_dir)}\n\n"
 table << "## Players held for 10 minutes (p99 <= 50 ms, 0 lost)\n\n| Cell | Lowest pair | Median | Best | generator_errors (all phases) |\n|---|---:|---:|---:|---:|\n"
-per_cell.each { |cell| table << "| #{cell["label"]} | #{cell["players_lowest"]} | #{shown(cell["players_median"], 0)} | #{cell["players_best"]} | #{cell["generator_errors_total"]} |\n" }
+per_cell.each { |cell| table << "| #{cell["label"]} | #{shown(cell["players_lowest"], 0)} | #{shown_range(*cell["players_median_range"])} | #{shown(cell["players_best"], 0)} | #{cell["generator_errors_total"]} |\n" }
 table << "\n## Per pair and cell (the held hold)\n\n| Pair | Cell | Order | Held players | Holds | Worst minute p99 ms | Relay CPU µs per relayed message | per message handled | Relay CPU share | Relay RSS MiB | KiB per player (above rest) | KiB per player (gross RSS) | GC pause p99 ms | GC max ms | Collections per minute | Steal max | Loadgen busy max | generator_errors | Transport (h1/h2 sockets max) |\n" \
          "|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n"
 rows.each do |row|
-  table << "| #{row["pair"]} | #{row["label"]} | #{row["position"]} | #{row["ceiling_players"]} | #{row["holds"].join(", ")} | #{shown(row["delivery_p99_ms_worst_minute"])} | " \
+  table << "| #{row["pair"]} | #{row["label"]} | #{row["position"]} | #{shown_range(row["ceiling_players"] || 0, [row["ceiling_players"] || 0, *row["undecided_players"]].max)} | #{row["holds"].join(", ")} | #{shown(row["delivery_p99_ms_worst_minute"])} | " \
            "#{shown(row["relay_cpu_us_per_relayed_message"])} | #{shown(row["relay_cpu_us_per_message_handled"])} | #{shown(row["relay_cpu_share_of_one_vcpu"] && row["relay_cpu_share_of_one_vcpu"] * 100)}% | " \
            "#{shown(row["relay_rss_kb_median"] && row["relay_rss_kb_median"] / 1024.0)} | #{shown(row["relay_kib_per_player"])} | #{shown(row["relay_rss_kib_per_player_gross"])} | #{shown(row["gc_pause_p99_ms"])} | #{shown(row["gc_pause_max_ms"])} | " \
            "#{shown(row["gc_collections_per_minute"])} | #{shown(row["steal_share_max"] && row["steal_share_max"] * 100, 2)}% | #{shown(row["loadgen_busy_share_max"] && row["loadgen_busy_share_max"] * 100)}% | #{row["generator_errors"]} | " \
            "#{row["generator_transports"].join("/")} (#{row["sockets_over_h1_max"]}/#{row["sockets_over_h2_max"]})#{row["transport_verified_every_phase"] ? ", verified" : ", NOT verified"} |\n"
 end
+table << "\n## Disturbed minutes per hold (load-generator steal over the limit)\n\n| Pair | Cell | Hold | Verdict | Minutes | Disturbed minutes (steal) | Highest steal |\n|---|---|---|---|---:|---|---:|\n"
+rows.each do |row|
+  row["hold_steal"].each do |hold|
+    steal = hold["loadgen_steal"]
+    is_disturbed = steal && !steal["disturbed_minutes"].empty?
+    highest = steal && steal["minutes"].map { |minute| minute["steal_share"] }.compact.max
+    table << "| #{row["pair"]} | #{row["label"]} | #{hold["hold"]} | #{hold["verdict"]}#{is_disturbed && !hold["is_rule_applied"] ? " (recorded before the rule; undecided under it)" : ""} | " \
+             "#{steal ? steal["minutes"].size : "n/a"} | #{Ac11Measures.describe_disturbed_minutes(steal)} | #{highest ? "#{shown(highest * 100, 2)}%" : "n/a"} |\n"
+  end
+end
+rows.select { |row| row["ramp_stopped_while_disturbed"] }.each { |row| table << "\nPair #{row["pair"]} #{row["label"]}: the ramp stopped in a disturbed minute, so counts above its last passing step are open.\n" }
 table << "\n## Memory stops per pair and cell (heap ceiling abort, kernel OOM kill and MemAvailable floor, each apart)\n\n| Pair | Cell | Phases stopped by memory |\n|---|---|---|\n"
 rows.each { |row| table << "| #{row["pair"]} | #{row["label"]} | #{Array(row["memory_stops"]).empty? ? "none" : row["memory_stops"].join("; ")}#{row["memory_end_recorded"] ? "" : " (heap ceiling and OOM kill not recorded in this session)"} |\n" }
 table << "\n## Medians over pairs (held holds)\n\n| Cell | Relay CPU µs per relayed message | per message handled | KiB per player (above rest) | KiB per player (gross) | GC pause p99 ms | Collections per minute | Worst minute p99 ms |\n|---|---:|---:|---:|---:|---:|---:|---:|\n"

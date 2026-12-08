@@ -200,10 +200,11 @@ def watch_memory(list_of_generator_pids, stop, verdict)
   end
 end
 
-def generator_command(list_of_steps, step_seconds, warmup_seconds, report, extra_arguments = [])
+# STOPS_ON_STRAIN false leaves out the p99 and loss stops, so every step is measured whatever it reads.
+def generator_command(list_of_steps, step_seconds, warmup_seconds, report, extra_arguments = [], stops_on_strain: true)
   ["/opt/amber-bench/bin/relay_load", "--url", "wss://#{TARGET}:#{RELAY_PORT}/sample_game/ws", "--ca-file", CONFIG.fetch("ca_file"),
-   "--report", report, "--steps", list_of_steps.join(","), "--step-seconds", step_seconds.to_s, "--warmup-seconds", warmup_seconds.to_s,
-   "--strain-p99-ms", CONFIG.fetch("p99_limit_ms").to_s, "--strain-on-loss"] + CONFIG.fetch("generator_arguments") + extra_arguments
+   "--report", report, "--steps", list_of_steps.join(","), "--step-seconds", step_seconds.to_s, "--warmup-seconds", warmup_seconds.to_s] +
+    (stops_on_strain ? ["--strain-p99-ms", CONFIG.fetch("p99_limit_ms").to_s, "--strain-on-loss"] : []) + CONFIG.fetch("generator_arguments") + extra_arguments
 end
 
 # What openssl's client negotiates with the relay's TLS listener, and that TLS 1.2 is refused.
@@ -228,9 +229,9 @@ end
 # One relay, one generator run over LIST_OF_STEPS, everything sampled; returns the phase record.
 # AC11 adds GENERATOR_ARGUMENTS (its --transport), AFTER_START (dir; probes the started relay
 # before the generator runs) and ANNOTATE (record, dir; adds figures and phase_fail_reasons,
-# any of which fails the phase) and RELAY_BUILD (start_relay's).
+# any of which fails the phase), RELAY_BUILD (start_relay's) and STOPS_ON_STRAIN (generator_command's).
 def phase(name, list_of_steps, step_seconds, warmup_seconds, relay_environment: {}, generator_environment: {},
-          generator_arguments: [], after_start: nil, annotate: nil, relay_build: nil)
+          generator_arguments: [], after_start: nil, annotate: nil, relay_build: nil, stops_on_strain: true)
   dir = File.join(OUT, name)
   FileUtils.mkdir_p(dir)
   pid = start_relay(dir, relay_environment, relay_build)
@@ -251,7 +252,7 @@ def phase(name, list_of_steps, step_seconds, warmup_seconds, relay_environment: 
   list_of_reports = (0...GENERATOR_PROCESSES).map { |index| File.join(dir, "relay_load.g#{index}.jsonl") }
   list_of_generator_pids = list_of_reports.each_with_index.map do |report, index|
     steps = list_of_steps.map { |games| games / GENERATOR_PROCESSES + (index < games % GENERATOR_PROCESSES ? 1 : 0) }
-    command = generator_command(steps, step_seconds, warmup_seconds, report, generator_arguments) + ["--game-offset", (index * 1_000_000).to_s]
+    command = generator_command(steps, step_seconds, warmup_seconds, report, generator_arguments, stops_on_strain: stops_on_strain) + ["--game-offset", (index * 1_000_000).to_s]
     File.open(File.join(dir, "generator_command.txt"), "a") { |file| file.puts(command.join(" ")) }
     Process.spawn(generator_environment, *command, out: [File.join(dir, "generator.g#{index}.out"), "w"], err: [:child, :out],
                   rlimit_nofile: [GENERATOR_OPEN_FILES, GENERATOR_OPEN_FILES])

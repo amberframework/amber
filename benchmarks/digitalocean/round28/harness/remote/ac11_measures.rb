@@ -2,7 +2,10 @@
 # the laptop check (test/check_ac11_analysis.rb) runs them on hand-made input:
 #   - the order of a pair's transport cells (alternating which goes first),
 #   - the transport openssl's ALPN probe and the generator's report say was negotiated,
-#   - the relay's Boehm collections from its GC_PRINT_STATS journal, per measured minute.
+#   - the relay's Boehm collections from its GC_PRINT_STATS journal, per measured minute,
+#   - the load generator's steal in each measured minute, and what a disturbed minute does to a hold.
+require "json"
+
 module Ac11Measures
   extend self
 
@@ -158,14 +161,101 @@ module Ac11Measures
      "gc_heap_kib_max" => window.map { |event| event["heap_kib"] }.compact.max}
   end
 
-  # The worst case seconds one transport cell takes on a pair: the ramp running every step and
-  # every hold attempt running all its minutes, with each phase's relay start and settle.
-  def worst_case_seconds(config)
-    per_phase = 15 + config.fetch("settle_seconds") + 10
+  # A minute whose load generator lost more than this share of its CPU time (all vCPUs, idle time
+  # included) to other tenants is disturbed. Session h2f6-202612080154, 214 measured minutes: every
+  # hold minute before a noisy neighbor arrived read 0.14% or less. The neighbor's first minutes read
+  # 0.87% (pair 1 after-h2, the hold that failed at p99 50.1 ms against 50), then 2.3% rising to 21%;
+  # on pair 3 0.35%, then 2.5% to 10%. 0.5% is over three times the worst quiet hold minute and below the
+  # first minute that decided a hold. At the generator's 13% busy it is about 4% of the CPU it uses.
+  LOADGEN_STEAL_LIMIT = 0.005
+  # A stretch after the last reported minute (a generator that was stopped) counts from this length.
+  SHORTEST_PARTIAL_MINUTE_SECONDS = 10
+
+  # The load generator's steal in every minute of the phase saved in DIR, from its own /proc/stat
+  # samples (loadgen_proc_stat.tsv): {"limit", "minutes" => [{"minute", "steal_share", "disturbed"}],
+  # "disturbed_minutes" => [numbers], "stopping_minute_disturbed"}. Minutes come from every generator
+  # process's report: the minute that stops a hold is often reported by one process only, so the
+  # merged report (relay_load.jsonl) lacks it. A phase that ended inside a minute nobody reported gets
+  # that stretch as a "partial" minute. A minute without samples is disturbed: nothing shows it was quiet.
+  def loadgen_steal(dir, limit, expected_minutes)
+    samples = File.readlines(File.join(dir, "loadgen_proc_stat.tsv")).drop(1).map { |line| line.split("\t").map(&:to_f) }.select { |row| row.size == 9 }
+    list_of_reports = Dir[File.join(dir, "relay_load.g*.jsonl")].sort.map do |path|
+      File.readlines(path).map { |line| JSON.parse(line) rescue nil }.compact.select { |line| line.key?("games") }
+    end
+    windows = (0...list_of_reports.map(&:size).max.to_i).map do |index|
+      lines = list_of_reports.map { |report| report[index] }.compact
+      [lines.map { |line| line.fetch("measured_from_unix_s") }.min, lines.map { |line| line.fetch("measured_to_unix_s") }.max, false]
+    end
+    if windows.size < expected_minutes && !samples.empty?
+      from = windows.empty? ? samples.first[0] : windows.last[1]
+      windows << [from, samples.last[0], true] if samples.last[0] - from >= SHORTEST_PARTIAL_MINUTE_SECONDS
+    end
+    minutes = windows.each_with_index.map do |(from, to, is_partial), index|
+      share = steal_share(samples, from, to)
+      {"minute" => index + 1, "steal_share" => share, "disturbed" => share.nil? || share > limit}.merge(is_partial ? {"partial" => true} : {})
+    end
+    {"limit" => limit, "minutes" => minutes, "disturbed_minutes" => minutes.select { |minute| minute["disturbed"] }.map { |minute| minute["minute"] },
+     "stopping_minute_disturbed" => list_of_reports.map(&:size).min.to_i < expected_minutes && !minutes.empty? && minutes.last["disturbed"]}
+  end
+
+  # Steal's share of all CPU time between the /proc/stat samples nearest FROM and TO (rows of unix_s,
+  # user, nice, system, idle, iowait, irq, softirq, steal), or nil when they do not cover the stretch.
+  def steal_share(samples, from, to)
+    first, last = [from, to].map { |time| samples.min_by { |row| (row[0] - time).abs } }
+    return nil if first.nil? || (first[0] - from).abs > 5 || (last[0] - to).abs > 5
+    spent = last.zip(first).map { |later, earlier| later - earlier }.drop(1)
+    spent.sum.positive? ? (spent.last / spent.sum).round(5) : nil
+  end
+
+  def disturbed?(record)
+    !record.fetch("loadgen_steal").fetch("disturbed_minutes").empty?
+  end
+
+  # What a hold decides about its player count: "undecided" with any disturbed minute, whether its
+  # minutes passed or not; else "held" or "failed". A hold recorded before the rule keeps its verdict.
+  def hold_verdict(record)
+    return "undecided" if record["loadgen_steal"] && disturbed?(record)
+    record["passed"] ? "held" : "failed"
+  end
+
+  # "none", or each disturbed minute with its steal: "4 (0.9%), 5 (12.4%)".
+  def describe_disturbed_minutes(steal)
+    return "not recorded" unless steal
+    disturbed = steal["minutes"].select { |minute| minute["disturbed"] }
+    return "none" if disturbed.empty?
+    disturbed.map { |minute| "#{minute["minute"]} (#{minute["steal_share"] ? "#{(minute["steal_share"] * 100).round(1)}%" : "no samples"})" }.join(", ")
+  end
+
+  # Seconds of each kind of phase running every step, with its relay start and settle.
+  def phase_seconds(config, warmup_seconds, steps, step_seconds)
+    15 + config.fetch("settle_seconds") + 10 + warmup_seconds + steps * (step_seconds + 3)
+  end
+
+  def ramp_seconds(config)
     steps = config.fetch("ramp_steps").size
-    ramp = per_phase + steps * (config.fetch("warmup_seconds") + config.fetch("step_seconds") + 3)
-    hold = per_phase + config.fetch("hold_warmup_seconds") + config.fetch("hold_steps") * (config.fetch("hold_step_seconds") + 3)
-    ramp + config.fetch("hold_attempts") * hold
+    phase_seconds(config, steps * config.fetch("warmup_seconds"), steps, config.fetch("step_seconds"))
+  end
+
+  def hold_seconds(config)
+    phase_seconds(config, config.fetch("hold_warmup_seconds"), config.fetch("hold_steps"), config.fetch("hold_step_seconds"))
+  end
+
+  # 0 when the cells file asks for no equal-load phase.
+  def equal_load_seconds(config)
+    return 0 unless config["equal_load_games"]
+    phase_seconds(config, config.fetch("equal_load_warmup_seconds"), config.fetch("equal_load_steps"), config.fetch("equal_load_step_seconds"))
+  end
+
+  # The worst case seconds one transport cell takes on a pair without repeats: the equal-load phase,
+  # the ramp running every step and every hold attempt running all its minutes.
+  def worst_case_seconds(config)
+    equal_load_seconds(config) + ramp_seconds(config) + config.fetch("hold_attempts") * hold_seconds(config)
+  end
+
+  # What a cell usually takes after its equal-load phase (a ramp and about one full hold: 31 min a
+  # cell in h2f6-202612080154), kept free for each cell still to run before a repeat may start.
+  def usual_cell_seconds(config)
+    ramp_seconds(config) + hold_seconds(config)
   end
 
   # A collector session's phases (fixed_games, see run_ac11_cells.rb) and their seconds, as a hold's.

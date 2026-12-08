@@ -134,9 +134,11 @@ end
 # EXTRA_RUN_CONFIG (plan, pair) returns keys merged into a pair's remote config; RUNNER is the
 # remote script that reads it (AC11 runs remote/run_ac11_cells.rb with its transport cells).
 def ac5_session(cells_path, kit_repo, alongside = [], runner: "run_game_cells.rb", &extra_run_config)
-  preflight!(alongside)
-  kit_repo = File.expand_path(kit_repo)
   plan = JSON.parse(File.read(cells_path))
+  refuse_unfilled_values!(cells_path, plan)
+  preflight!(alongside)
+  AptPins.require_available!(LOCK.fetch("apt"))
+  kit_repo = File.expand_path(kit_repo)
   card = plan.fetch("card")
   kit_commit = run!("git", "-C", kit_repo, "rev-parse", plan.fetch("kit_commit")).strip
   status = run!("git", "-C", kit_repo, "status", "--porcelain", "--", "tooling/relay_load", "src", "sample_game/relay")

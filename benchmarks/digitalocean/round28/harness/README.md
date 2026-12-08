@@ -173,6 +173,14 @@ A run is excluded only for a recorded reason, and stays in `summary.json` with i
 or client error; target steal above 10% for more than 5 seconds; load-generator CPU mean above
 70%; any missing section 4 file.
 
+**Apt pins.** Ubuntu withdraws a package version when it publishes a newer one, and a withdrawn pin stops
+a session in setup. `/usr/bin/ruby check_apt_pins.rb` checks every pin in `tools.lock.json` against the
+noble, noble-updates and noble-security indexes, whose signatures `gpgv` checks against
+`ubuntu-archive-key-2018.gpg`; it names each withdrawn pin and exits 1, and `--update` writes the newest
+version and hash. Every session runs it before creating anything. `test/check_apt_pin_rule.rb` tests it offline.
+
+**Cells files waiting for a commit** hold values that start with `FILL_IN`; sessions stop and name them.
+
 AC11 (WebSockets over HTTP/1.1 against HTTP/2 extended CONNECT, RFC 8441, both on TLS 1.3) runs AC5's
 game cells (`ac5_game.rb`, `remote/run_game_cells.rb`) once per transport cell on the same pairs:
 
@@ -199,6 +207,18 @@ What AC11 adds:
   "Complete collection took" (`remote/ac11_measures.rb`).
 - **Amber's runtime shards for the relay** (Mica and Beryl from beta.17 on) are installed beside it by the
   pinned minecart from Amber's `shard.lock` (`install_shards`), for AC5's driver too.
+- **Load-generator steal.** A measured minute in which the load generator lost more than `loadgen_steal_limit`
+  (0.5%) of its CPU time to other tenants is disturbed (`Ac11Measures.loadgen_steal`, with the H2F-6 figures
+  behind the limit). A hold with a disturbed minute decides neither held nor failed and runs again, up to
+  `disturbed_repeats` (2) times; a count still undecided stays open and the next lower one is tried, so the pair
+  gives a range. A ramp that stopped in a disturbed minute runs again too. `analyze_ac11_final.rb` tables each
+  hold's disturbed minutes. Checked by `test/check_loadgen_steal.rb` on H2F-6's recorded files.
+- **Equal load.** With `equal_load_games` (175 rooms, 700 players) every cell first runs that count for at least
+  5 measured minutes on a fresh relay, back to back in the pair's order, whatever its ramp reaches later.
+  `analyze_ramp_step.rb SESSION_DIR 700` gives CPU per message handled and KiB per player above rest per pair
+  and at the median.
+- **Pair deadline.** A phase that cannot end before `pair_deadline_seconds` is skipped and its count recorded as
+  undecided; repeats also leave the cells still to run their usual time.
 - **Local smoke** (`smoke/`): `make_smoke_inputs.rb` writes a folder that `run_container_smoke.sh` builds
   into an Apple container (static relay and relay_load from the same trees, Ubuntu 24.04 with systemd,
   apt pinned by `smoke/apt-smoke.txt`) and runs `remote/run_ac11_cells.rb` in against 127.0.0.1.

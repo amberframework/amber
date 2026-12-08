@@ -17,6 +17,7 @@ require "fileutils"
 require "time"
 require "digest"
 require "shellwords"
+require_relative "check_apt_pins"
 
 HARNESS = __dir__
 ROUND28 = File.expand_path("..", HARNESS)
@@ -157,6 +158,21 @@ end
 
 def our_vpcs
   doctl_json("vpcs", "list").select { |vpc| $scope ? vpc["name"] == "#{TAG}-#{$scope}" : vpc["name"].start_with?("#{TAG}-") }
+end
+
+# A cells file prepared before its commit is known holds a value that starts with FILL_IN in its
+# place. Aborts, naming each one, before anything is fetched or created.
+def refuse_unfilled_values!(cells_path, plan)
+  unfilled = lambda do |value, path|
+    case value
+    when Hash then value.flat_map { |key, child| unfilled.(child, path + [key]) }
+    when Array then value.each_with_index.flat_map { |child, index| unfilled.(child, path + [index]) }
+    when /\AFILL_IN/ then ["  #{path.join(".")}: #{value}"]
+    else []
+    end
+  end
+  list = unfilled.(plan, [])
+  abort "refusing to start: fill in these values of #{cells_path} and commit it first:\n#{list.join("\n")}" unless list.empty?
 end
 
 # Refuses to start while any amber-capacity droplet or VPC exists that does not belong to one of
@@ -359,8 +375,10 @@ def in_threads(work_items)
 end
 
 def session(cells_path, alongside)
-  preflight!(alongside)
   plan = JSON.parse(File.read(cells_path))
+  refuse_unfilled_values!(cells_path, plan)
+  preflight!(alongside)
+  AptPins.require_available!(LOCK.fetch("apt"))
   card = plan.fetch("card")
   started = Time.now.utc
   session_id = "#{card.downcase}-#{started.strftime("%Y%m%d%H%M")}"

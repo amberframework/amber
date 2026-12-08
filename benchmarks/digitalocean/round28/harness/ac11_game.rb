@@ -4,6 +4,7 @@
 #   /usr/bin/ruby ac11_game.rb dry-run cells/AC11.json KIT_REPO [--alongside ID,...]   # print the whole plan; creates nothing
 #   /usr/bin/ruby ac11_game.rb session cells/AC11.json KIT_REPO [--alongside ID,...]   # create, build, run, fetch, destroy
 #   /usr/bin/ruby ac11_game.rb cleanup [SESSION_ID]                 # as round28.rb cleanup
+#   /usr/bin/ruby ac11_game.rb check_apt_pins [--update]            # every apt pin against Ubuntu's signed indexes (check_apt_pins.rb)
 #
 # AC5's session (ac5_game.rb: droplets tagged amber-capacity with the expiry in their names, the
 # refusal to start while a tagged droplet or VPC exists, one build of the kit's relay and relay_load
@@ -27,7 +28,9 @@ def ac11_run_config(plan, pair)
   config = {"transport_cells" => Ac11Measures.transport_order(plan.fetch("transport_cells"), pair),
             "relay_gc_stats" => plan.fetch("relay_gc_stats", true),
             "require_generator_transport_report" => plan.fetch("require_generator_transport_report", true)}
-  %w[fixed_games fixed_steps fixed_step_seconds fixed_warmup_seconds fixed_repeats collector_record].each do |key|
+  %w[fixed_games fixed_steps fixed_step_seconds fixed_warmup_seconds fixed_repeats collector_record
+     loadgen_steal_limit disturbed_repeats equal_load_games equal_load_steps equal_load_step_seconds equal_load_warmup_seconds
+     pair_deadline_seconds].each do |key|
     config[key] = plan[key] if plan.key?(key)
   end
   config
@@ -55,6 +58,14 @@ def check_transport_cells!(plan)
     kits = list_of_builds.map { |build| build["label"] }
     list_of_cells.each { |cell| abort "transport cell #{cell["label"]}: kit must be one of #{kits.join(", ")}" unless kits.include?(cell["kit"]) }
   end
+  limit = plan.fetch("loadgen_steal_limit", Ac11Measures::LOADGEN_STEAL_LIMIT)
+  abort "loadgen_steal_limit must be a share between 0 and 0.05" unless limit.is_a?(Numeric) && limit.positive? && limit <= 0.05
+  repeats = plan.fetch("disturbed_repeats", 2)
+  abort "disturbed_repeats must be an integer from 0 to 5" unless repeats.is_a?(Integer) && repeats.between?(0, 5)
+  if plan["equal_load_games"]
+    %w[equal_load_games equal_load_steps equal_load_step_seconds equal_load_warmup_seconds].each { |key| abort "equal_load_games needs #{key}" unless plan[key].is_a?(Integer) && plan[key] > 0 }
+    abort "the equal-load phase must measure at least 300 s" if plan["equal_load_steps"] * plan["equal_load_step_seconds"] < 300
+  end
   if plan["fixed_games"]
     %w[fixed_steps fixed_step_seconds fixed_warmup_seconds].each { |key| abort "fixed_games needs #{key}" unless plan[key].is_a?(Integer) && plan[key] > 0 }
   end
@@ -64,6 +75,7 @@ end
 # addresses; reads DigitalOcean (droplets, VPCs, prices) and changes nothing.
 def ac11_dry_run(cells_path, kit_repo, alongside = [])
   plan = JSON.parse(File.read(cells_path))
+  refuse_unfilled_values!(cells_path, plan)
   check_transport_cells!(plan)
   kit_repo = File.expand_path(kit_repo)
   card = plan.fetch("card")
@@ -121,6 +133,7 @@ def ac11_dry_run(cells_path, kit_repo, alongside = [])
   puts "ensure step, before destruction: each target's journalctl -b and dmesg saved gzip-compressed to target-journals/p<k>-target.{journal,dmesg}.txt.gz (300 s bound)"
 
   puts "\n== preflight (the session aborts on any of these)"
+  puts "apt pins: the session checks all #{LOCK.fetch("apt").values.sum(&:size)} against Ubuntu's signed indexes first; check now with ac11_game.rb check_apt_pins"
   begin
     # The same rule as preflight!: droplets and VPCs of the --alongside sessions are left alone.
     allowed_tags = alongside.map { |id| "#{TAG}-#{id}" }
@@ -170,9 +183,9 @@ def ac11_dry_run(cells_path, kit_repo, alongside = [])
     pair_seconds = cell_seconds * plan["transport_cells"].size
     puts "worst case per transport cell: #{(cell_seconds / 60.0).round(1)} min; per pair (#{plan["transport_cells"].size} cells, pairs run in parallel): #{(pair_seconds / 60.0).round(1)} min"
   end
-  puts "pair deadline: #{plan["pair_deadline_seconds"]} s (#{(plan["pair_deadline_seconds"] / 60.0).round(1)} min)#{pair_seconds > plan["pair_deadline_seconds"] ? "  <- SHORTER than the worst case: a full run would be cut off" : ""}"
+  puts "pair deadline: #{plan["pair_deadline_seconds"]} s (#{(plan["pair_deadline_seconds"] / 60.0).round(1)} min)#{pair_seconds > plan["pair_deadline_seconds"] ? "  <- shorter than the worst case: phases that would pass it are skipped and their counts recorded as undecided" : ""}"
   setup_hours = 0.45
-  expected_hours = setup_hours + pair_seconds / 3600.0
+  expected_hours = setup_hours + [pair_seconds, plan["pair_deadline_seconds"]].min / 3600.0
   puts "droplet lifetime: worst case about #{expected_hours.round(2)} h (about #{(setup_hours * 60).round} min setup and build), at most #{MAX_DROPLET_HOURS} h by the expiry names" \
        "#{setup_hours + plan["pair_deadline_seconds"] / 3600.0 > MAX_DROPLET_HOURS ? "  <- the pair deadline plus setup passes the expiry" : ""}"
   unless list_of_prices.empty?
@@ -218,6 +231,7 @@ if __FILE__ == $PROGRAM_NAME
   when "session"
     cells_path = ARGV.fetch(0)
     session_plan = JSON.parse(File.read(cells_path))
+    refuse_unfilled_values!(cells_path, session_plan)
     check_transport_cells!(session_plan)
     abort "refusing to start: kit_commit is not on the kit's origin/#{session_plan["kit_commit_on_branch"]} (git fetch the kit, or set the merge commit)" unless kit_commit_on_branch?(session_plan, File.expand_path(ARGV.fetch(1)))
     # minecart runs only after the droplets are built (install_shards); check its pin before any exist.
@@ -229,9 +243,10 @@ if __FILE__ == $PROGRAM_NAME
     alongside_index = ARGV.index("--alongside")
     ac5_session(cells_path, ARGV.fetch(1), alongside_index ? ARGV.fetch(alongside_index + 1).split(",") : [],
                 runner: "run_ac11_cells.rb") { |plan, pair| ac11_run_config(plan, pair) }
+  when "check_apt_pins" then exec("/usr/bin/ruby", File.join(HARNESS, "check_apt_pins.rb"), *ARGV)
   when "cleanup"
     $scope = ARGV[0]
     destroy_everything(nil)
-  else abort File.read(__FILE__).lines[1, 5].join
+  else abort File.read(__FILE__).lines[1, 6].join
   end
 end

@@ -22,6 +22,20 @@
 #
 # A transport the generator or the relay cannot speak is recorded as unavailable and skipped.
 #
+# Load-generator steal (Ac11Measures.loadgen_steal): every phase records the load generator's steal
+# per minute in steps.json "loadgen_steal"; a minute over loadgen_steal_limit is disturbed. A hold
+# with a disturbed minute is undecided (neither held nor failed) and runs again at the same count,
+# up to disturbed_repeats times (<phase>-repeat<n>); a count still undecided is listed in the cell's
+# "undecided_games" and the next lower count is tried, so the ceiling is then a floor. A ramp whose
+# stopping minute was disturbed runs again under the same bound. Repeats start only while
+# pair_deadline_seconds leaves the cells still to run their usual time, and no phase starts that
+# cannot end before it.
+#
+# Equal load (equal_load_games, 175 games = 700 players): before any ramp, every cell runs that
+# count for equal_load_steps minutes on a fresh relay (<cell>/equal-load-175games), one after the
+# other in this pair's order, with the generator's strain stops off, so the count is measured on
+# every pair whatever the ramps reach. analyze_ramp_step.rb compares the cells there.
+#
 # Collector sessions (the cells file's kit_builds and fixed_games, AC11's collector settings):
 # instead of a ramp and holds, every cell runs each count in fixed_games for fixed_steps measured
 # steps, each on a fresh relay of the cell's kit build (relay_builds[cell "kit"]), fixed_repeats
@@ -42,6 +56,10 @@ IS_REPORT_REQUIRED = CONFIG.fetch("require_generator_transport_report", true)
 GENERATOR = "/opt/amber-bench/bin/relay_load"
 RELAY_BUILDS = CONFIG["relay_builds"]
 IS_RECORDING_COLLECTOR = CONFIG.fetch("collector_record", false)
+LOADGEN_STEAL_LIMIT = CONFIG.fetch("loadgen_steal_limit", Ac11Measures::LOADGEN_STEAL_LIMIT)
+DISTURBED_REPEATS = CONFIG.fetch("disturbed_repeats", 2)
+PAIR_DEADLINE_SECONDS = CONFIG["pair_deadline_seconds"]
+STARTED_AT = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
 def generator_has_transport_flag?
   out, = Open3.capture2e(GENERATOR, "--help")
@@ -121,8 +139,9 @@ end
 
 # The options of one phase of CELL: the relay's environment (with the collector record at
 # RECORD_PATH when set), the generator's transport, the ALPN check after start, and the figures
-# added after the phase (transport check, the GC journal, the collector record).
-def phase_options(cell, has_flag, record_path = nil)
+# added after the phase (transport check, the GC journal, the load generator's steal, the collector
+# record). With IS_HOLD a disturbed minute fails the phase, so no reader takes it for a held count.
+def phase_options(cell, has_flag, record_path = nil, is_hold: false)
   transport = cell.fetch("transport")
   probe = nil
   after_start = lambda do |dir|
@@ -143,6 +162,12 @@ def phase_options(cell, has_flag, record_path = nil)
     (record["phase_fail_reasons"] ||= []).concat(check["fail_reasons"])
     add_gc_figures(record, dir) if IS_COLLECTING_GC
     add_memory_end(record, dir)
+    record["loadgen_steal"] = Ac11Measures.loadgen_steal(dir, LOADGEN_STEAL_LIMIT, record.fetch("list_of_steps").size)
+    if Ac11Measures.disturbed?(record)
+      disturbed = "load generator steal over #{LOADGEN_STEAL_LIMIT * 100}% in minute #{Ac11Measures.describe_disturbed_minutes(record["loadgen_steal"])}"
+      log "#{record["phase"]}: disturbed: #{disturbed}"
+      (record["phase_fail_reasons"] ||= []) << "undecided: #{disturbed}" if is_hold
+    end
     if record_path
       run!(*SCP, "root@#{TARGET}:#{record_path}", File.join(dir, "collector.jsonl")) rescue (record["phase_fail_reasons"] ||= []) << "no collector record"
     end
@@ -176,25 +201,85 @@ def run_fixed_cells(has_flag, summary)
   end
 end
 
+# Whether SECONDS more, with RESERVE kept free after them, end a minute before the pair's deadline.
+def has_time_for?(seconds, reserve = 0)
+  return true unless PAIR_DEADLINE_SECONDS
+  Process.clock_gettime(Process::CLOCK_MONOTONIC) - STARTED_AT + seconds + reserve + 60 <= PAIR_DEADLINE_SECONDS
+end
+
+# Runs the phase NAME (the block, given the name to use) and, while IS_DISTURBED says its record was,
+# again as NAME-repeat<n>, up to DISTURBED_REPEATS times. Returns every record, the last one the
+# deciding one; empty when not even the first run fits before the deadline. RESERVE seconds are left
+# free by repeats.
+def run_until_undisturbed(name, seconds, reserve, is_disturbed)
+  list_of_records = []
+  (0..DISTURBED_REPEATS).each do |repeat|
+    unless has_time_for?(seconds, repeat.zero? ? 0 : reserve)
+      log "#{name}: no time left for #{repeat.zero? ? "this phase" : "repeat #{repeat}"}"
+      break
+    end
+    list_of_records << yield(repeat.zero? ? name : "#{name}-repeat#{repeat}")
+    break unless is_disturbed.(list_of_records.last)
+  end
+  list_of_records
+end
+
+# CELL at the equal-load count, whatever it reads there (see the header).
+def run_equal_load(cell, has_flag, result)
+  games = CONFIG.fetch("equal_load_games")
+  result["equal_load"] = run_until_undisturbed("#{cell.fetch("label")}/equal-load-#{games}games", Ac11Measures.equal_load_seconds(CONFIG),
+                                               LIST_OF_CELLS.size * (Ac11Measures.equal_load_seconds(CONFIG) + Ac11Measures.usual_cell_seconds(CONFIG)),
+                                               Ac11Measures.method(:disturbed?)) do |name|
+    phase(name, [games] * CONFIG.fetch("equal_load_steps"), CONFIG.fetch("equal_load_step_seconds"), CONFIG.fetch("equal_load_warmup_seconds"),
+          stops_on_strain: false, **phase_options(cell, has_flag))
+  end
+end
+
+def passing_games(ramp)
+  ramp["steps"].take_while { |step| step["passed"] }.map { |step| step["games"] }
+end
+
 # One cell's ramp and holds (AC5's rule: hold the largest count the ramp passed, one step lower
-# each time a hold fails, up to hold_attempts holds).
-def run_cell(cell, has_flag, result)
+# each time a hold fails or stays undecided, up to hold_attempts counts). CELLS_LEFT cells run after it.
+def run_cell(cell, has_flag, result, cells_left)
   label = cell.fetch("label")
-  options = phase_options(cell, has_flag)
-  ramp = phase("#{label}/ramp", CONFIG.fetch("ramp_steps"), CONFIG.fetch("step_seconds"), CONFIG.fetch("warmup_seconds"), **options)
-  ramp["wire"] = wire_figures(File.join(OUT, label, "ramp"), ramp)
+  reserve = cells_left * Ac11Measures.usual_cell_seconds(CONFIG)
+  is_ramp_disturbed = ->(record) { record["loadgen_steal"]["stopping_minute_disturbed"] }
+  list_of_ramps = run_until_undisturbed("#{label}/ramp", Ac11Measures.ramp_seconds(CONFIG), reserve + Ac11Measures.hold_seconds(CONFIG), is_ramp_disturbed) do |name|
+    phase(name, CONFIG.fetch("ramp_steps"), CONFIG.fetch("step_seconds"), CONFIG.fetch("warmup_seconds"), **phase_options(cell, has_flag))
+  end
+  result["holds"] = []
+  result["undecided_games"] = []
+  if list_of_ramps.empty?
+    result["undecided_games"] = CONFIG.fetch("ramp_steps")
+    return
+  end
+  # An undisturbed ramp decides; without one, the ramp that got furthest.
+  ramp = is_ramp_disturbed.(list_of_ramps.last) ? list_of_ramps.max_by { |record| passing_games(record).size } : list_of_ramps.last
+  ramp["wire"] = wire_figures(File.join(OUT, ramp["phase"]), ramp)
   result["ramp"] = ramp
-  passing = ramp["steps"].take_while { |step| step["passed"] }.map { |step| step["games"] }
+  result["ramps"] = list_of_ramps.map { |record| {"phase" => record["phase"], "last_passing_games" => passing_games(record).last, "loadgen_steal" => record["loadgen_steal"]} }
+  passing = passing_games(ramp)
+  result["undecided_games"] = CONFIG.fetch("ramp_steps").select { |games| games > (passing.last || 0) } if is_ramp_disturbed.(ramp)
   result["ramp_limited_by_generator"] = ramp.dig("generator_verdict", "reason").to_s.end_with?("generator_cpu") || ramp["steps"].any? { |step| step["excluded"] }
   candidates = CONFIG.fetch("ramp_steps").select { |games| games <= (passing.last || 0) }.reverse
   candidates = [CONFIG.fetch("ramp_steps").first] if candidates.empty?
-  result["holds"] = []
   candidates.first(CONFIG.fetch("hold_attempts")).each_with_index do |games, attempt|
-    hold = phase("#{label}/hold-#{attempt + 1}-#{games}games", [games] * CONFIG.fetch("hold_steps"), CONFIG.fetch("hold_step_seconds"),
-                 CONFIG.fetch("hold_warmup_seconds"), **options)
-    hold["wire"] = wire_figures(File.join(OUT, hold["phase"]), hold)
-    result["holds"] << hold
-    next unless hold["passed"]
+    list_of_holds = run_until_undisturbed("#{label}/hold-#{attempt + 1}-#{games}games", Ac11Measures.hold_seconds(CONFIG), reserve, Ac11Measures.method(:disturbed?)) do |name|
+      hold = phase(name, [games] * CONFIG.fetch("hold_steps"), CONFIG.fetch("hold_step_seconds"), CONFIG.fetch("hold_warmup_seconds"),
+                   **phase_options(cell, has_flag, is_hold: true))
+      hold["wire"] = wire_figures(File.join(OUT, hold["phase"]), hold)
+      hold["verdict"] = Ac11Measures.hold_verdict(hold)
+      log "#{hold["phase"]}: #{hold["verdict"]}"
+      result["holds"] << hold
+      hold
+    end
+    verdict = list_of_holds.empty? ? "undecided" : list_of_holds.last["verdict"]
+    # A clean failure settles this count and every count above it.
+    result["undecided_games"] = [] if verdict == "failed"
+    result["undecided_games"] |= [games] if verdict == "undecided"
+    break if list_of_holds.empty?
+    next unless verdict == "held"
     result["ceiling_games"] = games
     result["ceiling_players"] = games * PHONES_PER_GAME
     break
@@ -223,6 +308,10 @@ def print_plan
     puts "  #{position + 1}. #{cell["label"]} (transport #{cell["transport"]}), worst case #{(Ac11Measures.worst_case_seconds(CONFIG) / 60.0).round(1)} min"
     puts "     relay environment: #{CONFIG.fetch("relay_environment").merge(relay_environment_for(cell)).map { |name, value| "#{name}=#{value}" }.join(" ")}"
     puts "     ramp: fresh relay, #{CONFIG["ramp_steps"].join(",")} games, #{CONFIG["step_seconds"]} s each after #{CONFIG["warmup_seconds"]} s warmup"
+    if CONFIG["equal_load_games"]
+      puts "     equal load (all cells, before the first ramp): fresh relay, #{CONFIG["equal_load_games"]} games, #{CONFIG["equal_load_steps"]} x #{CONFIG["equal_load_step_seconds"]} s " \
+           "after #{CONFIG["equal_load_warmup_seconds"]} s warmup, strain stops off"
+    end
     puts "     hold: fresh relay per attempt, #{CONFIG["hold_steps"]} x #{CONFIG["hold_step_seconds"]} s at the largest passing count, " \
          "stepping down on failure, up to #{CONFIG["hold_attempts"]} attempts"
     puts "     ramp generator processes (#{GENERATOR_PROCESSES}), assuming relay_load has --transport:"
@@ -235,10 +324,29 @@ def print_plan
   end
   puts "  pass rule per minute: p99 <= #{CONFIG["p99_limit_ms"]} ms; 0 lost, undelivered, gone, rejoins, refused; every game running; " \
        "MemAvailable >= #{CONFIG["memory_floor_kb"]} KiB; minutes with the load generator over #{(LOADGEN_BUSY_LIMIT * 100).round}% busy excluded"
+  puts "  load-generator steal: a minute over #{LOADGEN_STEAL_LIMIT * 100}% is disturbed; a disturbed hold decides nothing and runs again, up to #{DISTURBED_REPEATS} repeats per count" \
+       "#{PAIR_DEADLINE_SECONDS ? ", while the #{PAIR_DEADLINE_SECONDS} s pair deadline leaves the other cells #{(Ac11Measures.usual_cell_seconds(CONFIG) / 60.0).round(1)} min each" : ""}"
   puts "  transport proof per phase: openssl s_client -tls1_3 -alpn h2,http/1.1 | http/1.1 | h2; generator report field " \
        "(#{Ac11Measures::REPORT_KEYS.join(", ")}) #{IS_REPORT_REQUIRED ? "required" : "recorded when present"}"
   puts "  GC statistics: #{IS_COLLECTING_GC ? "GC_PRINT_STATS=1 on the relay, journal per phase" : "off"}"
 end
+
+# Runs the block with CELL's result unless its transport is unavailable; an error stays in the result
+# and the next cell runs.
+def record_errors(cell, summary)
+  result = summary["transports"].fetch(cell["label"])
+  yield result unless result["transport_unavailable"]
+rescue TransportUnavailable => e
+  result["transport_unavailable"] = e.message
+  log "#{cell["label"]}: transport unavailable (#{e.message})"
+rescue => e
+  result["error"] = [result["error"], "#{e.class}: #{e.message}"].compact.join("; ")
+  log "#{cell["label"]}: ERROR #{result["error"][0, 2000]}"
+  on_target("systemctl stop #{UNIT} 2>/dev/null; true") rescue nil
+end
+
+# test/check_loadgen_steal.rb requires this file for its functions.
+return unless __FILE__ == $PROGRAM_NAME
 
 if ARGV.include?("--plan-only")
   print_plan
@@ -265,21 +373,19 @@ begin
               "relay_environment" => relay_environment_for(cell), "generator_arguments" => generator_arguments_for(cell, has_flag)}
     summary["transports"][cell["label"]] = result
     # Without the flag the generator is AC5's, which speaks HTTP/1.1 only.
-    unless has_flag || cell["transport"] == "h1"
-      result["transport_unavailable"] = "relay_load has no --transport flag"
-      log "#{cell["label"]}: transport unavailable (#{result["transport_unavailable"]})"
-      next
+    next if has_flag || cell["transport"] == "h1"
+    result["transport_unavailable"] = "relay_load has no --transport flag"
+    log "#{cell["label"]}: transport unavailable (#{result["transport_unavailable"]})"
+  end
+  if CONFIG["equal_load_games"]
+    LIST_OF_CELLS.each { |cell| record_errors(cell, summary) { |result| run_equal_load(cell, has_flag, result) } }
+  end
+  LIST_OF_CELLS.each_with_index do |cell, position|
+    record_errors(cell, summary) do |result|
+      run_cell(cell, has_flag, result, LIST_OF_CELLS.size - position - 1)
+      undecided = result["undecided_games"].map { |games| games * PHONES_PER_GAME }
+      log "#{cell["label"]}: ceiling #{result["ceiling_players"] || "none"} players#{undecided.empty? ? "" : "; undecided (load-generator steal or no time): #{undecided.join(", ")}"}"
     end
-    begin
-      run_cell(cell, has_flag, result)
-    rescue TransportUnavailable => e
-      result["transport_unavailable"] = e.message
-      log "#{cell["label"]}: transport unavailable (#{e.message})"
-    rescue => e
-      result["error"] = "#{e.class}: #{e.message}"
-      log "#{cell["label"]}: ERROR #{result["error"][0, 2000]}"
-    end
-    log "#{cell["label"]}: ceiling #{result["ceiling_players"] || "none"} players"
   end
 rescue StopIteration
 ensure

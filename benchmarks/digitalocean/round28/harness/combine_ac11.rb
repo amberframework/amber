@@ -32,7 +32,7 @@ def wire_per_player(hold)
 end
 
 def list_of_phases(result)
-  [result["ramp"], *Array(result["holds"])].compact
+  [*Array(result["equal_load"]), result["ramp"], *Array(result["holds"])].compact
 end
 
 # Whether every measured phase of a cell proved its transport (ALPN and the generator's report).
@@ -53,7 +53,8 @@ def combine_ac11(out_dir, list_of_session_dirs)
 
   by_cell = list_of_labels.to_h do |cell|
     results = list_of_pairs.map { |pair| [pair, pair.dig("transports", cell)] }.select { |_, result| result }
-    measured = results.reject { |_, result| result["transport_unavailable"] }
+    # A pair that held nothing because load-generator steal left its counts undecided is no measurement.
+    measured = results.reject { |_, result| result["transport_unavailable"] || (result["ceiling_players"].nil? && !Array(result["undecided_games"]).empty?) }
     # A measured pair with no held count (every hold failed, or it errored) counts as 0, as in AC5.
     ceilings = measured.map { |_, result| result["ceiling_players"] || 0 }
     held_steps = measured.flat_map { |_, result| Array(result["holds"]).select { |hold| hold["passed"] }.flat_map { |hold| hold["steps"] } }
@@ -64,7 +65,8 @@ def combine_ac11(out_dir, list_of_session_dirs)
       "transport" => results.map { |_, result| result["transport"] }.uniq.join(","),
       "pairs_measured" => measured.size,
       "pairs_unavailable" => results.select { |_, result| result["transport_unavailable"] }.to_h { |pair, result| [pair["label"], result["transport_unavailable"]] },
-      "held_players_by_pair" => results.to_h { |pair, result| [pair["label"], result["transport_unavailable"] ? nil : (result["ceiling_players"] || 0)] },
+      "held_players_by_pair" => results.to_h { |pair, result| [pair["label"], measured.any? { |measured_pair, _| measured_pair.equal?(pair) } ? (result["ceiling_players"] || 0) : nil] },
+      "undecided_players_by_pair" => results.to_h { |pair, result| [pair["label"], Array(result["undecided_games"]).map { |games| games * 4 }] },
       "held_players_lowest" => ceilings.min, "held_players_median" => median(ceilings), "held_players_best" => ceilings.max,
       "held_players_median_when_first" => median(first), "held_players_median_when_second" => median(second),
       "transport_verified_by_pair" => measured.to_h { |pair, result| [pair["label"], transport_verified?(result)] },
