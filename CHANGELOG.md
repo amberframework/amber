@@ -22,8 +22,7 @@ where there is one.
 **Affected:** apps built with Crystal 1.20.x (1.20.0, 1.20.1, 1.20.2, 1.20.3) or
 1.21.0 - on 2.0.0-beta.19 by default, and on 2.0.0-beta.18 when the app sets a
 connection timeout.
-**Not affected:** apps built with crystal-alpha 1.22.3 or Crystal 1.21.1 and later,
-which were never affected.
+**Not affected:** apps built with crystal-alpha 1.22.3.
 
 When an action did not read a request's body, the standard library's HTTP/1.1 loop on
 Crystal 1.20.0 to 1.20.3 and 1.21.0 kept the connection open and read that body as the
@@ -31,30 +30,32 @@ next request. Behind a proxy that shares one connection between visitors, one vi
 request could be attributed to another. In beta.20 the connection is closed instead
 (#1619).
 
-On Crystal 1.20.x and 1.21.0 that loop checks the body only after the handler; Crystal
-1.21.1 was the first to guard it. beta.19 turned connection deadlines on by default,
-which is what exposed this; beta.18 reaches the same code only when an app sets a
-connection timeout (they default to off there).
+On Crystal 1.20.x and 1.21.0 that loop checks the body only after the handler. beta.19
+turned connection deadlines on by default, which is what exposed this; beta.18 reaches the same
+code only when an app sets a connection timeout (they default to off there).
 
-**What to do:** update to beta.20. If you cannot, build with Crystal 1.21.1 or later,
-or set `keep_alive_timeout_seconds: 0` (and the other connection timeouts, if your app
-sets any) in your server config; that stopgap gives up idle-connection reaping.
+**What to do:** update to beta.20, and build with Crystal 1.22.3 or later, which carries
+further HTTP fixes. If you cannot update yet, set `keep_alive_timeout_seconds: 0` (and the
+other connection timeouts, if your app sets any) in your server config. That stopgap gives
+up idle-connection reaping, and it does not cover an app that turns on
+`params.accepts_encoded_request_bodies` or that replaces `request.body` itself.
 
 **A refused WebSocket upgrade:** on the same Crystal versions, and in the same two betas
 (beta.19 by default, beta.18 when the app sets a connection timeout), a WebSocket upgrade
 request that carried a gzip or deflate body was refused with a 400, but the connection
 stayed open and the standard library's loop read that body as the next request. In beta.20
 the 400 says `Connection: close` and the connection is closed. The stopgap above covers
-this case.
+this case too, with the same limits.
 
 **One narrower case:** an app that turns on `params.accepts_encoded_request_bodies` and,
-on Crystal before 1.21.1, leaves a gzip or deflate body unread is not covered by the
+on the same Crystal versions, leaves a gzip or deflate body unread is not covered by the
 stopgap above, because the standard library replaces such a body with a decompressing
 reader the loop does not recognize. beta.20 closes that connection too, whatever answers
 the request, including an answer that resets the response's headers such as
-`respond_with_status` (#1629). Apps that cannot take the release should send
-`Connection: close` on the final answer to such requests, as Amber's default 415 response
-already does.
+`respond_with_status` (#1629). Apps that cannot take the release should set
+`response.headers["Connection"] = "close"` when they answer such requests, as Amber's
+default 415 response does, and set it after any call to `respond_with_status`, which
+clears the headers set before it.
 
 #### Signing out did not clear a server-side session
 
@@ -72,8 +73,8 @@ sessions).
 
 #### A small request could make the server do outsized work
 
-**Affected:** `Accept` versioning — beta.19. `Connection`, cookie and `Range` parsing —
-beta.18 and beta.19.
+**Affected:** `Range` requests — every 2.0.0 beta before this one. `Connection` parsing —
+beta.7 to beta.19. Cookie parsing — beta.10 to beta.19. `Accept` versioning — beta.19.
 
 Certain request headers were parsed in a way where a short, crafted header cost the
 server disproportionate CPU, and a crafted `Range` header could make it send far more
@@ -82,8 +83,8 @@ one `Range` request is bounded.
 
 **Behavior changes:** a `Connection` header must now spell `upgrade` as a valid option
 (malformed forms no longer trigger a WebSocket upgrade); a `Range` header asking for
-more than 100 ranges, or for more bytes than the file holds, now returns the whole file
-once.
+more than 100 ranges, or for several ranges that together cover more bytes than the file
+holds, now returns the whole file once.
 
 #### A channel could send a message to the wrong room
 
@@ -114,8 +115,8 @@ example.
   - **Behavior change:** a `Connection` header must spell `upgrade` as a whole
     option to trigger a WebSocket upgrade; a malformed form no longer does.
   - **Behavior change:** a `Range` header asking for more than 100 ranges, or
-    for more bytes than the file holds, now returns the whole file once (RFC
-    9110, section 14.2).
+    for several ranges that together cover more bytes than the file holds, now
+    returns the whole file once (RFC 9110, section 14.2).
 
 - **Signing out clears a server-side session.** On a server-side session
   store (`adapter`, e.g. Redis or a database), setting a session key to `nil`
