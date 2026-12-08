@@ -120,7 +120,12 @@ module Amber
       # (a lowercase letter, or a letter outside ASCII that a case conversion
       # would turn into one) names a different method.
       private def names_a_routable_method?(request_method : String) : Bool
-        !request_method.empty? && request_method.each_char.all?(&.ascii_uppercase?)
+        return false if request_method.empty?
+        # Runs on every request: the block form allocates no iterator.
+        request_method.each_byte do |byte|
+          return false unless 'A'.ord <= byte <= 'Z'.ord
+        end
+        true
       end
 
       def match_by_controller_action(controller, action)

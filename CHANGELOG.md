@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Routing allocates 80 bytes less per request (#1608).** The check that a
+  request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
+  the bytes in place instead of building an iterator. Every method gets the
+  same answer as before.
 - **Reading `HTTP::Request#method` leaves the request body as it was
   (#1597).** Amber's `method` looks for a `_method` form field, and used to
   replace or drain the body to do it: a form body could not be rewound, and
