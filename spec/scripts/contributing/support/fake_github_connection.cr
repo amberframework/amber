@@ -13,7 +13,6 @@ module ContributingSpec
     getter pull_requests_by_number = {} of Int32 => Contributing::Github::PullRequest
     getter changed_files_by_number = Hash(Int32, Array(Contributing::Github::ChangedFile)).new { |hash, key| hash[key] = [] of Contributing::Github::ChangedFile }
     getter reviews_by_number = Hash(Int32, Array(Contributing::Github::Review)).new { |hash, key| hash[key] = [] of Contributing::Github::Review }
-    getter permissions_by_login = {} of String => String
     getter list_of_logins_github_refuses_to_assign = [] of String
 
     # Each write, as one line: "comment #12: ...", "assign #12 @x", ...
@@ -51,10 +50,6 @@ module ContributingSpec
 
     def list_of_reviews(number : Int32) : Array(Contributing::Github::Review)
       reviews_by_number[number]
-    end
-
-    def permission_of(login : String) : Contributing::Github::CollaboratorPermission
-      Contributing::Github::CollaboratorPermission.new(permissions_by_login[login]? || "none")
     end
 
     def add_comment(number : Int32, body : String) : Nil

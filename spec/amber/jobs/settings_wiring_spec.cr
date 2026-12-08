@@ -205,6 +205,45 @@ describe "Amber::Jobs.auto_start" do
   end
 end
 
+private class ListenerStepReached < Exception
+end
+
+# Runs `start` up to the point where it binds its port, which is after it
+# starts the jobs system, so an example listens on nothing.
+private class ServerThatStopsBeforeListening < Amber::Server
+  def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
+                             listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
+    raise ListenerStepReached.new("start reached its listener step")
+  end
+end
+
+describe "Amber::Server#start and the jobs system" do
+  it "starts the configured workers before it listens when jobs.auto_start is true" do
+    app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  auto_start: true\n  workers: 2\n  polling_interval_seconds: 0.05\n")
+
+    with_jobs_settings(app_config) do
+      expect_raises(ListenerStepReached) do
+        ServerThatStopsBeforeListening.new.start
+      end
+
+      Amber::Jobs.running?.should be_true
+      Amber::Jobs.number_of_running_workers.should eq(2)
+    end
+  end
+
+  it "leaves the jobs system stopped when jobs.auto_start is false" do
+    app_config = Amber::Configuration::AppConfig.from_yaml("jobs:\n  auto_start: false\n")
+
+    with_jobs_settings(app_config) do
+      expect_raises(ListenerStepReached) do
+        ServerThatStopsBeforeListening.new.start
+      end
+
+      Amber::Jobs.running?.should be_false
+    end
+  end
+end
+
 describe "Amber::Jobs.start" do
   it "does not add a second set of workers when the system is already running" do
     with_jobs_settings(Amber::Configuration::AppConfig.new) do

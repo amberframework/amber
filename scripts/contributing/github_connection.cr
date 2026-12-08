@@ -1,6 +1,5 @@
 require "./gate_result"
 require "./github/changed_file"
-require "./github/collaborator_permission"
 require "./github/comment"
 require "./github/issue"
 require "./github/pull_request"
@@ -33,9 +32,6 @@ module Contributing
 
     # Returns every review of pull request *number*, oldest first.
     abstract def list_of_reviews(number : Int32) : Array(Github::Review)
-
-    # Returns *login*'s permission on the repository.
-    abstract def permission_of(login : String) : Github::CollaboratorPermission
 
     # Posts *body* as a comment on issue or pull request *number*.
     abstract def add_comment(number : Int32, body : String) : Nil

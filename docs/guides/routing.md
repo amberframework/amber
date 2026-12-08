@@ -142,7 +142,7 @@ end
 
 ## Pipelines
 
-Pipelines are ordered sequences of middleware (pipes) that process requests before they reach the controller. Define pipelines and assign routes to them.
+Pipelines are ordered sequences of middleware (pipes) that process requests before they reach the controller. Define pipelines and assign routes to them. A WebSocket handshake runs no pipes; see [WebSocket Routes](#websocket-routes).
 
 ```crystal
 Amber::Server.configure do
@@ -423,6 +423,29 @@ routes :web do
   websocket "/admin/ws", AdminSocket
 end
 ```
+
+A WebSocket handshake runs no pipes, whichever `routes` block its
+`websocket` line is in. Route constraints do apply, and so does the
+`Origin` check, which stops pages of other sites (see
+[Handshake Origin](websockets.md#handshake-origin)). Authenticate the
+visitor in the socket's `on_connect`, which can read the session without
+`Amber::Pipe::Session`:
+
+```crystal
+struct UserSocket < Amber::WebSockets::ClientSocket
+  channel "chat:*", ChatChannel
+
+  # Accepts a signed-in visitor; anyone else is closed with code 1008.
+  def on_connect : Bool
+    !session["user_id"]?.nil?
+  end
+end
+```
+
+Look the user up here if accounts can be blocked or deleted. Sign out with
+`session.destroy`, which also closes the visitor's open sockets (see
+[When a Session Ends](websockets.md#when-a-session-ends)). Authorize each
+room in the channel's `handle_joined`.
 
 A `websocket` line inside a `constraint` block is held to that constraint:
 a handshake that fails it gets a 404. Nested `constraint` blocks combine,

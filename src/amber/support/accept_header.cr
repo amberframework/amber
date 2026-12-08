@@ -21,7 +21,11 @@ module Amber::Support
     # surrounding whitespace, with its media type parameters and its `q`
     # weight in thousandths (see `read_parameters`). Empty ranges are
     # skipped.
-    def self.each_media_range(accept : String, & : Bytes, Bytes, Int32 ->) : Nil
+    #
+    # With *keeps_positive_weights*, a weight above 0 never counts as 0: one
+    # that `quality_thousandths` reads as 0 is read again by
+    # `positive_number_thousandths`.
+    def self.each_media_range(accept : String, keeps_positive_weights : Bool = false, & : Bytes, Bytes, Int32 ->) : Nil
       header = accept.to_slice
       segment_start = 0
       while segment_start <= header.size
@@ -34,7 +38,7 @@ module Amber::Support
         next if media_range.empty?
 
         if parameters_index
-          quality, range_parameters = read_parameters(segment[parameters_index + 1..])
+          quality, range_parameters = read_parameters(segment[parameters_index + 1..], keeps_positive_weights)
         else
           quality, range_parameters = 1000, Bytes.empty
         end
@@ -117,8 +121,9 @@ module Amber::Support
     # the `q` weight in thousandths, 0 to 1000 (1000 when absent, 0 when it
     # is not a number; the last `q` counts), and the media type parameters,
     # which are those before the first `q`. RFC 9110 ends a media range at
-    # its weight, so parameters after the weight are ignored.
-    def self.read_parameters(parameters : Bytes) : {Int32, Bytes}
+    # its weight, so parameters after the weight are ignored. For
+    # *keeps_positive_weights*, see `each_media_range`.
+    def self.read_parameters(parameters : Bytes, keeps_positive_weights : Bool = false) : {Int32, Bytes}
       quality = 1000
       media_type_parameters_end = parameters.size
       has_read_quality = false
@@ -130,7 +135,9 @@ module Amber::Support
         equals_index = parameter.index('='.ord.to_u8)
         name = trim(equals_index ? parameter[0, equals_index] : parameter)
         if name.size == 1 && (name[0] === 'q' || name[0] === 'Q')
-          quality = equals_index ? quality_thousandths(trim(parameter[equals_index + 1..])) : 0
+          weight = equals_index ? trim(parameter[equals_index + 1..]) : Bytes.empty
+          quality = quality_thousandths(weight)
+          quality = positive_number_thousandths(weight) if quality == 0 && keeps_positive_weights
           media_type_parameters_end = Math.max(parameter_start - 1, 0) unless has_read_quality
           has_read_quality = true
         end
@@ -164,6 +171,16 @@ module Amber::Support
       end
       return 0 unless index == value.size && digit_count > 0
       Math.min(whole * 1000 + thousandths, 1000)
+    end
+
+    # Reads any number above 0 that `String#to_f?` reads, such as `5e-1`,
+    # `+0.5` or `0.0004`, as thousandths from 1 to 1000. Infinity is above 1,
+    # so it counts as 1000, as `7` does. Zero, a negative number, NaN and any
+    # other text are 0.
+    def self.positive_number_thousandths(value : Bytes) : Int32
+      number = String.new(value).to_f?
+      return 0 unless number && number > 0
+      (Math.min(number, 1.0) * 1000).round.to_i.clamp(1, 1000)
     end
 
     # Strips whitespace from both ends of *bytes*, as `String#strip` would:

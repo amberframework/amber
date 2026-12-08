@@ -36,10 +36,6 @@ module Contributing
       @reading_connection.list_of_reviews(number)
     end
 
-    def permission_of(login : String) : Github::CollaboratorPermission
-      @reading_connection.permission_of(login)
-    end
-
     def add_comment(number : Int32, body : String) : Nil
       @output.puts "dry run: would comment on ##{number}:"
       @output.puts body

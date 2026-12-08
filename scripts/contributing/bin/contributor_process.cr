@@ -71,6 +71,7 @@ when "check-gates"
     template_text: File.read(".github/pull_request_template.md"),
     rule_data_text: File.read("docs/contributing/review_rules.yml"),
     security_policy_text: File.read("SECURITY.md"),
+    maintainers_text: File.read("MAINTAINERS.md"),
     run_url: run_url,
     sets_statuses: true,
     output: summary,

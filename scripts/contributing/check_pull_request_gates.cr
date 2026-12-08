@@ -8,6 +8,7 @@ require "./check_issue_is_linked"
 require "./github_connection"
 require "./github_request_failed"
 require "./linked_issues_in_description"
+require "./listed_maintainers"
 require "./pull_request_description"
 require "./rules_version_in_rule_data"
 
@@ -18,7 +19,7 @@ module Contributing
   # request blocked rather than passed. With *sets_statuses* false it only
   # prints the results.
   #
-  # The template, rule data and security policy are the gated branch's own
+  # The template, rule data, security policy and maintainers list are the gated branch's own
   # files, read from the workflow's checkout of that branch; nothing the
   # pull request changes decides how it is judged. Why statuses, and why
   # v2-dev's code: docs/decisions/0001-pull-request-gates-are-statuses-set-from-v2-dev.md.
@@ -42,6 +43,7 @@ module Contributing
       @template_text : String,
       @rule_data_text : String,
       @security_policy_text : String,
+      @maintainers_text : String,
       @run_url : String,
       @sets_statuses : Bool,
       @output : IO,
@@ -63,13 +65,22 @@ module Contributing
       description = PullRequestDescription.new(pull_request.description)
       linked_issues = LinkedIssuesInDescription.new(description, @repository)
       issues_by_number = read_linked_issues(linked_issues)
+      list_of_comments = @connection.list_of_comments(@pull_request_number)
 
       @list_of_results = [
         CheckDescriptionHasEverySection.new(description, PullRequestDescription.new(@template_text), rules_version).perform,
         CheckIssueIsLinked.new(linked_issues, issues_by_number).perform,
         CheckIssueIsClaimedByAuthor.new(linked_issues, issues_by_number, author_login).perform,
-        CheckAuthorGateIsReadyForHead.new(@connection.list_of_comments(@pull_request_number), author_login, head_sha, rules_version).perform,
-        check_always_reviewed_paths(author_login, head_sha),
+        CheckAuthorGateIsReadyForHead.new(list_of_comments, author_login, head_sha, rules_version).perform,
+        CheckAlwaysReviewedPathsAreApproved.new(
+          @connection.list_of_changed_files(@pull_request_number),
+          AlwaysReviewedPaths.new(@security_policy_text),
+          ListedMaintainers.new(@maintainers_text),
+          @connection.list_of_reviews(@pull_request_number),
+          list_of_comments,
+          author_login,
+          head_sha,
+        ).perform,
       ]
       list_of_results.each { |result| @connection.set_status(head_sha, result, @run_url) } if @sets_statuses
       print_results(pull_request, head_sha)
@@ -93,28 +104,6 @@ module Contributing
         end
       end
       issues_by_number
-    end
-
-    private def check_always_reviewed_paths(author_login : String, head_sha : String) : GateResult
-      list_of_reviews = @connection.list_of_reviews(@pull_request_number)
-      list_of_reviewer_logins = list_of_reviews.compact_map { |review| review.user.try(&.login) }.uniq
-      list_of_maintainer_logins = list_of_reviewer_logins.select do |login|
-        login != author_login && review_approved_head?(list_of_reviews, login, head_sha) && @connection.permission_of(login).maintainer?
-      end
-      CheckAlwaysReviewedPathsAreApproved.new(
-        @connection.list_of_changed_files(@pull_request_number),
-        AlwaysReviewedPaths.new(@security_policy_text),
-        list_of_reviews,
-        list_of_maintainer_logins,
-        author_login,
-        head_sha,
-      ).perform
-    end
-
-    # Asks for a reviewer's permission only when they approved this head,
-    # which keeps API calls to the reviewers who could pass the gate.
-    private def review_approved_head?(list_of_reviews : Array(Github::Review), login : String, head_sha : String) : Bool
-      list_of_reviews.any? { |review| review.user.try(&.login) == login && review.approval? && review.commit_id == head_sha }
     end
 
     private def print_results(pull_request : Github::PullRequest, head_sha : String) : Nil

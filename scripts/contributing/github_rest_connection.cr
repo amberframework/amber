@@ -63,14 +63,6 @@ module Contributing
       list_of_reviews
     end
 
-    def permission_of(login : String) : Github::CollaboratorPermission
-      response_body = request("GET", "#{repository_path}/collaborators/#{URI.encode_path_segment(login)}/permission").body
-      Github::CollaboratorPermission.from_json(response_body)
-    rescue error : GithubRequestFailed
-      raise error unless error.not_found?
-      Github::CollaboratorPermission.new("none")
-    end
-
     def add_comment(number : Int32, body : String) : Nil
       request("POST", "#{repository_path}/issues/#{number}/comments", {body: body}.to_json)
     end

@@ -138,6 +138,13 @@ module Amber::Controller
       status.should eq 406
     end
 
+    it "refuses a type whose weight is below 0.001 or not a plain decimal" do
+      ["0.0009", "0.0004", "5e-1", "1e0", "+0.5", "inf"].each do |weight|
+        status, _, _ = negotiate("html_only", "text/html;q=#{weight}")
+        status.should eq(406), "q=#{weight}"
+      end
+    end
+
     it "answers a type with the smallest quality above 0 (q=0.001)" do
       status, content_type, _ = negotiate("html_only", "text/html;q=0.001")
       status.should eq 200

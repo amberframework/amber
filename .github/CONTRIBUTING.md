@@ -68,7 +68,7 @@ Every pull request is reviewed the same way, whoever wrote it.
 - Work that can get stuck with no recovery: a job, fiber or connection that can stop without reaching success or a visible failure.
 - A claim in the description that the diff contradicts (a file in "Files in reading order" the diff does not change, "no behavior change" with changed behavior).
 - A change to a public method, setting or default with no upgrade note (a sentence stating the old behavior and the new one, in the description, the CHANGELOG, or a guide the change updates). Advisory for now: see the next section.
-- A security-sensitive path changed without a maintainer's approval: an approving GitHub review on the pull request's current head, from a maintainer other than the author (the `contributor-process/maintainer-review` status checks it).
+- A change to a path SECURITY.md lists without a maintainer's recorded approval. Such a change merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](../MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head. The `contributor-process/maintainer-review` status checks both forms of approval; for the comment it reads a line that starts with `Approved` and names the full 40-character head SHA (`Approved: <sha>`). Whether the review beside that comment is independent stays a maintainer's judgment.
 
 **MINOR** (fix it in this pull request or file an issue for it):
 
@@ -99,7 +99,7 @@ Every review lists both groups. Only the first group can stop a merge. The secon
 - Every item under "What done looks like" on the issue done.
 - `shard.yml` holding package facts only; application and feature settings live in the application's configuration.
 - Dependencies pinned to an exact version with a checksum, and CI actions pinned to a commit SHA.
-- A maintainer's review of any change to a path SECURITY.md lists.
+- A maintainer's recorded approval of any change to a path SECURITY.md lists ([MAINTAINERS.md](../MAINTAINERS.md) names the maintainers).
 
 **Starts blocking later.** Each rule says when, in its `becomes_enforced_when` field:
 
@@ -127,7 +127,7 @@ Anything the project must trust runs in CI the project controls; anything that o
 | Fill in the template | **Gate:** `contributor-process/description` fails until every section is filled in and the rules version is current | the pull request's checks |
 | The author's gate (pre-review) | **Gate:** `contributor-process/author-gate` fails until the author's newest pre-review result names the current head, the current rules version and `Verdict: READY`. The result is the author's own report: the gate shows it was given for this commit, CI and review show whether it is true | the pull request's checks; the pre-review comment |
 | CI passes | **Gate:** the CI workflow's jobs | the pull request's checks |
-| An always-reviewed path changed | **Gate:** `contributor-process/maintainer-review` fails until a maintainer other than the author approves the current head | the pull request's checks |
+| An always-reviewed path changed | **Gate:** `contributor-process/maintainer-review` fails until a maintainer listed in [MAINTAINERS.md](../MAINTAINERS.md), other than the author, approves the current head with a GitHub review; or, when the author is a listed maintainer whose agent wrote the change, until that maintainer comments `Approved: <full head SHA>`. Whether the review beside such a comment is independent is a **judgment**, because the account is the same | the pull request's checks |
 | First pull request | **Prompt:** a comment naming the five checks, `/recheck` and the skills | the pull request's first comment |
 | Review verdict, MAJOR and MINOR | **Judgment:** a reviewer applies [`review_rules.yml`](../docs/contributing/review_rules.yml); the rules with a pattern also run in the pre-review scan | the review |
 | One concern per pull request | **Judgment:** what counts as one concern depends on the change | the review |

@@ -32,6 +32,7 @@ private def run_gates(connection : ContributingSpec::FakeGithubConnection, sets_
     template_text: template_text,
     rule_data_text: "rules_version: 5\n",
     security_policy_text: "## Paths that always get a maintainer's review\n\n- `src/amber/pipes/csrf.cr`\n",
+    maintainers_text: "| GitHub account | Role |\n|---|---|\n| @maintainer | Maintainer |\n",
     run_url: "https://github.com/amberframework/amber/actions/runs/1",
     sets_statuses: sets_statuses,
     output: IO::Memory.new,
@@ -80,11 +81,10 @@ describe Contributing::CheckPullRequestGates do
     connection.list_of_statuses.should be_empty
   end
 
-  it "asks for the permission only of reviewers who approved the head" do
+  it "passes the maintainer gate on a listed maintainer's approval of the head" do
     connection = connection_with_pull_request("## Issue\nCloses #12.\n")
     connection.changed_files_by_number[99] << Contributing::Github::ChangedFile.new("src/amber/pipes/csrf.cr")
     connection.reviews_by_number[99] << Contributing::Github::Review.new("APPROVED", Contributing::Github::User.new("maintainer"), head_sha)
-    connection.permissions_by_login["maintainer"] = "maintain"
     run_gates(connection).list_of_results.last.passed?.should be_true
   end
 end

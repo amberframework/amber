@@ -33,7 +33,7 @@ A failing spec that runs under `crystal spec` is ideal.
 
 ## Paths that always get a maintainer's review
 
-A pull request that changes a file matching any of these paths gets a review from a maintainer other than its author, whoever wrote it and however small it is. Each path exists in the repository; `**` means every file below that folder.
+A pull request that changes a file matching any of these paths, whoever wrote it and however small it is, merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head. Each path exists in the repository; `**` means every file below that folder.
 
 - `src/amber/pipes/session.cr`, `src/amber/router/session.cr`, `src/amber/router/session/**`, `src/amber/adapters/*session*`: sessions and session stores
 - `src/amber/router/cookies.cr`, `src/amber/router/cookies/**`: cookies, including signing and encryption
@@ -47,9 +47,9 @@ A pull request that changes a file matching any of these paths gets a review fro
 - `src/amber/configuration.cr`, `src/amber/configuration/**`, `src/amber/environment.cr`, `src/amber/environment/**`: configuration loading, `AMBER_*` overrides and secrets
 - `scripts/**`, `.github/workflows/**`, `.github/actions/**`, `.circleci/**`, `Dockerfile`, `Makefile`: build, release and CI, including the contributor-process workflows and the program they run
 - `shard.yml`, `shard.lock`: dependencies
-- `docs/contributing/review_rules.yml`, `.claude/skills/**`, `.claude/CLAUDE.md`, `AGENTS.md`, `.github/CONTRIBUTING.md`, `.github/pull_request_template.md`, `SECURITY.md`: the review process itself, because these files decide what blocks a merge
+- `docs/contributing/review_rules.yml`, `.claude/skills/**`, `.claude/CLAUDE.md`, `AGENTS.md`, `.github/CONTRIBUTING.md`, `.github/pull_request_template.md`, `SECURITY.md`, `MAINTAINERS.md`: the review process itself, because these files decide what blocks a merge
 - `CLAUDE.md`, `.claude/skills/guides/**`, `docs/guides/**`, `.amber-lsp/**`, `shard.yml`'s `ai_docs` section, `spec/amber/ai_docs_distribution_spec.cr`: files that ship into every generated application (Minecart copies the first three into its assistant context, and amber-lsp reads `.amber-lsp/` from `lib/amber/`), and the spec that decides which assistant files ship. The application templates themselves live in amber_cli, not in this repository.
 
 ## How trust works here
 
-Trust comes from changes that were reviewed and proven in CI, not from who wrote them or for how long. Every pull request, from a first-time contributor or from a maintainer, gets the same checks: new specs must fail on the parent commit (the CI check for this arrives in a follow-up pull request; until then the reviewer runs it), dependencies stay pinned to exact versions with checksums, CI actions stay pinned to commit SHAs, and the paths above get a maintainer's review. A report or a "passes on my machine" from anyone counts as unverified until CI shows it.
+Trust comes from changes that were reviewed and proven in CI, not from who wrote them or for how long. Every pull request, from a first-time contributor or from a maintainer, gets the same checks: new specs must fail on the parent commit (the CI check for this arrives in a follow-up pull request; until then the reviewer runs it), dependencies stay pinned to exact versions with checksums, CI actions stay pinned to commit SHAs, and a change to the paths above merges only with a maintainer's recorded approval. A report or a "passes on my machine" from anyone counts as unverified until CI shows it.
