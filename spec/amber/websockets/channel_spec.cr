@@ -182,5 +182,248 @@ module Amber
         channel.presence_count.should eq 0
       end
     end
+
+    describe "delivery to the topic a socket joined" do
+      it "rebroadcasts a received message to every subscriber of its topic, and to no other topic" do
+        http_server, alice = start_socket_server(ChatRoomSocket)
+        port = port_of(http_server)
+        alice_inbox = Channel(String).new(16)
+        alice.on_message { |text| alice_inbox.send(text) }
+        bob, bob_inbox = connect_recording_client(port)
+        carol, carol_inbox = connect_recording_client(port)
+
+        join_and_wait(alice, "chat_room:lobby", 1)
+        join_and_wait(bob, "chat_room:lobby", 2)
+        join_and_wait(carol, "chat_room:other", 1)
+        drain(alice_inbox)
+        drain(bob_inbox)
+        drain(carol_inbox)
+
+        alice.send({event: "message", topic: "chat_room:lobby", subject: "msg:new", payload: {message: "hello lobby"}}.to_json)
+
+        bob_message = JSON.parse(receive_within(bob_inbox).should_not be_nil)
+        bob_message["topic"].should eq "chat_room:lobby"
+        bob_message["payload"]["message"].should eq "hello lobby"
+        JSON.parse(receive_within(alice_inbox).should_not be_nil)["payload"]["message"].should eq "hello lobby"
+        receive_within(carol_inbox, 200.milliseconds).should be_nil
+      ensure
+        [alice, bob, carol].each { |client| client.try(&.close) }
+        http_server.try(&.close)
+      end
+
+      it "sends a presence_diff for a join and a leave to the subscribers of the joined topic, and to no other topic" do
+        Amber::WebSockets::Channel.reset_presence
+        http_server, alice = start_socket_server(ChatRoomSocket)
+        port = port_of(http_server)
+        alice_inbox = Channel(String).new(16)
+        alice.on_message { |text| alice_inbox.send(text) }
+        carol, carol_inbox = connect_recording_client(port)
+        join_and_wait(alice, "chat_room:presence", 1)
+        join_and_wait(carol, "chat_room:elsewhere", 1)
+        drain(alice_inbox)
+        drain(carol_inbox)
+
+        bob, _ = connect_recording_client(port)
+        join_and_wait(bob, "chat_room:presence", 2)
+
+        join_diff = JSON.parse(receive_within(alice_inbox).should_not be_nil)
+        join_diff["event"].should eq "presence_diff"
+        join_diff["topic"].should eq "chat_room:presence"
+        join_diff["payload"]["joins"].as_h.size.should eq 1
+
+        bob.send({event: "leave", topic: "chat_room:presence"}.to_json)
+        leave_diff = JSON.parse(receive_within(alice_inbox).should_not be_nil)
+        leave_diff["event"].should eq "presence_diff"
+        leave_diff["topic"].should eq "chat_room:presence"
+        leave_diff["payload"]["leaves"].as_h.keys.should eq join_diff["payload"]["joins"].as_h.keys
+
+        receive_within(carol_inbox, 200.milliseconds).should be_nil
+      ensure
+        [alice, bob, carol].each { |client| client.try(&.close) }
+        http_server.try(&.close)
+        Amber::WebSockets::Channel.reset_presence
+      end
+
+      it "sends a presence_diff to each topic a socket in two of them leaves" do
+        http_server, alice = start_socket_server(ChatRoomSocket)
+        port = port_of(http_server)
+        alice_inbox = Channel(String).new(16)
+        alice.on_message { |text| alice_inbox.send(text) }
+        carol, carol_inbox = connect_recording_client(port)
+        bob, _ = connect_recording_client(port)
+        join_and_wait(alice, "chat_room:first", 1)
+        join_and_wait(carol, "chat_room:second", 1)
+        join_and_wait(bob, "chat_room:first", 2)
+        join_and_wait(bob, "chat_room:second", 2)
+        drain(alice_inbox)
+        drain(carol_inbox)
+
+        bob.send({event: "leave", topic: "chat_room:first"}.to_json)
+        first_leave = JSON.parse(receive_within(alice_inbox).should_not be_nil)
+        first_leave["topic"].should eq "chat_room:first"
+        first_leave["payload"]["leaves"].as_h.size.should eq 1
+        receive_within(carol_inbox, 200.milliseconds).should be_nil
+
+        bob.send({event: "leave", topic: "chat_room:second"}.to_json)
+        second_leave = JSON.parse(receive_within(carol_inbox).should_not be_nil)
+        second_leave["topic"].should eq "chat_room:second"
+        second_leave["payload"]["leaves"].as_h.keys.should eq first_leave["payload"]["leaves"].as_h.keys
+      ensure
+        [alice, bob, carol].each { |client| client.try(&.close) }
+        http_server.try(&.close)
+      end
+
+      it "broadcast! sends to the topic it is given" do
+        http_server, alice = start_socket_server(ChatRoomSocket)
+        alice_inbox = Channel(String).new(16)
+        alice.on_message { |text| alice_inbox.send(text) }
+        join_and_wait(alice, "chat_room:announcements", 1)
+        drain(alice_inbox)
+
+        ChatRoomChannel.new("chat_room").broadcast!({"message" => "server announcement"}.to_json, "chat_room:announcements")
+
+        message = JSON.parse(receive_within(alice_inbox).should_not be_nil)
+        message["topic"].should eq "chat_room:announcements"
+      ensure
+        alice.try(&.close)
+        http_server.try(&.close)
+      end
+
+      it "sends a value to the channel's own path when there is neither a topic nor a sender" do
+        http_server, alice = start_socket_server(ChatRoomSocket)
+        alice_inbox = Channel(String).new(16)
+        alice.on_message { |text| alice_inbox.send(text) }
+        join_and_wait(alice, "chat_room:quiet", 1)
+        drain(alice_inbox)
+
+        ChatRoomChannel.new("chat_room").rebroadcast!(JSON::Any.new("no topic"))
+
+        receive_within(alice_inbox, 200.milliseconds).should be_nil
+      ensure
+        alice.try(&.close)
+        http_server.try(&.close)
+      end
+    end
+
+    describe "which topic a relayed message goes to" do
+      payloads = {
+        "another topic of the channel"  => JSON.parse(%({"event": "presence_diff", "topic": "relay_room:archive", "payload": "text"})),
+        "a topic of another channel"    => JSON.parse(%({"event": "note", "topic": "chat_room:relay_neighbor", "payload": "text"})),
+        "a topic inside a nested value" => JSON.parse(%({"payload": {"event": "note", "topic": "relay_room:archive"}})),
+      }
+
+      {"payload", "payload_to_topic", "broadcast_payload"}.each do |relay_call|
+        payloads.each do |description, payload|
+          it "#{relay_call}: goes to the topic the sender joined, with #{description} kept as payload" do
+            with_relay_room do |sender, lobby_inbox, archive_inbox, chat_inbox|
+              sender.send({event: "message", topic: "relay_room:lobby", subject: relay_call, payload: payload}.to_json)
+
+              message = JSON.parse(receive_within(lobby_inbox).should_not be_nil)
+              message.should eq JSON.parse({event: "message", topic: "relay_room:lobby", payload: payload}.to_json)
+              receive_within(archive_inbox, 100.milliseconds).should be_nil
+              receive_within(chat_inbox, 100.milliseconds).should be_nil
+            end
+          end
+        end
+      end
+
+      it "payload_as_h: a client payload Hash cannot name its own room; it goes to the topic the sender joined" do
+        with_relay_room do |sender, lobby_inbox, archive_inbox, chat_inbox|
+          payload = JSON.parse(%({"event": "presence_diff", "topic": "relay_room:archive", "payload": "text"}))
+          sender.send({event: "message", topic: "relay_room:lobby", subject: "payload_as_h", payload: payload}.to_json)
+
+          message = JSON.parse(receive_within(lobby_inbox).should_not be_nil)
+          message.should eq JSON.parse({event: "message", topic: "relay_room:lobby", payload: payload}.to_json)
+          receive_within(archive_inbox, 100.milliseconds).should be_nil
+          receive_within(chat_inbox, 100.milliseconds).should be_nil
+        end
+      end
+
+      it "sends the received message as it is to the topic it was sent on, for a sender in two topics" do
+        with_relay_room do |sender, lobby_inbox, archive_inbox, _|
+          join_and_wait(sender, "relay_room:archive", 2)
+          drain(archive_inbox)
+          sent = {event: "message", topic: "relay_room:lobby", subject: "message", payload: {topic: "relay_room:archive"}}.to_json
+          sender.send(sent)
+
+          JSON.parse(receive_within(lobby_inbox).should_not be_nil).should eq JSON.parse(sent)
+          receive_within(archive_inbox, 100.milliseconds).should be_nil
+        end
+      end
+
+      it "sends the received message as payload to the topic the channel names" do
+        with_relay_room do |sender, lobby_inbox, archive_inbox, _|
+          sent = {event: "message", topic: "relay_room:lobby", subject: "message_to_topic", payload: "text"}.to_json
+          sender.send(sent)
+
+          message = JSON.parse(receive_within(archive_inbox).should_not be_nil)
+          message["topic"].should eq "relay_room:archive"
+          message["payload"].should eq JSON.parse(sent)
+          receive_within(lobby_inbox, 100.milliseconds).should be_nil
+        end
+      end
+    end
+  end
+
+  # Yields a sender in relay_room:lobby and the inboxes of a client in the
+  # same room, one in another room of the channel, and one in a room of
+  # another channel.
+  private def self.with_relay_room(&) : Nil
+    http_server, sender = start_socket_server(RelayRoomSocket)
+    port = port_of(http_server)
+    lobby, lobby_inbox = connect_recording_client(port)
+    archive, archive_inbox = connect_recording_client(port)
+    chat, chat_inbox = connect_recording_client(port)
+    join_and_wait(sender, "relay_room:lobby", 1)
+    join_and_wait(lobby, "relay_room:lobby", 2)
+    join_and_wait(archive, "relay_room:archive", 1)
+    join_and_wait(chat, "chat_room:relay_neighbor", 1)
+    [lobby_inbox, archive_inbox, chat_inbox].each { |inbox| drain(inbox) }
+
+    yield sender, lobby_inbox, archive_inbox, chat_inbox
+  ensure
+    [sender, lobby, archive, chat].each { |client| client.try(&.close) }
+    http_server.try(&.close)
+  end
+
+  private def self.port_of(http_server : HTTP::Server) : Int32
+    http_server.addresses.each do |address|
+      return address.port if address.is_a?(Socket::IPAddress)
+    end
+    raise "the socket server listens on no TCP port"
+  end
+
+  # Connects a second client to the socket server on *port* and returns it
+  # with a channel that receives each message it gets.
+  private def self.connect_recording_client(port : Int32) : {HTTP::WebSocket, ::Channel(String)}
+    inbox = ::Channel(String).new(16)
+    client = HTTP::WebSocket.new("ws://127.0.0.1:#{port}")
+    client.on_message { |text| inbox.send(text) }
+    spawn { client.run }
+    {client, inbox}
+  end
+
+  # Sends a join for *topic* and waits until it has *subscriber_count*
+  # subscribers.
+  private def self.join_and_wait(client : HTTP::WebSocket, topic : String, subscriber_count : Int32) : Nil
+    client.send({event: "join", topic: topic}.to_json)
+    wait_until { WebSockets::ClientSockets.get_subscribers_for_topic(topic).size == subscriber_count }
+    WebSockets::ClientSockets.get_subscribers_for_topic(topic).size.should eq subscriber_count
+  end
+
+  # Returns the next message in *inbox*, or nil when none arrives within *wait_time*.
+  private def self.receive_within(inbox : ::Channel(String), wait_time : Time::Span = 2.seconds) : String?
+    select
+    when text = inbox.receive
+      text
+    when timeout(wait_time)
+      nil
+    end
+  end
+
+  # Takes every message already waiting in *inbox*.
+  private def self.drain(inbox : ::Channel(String)) : Nil
+    while receive_within(inbox, 50.milliseconds)
+    end
   end
 end

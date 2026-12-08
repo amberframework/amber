@@ -3,6 +3,7 @@
   require "compress/gzip"
   require "compress/zlib"
 {% end %}
+require "../server/request_server_body"
 
 module Amber
   module Pipe
@@ -23,11 +24,33 @@ module Amber
         track_pending_request = !websocket
         Amber::Jobs::Worker.begin_request if track_pending_request
 
+        # Remember the server's own request body before routing or a pipe can
+        # replace it, so `restore_server_body` can put it back on every exit
+        # path (with deadlines off, this handler is the outermost Amber entry).
+        context.request.record_server_body
+
+        # With connection deadlines on, the server has already refused it.
+        if status = context.request.misread_framing_refusal
+          respond_to_misread_framing(context, status)
+          return
+        end
+
         # Checked before routing, because routing can read the body to resolve
         # `_method`, and before every pipe.
         if refuses_content_encoding?(context.request)
           respond_to_content_encoded_request(context)
           return
+        end
+
+        # The application accepts encoded bodies. On Crystal before 1.21.1 the
+        # server inflated a gzip or deflate body into a reader its keep-alive
+        # loop does not drain, so an action, 404 or halt that leaves it unread
+        # would keep the connection and let leftover bytes be read as the next
+        # request. Close the connection: set before the handler so it goes out
+        # with the response headers, and again in `ensure`, because an answer
+        # that resets the response (`respond_with_status`) drops it.
+        if context.request.server_body_inflated?
+          context.response.headers["Connection"] = "close"
         end
 
         raise Amber::Exceptions::RouteNotFound.new(context.request) unless context.valid_route?
@@ -78,7 +101,12 @@ module Amber
         # deleted here, unless the action kept an upload with
         # `Amber::Router::File#move_to` or `#retain!`.
         context.request.delete_uploaded_files
-        context.request.hand_back_form_body
+        context.request.restore_server_body
+        # The server's loop reads this header after the handler, even when the
+        # response headers have already gone out.
+        if context.request.server_body_inflated? && context.response.upgrade_handler.nil?
+          context.response.headers["Connection"] = "close"
+        end
         Amber::Jobs::Worker.end_request if track_pending_request
       end
 
@@ -167,6 +195,16 @@ module Amber
         response.headers["Connection"] = "close"
         response.content_type = "text/plain"
         response.print("415 Unsupported Media Type\n")
+      end
+
+      # See `HTTP::Request#misread_framing_refusal`.
+      private def respond_to_misread_framing(context : HTTP::Server::Context, status : HTTP::Status) : Nil
+        write_application_security_headers(context)
+        response = context.response
+        response.status = status
+        response.headers["Connection"] = "close"
+        response.content_type = "text/plain"
+        response.print("#{status.code} #{status.description}\n")
       end
 
       # A socket-only route has no HTTP route payload, so only an HTTP

@@ -52,8 +52,10 @@ module Amber::Router::Constraints
     # Whether the entry between *entry_start* and *entry_end* names the
     # expected media type, or a range that covers it, with a weight above 0.
     private def entry_accepts_expected_type?(header : String, entry_start : Int32, entry_end : Int32) : Bool
-      parameters_start = header.byte_index(';'.ord, entry_start)
-      parameters_start = nil if parameters_start && parameters_start >= entry_end
+      # Searched inside the entry only, so the time a header takes grows with
+      # its length, however many entries it has.
+      semicolon_offset = header.to_slice[entry_start, entry_end - entry_start].index(';'.ord)
+      parameters_start = semicolon_offset ? entry_start + semicolon_offset : nil
       range_start, range_end = trimmed(header, entry_start, parameters_start || entry_end)
       return false unless names_expected_type?(header, range_start, range_end - range_start)
       return true unless parameters_start

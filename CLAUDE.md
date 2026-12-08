@@ -95,7 +95,7 @@ puts Amber.env  # => "development"
 - **Grant ORM**: Separate shard — ActiveRecord-style ORM for V2 (publishing to the amberframework org soon)
 - **Micrate**: Separate shard (`amberframework/micrate`) — SQL migrations that Amber CLI runs as `amber database migrate`, `rollback`, and `status`
 - **Gemma**: Separate shard — file attachments, storage, and delivery; an ecosystem preview, not part of the web release gate
-- **Mica**: Separate shard (`amberframework/mica`), a dependency of Amber at exactly 0.10.1 — pure-Crystal parsing of untrusted input to published standards, under a work budget, with no C parsing library and no network or file access while parsing. Amber uses its HTTP/2 core with HPACK (`mica/http2`) and its DEFLATE, gzip, zlib and Brotli codecs (`mica/deflate`, `mica/brotli`); it also holds the opt-in XML request parser (XML 1.0 and 1.1 with Namespaces, streaming reader, DOM, builder, XPath 1.0) and `Mica::Regex`. An app gets Mica through Amber; an app that requires a Mica component itself lists `mica` at Amber's exact version. See "Accepting XML request bodies" below.
+- **Mica**: Separate shard (`amberframework/mica`), a dependency of Amber at exactly 0.10.2 — pure-Crystal parsing of untrusted input to published standards, under a work budget, with no C parsing library and no network or file access while parsing. Amber uses its HTTP/2 core with HPACK (`mica/http2`) and its DEFLATE, gzip, zlib and Brotli codecs (`mica/deflate`, `mica/brotli`); it also holds the opt-in XML request parser (XML 1.0 and 1.1 with Namespaces, streaming reader, DOM, builder, XPath 1.0) and `Mica::Regex`. An app gets Mica through Amber; an app that requires a Mica component itself lists `mica` at Amber's exact version. See "Accepting XML request bodies" below.
 - **CLI**: Separate project (`amber_cli`) — not part of this repo
 - **Asset Pipeline**: Separate project (`amberframework/asset_pipeline`) — not part of this repo
 
@@ -105,20 +105,20 @@ The website's crew page gives each boundary a character: Amber (framework), Gran
 
 An action bound to a request schema answers an `application/xml`, `text/xml` or other `+xml` body with `415 Unsupported Media Type` until the app registers a parser for that media type. To accept XML through Mica, do all three steps. Without the parser registration, the initializer load, or the XML media type in the bound schema, those requests still get 415; without the shard, the app does not build.
 
-1. Mica arrives through Amber, which depends on it at exactly 0.10.1. Because the app requires `mica/xml/fields` itself, list `mica` in its `shard.yml` at Amber's exact version, so the pin is visible in the app:
+1. Mica arrives through Amber, which depends on it at exactly 0.10.2. Because the app requires `mica/xml/fields` itself, list `mica` in its `shard.yml` at Amber's exact version, so the pin is visible in the app:
 
    ```yaml
    dependencies:
      mica:
        github: amberframework/mica
-       version: "0.10.1"
+       version: "0.10.2"
    ```
 
    A different version or commit stops the install with a resolution conflict against Amber's pin; when Amber moves to a new Mica, move this entry with it. Run `minecart update mica` and check that `shard.lock` records exactly these two lines for Mica before you commit it:
 
    ```yaml
-       version: 0.10.1
-       checksum: sha256-v2:f283dfc5c5f0886f99641ab9b25b5ea33732b1ef2654b50f6948a8dd23c6e6f8
+       version: 0.10.2
+       checksum: sha256-v2:113e9cc6ea0b29fd2ac1b394c863858b596824319ddb5016416548a1868373f9
    ```
 
    Later installs run `minecart install --frozen`.
