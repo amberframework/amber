@@ -245,7 +245,7 @@ describe "an unread request body on a keep-alive connection" do
 end
 
 describe "a refused WebSocket handshake that carries a body" do
-  {"off" => DEADLINES_OFF}.each do |state, timeouts|
+  {"on" => DEADLINES_ON, "off" => DEADLINES_OFF}.each do |state, timeouts|
     LIST_OF_REFUSED_HANDSHAKES.each do |reason, (status, headers)|
       it "ends the connection after #{reason}, with connection deadlines #{state}" do
         Amber::WebSockets::Server::Handler.new("/unread-body/socket") { }
@@ -263,6 +263,36 @@ describe "a refused WebSocket handshake that carries a body" do
             end
           end
         end
+      end
+    end
+  end
+end
+
+describe "a WebSocket upgrade request that carries a body" do
+  {"on" => DEADLINES_ON, "off" => DEADLINES_OFF}.each do |state, timeouts|
+    it "gets one answer and a close with connection deadlines #{state}, for every coding and framing" do
+      {"GET", "POST"}.each do |method|
+        LIST_OF_CODINGS.each do |coding|
+          {false, true}.each do |is_chunked|
+            with_server(unread_body_pipeline, timeouts) do |port|
+              request_text = request_holding_a_request(method, "/unread-body/ignore", coding, is_chunked, "Upgrade: websocket\r\n")
+              expect_one_answer_and_a_close(port, request_text)
+              accepting_encoded_bodies { expect_one_answer_and_a_close(port, request_text) }
+            end
+          end
+        end
+      end
+    end
+  end
+
+  it "is told that the connection closes" do
+    with_server(unread_body_pipeline, DEADLINES_ON) do |port|
+      received = expect_one_answer_and_a_close(port, request_holding_a_request("GET", "/", "identity", false, "Upgrade: websocket\r\n"))
+      # A reset after the answer can take it from the client's buffer.
+      unless received.empty?
+        received.should start_with("HTTP/1.1 400 Bad Request\r\n")
+        received.should contain("\r\nConnection: close\r\n")
+        received.should end_with("\r\n\r\n400 Bad Request\n")
       end
     end
   end

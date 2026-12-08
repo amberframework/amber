@@ -151,10 +151,16 @@ module Amber
           end
         end
 
+        # Written out instead of `respond_with_status`, which resets the
+        # response and would drop `Connection: close`: the server's loop would
+        # then keep the connection after a compressed body (Crystal before
+        # 1.21.1) and read the unread bytes as the next request.
         private def refuse_upgrade_with_a_body(response : HTTP::Server::Response) : Nil
           @deadline.await_next_request
+          response.status = :bad_request
           response.headers["Connection"] = "close"
-          response.respond_with_status(:bad_request)
+          response.content_type = "text/plain"
+          response.print("400 Bad Request\n")
         end
 
         private def hand_over_connection(context : HTTP::Server::Context, client_stopped_reading : Bool) : Nil
