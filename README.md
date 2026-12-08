@@ -1,3 +1,4 @@
+<p align="center">
 <a href="#start">
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/hero-phone-dark.svg">
@@ -6,8 +7,7 @@
   <img src="docs/brand/hero-light.svg" width="100%" alt="Amber, the Crystal web framework. Build the business. Not the boilerplate. Amber, the framework's lead, sits at a desk and holds out a hand. A terminal types amber generate scaffold Pet and shows what it writes: model, migration, controller, schema, views and specs.">
 </picture>
 </a>
-
-<br>
+</p>
 
 <p align="center">
   <picture>
@@ -73,19 +73,19 @@ end
 A bad request never reaches your code:
 
 ```mermaid
-flowchart TD
-    request(["Request"]) --> router["Router"]
-    router --> pipes["Pipes<br/>sessions, CSRF"]
-    pipes --> schema{"Schema"}
+flowchart LR
+    request(["Request"]) --> schema{"Schema"}
     schema -->|fits| action["Your action"]
     schema -->|does not fit| refused["422, with reasons"]
-    action --> page(["Page or JSON"])
+    action ~~~ space[" "]
     classDef step fill:#FFFDF9,stroke:#D9AD7E,color:#211914
     classDef ends fill:#FFC777,stroke:#A93D08,color:#211914
     classDef yours fill:#F47A16,stroke:#A93D08,color:#211914
-    class router,pipes,schema,refused step
-    class request,page ends
+    classDef hidden fill:none,stroke:none
+    class schema,refused step
+    class request ends
     class action yours
+    class space hidden
 ```
 
 ## What's inside
@@ -104,14 +104,14 @@ flowchart TD
 
 ## Speed
 
+<p align="center">
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/speed-phone-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/brand/speed-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/speed-dark.svg">
   <img src="docs/brand/speed-light.svg" width="100%" alt="Requests per second over HTTPS on a $4 server. GET: Kemal 27,548, Amber 27,103, Go net/http 21,577, Node Fastify 11,135, Phoenix 4,784, Rails 1,169. Checked JSON POST: Go net/http 14,629, Kemal 14,030, Amber 12,223, Node Fastify 5,774, Phoenix 2,997, Rails 918.">
 </picture>
-
-<br>
+</p>
 
 Measured December 4, 2026 with 2.0.0&#8209;beta.17: the app `amber new --tls` makes, on DigitalOcean's smallest server (1 vCPU, 512 MB), with TLS 1.3 and 16 connections. Each bar is the median run. [Method, ranges and every result](benchmarks/digitalocean/round28/AC6/RESULTS.md), including where Amber loses.
 

@@ -24,13 +24,19 @@ THEMES = {
                accent: '#A93D08', edge: '#D9AD7E', glow: '#FFC777', glow_alpha: '.55', prompt: '#D95B0A' }
 }.freeze
 
+# One 9-second play. The first frame is already complete, so a browser that
+# holds the animation shows the finished terminal: it clears at 1.6 s, types
+# the command, adds the parts one by one, and rests complete.
+def part_frames(index)
+  shown = 52 + index * 5
+  "@keyframes part-#{index} { 0%, 16% { opacity: 1; transform: none; } 18%, #{shown}% { opacity: 0; transform: translateY(8px); } #{shown + 5}%, 100% { opacity: 1; transform: none; } }"
+end
+
 STYLE = <<~CSS.freeze
-  .typed { animation: typed 2.2s steps(#{COMMAND.size}, end) .6s both; transform-box: fill-box; transform-origin: left center; }
-  .part { animation: part .45s ease-out both; }
-  #{PARTS.each_index.map { |index| ".part-#{index} { animation-delay: #{(3.0 + index * 0.28).round(2)}s; }" }.join(' ')}
-  @keyframes typed { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-  @keyframes part { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { .typed, .part { animation: none; } }
+  .typed { animation: typed 9s 1 both; transform-box: fill-box; transform-origin: left center; }
+  @keyframes typed { 0%, 17.9% { transform: scaleX(1); } 18%, 22% { transform: scaleX(0); animation-timing-function: steps(#{COMMAND.size}, end); } 48%, 100% { transform: scaleX(1); } }
+  #{PARTS.each_index.map { |index| ".part-#{index} { animation: part-#{index} 9s 1 both; } #{part_frames(index)}" }.join("\n  ")}
+  @media (prefers-reduced-motion: reduce) { .typed, .part { animation: none !important; } }
 CSS
 
 # The terminal: a prompt, the command, and one chip for each part it writes.
