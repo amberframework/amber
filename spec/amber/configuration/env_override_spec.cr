@@ -127,6 +127,16 @@ struct SpecOverrideHashConfig
   end
 end
 
+struct SpecOverrideNullableHashConfig
+  include YAML::Serializable
+
+  property urls : Hash(String, String?) = {"primary" => "https://old.example", "backup" => nil}
+  property tags : Array(String?) = ["alpha", nil]
+
+  def initialize
+  end
+end
+
 struct SpecOverrideQuotingHashConfig
   include YAML::Serializable
 
@@ -770,6 +780,31 @@ module Amber::Configuration
             config.custom_configs["spec_override_hash"] = "labels:\n  team: core\n"
             EnvOverride.apply_all(config)
             config.custom(:spec_override_hash, SpecOverrideHashConfig).labels.should eq({"team" => "ops"})
+          end
+        end
+
+        it "overrides Hash(String, String?) keys when the custom section is absent from YAML" do
+          Amber::Configuration.register_custom("spec_override_nullable_hash", SpecOverrideNullableHashConfig.new)
+          vars = {
+            "AMBER_SPEC_OVERRIDE_NULLABLE_HASH_URLS_PRIMARY" => "https://new.example",
+            "AMBER_SPEC_OVERRIDE_NULLABLE_HASH_URLS_EXTRA"   => "https://ignored.example",
+          }
+          with_env(vars) do
+            config = AppConfig.new
+            EnvOverride.apply_all(config)
+            section = config.custom(:spec_override_nullable_hash, SpecOverrideNullableHashConfig)
+            section.urls.should eq({"primary" => "https://new.example", "backup" => nil})
+            section.tags.should eq(["alpha", nil])
+          end
+        end
+
+        it "fills a nil entry in a registered Hash(String, String?) default when absent from YAML" do
+          Amber::Configuration.register_custom("spec_override_nullable_hash_fill", SpecOverrideNullableHashConfig.new)
+          with_env({"AMBER_SPEC_OVERRIDE_NULLABLE_HASH_FILL_URLS_BACKUP" => "https://backup.example"}) do
+            config = AppConfig.new
+            EnvOverride.apply_all(config)
+            section = config.custom(:spec_override_nullable_hash_fill, SpecOverrideNullableHashConfig)
+            section.urls.should eq({"primary" => "https://old.example", "backup" => "https://backup.example"})
           end
         end
 

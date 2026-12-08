@@ -25,7 +25,7 @@ module Amber::Environment
     # V1 format has "host", "port" at the root level.
     def detect_format(yaml_content : String) : Symbol
       parsed = YAML.parse(yaml_content)
-      if parsed["server"]?.try(&.as_h?)
+      if parsed.as_h?.try(&.["server"]?).try(&.as_h?)
         :v2
       else
         :v1

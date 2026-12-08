@@ -114,6 +114,17 @@ describe Amber::Server::BuildHTTPServer do
     end
   end
 
+  it "checks request_slots settings before it builds" do
+    server_settings = settings_for_build
+    {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+      server_settings.request_slots.enabled = true
+    {% end %}
+    server_settings.request_slots.buffer_bytesize = 0
+    expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
+      Amber::Server::BuildHTTPServer.new(AnsweringOkForBuild.new, server_settings).perform
+    end
+  end
+
   # The reproduction from amber#1539: before the fix 200 of 200 idle
   # HTTP/1.1 connections were still held and answered after the quiet,
   # while the HTTP/2 connection was closed.
