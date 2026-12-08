@@ -49,6 +49,17 @@ module Amber
 
       @topic_path : String
 
+      # The topic a socket joined through this instance (`"chat:lobby"`) and
+      # the presence entry sent for that join. `SubscriptionManager` joins
+      # each topic through its own instance, so the leave that follows reaches
+      # the same topic, also when the socket is in several of the channel's
+      # topics, which share one entry in `Presence`.
+      @joined_topic : String?
+      @joined_presence : Hash(String, String)?
+
+      # The message this instance was created to handle.
+      @received_message : Hash(String, JSON::Any)?
+
       abstract def handle_message(client_socket, msg)
 
       # Authorization happens here: raise `Amber::WebSockets::JoinRefused`
@@ -100,7 +111,7 @@ module Amber
       # `on_error` and the socket stays joined, as before.
       #
       # :nodoc:
-      def error_refusing_join(client_socket, message) : Exception?
+      def error_refusing_join(client_socket, message, topic : String = @topic_path) : Exception?
         begin
           handle_joined(client_socket, message)
         rescue ex : Exception
@@ -108,7 +119,8 @@ module Amber
           return ex
         end
         begin
-          track_presence(client_socket)
+          @joined_topic = topic
+          track_presence(client_socket, topic)
           after_join(client_socket)
         rescue ex : Exception
           on_error(ex, client_socket)
@@ -131,6 +143,7 @@ module Amber
         if client_socket = ClientSockets.client_sockets[client_socket_id]?
           # Create a temporary channel instance to handle the message
           channel = new(topic_path)
+          channel.remember_received_message(message)
           channel.handle_message(client_socket, message)
         end
       end
@@ -151,14 +164,31 @@ module Amber
           "topic"   => channel_topic,
           "payload" => payload,
         }
-        subscribers = ClientSockets.get_subscribers_for_topic(channel_topic)
-        subscribers.each_value do |client_socket|
-          begin
-            client_socket.socket.send(message.to_json)
-          rescue ex : IO::Error
-            Log.error(exception: ex) { "Failed to broadcast to socket #{client_socket.id}" }
+        send_to_subscribers(channel_topic, message.to_json)
+      end
+
+      # Sends *json* to every subscriber of *topic*. A subscriber whose send
+      # fails (a closed socket, or an HTTP/2 stream reset after its client
+      # took no bytes for the write timeout) is logged and skipped; the others
+      # still receive it. The errors are the ones `ClientSocket#beat` rescues:
+      # a TLS socket raises `Beryl::TLS::Error`, which is not an `IO::Error`.
+      #
+      # :nodoc:
+      def self.send_to_subscribers(topic, json : String) : Nil
+        {% begin %}
+          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
+          ClientSockets.get_subscribers_for_topic(topic).each_value do |subscriber|
+            begin
+              subscriber.socket.send(json)
+            rescue ex : {{wire_errors}}
+              Log.error(exception: ex) { "Failed to send to socket #{subscriber.id} on #{topic}" }
+            end
           end
-        end
+        {% end %}
+      end
+
+      private def send_to_subscribers(topic, json : String) : Nil
+        Channel.send_to_subscribers(topic, json)
       end
 
       # Returns the list of currently present sockets in this channel's topic.
@@ -195,25 +225,68 @@ module Amber
         end
       end
 
-      # Sends *message* to all subscribing clients belonging to this channel
-      # by using the rebroadcast functionality that sends to all subscribers
-      def broadcast!(message, topic = @topic_path)
-        rebroadcast!(message)
+      # Sends *message* to the subscribers of a topic; the same as
+      # `#rebroadcast!`.
+      def broadcast!(message, topic = nil)
+        rebroadcast!(message, topic)
       end
 
-      def rebroadcast!(message, topic = @topic_path)
-        case message
-        when Hash
-          # Use the existing rebroadcast functionality for hash messages
+      # Sends *message* to the topic the channel names in *topic*, or, without
+      # one, to the topic the sender joined (`"chat:lobby"`).
+      #
+      # Given the message `handle_message` received and no *topic*, it sends
+      # that message as it is. Any other JSON value becomes the `payload` of a
+      # `"message"` event.
+      #
+      # Outside a join or a message, as in `ChatChannel.new("chat")`, there is
+      # no sender, so pass the topic.
+      #
+      # ```
+      # def handle_message(client_socket, message)
+      #   rebroadcast!(message)
+      #   rebroadcast!(message["payload"], "chat:archive")
+      # end
+      # ```
+      def rebroadcast!(message, topic = nil)
+        destination = topic || @joined_topic || @topic_path
+        if topic.nil? && received_message?(message)
+          send_to_subscribers(destination, message.to_json)
+        elsif topic.nil? && message.is_a?(Hash) && !message.is_a?(Hash(String, JSON::Any))
           internal_rebroadcast!(message)
         else
-          # For other message types, convert to the expected format
           formatted_message = {
             "event"   => "message",
-            "topic"   => topic,
+            "topic"   => destination,
             "payload" => message,
           }
           internal_rebroadcast!(formatted_message)
+        end
+      end
+
+      # Keeps the message a socket sent and the topic it sent it on.
+      # `SubscriptionManager` dispatches a message only on a topic the socket
+      # has joined.
+      protected def remember_received_message(message : JSON::Any) : Nil
+        received_message = message.as_h?
+        return unless received_message
+
+        @received_message = received_message
+        @joined_topic = received_message["topic"]?.try(&.as_s?)
+      end
+
+      # Whether *message* is the very message this instance received, as
+      # `JSON::Any` or as its Hash.
+      private def received_message?(message) : Bool
+        received_message = @received_message
+        return false unless received_message
+
+        if message.is_a?(JSON::Any)
+          message_hash = message.as_h?
+          !message_hash.nil? && received_message.same?(message_hash)
+        elsif message.is_a?(Hash(String, JSON::Any))
+          received_message.same?(message)
+        else
+          false
         end
       end
 
@@ -252,63 +325,52 @@ module Amber
 
       # Rebroadcast this message to all subscribers of the channel
       # example message: {"event" => "message", "topic" => "rooms:123", "subject" => "msg:new", "payload" => {"message" => "hello"}}
-      #
-      # A subscriber whose send fails (a closed socket, or an HTTP/2 stream
-      # reset after its client took no bytes for the write timeout) is
-      # logged and skipped; the others still receive the message.
       protected def internal_rebroadcast!(message)
-        subscribers = ClientSockets.get_subscribers_for_topic(message["topic"])
-        json = message.to_json
-        subscribers.each_value do |subscriber|
-          begin
-            subscriber.socket.send(json)
-          rescue ex : IO::Error
-            Log.error(exception: ex) { "Failed to rebroadcast to socket #{subscriber.id}" }
-          end
-        end
+        send_to_subscribers(message["topic"], message.to_json)
       end
 
-      # Tracks a client socket's presence in this channel topic and broadcasts
-      # a presence_diff event to all subscribers.
-      private def track_presence(client_socket)
+      # Tracks a client socket's presence in this channel and sends a
+      # presence_diff event to the subscribers of *topic*, the topic it joined.
+      private def track_presence(client_socket, topic : String)
         metadata = {
           "socket_id" => client_socket.id,
           "joined_at" => Time.utc.to_rfc3339,
         }
 
         Presence.track(@topic_path, client_socket.id, metadata)
-        broadcast_presence_diff(joins: {client_socket.id => metadata}, leaves: Hash(String, Hash(String, String)).new)
+        @joined_presence = metadata
+        broadcast_presence_diff(topic, joins: {client_socket.id => metadata}, leaves: Hash(String, Hash(String, String)).new)
       end
 
-      # Removes a client socket's presence from this channel topic and broadcasts
-      # a presence_diff event to all subscribers.
+      # Removes a client socket's presence from this channel and sends a
+      # presence_diff event to the subscribers of the topic it joined through
+      # this instance.
       private def untrack_presence(client_socket)
         removed_metadata = Presence.untrack(@topic_path, client_socket.id)
+        joined_presence = @joined_presence
+        @joined_presence = nil
+        if joined_presence && joined_presence["socket_id"] == client_socket.id
+          removed_metadata = joined_presence
+        end
 
         unless removed_metadata.empty?
-          broadcast_presence_diff(joins: Hash(String, Hash(String, String)).new, leaves: {client_socket.id => removed_metadata})
+          broadcast_presence_diff(@joined_topic || @topic_path, joins: Hash(String, Hash(String, String)).new, leaves: {client_socket.id => removed_metadata})
         end
       end
 
-      # Broadcasts a presence_diff event containing joins and leaves to all channel subscribers.
-      private def broadcast_presence_diff(joins : Hash(String, Hash(String, String)), leaves : Hash(String, Hash(String, String)))
+      # Sends a presence_diff event with the joins and leaves to the
+      # subscribers of *topic*.
+      private def broadcast_presence_diff(topic : String, joins : Hash(String, Hash(String, String)), leaves : Hash(String, Hash(String, String)))
         message = {
           "event"   => "presence_diff",
-          "topic"   => @topic_path,
+          "topic"   => topic,
           "payload" => {
             "joins"  => joins,
             "leaves" => leaves,
           },
         }
 
-        subscribers = ClientSockets.get_subscribers_for_topic(@topic_path)
-        subscribers.each_value do |subscriber|
-          begin
-            subscriber.socket.send(message.to_json)
-          rescue ex : IO::Error
-            Log.error(exception: ex) { "Failed to send presence_diff to socket #{subscriber.id}" }
-          end
-        end
+        send_to_subscribers(topic, message.to_json)
       end
     end
   end
