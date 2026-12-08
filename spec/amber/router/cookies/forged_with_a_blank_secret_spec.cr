@@ -42,18 +42,22 @@ private module ForgedCookie
   end
 end
 
-# Runs the block with *secret* configured and *previous_secrets* in rotation.
+# Runs the block with *secret* configured, *previous_secrets* in rotation and
+# the session in a signed cookie, whatever store earlier specs left behind.
 private def with_secrets(secret : String, previous_secrets : Array(String), &) : Nil
   settings = Amber.settings
   earlier_secret = settings.server.secret_key_base
   earlier_previous_secrets = settings.previous_secrets
+  earlier_session_config = settings.session_config
   settings.secret_key_base = secret
   settings.previous_secrets = previous_secrets
+  settings.session = {"key" => "amber.session", "store" => "signed_cookie", "expires" => 0, "adapter" => "memory"}
   begin
     yield
   ensure
     settings.secret_key_base = earlier_secret
     settings.previous_secrets = earlier_previous_secrets
+    settings.session = earlier_session_config
   end
 end
 
