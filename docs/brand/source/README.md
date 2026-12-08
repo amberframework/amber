@@ -5,6 +5,8 @@ Every picture in the repository's README is an SVG built by the Ruby scripts her
 | Art file | Made from | How |
 |---|---|---|
 | `desk.webp` | amberframework.org `app/assets/characters/amber-hero-desk-transparent-higgsfield.webp` | 1100 px wide, WebP quality 88 |
+| `desk-dark.webp` | the same file, after `clean_cutout.sh` | 1100 px wide, WebP quality 88 |
+| `first-page.jpg` | a capture of a new app's first page at 1200x760, 2x | 1800 px wide, JPEG quality 88 |
 | `face-amber.jpg`, `face-grant.jpg`, `face-gemma.jpg` | amberframework.org `app/assets/characters/*-id-original-studio.webp` | cropped to the head, 300 px |
 | `face-mica.jpg`, `face-beryl.jpg` | the Amberverse canon's `*-id-original-studio.png` | cropped to the head, 300 px |
 

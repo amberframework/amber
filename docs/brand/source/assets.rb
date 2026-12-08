@@ -100,8 +100,38 @@ def crew_card(palette, file, name, job)
   svg_open(240, 300, "#{name}: #{job}", "Portrait of #{name}, from the Amber crew.") + parts.join("\n") + '</svg>'
 end
 
+# The path of one request: a box per stop, with the 422 branch below.
+def request_path(palette, phone)
+  width, height, size = phone ? [720, 640, 30] : [1280, 270, 24]
+  # name, sub-line, left, top, width, height, fill, text color
+  stops = if phone
+            [['Request', nil, 220, 36, 280, 84, :ends], ['Schema', 'Does it fit?', 180, 190, 360, 124, :step],
+             ['Your action', 'Checked and typed', 30, 430, 320, 150, :yours], ['422', 'With the reasons', 370, 430, 320, 150, :step]]
+          else
+            [['Request', nil, 56, 93, 220, 84, :ends], ['Schema', 'Does it fit?', 416, 80, 280, 110, :step],
+             ['Your action', 'Checked and typed', 884, 24, 340, 100, :yours], ['422', 'With the reasons', 884, 146, 340, 100, :step]]
+          end
+  fills = { ends: ['#FFC777', '#211914'], yours: [palette[:series], '#211914'], step: [palette[:bar_track], palette[:text]] }
+  lines = phone ? ['M360 120V182', 'M270 314V350Q270 372 248 372H212Q190 372 190 394V422', 'M450 314V350Q450 372 472 372H508Q530 372 530 394V422'] :
+                  ['M276 135H406', 'M696 110H770Q792 110 792 92Q792 74 814 74H874', 'M696 160H770Q792 160 792 178Q792 196 814 196H874']
+  labels = phone ? [['Yes', 130, 366], ['No', 590, 366]] : [['Yes', 838, 56], ['No', 838, 228]]
+  body = [%(<defs><marker id="tip" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1l7 4-7 4z" fill="#{palette[:accent]}"/></marker></defs>)]
+  body << %(<rect x=".75" y=".75" width="#{width - 1.5}" height="#{height - 1.5}" rx="22" fill="#{palette[:panel]}" stroke="#{palette[:panel_edge]}" stroke-width="1.5"/>)
+  lines.each { |line| body << %(<path d="#{line}" fill="none" stroke="#{palette[:accent]}" stroke-width="2.5" marker-end="url(#tip)"/>) }
+  labels.each { |label, x, y| body << text_at('Manrope-700', size * 0.8, 0, label, left: x, baseline: y, fill: palette[:muted], anchor: :middle) }
+  stops.each do |label, note, left, top, box_width, box_height, kind|
+    fill, color = fills.fetch(kind)
+    middle = top + box_height / 2.0
+    body << %(<rect x="#{left}" y="#{top}" width="#{box_width}" height="#{box_height}" rx="#{kind == :ends ? box_height / 2 : 16}" fill="#{fill}"/>)
+    body << text_at('Fraunces-600', size * 1.25, 0, label, left: left + box_width / 2.0, baseline: (middle + (note ? -size * 0.1 : size * 0.4)).round(1), fill: color, anchor: :middle)
+    body << text_at('Manrope-600', size * 0.83, 0, note, left: left + box_width / 2.0, baseline: (middle + size * 1.1).round(1), fill: color, anchor: :middle) if note
+  end
+  svg_open(width, height, 'The path of a request', 'A request meets the schema. If it fits, your action runs with checked, typed values. If it does not fit, Amber answers 422 with the reasons.') + body.join("\n") + '</svg>'
+end
+
 { 'light' => LIGHT, 'dark' => DARK }.each do |name, palette|
   files = { 'badges' => badges(palette, [5], 12.5), 'badges-phone' => badges(palette, [3, 2], 12.5),
+            'request' => request_path(palette, false), 'request-phone' => request_path(palette, true),
             'speed' => speed(palette, false), 'speed-phone' => speed(palette, true) }
   CREW.each { |file, crew_name, job| files["crew-#{file}"] = crew_card(palette, file, crew_name, job) }
   files.each { |file, svg| File.write(File.join(OUT, "#{file}-#{name}.svg"), svg + "\n") }
@@ -116,8 +146,16 @@ ICONS = {
   'mail' => '<rect x="3.500" y="5.500" width="17" height="13" rx="2"/><path d="M4.500 7.500L12 13l7.500-5.500"/>',
   'sockets' => '<path d="M4 5.500h16v10.500h-9L7 19.500V16H4z"/><path d="M8 9.500h8M8 12.500h5"/>',
   'tests' => '<path d="M9 3.500h6M10 3.500v6L5 18a1.700 1.700 0 0 0 1.500 2.500h11A1.700 1.700 0 0 0 19 18l-5-8.500v-6M7.500 15h9"/>',
+  'read' => '<path d="M12 6.500C10 5 7 4.500 3.500 4.800v13.400c3.500-.3 6.500.2 8.500 1.700 2-1.500 5-2 8.500-1.700V4.800C17 4.500 14 5 12 6.500zM12 6.500v13.400"/>',
+  'build' => '<path d="M8.500 7L3.500 12l5 5M15.500 7l5 5-5 5M13.500 4.500l-3 15"/>',
+  'manners' => '<path d="M12 20C6.500 16 3.500 12.800 3.500 9.200A4.400 4.400 0 0 1 12 7.400a4.400 4.400 0 0 1 8.500 1.800C20.500 12.800 17.500 16 12 20z"/>',
   'models' => '<ellipse cx="12" cy="6" rx="7.500" ry="2.800"/><path d="M4.500 6v12c0 1.500 3.400 2.800 7.500 2.800s7.500-1.300 7.500-2.800V6M4.500 12c0 1.500 3.400 2.800 7.500 2.800s7.500-1.300 7.500-2.800"/>'
 }.freeze
 ICONS.each do |name, shapes|
   File.write(File.join(OUT, "icon-#{name}.svg"), %(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#E5690F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">#{shapes}</svg>\n))
 end
+
+# The first page of a new app, in the same rounded frame as the rest of the art.
+SCREEN = File.join(ART, 'first-page.jpg') # 1800x1140
+File.write(File.join(OUT, 'first-page.svg'), svg_open(1200, 760, 'The first page of a new Amber app', 'A web page that says: Your new idea starts here.') +
+  %(<defs><clipPath id="frame"><rect width="1200" height="760" rx="20"/></clipPath></defs><image width="1200" height="760" clip-path="url(#frame)" href="#{data_uri(SCREEN)}"/><rect x="1" y="1" width="1198" height="758" rx="19.5" fill="none" stroke="#D9AD7E" stroke-width="2"/></svg>\n))

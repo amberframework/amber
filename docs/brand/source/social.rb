@@ -10,7 +10,7 @@ palette = LIGHT
 svg = svg_open(1280, 640, 'Amber: build the business, not the boilerplate',
                'Amber, the framework\'s lead, at a desk with a laptop, holding out a hand, beside the words: Amber, build the business, not the boilerplate.') + <<~SVG
   <defs><radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="940" cy="290" r="480"><stop offset="0" stop-color="#FFC777" stop-opacity=".6"/><stop offset="1" stop-color="#FFC777" stop-opacity="0"/></radialGradient>
-  <linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="500" x2="600" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
+  <linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="600" x2="760" y1="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
   <mask id="desk"><rect width="1280" height="640" fill="url(#fade)"/></mask></defs>
   <rect width="1280" height="640" fill="#{palette[:ground]}"/><rect width="1280" height="640" fill="url(#glow)"/>
   <g mask="url(#desk)"><image x="290" y="-14" width="1010" height="678" href="#{data_uri(File.join(ART, 'desk.webp'))}"/></g>

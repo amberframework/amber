@@ -1,15 +1,16 @@
 #!/usr/bin/ruby
 # Builds the animated README banner, in light and dark, for a wide page
-# (hero-*.svg, 1280x440) and for a phone (hero-phone-*.svg, 720x930).
+# (hero-*.svg, 1280x440) and for a phone (hero-phone-*.svg, 720x990).
 # The terminal types one real command, then shows what that command writes.
-# It loops slowly and rests on the finished state.
+# It plays four times, slowly, and rests on the finished state.
 # Usage: hero.rb <art-dir> <out-dir>
 require_relative 'amber_kit'
 include AmberKit
 
 ART = ARGV[0] or abort 'usage: hero.rb <art-dir> <out-dir>'
 OUT = ARGV[1] or abort 'usage: hero.rb <art-dir> <out-dir>'
-AMBER = data_uri(File.join(ART, 'desk.webp')) # 1100x738, transparent
+# 1100x738, transparent. The dark one has its hair edges cleaned (clean_cutout.sh).
+AMBER = { '#FFF9EF' => data_uri(File.join(ART, 'desk.webp')), '#241A15' => data_uri(File.join(ART, 'desk-dark.webp')) }.freeze
 
 COMMAND = 'amber generate scaffold Pet name:string species:string'.freeze
 PARTS = %w[Model Migration Controller Schema Views Specs].freeze # what the scaffold generator writes
@@ -24,7 +25,7 @@ THEMES = {
                accent: '#A93D08', edge: '#D9AD7E', glow: '#FFC777', glow_alpha: '.55', prompt: '#D95B0A' }
 }.freeze
 
-# A 14-second loop that mostly rests. The first frame is already complete, so a browser that
+# A 14-second play that mostly rests, four times over. The first frame is already complete, so a browser that
 # holds the animation shows the finished terminal: it clears at 2.5 s, types
 # the command, adds the parts one by one, and rests complete.
 def part_frames(index)
@@ -33,9 +34,9 @@ def part_frames(index)
 end
 
 STYLE = <<~CSS.freeze
-  .typed { animation: typed 14s infinite both; transform-box: fill-box; transform-origin: left center; }
+  .typed { animation: typed 14s 4 both; transform-box: fill-box; transform-origin: left center; }
   @keyframes typed { 0%, 17.9% { transform: scaleX(1); } 18%, 22% { transform: scaleX(0); animation-timing-function: steps(#{COMMAND.size}, end); } 38%, 100% { transform: scaleX(1); } }
-  #{PARTS.each_index.map { |index| ".part-#{index} { animation: part-#{index} 14s infinite both; } #{part_frames(index)}" }.join("\n  ")}
+  #{PARTS.each_index.map { |index| ".part-#{index} { animation: part-#{index} 14s 4 both; } #{part_frames(index)}" }.join("\n  ")}
   @media (prefers-reduced-motion: reduce) { .typed, .part { animation: none !important; } }
 CSS
 
@@ -105,7 +106,7 @@ def wide(theme)
   # The card's lower edge would cut the mug on the desk in half, so the mask leaves the mug out.
   mug = '<rect x="700" y="402" width="157" height="60" fill="#000"/>'
   open_svg(1280, 440, theme, 730, 815, [1030, 190, 360], hidden: mug) + <<~SVG + close_svg(1280, 440, theme)
-    <g mask="url(#desk)"><image x="512" y="4" width="790" height="530" href="#{AMBER}"/></g>
+    <g mask="url(#desk)"><image x="512" y="4" width="790" height="530" href="#{AMBER.fetch(theme[:ground])}"/></g>
     #{text_at('Manrope-800', 14.5, 0.13, 'THE CRYSTAL WEB FRAMEWORK', left: left + 2, baseline: 54, fill: theme[:accent])}
     #{text_at('Fraunces-700', 92, -0.01, 'Amber', left: left - 2, baseline: 138, fill: theme[:text])}
     #{text_at('Fraunces-600', 46, -0.005, 'Build the business.', left: left, baseline: 204, fill: theme[:text])}
@@ -116,14 +117,15 @@ end
 
 def phone(theme)
   left = 40
-  open_svg(720, 930, theme, 20, 110, [420, 200, 400]) + <<~SVG + close_svg(720, 930, theme)
-    <g mask="url(#desk)"><image x="-190" y="8" width="910" height="610" href="#{AMBER}"/></g>
-    <rect y="400" width="720" height="530" fill="#{theme[:ground]}"/>
+  open_svg(720, 990, theme, 20, 110, [420, 200, 400]) + <<~SVG + close_svg(720, 990, theme)
+    <g mask="url(#desk)"><image x="-190" y="8" width="910" height="610" href="#{AMBER.fetch(theme[:ground])}"/></g>
+    <rect y="400" width="720" height="590" fill="#{theme[:ground]}"/>
     <rect y="399" width="720" height="2" fill="#{theme[:edge]}"/>
-    #{text_at('Fraunces-700', 112, -0.01, 'Amber', left: left - 2, baseline: 506, fill: theme[:text])}
-    #{text_at('Fraunces-600', 60, -0.005, 'Build the business.', left: left, baseline: 586, fill: theme[:text])}
-    #{text_at('Fraunces-600', 60, -0.005, 'Not the boilerplate.', left: left, baseline: 652, fill: theme[:text])}
-    #{terminal(theme, left: left, top: 684, width: 640, height: 212, command_lines: ['amber generate scaffold Pet'], size: 31, line_height: 0, chip_size: 24, chip_height: 42, rows: [3, 3])}
+    #{text_at('Manrope-800', 24, 0.11, 'THE CRYSTAL WEB FRAMEWORK', left: left + 2, baseline: 456, fill: theme[:accent])}
+    #{text_at('Fraunces-700', 112, -0.01, 'Amber', left: left - 2, baseline: 566, fill: theme[:text])}
+    #{text_at('Fraunces-600', 60, -0.005, 'Build the business.', left: left, baseline: 646, fill: theme[:text])}
+    #{text_at('Fraunces-600', 60, -0.005, 'Not the boilerplate.', left: left, baseline: 712, fill: theme[:text])}
+    #{terminal(theme, left: left, top: 744, width: 640, height: 212, command_lines: ['amber generate scaffold Pet'], size: 31, line_height: 0, chip_size: 24, chip_height: 42, rows: [3, 3])}
   SVG
 end
 

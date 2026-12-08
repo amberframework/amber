@@ -27,8 +27,8 @@
 
 ```bash
 brew install amberframework/amber_cli/amber_cli
-amber new my_app --type web
-cd my_app
+amber new pet_tracker --type web
+cd pet_tracker
 amber generate scaffold Pet name:string:required species:string:required adopted:bool
 amber database migrate
 amber watch
@@ -38,11 +38,11 @@ Open <http://localhost:3000> for your first page, and `/pets` for the feature yo
 
 > [!IMPORTANT]
 > **Amber 2.0.0-beta.19 is a beta.** Use it to try Amber and for new projects that can take breaking changes. Wait for the final release before you run production on it.
-> Check that your app's `shard.lock` lists `amber` at 2.0.0-beta.19. If it lists an older one, [move it up](docs/getting-started.md#create-the-application).
+> A new app can start one beta behind: [get the newest one](docs/getting-started.md#create-the-application).
 
 [Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md)
 
-<img src="docs/img/first-page.jpg" width="100%" alt="The first page of a new Amber app in a browser. It says: Your new idea starts here. A card lists the first edits to make.">
+<img src="docs/brand/first-page.svg" width="100%" alt="The first page of a new Amber app in a browser. It says: Your new idea starts here. A card lists the first edits to make.">
 
 <p align="center"><i>The first page of a new app, straight from <code>amber new</code>.</i></p>
 
@@ -72,33 +72,26 @@ end
 
 A bad request never reaches your code:
 
-```mermaid
-flowchart LR
-    request(["Request"]) --> schema{"Schema"}
-    schema -->|fits| action["Your action"]
-    schema -->|does not fit| refused["422, with reasons"]
-    action ~~~ space[" "]
-    classDef step fill:#FFFDF9,stroke:#D9AD7E,color:#211914
-    classDef ends fill:#FFC777,stroke:#A93D08,color:#211914
-    classDef yours fill:#F47A16,stroke:#A93D08,color:#211914
-    classDef hidden fill:none,stroke:none
-    class schema,refused step
-    class request ends
-    class action yours
-    class space hidden
-```
+<p align="center">
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/request-phone-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/brand/request-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/request-dark.svg">
+  <img src="docs/brand/request-light.svg" width="100%" alt="A request meets the schema. If it fits, your action runs with checked, typed values. If it does not fit, Amber answers 422 with the reasons.">
+</picture>
+</p>
 
 ## What's inside
 
-| | What you get | Guide |
-|---|---|---|
-| <img src="docs/brand/icon-routes.svg" width="24" alt=""> | Routes, controllers and ECR views | [Routing](docs/guides/routing.md) |
-| <img src="docs/brand/icon-schemas.svg" width="24" alt=""> | Requests checked before your code runs | [Schemas](docs/guides/schema-api.md) |
-| <img src="docs/brand/icon-jobs.svg" width="24" alt=""> | Background jobs with retries | [Jobs](docs/guides/background-jobs.md) |
-| <img src="docs/brand/icon-mail.svg" width="24" alt=""> | Email over SMTP | [Mailer](docs/guides/mailer.md) |
-| <img src="docs/brand/icon-sockets.svg" width="24" alt=""> | Live updates over WebSockets | [WebSockets](docs/guides/websockets.md) |
-| <img src="docs/brand/icon-tests.svg" width="24" alt=""> | Test helpers for requests and sockets | [Testing](docs/guides/testing.md) |
-| <img src="docs/brand/icon-models.svg" width="24" alt=""> | Models and migrations, through Grant and Micrate | [Models](https://amberframework.org/docs/v2/guides/models/grant) |
+| What you get | Guide |
+|---|---|
+| <img src="docs/brand/icon-routes.svg" width="22" height="22" align="top" alt="">&nbsp; Routes, controllers and ECR views | [Routing](docs/guides/routing.md) |
+| <img src="docs/brand/icon-schemas.svg" width="22" height="22" align="top" alt="">&nbsp; Requests checked before your code runs | [Schemas](docs/guides/schema-api.md) |
+| <img src="docs/brand/icon-jobs.svg" width="22" height="22" align="top" alt="">&nbsp; Background jobs with retries | [Jobs](docs/guides/background-jobs.md) |
+| <img src="docs/brand/icon-mail.svg" width="22" height="22" align="top" alt="">&nbsp; Email over SMTP | [Mailer](docs/guides/mailer.md) |
+| <img src="docs/brand/icon-sockets.svg" width="22" height="22" align="top" alt="">&nbsp; Live updates over WebSockets | [WebSockets](docs/guides/websockets.md) |
+| <img src="docs/brand/icon-tests.svg" width="22" height="22" align="top" alt="">&nbsp; Test helpers for requests and sockets | [Testing](docs/guides/testing.md) |
+| <img src="docs/brand/icon-models.svg" width="22" height="22" align="top" alt="">&nbsp; Models and migrations, through Grant and Micrate | [Models](https://amberframework.org/docs/v2/guides/models/grant) |
 
 **In preview:** sign-in generators and native apps. **On the roadmap:** [see what's next](https://amberframework.org/roadmap/).
 
@@ -125,14 +118,19 @@ Measured December 4, 2026 with 2.0.0&#8209;beta.17: the app `amber new --tls` ma
   <a href="https://github.com/amberframework/beryl"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/crew-beryl-dark.svg"><img src="docs/brand/crew-beryl-light.svg" width="156" alt="Beryl: keeps it safe"></picture></a>
 </p>
 
-Each one is a library Amber works with. Your coding agent can join too: every new app comes with Amber's guides and connects Claude Code and Codex to `amber-lsp`. [Set up your tools](https://github.com/amberframework/amber_cli/blob/main/docs/ONBOARDING.md) · [How Amber embraces AI](docs/how-amber-embraces-ai.md)
+Amber leads. The others are the libraries behind your app.
+
+Your coding agent can join too. Every new app comes with Amber's guides and connects Claude Code and Codex to `amber-lsp`. [Set up your tools](https://github.com/amberframework/amber_cli/blob/main/docs/ONBOARDING.md) · [How Amber embraces AI](docs/how-amber-embraces-ai.md)
 
 ## Join in
 
-- **Ask:** [Discord](https://discord.gg/vwvP5zakSn) or [Discussions](https://github.com/amberframework/amber/discussions)
-- **Read:** [Amber V2 documentation](https://amberframework.org/docs/v2)
-- **Build:** [Contributing guide](.github/CONTRIBUTING.md), with pull requests to `v2-dev`
-- **Our manners:** [Code of conduct](.github/CODE_OF_CONDUCT.md) and [Amber's philosophy](.github/AMBER_PHILOSOPHY.md)
+<img src="docs/brand/icon-sockets.svg" width="22" height="22" align="top" alt="">&nbsp; **Ask:** [Discord](https://discord.gg/vwvP5zakSn) or [Discussions](https://github.com/amberframework/amber/discussions)
+
+<img src="docs/brand/icon-read.svg" width="22" height="22" align="top" alt="">&nbsp; **Read:** [Amber V2 documentation](https://amberframework.org/docs/v2)
+
+<img src="docs/brand/icon-build.svg" width="22" height="22" align="top" alt="">&nbsp; **Build:** [Contributing guide](.github/CONTRIBUTING.md), with pull requests to `v2-dev`
+
+<img src="docs/brand/icon-manners.svg" width="22" height="22" align="top" alt="">&nbsp; **Our manners:** [Code of conduct](.github/CODE_OF_CONDUCT.md) and [Amber's philosophy](.github/AMBER_PHILOSOPHY.md)
 
 > [!CAUTION]
 > **Found a security problem?** [Report it privately](https://github.com/amberframework/amber/security/advisories/new), so it can be fixed before it is public.
