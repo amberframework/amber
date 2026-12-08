@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **`Amber::Testing` helpers and the testing guide work as documented
+  (#1570).** `ContextBuilder#header` keeps earlier values for the same
+  header name with `@headers.add` instead of overwriting them, so
+  `json_body` followed by `header("Content-Type", ...)` sends two values.
+  `TestWebSocket` and `create_test_socket` route registered socket paths
+  through `Amber::Server.handler` so route constraints and the handshake
+  checks run as in production, leave `Amber::Server.router.socket_routes`
+  unchanged, accept an explicit `socket_class`, forward the full path and
+  query string, and synchronize `list_of_received_messages` so it returns
+  a copy. `build_controller` accepts both `(Controller, :action, method,
+  path)` and `(Controller, method, path)`. `require "amber/testing"` now
+  loads Amber and `http/web_socket` itself, and `docs/guides/testing.md`
+  includes helper modules at the top level with a runnable WebSocket
+  channel example.
+  Thanks to @renich (#1592).
+
 ## 2.0.0-beta.20 (2026-12-08)
 
 Amber 2.0.0-beta.20 moves to Beryl 0.2.10 and Mica 0.10.2. Grant 0.31.1 is
