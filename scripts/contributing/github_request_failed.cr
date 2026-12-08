@@ -14,5 +14,11 @@ module Contributing
     def not_found? : Bool
       status_code == 404
     end
+
+    # Returns true when GitHub answered that the repository has no such
+    # issue: moved to another repository (301), not found (404) or deleted (410).
+    def issue_moved_or_missing? : Bool
+      status_code.in?(301, 404, 410)
+    end
   end
 end

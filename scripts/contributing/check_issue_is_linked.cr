@@ -3,13 +3,13 @@ require "./github/issue"
 require "./linked_issues_in_description"
 
 module Contributing
-  # Gate: the description closes at least one open issue of this
+  # Status: the description closes at least one open issue of this
   # repository, or states on a "No issue:" line why none applies.
   class CheckIssueIsLinked
     CONTEXT = "contributor-process/issue-linked"
 
-    # *issues_by_number* holds each linked number's issue, or nil when GitHub
-    # has no issue or pull request with that number.
+    # *issues_by_number* holds each linked number's issue, or nil when this
+    # repository has none with that number (never opened, moved or deleted).
     def initialize(@linked_issues : LinkedIssuesInDescription, @issues_by_number : Hash(Int32, Github::Issue?))
     end
 
@@ -34,7 +34,7 @@ module Contributing
       @linked_issues.list_of_issue_numbers.each do |issue_number|
         issue = @issues_by_number[issue_number]?
         if issue.nil?
-          list_of_problems << "##{issue_number} does not exist in this repository: link the issue this pull request fixes."
+          list_of_problems << "##{issue_number} does not exist in this repository (it may have been moved or deleted): link the issue this pull request fixes."
         elsif issue.thread_of_a_pull_request?
           list_of_problems << "##{issue_number} is a pull request, not an issue: link the issue it and this pull request work on."
         elsif !issue.open?

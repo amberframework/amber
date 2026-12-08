@@ -51,7 +51,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
-      - name: Gates on this pull request (statuses printed, not set)
+      - name: Statuses for this pull request (printed, not set)
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" check-gates --dry-run'

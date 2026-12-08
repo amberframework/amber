@@ -27,8 +27,14 @@ module ContributingSpec
     # Every issue number read, in order.
     getter list_of_issue_numbers_read = [] of Int32
 
+    # The error status GitHub answers with for an issue, by issue number.
+    getter failing_status_codes_by_issue_number = {} of Int32 => Int32
+
     def issue(number : Int32) : Contributing::Github::Issue
       list_of_issue_numbers_read << number
+      if status_code = failing_status_codes_by_issue_number[number]?
+        raise Contributing::GithubRequestFailed.new(status_code, "GET issue #{number} answered #{status_code}")
+      end
       issues_by_number[number]? || raise Contributing::GithubRequestFailed.new(404, "GET issue #{number} answered 404")
     end
 

@@ -1,6 +1,6 @@
 # 0002. A claim lapses after 7 quiet days and 7 more days after a public question
 
-Date: 2026-12-08. Pull request: the one that adds `scripts/contributing/claim_rules.cr`. Issue: None (the project lead's request of 2026-12-08 to enforce the contributor process).
+Date: 2026-12-08. Pull request: the one that adds `scripts/contributing/claim_rules.cr`. Issue: None (the project lead's request of 2026-12-08 to automate the contributor process).
 
 ## What was chosen
 A claim is the issue's assignee plus the `claimed` label, set by a `/claim` comment. Once a day, for each holder of an open `claimed` issue: when 7 days pass with no comment from the holder on the issue and no update to a pull request of theirs that links it (counted from the claim), a workflow comments on the issue asking whether they are still working on it. When 7 more days pass after that question with no such activity, it unassigns them, removes the label if nobody else holds the issue, and says so on the issue. The values live in `Contributing::ClaimRules` (`DAYS_BEFORE_THE_QUESTION = 7`, `DAYS_AFTER_THE_QUESTION = 7`).

@@ -30,7 +30,7 @@ module Contributing
       blob = "https://github.com/#{@repository}/blob/v2-dev"
       <<-MARKDOWN
       #{MARKER}
-      **Welcome, and thank you.** Five contributor-process checks run on every pull request to `v2-dev`, beside CI. Each must pass before a merge, and each says what to do next: read them with `gh pr checks #{@pull_request_number} -R #{@repository}`.
+      **Welcome, and thank you.** Five contributor-process checks run on every pull request to `v2-dev`, beside CI. They tell you what is still missing and what to do next; a person decides the merge. Read them with `gh pr checks #{@pull_request_number} -R #{@repository}`.
 
       - `#{CheckDescriptionHasEverySection::CONTEXT}`: every section of the [pull request template](#{blob}/.github/pull_request_template.md) filled in ("None" where nothing applies), with the current `rules_version`.
       - `#{CheckIssueIsLinked::CONTEXT}`: `Closes #N` under Issue, or a line `No issue: <why>`.

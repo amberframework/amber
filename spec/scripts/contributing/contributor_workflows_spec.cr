@@ -87,6 +87,12 @@ describe "contributor-process workflows" do
     text.should contain %(contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
   end
 
+  it "skips an edit of the title alone, and runs for an edit of the description or the target branch" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    condition = text.partition("  check-gates:\n")[2].partition("    runs-on:")[0].split.join(' ')
+    condition.should contain "if: >- (github.event_name == 'pull_request_target' && (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)) ||"
+  end
+
   it "lets a running job finish, so later events cannot keep canceling the gates" do
     ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").should_not contain "cancel-in-progress: true"
   end

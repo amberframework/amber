@@ -6,7 +6,7 @@ require "./github/review"
 require "./listed_maintainers"
 
 module Contributing
-  # Gate: a pull request that changes a path SECURITY.md lists as always
+  # Status: a pull request that changes a path SECURITY.md lists as always
   # reviewed carries the recorded approval of a maintainer MAINTAINERS.md
   # lists, for its current head. The approval is an approving GitHub review
   # of the head from a listed maintainer other than the author (each

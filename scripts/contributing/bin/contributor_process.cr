@@ -5,7 +5,7 @@
 #
 #   contributor_process greet                 # an issue, or a first-time pull request
 #   contributor_process respond-to-comment    # /claim and /release on an issue
-#   contributor_process check-gates           # the five pull request gates
+#   contributor_process check-gates           # the five pull request statuses
 #   contributor_process sweep-claims          # ask quiet holders, release lapsed claims
 #
 # Options: --dry-run prints every write instead of making it; --pull-request N
@@ -85,6 +85,7 @@ when "check-gates"
     run_url: run_url,
     sets_statuses: true,
     output: summary,
+    pull_request_in_event: event.pull_request,
   ).perform
   STDOUT.puts summary.to_s
   if step_summary_path = ENV["GITHUB_STEP_SUMMARY"]?

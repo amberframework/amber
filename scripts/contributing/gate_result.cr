@@ -1,7 +1,7 @@
 require "./gate_state"
 
 module Contributing
-  # The outcome of one pull request gate: the commit status it sets
+  # The outcome of one pull request check: the commit status it sets
   # (*context*, *state*, a one-line *summary*) and the full instructions
   # (*list_of_details*) printed in the run's summary.
   record GateResult,
@@ -12,7 +12,7 @@ module Contributing
     # GitHub keeps at most 140 characters of a commit status description.
     STATUS_DESCRIPTION_LIMIT = 140
 
-    # Returns true when the gate passed.
+    # Returns true when the check passed.
     def passed? : Bool
       state.success?
     end

@@ -4,7 +4,7 @@ require "./github/issue"
 require "./linked_issues_in_description"
 
 module Contributing
-  # Gate: every issue the description closes is assigned to the pull
+  # Status: every issue the description closes is assigned to the pull
   # request's author (the `/claim` comment does that), or the description
   # states why no issue applies.
   class CheckIssueIsClaimedByAuthor

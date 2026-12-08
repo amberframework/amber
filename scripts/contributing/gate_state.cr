@@ -1,5 +1,5 @@
 module Contributing
-  # The commit status a pull request gate sets.
+  # The commit status a pull request check sets.
   enum GateState
     Pending
     Success

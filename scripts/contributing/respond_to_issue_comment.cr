@@ -8,7 +8,7 @@ module Contributing
   # When someone comments on an issue, carries out the `/claim` or
   # `/release` on its own line in that comment. Comments by bots, and
   # comments on pull requests, are left alone (`/recheck` on a pull request
-  # is the gates workflow's).
+  # is the statuses job's).
   class RespondToIssueComment
     def initialize(
       @issue_number : Int32,

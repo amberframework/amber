@@ -14,20 +14,22 @@ require "./pull_request_description"
 require "./rules_version_in_rule_data"
 
 module Contributing
-  # Runs the five pull request gates on one pull request to the gated
-  # branch and sets each as a commit status on its head. Every status is
-  # set to pending first, so a run that stops part way leaves the pull
-  # request blocked rather than passed. With *sets_statuses* false it only
-  # prints the results.
+  # Runs the five contributor-process checks on one pull request to
+  # GATED_BRANCH and sets each as a commit status on its head. The statuses
+  # tell a contributor what is still missing; a person decides the merge.
+  # Every status is set to pending first, so a run that stops part way shows
+  # "Checking..." rather than an old answer: before any read when
+  # *pull_request_in_event* gives the head, otherwise right after reading the
+  # pull request. With *sets_statuses* false it only prints the results.
   #
   # A commit status belongs to a commit, not to a pull request. When several
-  # open pull requests share the head commit, a gate passes only when it
+  # open pull requests share the head commit, a status passes only when it
   # passes for each of them.
   #
-  # The template, rule data, security policy and maintainers list are the gated branch's own
+  # The template, rule data, security policy and maintainers list are GATED_BRANCH's own
   # files, read from the workflow's checkout of that branch; nothing the
   # pull request changes decides how it is judged. Why statuses, and why
-  # v2-dev's code: docs/decisions/0001-pull-request-gates-are-statuses-set-from-v2-dev.md.
+  # v2-dev's code: docs/decisions/0001-contributor-process-statuses-are-set-from-v2-dev.md.
   class CheckPullRequestGates
     GATED_BRANCH = "v2-dev"
 
@@ -40,17 +42,17 @@ module Contributing
     }
 
     # The newest issue or pull request number when the process landed. Work
-    # opened up to it passes the gates below, so it does not turn red for
+    # opened up to it passes the checks below, so it does not turn red for
     # steps that did not exist when it was opened.
-    NEWEST_NUMBER_BEFORE_THE_PROCESS = 1629
+    NEWEST_NUMBER_BEFORE_THE_PROCESS = 1630
 
     LIST_OF_CONTEXTS_EARLIER_WORK_PASSES = {
       CheckDescriptionHasEverySection::CONTEXT,
       CheckAuthorGateIsReadyForHead::CONTEXT,
     }
 
-    # The most open pull requests on one head commit the gates judge; past
-    # it every gate fails, because each one judged costs API requests.
+    # The most open pull requests on one head commit the checks judge; past
+    # it every check fails, because each one judged costs API requests.
     MAXIMUM_PULL_REQUESTS_ON_ONE_HEAD = 3
 
     getter list_of_results : Array(GateResult) = [] of GateResult
@@ -66,17 +68,19 @@ module Contributing
       @run_url : String,
       @sets_statuses : Bool,
       @output : IO,
+      @pull_request_in_event : Github::PullRequest? = nil,
     )
     end
 
     def perform : Nil
+      head_sha_marked_pending = mark_head_in_event_pending
       pull_request = @connection.pull_request(@pull_request_number)
-      unless pull_request.base.ref == GATED_BRANCH && pull_request.state == "open"
-        @output.puts "Pull request ##{@pull_request_number} is #{pull_request.state} and targets #{pull_request.base.ref}; the gates judge open pull requests to #{GATED_BRANCH} only."
+      unless judges?(pull_request)
+        @output.puts "Pull request ##{@pull_request_number} is #{pull_request.state} and targets #{pull_request.base.ref}; the checks judge open pull requests to #{GATED_BRANCH} only."
         return
       end
       head_sha = pull_request.head.sha
-      mark_every_gate_pending(head_sha)
+      mark_every_status_pending(head_sha) unless head_sha == head_sha_marked_pending
 
       rules_version = RulesVersionInRuleData.new(@rule_data_text).rules_version
       raise CheckError.new("docs/contributing/review_rules.yml has no top-level rules_version line") unless rules_version
@@ -151,7 +155,7 @@ module Contributing
     private def result_both_agree_on(result : GateResult, other_number : Int32, other_result : GateResult) : GateResult
       return result if !result.passed? || other_result.passed?
       GateResult.new(result.context, GateState::Failure,
-        "##{other_number} has the same head commit and fails this gate. Fix or close it, or push a new commit, then `/recheck`.",
+        "##{other_number} has the same head commit and fails this check. Fix or close it, or push a new commit, then `/recheck`.",
         ["##{other_number}: #{other_result.summary}"])
     end
 
@@ -161,7 +165,20 @@ module Contributing
       end.to_a
     end
 
-    private def mark_every_gate_pending(head_sha : String) : Nil
+    private def judges?(pull_request : Github::PullRequest) : Bool
+      pull_request.base.ref == GATED_BRANCH && pull_request.state == "open"
+    end
+
+    # Marks the head the event names pending, before any read. Returns that
+    # head, or nil when the event names none (a comment does not).
+    private def mark_head_in_event_pending : String?
+      pull_request = @pull_request_in_event
+      return nil unless pull_request && pull_request.number == @pull_request_number && judges?(pull_request)
+      mark_every_status_pending(pull_request.head.sha)
+      pull_request.head.sha
+    end
+
+    private def mark_every_status_pending(head_sha : String) : Nil
       return unless @sets_statuses
       LIST_OF_CONTEXTS.each do |context|
         @connection.set_status(head_sha, GateResult.new(context, GateState::Pending, "Checking..."), @run_url)
@@ -175,7 +192,7 @@ module Contributing
         issues_by_number[issue_number] = begin
           @connection.issue(issue_number)
         rescue error : GithubRequestFailed
-          raise error unless error.not_found?
+          raise error unless error.issue_moved_or_missing?
           nil
         end
       end
@@ -183,7 +200,7 @@ module Contributing
     end
 
     private def print_results(pull_request : Github::PullRequest, head_sha : String) : Nil
-      @output.puts "## Contributor process gates for ##{pull_request.number} at #{head_sha}"
+      @output.puts "## Contributor process statuses for ##{pull_request.number} at #{head_sha}"
       @output.puts
       list_of_results.each do |result|
         mark = result.passed? ? "PASS" : "FAIL"

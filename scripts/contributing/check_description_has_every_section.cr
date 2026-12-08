@@ -3,7 +3,7 @@ require "./pull_request_description"
 require "./stated_rules_version"
 
 module Contributing
-  # Gate: the description has every `## ` section of the pull request
+  # Status: the description has every `## ` section of the pull request
   # template, each filled in ("None" counts; the template's own text does
   # not), and "Rules version applied" names the rule data's rules_version.
   class CheckDescriptionHasEverySection

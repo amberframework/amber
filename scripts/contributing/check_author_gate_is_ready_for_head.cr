@@ -4,11 +4,11 @@ require "./listed_maintainers"
 require "./pre_review_result_in_comment"
 
 module Contributing
-  # Gate: the pull request carries a pre-review result, posted as a comment
+  # Status: the pull request carries a pre-review result, posted as a comment
   # by its author or by a maintainer MAINTAINERS.md lists (for a bot's pull
   # request, or one whose author stopped answering). The newest such result
   # names the current head, the current rules_version, and `Verdict: READY`.
-  # The result is a person's report; this gate shows that it was given for
+  # The result is a person's report; this status shows that it was given for
   # this exact commit, not that it is true. CI and review judge the change.
   # A change to documentation only needs no result.
   class CheckAuthorGateIsReadyForHead

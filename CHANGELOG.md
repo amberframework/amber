@@ -2,23 +2,25 @@
 
 ## Unreleased
 
-- **The contributor process is enforced.** A `/claim` comment assigns the
-  issue and adds the `claimed` label, `/release` gives it back, and a daily
-  workflow asks quiet holders after 7 days and releases the claim 7 days after
-  an unanswered question. Five statuses on every pull request to `v2-dev`
+- **Claims are automated, and pull requests show what is missing.** A `/claim`
+  comment assigns the issue and adds the `claimed` label, `/release` gives it
+  back, and a daily workflow asks quiet holders after 7 days and releases the
+  claim 7 days after an unanswered question. Five statuses on every pull
+  request to `v2-dev`
   (`contributor-process/description`, `issue-linked`, `issue-claimed`,
-  `author-gate`, `maintainer-review`) say what is missing; they bind once a
-  maintainer makes them required. A change to Markdown files only, outside
-  `SECURITY.md`'s list, needs no pre-review result. New issues and first-time
-  contributors' pull requests get one comment naming the next step. Nothing in
-  this entry ships into applications.
+  `author-gate`, `maintainer-review`) tell a contributor what is still
+  missing. They are information: reviews and a maintainer's approval decide a
+  merge. A maintainer's own agent may post the maintainer's `Approved:` comment
+  after a fresh independent review finds no MAJOR, and the comment says so.
+  New issues and first-time contributors' pull requests get one comment naming
+  the next step. Nothing in this entry ships into applications.
 - **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
   covers reading an issue's thread before starting, claiming work (a `/claim`
   comment), sizing, and how review works. New with it: a pull request
   template, `SECURITY.md` (report through GitHub private vulnerability
-  reporting), `MAINTAINERS.md` (a change to a path `SECURITY.md` lists merges only with a listed
-  maintainer's recorded approval), `AGENTS.md`, a root `CONTRIBUTING.md`,
-  `docs/decisions/`, and the review rules as data in
+  reporting), `MAINTAINERS.md` (a change to a path `SECURITY.md` lists merges
+  only with a listed maintainer's recorded approval), `AGENTS.md`, a root
+  `CONTRIBUTING.md`, `docs/decisions/`, and the review rules as data in
   `docs/contributing/review_rules.yml`. Six optional skills under
   `.claude/skills/` cover each step, from opening an issue to re-review. The
   CI jobs for the contribution checks arrive in a follow-up pull request.

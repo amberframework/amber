@@ -6,7 +6,7 @@ module Contributing
     # What one commit changes against a branch, as `GET /compare/BASE...HEAD`
     # answers. It is read by commit, so a push during a run cannot swap the
     # list. `files` has no default: an answer without it raises, which leaves
-    # the gates pending rather than passed.
+    # the statuses pending rather than passed.
     struct CommitComparison
       include JSON::Serializable
 

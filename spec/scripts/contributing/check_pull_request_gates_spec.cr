@@ -26,7 +26,15 @@ private class ConnectionWithAPushDuringTheRun < ContributingSpec::FakeGithubConn
   end
 end
 
-# The first number the gates judge in full.
+# A repository whose API stops answering reads, as when the hourly allowance
+# runs out.
+private class ConnectionThatFailsToReadThePullRequest < ContributingSpec::FakeGithubConnection
+  def pull_request(number : Int32) : Contributing::Github::PullRequest
+    raise Contributing::GithubRequestFailed.new(403, "GET pull request #{number} answered 403")
+  end
+end
+
+# The first number the checks judge in full.
 private def first_number_of_the_process : Int32
   Contributing::CheckPullRequestGates::NEWEST_NUMBER_BEFORE_THE_PROCESS + 1
 end
@@ -59,7 +67,7 @@ private def connection_with_pull_request(body : String, base_branch : String = "
   connection
 end
 
-private def run_gates(connection : ContributingSpec::FakeGithubConnection, sets_statuses : Bool = true, pull_request_number : Int32 = first_number_of_the_process) : Contributing::CheckPullRequestGates
+private def run_gates(connection : ContributingSpec::FakeGithubConnection, sets_statuses : Bool = true, pull_request_number : Int32 = first_number_of_the_process, pull_request_in_event : Contributing::Github::PullRequest? = nil) : Contributing::CheckPullRequestGates
   gates = Contributing::CheckPullRequestGates.new(
     pull_request_number: pull_request_number,
     repository: "amberframework/amber",
@@ -71,6 +79,7 @@ private def run_gates(connection : ContributingSpec::FakeGithubConnection, sets_
     run_url: "https://github.com/amberframework/amber/actions/runs/1",
     sets_statuses: sets_statuses,
     output: IO::Memory.new,
+    pull_request_in_event: pull_request_in_event,
   )
   gates.perform
   gates
@@ -93,10 +102,56 @@ describe Contributing::CheckPullRequestGates do
     connection.list_of_statuses.all? { |status| status[0] == head_sha }.should be_true
   end
 
-  it "sets every status to pending before judging, so a run that stops leaves the merge blocked" do
+  it "sets every status to pending before judging, so a run that stops shows no old answer" do
     connection = connection_with_pull_request("")
     run_gates(connection)
     connection.list_of_statuses.first(5).map { |status| status[1].state }.uniq.should eq [Contributing::GateState::Pending]
+  end
+
+  it "sets the event's head to pending before the first read, so a failed read leaves no old answer" do
+    connection = connection_with_pull_request(complete_description, connection: ConnectionThatFailsToReadThePullRequest.new)
+    pull_request_in_event = connection.pull_requests_by_number[first_number_of_the_process]
+    expect_raises(Contributing::GithubRequestFailed, "answered 403") do
+      run_gates(connection, pull_request_in_event: pull_request_in_event)
+    end
+    connection.list_of_statuses.map { |status| {status[0], status[1].context, status[1].state} }.should eq(
+      Contributing::CheckPullRequestGates::LIST_OF_CONTEXTS.map { |context| {head_sha, context, Contributing::GateState::Pending} }.to_a)
+  end
+
+  it "sets pending once when the event's head is still the head, and on the new head after a push" do
+    connection = connection_with_pull_request(complete_description)
+    pull_request_in_event = connection.pull_requests_by_number[first_number_of_the_process]
+    run_gates(connection, pull_request_in_event: pull_request_in_event)
+    connection.list_of_statuses.count { |status| status[1].state.pending? }.should eq 5
+
+    connection = connection_with_pull_request(complete_description)
+    older_pull_request_in_event = Contributing::Github::PullRequest.new(
+      number: first_number_of_the_process,
+      user: pull_request_in_event.user,
+      head: Contributing::Github::CommitRef.new("fix/12-short-name", "b" * 40),
+      base: pull_request_in_event.base,
+    )
+    run_gates(connection, pull_request_in_event: older_pull_request_in_event)
+    list_of_pending_shas = connection.list_of_statuses.select { |status| status[1].state.pending? }.map { |status| status[0] }
+    list_of_pending_shas.should eq ["b" * 40] * 5 + [head_sha] * 5
+  end
+
+  {301, 404, 410}.each do |status_code|
+    it "says in plain words that a linked issue is not here when GitHub answers #{status_code}" do
+      connection = connection_with_pull_request(complete_description)
+      connection.failing_status_codes_by_issue_number[12] = status_code
+      run_gates(connection)
+      status = connection.newest_status(Contributing::CheckIssueIsLinked::CONTEXT)
+      status.try(&.state).should eq Contributing::GateState::Failure
+      status.try(&.status_description).should eq "#12 does not exist in this repository (it may have been moved or deleted): link the issue this pull request fixes."
+    end
+  end
+
+  it "raises on any other answer for a linked issue, and leaves the statuses pending" do
+    connection = connection_with_pull_request(complete_description)
+    connection.failing_status_codes_by_issue_number[12] = 502
+    expect_raises(Contributing::GithubRequestFailed, "answered 502") { run_gates(connection) }
+    connection.newest_status(Contributing::CheckIssueIsLinked::CONTEXT).try(&.state).should eq Contributing::GateState::Pending
   end
 
   it "fails the description, link and claim gates for an empty description" do
@@ -106,7 +161,8 @@ describe Contributing::CheckPullRequestGates do
 
   it "judges a pull request to another branch not at all" do
     connection = connection_with_pull_request("", base_branch: "master")
-    run_gates(connection).list_of_results.should be_empty
+    pull_request_in_event = connection.pull_requests_by_number[first_number_of_the_process]
+    run_gates(connection, pull_request_in_event: pull_request_in_event).list_of_results.should be_empty
     connection.list_of_statuses.should be_empty
   end
 

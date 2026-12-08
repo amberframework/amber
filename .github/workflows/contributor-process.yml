@@ -1,9 +1,10 @@
 name: Contributor process
 
 # Puts Amber's contributor process in front of people and their agents at
-# the moment it applies, and sets the pull request gates as commit statuses.
-# The steps and what enforces each: .github/CONTRIBUTING.md, "How the
-# process is enforced".
+# the moment it applies, and sets five commit statuses that tell a
+# contributor what is still missing. The statuses are information; a person
+# decides the merge. Every step: .github/CONTRIBUTING.md, "How each step is
+# checked".
 #
 # Safety, because these jobs react to text from people outside the project:
 # - Every job checks out v2-dev, never a pull request's code, and runs only
@@ -14,7 +15,7 @@ name: Contributor process
 #   and API answers, as data. No `${{ }}` expression holding them appears in
 #   a `run:` line; `if:` conditions read them only to choose a job.
 # - The token has no permission by default; each job asks for the least it
-#   needs (issues: write to reply and claim; statuses: write to set gates).
+#   needs (issues: write to reply and claim; statuses: write to set statuses).
 # - Every action is pinned to a full commit SHA; Crystal is a release
 #   tarball checked against its sha256.
 
@@ -100,13 +101,15 @@ jobs:
         run: '"$RUNNER_TEMP/contributor_process" respond-to-comment'
 
   check-gates:
-    name: Set the pull request gates
-    # Runs on every push and description edit, and on a pull request comment
-    # that holds /recheck, a pre-review result or an approval, from the
-    # author, a member or a collaborator. Each run costs API requests, so
-    # nobody else's comment starts one.
+    name: Set the contributor-process statuses
+    # Runs on every push, description edit and change of target branch (an
+    # edit of the title alone changes no answer, so it is skipped), and
+    # on a pull request comment that holds /recheck, a pre-review result or
+    # an approval, from the author, a member or a collaborator. Each run costs
+    # API requests, so nobody else's comment starts one.
     if: >-
-      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'pull_request_target' &&
+       (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        github.event.comment.user.type != 'Bot' &&
        (github.event.comment.user.login == github.event.issue.user.login ||
@@ -132,7 +135,7 @@ jobs:
           ref: v2-dev
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
-      - name: Set the gates
+      - name: Set the statuses
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" check-gates'
