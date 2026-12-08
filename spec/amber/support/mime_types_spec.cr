@@ -35,6 +35,21 @@ module Amber::Support
         request = HTTP::Request.new("GET", "/users", HTTP::Headers{"Accept" => ""})
         MimeTypes.get_request_format(request).should eq "html"
       end
+
+      it "answers html when the first Accept media range is */*" do
+        request = HTTP::Request.new("GET", "/users", HTTP::Headers{"Accept" => "*/*"})
+        MimeTypes.get_request_format(request).should eq "html"
+      end
+
+      it "answers html when the first Accept media range is a type it does not know" do
+        request = HTTP::Request.new("GET", "/users", HTTP::Headers{"Accept" => "application/x-amber-unknown, application/json"})
+        MimeTypes.get_request_format(request).should eq "html"
+      end
+
+      it "answers the format of a known first Accept media range" do
+        request = HTTP::Request.new("GET", "/users", HTTP::Headers{"Accept" => "text/csv"})
+        MimeTypes.get_request_format(request).should eq "csv"
+      end
     end
   end
 end
