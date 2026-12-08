@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+- **Security: cookies are never signed or encrypted with an empty key, and
+  the server does not start in production without a `secret_key_base`.**
+  - Who is affected: an app on 2.0.0-beta.1 through 2.0.0-beta.20 whose
+    `secret_key_base` is missing or blank. An app made with `amber new` is
+    affected in production unless `AMBER_SERVER_SECRET_KEY_BASE` or
+    `server.secret_key_base` was set. Anyone who can reach an affected app,
+    with no account, can forge a session cookie and act as any user,
+    including an administrator, when the app keeps its login in the session
+    cookie, which is the default.
+  - What to do: run `openssl rand -hex 32` once and set the result as
+    `AMBER_SERVER_SECRET_KEY_BASE`, the same value for every process and host
+    of the app, then update. Before this update a flat (V1) settings file
+    ignores that variable, so in a flat file set `secret_key_base` in the
+    file. Then review recent account and administrator activity, and treat
+    anything the app kept in an encrypted cookie as readable by whoever
+    obtained that cookie.
+  - Everyone signs in again once. "Remember me" cookies, carts and flash
+    messages kept in cookies are lost, and a form opened before the update
+    fails its CSRF check once. In a rolling deploy, the old processes
+    accept forged cookies until the last one stops.
+  - In production, a missing or blank secret stops the server at start with
+    the command that makes one. In every other environment each process uses
+    a random secret and logs a warning at start.
+  - `AMBER_SERVER_SECRET_KEY_BASE` also fills a missing secret for a flat
+    settings file or no file, and a blank variable no longer clears the
+    secret in the file.
+  - A blank entry in `previous_secrets` is ignored.
+  - Upgrade notes:
+    - `MessageVerifier.new` and `MessageEncryptor.new` raise `ArgumentError`
+      for a blank secret. Read the secret from `settings.secret_key_base`;
+      `settings.server.secret_key_base` can be blank. A blank
+      `AMBER_ENCRYPTION_KEY` raises too: before you update, decrypt a settings
+      file written with one and encrypt it again with a real key.
+    - Links, tokens and stored values the app signed or encrypted with the
+      empty key no longer verify or decrypt. Re-encrypt stored values with
+      the new secret before you update.
+    - `server.validate!` refuses a production secret made only of spaces.
+
 - **`Amber::Testing` helpers and the testing guide work as documented
   (#1570).** `ContextBuilder#header` keeps earlier values for the same
   header name with `@headers.add` instead of overwriting them, so
@@ -208,25 +246,18 @@
   UNIX domain sockets as `CredentialNotARegularFile` or
   `CredentialsDirectoryNotFound`; and `ServerConfig#check_connection_settings!`
   validates `request_slots` so `BuildHTTPServer` rejects invalid slot settings.
-  - Cookies are never signed or encrypted with an empty key. When no
-    `secret_key_base` is configured, each process uses a random one and logs
-    a warning at start. `AMBER_SERVER_SECRET_KEY_BASE` also fills a missing
-    secret for a flat (V1) settings file or no file, and a blank variable no
-    longer clears the secret in the file.
   - Upgrade notes:
     - Values assigned in code to `settings.server` (`host`, `port`,
       `port_reuse`, `process_count`, `ssl.key_file`, `ssl.cert_file`,
       `secret_key_base`) were ignored by the server and now take effect. An
       app that set the secret this way signs cookies with the new value, so
       its users sign in again once.
+    - A config assigned with `settings.app_config = config` now also supplies
+      the host, port, process count and TLS files the server uses. When it
+      has no `secret_key_base`, the secret configured before stays in use.
     - Invalid `server.request_slots` values in YAML or
       `AMBER_SERVER_REQUEST_SLOTS_*` were accepted and now stop the server at
       start, as does `enabled: true` on Crystal before 1.22.
-    - An app with no `secret_key_base`, or a blank one, signed cookies with
-      an empty key, including an app from `amber new` run in production
-      without `AMBER_SERVER_SECRET_KEY_BASE`. Set a secret before you update:
-      its users sign in again once. Without one, sessions end at each restart
-      and are not shared between processes.
     - A UNIX socket in place of a credential file raised
       `CredentialUnreadable` and now raises `CredentialNotARegularFile`; in
       place of the directory it raised `CredentialsDirectoryUnreadable` and

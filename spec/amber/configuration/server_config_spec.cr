@@ -427,6 +427,20 @@ module Amber::Configuration
         end
       end
 
+      it "raises on a secret_key_base of 32 spaces in production" do
+        # `Env.new` writes `AMBER_ENV`.
+        earlier_environment = ENV["AMBER_ENV"]?
+        config = ServerConfig.new
+        config.secret_key_base = " " * 32
+        begin
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.secret_key_base must be set in production") do
+            config.validate!(Amber::Environment::Env.new("production"))
+          end
+        ensure
+          ENV["AMBER_ENV"] = earlier_environment
+        end
+      end
+
       it "passes validation with valid config" do
         config = ServerConfig.new
         config.port = 3000

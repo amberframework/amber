@@ -8,6 +8,7 @@
 #   /usr/bin/ruby scripts/probe_app.rb <app_dir> <binary> <port> <heap_mib>
 require "json"
 require "open3"
+require "securerandom"
 require "net/http"
 require "uri"
 
@@ -25,6 +26,7 @@ result["nm_gmp_symbols"] = nm_output.lines.count { |line| line.include?("__gmp")
 environment = {
   "AMBER_ENV" => "production",
   "AMBER_SERVER_PORT" => port.to_s,
+  "AMBER_SERVER_SECRET_KEY_BASE" => SecureRandom.hex(32),
   "AMBER_SERVER_GC_INITIAL_HEAP_MIB" => heap_text,
 }
 time_log = File.join(app_directory, "time-#{heap_text}.log")

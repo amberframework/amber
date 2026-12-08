@@ -92,6 +92,70 @@ describe Amber::Environment::Settings do
       end
     end
 
+    it "takes the variable over a V2 file, and a flat file over the variable" do
+      with_secret_variable("e" * 32) do
+        load_settings({"server" => {"secret_key_base" => "f" * 32}}.to_yaml).secret_key_base.should eq "e" * 32
+        load_settings({"secret_key_base" => "f" * 32}.to_yaml).secret_key_base.should eq "f" * 32
+      end
+    end
+
+    it "takes a secret assigned in code over the variable and the file" do
+      with_secret_variable("e" * 32) do
+        [{"server" => {"secret_key_base" => "f" * 32}}.to_yaml, {"secret_key_base" => "f" * 32}.to_yaml].each do |content|
+          settings = load_settings(content)
+          settings.secret_key_base = "c" * 32
+          settings.secret_key_base.should eq "c" * 32
+
+          settings = load_settings(content)
+          settings.server.secret_key_base = "d" * 32
+          settings.secret_key_base.should eq "d" * 32
+        end
+      end
+    end
+
+    {% unless flag?(:win32) %}
+      it "takes a secret the app copies from its credentials directory over the variable and the file" do
+        credentials = Amber::Configuration::CredentialsDirectory.new(File.expand_path("./spec/support/credentials/app_service"))
+        with_secret_variable("e" * 32) do
+          settings = load_settings({"server" => {"secret_key_base" => "f" * 32}}.to_yaml)
+          settings.secret_key_base = credentials.read_credential("secret_key_base")
+          settings.secret_key_base.should eq "fixture-secret-key-base-0123456789abcdef0123456789"
+        end
+      end
+    {% end %}
+
+    context "when code assigns an AppConfig" do
+      it "keeps the file's secret when the new config has none, or a blank one" do
+        with_secret_variable(nil) do
+          [{"server" => {"secret_key_base" => "f" * 32}}.to_yaml, {"secret_key_base" => "f" * 32}.to_yaml].each do |content|
+            ["name: assigned\n", "server:\n  secret_key_base: ' '\n"].each do |assigned_content|
+              settings = load_settings(content)
+              settings.app_config = Amber::Configuration::AppConfig.from_yaml(assigned_content)
+              settings.has_a_configured_secret_key_base?.should be_true
+              settings.secret_key_base.should eq "f" * 32
+            end
+          end
+        end
+      end
+
+      it "keeps a secret set through settings.server before the assignment" do
+        with_secret_variable(nil) do
+          settings = load_settings("server:\n  port: 3000\n")
+          settings.server.secret_key_base = "d" * 32
+          settings.app_config = Amber::Configuration::AppConfig.from_yaml("name: assigned\n")
+          settings.secret_key_base.should eq "d" * 32
+        end
+      end
+
+      it "uses the new config's secret when it has one" do
+        with_secret_variable(nil) do
+          settings = load_settings({"secret_key_base" => "f" * 32}.to_yaml)
+          settings.app_config = Amber::Configuration::AppConfig.from_yaml({"server" => {"secret_key_base" => "a" * 32}}.to_yaml)
+          settings.secret_key_base.should eq "a" * 32
+        end
+      end
+    end
+
     it "leaves server.secret_key_base as configured, so validate! still refuses production without one" do
       with_secret_variable(nil) do
         settings = load_settings("server:\n  port: 3000\n", "production")

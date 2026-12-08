@@ -505,14 +505,14 @@ module Amber::Configuration
       end
 
       if environment && environment.production?
-        if @secret_key_base.empty?
+        if @secret_key_base.blank?
           raise Amber::Exceptions::ConfigurationError.new(
             "server.secret_key_base must be set in production"
           )
         end
       end
 
-      if !@secret_key_base.empty? && @secret_key_base.size < 32
+      if !@secret_key_base.blank? && @secret_key_base.size < 32
         raise Amber::Exceptions::ConfigurationError.new(
           "server.secret_key_base should be at least 32 characters, got #{@secret_key_base.size}"
         )

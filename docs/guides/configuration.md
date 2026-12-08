@@ -12,7 +12,7 @@ name: "my_app"
 server:
   host: "localhost"
   port: 3000
-  secret_key_base: "a_long_random_string_at_least_32_characters"
+  secret_key_base: "" # paste the output of: openssl rand -hex 32
 
 session:
   key: "my_app.session"
@@ -243,7 +243,7 @@ entry is checked when the settings load or the list is assigned.
 Validation rules:
 - `port` must be between 1 and 65535
 - `process_count` must be at least 1
-- `secret_key_base` must be set in production
+- `secret_key_base` must be set in production, to more than spaces
 - `secret_key_base` should be at least 32 characters when set
 - SSL files must exist when SSL is enabled
 - every `trusted_proxies` entry must be an IP address or CIDR block that does
@@ -1070,6 +1070,22 @@ AMBER_STRIPE_CURRENCY=eur            # stripe.currency
 
 Values follow the field's type, as in the built-in pass: a `String` field keeps the text as given (an empty value stays empty), a `Bool` field accepts `true`, `1` or `yes`, a `Float` field accepts any number, and other fields read the value as a plain YAML scalar, so `8080` fills an `Int32`. A nested section that is nil or absent is created when one of its variables is set. A section type nested inside itself takes variables at its first level only. A `Hash` field takes a variable for each key it already has (`AMBER_{SECTION}_{FIELD}_{KEY}`), converted like a field of the Hash's value type; the environment cannot add keys to it. When the file has no such section and the registered default cannot be written as YAML, its `Hash` keys take no variables. Any other field takes its variable whatever the YAML holds there, so a malformed value in the file is replaced, not kept. The section is rebuilt from the YAML it was loaded from, so fields the type does not serialize keep their loaded values. When the file has no such section, it is rebuilt from the registered default: every field whose value is a `String`, `Bool`, integer, float, `Time`, enum, an `Array` or `Hash` of the first four, or a nested section, and every field whose converter defines its own `to_yaml`, keeps the default's value; any other field takes its declared default. A value that does not fit the field's type raises `Amber::Exceptions::ConfigurationError` naming the variable; the value itself is left out of the message.
 
+## The Application Secret
+
+Amber signs and encrypts cookies with `settings.secret_key_base`. Make one with `openssl rand -hex 32` and give every process and host of the app the same value. The highest of these wins, and a blank variable or file value counts as not set:
+
+1. A value assigned in code after the settings load, such as a credential: `Amber.settings.secret_key_base = credentials.secret_key_base`
+2. `AMBER_SERVER_SECRET_KEY_BASE`
+3. `server.secret_key_base` in the settings file
+
+In a flat (V1) settings file, the file's `secret_key_base` wins over the variable. Assigning a blank value with `settings.secret_key_base =` clears the secret, so check that a credential is present before you assign it.
+
+In production the server does not start without a secret. In every other environment each process makes a random one and logs a warning: sessions end when the process stops.
+
+Assigning `settings.app_config = config` with no secret in `config` keeps the secret configured before. The host, port, process count and TLS files come from `config`.
+
+To change the secret and keep visitors signed in, put the old one in `settings.previous_secrets`. A blank entry there is ignored.
+
 ## Credentials Directory
 
 `Amber::Configuration::CredentialsDirectory` reads a directory with one file per credential, where the file name is the credential name and the file contents are its value. This is the layout systemd's `LoadCredential=` and `LoadCredentialEncrypted=` produce in `$CREDENTIALS_DIRECTORY`. `Amber::Configuration.register_credentials` reads that directory into a typed, registered section.
@@ -1187,7 +1203,7 @@ server:
   port: 3000
   port_reuse: true
   process_count: 4
-  secret_key_base: "use_a_strong_random_string_here_at_least_32_chars"
+  secret_key_base: "" # set AMBER_SERVER_SECRET_KEY_BASE
   ssl:
     key_file: "/etc/ssl/private/app.key"
     cert_file: "/etc/ssl/certs/app.crt"

@@ -173,10 +173,12 @@ module Amber::Environment
 
     # Returns the secret that signs and encrypts cookies: the configured one,
     # reading from `server.secret_key_base` once the backing `AppConfig`
-    # exists, or this process's random secret when that is blank, so the key
-    # is never empty. `server.secret_key_base` stays as it was configured.
+    # exists, or this process's random secret when none is configured, so the
+    # key is never empty. `server.secret_key_base` stays as it was configured.
+    # In production the server does not start on the random secret.
     def secret_key_base : String
-      has_a_configured_secret_key_base? ? configured_secret_key_base : RANDOM_SECRET_KEY_BASE
+      configured_secret = configured_secret_key_base
+      configured_secret.blank? ? RANDOM_SECRET_KEY_BASE : configured_secret
     end
 
     # Returns whether a settings file, an `AMBER_*` variable or code set a
@@ -185,12 +187,14 @@ module Amber::Environment
       !configured_secret_key_base.blank?
     end
 
+    # An `AppConfig` assigned in code may have no secret of its own; the one
+    # configured before it then stays in use.
     private def configured_secret_key_base : String
       if app_config = @_app_config
-        app_config.server.secret_key_base
-      else
-        @secret_key_base
+        app_config_secret = app_config.server.secret_key_base
+        return app_config_secret unless app_config_secret.blank?
       end
+      @secret_key_base
     end
 
     # Sets the application's secret key base and mirrors it to
@@ -363,6 +367,10 @@ module Amber::Environment
     # subsystem configurations stay as they are. Workers already running keep
     # the configuration they started with.
     #
+    # When *config* has no `server.secret_key_base`, `secret_key_base` keeps the
+    # secret configured before. The host, port, process count and TLS files come
+    # from *config*.
+    #
     # The settings are copied here, so later changes to `jobs_v2` or `mailer`
     # do not reach the running subsystem. `AMBER_JOBS_*` and `AMBER_MAILER_*`
     # variables apply to settings files as they load, not to a config assigned
@@ -375,6 +383,7 @@ module Amber::Environment
     def app_config=(config : Amber::Configuration::AppConfig) : Amber::Configuration::AppConfig
       jobs_configuration = Amber::Jobs::Configuration.from_settings(config.jobs) if config.has_jobs_settings?
       mailer_configuration = Amber::Mailer::Configuration.from_settings(config.mailer) if config.has_mailer_settings?
+      @secret_key_base = configured_secret_key_base
       @_app_config = config
       Amber::Jobs.configuration = jobs_configuration if jobs_configuration
       Amber::Mailer::Configuration.instance = mailer_configuration if mailer_configuration

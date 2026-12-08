@@ -26,7 +26,8 @@ module Amber::Support
   # `verify_and_decrypt` reads it under the current secret and under each of
   # *previous_secrets*, so cookies and encrypted files written before the
   # upgrade keep working and are rewritten in version 2 the next time they
-  # are saved.
+  # are saved. A blank entry in *previous_secrets* is ignored, and a blank
+  # secret raises `ArgumentError`.
   #
   # ```
   # encryptor = Amber::Support::MessageEncryptor.new(secret, previous_secrets: [old_secret])
@@ -62,6 +63,8 @@ module Amber::Support
     # `:sha384`, `:sha512` or `:sha1`). Neither changes what is written.
     def initialize(@secret : String, cipher_algorithm : String = VERSION_1_CIPHER_ALGORITHM, digest : Symbol | String = :sha256,
                    @previous_secrets = [] of String)
+      raise ArgumentError.new("MessageEncryptor needs a secret that is not blank") if @secret.blank?
+
       unless cipher_algorithm.downcase == VERSION_1_CIPHER_ALGORITHM
         raise ArgumentError.new(
           "Amber reads version 1 messages encrypted with #{VERSION_1_CIPHER_ALGORITHM}; #{cipher_algorithm.inspect} is not supported"
@@ -87,6 +90,8 @@ module Amber::Support
 
       # Try with previous secrets for key rotation support
       @previous_secrets.each do |old_secret|
+        next if old_secret.blank?
+
         old_enc_key = derive_key(old_secret, "amber.encryption")
         old_sign_key = derive_key(old_secret, "amber.signing")
         result = try_verify_and_decrypt(value, old_enc_key, old_sign_key)
@@ -156,6 +161,8 @@ module Amber::Support
       return result if result
 
       @previous_secrets.each do |old_secret|
+        next if old_secret.blank?
+
         result = open_version_2(old_secret, nonce, sealed)
         if result
           Log.info { "Message decrypted with rotated secret key" }
