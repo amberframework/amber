@@ -290,7 +290,8 @@ module Amber::Schema
         begin
           time = Time.unix(raw.to_i64)
           JSON::Any.new(time.to_rfc3339)
-        rescue Time::Format::Error | Time::Error | ArgumentError
+        rescue ArgumentError | OverflowError
+          # Outside the years 1 to 9999, or past Int64 once the epoch is added.
           nil
         end
       else

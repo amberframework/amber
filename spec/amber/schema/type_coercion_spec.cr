@@ -236,6 +236,19 @@ module Amber::Schema
         end
       end
 
+      context "Time coercion of Unix seconds" do
+        it "accepts the first and the last second a Time can hold" do
+          TypeCoercion.coerce(JSON::Any.new(-62_135_596_800_i64), "Time").should eq(JSON::Any.new("0001-01-01T00:00:00Z"))
+          TypeCoercion.coerce(JSON::Any.new(253_402_300_799_i64), "Time").should eq(JSON::Any.new("9999-12-31T23:59:59Z"))
+        end
+
+        it "refuses one second outside each end, and the ends of Int64" do
+          [-62_135_596_801_i64, 253_402_300_800_i64, Int64::MIN, Int64::MAX].each do |seconds|
+            TypeCoercion.coerce(JSON::Any.new(seconds), "Time").should be_nil
+          end
+        end
+      end
+
       context "Time coercion of a date and time with no zone" do
         it "reads it as UTC and keeps the time" do
           TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00"), "Time").should eq(JSON::Any.new("2026-01-15T10:30:00Z"))
