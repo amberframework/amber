@@ -93,6 +93,27 @@ describe Amber::Schema::ControllerIntegration do
           .should eq({200, "application/cbor"})
       end
 
+      it "answers COSE to a client that names only COSE with any weight above 0" do
+        ["0.001", "0.0010", "0.0009", "0.0006", "0.0004", "0.00000001", "5e-1", "1e0", "1e-9", "+0.5", "+1", "7", "inf"].each do |weight|
+          negotiated_format("application/cose;q=#{weight}").should eq(:cose), "q=#{weight}"
+          negotiated_format("application/cose;q=#{weight}, application/json;q=0").should eq(:cose), "q=#{weight}, JSON refused"
+        end
+      end
+
+      it "refuses a type whose weight is 0, below 0 or not a number" do
+        ["0", "0.", "0.000", "0.0000000", "+0", "0e5", "-0", "-0.5", "-inf", "nan", "high", "0.5x", "5e-1x", ""].each do |weight|
+          negotiated_format("application/cose;q=#{weight}, application/json;q=0.001").should eq(:json), "q=#{weight}"
+        end
+      end
+
+      it "ranks a weight written as another kind of number by its value" do
+        negotiated_format("application/cose;q=5e-1, application/json;q=0.499").should eq(:cose)
+        negotiated_format("application/cose;q=5e-1, application/json;q=0.501").should eq(:json)
+        negotiated_format("application/cose;q=+0.5, application/json;q=0.501").should eq(:json)
+        negotiated_format("application/cose;q=0.0004, application/json;q=0.002").should eq(:json)
+        negotiated_format("application/json;q=inf, application/cose;q=0.999").should eq(:json)
+      end
+
       it "matches a type wildcard only on the same main type" do
         negotiated_content_type(NegotiationOpenController, "text/*, application/cbor;q=0.5")
           .should eq({200, "application/cbor"})

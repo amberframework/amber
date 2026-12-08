@@ -1,6 +1,10 @@
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
+# The race examples hold writes and wait on handlers; an example that a
+# lost wakeup leaves waiting ends the run at the deadline, which names it.
+ExampleDeadline.cover_this_file
+
 # A lone stream's response leaves by the direct send
 # (`ServeConnection#send_response`): its HEADERS frame and the DATA frame's
 # header in one socket write, then the payload straight from the
@@ -21,6 +25,14 @@ module ResponseDirectSendSpec
   LARGE_BODY_SIZE    = 20_000
   RACE_ROUND_COUNT   =    400
   PARALLEL_ROUND_MAX =    300
+  # Past `DIRECT_SEND_MAX_LEADING_BYTESIZE` (1 KiB) once HPACK-encoded:
+  # the values repeat a character whose Huffman code is longer than a
+  # byte, so the encoder sends them as they are.
+  LARGE_HEADER_VALUE_SIZE = 1_200
+  # The request body "/unread-and-hold" leaves unread.
+  UNREAD_BODY_SIZE = 256
+  # The 8-byte PING a spec queues in the core as another fiber would.
+  QUEUED_PING_OPAQUE = "m3m3m3m3"
 
   # Lets the handler of "/hold" write its response.
   class_getter held_request_release = Channel(Nil).new(1)
@@ -34,12 +46,22 @@ module ResponseDirectSendSpec
     end
   {% end %}
 
+  # Lets the handler of "/unread-and-hold" return once it ended its response.
+  class_getter closed_response_release = Channel(Nil).new(1)
+
   # Serves:
   # - "/hold": waits for `held_request_release`, then answers `HELLO_BODY`;
   # - "/large": `LARGE_BODY_SIZE` bytes, past one DATA frame;
   # - "/late": `HELLO_BODY`, ended at once, then a write on its stream
   #   whose error goes to `late_write_errors`;
   # - "/empty": 204 with no body, so its HEADERS frame ends the stream;
+  # - "/unread-and-hold": waits for the whole request body without reading
+  #   it, answers `HELLO_BODY`, ends the response, then waits for
+  #   `closed_response_release`;
+  # - "/large-header" and "/large-header-empty": `HELLO_BODY`, or a 204
+  #   with no body, under a header of `LARGE_HEADER_VALUE_SIZE` bytes, so
+  #   the header block is past the direct send head;
+  # - "/tagged/TAG": `HELLO_BODY` with the response header `x-tag: TAG`;
   # - any other path: `HELLO_BODY`.
   class Handler
     include HTTP::Handler
@@ -47,13 +69,26 @@ module ResponseDirectSendSpec
     def call(context : HTTP::Server::Context)
       path = context.request.path
       ResponseDirectSendSpec.held_request_release.receive if path == "/hold"
-      if path == "/large"
+      case path
+      when "/large"
         context.response.write(Bytes.new(LARGE_BODY_SIZE, 'l'.ord.to_u8))
-      elsif path == "/late"
+      when "/late"
         write_after_the_response_ended(context)
-      elsif path == "/empty"
+      when "/empty"
+        context.response.status = :no_content
+      when "/unread-and-hold"
+        end_response_leaving_the_body_unread(context)
+        ResponseDirectSendSpec.closed_response_release.receive
+      when "/large-header"
+        context.response.headers["x-filler"] = "~" * LARGE_HEADER_VALUE_SIZE
+        context.response.print(HELLO_BODY)
+      when "/large-header-empty"
+        context.response.headers["x-filler"] = "^" * LARGE_HEADER_VALUE_SIZE
         context.response.status = :no_content
       else
+        if tag = path.lchop?("/tagged/")
+          context.response.headers["x-tag"] = tag
+        end
         context.response.print(HELLO_BODY)
       end
     end
@@ -72,6 +107,17 @@ module ResponseDirectSendSpec
         error = late_error
       end
       ResponseDirectSendSpec.late_write_errors.send(error)
+    end
+
+    # Waits until the client has sent the whole request body (so the
+    # response's END_STREAM closes the stream), reading none of it, then
+    # answers and ends the response.
+    private def end_response_leaving_the_body_unread(context : HTTP::Server::Context) : Nil
+      response = context.response.as?(Amber::HTTP2::StreamResponse) || raise "not an HTTP/2 response"
+      body = response.stream.request_body || raise "the request has no body"
+      ResponseDirectSendSpec.wait_until { body.@has_ended } || raise "the request body never ended"
+      response.print(HELLO_BODY)
+      response.close
     end
   end
 
@@ -122,9 +168,17 @@ module ResponseDirectSendSpec
 
     # Returns the write that holds the HEADERS frame of *stream_id*.
     def write_with_headers_of(stream_id : Int32) : Bytes?
-      list_of_writes.find do |bytes|
+      if index = index_of_write_with(H2::FrameType::Headers, stream_id)
+        list_of_writes[index]
+      end
+    end
+
+    # Returns the index, among the writes, of the first write from *from*
+    # on that holds a frame of *type* on *stream_id*.
+    def index_of_write_with(type : H2::FrameType, stream_id : Int32, from : Int32 = 0) : Int32?
+      list_of_writes.index(from) do |bytes|
         ResponseDirectSendSpec.list_of_written_frames(bytes).any? do |frame|
-          frame.type == H2::FrameType::Headers.value && frame.stream_id == stream_id
+          frame.type == type.value && frame.stream_id == stream_id
         end
       end
     end
@@ -202,6 +256,10 @@ module ResponseDirectSendSpec
     accepted = Channel({ObservedSocket, Amber::HTTP2::ServeConnection}).new(16)
     spawn(name: "response direct send listener") do
       while socket = listener.accept?
+        # As Amber's own listeners do: a direct send's payload is a write
+        # of its own, which would otherwise wait for the client's delayed
+        # acknowledgment of the head (about 40 ms on Linux).
+        socket.tcp_nodelay = true
         server_socket = wrap.call(socket)
         connection = Amber::HTTP2::ServeConnection.new(server_socket, handler, policy, inline_serve_limit: inline_serve_limit)
         accepted.send({server_socket, connection})
@@ -243,7 +301,9 @@ module ResponseDirectSendSpec
   # it is queued); yields the client and closes it however the block ends,
   # so no server reader fiber outlives the example.
   def self.with_settled_client(port : Int32, initial_window_size : Int32 = 65_535, &)
-    client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port), initial_window_size: initial_window_size)
+    socket = TCPSocket.new("127.0.0.1", port)
+    socket.tcp_nodelay = true
+    client = HTTP2TestClient.new(socket, initial_window_size: initial_window_size)
     begin
       get_and_check(client)
       yield client
@@ -283,6 +343,63 @@ module ResponseDirectSendSpec
       fail "the PING acknowledgment was never written"
     end
     list_of_written_frames(held_write).map(&.type).should eq [H2::FrameType::Ping.value]
+  end
+
+  # Returns the write the gated socket holds, failing after five seconds.
+  def self.receive_held_write(gated_socket : GatedSocket) : Bytes
+    select
+    when held_write = gated_socket.write_held.receive
+      held_write
+    when timeout(5.seconds)
+      fail "no write was held"
+    end
+  end
+
+  # Holds the next server write, sends a POST whose body is still to come
+  # (its handler runs in a fiber of its own, so the reader goes on
+  # reading), and returns its stream id once its response's direct send
+  # is held.
+  def self.hold_direct_send_of_post(client : HTTP2TestClient, gated_socket : GatedSocket, path : String) : Int32
+    gated_socket.hold_next_write
+    stream_id = client.send_request("POST", path, sends_body_later: true)
+    held_write = receive_held_write(gated_socket)
+    starts_direct_response_send?(held_write).should be_true
+    list_of_written_frames(held_write).map(&.stream_id).uniq.should eq [stream_id]
+    stream_id
+  end
+
+  # The credit the core holds back until half the connection window is
+  # pending (`Mica::HTTP2::Connection#credit_connection`).
+  def self.pending_connection_credit(connection : Amber::HTTP2::ServeConnection) : Int64
+    connection.@lock.synchronize { connection.@core.@connection_pending_credit }
+  end
+
+  # Fills the core's table of closed streams whose request bytes nobody
+  # acknowledged, so the next stream to close with unread bytes evicts the
+  # oldest entry, which holds *oldest_bytesize* bytes. Even ids belong to
+  # no stream a client opens.
+  def self.fill_closed_stream_table(connection : Amber::HTTP2::ServeConnection, oldest_bytesize : Int64) : Nil
+    connection.@lock.synchronize do
+      closed_unacknowledged = connection.@core.@closed_unacknowledged
+      closed_unacknowledged.should be_empty
+      H2::Connection::CLOSED_STREAMS_KEPT.times do |index|
+        closed_unacknowledged[(index + 1) * 2] = index == 0 ? oldest_bytesize : 1_i64
+      end
+    end
+  end
+
+  # Returns true when the connection has no stream, no writer and nothing
+  # queued.
+  def self.idle?(connection : Amber::HTTP2::ServeConnection) : Bool
+    connection.@lock.synchronize do
+      connection.@streams.empty? && !connection.@is_writing.get && connection.@core.outbound_bytes == 0
+    end
+  end
+
+  # Returns true when a write from *from* on holds a frame of *type* on
+  # stream 0.
+  def self.wrote_connection_frame?(socket : ObservedSocket, type : H2::FrameType, from : Int32) : Bool
+    !socket.index_of_write_with(type, 0, from).nil?
   end
 
   # Sends *round_count* GETs one after another while a fiber of the
@@ -541,6 +658,225 @@ describe Amber::HTTP2::ServeConnection do
       ResponseDirectSendSpec.serving(wrap) do |port, accepted|
         ResponseDirectSendSpec.race_responses_against_pings(port, ResponseDirectSendSpec::RACE_ROUND_COUNT)
         accepted.receive[0].direct_response_send_count.should be > 0
+      end
+    end
+
+    it "queues a lone stream's response behind a frame another fiber queued and has not yet woken the writer for" do
+      ResponseDirectSendSpec.with_gated_connection do |client, gated_socket, connection|
+        sends_before = gated_socket.direct_response_send_count
+        stream_id = client.send_request("GET", "/hold")
+        ResponseDirectSendSpec.wait_until { connection.@lock.synchronize { connection.@streams.size == 1 } }.should be_true
+        # As the reader, `#finish_stream`, `#reset_stream` or
+        # `#read_request_body` leaves a frame between its unlock and its
+        # `#wake_writer`: queued, with no fiber holding the right to write.
+        connection.@lock.synchronize { connection.@core.ping(ResponseDirectSendSpec::QUEUED_PING_OPAQUE.to_slice) }
+        connection.@is_writing.get.should be_false
+        connection.@core.outbound_bytes.should eq H2::FRAME_HEADER_SIZE + 8
+        ResponseDirectSendSpec.held_request_release.send(nil)
+        client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+        gated_socket.direct_response_send_count.should eq sends_before
+
+        # The queued path wrote the PING first, then the whole response.
+        write = gated_socket.write_with_headers_of(stream_id) || fail("no HEADERS for stream #{stream_id}")
+        list_of_frames = ResponseDirectSendSpec.list_of_written_frames(write)
+        list_of_frames.map(&.type).should eq [H2::FrameType::Ping.value, H2::FrameType::Headers.value, H2::FrameType::Data.value]
+        list_of_frames.map(&.stream_id).should eq [0, stream_id, stream_id]
+        list_of_frames.last.present_bytesize.should eq ResponseDirectSendSpec::HELLO_BODY.bytesize
+      end
+    end
+
+    it "writes the connection WINDOW_UPDATE the core queues as a direct send closes its stream, before the handler returns" do
+      # A long inline serve limit keeps the watchdog from starting a
+      # writer while the last handler holds.
+      ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket), 1.hour) do |port, accepted|
+        ResponseDirectSendSpec.with_settled_client(port) do |client|
+          observed_socket, connection = accepted.receive
+          # The client sends nothing unasked, so nothing it sends wakes a
+          # writer.
+          client.opens_windows = false
+          half_window = connection.@core.@limits.connection_window_size // 2
+          # Placed in the core by hand, so the example needs no thousand
+          # requests and does not depend on how streams come to stay
+          # unacknowledged (amberframework/amber#1581).
+          ResponseDirectSendSpec.fill_closed_stream_table(connection, half_window.to_i64)
+          ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
+
+          sends_before = observed_socket.direct_response_send_count
+          writes_before = observed_socket.list_of_writes.size
+          begin
+            stream_id = client.send_request_with_body_at_once("POST", "/unread-and-hold", [] of {String, String},
+              Bytes.new(ResponseDirectSendSpec::UNREAD_BODY_SIZE, 'b'.ord.to_u8))
+            client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+            observed_socket.direct_response_send_count.should eq sends_before + 1
+            # The direct send's END_STREAM evicted the oldest entry and
+            # credited half a window; the WINDOW_UPDATE goes out while the
+            # handler holds.
+            ResponseDirectSendSpec.wait_until do
+              ResponseDirectSendSpec.wrote_connection_frame?(observed_socket, H2::FrameType::WindowUpdate, writes_before)
+            end.should be_true
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
+          ensure
+            ResponseDirectSendSpec.closed_response_release.send(nil)
+          end
+        end
+      end
+    end
+
+    it "queues a response with a body whose header block is past the direct send head, and the next response decodes and goes out directly" do
+      ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
+        ResponseDirectSendSpec.with_settled_client(port) do |client|
+          observed_socket, _connection = accepted.receive
+          sends_before = observed_socket.direct_response_send_count
+
+          stream_id = client.send_request("GET", "/large-header")
+          result = client.response(stream_id)
+          result.status.should eq 200
+          result.header("x-filler").should eq "~" * ResponseDirectSendSpec::LARGE_HEADER_VALUE_SIZE
+          result.body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+          write = observed_socket.write_with_headers_of(stream_id) || fail("no HEADERS for stream #{stream_id}")
+          list_of_frames = ResponseDirectSendSpec.list_of_written_frames(write)
+          list_of_frames.map(&.type).should eq [H2::FrameType::Headers.value, H2::FrameType::Data.value]
+          list_of_frames.first.declared_bytesize.should be > Amber::HTTP2::ServeConnection::DIRECT_SEND_MAX_LEADING_BYTESIZE
+          list_of_frames.last.present_bytesize.should eq ResponseDirectSendSpec::HELLO_BODY.bytesize
+
+          observed_socket.direct_response_send_count.should eq sends_before
+
+          # The header table both sides keep is intact: the next response
+          # decodes, and a small one goes out directly again.
+          tagged_id = client.send_request("GET", "/tagged/after-large-headers")
+          tagged_result = client.response(tagged_id)
+          tagged_result.status.should eq 200
+          tagged_result.header("x-tag").should eq "after-large-headers"
+          tagged_result.body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+          observed_socket.direct_response_send_count.should eq sends_before + 1
+        end
+      end
+    end
+
+    it "queues a body-less response whose header block is past the direct send head, and the next response decodes and goes out directly" do
+      ResponseDirectSendSpec.with_gated_connection do |client, gated_socket, connection|
+        sends_before = gated_socket.direct_response_send_count
+        gated_socket.hold_next_write
+        stream_id = client.send_request("GET", "/large-header-empty")
+        list_of_frames = ResponseDirectSendSpec.list_of_written_frames(ResponseDirectSendSpec.receive_held_write(gated_socket))
+        list_of_frames.map(&.type).should eq [H2::FrameType::Headers.value]
+        list_of_frames.first.declared_bytesize.should be > Amber::HTTP2::ServeConnection::DIRECT_SEND_MAX_LEADING_BYTESIZE
+        # A direct send would write the same one frame; only the queued
+        # writer copies the core's bytes out first.
+        connection.@outbound_copy.empty?.should be_false
+        gated_socket.release_held_write
+        result = client.response(stream_id)
+        result.status.should eq 204
+        result.has_ended?.should be_true
+        result.header("x-filler").should eq "^" * ResponseDirectSendSpec::LARGE_HEADER_VALUE_SIZE
+
+        ResponseDirectSendSpec.wait_until { ResponseDirectSendSpec.idle?(connection) }.should be_true
+        tagged_result = client.response(client.send_request("GET", "/tagged/after-large-header"))
+        tagged_result.header("x-tag").should eq "after-large-header"
+        tagged_result.body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+        gated_socket.direct_response_send_count.should eq sends_before + 1
+      end
+    end
+
+    it "keeps a second stream's HEADERS behind a held direct send, so the header table's order is the wire's" do
+      ResponseDirectSendSpec.with_gated_connection do |client, gated_socket, connection|
+        sends_before = gated_socket.direct_response_send_count
+        first_id = ResponseDirectSendSpec.hold_direct_send_of_post(client, gated_socket, "/tagged/first")
+        # The second stream's handler encodes its HEADERS after the first
+        # stream's, queues them and finds the right to write held.
+        second_id = client.send_request("GET", "/tagged/second")
+        ResponseDirectSendSpec.wait_until { connection.@is_write_pending.get }.should be_true
+        connection.@lock.synchronize { connection.@core.outbound_bytes }.should be > 0
+        gated_socket.release_held_write
+
+        first_result = client.response(first_id)
+        first_result.header("x-tag").should eq "first"
+        first_result.body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+        second_result = client.response(second_id)
+        second_result.status.should eq 200
+        second_result.header("x-tag").should eq "second"
+        second_result.body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+        gated_socket.direct_response_send_count.should eq sends_before + 1
+
+        # The held head, then its payload, then the second stream's frames.
+        head_index = gated_socket.index_of_write_with(H2::FrameType::Headers, first_id) || fail("no HEADERS for stream #{first_id}")
+        list_of_writes = gated_socket.list_of_writes
+        String.new(list_of_writes[head_index + 1]).should eq ResponseDirectSendSpec::HELLO_BODY
+        second_index = gated_socket.index_of_write_with(H2::FrameType::Headers, second_id) || fail("no HEADERS for stream #{second_id}")
+        second_index.should be > head_index + 1
+
+        client.send_body(first_id, Bytes.empty)
+        ResponseDirectSendSpec.wait_until { ResponseDirectSendSpec.idle?(connection) }.should be_true
+        ResponseDirectSendSpec.get_and_check(client)
+        gated_socket.direct_response_send_count.should eq sends_before + 2
+      end
+    end
+
+    it "writes an RST_STREAM the reader queues for the lone stream after its held direct send" do
+      ResponseDirectSendSpec.with_gated_connection do |client, gated_socket, connection|
+        sends_before = gated_socket.direct_response_send_count
+        stream_id = ResponseDirectSendSpec.hold_direct_send_of_post(client, gated_socket, "/hello")
+        # A WINDOW_UPDATE with no increment on the stream is a stream
+        # error: the core queues RST_STREAM (PROTOCOL_ERROR) under the lock
+        # and the reader wakes the writer after releasing it.
+        client.write_frame(H2::WindowUpdateFrame.new(stream_id.to_u32, 0_u32))
+        ResponseDirectSendSpec.wait_until { connection.@is_write_pending.get }.should be_true
+        connection.@lock.synchronize { connection.@streams.has_key?(stream_id) }.should be_false
+        gated_socket.release_held_write
+
+        result = client.response(stream_id)
+        ResponseDirectSendSpec.wait_until { !client.stream(stream_id).reset_code.nil? }.should be_true
+        result.body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+        result.has_ended?.should be_true
+        client.stream(stream_id).reset_code.should eq H2::ErrorCode::ProtocolError.value
+
+        # The held head, its payload, then the RST_STREAM.
+        head_index = gated_socket.index_of_write_with(H2::FrameType::Headers, stream_id) || fail("no HEADERS for stream #{stream_id}")
+        String.new(gated_socket.list_of_writes[head_index + 1]).should eq ResponseDirectSendSpec::HELLO_BODY
+        reset_index = gated_socket.index_of_write_with(H2::FrameType::RstStream, stream_id) || fail("no RST_STREAM for stream #{stream_id}")
+        reset_index.should be > head_index + 1
+
+        # The right to write was given up, and the next lone stream goes
+        # out directly.
+        ResponseDirectSendSpec.wait_until { ResponseDirectSendSpec.idle?(connection) }.should be_true
+        ResponseDirectSendSpec.get_and_check(client)
+        gated_socket.direct_response_send_count.should eq sends_before + 2
+      end
+    end
+
+    it "writes the drain's GOAWAY and PING after a held direct send, then the final GOAWAY" do
+      ResponseDirectSendSpec.with_gated_connection do |client, gated_socket, connection|
+        sends_before = gated_socket.direct_response_send_count
+        stream_id = ResponseDirectSendSpec.hold_direct_send_of_post(client, gated_socket, "/hello")
+        connection.start_drain
+        connection.@is_write_pending.get.should be_true
+        gated_socket.release_held_write
+
+        client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+        list_of_goaways = Array.new(2) do
+          select
+          when goaway = client.goaway_received.receive
+            goaway
+          when timeout(5.seconds)
+            fail "the drain's GOAWAY frames never arrived"
+          end
+        end
+        list_of_goaways.map(&.last_stream_id).should eq [0x7FFF_FFFF_u32, stream_id.to_u32]
+        gated_socket.direct_response_send_count.should eq sends_before + 1
+
+        # The held head and its payload, then GOAWAY with the PING.
+        head_index = gated_socket.index_of_write_with(H2::FrameType::Headers, stream_id) || fail("no HEADERS for stream #{stream_id}")
+        String.new(gated_socket.list_of_writes[head_index + 1]).should eq ResponseDirectSendSpec::HELLO_BODY
+        goaway_index = gated_socket.index_of_write_with(H2::FrameType::Goaway, 0) || fail("no GOAWAY")
+        goaway_index.should be > head_index + 1
+        ResponseDirectSendSpec.list_of_written_frames(gated_socket.list_of_writes[goaway_index]).map(&.type).should eq [
+          H2::FrameType::Goaway.value, H2::FrameType::Ping.value,
+        ]
+
+        # Its handler done, the stream is forgotten and the drained
+        # connection closes.
+        client.wait_until_closed.should be_true
+        connection.@lock.synchronize { connection.@streams.empty? }.should be_true
       end
     end
 

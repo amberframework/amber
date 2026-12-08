@@ -13,6 +13,10 @@
   `AGENTS.md` out of what Minecart installs. The CI jobs for the
   contribution checks arrive in a follow-up pull request.
 
+- **Routing allocates 80 bytes less per request (#1608).** The check that a
+  request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
+  the bytes in place instead of building an iterator. Every method gets the
+  same answer as before.
 - **Reading `HTTP::Request#method` leaves the request body as it was
   (#1597).** Amber's `method` looks for a `_method` form field, and used to
   replace or drain the body to do it: a form body could not be rewound, and
@@ -715,7 +719,7 @@ Amber CLI 2.0.21 still pins 2.0.0-beta.17. Notes:
   `SETTINGS_ENABLE_CONNECT_PROTOCOL` (`server.http2.extended_connect`,
   `AMBER_SERVER_HTTP2_EXTENDED_CONNECT`, default true). An extended CONNECT
   with `:protocol websocket` reaches the same socket routes, constraints,
-  pipeline, `ClientSocket` and channels as an HTTP/1.1 Upgrade, and runs
+  `ClientSocket` and channels as an HTTP/1.1 Upgrade, and runs
   over its stream under HTTP/2 flow control. `Amber::HTTP2::Client#open_websocket`
   opens one on a stream of the shared connection.
 
