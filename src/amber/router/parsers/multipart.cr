@@ -22,10 +22,18 @@ module Amber::Router::Parsers
     # copied). The caller deletes the copy when the request finishes, as
     # `Amber::Router::Params#delete_uploaded_files` does.
     def self.parse(request : HTTP::Request, budget : ParamBudget = request.param_budget) : Tuple(Types::Params, Types::Files, ::File?)
+      multipart_params, _entries, files, body_copy = parse_with_entries(request, budget)
+      {multipart_params, files, body_copy}
+    end
+
+    # Parses a multipart body like `.parse`, also returning every field entry
+    # in arrival order as `HTTP::Params` so repeated keys such as `tags[]` are
+    # preserved alongside the single-value `Types::Params` view.
+    def self.parse_with_entries(request : HTTP::Request, budget : ParamBudget = request.param_budget) : Tuple(Types::Params, HTTP::Params, Types::Files, ::File?)
       body_copy = copy_body_for_restore(request, budget.limits)
 
       begin
-        multipart_params, files = parse_parts(request, budget)
+        multipart_params, multipart_entries, files = parse_parts_with_entries(request, budget)
       rescue ex
         Amber::Router::File.discard(body_copy) if body_copy
         raise ex
@@ -34,7 +42,7 @@ module Amber::Router::Parsers
       if body_copy && request.body.same?(body_copy)
         body_copy.rewind
       end
-      {multipart_params, files, body_copy}
+      {multipart_params, multipart_entries, files, body_copy}
     end
 
     # :nodoc:
@@ -42,7 +50,18 @@ module Amber::Router::Parsers
     # uploaded files, and returns the fields and the files. When a limit
     # trips, the tempfiles already written are removed.
     def self.parse_parts(request : HTTP::Request, budget : ParamBudget) : Tuple(Types::Params, Types::Files)
+      multipart_params, _entries, files = parse_parts_with_entries(request, budget)
+      {multipart_params, files}
+    end
+
+    # :nodoc:
+    # Parses `request.body` from where it stands, returning both the collapsed
+    # `Types::Params` hash and the full multi-value `HTTP::Params` entries.
+    def self.parse_parts_with_entries(request : HTTP::Request, budget : ParamBudget) : Tuple(Types::Params, HTTP::Params, Types::Files)
       multipart_params = Types::Params.new
+      # `HTTP::Params#add` drops an earlier empty value, so the values are
+      # gathered here: `tags[]=` then `tags[]=ruby` keeps both.
+      values_by_name = {} of String => Array(String)
       files = Types::Files.new
       list_of_created_files = [] of Amber::Router::File
       limits = budget.limits
@@ -59,14 +78,16 @@ module Amber::Router::Parsers
             end
             files[upload.name] = uploaded
           else
-            multipart_params[upload.name] = budget.read_value(upload.body)
+            field_value = budget.read_value(upload.body)
+            multipart_params[upload.name] = field_value
+            values_by_name.put_if_absent(upload.name) { [] of String } << field_value
           end
         end
       rescue ex
         delete_all(list_of_created_files)
         raise ex
       end
-      {multipart_params, files}
+      {multipart_params, HTTP::Params.new(values_by_name), files}
     end
 
     # :nodoc:

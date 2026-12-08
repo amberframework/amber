@@ -197,29 +197,36 @@ module Amber::Environment
       @_app_config ||= build_app_config_from_v1
     end
 
-    # Sets the backing AppConfig directly. When it has jobs settings (a
-    # `jobs:` section in its YAML, or `jobs` values changed in code), this
-    # also rebuilds the one `Amber::Jobs.configuration` from them, on any
-    # `Settings`, replacing changes made to it in code. Without jobs settings
-    # the jobs configuration stays as it is. Workers already running keep the
-    # configuration they started with.
+    # Sets the backing AppConfig directly. When it has jobs or mailer settings
+    # (a `jobs:` or `mailer:` section in its YAML, or values changed in code),
+    # this also rebuilds `Amber::Jobs.configuration` and
+    # `Amber::Mailer::Configuration.instance` from them, on any `Settings`,
+    # replacing changes made in code. Without those sections, the existing
+    # subsystem configurations stay as they are. Workers already running keep
+    # the configuration they started with.
     #
-    # The jobs settings are copied here, so a later change to `jobs_v2` does
-    # not reach the jobs system. `AMBER_JOBS_*` variables apply to settings
-    # files as they load, not to a config assigned in code.
+    # The settings are copied here, so later changes to `jobs_v2` or `mailer`
+    # do not reach the running subsystem. `AMBER_JOBS_*` and `AMBER_MAILER_*`
+    # variables apply to settings files as they load, not to a config assigned
+    # in code.
     #
-    # Raises `Amber::Exceptions::ConfigurationError` when the `jobs:` section
-    # cannot run (see `Amber::Jobs::Configuration.from_settings`); the
-    # settings and the jobs configuration then stay as they were.
-    def app_config=(config : Amber::Configuration::AppConfig)
+    # Raises `Amber::Exceptions::ConfigurationError` when either the `jobs:` or
+    # `mailer:` section cannot run (see `Amber::Jobs::Configuration.from_settings`
+    # and `Amber::Mailer::Configuration.from_settings`); the settings and both
+    # subsystem configurations then stay as they were.
+    def app_config=(config : Amber::Configuration::AppConfig) : Amber::Configuration::AppConfig
       jobs_configuration = Amber::Jobs::Configuration.from_settings(config.jobs) if config.has_jobs_settings?
+      mailer_configuration = Amber::Mailer::Configuration.from_settings(config.mailer) if config.has_mailer_settings?
       @_app_config = config
       Amber::Jobs.configuration = jobs_configuration if jobs_configuration
+      Amber::Mailer::Configuration.instance = mailer_configuration if mailer_configuration
+      config
     end
 
     # Backs these settings with a loaded V2 file. Unlike `app_config=` it
-    # leaves `Amber::Jobs.configuration` alone: `Amber.settings` loads on
-    # first use, which can come after code has set the jobs configuration.
+    # leaves existing `Amber::Jobs.configuration` and
+    # `Amber::Mailer::Configuration.instance` values alone: `Amber.settings`
+    # loads on first use, which can come after code has configured them.
     protected def loaded_app_config=(config : Amber::Configuration::AppConfig)
       @_app_config = config
     end

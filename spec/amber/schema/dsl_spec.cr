@@ -1,5 +1,12 @@
 require "../../spec_helper"
 
+class TopLevelDSLArraySchema1561 < Amber::Schema::Definition
+  include Amber::Schema::DSL
+
+  array :items
+  array :uuids, of: UUID
+end
+
 class TopLevelDSLValidatesSchema < Amber::Schema::Definition
   include Amber::Schema::DSL
 
@@ -132,6 +139,18 @@ module Amber::Schema::DSLSpec
       }).validate
       missing_special_note.failure?.should be_true
       missing_special_note.errors.map(&.field).should contain("note")
+    end
+
+    it "compiles and validates DSL array fields with default JSON::Any and UUID elements" do
+      uuid = UUID.random
+      schema = TopLevelDSLArraySchema1561.new({
+        "items" => JSON::Any.new([JSON::Any.new("one"), JSON::Any.new(2_i64), JSON::Any.new(nil)]),
+        "uuids" => JSON::Any.new([JSON::Any.new(uuid.to_s)]),
+      })
+
+      schema.validate.success?.should be_true
+      schema.items.try(&.size).should eq(3)
+      schema.uuids.should eq([uuid])
     end
   end
 end

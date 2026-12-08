@@ -77,6 +77,67 @@ describe "Amber::Controller Schema Integration" do
       merged_data["adopted"].as_bool.should be_true
     end
   end
+
+  describe "#validation_failed?" do
+    it "returns true after request schema validation fails and false after it succeeds" do
+      ok_request = HTTP::Request.new(
+        "POST",
+        "/validation-check",
+        HTTP::Headers{"Content-Type" => "application/json"},
+        %({"name":"Ada"})
+      )
+      ok_context = HTTP::Server::Context.new(ok_request, HTTP::Server::Response.new(IO::Memory.new))
+      ok_controller = ValidationFailedCheckController1561.new(ok_context)
+      ok_controller.run_before_filter(:create)
+      ok_controller.validation_failed?.should be_false
+
+      bad_request = HTTP::Request.new(
+        "POST",
+        "/validation-check",
+        HTTP::Headers{"Content-Type" => "application/json"},
+        %({})
+      )
+      bad_context = HTTP::Server::Context.new(bad_request, HTTP::Server::Response.new(IO::Memory.new))
+      bad_controller = ValidationFailedCheckController1561.new(bad_context)
+      bad_controller.run_before_filter(:create)
+      bad_controller.validation_failed?.should be_true
+    end
+
+    context "at the boundary: before any validation has run" do
+      it "returns false when @validation_result is nil" do
+        context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/"), HTTP::Server::Response.new(IO::Memory.new))
+        ValidationFailedCheckController1561.new(context).validation_failed?.should be_false
+      end
+    end
+
+    context "just past the boundary: malformed JSON request body" do
+      it "returns true when request parsing fails before field validation" do
+        malformed_request = HTTP::Request.new(
+          "POST",
+          "/validation-check",
+          HTTP::Headers{"Content-Type" => "application/json"},
+          "{not-json"
+        )
+        malformed_context = HTTP::Server::Context.new(malformed_request, HTTP::Server::Response.new(IO::Memory.new))
+        malformed_controller = ValidationFailedCheckController1561.new(malformed_context)
+        malformed_controller.run_before_filter(:create)
+        malformed_controller.validation_failed?.should be_true
+        malformed_controller.validated_params.should be_nil
+      end
+    end
+  end
+end
+
+class ValidationFailedCheckSchema1561 < Amber::Schema::Definition
+  field :name, String, required: true
+end
+
+class ValidationFailedCheckController1561 < Amber::Controller::Base
+  schema :create, ValidationFailedCheckSchema1561
+
+  def create
+    "ok"
+  end
 end
 
 # Test controller that includes Schema integration
