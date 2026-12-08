@@ -32,7 +32,7 @@ private def with_temporary_encryptor_env(key : String? = nil, &)
 end
 
 describe Amber::Support::FileEncryptor do
-  secret_key = "mnDiAY4OyVjqg5u0wvpr0MoBkOGXBeYo7_ysjwsNzmw"
+  secret_key = ENV[Amber::Support::ENCRYPT_ENV]
 
   describe ".encryption_key" do
     it "reads the encryption key from a file without trailing newline" do

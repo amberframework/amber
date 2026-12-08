@@ -32,6 +32,37 @@
   - `Amber::HTTP2::Client` sends the method the caller gave, over HTTP/2
     and HTTP/1.1, whatever `_method` field the form holds.
 
+- **Controller filters run in subclasses and stop after a halt; an action
+  keeps the body it wrote (#1558).** A subclass runs its parent's
+  `before_action` and `after_action` filters as well as its own, and a
+  second block in one class adds to the first (each block used to replace
+  the filters before it). An empty filter block runs nothing (it raised
+  `KeyError`). When a before filter calls `halt!` or `redirect_to`, no
+  later filter runs. `halt!(403, "Access denied")` in an action sends
+  "Access denied", not "403". `redirect_to` with `params:` joins them to a
+  location's existing query string with `&`, and places them before a
+  `#fragment`.
+  - Upgrade note: an action that writes the response (for example with
+    `respond_with`, `halt!` or `redirect_to`) and then returns a different
+    value now sends what it wrote, not the returned value.
+  - Upgrade note: a parent controller's filters now run in its subclasses.
+    Review the filters on `ApplicationController` and other parents: they
+    now run for every subclass action they match.
+  - Upgrade note: `redirect_back` without a `Referer` header raises
+    `Exceptions::Controller::Redirect` (it raised `KeyError`).
+
+- **A route drawn in a namespace keeps its prefix after the block ends
+  (#1585, #1552).** Each route now holds its own copy of the scope it was
+  drawn in; before, every route shared one scope, which was empty once
+  routes were drawn. This covers `namespace`, `routes :web, "/prefix"` and
+  URL-based `api_version`. `NamedRoutes.path`, `router.all_routes`,
+  `redirect_to(Controller, :action)` and a controller's `route_scope`
+  include the prefix, and the route audit no longer reports namespaced
+  routes as `never_matches`. OpenAPI paths include the namespace prefix
+  too (the prefix item of #1564). An error raised while drawing a namespace
+  no longer leaves its prefix on the routes drawn after it. Contributed by
+  Renich Bon Ciric (@renich).
+
 ## 2.0.0-beta.19 (2026-12-07)
 
 Amber 2.0.0-beta.19 is a security release. HTTP method names are now
