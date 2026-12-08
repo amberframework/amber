@@ -1,3 +1,4 @@
+require "file_utils"
 require "yaml"
 require "../spec_helper"
 
@@ -58,10 +59,19 @@ module AiDocsDistributionSpec
     ShardManifestAiDocs.from_yaml(File.read(SHARD_MANIFEST_PATH)).ai_docs
   end
 
-  # Returns the skill folders under `.claude/skills/`, as repository paths.
-  def self.list_of_skill_folder_paths : Array(String)
-    Dir.children(SKILLS_PATH)
-      .select { |entry_name| File.directory?(File.join(SKILLS_PATH, entry_name)) }
+  # Returns true for a skill folder that `shards-alpha install` or Minecart
+  # added from a dependency. Both name it `<shard>--<skill>`, such as
+  # `mica--docs`.
+  def self.installed_from_a_dependency?(folder_name : String) : Bool
+    folder_name.matches?(/\A[^-].*--.+\z/)
+  end
+
+  # Returns the repository's own skill folders under *skills_path*, as
+  # repository paths. Skills installed from a dependency are left out.
+  def self.list_of_skill_folder_paths(skills_path : String = SKILLS_PATH) : Array(String)
+    Dir.children(skills_path)
+      .select { |entry_name| File.directory?(File.join(skills_path, entry_name)) }
+      .reject { |folder_name| installed_from_a_dependency?(folder_name) }
       .map { |folder_name| ".claude/skills/#{folder_name}" }
       .sort
   end
@@ -102,6 +112,20 @@ describe "shard.yml ai_docs" do
     known_paths = AiDocsDistributionSpec::CONTRIBUTOR_ONLY_PATHS + AiDocsDistributionSpec::APPLICATION_PATHS
 
     (AiDocsDistributionSpec.list_of_skill_folder_paths - known_paths).should eq [] of String
+  end
+
+  it "skips skills installed from a dependency and keeps the repository's own" do
+    skills_path = File.tempname("amber-skills")
+    begin
+      {"mica--docs", "guides", "take-work"}.each do |folder_name|
+        Dir.mkdir_p(File.join(skills_path, folder_name))
+      end
+
+      AiDocsDistributionSpec.list_of_skill_folder_paths(skills_path)
+        .should eq [".claude/skills/guides", ".claude/skills/take-work"]
+    ensure
+      FileUtils.rm_rf(skills_path)
+    end
   end
 
   it "keeps out of applications every agent and command file not named as shipped" do
