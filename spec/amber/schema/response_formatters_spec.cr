@@ -29,6 +29,12 @@ describe Amber::Schema::ResponseBuilder do
         Amber::Schema::ResponseBuilder.from_result(parse_result).http_status.should eq(400)
         Amber::Schema::ResponseBuilder.from_result(parse_result).http_status.should_not eq(422)
       end
+
+      it "returns 415 for UnsupportedMediaTypeError" do
+        media_type_result = Amber::Schema::LegacyResult.new(false)
+        media_type_result.add_error(Amber::Schema::UnsupportedMediaTypeError.new("text/csv"))
+        Amber::Schema::ResponseBuilder.from_result(media_type_result).http_status.should eq(415)
+      end
     end
   end
 end

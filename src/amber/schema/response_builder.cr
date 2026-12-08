@@ -97,7 +97,9 @@ module Amber::Schema
       build(format).to_json
     end
 
-    # HTTP status code based on response status.
+    # HTTP status code based on response status. A request that could not be
+    # parsed gives its error's own status, such as 415 for an unsupported media
+    # type, as the controller integration does.
     def http_status : Int32
       case @status
       in Status::Success
@@ -105,7 +107,12 @@ module Amber::Schema
       in Status::PartialSuccess
         206
       in Status::Error
-        has_validation_errors? ? 422 : 400
+        error = @errors.first?
+        if error.is_a?(RequestParseError)
+          error.http_status
+        else
+          has_validation_errors? ? 422 : 400
+        end
       end
     end
 

@@ -166,6 +166,14 @@
   `ControllerIntegration#validation_failed?`, top-level `ValidatedRequest`
   subclasses, `ResponseBuilder#http_status`, `JSONResponse#format_result`, and
   `ErrorFormatter.summarize`/`.to_html` all compile and behave as documented.
+  - `ResponseBuilder#http_status` gives a request parse error's own status:
+    415 for an unsupported media type, where it gave 400.
+  - Upgrade note: `ResponseBuilder#http_status` gave 400 for a missing
+    required field and other validation errors and now gives 422. A missing
+    field declared with `default: nil` was a validation error and now passes.
+    `uses_body_params?` was true only for a schema with a `from_body` block
+    and is now true for any schema with a body field.
+
   Thanks to @renich (#1624).
 
 - **YAML `mailer:` settings and `AMBER_MAILER_*` overrides reach `Amber::Mailer::Configuration`, and custom `DeliveryAdapter`s can be wired (#1566).**
