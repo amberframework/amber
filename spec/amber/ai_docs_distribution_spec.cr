@@ -2,7 +2,8 @@ require "yaml"
 require "../spec_helper"
 
 # Minecart copies a dependency's assistant files into every application that
-# installs it: each folder under `.claude/skills/`, the root `CLAUDE.md` and
+# installs it: each folder under `.claude/skills/`, each `.md` file under
+# `.claude/agents/` and `.claude/commands/`, the root `CLAUDE.md` and
 # `AGENTS.md`. It skips any path that starts with an entry of `ai_docs.exclude`
 # in the dependency's shard.yml (`AIDocs#excluded?` in Minecart's
 # src/ai_docs.cr). These specs hold amber's shard.yml to that list, so the
@@ -11,6 +12,7 @@ require "../spec_helper"
 module AiDocsDistributionSpec
   SHARD_MANIFEST_PATH = File.expand_path("../../shard.yml", __DIR__)
   SKILLS_PATH         = File.expand_path("../../.claude/skills", __DIR__)
+  CLAUDE_PATH         = File.expand_path("../../.claude", __DIR__)
 
   CONTRIBUTOR_ONLY_PATHS = [
     ".claude/skills/take-work",
@@ -62,6 +64,20 @@ module AiDocsDistributionSpec
       .map { |folder_name| ".claude/skills/#{folder_name}" }
       .sort
   end
+
+  # Returns the agent and command files under `.claude/agents/` and
+  # `.claude/commands/`, as repository paths; Minecart copies each `.md` file
+  # there into applications. Returns an empty list when neither folder exists.
+  def self.list_of_agent_and_command_paths : Array(String)
+    {"agents", "commands"}.flat_map do |folder_name|
+      folder_path = File.join(CLAUDE_PATH, folder_name)
+      next [] of String unless Dir.exists?(folder_path)
+
+      Dir.children(folder_path)
+        .select(&.ends_with?(".md"))
+        .map { |file_name| ".claude/#{folder_name}/#{file_name}" }
+    end.sort
+  end
 end
 
 describe "shard.yml ai_docs" do
@@ -85,5 +101,15 @@ describe "shard.yml ai_docs" do
     known_paths = AiDocsDistributionSpec::CONTRIBUTOR_ONLY_PATHS + AiDocsDistributionSpec::APPLICATION_PATHS
 
     (AiDocsDistributionSpec.list_of_skill_folder_paths - known_paths).should eq [] of String
+  end
+
+  it "keeps out of applications every agent and command file not named as shipped" do
+    ai_docs_lists = AiDocsDistributionSpec.read_ai_docs_lists
+
+    unclassified_paths = AiDocsDistributionSpec.list_of_agent_and_command_paths.reject do |path|
+      ai_docs_lists.keeps_out_of_applications?(path) || AiDocsDistributionSpec::APPLICATION_PATHS.includes?(path)
+    end
+
+    unclassified_paths.should eq [] of String
   end
 end

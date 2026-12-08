@@ -13,9 +13,10 @@
 # into `.amber-lsp/packs/` once amber-lsp learns those kinds and that mode.
 # Until then the review skills read it directly.
 #
-# The CI checks that run the `ci` rules (new specs fail on the parent commit,
-# every spec file runs in CI, the description matches the diff) arrive in a
-# follow-up pull request; until they do, those rules stay advisory.
+# Three contribution checks (new specs fail on the parent commit, every spec
+# file runs in CI, the description matches the diff) arrive as CI jobs in a
+# follow-up pull request; the unreachable-code job comes in a later one.
+# Until a rule's job exists, that `ci` rule stays advisory.
 #
 # Field map (each field a rule carries -> key here):
 #   id -> id; title -> title; rules version -> rules_version;
@@ -24,7 +25,7 @@
 #   why with a source -> why + source; allowed exceptions -> exceptions;
 #   good and bad examples -> examples; autofix hint -> autofix_hint.
 #
-# Phase-in (rules version 2): every rule has `enforced_from`. `enforced` rules
+# Phase-in (since rules version 2): every rule has `enforced_from`. `enforced` rules
 # report at their review_severity and decide READY and APPROVED. `advisory`
 # rules are reported in a separate Advisory count and never block; each names
 # in `becomes_enforced_when` what must be true before it switches to
@@ -37,13 +38,13 @@
 pack: amber/review
 library: amber
 version: 1.0.0
-rules_version: 2
+rules_version: 3
 untouched_code_severity: MINOR # a match on a line the change did not add or modify
 
 modes:
   contributor:
     context: |
-      Review rules for changes to the Amber repository (rules version 2).
+      Review rules for changes to the Amber repository (rules version 3).
       Index: docs/decisions/README.md and .github/CONTRIBUTING.md.
 
 fixtures:
@@ -82,7 +83,7 @@ rules:
 
   - id: amber-review/golden-test
     title: Every changed behavior has a golden test
-    rules_version: 2
+    rules_version: 3
     enforced_from: enforced
     modes: [contributor]
     applies_to: ["spec/**"]
@@ -95,7 +96,7 @@ rules:
     why: >-
       A golden test states how the code is meant to work; without it a reader
       cannot tell intended behavior from accident, and later changes break it silently.
-    source: "Amber project lead, contributor guidance, 2026-12-07 (\"a golden test, which is a test for how it's intended to work\")"
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
       - "A change with no behavior change (formatting, comments, renames inside one method) says so under Scope in the pull request."
     examples:
@@ -120,7 +121,7 @@ rules:
 
   - id: amber-review/boundary-smallest-valid
     title: The smallest valid value passes
-    rules_version: 2
+    rules_version: 3
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -135,7 +136,7 @@ rules:
     why: >-
       Off-by-one defects live at the edge; a spec at the smallest valid value
       proves the lower bound is inclusive where the code says it is.
-    source: "Amber project lead, contributor guidance, 2026-12-07; collared-test convention, 2026-11-09"
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07); amber_cli docs/rule-packs.md, \"Collared specs\" (library/collared-spec): https://github.com/amberframework/amber_cli/blob/main/docs/rule-packs.md#collared-specs-and-private-callers"
     exceptions:
       - "An input with no lower bound (any String, any Bool): the description's Testing section says so, or a spec context is named `no lower bound: <reason>`."
     examples:
@@ -154,7 +155,7 @@ rules:
 
   - id: amber-review/boundary-largest-valid
     title: The largest valid value passes
-    rules_version: 2
+    rules_version: 3
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -169,7 +170,7 @@ rules:
     why: >-
       The upper edge is where limits, buffer sizes and integer widths fail; a
       spec at the largest valid value proves the bound is where the code claims.
-    source: "Amber project lead, contributor guidance, 2026-12-07; collared-test convention, 2026-11-09"
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07); amber_cli docs/rule-packs.md, \"Collared specs\" (library/collared-spec): https://github.com/amberframework/amber_cli/blob/main/docs/rule-packs.md#collared-specs-and-private-callers"
     exceptions:
       - "An input with no upper bound (any String, a stream read to its end): the description's Testing section says so, or a spec context is named `no upper bound: <reason>`."
       - "A bound too large to reach in a spec is tested through a small configured cap, and the description's Testing section says so."
@@ -189,7 +190,7 @@ rules:
 
   - id: amber-review/boundary-below-smallest
     title: One step below the smallest valid value fails with the specific error
-    rules_version: 2
+    rules_version: 3
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -204,7 +205,7 @@ rules:
     why: >-
       Proving the edge value passes says nothing about the value just outside;
       asserting the specific error proves the input is refused the way the code promises.
-    source: "Amber project lead, contributor guidance, 2026-12-07 (\"define what the next step outside of the range would be\")"
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
       - "An input with no lower bound: the description's Testing section says so, or a spec context is named `no lower bound: <reason>`."
     examples:
@@ -229,7 +230,7 @@ rules:
 
   - id: amber-review/boundary-above-largest
     title: One step above the largest valid value fails with the specific error
-    rules_version: 2
+    rules_version: 3
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -244,7 +245,7 @@ rules:
     why: >-
       A limit that is never tested from outside is a limit nobody knows holds;
       the specific error proves the code refuses it rather than failing later.
-    source: "Amber project lead, contributor guidance, 2026-12-07; collared-test convention, 2026-11-09"
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07); amber_cli docs/rule-packs.md, \"Collared specs\" (library/collared-spec): https://github.com/amberframework/amber_cli/blob/main/docs/rule-packs.md#collared-specs-and-private-callers"
     exceptions:
       - "An input with no upper bound: the description's Testing section says so, or a spec context is named `no upper bound: <reason>`."
     examples:
@@ -299,7 +300,7 @@ rules:
 
   - id: amber-review/operation-breaking-boundaries-first
     title: Boundaries that break the operation are tested before business limits
-    rules_version: 2
+    rules_version: 3
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -313,7 +314,7 @@ rules:
     why: >-
       A value that overflows a type, exhausts memory or crashes a parser breaks
       the program for everyone; a business limit only refuses one request. The first kind matters more.
-    source: "Amber project lead, contributor guidance, 2026-12-07 (\"boundaries that would break operation are more important than business parameter boundaries\")"
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
       - "An input whose type cannot overflow or be empty (an enum, a Bool): the description's Testing section says so."
     examples:
@@ -333,7 +334,7 @@ rules:
 
   - id: amber-review/each-field-fails-alone
     title: Each field fails on its own
-    rules_version: 2
+    rules_version: 3
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -348,7 +349,7 @@ rules:
       When every field is handled safely on its own, one spec per invalid field
       covers the failures without testing every combination; a spec where several
       fields are wrong at once cannot show which one was refused.
-    source: "Amber project lead, contributor guidance, 2026-12-07 (\"you don't have to test every failure state with every permutation\")"
+    source: ".github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
       - "Fields that are only invalid together (a start after an end) get one spec for that pair, named for the pair."
     examples:
@@ -373,7 +374,7 @@ rules:
 
   - id: amber-review/new-tests-fail-on-parent
     title: New tests fail on the parent commit
-    rules_version: 2
+    rules_version: 3
     enforced_from: advisory
     becomes_enforced_when: "The CI job that runs `fail_on_parent` runs on every pull request to v2-dev and is green on v2-dev."
     modes: [contributor]
@@ -387,7 +388,7 @@ rules:
     why: >-
       A test that passes before and after the change proves nothing about the
       change; an assertion failure on the parent and a pass on the branch is the proof.
-    source: "Amber contributor process, verification rules, 2026-12-07"
+    source: ".github/CONTRIBUTING.md, \"Never a MINOR\" (a new test that passes on the parent commit)"
     exceptions:
       - "A change with no behavior change (refactor, docs) has no new behavior spec; Scope says so."
       - "A spec of a new class fails on the parent with a compile error, which is weak evidence; the pull request says so and the review weighs it."
@@ -411,7 +412,7 @@ rules:
 
   - id: amber-review/spec-loosened-needs-reason
     title: A deleted or loosened spec has a reason and a same-layer replacement
-    rules_version: 2
+    rules_version: 3
     enforced_from: enforced
     modes: [contributor]
     applies_to: ["spec/**"]
@@ -423,7 +424,7 @@ rules:
     why: >-
       Changing `eq` to `be >=`, dropping an error class, or skipping a spec changes
       what the project promises; without a reason and a replacement it hides a regression.
-    source: "Amber contributor process, code review rules, 2026-12-07"
+    source: ".github/CONTRIBUTING.md, \"Never a MINOR\" (a deleted, skipped or loosened spec)"
     exceptions:
       - "A spec removed together with the public behavior it tested, when the pull request lists the removal under API changes."
     examples:
@@ -477,7 +478,7 @@ rules:
 
   - id: amber-review/public-method-full-signature
     title: Public methods declare a return type and parameter types
-    rules_version: 2
+    rules_version: 3
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -494,7 +495,7 @@ rules:
       A full signature makes the contract readable in the docs and catches a wrong
       return at the definition instead of at a distant caller; it also narrows what
       the compiler must infer.
-    source: "Crystal reference, Type restrictions: https://crystal-lang.org/reference/latest/syntax_and_semantics/type_restrictions.html; Amber project lead, contributor guidance, 2026-12-07 (\"writing the full type signature to minimize the compile time\")"
+    source: "Crystal reference, Type restrictions: https://crystal-lang.org/reference/latest/syntax_and_semantics/type_restrictions.html; .github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
       - "`initialize`, which has no return type."
       - "`private` and `protected` methods, which are not public API."
@@ -554,7 +555,7 @@ rules:
 
   - id: amber-review/one-query-per-row
     title: No query runs once per row
-    rules_version: 2
+    rules_version: 3
     enforced_from: advisory
     becomes_enforced_when: "one release after the rules land"
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
@@ -569,7 +570,7 @@ rules:
     why: >-
       A query inside a loop over rows sends one database round trip per row, so a
       page that works with ten rows stalls with ten thousand.
-    source: "Grant docs, eager loading (docs/advanced/performance/eager-loading.md in the Grant repository); Amber project lead, contributor guidance, 2026-12-07 (\"patterns like an N plus one\")"
+    source: "Grant docs, eager loading (docs/advanced/performance/eager-loading.md in the Grant repository); .github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
       - "A loop with a fixed small bound stated in a comment (for example one query per configured database, at boot)."
     examples:
@@ -586,9 +587,9 @@ rules:
 
   - id: amber-review/unreachable-code
     title: No unreachable code
-    rules_version: 2
+    rules_version: 3
     enforced_from: advisory
-    becomes_enforced_when: "A CI job that runs `crystal tool unreachable --format=json spec/` runs on every pull request to v2-dev and is green on v2-dev."
+    becomes_enforced_when: "A CI job that runs `crystal tool unreachable --format=json spec/**/*_spec.cr` runs on every pull request to v2-dev and is green on v2-dev."
     modes: [contributor]
     applies_to: ["src/**"]
     severity: warning
@@ -597,12 +598,12 @@ rules:
     check:
       kind: ci
       program: crystal_tool_unreachable
-      command: "crystal tool unreachable --format=json spec/"
+      command: "crystal tool unreachable --format=json spec/**/*_spec.cr"
     why: >-
       Code that never runs is never tested, misleads the reader about what the
       program does, and is where a planted change hides; `crystal tool unreachable`
       lists methods nothing calls.
-    source: "Crystal reference, crystal tool unreachable: https://crystal-lang.org/reference/latest/man/crystal/index.html#crystal-tool-unreachable; Amber project lead, contributor guidance, 2026-12-07 (\"dead code path\")"
+    source: "Crystal reference, crystal tool unreachable: https://crystal-lang.org/reference/latest/man/crystal/index.html#crystal-tool-unreachable; .github/CONTRIBUTING.md, \"How review works\" (the project lead's contributor guidance, 2026-12-07)"
     exceptions:
       - "Public API that only applications call; a spec must call it, so it is reachable from spec/."
       - "Platform branches (`{% if flag?(:linux) %}`) reached on another runner of the CI matrix."
@@ -626,7 +627,7 @@ rules:
 
   - id: amber-review/pinned-shard-dependencies
     title: Shard dependencies are pinned to an exact version and locked with a checksum
-    rules_version: 2
+    rules_version: 3
     enforced_from: enforced
     modes: [contributor]
     applies_to: ["shard.yml"]
@@ -640,7 +641,7 @@ rules:
       A range or a branch can be repointed after review, so the code that runs is
       not the code that was read; an exact version plus the lockfile checksum makes
       installs fail closed on any change.
-    source: "The project's own standing rule (pin to an exact version and verify by hash, 2026-09-23); amber's shard.lock already records sha256 checksums"
+    source: "amber's shard.lock records sha256 checksums, and CI installs with `shards install --frozen`"
     exceptions:
       - "The top-level `crystal:` range, which states compiler compatibility, not a dependency."
       - "A pre-release dependency pinned by full 40-character `commit:` with a comment naming the release it waits for."
@@ -655,7 +656,7 @@ rules:
           mica:
             github: amberframework/mica
             branch: main
-    autofix_hint: "Set `version: \"X.Y.Z\"`, run `shards-alpha lock`, and commit shard.lock; CI installs with `--frozen`."
+    autofix_hint: "Set `version: \"X.Y.Z\"`, run `shards lock`, and commit shard.lock; CI installs with `--frozen`."
 
   - id: amber-review/pinned-ci-actions
     title: CI actions are pinned to a full commit SHA
