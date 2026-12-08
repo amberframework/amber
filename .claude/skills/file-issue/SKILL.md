@@ -58,7 +58,7 @@ WORDS="session cookie expiry" # two to four words from the problem
    ```sh
    gh issue create -R $REPO --title "<title>" --body-file issue.md --label "<label>"
    ```
-   Without a yes, keep `issue.md` and post nothing. For a task, leave out `--label`.
+   Without a yes, keep `issue.md` and post nothing. For a task, leave out `--label`. The `kind:` labels exist only in `amberframework/amber`; in another repository, use the forms and labels that repository has (`gh label list -R $REPO`).
 
 ## Worked examples
 
