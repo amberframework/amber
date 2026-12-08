@@ -129,6 +129,16 @@
   `ErrorFormatter.summarize`/`.to_html` all compile and behave as documented.
   Thanks to @renich (#1624).
 
+- **YAML `mailer:` settings and `AMBER_MAILER_*` overrides reach `Amber::Mailer::Configuration`, and custom `DeliveryAdapter`s can be wired (#1566).**
+  `Amber::Mailer::Configuration.instance` now initializes lazily from
+  `Amber.settings.mailer` via `Configuration.from_settings`, and
+  `Amber::Environment::Settings#app_config=` atomically rebuilds it whenever
+  `AppConfig#has_mailer_settings?` is true without disturbing code-configured
+  instances when no `mailer:` section is present. Applications can wire custom
+  `DeliveryAdapter` backends via `config.custom_adapter = adapter` or by
+  registering named factories with `Amber::Mailer::Configuration.register_adapter`.
+  Thanks to @renich (#1626).
+
 ## 2.0.0-beta.20 (2026-12-08)
 
 Amber 2.0.0-beta.20 moves to Beryl 0.2.10 and Mica 0.10.2. Grant 0.31.1 is
