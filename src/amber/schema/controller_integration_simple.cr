@@ -450,7 +450,9 @@ module Amber::Schema
     # any other parameter (`application/json;charset=utf-8`,
     # `application/cose;cose-type="cose-sign1"`) counts only when no other
     # range matches. A type with
-    # `q=0` is never chosen. The highest quality wins; on equal quality, a
+    # `q=0` is never chosen; any weight above 0, even one RFC 9110 does not
+    # allow (`5e-1`, `0.0004`), accepts the type, so a client that asks only
+    # for COSE is not answered in plaintext. The highest quality wins; on equal quality, a
     # type the client names outright beats one it reaches through
     # `application/*`, which beats one it reaches through `*/*`. Among
     # types named outright with equal quality, COSE beats CBOR beats JSON;
@@ -508,7 +510,7 @@ module Amber::Schema
       offered_parameters = format_parameters.to_slice
       best_specificity = Amber::Support::AcceptHeader::NO_MATCH
       best_quality = 0
-      Amber::Support::AcceptHeader.each_media_range(accept) do |media_range, range_parameters, quality|
+      Amber::Support::AcceptHeader.each_media_range(accept, keeps_positive_weights: true) do |media_range, range_parameters, quality|
         specificity = Amber::Support::AcceptHeader.specificity(media_range, range_parameters, offered, offered_parameters)
         next unless specificity > best_specificity
 
