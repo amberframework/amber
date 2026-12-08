@@ -126,7 +126,7 @@ module Amber
             raise error
           ensure
             context.request.restore_server_body
-            hand_over_connection(context.response, client_stopped_reading)
+            hand_over_connection(context, client_stopped_reading)
           end
         end
 
@@ -157,7 +157,8 @@ module Amber
           response.respond_with_status(:bad_request)
         end
 
-        private def hand_over_connection(response : HTTP::Server::Response, client_stopped_reading : Bool) : Nil
+        private def hand_over_connection(context : HTTP::Server::Context, client_stopped_reading : Bool) : Nil
+          response = context.response
           if upgrade_handler = response.upgrade_handler
             deadline = @deadline
             response.upgrade_handler = ->(io : IO) do
@@ -167,8 +168,13 @@ module Amber
           else
             @deadline.await_next_request
             # A closing server, or a client that stopped reading, gets no
-            # further request served on this connection.
-            response.headers["Connection"] = "close" if client_stopped_reading || @processor.closing?
+            # further request served on this connection. Nor does one whose
+            # body the server inflated (Crystal before 1.21.1): its loop cannot
+            # tell whether such a body was read to its end. The loop reads this
+            # header after the handler, whatever the answer did to it before.
+            if client_stopped_reading || @processor.closing? || context.request.server_body_inflated?
+              response.headers["Connection"] = "close"
+            end
           end
         end
       end

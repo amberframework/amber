@@ -40,8 +40,9 @@ module Amber
         # server inflated a gzip or deflate body into a reader its keep-alive
         # loop does not drain, so an action, 404 or halt that leaves it unread
         # would keep the connection and let leftover bytes be read as the next
-        # request. Close the connection, set before the handler so it goes out
-        # with the response headers.
+        # request. Close the connection: set before the handler so it goes out
+        # with the response headers, and again in `ensure`, because an answer
+        # that resets the response (`respond_with_status`) drops it.
         if context.request.server_body_inflated?
           context.response.headers["Connection"] = "close"
         end
@@ -95,6 +96,11 @@ module Amber
         # `Amber::Router::File#move_to` or `#retain!`.
         context.request.delete_uploaded_files
         context.request.restore_server_body
+        # The server's loop reads this header after the handler, even when the
+        # response headers have already gone out.
+        if context.request.server_body_inflated? && context.response.upgrade_handler.nil?
+          context.response.headers["Connection"] = "close"
+        end
         Amber::Jobs::Worker.end_request if track_pending_request
       end
 
