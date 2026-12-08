@@ -5,7 +5,7 @@ description: Load before writing any code for an issue in an amberframework repo
 
 # take-work
 
-Skill version: 1
+Skill version: 2
 Stage 1 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 Run it once before any code, and run steps 1 to 4 again just before you open the pull request for review.
 
@@ -24,7 +24,10 @@ Set these once. Amber V2 work targets the `v2-dev` branch.
 ```sh
 REPO=amberframework/amber   # the issue's repository
 N=1234                      # the issue number
+UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print $1; exit}')   # the remote that is amberframework/amber
 ```
+
+`UPSTREAM` names your remote for amberframework/amber (in a fork it is often `upstream`, and `origin` is your fork). Fetch and compare against `$UPSTREAM/v2-dev`; push only to your own branch.
 
 1. Read the issue and every comment:
    ```sh
@@ -53,14 +56,14 @@ N=1234                      # the issue number
 8. Post the claim and the sizing as one comment, start the branch from the remote target, and open a draft pull request at your first commit:
    ```sh
    gh issue comment $N -R $REPO --body-file claim.md
-   git fetch origin
-   git switch -c fix/$N-short-name origin/v2-dev
+   git fetch $UPSTREAM
+   git switch -c fix/$N-short-name $UPSTREAM/v2-dev
    git add path/to/first_file.cr            # files by name, one by one
    git commit -m "<plain words for the change> (#$N)"
-   git push -u origin fix/$N-short-name
+   git push -u origin fix/$N-short-name     # origin: your fork, or amber when you have write access
    gh pr create -R $REPO --draft --base v2-dev --title "<plain words for the change> (#$N)" --body "Closes #$N. Draft: work in progress."
    ```
-   Post only when the person you work for has agreed to it. When you only report, give the Output and post nothing.
+   Every command in this step posts, pushes or opens something. Ask first: show the person you work for the exact text and the command, and run it only after they say yes. Without a yes, keep the file and post nothing. Print `claim.md` and each command for them first. When you only report, give the Output and post nothing.
 9. Just before the pull request goes to review, run steps 1 to 4 again (prepare-pull-request step 1 points here). A new claim or pull request by someone else since step 1 goes to the issue as a question before anything else happens.
 
 ## Output
@@ -69,7 +72,7 @@ Fill every line. Keep the headings and the table columns as written.
 
 ```text
 take-work result
-Skill version: 1
+Skill version: 2
 Rules version: <rules_version from docs/contributing/review_rules.yml>
 Issue: <REPO>#<N> "<title>" (read <YYYY-MM-DD HH:MM> UTC)
 Item taken: <the whole issue | the item's name>

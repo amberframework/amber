@@ -5,7 +5,7 @@ description: Load when a pull request to an amberframework repository that alrea
 
 # re-review
 
-Skill version: 2
+Skill version: 3
 Stage 5 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The reviewer runs it after the author pushes. It reuses code-review steps 1, 2, 4 to 10 and 12 to 13.
 
@@ -20,7 +20,10 @@ The reviewer runs it after the author pushes. It reuses code-review steps 1, 2, 
 
 ```sh
 REPO=amberframework/amber; PR=5678
+UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print $1; exit}')   # the remote that is amberframework/amber
 ```
+
+As in code-review, rely on CI for build and spec results, and build or run the pull request only in a disposable container or VM with no credentials (compiling Crystal runs the pull request's macros).
 
 1. Find the earlier review and its head:
    ```sh
@@ -29,7 +32,7 @@ REPO=amberframework/amber; PR=5678
    OLD=$(grep -o 'Verdict: MAJOR: [0-9]*, MINOR: [0-9]* (head [0-9a-f]\{40\})' old_review.md | tail -1 | grep -o '[0-9a-f]\{40\}')
    ```
    When the review was kept as a file, run the same `grep` on that file.
-2. Record the new head and fetch, as code-review step 1: `NEW=$(gh pr view $PR -R $REPO --json headRefOid --jq .headRefOid)`, then `git fetch origin v2-dev "pull/$PR/head:pr-$PR"`. When `OLD` equals `NEW`, stop: nothing was pushed.
+2. Record the new head and fetch, as code-review step 1: `NEW=$(gh pr view $PR -R $REPO --json headRefOid --jq .headRefOid)`, then `git fetch $UPSTREAM v2-dev "pull/$PR/head:pr-$PR"`. When `OLD` equals `NEW`, stop: nothing was pushed.
 3. Map the delta:
    ```sh
    git log --oneline --first-parent $OLD..$NEW
@@ -45,19 +48,19 @@ REPO=amberframework/amber; PR=5678
    - STILL OPEN: the problem remains; quote the line that shows it.
    - CHANGED: the code moved so the finding no longer applies as written; restate the problem as it stands now, or say it is gone.
    A spec loosened or deleted to clear a finding does not clear it.
-5. Verify the verdicts that decide the outcome with a run, as code-review step 9 (at most two or three): run the spec the fix added on `$OLD` and on `$NEW` with prepare-pull-request step 6, using `$OLD` in place of `$BASE`, or run the failing input from the finding.
+5. Verify the verdicts that decide the outcome as code-review step 9 does (at most two or three): first from CI on `$NEW`; then, only in the disposable sandbox code-review describes, run the spec the fix added on `$OLD` and on `$NEW` with prepare-pull-request step 6, using `$OLD` in place of `$BASE`, or run the failing input from the finding.
 6. Review what the delta changed that no finding asked for: the author's own commits (`git log --first-parent --no-merges --format=%H $OLD..$NEW`, each read as `$c^..$c`) and the merge resolutions from step 3, never the whole `$OLD..$NEW` tree diff, which holds the target's history. Run code-review steps 4 to 7 on each, using the commit's parent as `BASE` and the commit as `HEAD_SHA`. Run code-review step 7 on every name the delta touches, including callers outside the delta: a push after review can call a method that does not exist, in a file the first review never saw. Check each merge resolution from step 3 the same way.
 7. Re-judge each earlier MINOR under the current rules version: fixed, still there, or now MAJOR (a "Never a MINOR" item, per code-review step 10).
    Apply the enforced and advisory split of code-review steps 5, 6, 7 and 10 to everything in this re-review: a finding from a rule with `enforced_from: advisory`, or from an item CONTRIBUTING lists under "Starts blocking later", is ADVISORY, never MAJOR or MINOR. An earlier MAJOR whose rule is advisory under the current rules version is still judged fresh in step 4; when it is STILL OPEN, RESOLVED (PARTIAL) or CHANGED, it moves to "Advisory (will start blocking)" and does not count as MAJOR. Cite `path:line` at `$NEW` (code-review step 8) and merge duplicates (code-review step 10).
 8. Read CI on `$NEW` (`gh pr checks $PR -R $REPO`); a failed or missing job is MAJOR, as code-review step 6.
 9. Count. Advisory = the entries under "Advisory (will start blocking)". MAJOR = STILL OPEN + RESOLVED (PARTIAL) whose missing part is a MAJOR + CHANGED that restate a live MAJOR + new MAJORs from steps 6 to 8, leaving out every finding step 7 made ADVISORY. MINOR = earlier MINORs still there + new MINORs.
-10. Check the head again and write the Output, as code-review steps 12 and 13. Reply in each earlier finding's thread when the earlier review was posted as threads.
+10. Check the head again and write the Output, as code-review steps 12 and 13. Reply in each earlier finding's thread when the earlier review was posted as threads. Posting and replying are public: print each reply and its command, then ask first: show the person you work for the exact text and the command, and run it only after they say yes. Without a yes, keep the file and post nothing.
 
 ## Output
 
 ```text
 # Re-review: <REPO>#<PR> "<title>"
-Skill version: 2
+Skill version: 3
 Rules version: <rules_version> (earlier review: <its rules version> | not stated)
 Earlier review: head <full old SHA>; Verdict: MAJOR: <n>, MINOR: <n>
 Reviewed commit: <full new SHA>

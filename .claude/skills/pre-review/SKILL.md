@@ -5,7 +5,7 @@ description: Load after prepare-pull-request and before you mark a pull request 
 
 # pre-review
 
-Skill version: 3
+Skill version: 4
 Stage 3 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The author runs it on their own pull request. The checks are the ones the reviewer applies, run earlier, so the reviewer finds nothing you could have found alone. Its step 3 (the rule scan) is the one code-review points to.
 
@@ -21,10 +21,13 @@ The author runs it on their own pull request. The checks are the ones the review
 
 ```sh
 REPO=amberframework/amber; PR=5678
-git fetch origin; BASE=$(git merge-base origin/v2-dev HEAD); HEAD_SHA=$(git rev-parse HEAD)
+UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print $1; exit}')   # the remote that is amberframework/amber
+git fetch $UPSTREAM; BASE=$(git merge-base $UPSTREAM/v2-dev HEAD); HEAD_SHA=$(git rev-parse HEAD)
 ```
 
-1. Confirm the pushed head is the one you test: `gh pr view $PR -R $REPO --json headRefOid --jq .headRefOid` equals `$HEAD_SHA`. Push first when it does not.
+You run this on your own pull request, so building and running its code here is your own code on your own machine.
+
+1. Confirm the pushed head is the one you test: `gh pr view $PR -R $REPO --json headRefOid --jq .headRefOid` equals `$HEAD_SHA`. When it does not, push your branch first (prepare-pull-request step 3, which asks the person you work for before it pushes).
 2. Pick the rules that apply: each rule whose `applies_to` glob matches a file in `git diff --name-only "$BASE" HEAD` and whose `exclude_from` does not.
 3. Scan the added lines. This is the rule scan code-review step 5 also uses.
    - For each `line_regex` rule, print every added line that matches `check.pattern`, as `path:line: text`. The pattern is PCRE; pass it through the environment so its quotes survive the shell:
@@ -70,16 +73,16 @@ git fetch origin; BASE=$(git merge-base origin/v2-dev HEAD); HEAD_SHA=$(git rev-
 
 N/A is allowed only where the check cannot apply (for example check 5 for a change with no input, stated under Scope), with the reason as evidence.
 
-6. The verdict is READY when no check is FAIL, otherwise NOT READY. ADVISORY checks never change the verdict; they show what will start blocking. Fix each FAIL and run this skill again on the new head. Mark the pull request ready (`gh pr ready $PR -R $REPO`) only on READY, and paste the Output as a comment so the reviewer can read it: `gh pr comment $PR -R $REPO --body-file pre_review.md`.
+6. The verdict is READY when no check is FAIL, otherwise NOT READY. ADVISORY checks never change the verdict; they show what will start blocking. Fix each FAIL and run this skill again on the new head. Mark the pull request ready (`gh pr ready $PR -R $REPO`) only on READY, and paste the Output as a comment so the reviewer can read it: `gh pr comment $PR -R $REPO --body-file pre_review.md`. Both commands change the pull request in public: print `pre_review.md` and both commands, then ask first: show the person you work for the exact text and the command, and run it only after they say yes. Without a yes, keep the file and post nothing.
 
 ## Output
 
 ```text
 pre-review result
-Skill version: 3
+Skill version: 4
 Rules version: <rules_version>
 Pull request: <REPO>#<PR> "<title>"
-Head: <full SHA>; base origin/v2-dev at <full SHA>
+Head: <full SHA>; base v2-dev at <full SHA>
 
 | # | Check | Result | Evidence |
 |---|---|---|---|
