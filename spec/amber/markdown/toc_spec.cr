@@ -145,6 +145,34 @@ describe Amber::Markdown::HTMLRenderer do
     end
   end
 
+  describe "#toc_entries" do
+    it "lists the headings when the toc option is off" do
+      options = Amber::Markdown::Options.new
+      renderer = Amber::Markdown::HTMLRenderer.new(options)
+      html = renderer.render(Amber::Markdown::Parser.parse("# *One* `two`\n\n# \n\n## Three", options))
+
+      html.should eq("<h1><em>One</em> <code>two</code></h1>\n<h1></h1>\n<h2>Three</h2>\n")
+      renderer.toc_entries.should eq([
+        {level: 1, text: "One two", anchor: "One%20two"},
+        {level: 2, text: "Three", anchor: "Three"},
+      ])
+    end
+
+    it "reads a heading nested deeper than the stack allows a recursive walk" do
+      # 8 MB of stack leaves about 40 bytes for each level. Each `*b` closes
+      # the nearest open `*a `, so parsing stays linear.
+      depth = 200_000
+      options = Amber::Markdown::Options.new(toc: true)
+      document = Amber::Markdown::Parser.parse("# #{"*a " * depth}x#{"*b" * depth}", options)
+      renderer = Amber::Markdown::HTMLRenderer.new(options)
+      html = renderer.render(document)
+
+      # Compared as Bools, so a failure does not print megabytes of text.
+      html.ends_with?("</em>b</em>b</h1>\n").should be_true
+      (renderer.toc_entries.first[:text] == "#{"a " * depth}x#{"b" * depth}").should be_true
+    end
+  end
+
   describe "#generate_toc_html" do
     it "generates TOC links matching rendered heading anchors including inline code" do
       options = Amber::Markdown::Options.new(toc: true)

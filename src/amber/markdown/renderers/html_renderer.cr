@@ -6,7 +6,7 @@ module Amber::Markdown
     @last_output = "\n"
     @footnote_references = [] of String
     @footnote_definitions = {} of String => String
-    @toc_entries = [] of {level: Int32, text: String, anchor: String}
+    @list_of_headings = [] of Node
 
     HEADINGS = %w(h1 h2 h3 h4 h5 h6)
 
@@ -15,13 +15,8 @@ module Amber::Markdown
       if entering
         newline
         tag(tag_name, attrs(node))
-        heading_text = extract_plain_text(node)
-        unless heading_text.empty?
-          level = node.data["level"].as(Int32)
-          anchor = heading_anchor(heading_text)
-          @toc_entries << {level: level, text: heading_text, anchor: anchor}
-          toc_anchor(anchor) if @options.toc
-        end
+        @list_of_headings << node
+        toc_anchor(node) if @options.toc
       else
         tag(tag_name, end_tag: true)
         newline
@@ -326,18 +321,26 @@ module Amber::Markdown
       @footnote_definitions[label] = node.text
     end
 
-    # Returns the collected TOC entries for generating a table of contents.
-    def toc_entries
-      @toc_entries
+    # Returns an entry for each rendered heading that has text, for generating
+    # a table of contents. The text is read here, so a render that needs no
+    # table of contents does not collect it.
+    def toc_entries : Array({level: Int32, text: String, anchor: String})
+      @list_of_headings.compact_map do |node|
+        text = heading_text(node)
+        next if text.empty?
+
+        {level: node.data["level"].as(Int32), text: text, anchor: heading_anchor(text)}
+      end
     end
 
     # Generates the TOC HTML string from collected heading entries.
     def generate_toc_html : String
-      return "" if @toc_entries.empty?
+      list_of_entries = toc_entries
+      return "" if list_of_entries.empty?
 
       io = String::Builder.new
       io << %(<ul class="toc">\n)
-      @toc_entries.each do |entry|
+      list_of_entries.each do |entry|
         io << %(<li class="toc-level-#{entry[:level]}"><a href="#anchor-#{escape(entry[:anchor])}">#{escape(entry[:text])}</a></li>\n)
       end
       io << %(</ul>\n)
@@ -414,30 +417,32 @@ module Amber::Markdown
       true
     end
 
-    private def toc_anchor(anchor : String) : Nil
-      title = escape(anchor)
+    private def toc_anchor(heading : Node) : Nil
+      text = heading_text(heading)
+      return if text.empty?
+
+      title = escape(heading_anchor(text))
       @output_io << %(<a id="anchor-) << title << %(" class="anchor" href="#anchor-) << title << %("></a>)
       @last_output = ">"
     end
 
-    private def extract_plain_text(node : Node) : String
+    # Returns the text of *heading* without its formatting. The author of the
+    # Markdown decides how deep inline nesting goes, so this walks the nodes
+    # instead of recursing: a stack overflow would stop the process.
+    private def heading_text(heading : Node) : String
+      walker = heading.walker
       String.build do |io|
-        append_plain_text(node, io)
-      end
-    end
+        while event = walker.next
+          node, entering = event
+          next unless entering
 
-    private def append_plain_text(node : Node, io : IO) : Nil
-      child = node.first_child?
-      while child
-        case child.type
-        when .text?, .code?
-          io << child.text
-        when .soft_break?, .line_break?
-          io << ' '
-        else
-          append_plain_text(child, io)
+          case node.type
+          when .text?, .code?
+            io << node.text
+          when .soft_break?, .line_break?
+            io << ' '
+          end
         end
-        child = child.next?
       end
     end
 
