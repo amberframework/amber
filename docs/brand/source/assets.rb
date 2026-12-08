@@ -102,19 +102,19 @@ end
 
 # The path of one request: a box per stop, with the 422 branch below.
 def request_path(palette, phone)
-  width, height, size = phone ? [720, 640, 30] : [1280, 270, 24]
+  width, height, size = phone ? [720, 640, 30] : [1280, 320, 24]
   # name, sub-line, left, top, width, height, fill, text color
   stops = if phone
             [['Request', nil, 220, 36, 280, 84, :ends], ['Schema', 'Does it fit?', 180, 190, 360, 124, :step],
              ['Your action', 'Checked and typed', 30, 430, 320, 150, :yours], ['422', 'With the reasons', 370, 430, 320, 150, :step]]
           else
-            [['Request', nil, 56, 93, 220, 84, :ends], ['Schema', 'Does it fit?', 416, 80, 280, 110, :step],
-             ['Your action', 'Checked and typed', 884, 24, 340, 100, :yours], ['422', 'With the reasons', 884, 146, 340, 100, :step]]
+            [['Request', nil, 56, 118, 220, 84, :ends], ['Schema', 'Does it fit?', 416, 105, 280, 110, :step],
+             ['Your action', 'Checked and typed', 884, 48, 340, 100, :yours], ['422', 'With the reasons', 884, 172, 340, 100, :step]]
           end
   fills = { ends: ['#FFC777', '#211914'], yours: [palette[:series], '#211914'], step: [palette[:bar_track], palette[:text]] }
   lines = phone ? ['M360 120V182', 'M270 314V350Q270 372 248 372H212Q190 372 190 394V422', 'M450 314V350Q450 372 472 372H508Q530 372 530 394V422'] :
-                  ['M276 135H406', 'M696 110H770Q792 110 792 92Q792 74 814 74H874', 'M696 160H770Q792 160 792 178Q792 196 814 196H874']
-  labels = phone ? [['Yes', 130, 366], ['No', 590, 366]] : [['Yes', 838, 56], ['No', 838, 228]]
+                  ['M276 160H406', 'M696 140H770Q792 140 792 119Q792 98 814 98H874', 'M696 180H770Q792 180 792 201Q792 222 814 222H874']
+  labels = phone ? [['Yes', 222, 352], ['No', 494, 352]] : [['Yes', 838, 84], ['No', 838, 250]]
   body = [%(<defs><marker id="tip" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1l7 4-7 4z" fill="#{palette[:accent]}"/></marker></defs>)]
   body << %(<rect x=".75" y=".75" width="#{width - 1.5}" height="#{height - 1.5}" rx="22" fill="#{palette[:panel]}" stroke="#{palette[:panel_edge]}" stroke-width="1.5"/>)
   lines.each { |line| body << %(<path d="#{line}" fill="none" stroke="#{palette[:accent]}" stroke-width="2.5" marker-end="url(#tip)"/>) }
@@ -123,6 +123,7 @@ def request_path(palette, phone)
     fill, color = fills.fetch(kind)
     middle = top + box_height / 2.0
     body << %(<rect x="#{left}" y="#{top}" width="#{box_width}" height="#{box_height}" rx="#{kind == :ends ? box_height / 2 : 16}" fill="#{fill}"/>)
+    body << %(<rect x="#{left}" y="#{top}" width="#{box_width}" height="#{box_height}" rx="16" fill="none" stroke="#{palette[:panel_edge]}" stroke-width="1.5"/>) if kind == :step
     body << text_at('Fraunces-600', size * 1.25, 0, label, left: left + box_width / 2.0, baseline: (middle + (note ? -size * 0.1 : size * 0.4)).round(1), fill: color, anchor: :middle)
     body << text_at('Manrope-600', size * 0.83, 0, note, left: left + box_width / 2.0, baseline: (middle + size * 1.1).round(1), fill: color, anchor: :middle) if note
   end
