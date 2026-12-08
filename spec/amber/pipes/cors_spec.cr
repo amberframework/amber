@@ -27,7 +27,7 @@ module Amber::Pipe
     it "matches regex :origin settings" do
       context = cors_context("GET", "Origin": "http://192.168.0.1:3000")
       origins = CORS::OriginType.new
-      origins << %r(192\.168\.0\.1)
+      origins << %r(http://192\.168\.0\.1:\d+)
       cors_add_next(CORS.new(origins: origins)).call(context)
       assert_cors_success(context)
     end
@@ -38,22 +38,16 @@ module Amber::Pipe
       assert_cors_failure context
     end
 
-    it "supports alternative X-Origin header" do
-      context = cors_context("GET", "X-Origin": "http://localhost:3000")
-      cors_add_next(CORS.new).call(context)
-      assert_cors_success(context)
-    end
-
     it "supports expose header configuration" do
       expose_header = %w(X-Expose)
-      context = cors_context("GET", "X-Origin": "http://localhost:3000")
+      context = cors_context("GET", "Origin": "http://localhost:3000")
       cors_add_next(CORS.new(expose_headers: expose_header)).call(context)
       context.response.headers[Amber::Pipe::Headers::ALLOW_EXPOSE].should eq expose_header.join(",")
     end
 
     it "supports expose multiple header configuration" do
       expose_header = %w(X-Example X-Another)
-      context = cors_context("GET", "X-Origin": "http://localhost:3000")
+      context = cors_context("GET", "Origin": "http://localhost:3000")
       cors_add_next(CORS.new(expose_headers: expose_header)).call(context)
       context.response.headers[Amber::Pipe::Headers::ALLOW_EXPOSE].should eq expose_header.join(",")
     end
@@ -155,7 +149,7 @@ module Amber::Pipe
           context.response.status_code.should eq 403
         end
 
-        it "return status 403 Forbidden when missing preflight header" do
+        it "answers 200 when the preflight names no headers" do
           context = cors_context(
             "OPTIONS",
             "Origin": "example.com",
@@ -163,7 +157,8 @@ module Amber::Pipe
           )
           cors_add_next(CORS.new(origins: origins)).call(context)
 
-          context.response.status_code.should eq 403
+          context.response.status_code.should eq 200
+          context.response.headers[Amber::Pipe::Headers::ALLOW_HEADERS]?.should be_nil
         end
       end
     end

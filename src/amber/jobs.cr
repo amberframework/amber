@@ -54,16 +54,16 @@ module Amber::Jobs
   # `jobs:` section of the application settings (with any `AMBER_JOBS_*`
   # overrides), so code that changes it afterward, such as a
   # `Amber::Server.configure` block, takes precedence over the YAML.
+  # `Amber::Environment::Settings#app_config=` builds it again when the
+  # config it is given has jobs settings; `AMBER_JOBS_*` variables do not
+  # apply to a config assigned that way.
   def self.configuration : Configuration
     @@configuration ||= Configuration.from_settings(Amber.settings.jobs_v2)
   end
 
   # Sets the configuration directly. Setting `nil` makes the next read build
-  # it from the application settings again.
-  #
-  # `Amber.settings.jobs` keeps the configuration object it first returned,
-  # so after setting a new one (or `nil`), change settings through
-  # `Amber::Jobs.configure` rather than through `Amber.settings.jobs`.
+  # it from the application settings again. `Amber.settings.jobs` returns
+  # whatever this holds.
   def self.configuration=(config : Configuration?)
     @@configuration = config
   end
@@ -145,6 +145,13 @@ module Amber::Jobs
   # `Amber::Server#start` calls it through `auto_start` when
   # `is_auto_start_enabled` is true in the configuration (`jobs.auto_start`
   # in the YAML). Calling it while the system is running does nothing.
+  #
+  # Raises the error that stopped it: for example
+  # `Amber::Exceptions::ConfigurationError` when the settings cannot run
+  # (`jobs.workers: 0`), `ArgumentError` when `configuration.adapter` names
+  # an adapter Amber cannot build, or whatever a custom adapter, worker or
+  # scheduler raises. The system then stays stopped, with no worker left
+  # running, so a later `start` with a valid configuration starts it.
   def self.start : Nil
     @@lifecycle_mutex.synchronize do
       start_unless_running
@@ -153,9 +160,23 @@ module Amber::Jobs
 
   private def self.start_unless_running : Nil
     return if @@is_running
-    @@is_running = true
     config = configuration
 
+    begin
+      start_workers_and_scheduler(config)
+    rescue ex
+      # Stop whatever started before the failure, then report it.
+      stop_workers_and_scheduler
+      raise ex
+    end
+    # Marked running only once everything started, so a failed start
+    # leaves `running?` false.
+    @@is_running = true
+
+    Log.info { "Background jobs system started with #{@@list_of_workers.size} worker(s)" }
+  end
+
+  private def self.start_workers_and_scheduler(config : Configuration) : Nil
     # Start workers
     config.number_of_workers.times do
       worker = Worker.new(
@@ -185,8 +206,14 @@ module Amber::Jobs
       interval: config.scheduler_interval,
     )
     @@scheduler.try(&.start)
+  end
 
-    Log.info { "Background jobs system started with #{@@list_of_workers.size} worker(s)" }
+  # Call inside `@@lifecycle_mutex`.
+  private def self.stop_workers_and_scheduler : Nil
+    @@list_of_workers.each(&.stop)
+    @@list_of_workers.clear
+    @@scheduler.try(&.stop)
+    @@scheduler = nil
   end
 
   # Starts the background jobs system when the configuration enables auto
@@ -212,10 +239,7 @@ module Amber::Jobs
   # Stops all workers and the scheduler.
   def self.stop : Nil
     @@lifecycle_mutex.synchronize do
-      @@list_of_workers.each(&.stop)
-      @@list_of_workers.clear
-      @@scheduler.try(&.stop)
-      @@scheduler = nil
+      stop_workers_and_scheduler
       @@is_running = false
     end
 

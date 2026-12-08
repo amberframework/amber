@@ -238,6 +238,10 @@ Supported formats include `email`, `url` or `uri`, `uuid`, `iso8601` or `datetim
 
 The default source is the request body. Set `source` when a value belongs elsewhere. Use `source_name` when the wire name is not a valid or idiomatic Crystal method name.
 
+A field is read from its declared source and from nowhere else. A `Header` field takes its value from the header only, so a client cannot supply it in the request body, and the same holds for `Path`, `Query` and `Cookie` fields. A body field with a `source_name` is read from that body key only. When the body or the query string carries a key with the name of a declared field that is not that field's source, a schema with `additional_properties false` answers 422 with an `unexpected_field` error for that key, and any other schema leaves the key out of the validated data. Headers and cookies the schema does not declare are not examined.
+
+After validation, `params` follows the same rule: a key that names a declared field (by its name or its `source_name`) is answered from the validated data only, through `params[...]`, `params[...]?`, `has_key?`, `fetch_all`, `json` and `to_h`. When validation left the field out, the key is absent, whatever the body or the query string carries under that name. `raw_params` and `params.to_unsafe_h` still return the request as it arrived.
+
 Put this schema in `src/schemas/show_pet_schema.cr`:
 
 ```crystal
@@ -309,7 +313,7 @@ content_type "application/json", "application/cbor", "application/cose"
 - `application/cbor` carries the JSON-compatible contract as deterministic CBOR.
 - `application/cose` carries that CBOR document in a tagged COSE Encrypt0 envelope using ChaCha20-Poly1305.
 
-`respond_with` picks the response format from the `Accept` header among the types the response schema declares (all three when the action has no response schema). The highest `q` wins, and `q=0` refuses a type. A type the client names outright beats one it reaches through `*/*` or `application/*`; at equal quality COSE beats CBOR beats JSON, and a wildcard alone answers JSON. When the client accepts none of the declared types, the response is `406`. Pass `format: :json`, `:cbor` or `:cose` to choose the format yourself.
+`respond_with` picks the response format from the `Accept` header among the types the response schema declares (all three when the action has no response schema). The highest `q` wins, and `q=0` refuses a type. A type the client names outright beats one it reaches through `*/*` or `application/*`, and `application/cose; cose-type="cose-encrypt0"` names Amber's COSE response outright. A range with any other parameter (`application/json; charset=utf-8`, `application/cose; cose-type="cose-sign1"`) counts only when no other range matches that type, so a wildcard in the same header decides instead. At equal quality COSE beats CBOR beats JSON, and a wildcard alone answers JSON. When the client accepts none of the declared types, the response is `406`. Pass `format: :json`, `:cbor` or `:cose` to choose the format yourself.
 
 ### Choosing JSON or CBOR
 

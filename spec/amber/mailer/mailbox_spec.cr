@@ -1,0 +1,185 @@
+require "../../spec_helper"
+
+# Strings that are something other than exactly one mailbox. Each would add a
+# recipient, or change who the recipient is, if it were written into a header
+# as given.
+LIST_OF_STRINGS_THAT_ARE_NOT_ONE_MAILBOX = {
+  "attacker@evil.example,victim@example.com",
+  "attacker@evil.example, victim@example.com",
+  "attacker@evil.example, <victim@example.com>",
+  "attacker@evil.example;victim@example.com",
+  "list:attacker@evil.example;",
+  "list: attacker@evil.example, victim@example.com;",
+  "<attacker@evil.example> <victim@example.com>",
+  "<attacker@evil.example>, Victim <victim@example.com>",
+  "Victim <victim@example.com>, attacker@evil.example",
+  "attacker@evil.example <victim@example.com>",
+  "Name \"quoted <attacker@evil.example> <victim@example.com>",
+  "\"unterminated <victim@example.com>",
+  "\"a\" \"b\" <victim@example.com>",
+  "victim@example.com\r\nBcc: attacker@evil.example",
+  "victim@example.com\nBcc: attacker@evil.example",
+  "victim@example.com>\r\nRCPT TO:<attacker@evil.example",
+  "victim@example.com (attacker@evil.example)",
+  "\"victim, attacker\"@example.com",
+  "victim@example.com@evil.example",
+  "victim@",
+  "@example.com",
+  "victim",
+  "victim @example.com",
+  ".victim@example.com",
+  "victim..x@example.com",
+  "victim@example..com",
+  "victim@-example.com",
+  "jöhn@example.com",
+  "john@exämple.com",
+  "<>",
+  "",
+  "   ",
+}
+
+private def email_with(**fields) : Amber::Mailer::Email
+  Amber::Mailer::Email.new(**{to: ["alice@example.com"], from: "app@example.com", subject: "Hello", text_body: "Body"}.merge(fields))
+end
+
+private def header_value(mime : String, name : String) : String?
+  list_of_lines = mime.split("\r\n\r\n", 2).first.split("\r\n")
+  start = list_of_lines.index(&.starts_with?("#{name}: "))
+  return nil unless start
+  value = list_of_lines[start].lchop("#{name}: ")
+  list_of_lines[(start + 1)..].each do |line|
+    break unless line.starts_with?(' ')
+    value += line
+  end
+  value
+end
+
+describe Amber::Mailer::Mailbox do
+  describe ".parse" do
+    it "reads an address alone" do
+      mailbox = Amber::Mailer::Mailbox.parse("alice@example.com", "An address")
+
+      mailbox.address.should eq("alice@example.com")
+      mailbox.display_name.should be_nil
+      mailbox.to_header.should eq("alice@example.com")
+    end
+
+    it "reads an address in angle brackets" do
+      Amber::Mailer::Mailbox.parse(" <alice@example.com> ", "An address").to_header.should eq("alice@example.com")
+    end
+
+    it "reads a display name and an address" do
+      mailbox = Amber::Mailer::Mailbox.parse("Alice Smith <alice.smith+tag@mail.example.com>", "An address")
+
+      mailbox.display_name.should eq("Alice Smith")
+      mailbox.address.should eq("alice.smith+tag@mail.example.com")
+      mailbox.to_header.should eq("Alice Smith <alice.smith+tag@mail.example.com>")
+      mailbox.to_envelope.should eq("alice.smith+tag@mail.example.com")
+    end
+
+    it "reads a quoted display name and writes it back quoted" do
+      mailbox = Amber::Mailer::Mailbox.parse(%("Smith, Alice \\"Al\\"" <alice@example.com>), "An address")
+
+      mailbox.display_name.should eq(%(Smith, Alice "Al"))
+      mailbox.to_header.should eq(%("Smith, Alice \\"Al\\"" <alice@example.com>))
+    end
+
+    it "writes a display name outside ASCII as encoded words" do
+      mailbox = Amber::Mailer::Mailbox.parse("René <rene@example.com>", "An address")
+
+      mailbox.to_header.should eq("=?UTF-8?B?#{Base64.strict_encode("René")}?= <rene@example.com>")
+    end
+
+    it "reads an address literal as the domain" do
+      Amber::Mailer::Mailbox.parse("postmaster@[192.0.2.1]", "An address").address.should eq("postmaster@[192.0.2.1]")
+    end
+
+    LIST_OF_STRINGS_THAT_ARE_NOT_ONE_MAILBOX.each do |value|
+      it "refuses #{value.inspect}" do
+        expect_raises(Amber::Mailer::InvalidEmailError, "An address") do
+          Amber::Mailer::Mailbox.parse(value, "An address")
+        end
+      end
+    end
+
+    it "refuses an address longer than the limits of RFC 5321" do
+      expect_raises(Amber::Mailer::InvalidEmailError) do
+        Amber::Mailer::Mailbox.parse("#{"a" * 65}@example.com", "An address")
+      end
+      expect_raises(Amber::Mailer::InvalidEmailError) do
+        Amber::Mailer::Mailbox.parse("a@#{"b" * 250}.com", "An address")
+      end
+    end
+  end
+end
+
+describe "Amber::Mailer::Email address fields" do
+  LIST_OF_STRINGS_THAT_ARE_NOT_ONE_MAILBOX.each do |value|
+    it "refuses #{value.inspect} as the From address" do
+      expect_raises(Amber::Mailer::InvalidEmailError, "The From address") { email_with(from: value).to_mime }
+    end
+
+    it "refuses #{value.inspect} as a To address" do
+      expect_raises(Amber::Mailer::InvalidEmailError, "A To address") { email_with(to: [value]).to_mime }
+    end
+
+    it "refuses #{value.inspect} as a Cc address" do
+      expect_raises(Amber::Mailer::InvalidEmailError, "A Cc address") { email_with(cc: [value]).to_mime }
+    end
+
+    it "refuses #{value.inspect} as a Bcc address" do
+      expect_raises(Amber::Mailer::InvalidEmailError, "A Bcc address") { email_with(bcc: [value]).validate! }
+    end
+
+    it "refuses #{value.inspect} as the Reply-To address" do
+      expect_raises(Amber::Mailer::InvalidEmailError, "The Reply-To address") { email_with(reply_to: value).to_mime }
+    end
+  end
+
+  it "accepts several recipients as several entries" do
+    email = email_with(
+      to: ["alice@example.com", "Bob Jones <bob@example.com>"],
+      cc: [%("Smith, Carol" <carol@example.com>)],
+      bcc: ["dave@example.com"],
+      reply_to: "Support Desk <support@example.com>",
+      from: "The App <app@example.com>",
+    )
+
+    mime = email.to_mime
+
+    header_value(mime, "From").should eq("The App <app@example.com>")
+    header_value(mime, "To").should eq("alice@example.com, Bob Jones <bob@example.com>")
+    header_value(mime, "Cc").should eq(%("Smith, Carol" <carol@example.com>))
+    header_value(mime, "Reply-To").should eq("Support Desk <support@example.com>")
+    header_value(mime, "Bcc").should be_nil
+  end
+
+  it "builds the envelope from the same mailboxes as the headers" do
+    email = email_with(
+      to: ["alice@example.com", "Bob Jones <bob@example.com>"],
+      cc: [%("Smith, Carol" <carol@example.com>)],
+      bcc: ["<dave@example.com>"],
+      from: "The App <app@example.com>",
+    )
+
+    envelope = email.envelope
+
+    envelope.sender.should eq("app@example.com")
+    envelope.list_of_recipients.should eq(["alice@example.com", "bob@example.com", "carol@example.com", "dave@example.com"])
+    header_addresses = (email.list_of_to_mailboxes + email.list_of_cc_mailboxes).map(&.address)
+    envelope.list_of_recipients.first(3).should eq(header_addresses)
+  end
+
+  it "refuses an email with no recipients" do
+    expect_raises(Amber::Mailer::InvalidEmailError, "no recipients") { email_with(to: [] of String).validate! }
+  end
+
+  it "folds a long list of recipients between mailboxes" do
+    list_of_recipients = (1..40).map { |number| "Recipient Number #{number} <recipient#{number}@example.com>" }
+
+    mime = email_with(to: list_of_recipients).to_mime
+
+    mime.split("\r\n\r\n", 2).first.split("\r\n").each { |line| line.size.should be <= 78 }
+    header_value(mime, "To").should eq(list_of_recipients.join(", "))
+  end
+end

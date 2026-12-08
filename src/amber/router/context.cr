@@ -26,6 +26,12 @@ class HTTP::Server::Context
     @cookies ||= Amber::Router::Cookies::Store.build(request, Amber.settings.secret_key_base)
   end
 
+  # The cookie jar, when this request has already read or written a cookie;
+  # `nil` while nothing has asked for it. Reading it here never builds one.
+  def loaded_cookies : Amber::Router::Cookies::Store?
+    @cookies
+  end
+
   def session
     @session ||= Amber::Router::Session::Store.new(cookies, Amber.settings.session).build
   end
@@ -50,11 +56,13 @@ class HTTP::Server::Context
 
   # Regenerates the session ID to prevent session fixation attacks.
   # This should be called after successful authentication or privilege escalation.
-  # Only works with AdapterSessionStore; no-op for CookieStore.
+  # The session keeps its data under the new id. A WebSocket connection
+  # opened under the old id is closed with code 1008 and can no longer be
+  # recovered.
   def regenerate_session!
-    if (store = @session).is_a?(Amber::Router::Session::AdapterSessionStore)
-      store.regenerate_id
-    end
+    # Reads the session, so a sign-in action that calls this before it has
+    # touched the session still gets a new id.
+    session.regenerate_id
   end
 
   def flash
@@ -89,7 +97,7 @@ class HTTP::Server::Context
 
   {% for method in METHODS %}
   def {{method.id}}?
-    request.method == "{{method.id}}"
+    request.method == {{method.id.stringify.upcase}}
   end
   {% end %}
 
@@ -135,6 +143,16 @@ class HTTP::Server::Context
     request.route.call(self)
   end
 
+  # Writes the cookies an action set or deleted on a pipeline that has no
+  # `Amber::Pipe::Session` to write them. After that pipe has run, nothing
+  # is waiting and this adds nothing.
+  private def write_cookies_still_waiting : Nil
+    cookie_jar = @cookies
+    return unless cookie_jar
+
+    cookie_jar.write(response.headers) if cookie_jar.has_cookies_to_write?
+  end
+
   protected def finalize_response!
     {% if flag?(:amber_bench_legacy_keep_alive_headers) %}
       response.headers["Connection"] = "Keep-Alive"
@@ -143,6 +161,7 @@ class HTTP::Server::Context
     unless response.headers[CONTENT_TYPE]?
       response.headers[CONTENT_TYPE] = Amber::Support::MimeTypes.mime_type(format, "text/html")
     end
+    write_cookies_still_waiting
     response.print(@content) unless request.method == "HEAD"
   end
 end

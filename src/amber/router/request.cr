@@ -11,7 +11,8 @@ class HTTP::Request
   OVERRIDE_HEADER = "X-HTTP-Method-Override"
 
   @matched_route : Amber::Router::RoutedResult(Amber::Route)?
-  @request_constraint_accepted_match : Amber::Router::RoutedResult(Amber::Route)?
+  @request_constraint_checked_match : Amber::Router::RoutedResult(Amber::Route)?
+  @request_constraint_check_passed = false
   @requested_method : String?
   @effective_method : String?
   @params : Amber::Router::Params?
@@ -269,8 +270,16 @@ class HTTP::Request
     router.get_socket_handler(self)
   end
 
+  # The route that answers this request. When the router's choice sits in a
+  # `constraint` block that rejects the request, a route drawn after it on
+  # the same path (same verb, same path as written) answers instead: the
+  # first, in drawn order, whose constraint accepts the request or that has
+  # none. Header and media-type `api_version` blocks rely on this, since each
+  # version draws the same path. When no later route on the path takes the
+  # request, the router's choice stays matched, the rejection is recorded, and
+  # `Amber::Pipe::Pipeline` answers 404 without asking the constraint again.
   def matched_route
-    @matched_route ||= router.match_by_request(self)
+    @matched_route ||= first_route_taking_request(router.match_by_request(self))
   end
 
   # Runs the block with *candidate* standing as the matched route, then
@@ -289,20 +298,73 @@ class HTTP::Request
   # Records that the request constraint of *match*'s route accepted this
   # request while the router chose that route.
   def request_constraint_accepted!(match : Amber::Router::RoutedResult(Amber::Route)) : Nil
-    @request_constraint_accepted_match = match
+    @request_constraint_checked_match = match
+    @request_constraint_check_passed = true
+  end
+
+  # Records that the request constraint of *match*'s route rejected this
+  # request, and that no route drawn after it on the same path took the
+  # request, so `Amber::Pipe::Pipeline` answers 404 without asking again.
+  def request_constraint_rejected!(match : Amber::Router::RoutedResult(Amber::Route)) : Nil
+    @request_constraint_checked_match = match
+    @request_constraint_check_passed = false
   end
 
   # Whether the router's accepted check belongs to *match*, the very result
   # object, so `Amber::Pipe::Pipeline` need not ask that constraint again.
   # A check recorded for any other lookup vouches for nothing.
   def request_constraint_accepted?(match : Amber::Router::RoutedResult(Amber::Route)) : Bool
-    accepted_match = @request_constraint_accepted_match
-    return false unless accepted_match
-    accepted_match.same?(match)
+    checked_match?(match) && @request_constraint_check_passed
+  end
+
+  # Whether the router's rejecting check belongs to *match*, the very result
+  # object. A check recorded for any other lookup says nothing.
+  def request_constraint_rejected?(match : Amber::Router::RoutedResult(Amber::Route)) : Bool
+    checked_match?(match) && !@request_constraint_check_passed
+  end
+
+  private def checked_match?(match : Amber::Router::RoutedResult(Amber::Route)) : Bool
+    checked_match = @request_constraint_checked_match
+    return false unless checked_match
+    checked_match.same?(match)
   end
 
   private def router
     Amber::Server.router
+  end
+
+  private def first_route_taking_request(match : Amber::Router::RoutedResult(Amber::Route)) : Amber::Router::RoutedResult(Amber::Route)
+    # The two cheap checks first, so a route with no constraint, or the only
+    # route on its path, is matched exactly as the router chose it.
+    first_route = match.payload?
+    return match unless first_route && first_route.request_constraint
+
+    route_set = router.routes
+    return match unless route_set.has_a_later_route_at_same_path?(match)
+    return match if request_constraint_accepts?(match)
+
+    route_set.each_later_result_at_same_path(match) do |later_match|
+      return later_match if request_constraint_accepts?(later_match)
+    end
+    # Every route on the path has rejected the request; the router's choice
+    # stays matched, and the pipeline answers 404 without asking again.
+    request_constraint_rejected!(match)
+    match
+  end
+
+  # Asks *candidate*'s request constraint about this request, with
+  # *candidate* standing as the matched route, and records an acceptance so
+  # the pipeline does not ask again.
+  private def request_constraint_accepts?(candidate : Amber::Router::RoutedResult(Amber::Route)) : Bool
+    return true if request_constraint_accepted?(candidate)
+    route = candidate.payload?
+    return true unless route
+    constraint = route.request_constraint
+    return true unless constraint
+
+    accepted = matching_candidate(candidate) { constraint.matches?(self) }
+    request_constraint_accepted!(candidate) if accepted
+    accepted
   end
 
   private def method_override_params? : Bool

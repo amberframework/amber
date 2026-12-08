@@ -2,6 +2,230 @@
 
 ## Unreleased
 
+- **Controller filters run in subclasses and stop after a halt; an action
+  keeps the body it wrote (#1558).** A subclass runs its parent's
+  `before_action` and `after_action` filters as well as its own, and a
+  second block in one class adds to the first (each block used to replace
+  the filters before it). An empty filter block runs nothing (it raised
+  `KeyError`). When a before filter calls `halt!` or `redirect_to`, no
+  later filter runs. `halt!(403, "Access denied")` in an action sends
+  "Access denied", not "403". `redirect_to` with `params:` joins them to a
+  location's existing query string with `&`, and places them before a
+  `#fragment`.
+  - Upgrade note: an action that writes the response (for example with
+    `respond_with`, `halt!` or `redirect_to`) and then returns a different
+    value now sends what it wrote, not the returned value.
+  - Upgrade note: a parent controller's filters now run in its subclasses.
+    Review the filters on `ApplicationController` and other parents: they
+    now run for every subclass action they match.
+  - Upgrade note: `redirect_back` without a `Referer` header raises
+    `Exceptions::Controller::Redirect` (it raised `KeyError`).
+
+- **A route drawn in a namespace keeps its prefix after the block ends
+  (#1585, #1552).** Each route now holds its own copy of the scope it was
+  drawn in; before, every route shared one scope, which was empty once
+  routes were drawn. This covers `namespace`, `routes :web, "/prefix"` and
+  URL-based `api_version`. `NamedRoutes.path`, `router.all_routes`,
+  `redirect_to(Controller, :action)` and a controller's `route_scope`
+  include the prefix, and the route audit no longer reports namespaced
+  routes as `never_matches`. OpenAPI paths include the namespace prefix
+  too (the prefix item of #1564). An error raised while drawing a namespace
+  no longer leaves its prefix on the routes drawn after it. Contributed by
+  Renich Bon Ciric (@renich).
+
+## 2.0.0-beta.19 (2026-12-07)
+
+Amber 2.0.0-beta.19 is a security release. HTTP method names are now
+case-sensitive: a request whose method is not uppercase, such as a browser
+`fetch()` with `method: "patch"`, matches no route and gets 404. Eleven
+security fixes, reported by Renich Bon Ciric (@renich), come with upgrade
+notes. The release also fixes header and media-type `api_version` routing
+(#1557), `Amber::Jobs` (#1565) and `respond_with` content negotiation
+(#1560); runs WebSockets over HTTP/2; and brings an HTTP/2 request and
+tunnel close to HTTP/1.1's cost. Amber moves to Mica 0.10.1 and Beryl
+0.2.9, and Grant 0.31.0 is the Grant release that pairs with this beta. A
+MySQL app moves to crystal-mysql 0.21.0, on Beryl 0.2.9, in the same step.
+Amber CLI 2.0.21 still pins 2.0.0-beta.17. Notes:
+`RELEASE_NOTES_V2_BETA19.md`.
+
+- **Security hardening release for V2: eleven fixes.**
+
+  ### Security
+
+  Eleven fixes. Reported by Renich Bon Ciric (@renich).
+
+  - **Routing and CSRF:** HTTP method names are case-sensitive, as RFC 9110 defines them. The CSRF pipe requires a token for every method except `GET`, `HEAD`, `OPTIONS`, `TRACE` and `CONNECT`, and decides by the method on the request line.
+  - **WebSockets:** a connection `on_connect` refuses is closed and never registered. The handshake's `Origin` is checked before the upgrade. Connection recovery happens after authorization and only for the session that owned the connection. A refused channel join leaves the socket unsubscribed. A connection is closed when the session it was opened with ends.
+  - **Markdown safe mode:** link and image destinations pass an allowlist of schemes, attribute values stay inside their quotes, and numeric character references follow CommonMark.
+  - **Sessions and cookies:** destroying a session always replaces the visitor's cookie, a server-side session gets a new id when destroyed, `regenerate_session!` always rotates the id, and cookies set in an action are always sent.
+  - **Schema:** each declared field is read only from its declared source (path, query, header, cookie or body).
+  - **Mailer:** addresses, header names and values, and attachment names are validated before anything is sent; quoted-printable bodies are encoded; SMTP replies are read within size and time bounds.
+  - **CORS:** the pipe follows the Fetch CORS protocol: every requested header must be allowed, credentials go only to listed origins, and a refusal keeps the response's security headers.
+  - **Signed messages:** `MessageVerifier` accepts a message only in the exact shape it generates.
+  - **Error pages:** an error page starts from an empty body, carries none of the failed action's caching headers or cookies, and is sent with `Cache-Control: no-store`.
+  - **Parameters:** `params.max_nesting_depth` holds for every key shape.
+  - **Settings:** an application name with YAML punctuation stays one value.
+
+  ### Upgrade notes
+
+  Each entry says what changed and what an application does about it.
+
+  **1. HTTP method names are case-sensitive.** A request whose method is not written in uppercase ASCII letters matches no route and is answered 404. A browser `fetch()` call with `method: "patch"` sends `patch` as written (browsers uppercase only `get`, `post`, `put`, `delete`, `head` and `options`), so it used to reach a `patch` route and is now answered 404.
+  - Send `PATCH`, and every other method, in uppercase. Search client code, API clients and tests for lowercase method strings.
+  - The `_method` parameter and the `X-HTTP-Method-Override` header on a POST are still read without regard to case.
+
+  **2. The CSRF pipe checks every method except five.** `GET`, `HEAD`, `OPTIONS`, `TRACE` and `CONNECT` pass without a token; every other method needs one, custom methods such as `PURGE` included. The decision uses the method on the request line, so a POST with `_method=GET` needs its token.
+  - A client that sends a custom method through the CSRF pipe sends the token (`X-CSRF-TOKEN` header or `_csrf` parameter).
+  - `Amber::Pipe::CSRF::CHECK_METHODS` is deprecated.
+  - `get?`, `post?`, `put?`, `patch?`, `delete?` and `head?` on a controller are now true for the request's method (they were always false). Review code that calls them: a branch that never ran now runs.
+
+  **3. CORS.**
+  - A `Regex` in `origins:` must match the whole origin. `/app\.example/` no longer allows `https://app.example`; write `/https:\/\/app\.example/`.
+  - `credentials: true` with `"*"` or `"null"` among the origins (the default origins included) raises `ArgumentError` at boot. List the origins that may send credentials.
+  - Under `"*"`, `Access-Control-Allow-Origin` is `*`, not the request's origin.
+  - A preflight passes only when every header it names is allowed. `GET`, `HEAD` and `POST` preflights pass without being listed in `methods:`.
+  - An `OPTIONS` request with `Origin` and no `Access-Control-Request-Method` reaches the application. Responses through a pipe with listed origins carry `Vary: Origin`. A refusal's 403 keeps the response's other headers.
+  - `X-Origin` is no longer read as the request's origin. `Amber::Pipe::Origin#request_origin`, `Amber::Pipe::Preflight.process` and `Amber::Pipe::Headers::X_ORIGIN` are removed; `Origin#of(request)` returns the origin.
+  - `CORS#initialize` is protected and takes keyword arguments; `CORS.new` keeps its positional order, and a subclass that calls `super` passes keywords. `origins=` and `credentials=` raise `ArgumentError` for a combination the constructor refuses.
+
+  **4. WebSockets.**
+  - **Origin check.** A handshake whose `Origin` is not the application's own is answered 403. List other origins under `websockets.allowed_origins`. Behind a proxy that rewrites `Host`, list the public origin or pass `Host` through. A handshake with no `Origin` is accepted unless `websockets.origin_required` is true.
+  - **Refused connections** receive close code 1008 and get no `on_disconnect`. A refused channel join sends the client a `join_refused` event; `Channel#subscribe_to_channel` returns `Bool`.
+  - **Recovery identity.** Connection recovery is bound to the session by default: only the session that owned a connection recovers it, and a connection whose handshake carried no session is not recoverable. Override `recovery_identity` to bind recovery to something else. `ClientSockets.recover_connection(connection_id, recovery_identity)` needs the identity. `on_connect` sees a new `connection_id`; the earlier id is taken after a successful recovery.
+  - **Connections end with their session.** A connection opened with a session is closed with code 1008 when that session is destroyed (`session.destroy`) or given a new id (`regenerate_session!`). The client connects again. A page that holds a socket through sign-in or sign-out reconnects on a 1008 close. How soon it happens:
+    - in the server process that handled the sign-out: at once, without the sign-out response waiting on any socket;
+    - in other processes that share a server-side session store (`store: adapter`): at the connection's next message or heartbeat, so within `websockets.heartbeat_interval_seconds` (new, default 30, range 1 to 30; the constant `ClientSocket::BEAT_INTERVAL` is removed);
+    - in other processes that share a pub/sub adapter: when the announcement arrives;
+    - **in other processes with cookie sessions and no shared pub/sub adapter: not until the connection disconnects on its own.** A cookie session lives in the cookie, so one process cannot know that another ended it. An application that runs several processes and needs sign-out to close every connection at once uses a server-side session store or a shared pub/sub adapter.
+  - A connection opened with a session asks the session store whether the session still exists before each incoming message and at each heartbeat (one store read per message with a server-side store). A session with no data left counts as ended. A custom session store defines `id_from_request : String?` (the session id the request's cookie carried); without it the store's connections are never recoverable and are not closed at sign-out. One that keeps sessions on the server also defines `id_from_request_live? : Bool`.
+
+  **5. Sessions and cookies.**
+  - `session.destroy`, `session.clear` and every other change to a cookie session send a `Set-Cookie`. Before, a destroyed cookie session sent nothing and the visitor stayed signed in.
+  - `session[:key] = nil` deletes the key.
+  - Destroying a server-side session gives the visitor a new session id. `regenerate_session!` rotates the id even when the action has not read the session yet; call it at sign-in. A custom session store defines `regenerate_id : String` (`regenerate_session!` raises `NotImplementedError` without it).
+  - A cookie set or deleted in an action is sent whether or not the session changed, also on a pipeline with no `Amber::Pipe::Session`, once per response. `Cookies::Store#write` empties the waiting cookies.
+  - `SessionHash#changed` is deprecated in favor of `#changed?`.
+  - A cookie session lives in the cookie: a copy of an old cookie reads as it did until it expires. Applications that need sign-out to end every copy use a server-side store.
+
+  **6. Schema source rules.** Each declared field is read from its declared source and nowhere else. A closed schema (`additional_properties false`) answers 422 when the body repeats a Path, Query, Header or Cookie field by name (for example `PUT /pets/1` with `{"id": 1}`); an open schema leaves the body key out.
+  - Clients stop repeating such fields in the body.
+
+  **7. Mailer.**
+  - An address, subject, header or attachment name with a line break or NUL, an empty or malformed address, and a custom header name that is not a header name raise `Amber::Mailer::InvalidEmailError` from `Email#to_mime`; `SMTPAdapter#deliver` returns a failed result with nothing sent. `Mailer::Base#deliver` refuses such an email for every adapter, and `MemoryAdapter` does not store it, so a test suite on the memory adapter sees the refusal too. An email with no recipients is refused.
+  - One string holding several addresses (`"a@x.com, b@x.com"`) is refused: pass one address per entry.
+  - New `connect_timeout` (30 seconds), `read_timeout` and `write_timeout` (5 minutes each): a stalled server fails the delivery.
+  - Quoted-printable bodies are encoded on the wire; a mail client shows the same text.
+
+  **8. Markdown safe mode.** Link and image destinations keep relative URLs and the schemes `http`, `https`, `mailto`, `tel` and `ftp`, plus `data:` URLs holding a PNG, GIF, JPEG or WebP image. Other schemes (`irc:`, `sms:`, application schemes) are dropped. A numeric character reference with no `;` or with too many digits stays literal text. `Amber::Markdown::Rule::UNSAFE_PROTOCOL` and `UNSAFE_DATA_PROTOCOL` are removed; `SAFE_URL_SCHEMES` lists the schemes kept.
+
+  **9. Error pages are uncached.** Every error page is sent with `Cache-Control: no-store` and carries none of the failed action's caching headers, content headers or cookies, those set or deleted through `cookies` included.
+
+  **10. Smaller changes.**
+  - `Amber::Support::MessageVerifier#verify` and `#verify_raw` raise `Amber::Exceptions::InvalidSignature` for a message with no separator (it was `IndexError`); code that rescued `IndexError` rescues `InvalidSignature`. Messages the verifier generated are unaffected.
+  - A parameter key with dots and an unmatched bracket is held to `params.max_nesting_depth`; a key made only of brackets is read as a plain key.
+  - An application `name` with `: `, `#`, quotes or a line break loads as one value.
+
+- **`api_version` blocks on the same path reach every version (#1557).**
+  Each `api_version` block with `strategy: :header` or `:media_type` draws
+  the same path inside a constraint block, and a request the first-drawn
+  route's constraint refused was answered 404, so every later version was
+  unreachable. A refused request now falls through to the routes drawn
+  after it on the same path (same verb, same path as written), in drawn
+  order: the first whose constraint accepts it, or that has none, answers;
+  when none does, the answer is 404 as before. A route on another path is
+  never tried, and a lookup that does not fall through allocates what it
+  did. A path that ends in a response extension (`/export.json`) does not
+  fall through yet; the route audit reports the later versions there as
+  `Duplicate` errors, and the routing guide states the limit.
+  `RouteAudit` no longer reports the second version on a shared path as a
+  duplicate.
+
+  `Constraints::Accept.new("application/json")` compiles: without a
+  version, the constraint matches the media type, `type/*` for its type
+  and `*/*`, and not a suffixed type such as `application/ld+json`. The
+  constraint reads each comma-separated entry of the `Accept` header in
+  place, ignoring case, and matches the whole media type: the type itself,
+  or, with a version, the type followed by a `+suffix`. With a version, `v1` no longer
+  matches `application/vnd.myapp.v10+json`, and
+  `application/vnd.myapp.v1.compact+json` no longer reaches v1; a
+  versioned constraint never matches a wildcard. An entry with `q=0` never
+  matches.
+
+- **`Amber::Jobs`: custom adapters, registration, envelopes, dead letters,
+  settings and backoff (#1565).**
+  - `QueueAdapter#promote_due_jobs` is new and abstract: delayed jobs
+    (`enqueue(delay:)`) and retries now reach the adapter through
+    `schedule`, and `Scheduler#tick` calls `promote_due_jobs` to move due
+    jobs into their queues. **A custom adapter must implement it**; one
+    whose `dequeue` already returns due scheduled jobs implements it as an
+    empty method. The compiler reports an adapter that lacks it.
+  - `QueueAdapter` gives `mark_dead(id, error)` a default that calls
+    `mark_failed`, so a custom adapter without it compiles with `Worker`.
+  - The worker hands the adapter the envelope it ran, through the new
+    `record_completed_job(envelope)` and `record_dead_job(envelope, error)`
+    (by default they forward to `mark_completed(id)` and
+    `mark_dead(id, error)`, so an existing override still receives the id).
+    `MemoryQueueAdapter` keeps each job's attempts, status and last error,
+    a job that cannot be deserialized goes only to the dead set, and a dead
+    job is recorded once.
+  - A job class declared inside a module is registered under its fully
+    qualified name, the name its envelope records, so it deserializes.
+  - `Amber::Jobs.configuration` is built from the `jobs:` YAML section and
+    its `AMBER_JOBS_*` overrides; changes in code still win. It is
+    validated: fewer than one worker, an interval that is not positive, or
+    an `adapter` other than `memory` raises
+    `Amber::Exceptions::ConfigurationError`. `auto_start: true` starts the
+    workers from `Server#start`. A start that raises leaves the system
+    stopped, with no worker running, so a later `start` works.
+  - The default exponential backoff is capped at 2^20 seconds (about 12
+    days) from attempt 20 on; attempt 31 used to raise `OverflowError`. A
+    job's own `retry_backoff` that raises is logged, and the default
+    backoff is used.
+
+- **String and Number extensions, `highlight`, `FileEncryptor` and the
+  amber-lsp rule pack (#1591, #1571).** Contributed by Renich Bon Ciric
+  (@renich).
+  - `String#excludes?` returns true when the value is absent (it returned
+    the opposite), and `String#ipv6?` tests for IPv6 addresses (it tested
+    for credit card numbers). Review code that calls either.
+  - `Number#gt?` exists (a typo had defined it as `self?`), so `lteq?`
+    compiles. `lteq?` and `gteq?` use `<=` and `>=`, so a comparison with
+    `Float64::NAN` is false.
+  - `highlight` matches the phrase against the raw text and escapes the
+    output, so a phrase such as `amp`, or an empty one, no longer splits an
+    HTML entity.
+  - `FileEncryptor.read` and `.encryption_key` close their files at once.
+    `.encryption_key` raises `EncryptionKeyMissing` only for an `IO::Error`;
+    any other error passes through.
+  - Five `line_regex` rules in `.amber-lsp/packs/amber_v2.yml` now match a
+    line that starts with the flagged code and skip code named in a comment
+    at the end of a line.
+
+- **Schema DSL `validates` and `validates_if` compile in top-level schemas
+  (#1549, #1486).** Block arguments and constants resolve for a schema
+  declared outside `Amber::Schema`. Contributed by @renich.
+
+- **`respond_with` ranks `type/*` above `*/*` and compares media range
+  parameters with the format's own (follow-up to #1584, #1560).** When
+  qualities tie, a format matched by `type/*` now beats one matched only
+  by `*/*`, so `Accept: */*, text/*` serves HTML, as it did before #1584
+  and as jshttp/negotiator does. A media range whose parameters the format
+  is sent with (`application/json;charset=utf-8` for `json`,
+  `text/markdown;charset=utf-8` for `markdown`) is the most specific match
+  for that format, so `application/json;charset=utf-8;q=0` refuses JSON
+  even when a bare `application/json` is also listed. A range with a
+  parameter the format lacks (`text/html;level=1`) yields to the bare
+  type, `type/*` and `*/*`, per the example in RFC 9110 section 12.5.1:
+  `text/html;level=1;q=0, text/html, application/json;q=0.5` serves HTML,
+  and `text/html;level=1, text/*;q=0` answers `406`. Such a range still
+  applies when nothing else matches.
+
+  #1584 also changed two answers that its entry below does not name. A
+  malformed `q` value (`q=high`, `q=0.5x`, `q=""`, an empty `q=`) now
+  counts as a refusal, and a partial type name (`Accept: json`, `text` or
+  `html`) no longer matches by substring. Both requests used to get `200`
+  and now get `406` when nothing else in the header is acceptable.
+
 - **`respond_with` negotiates the `Accept` header as RFC 9110 says (#1560).**
   A block that declares all six formats answers the sixth (`markdown`)
   again: the declaration order is now kept in 32 bits instead of 16, which
@@ -445,6 +669,27 @@
   advertises as `SETTINGS_HEADER_TABLE_SIZE`, from 0 to 65,536. `0` turns the
   table off: less state per connection, larger request headers on the wire.
   Unset, the preset's 4,096 stays, and the SETTINGS frame is unchanged.
+
+- **WebSockets over HTTP/2 (RFC 8441, #1520).** The server sends
+  `SETTINGS_ENABLE_CONNECT_PROTOCOL` (`server.http2.extended_connect`,
+  `AMBER_SERVER_HTTP2_EXTENDED_CONNECT`, default true). An extended CONNECT
+  with `:protocol websocket` reaches the same socket routes, constraints,
+  pipeline, `ClientSocket` and channels as an HTTP/1.1 Upgrade, and runs
+  over its stream under HTTP/2 flow control. `Amber::HTTP2::Client#open_websocket`
+  opens one on a stream of the shared connection.
+
+- **Request slots and cross-request safety fixes (Round 28, AC12, #1529).**
+  `server.request_slots` (off by default) serves response buffers from one
+  region outside the collector. With slots off too, a response a handler
+  kept can no longer write into the next request's response on the same
+  connection, a finished HTTP/2 stream's output is not handed to a new
+  stream while a writer of the old one can still resume, and two writers on
+  one response on different threads cannot overrun its buffer.
+
+- **Benchmarks: the Round 28 Rails app's Gemfile drops the unpinned
+  `tzinfo-data` gem (#1588).** The gem had no version and no checksum and
+  was never resolved for the benchmark's one platform; no locked gem or
+  checksum changes.
 
 ## 2.0.0-beta.18 (2026-12-04)
 

@@ -195,6 +195,12 @@ module Amber::Schema::Parser
       # Only bracketed segments are indices; the base name is a plain field.
       parts.skip(1).each { |part| budget.check_segment!(part) }
 
+      # A key made only of brackets names no segment and is a plain key.
+      if parts.empty?
+        hash[key] = parse_value(value)
+        return
+      end
+
       if parts.size == 1
         hash[parts[0]] = parse_value(value)
         return

@@ -98,8 +98,8 @@ module Amber::Schema::Parser
       end
 
       # Handle nested object notation: user[profile][name]
-      if parts.size == 1
-        # Simple key
+      if parts.size <= 1
+        # Simple key, or a key made only of brackets, which names no segment
         hash[key] = yield
       else
         # Nested key

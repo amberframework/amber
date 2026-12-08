@@ -190,12 +190,12 @@ end
 
 | Pipe | Description |
 |------|-------------|
-| `Amber::Pipe::Error` | Error handling and exception pages |
+| `Amber::Pipe::Error` | Error handling and exception pages. An error page is the whole answer: a body the failed action had started, the headers that described or cached that body (`ETag`, `Cache-Control`, `Content-Encoding` and the like) and the cookies it set are dropped, and the page is sent with `Cache-Control: no-store` |
 | `Amber::Pipe::Logger` | Request logging |
 | `Amber::Pipe::Session` | Session management |
 | `Amber::Pipe::Flash` | Flash messages |
 | `Amber::Pipe::CSRF` | CSRF protection |
-| `Amber::Pipe::CORS` | Cross-Origin Resource Sharing |
+| `Amber::Pipe::CORS` | Cross-Origin Resource Sharing, as the Fetch standard's CORS protocol: `origins:` lists the origins that may read responses (`"*"` for any), a string is compared with the whole origin and a `Regex` must match the whole origin (as if written between `\A` and `\z`), a preflight passes only when its method and every header it names are allowed (`GET`, `HEAD` and `POST` are always allowed, and a preflight may name no headers), and `credentials: true` needs listed origins (with `"*"` or `"null"` it raises `ArgumentError`). The origin is read from the `Origin` header only |
 | `Amber::Pipe::SecurityHeaders` | Browser security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Content-Security-Policy: frame-ancestors`, `Referrer-Policy`, `Strict-Transport-Security` on HTTPS requests, and opt-in `Permissions-Policy` and `Cross-Origin-Opener-Policy`); values from the `security_headers` settings section |
 | `Amber::Pipe::Static` | Static file serving |
 | `Amber::Pipe::PoweredByAmber` | Adds X-Powered-By header |
@@ -234,7 +234,19 @@ end
 | `Constraints::Host` | Match by full hostname |
 | `Constraints::Subdomain` | Match by subdomain |
 | `Constraints::Header` | Match by request header value |
-| `Constraints::Accept` | Match by Accept header content type |
+| `Constraints::Accept` | Match by a media type the `Accept` header lists (see below) |
+
+`Constraints::Accept` reads each comma-separated entry of the `Accept`
+header, ignoring case, and skips an entry whose weight is zero (`;q=0`), since
+that entry refuses the type:
+
+- `Accept.new("application/json")` matches `application/json`,
+  `application/*` and `*/*` (what `curl` and most HTTP libraries send). It
+  does not match a type with a suffix, such as `application/ld+json`.
+- `Accept.new("application/vnd.myapp", "v1")` matches
+  `application/vnd.myapp.v1` with or without a suffix (`+json`, `+xml`). It
+  does not match `application/vnd.myapp.v10+json` or a wildcard range: the
+  client names the version it wants.
 
 ### URL Parameter Constraints
 
@@ -343,6 +355,9 @@ end
 ```
 
 Routes are matched when the `Api-Version` header matches the version string.
+Each version draws the same path; a request whose header names no drawn
+version gets 404, unless a route without a constraint is drawn on the same
+path after the versions, to answer it.
 
 ### Media Type-Based
 
@@ -354,7 +369,9 @@ routes :api do
 end
 ```
 
-Routes are matched when the `Accept` header contains the specified media type and version.
+Routes are matched when the `Accept` header lists the specified media type and
+version, as in `application/vnd.myapp.v1+json` (a `+json` or other suffix is
+optional). `v1` does not match `application/vnd.myapp.v10+json`.
 
 ## Named Routes
 
@@ -437,8 +454,15 @@ only: [:show, :new]`, which draws the actions in the order listed.
 Three more rules complete the picture:
 
 - A request constraint (a `constraint` block) is checked after its route has
-  won. A request it rejects gets 404; the router does not fall back to any
-  later route.
+  won. A request it rejects goes on to the routes drawn later on the same
+  path (same verb, same path as written, parameter names included), in drawn
+  order, and the first whose constraint accepts it, or that has none,
+  answers. When none does, the request gets 404; a later route on another
+  path is never tried. Paths that end in a known response extension
+  (`get "/export.json"`) are handed on the same way, so header and
+  media-type `api_version` blocks can each draw `/export.json`. A request
+  none of them takes there goes on to a different route drawn without the
+  extension (`get "/export"`), if there is one, and otherwise gets 404.
 - Routes that draw the same `:name` at the same position share one parameter
   rule, the one the first of them declared.
 - A path that ends in a known response extension (`/users/1.json`) is also

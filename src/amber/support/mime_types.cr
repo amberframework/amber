@@ -655,7 +655,11 @@ module Amber
         extension if MIME_TYPES.has_key?(extension)
       end
 
-      def self.get_request_format(request)
+      # Returns the request's format: the path extension's when it names a known
+      # type, else the format of the first Accept media range when that names
+      # a known type, else "html". A wildcard such as `*/*` or a type with no
+      # known extension answers "html".
+      def self.get_request_format(request) : String
         path_ext = path_extension_format(request.path)
         return path_ext if path_ext
 
@@ -666,7 +670,10 @@ module Amber
           first_type = accept.split(',').first?.try do |segment|
             segment.split(";").first.strip
           end
-          return format(first_type) if first_type && !first_type.empty?
+          if first_type && !first_type.empty?
+            first_type_format = format(first_type)
+            return first_type_format if first_type_format
+          end
         end
 
         "html"
