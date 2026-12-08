@@ -42,13 +42,25 @@ module Amber::Configuration
     LIST_OF_LIMITS = [LIMITS_PUBLIC_SERVER, LIMITS_INTERNAL_SERVER]
 
     # Reads a number of seconds written as an integer (`60`) or a decimal
-    # (`0.5`).
+    # (`0.5`), with YAML's digit separators (`1_000.5`), or as an alias
+    # (`*interval`) of another such value.
     module SecondsConverter
       def self.from_yaml(context : YAML::ParseContext, node : YAML::Nodes::Node) : Float64
+        context.read_alias?(node, Float64) { |seconds| return seconds }
+
         unless node.is_a?(YAML::Nodes::Scalar)
           node.raise "Expected a number of seconds, not #{node.class.name}"
         end
-        node.value.to_f? || node.raise("Expected a number of seconds, not #{node.value.inspect}")
+        seconds = node.value.to_f? || number_with_separators?(node)
+        node.raise("Expected a number of seconds, not #{node.value.inspect}") unless seconds
+        context.record_anchor(node, seconds)
+        seconds
+      end
+
+      private def self.number_with_separators?(node : YAML::Nodes::Scalar) : Float64?
+        return unless node.value.includes?('_')
+        value = YAML::Schema::Core.parse_scalar(node)
+        value.to_f if value.is_a?(Int64 | Float64)
       end
 
       def self.to_yaml(value : Float64, yaml : YAML::Nodes::Builder) : Nil
