@@ -126,8 +126,12 @@ module TunnelSendCreditSpec
     def initialize(@client, @connection, @socket, @handler, @performed)
       @tunnel_id = @client.send_request("CONNECT", "/tunnel", [{":protocol", "websocket"}], sends_body_later: true)
       @tunnel = @handler.tunnels.receive
-      # The response's HEADERS have left and nobody writes.
-      wait_until { client.stream(@tunnel_id).status == 200 && !connection.@write_right.held? }
+      # The response's HEADERS have left, nobody writes, and the client's
+      # SETTINGS acknowledgment, which would take lent credit back, is in.
+      wait_until do
+        client.stream(@tunnel_id).status == 200 && connection.@core.@list_of_unacknowledged_settings.empty? &&
+          !connection.@write_right.held?
+      end
     end
 
     # Waits for the block to return true, failing the spec after *limit*.
