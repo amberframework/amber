@@ -172,3 +172,17 @@ on a filler route, `P1` schema JSON, `P2` schema CBOR, `P3` COSE), connections, 
 A run is excluded only for a recorded reason, and stays in `summary.json` with it: any non-2xx
 or client error; target steal above 10% for more than 5 seconds; load-generator CPU mean above
 70%; any missing section 4 file.
+
+**Apt pins.** Ubuntu withdraws a package version when it publishes a newer one, and a withdrawn pin stops
+a session in setup. `/usr/bin/ruby check_apt_pins.rb` checks every pin in `tools.lock.json` against the
+noble, noble-updates and noble-security indexes, whose signatures `gpgv` checks against
+`ubuntu-archive-key-2018.gpg`; it names each withdrawn pin and exits 1, and `--update` writes the newest
+version and hash. Every session runs it before creating anything. `test/check_apt_pin_rule.rb` tests it offline.
+
+**Cells files waiting for a commit** hold values that start with `FILL_IN`; sessions stop and name them.
+
+**Target host class.** A cells file with `target_host_class` (`{"bogomips": 5387, "tolerance": 0.01,
+"max_attempts": 6}`, as `cells/H2F-7-single-stream.json`) keeps a target only on that host class: one
+outside the range is destroyed and replaced before setup, at most `max_attempts` droplets per target, then
+the session fails and destroys everything (`host_class_gate.rb`, the relay harness's gate). Every attempt is
+in `session/host-class-attempts.json`. `test/check_host_class_gate.rb` tests it with doctl stubbed.

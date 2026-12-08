@@ -7,6 +7,7 @@
 #   /usr/bin/ruby round28.rb preflight                # refuse to start while an earlier session's droplets exist
 #   /usr/bin/ruby round28.rb session cells/AC1-core.json --alongside ac1-202612032010
 #                                                     # start while the named sessions are still running
+#   /usr/bin/ruby round28.rb check_apt_pins [--update] # every apt pin against Ubuntu's signed indexes (check_apt_pins.rb)
 #
 # Every droplet carries the tag amber-capacity, its session's tag amber-capacity-<session id>, and
 # an expiry time in its name; the session destroys its own droplets and VPC in an ensure step and
@@ -17,6 +18,8 @@ require "fileutils"
 require "time"
 require "digest"
 require "shellwords"
+require_relative "check_apt_pins"
+require_relative "host_class_gate"
 
 HARNESS = __dir__
 ROUND28 = File.expand_path("..", HARNESS)
@@ -155,6 +158,21 @@ end
 
 def our_vpcs
   doctl_json("vpcs", "list").select { |vpc| $scope ? vpc["name"] == "#{TAG}-#{$scope}" : vpc["name"].start_with?("#{TAG}-") }
+end
+
+# A cells file prepared before its commit is known holds a value that starts with FILL_IN in its
+# place. Aborts, naming each one, before anything is fetched or created.
+def refuse_unfilled_values!(cells_path, plan)
+  unfilled = lambda do |value, path|
+    case value
+    when Hash then value.flat_map { |key, child| unfilled.(child, path + [key]) }
+    when Array then value.each_with_index.flat_map { |child, index| unfilled.(child, path + [index]) }
+    when /\AFILL_IN/ then ["  #{path.join(".")}: #{value}"]
+    else []
+    end
+  end
+  list = unfilled.(plan, [])
+  abort "refusing to start: fill in these values of #{cells_path} and commit it first:\n#{list.join("\n")}" unless list.empty?
 end
 
 # Refuses to start while any amber-capacity droplet or VPC exists that does not belong to one of
@@ -356,9 +374,25 @@ def in_threads(work_items)
   raise errors.first unless errors.empty?
 end
 
+# Creates every machine of SPECS ([role, size]) with ssh up into RECORD's droplets. Targets pass the
+# cells file's target_host_class gate (host_class_gate.rb: a target on another host class is
+# destroyed and replaced, up to max_attempts droplets, then this raises); every other machine's host
+# class is recorded only.
+def create_machines(specs, record, expiry, region)
+  gate = record["target_host_class"]
+  log "creating machines; #{gate ? "targets gated on BogoMIPS #{gate["bogomips"]} ± #{(gate["tolerance"] * 100).round(2)}%, at most #{gate["max_attempts"]} droplets each" : "no target host class gate"}"
+  in_threads(specs) do |role, size|
+    droplet = create_droplet_on_host_class(role, "#{TAG}-#{record["session_id"]}-#{role}-exp#{expiry}", size, region, record.dig("vpc", "id"),
+                                           role.end_with?("target") ? gate : nil, record["host_class_attempts"], record["rejected_droplets"])
+    $mutex.synchronize { record["droplets"][role] = droplet }
+  end
+end
+
 def session(cells_path, alongside)
-  preflight!(alongside)
   plan = JSON.parse(File.read(cells_path))
+  refuse_unfilled_values!(cells_path, plan)
+  preflight!(alongside)
+  AptPins.require_available!(LOCK.fetch("apt"))
   card = plan.fetch("card")
   started = Time.now.utc
   session_id = "#{plan.fetch("session_prefix", card.downcase)}-#{started.strftime("%Y%m%d%H%M")}"
@@ -372,7 +406,8 @@ def session(cells_path, alongside)
   amber_commit = run!("git", "-C", REPO, "rev-parse", "HEAD").strip
   record = {"card" => card, "session_id" => session_id, "started_at" => started.iso8601, "amber_commit" => amber_commit,
             "cells_file" => File.basename(cells_path), "plan" => plan, "lock" => LOCK,
-            "prices" => prices([plan["target_size"], plan["loadgen_size"], plan["calibration_size"], plan.dig("extra_loadgens", "size")].compact.uniq), "droplets" => {}}
+            "prices" => prices([plan["target_size"], plan["loadgen_size"], plan["calibration_size"], plan.dig("extra_loadgens", "size")].compact.uniq), "droplets" => {},
+            "target_host_class" => host_class_gate(plan), "host_class_attempts" => [], "rejected_droplets" => []}
   begin
     vpc = create_vpc(session_id, plan.fetch("region"))
     record["vpc"] = {"id" => vpc["id"], "name" => vpc["name"], "ip_range" => vpc["ip_range"]}
@@ -384,12 +419,9 @@ def session(cells_path, alongside)
       [["p#{k}-target", plan["target_size"]], ["p#{k}-loadgen", plan["loadgen_size"]]] +
         (extra ? (1..extra.fetch("count")).map { |i| ["p#{k}-gen#{i}-loadgen", extra.fetch("size")] } : [])
     end + [["calibration", plan["calibration_size"]]]
-    in_threads(specs) do |role, size|
-      droplet = create_droplet("#{TAG}-#{session_id}-#{role}-exp#{expiry}", size, plan["region"], vpc["id"])
-      $mutex.synchronize { record["droplets"][role] = droplet }
-    end
+    create_machines(specs, record, expiry, plan["region"])
     droplets = record["droplets"]
-    in_threads(droplets.values) { |d| wait_for_ssh(d); push_harness(d, generated) }
+    in_threads(droplets.values) { |d| push_harness(d, generated) }
     log "setting up machines"
     in_threads(droplets.keys) do |role|
       droplet = droplets[role]
@@ -620,6 +652,7 @@ def session(cells_path, alongside)
     record["error"] = "#{e.class}: #{e.message}"
     log "SESSION ERROR #{record["error"][0, 2000]}"
   ensure
+    File.write(File.join(out_dir, "session", "host-class-attempts.json"), JSON.pretty_generate(record["host_class_attempts"]) + "\n") rescue log("host class attempts not saved")
     begin
       destroy_everything(out_dir)
     rescue => e
@@ -639,7 +672,8 @@ def session(cells_path, alongside)
     record["cost_by_size"] = record["droplet_costs"].values.group_by { |c| c["size"] }.to_h do |size, rows|
       [size, {"droplets" => rows.size, "hours" => rows.sum { |r| r["hours"] }.round(3), "usd" => rows.sum { |r| r["usd"] }.round(4)}]
     end
-    record["estimated_cost_usd"] = record["droplet_costs"].values.sum { |c| c["usd"] }.round(4)
+    record["rejected_droplets_cost_usd"] = rejected_droplet_cost(record["rejected_droplets"], record["prices"]).round(4)
+    record["estimated_cost_usd"] = (record["droplet_costs"].values.sum { |c| c["usd"] } + record["rejected_droplets_cost_usd"]).round(4)
     record["wall_hours"] = hours.round(3)
     record["timeline"] = $timeline
     File.write(File.join(out_dir, "session", "session.json"), JSON.pretty_generate(record) + "\n")
@@ -695,6 +729,7 @@ if $PROGRAM_NAME == __FILE__
     $scope = ARGV[0]
     destroy_everything(nil)
   when "preflight" then preflight!; puts "preflight ok"
-  else abort File.read(__FILE__).lines[1, 7].join
+  when "check_apt_pins" then exec("/usr/bin/ruby", File.join(HARNESS, "check_apt_pins.rb"), *ARGV)
+  else abort File.read(__FILE__).lines[1, 9].join
   end
 end
