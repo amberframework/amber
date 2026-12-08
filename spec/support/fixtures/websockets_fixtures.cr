@@ -210,3 +210,22 @@ class ChatRoomChannel < Amber::WebSockets::Channel
     rebroadcast!(msg)
   end
 end
+
+# Relays what it receives with each of the calls a channel can use, named by
+# the message's `subject`.
+class RelayRoomChannel < Amber::WebSockets::Channel
+  def handle_message(client_socket, msg)
+    case msg["subject"].as_s
+    when "message"           then rebroadcast!(msg)
+    when "payload"           then rebroadcast!(msg["payload"])
+    when "payload_to_topic"  then rebroadcast!(msg["payload"], msg["topic"].as_s)
+    when "broadcast_payload" then broadcast!(msg["payload"], msg["topic"].as_s)
+    when "message_to_topic"  then rebroadcast!(msg, "relay_room:archive")
+    end
+  end
+end
+
+struct RelayRoomSocket < Amber::WebSockets::ClientSocket
+  channel "relay_room:*", RelayRoomChannel
+  channel "chat_room:*", ChatRoomChannel
+end

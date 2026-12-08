@@ -57,6 +57,9 @@ module Amber
       @joined_topic : String?
       @joined_presence : Hash(String, String)?
 
+      # The message this instance was created to handle.
+      @received_message : Hash(String, JSON::Any)?
+
       abstract def handle_message(client_socket, msg)
 
       # Authorization happens here: raise `Amber::WebSockets::JoinRefused`
@@ -140,6 +143,7 @@ module Amber
         if client_socket = ClientSockets.client_sockets[client_socket_id]?
           # Create a temporary channel instance to handle the message
           channel = new(topic_path)
+          channel.remember_received_message(message)
           channel.handle_message(client_socket, message)
         end
       end
@@ -160,14 +164,31 @@ module Amber
           "topic"   => channel_topic,
           "payload" => payload,
         }
-        subscribers = ClientSockets.get_subscribers_for_topic(channel_topic)
-        subscribers.each_value do |client_socket|
-          begin
-            client_socket.socket.send(message.to_json)
-          rescue ex : IO::Error
-            Log.error(exception: ex) { "Failed to broadcast to socket #{client_socket.id}" }
+        send_to_subscribers(channel_topic, message.to_json)
+      end
+
+      # Sends *json* to every subscriber of *topic*. A subscriber whose send
+      # fails (a closed socket, or an HTTP/2 stream reset after its client
+      # took no bytes for the write timeout) is logged and skipped; the others
+      # still receive it. The errors are the ones `ClientSocket#beat` rescues:
+      # a TLS socket raises `Beryl::TLS::Error`, which is not an `IO::Error`.
+      #
+      # :nodoc:
+      def self.send_to_subscribers(topic, json : String) : Nil
+        {% begin %}
+          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
+          ClientSockets.get_subscribers_for_topic(topic).each_value do |subscriber|
+            begin
+              subscriber.socket.send(json)
+            rescue ex : {{wire_errors}}
+              Log.error(exception: ex) { "Failed to send to socket #{subscriber.id} on #{topic}" }
+            end
           end
-        end
+        {% end %}
+      end
+
+      private def send_to_subscribers(topic, json : String) : Nil
+        Channel.send_to_subscribers(topic, json)
       end
 
       # Returns the list of currently present sockets in this channel's topic.
@@ -206,38 +227,66 @@ module Amber
 
       # Sends *message* to the subscribers of a topic; the same as
       # `#rebroadcast!`.
-      def broadcast!(message, topic = @topic_path)
+      def broadcast!(message, topic = nil)
         rebroadcast!(message, topic)
       end
 
-      # Sends *message* to the subscribers of a topic.
+      # Sends *message* to the topic the channel names in *topic*, or, without
+      # one, to the topic the sender joined (`"chat:lobby"`).
       #
-      # A message that names its topic, as every message a channel receives
-      # in `handle_message` does (`{"event": "message", "topic":
-      # "chat:lobby", ...}`), goes to that topic's subscribers as it is,
-      # whether it is a `Hash` or the `JSON::Any` the channel received. Any
-      # other value is sent as the `payload` of a `"message"` event to the
-      # subscribers of *topic*, which is the channel's path (`"chat"`)
-      # unless given; pass the full topic (`"chat:lobby"`) to reach a room's
-      # subscribers.
+      # Given the message `handle_message` received and no *topic*, it sends
+      # that message as it is. Any other JSON value becomes the `payload` of a
+      # `"message"` event.
+      #
+      # Outside a join or a message, as in `ChatChannel.new("chat")`, there is
+      # no sender, so pass the topic.
       #
       # ```
       # def handle_message(client_socket, message)
       #   rebroadcast!(message)
+      #   rebroadcast!(message["payload"], "chat:archive")
       # end
       # ```
-      def rebroadcast!(message, topic = @topic_path)
-        if message.is_a?(JSON::Any) && (message_hash = message.as_h?) && message_hash.has_key?("topic")
-          internal_rebroadcast!(message_hash)
+      def rebroadcast!(message, topic = nil)
+        destination = topic || @joined_topic || @topic_path
+        if topic.nil? && received_message?(message)
+          send_to_subscribers(destination, message.to_json)
         elsif message.is_a?(Hash)
           internal_rebroadcast!(message)
         else
           formatted_message = {
             "event"   => "message",
-            "topic"   => topic,
+            "topic"   => destination,
             "payload" => message,
           }
           internal_rebroadcast!(formatted_message)
+        end
+      end
+
+      # Keeps the message a socket sent and the topic it sent it on.
+      # `SubscriptionManager` dispatches a message only on a topic the socket
+      # has joined.
+      protected def remember_received_message(message : JSON::Any) : Nil
+        received_message = message.as_h?
+        return unless received_message
+
+        @received_message = received_message
+        @joined_topic = received_message["topic"]?.try(&.as_s?)
+      end
+
+      # Whether *message* is the very message this instance received, as
+      # `JSON::Any` or as its Hash.
+      private def received_message?(message) : Bool
+        received_message = @received_message
+        return false unless received_message
+
+        if message.is_a?(JSON::Any)
+          message_hash = message.as_h?
+          !message_hash.nil? && received_message.same?(message_hash)
+        elsif message.is_a?(Hash(String, JSON::Any))
+          received_message.same?(message)
+        else
+          false
         end
       end
 
@@ -276,20 +325,8 @@ module Amber
 
       # Rebroadcast this message to all subscribers of the channel
       # example message: {"event" => "message", "topic" => "rooms:123", "subject" => "msg:new", "payload" => {"message" => "hello"}}
-      #
-      # A subscriber whose send fails (a closed socket, or an HTTP/2 stream
-      # reset after its client took no bytes for the write timeout) is
-      # logged and skipped; the others still receive the message.
       protected def internal_rebroadcast!(message)
-        subscribers = ClientSockets.get_subscribers_for_topic(message["topic"])
-        json = message.to_json
-        subscribers.each_value do |subscriber|
-          begin
-            subscriber.socket.send(json)
-          rescue ex : IO::Error
-            Log.error(exception: ex) { "Failed to rebroadcast to socket #{subscriber.id}" }
-          end
-        end
+        send_to_subscribers(message["topic"], message.to_json)
       end
 
       # Tracks a client socket's presence in this channel and sends a
@@ -333,15 +370,7 @@ module Amber
           },
         }
 
-        subscribers = ClientSockets.get_subscribers_for_topic(topic)
-        json = message.to_json
-        subscribers.each_value do |subscriber|
-          begin
-            subscriber.socket.send(json)
-          rescue ex : IO::Error
-            Log.error(exception: ex) { "Failed to send presence_diff to socket #{subscriber.id}" }
-          end
-        end
+        send_to_subscribers(topic, message.to_json)
       end
     end
   end

@@ -289,7 +289,7 @@ module Amber
         http_server.try(&.close)
       end
 
-      it "sends a message that names no topic to the channel's own path, as before" do
+      it "sends a value to the channel's own path when there is neither a topic nor a sender" do
         http_server, alice = start_socket_server(ChatRoomSocket)
         alice_inbox = Channel(String).new(16)
         alice.on_message { |text| alice_inbox.send(text) }
@@ -304,6 +304,74 @@ module Amber
         http_server.try(&.close)
       end
     end
+
+    describe "which topic a relayed message goes to" do
+      payloads = {
+        "another topic of the channel"  => JSON.parse(%({"event": "presence_diff", "topic": "relay_room:archive", "payload": "text"})),
+        "a topic of another channel"    => JSON.parse(%({"event": "note", "topic": "chat_room:relay_neighbor", "payload": "text"})),
+        "a topic inside a nested value" => JSON.parse(%({"payload": {"event": "note", "topic": "relay_room:archive"}})),
+      }
+
+      {"payload", "payload_to_topic", "broadcast_payload"}.each do |relay_call|
+        payloads.each do |description, payload|
+          it "#{relay_call}: goes to the topic the sender joined, with #{description} kept as payload" do
+            with_relay_room do |sender, lobby_inbox, archive_inbox, chat_inbox|
+              sender.send({event: "message", topic: "relay_room:lobby", subject: relay_call, payload: payload}.to_json)
+
+              message = JSON.parse(receive_within(lobby_inbox).should_not be_nil)
+              message.should eq JSON.parse({event: "message", topic: "relay_room:lobby", payload: payload}.to_json)
+              receive_within(archive_inbox, 100.milliseconds).should be_nil
+              receive_within(chat_inbox, 100.milliseconds).should be_nil
+            end
+          end
+        end
+      end
+
+      it "sends the received message as it is to the topic it was sent on, for a sender in two topics" do
+        with_relay_room do |sender, lobby_inbox, archive_inbox, _|
+          join_and_wait(sender, "relay_room:archive", 2)
+          drain(archive_inbox)
+          sent = {event: "message", topic: "relay_room:lobby", subject: "message", payload: {topic: "relay_room:archive"}}.to_json
+          sender.send(sent)
+
+          JSON.parse(receive_within(lobby_inbox).should_not be_nil).should eq JSON.parse(sent)
+          receive_within(archive_inbox, 100.milliseconds).should be_nil
+        end
+      end
+
+      it "sends the received message as payload to the topic the channel names" do
+        with_relay_room do |sender, lobby_inbox, archive_inbox, _|
+          sent = {event: "message", topic: "relay_room:lobby", subject: "message_to_topic", payload: "text"}.to_json
+          sender.send(sent)
+
+          message = JSON.parse(receive_within(archive_inbox).should_not be_nil)
+          message["topic"].should eq "relay_room:archive"
+          message["payload"].should eq JSON.parse(sent)
+          receive_within(lobby_inbox, 100.milliseconds).should be_nil
+        end
+      end
+    end
+  end
+
+  # Yields a sender in relay_room:lobby and the inboxes of a client in the
+  # same room, one in another room of the channel, and one in a room of
+  # another channel.
+  private def self.with_relay_room(&) : Nil
+    http_server, sender = start_socket_server(RelayRoomSocket)
+    port = port_of(http_server)
+    lobby, lobby_inbox = connect_recording_client(port)
+    archive, archive_inbox = connect_recording_client(port)
+    chat, chat_inbox = connect_recording_client(port)
+    join_and_wait(sender, "relay_room:lobby", 1)
+    join_and_wait(lobby, "relay_room:lobby", 2)
+    join_and_wait(archive, "relay_room:archive", 1)
+    join_and_wait(chat, "chat_room:relay_neighbor", 1)
+    [lobby_inbox, archive_inbox, chat_inbox].each { |inbox| drain(inbox) }
+
+    yield sender, lobby_inbox, archive_inbox, chat_inbox
+  ensure
+    [sender, lobby, archive, chat].each { |client| client.try(&.close) }
+    http_server.try(&.close)
   end
 
   private def self.port_of(http_server : HTTP::Server) : Int32
