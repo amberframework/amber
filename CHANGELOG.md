@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Claims are automated, and pull requests show what is missing.** A `/claim`
+  comment assigns the issue and adds the `claimed` label, `/release` gives it
+  back, and a daily workflow asks quiet holders after 7 days and releases the
+  claim 7 days after an unanswered question. Five statuses on every pull
+  request to `v2-dev`
+  (`contributor-process/description`, `issue-linked`, `issue-claimed`,
+  `author-gate`, `maintainer-review`) tell a contributor what is still
+  missing. They are information: reviews and a maintainer's approval decide a
+  merge. A maintainer's own agent may post the maintainer's `Approved:` comment
+  after a fresh independent review finds no MAJOR, and the comment says so.
+  New issues and first-time contributors' pull requests get one comment naming
+  the next step. Nothing in this entry ships into applications.
+
 - **`Amber::Testing` helpers and the testing guide work as documented
   (#1570).** `ContextBuilder#header` keeps earlier values for the same
   header name with `@headers.add` instead of overwriting them, so
@@ -212,12 +225,11 @@
 
 - **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
   covers reading an issue's thread before starting, claiming work (a `/claim`
-  comment; a maintainer assigns you or adds the `claimed` label), sizing, and
-  how review works. New with it: a pull request template, `SECURITY.md`
-  (report through GitHub private vulnerability reporting), `MAINTAINERS.md`
-  (a change to a path `SECURITY.md` lists merges only with a listed
-  maintainer's recorded approval), `AGENTS.md`, a root `CONTRIBUTING.md`,
-  `docs/decisions/`, and the review rules as data in
+  comment), sizing, and how review works. New with it: a pull request
+  template, `SECURITY.md` (report through GitHub private vulnerability
+  reporting), `MAINTAINERS.md` (a change to a path `SECURITY.md` lists merges
+  only with a listed maintainer's recorded approval), `AGENTS.md`, a root
+  `CONTRIBUTING.md`, `docs/decisions/`, and the review rules as data in
   `docs/contributing/review_rules.yml`. Six optional skills under
   `.claude/skills/` cover each step, from opening an issue to re-review. The
   CI jobs for the contribution checks arrive in a follow-up pull request.

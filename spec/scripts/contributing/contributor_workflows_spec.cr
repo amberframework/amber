@@ -1,0 +1,99 @@
+require "spec"
+
+# Holds the workflows to the safety rules the contributor process states:
+# actions pinned to a full commit SHA, no `${{ }}` expression inside a
+# `run:` script, and v2-dev as the only code a privileged job checks out.
+module ContributorWorkflowsSpec
+  REPOSITORY_PATH = File.expand_path("../../..", __DIR__)
+
+  LIST_OF_WORKFLOW_PATHS = [
+    ".github/workflows/contributor-process.yml",
+    ".github/workflows/contributor-process-self-test.yml",
+    ".github/actions/build-contributor-process/action.yml",
+  ]
+
+  def self.read(path : String) : String
+    File.read(File.join(REPOSITORY_PATH, path))
+  end
+
+  # Returns the text of every `run:` script in *text*: a one-line
+  # `run: command`, or the indented block under `run: |`.
+  def self.list_of_run_scripts(text : String) : Array(String)
+    list_of_scripts = [] of String
+    list_of_lines = text.lines
+    list_of_lines.each_with_index do |line, index|
+      stripped_line = line.lstrip
+      next unless stripped_line.starts_with?("run:")
+      rest = stripped_line.lchop("run:").strip
+      unless rest == "|" || rest == ">"
+        list_of_scripts << rest
+        next
+      end
+      indentation = line.size - stripped_line.size
+      block = list_of_lines[(index + 1)..].take_while { |next_line| next_line.strip.empty? || next_line.size - next_line.lstrip.size > indentation }
+      list_of_scripts << block.join('\n')
+    end
+    list_of_scripts
+  end
+
+  # Returns the action reference of every `uses:` line in *text*.
+  def self.list_of_action_references(text : String) : Array(String)
+    text.lines.compact_map do |line|
+      stripped_line = line.lstrip.lchop("- ").lstrip
+      next unless stripped_line.starts_with?("uses:")
+      stripped_line.lchop("uses:").split('#').first.strip
+    end
+  end
+end
+
+describe "contributor-process workflows" do
+  it "pins every action to a full commit SHA, or uses a local action" do
+    ContributorWorkflowsSpec::LIST_OF_WORKFLOW_PATHS.each do |path|
+      ContributorWorkflowsSpec.list_of_action_references(ContributorWorkflowsSpec.read(path)).each do |reference|
+        next if reference.starts_with?("./")
+        revision = reference.split('@', 2)[1]? || ""
+        (revision.size == 40 && revision.each_char.all?(&.hex?)).should be_true
+      end
+    end
+  end
+
+  it "puts no ${{ }} expression inside a run script, so untrusted text never becomes shell code" do
+    ContributorWorkflowsSpec::LIST_OF_WORKFLOW_PATHS.each do |path|
+      ContributorWorkflowsSpec.list_of_run_scripts(ContributorWorkflowsSpec.read(path)).each do |script|
+        script.should_not contain "${{"
+      end
+    end
+  end
+
+  it "checks out v2-dev in every privileged job, never a pull request's code" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    checkouts = text.lines.count(&.includes?("uses: actions/checkout@"))
+    checkouts.should be > 0
+    text.lines.count { |line| line.strip == "ref: v2-dev" }.should eq checkouts
+    text.should_not contain "github.event.pull_request.head"
+  end
+
+  it "gives the token no permission unless a job asks for it" do
+    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").should contain "\npermissions: {}\n"
+  end
+
+  it "reads the run scripts of a block and of a one-line run" do
+    text = "    run: echo one\n    run: |\n      echo two\n      echo three\n    name: next\n"
+    ContributorWorkflowsSpec.list_of_run_scripts(text).should eq ["echo one", "      echo two\n      echo three"]
+  end
+
+  it "runs the gates for a comment only from the author, a member or a collaborator" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    text.should contain %(contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+  end
+
+  it "skips an edit of the title alone, and runs for an edit of the description or the target branch" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    condition = text.partition("  check-gates:\n")[2].partition("    runs-on:")[0].split.join(' ')
+    condition.should contain "if: >- (github.event_name == 'pull_request_target' && (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)) ||"
+  end
+
+  it "lets a running job finish, so later events cannot keep canceling the gates" do
+    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").should_not contain "cancel-in-progress: true"
+  end
+end

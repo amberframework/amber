@@ -1,0 +1,48 @@
+require "./claim_rules"
+require "./github_connection"
+
+module Contributing
+  # When the holder of a claim, or a listed maintainer, comments `/release`,
+  # removes the holder (a maintainer's release removes every holder) and the
+  # `claimed` label, and replies that the issue is open to anyone. Anyone
+  # else gets a reply naming who may release it.
+  class ReleaseIssueForCommenter
+    def initialize(@issue_number : Int32, @commenter_login : String, @commenter_is_a_maintainer : Bool, @connection : GithubConnection, @output : IO)
+    end
+
+    def perform : Nil
+      issue = @connection.issue(@issue_number)
+      commenter = "@#{@commenter_login}"
+      list_of_holders = issue.list_of_assignee_logins
+
+      if list_of_holders.empty? && !issue.has_label?(ClaimRules::LABEL_NAME)
+        reply("#{commenter}, nobody holds this issue, so there is nothing to release. Comment `/claim` to take it.")
+        return
+      end
+
+      list_of_released_logins =
+        if issue.assigned_to?(@commenter_login)
+          [@commenter_login]
+        elsif @commenter_is_a_maintainer
+          list_of_holders
+        else
+          holders = list_of_holders.map { |login| "@#{login}" }.join(", ")
+          reply("#{commenter}, only the holder (#{holders.empty? ? "unknown" : holders}) or a maintainer can release this claim. Ask them here.")
+          return
+        end
+
+      list_of_released_logins.each { |login| @connection.remove_assignee(@issue_number, login) }
+      if (list_of_holders - list_of_released_logins).empty?
+        @connection.remove_label(@issue_number, ClaimRules::LABEL_NAME)
+      end
+      released = list_of_released_logins.map { |login| "@#{login}" }.join(", ")
+      released = "the claim" if released.empty?
+      reply("Released #{released}. This issue is open to anyone: comment `/claim` on a line of its own to take it. Any branch already pushed stays, and the next person may build on it with credit.")
+    end
+
+    private def reply(body : String) : Nil
+      @connection.add_comment(@issue_number, body)
+      @output.puts "Replied on ##{@issue_number}: #{body.lines.first}"
+    end
+  end
+end

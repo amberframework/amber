@@ -1,0 +1,69 @@
+require "./github_connection"
+
+module Contributing
+  # Reads through another connection and prints each write instead of
+  # making it, so a run can be tried against real data without changing
+  # anything on GitHub.
+  class DryRunGithubConnection < GithubConnection
+    def initialize(@reading_connection : GithubConnection, @output : IO)
+    end
+
+    def issue(number : Int32) : Github::Issue
+      @reading_connection.issue(number)
+    end
+
+    def list_of_comments(number : Int32) : Array(Github::Comment)
+      @reading_connection.list_of_comments(number)
+    end
+
+    def list_of_timeline_events(number : Int32) : Array(Github::TimelineEvent)
+      @reading_connection.list_of_timeline_events(number)
+    end
+
+    def list_of_open_issues_labeled(label_name : String) : Array(Github::Issue)
+      @reading_connection.list_of_open_issues_labeled(label_name)
+    end
+
+    def pull_request(number : Int32) : Github::PullRequest
+      @reading_connection.pull_request(number)
+    end
+
+    def list_of_open_pull_requests_to(branch_name : String) : Array(Github::PullRequest)
+      @reading_connection.list_of_open_pull_requests_to(branch_name)
+    end
+
+    def comparison_with_branch(branch_name : String, head_sha : String) : Github::CommitComparison
+      @reading_connection.comparison_with_branch(branch_name, head_sha)
+    end
+
+    def list_of_reviews(number : Int32) : Array(Github::Review)
+      @reading_connection.list_of_reviews(number)
+    end
+
+    def add_comment(number : Int32, body : String) : Nil
+      @output.puts "dry run: would comment on ##{number}:"
+      @output.puts body
+    end
+
+    def add_assignee(number : Int32, login : String) : Bool
+      @output.puts "dry run: would assign @#{login} to ##{number}"
+      true
+    end
+
+    def remove_assignee(number : Int32, login : String) : Nil
+      @output.puts "dry run: would unassign @#{login} from ##{number}"
+    end
+
+    def add_label(number : Int32, label_name : String) : Nil
+      @output.puts "dry run: would label ##{number} `#{label_name}`"
+    end
+
+    def remove_label(number : Int32, label_name : String) : Nil
+      @output.puts "dry run: would remove the label `#{label_name}` from ##{number}"
+    end
+
+    def set_status(sha : String, result : GateResult, target_url : String) : Nil
+      @output.puts "dry run: would set #{result.context} = #{result.state.to_api_state} on #{sha}: #{result.status_description}"
+    end
+  end
+end

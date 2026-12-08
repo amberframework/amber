@@ -34,13 +34,13 @@ Everything else (links, logs, traces, line-by-line evidence, decisions already m
 
 ## Claiming and releasing work
 
-Work moves through four states, shown on the issue and its pull request: **Ready** (open and confirmed by a maintainer, with no assignee and no `claimed` label), **Claimed**, **In review** and **Done**.
+Work moves through four states. You read each one from the issue and its pull request: **Ready** (the issue is open, a maintainer's comment confirms it, and it has no assignee and no `claimed` label), **Claimed** (it has an assignee or the `claimed` label), **In review** (its pull request is open and no longer a draft) and **Done** (the pull request is merged).
 
-- **Claim:** comment `/claim` on a line of its own on the issue (add "branch `fix/N-short-name`" on the next line if you like). A maintainer assigns you, or adds the `claimed` label when GitHub will not let us assign you; the issue is now **Claimed**. Claim one item of a multi-item issue by naming it in the same comment.
+- **Claim:** comment `/claim` on a line of its own on the issue (add "branch `fix/N-short-name`" on the next line if you like). A workflow assigns you, adds the `claimed` label and replies with what the claim means. When someone else holds the issue, it says who and changes nothing. No reply after a few minutes means GitHub dropped the run: comment again. Claim one item of a multi-item issue by naming it in the same comment.
 - **Show progress:** open a draft pull request with `Closes #N` at your first commit. It appears on the issue at once, so nobody starts the same work.
 - **In review:** mark the pull request ready for review; the work is now **In review**. It is **Done** when the pull request merges.
-- **Release:** comment `/release` on a line of its own when you stop. A maintainer removes the assignee and the `claimed` label, and the issue is **Ready** again. Your branch stays, and the next person may build on it with credit.
-- **Stale claims:** after 7 days with no commit or comment, a maintainer asks on the issue whether you are still working on it. After 7 more days with no answer, the issue goes back to **Ready** with a note. Nobody takes over a claim without that question asked in public first.
+- **Release:** comment `/release` on a line of its own when you stop. The workflow removes you and the `claimed` label, and the issue is **Ready** again. A `/release` from a maintainer listed in [MAINTAINERS.md](../MAINTAINERS.md) releases any holder. Your branch stays, and the next person may build on it with credit.
+- **Stale claims:** after 7 days with no comment from the holder on the issue and no update to a pull request of theirs that links it, a workflow asks on the issue whether they are still working on it. After 7 more days with no answer, it releases the claim with a note. Nobody takes over a claim without that question asked in public first. ([Decision record 0002](../docs/decisions/0002-claims-lapse-after-two-quiet-weeks.md))
 
 ## Sizing
 
@@ -65,7 +65,7 @@ Post the answers as one comment on the issue, ending with `Sizing rubric v1: N p
 
 Every pull request is reviewed the same way, whoever wrote it.
 
-- **CI on the pull request is the proof.** A result that ran only on the author's machine counts as unverified, and the description labels it so. If CI does not run a check the change depends on, adding that CI job is part of the change. Three contribution checks (new specs fail on the parent commit, every spec file runs in some CI job, the description's sections and file list match the diff) arrive as CI jobs in a follow-up pull request; until then, new specs failing on the parent commit is advisory: the reviewer checks it by reading, or in a sandbox without credentials, and writes "not run" otherwise. The reviewer checks the other two by reading, and a description that does not match the diff blocks a merge today. The absence of these CI jobs is not a missing CI check.
+- **CI on the pull request is the proof.** A result that ran only on the author's machine counts as unverified, and the description labels it so. If CI does not run a check the change depends on, adding that CI job is part of the change. Five `contributor-process/...` statuses also run on every pull request to `v2-dev`. They tell you what is still missing; a person decides the merge (see [How each step is checked](#how-each-step-is-checked)). Three contribution checks (new specs fail on the parent commit, every spec file runs in some CI job, the description's sections and file list match the diff) arrive as CI jobs in a follow-up pull request; until then, new specs failing on the parent commit is advisory: the reviewer checks it by reading, or in a sandbox without credentials, and writes "not run" otherwise. The reviewer checks the other two by reading, and a description that does not match the diff blocks a merge today. The absence of these CI jobs is not a missing CI check.
 - **The rules are data.** The review applies [`docs/contributing/review_rules.yml`](../docs/contributing/review_rules.yml) and writes which `rules_version` it applied. Rules with a pattern are checked by the scan in the pre-review skill (amber-lsp will check them once it reads this file); rules with kind `builtin` use amber-lsp's own rules; rules marked `judgment` are checked by the reviewer.
 - **The review states** the commit it read, a verdict (APPROVED or NEEDS CHANGES), each finding as MAJOR or MINOR, and the rules version.
 - **Re-review** judges each MAJOR again against the new commits, and reviews whatever else the new commits changed.
@@ -78,7 +78,7 @@ Every pull request is reviewed the same way, whoever wrote it.
 - Work that can get stuck with no recovery: a job, fiber or connection that can stop without reaching success or a visible failure.
 - A claim in the description that the diff contradicts (a file in "Files in reading order" the diff does not change, "no behavior change" with changed behavior).
 - A change to a public method, setting or default with no upgrade note (a sentence stating the old behavior and the new one, in the description, the CHANGELOG, or a guide the change updates). Advisory for now: see the next section.
-- A change to a path SECURITY.md lists without a maintainer's recorded approval. Such a change merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](../MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is a listed maintainer who wrote the change by hand, or an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head. A maintainer's own hand-written change is approved the same way as their agent's.
+- A change to a path SECURITY.md lists without a maintainer's recorded approval. Such a change merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](../MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is a listed maintainer who wrote the change by hand, or an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head. A maintainer's own hand-written change is approved the same way as their agent's. A maintainer may have their own agent, working under the maintainer's account, post the `Approved: <full head SHA>` comment after a fresh independent review of that head finds no MAJOR; the comment says an agent posted it on the maintainer's instruction. The `contributor-process/maintainer-review` status looks for both forms of approval and shows what it found; for the comment it reads a line that starts with `Approved` and names the full 40-character head SHA. The reviewer and the maintainer check the approval themselves, and whether the review beside the comment is independent.
 
 **MINOR** (fix it in this pull request or file an issue for it):
 
@@ -119,6 +119,44 @@ Every review lists both groups. Only the first group can stop a merge. The secon
 - No whole-list search on a path that runs repeatedly: once amber-lsp reports it and that check is green on `v2-dev`, or the project lead switches it on. Judged only on the lines a pull request adds or changes.
 - One release after the rules land, judged only on the lines a pull request adds or changes: doc comments on public API; full type signatures on public methods; upgrade notes; boundary tests at both edges and one step outside, with the specific error asserted, operation-breaking boundaries first, and one failing spec per field; no `not_nil!` to drop nil; no query per row.
 - Review aids with no switch date yet: clean commits whose subjects name the issue, callers of changed code covered by specs, and a small model reading the change correctly.
+
+## How each step is checked
+
+Reviews and a maintainer's approval decide a merge, and a person makes that decision. The workflows help you get there. Each step below is one or more of these kinds:
+
+- **Form:** a field GitHub makes you fill in before an issue opens.
+- **Status:** one of the five `contributor-process/...` statuses. It tells you what is still missing. It is information.
+- **Prompt:** a comment or a skill that puts the next step in front of you and your agent at the moment it applies.
+- **CI:** the jobs that build the change and run its specs.
+- **Judgment:** a person decides, and the table says why.
+
+| Step | How it is checked | Where you see it |
+|---|---|---|
+| Open an issue in the takeable shape | **Prompt:** the file-issue skill (search first, one problem per issue, pick the form, a short body in a fixed order, the depth folded into a companion for agents). **Form:** the issue forms require what is wrong and what done looks like, and for a bug the steps, the expected result, the actual result and the versions; blank issues are off | the form at **New issue**; `.claude/skills/file-issue/SKILL.md` |
+| Security problems stay private | **Form:** the issue chooser links private vulnerability reporting, and the bug form requires a box saying the report is not a security problem | **New issue**; [SECURITY.md](../SECURITY.md) |
+| Read AGENTS.md and run take-work before any code | **Prompt:** the first lines of every issue form, and the comment a workflow posts on every new issue | the form; the issue's first comment |
+| A maintainer confirms the issue | **Judgment:** whether a change is wanted is a product call | a maintainer's comment on the issue |
+| Read the thread before starting | **Prompt:** the new-issue comment and the take-work skill; **judgment** of whether it was read, because no workflow can see what someone read | the issue's first comment |
+| Claim the issue | **Prompt:** `/claim` assigns you. **Status:** `contributor-process/issue-claimed` shows red until every issue the pull request closes is assigned to its author | the workflow's reply on the issue; the pull request's checks |
+| A claim someone else holds | **Prompt:** `/claim` on a held issue is refused with the holder's name | the workflow's reply on the issue |
+| Stale claims | **Prompt:** the daily workflow asks the holder after 7 quiet days and releases the claim 7 days after an unanswered question | comments on the issue |
+| Size the work | **Judgment:** the answers need evidence a person weighs; the take-work skill writes the table | the sizing comment on the issue |
+| Link the issue | **Status:** `contributor-process/issue-linked` shows red until the description says `Closes #N` for an open issue (at most 10), or `No issue: <why>`; whether that reason holds is a maintainer's **judgment** | the pull request's checks |
+| Fill in the template | **Status:** `contributor-process/description` shows red until every section is filled in and the rules version is current | the pull request's checks |
+| The author's gate (pre-review) | **Status:** `contributor-process/author-gate` shows red until the newest pre-review result from the author, or from a maintainer listed in MAINTAINERS.md, names the current head, the current rules version and `Verdict: READY`. It passes with "docs only" when every changed file is Markdown outside SECURITY.md's list. The result is a person's own report: the status shows it was given for this commit, CI and review show whether it is true | the pull request's checks; the pre-review comment |
+| CI passes | **CI:** every job of the CI workflow passes; the reviewer reads the results | the pull request's checks |
+| An always-reviewed path changed | **Status:** `contributor-process/maintainer-review` shows red until a maintainer listed in [MAINTAINERS.md](../MAINTAINERS.md), other than the author, approves the current head with a GitHub review; or, when the author is a listed maintainer (by hand, or through an agent under that account), until that maintainer comments `Approved: <full head SHA>`. A change of 300 files or more shows red until the same approval, because GitHub does not list them all. Whether the review beside such a comment is independent is a **judgment**, because the account is the same. The merge needs the approval itself, and a person checks it | the pull request's checks |
+| First pull request | **Prompt:** a comment naming the five checks, `/recheck` and the skills | the pull request's first comment |
+| Review verdict, MAJOR and MINOR | **Judgment:** a reviewer applies [`review_rules.yml`](../docs/contributing/review_rules.yml); the rules with a pattern also run in the pre-review scan | the review |
+| One concern per pull request | **Judgment:** what counts as one concern depends on the change | the review |
+
+The statuses run again on every push and every edit of the description; an edit of the title alone starts no run. A pre-review result posted by the author or a maintainer reruns them too. After anything else (a claim, an approving review, a later request for changes), comment `/recheck` on the pull request; it works for the author, members and collaborators. How the statuses are set, and what must be true before they could become required: [decision record 0001](../docs/decisions/0001-contributor-process-statuses-are-set-from-v2-dev.md).
+
+Cases with their own rule:
+
+- **Opened before the process:** pull requests numbered up to 1630 pass `description` and `author-gate`. The other three statuses judge them like any other.
+- **A bot's pull request, or an author who stopped answering:** a maintainer listed in MAINTAINERS.md edits the description (a bot's gets `No issue: <why>`), runs pre-review on the head and posts the result.
+- **Two open pull requests on one commit:** a status belongs to the commit, so each status passes only when it passes for both. Close one or push a new commit, then comment `/recheck`. Past three on one commit, every status shows red.
 
 ## Decisions
 
