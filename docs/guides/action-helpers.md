@@ -68,6 +68,8 @@ Generate HTML form elements with automatic CSRF token inclusion and method overr
 
 Generates a `<form>` tag with automatic CSRF token inclusion. For non-GET/POST methods (PUT, PATCH, DELETE), a hidden `_method` field is emitted.
 
+Amber reads that field from a body sent with a `Content-Length`, as browsers send it: up to `params.max_form_body_bytes` for a URL-encoded form and up to `params.max_multipart_restore_bytes` (both 8 MiB by default) for a multipart form. A form that uploads more names its method in the query string as well, `form_for("/photos/1?_method=PATCH", method: "PATCH")`, or the app raises `params.max_multipart_restore_bytes`.
+
 ```crystal
 form_for("/users", method: "POST") { "<input />" }
 # => <form action="/users" method="POST">

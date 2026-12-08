@@ -56,7 +56,7 @@ module Amber
           context.finalize_response!
         end
       rescue e : Amber::Exceptions::BadRequest
-        # Answer directly: routing reads the body to resolve `_method`, so the
+        # Answer directly: routing raises a rejected form body again, so the
         # Error pipe would hit the same error while re-resolving the route.
         respond_to_bad_request(context, e, e.status_code)
       rescue e : Amber::Schema::RequestParseError
@@ -78,6 +78,7 @@ module Amber
         # deleted here, unless the action kept an upload with
         # `Amber::Router::File#move_to` or `#retain!`.
         context.request.delete_uploaded_files
+        context.request.hand_back_form_body
         Amber::Jobs::Worker.end_request if track_pending_request
       end
 
@@ -169,15 +170,21 @@ module Amber
       end
 
       # A socket-only route has no HTTP route payload, so only an HTTP
-      # route's request constraint is checked.
+      # route's request constraint is checked. A check the router already
+      # made for the matched route is not repeated: an acceptance lets the
+      # request through, a rejection answers 404.
       private def check_request_constraint!(context : HTTP::Server::Context, http_route : Amber::Route?) : Nil
         return unless http_route
         constraint = http_route.request_constraint
         return unless constraint
-        return if context.request.request_constraint_accepted?(context.request.matched_route)
-        return if constraint.matches?(context.request)
 
-        raise Amber::Exceptions::RouteNotFound.new(context.request)
+        request = context.request
+        matched_route = request.matched_route
+        return if request.request_constraint_accepted?(matched_route)
+        raise Amber::Exceptions::RouteNotFound.new(request) if request.request_constraint_rejected?(matched_route)
+        return if constraint.matches?(request)
+
+        raise Amber::Exceptions::RouteNotFound.new(request)
       end
 
       # Routing failed before any pipeline was chosen, so the application-wide

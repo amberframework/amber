@@ -3,6 +3,7 @@ require "./router"
 require "./route"
 require "./request_scheme"
 require "./client_address"
+require "../http2/request_line_method"
 
 class HTTP::Request
   METHOD          = "_method"
@@ -11,14 +12,25 @@ class HTTP::Request
   OVERRIDE_HEADER = "X-HTTP-Method-Override"
 
   @matched_route : Amber::Router::RoutedResult(Amber::Route)?
-  @request_constraint_accepted_match : Amber::Router::RoutedResult(Amber::Route)?
+  @request_constraint_checked_match : Amber::Router::RoutedResult(Amber::Route)?
+  @request_constraint_check_passed = false
   @requested_method : String?
   @effective_method : String?
+  @holds_form_body_to_limit = false
   @params : Amber::Router::Params?
   @param_budget : Amber::Router::Parsers::ParamBudget?
   @body_rejection : (Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError)?
   @schema_request_data : Hash(String, JSON::Any)?
 
+  # The method this request is routed by: a POST's `_method` parameter, then
+  # its `X-HTTP-Method-Override` header, then the method on the request line.
+  #
+  # Reading it leaves `body` as readable as it was. A form body is searched
+  # for `_method` only when it can be put back whole: its length is known and
+  # within `params.max_form_body_bytes` (URL-encoded) or
+  # `params.max_multipart_restore_bytes` (multipart). A longer body, or one
+  # with no `Content-Length`, is not read; the query string and the header
+  # still count.
   def method
     {% if flag?(:amber_bench_legacy_request_method) %}
       case @method
@@ -35,17 +47,12 @@ class HTTP::Request
     {% end %}
   end
 
-  # The method on the request line, before any `_method` override.
-  def request_line_method : String
-    @method
-  end
-
   def requested_method
     {% if flag?(:amber_bench_legacy_request_method) %}
       @requested_method ||= params.override_method?(METHOD) || headers[OVERRIDE_HEADER]? || @method
     {% else %}
       @requested_method ||= begin
-        override = params.override_method?(METHOD) if method_override_params?
+        override = query_params[METHOD]? || params.override_in_form_body?(METHOD) if method_override_params?
         override || headers[OVERRIDE_HEADER]? || @method
       end
     {% end %}
@@ -127,6 +134,84 @@ class HTTP::Request
   # bounded by `max_document_body_bytes`.
   def read_document_body : String
     guard_body_read { param_budget.read_document(body) }
+  end
+
+  # :nodoc:
+  # Whether *body* can be moved back to an earlier position.
+  def self.rewindable_body?(body : IO?) : Bool
+    body.is_a?(IO::Memory) || (body.is_a?(::File) && body.info.file?)
+  end
+
+  # :nodoc:
+  # The `Content-Length` as a non-negative number, or nil when it is missing
+  # or not a number.
+  def declared_content_length : Int64?
+    header_value = headers["Content-Length"]?
+    return unless header_value
+
+    declared_length = header_value.to_i64?
+    return unless declared_length
+    return if declared_length < 0
+    declared_length
+  end
+
+  # :nodoc:
+  # The number of body bytes left to read, or nil when only reading the body
+  # would tell. A rewindable body is measured; any other goes by its
+  # `Content-Length`.
+  def known_body_length : Int64?
+    current_body = body
+    return 0_i64 unless current_body
+    return declared_content_length unless HTTP::Request.rewindable_body?(current_body)
+
+    if current_body.is_a?(IO::Memory) || current_body.is_a?(::File)
+      current_body.size.to_i64 - current_body.pos
+    end
+  end
+
+  # :nodoc:
+  # Holds the form body of a POST to `max_form_body_bytes` or
+  # `max_multipart_body_bytes`, whoever reads it. The router calls it before
+  # an action can run. A body known to be longer is rejected unread, one of
+  # unknown length is rejected by the read that passes the limit, and a body
+  # already rejected while `#method` searched it is rejected here.
+  def enforce_form_body_limit : Nil
+    return unless @method == "POST"
+
+    content_type = headers["Content-Type"]?
+    if Amber::Router::Params.media_type?(content_type, Amber::Router::Params::URL_ENCODED_FORM)
+      limit_name = "max_form_body_bytes"
+      limit = param_budget.limits.max_form_body_bytes.to_i64
+    elsif Amber::Router::Params.media_type?(content_type, Amber::Router::Params::MULTIPART_FORM)
+      limit_name = "max_multipart_body_bytes"
+      limit = param_budget.limits.max_multipart_body_bytes
+    else
+      return
+    end
+
+    @holds_form_body_to_limit = true
+    current_body = body
+    guard_body_read do
+      if body_length = known_body_length
+        raise Amber::Exceptions::ParameterLimitExceeded.new(limit_name, limit) if body_length > limit
+      elsif current_body && !current_body.is_a?(Amber::Router::Parsers::BoundedIO)
+        self.body = Amber::Router::Parsers::BoundedIO.new(current_body, limit, limit_name)
+      end
+    end
+  end
+
+  # :nodoc:
+  # Puts back the body the server gave the request, when a POST form's body
+  # is still the stream it arrived as. The HTTP server of Crystal before
+  # 1.21.1 looks at `request.body` after the handler to see whether the
+  # connection can serve another request, and knows only its own body types.
+  def hand_back_form_body : Nil
+    return unless @holds_form_body_to_limit
+
+    current_body = body
+    current_body = current_body.wrapped_io if current_body.is_a?(Amber::Router::Parsers::BoundedIO)
+    current_body = current_body.body if current_body.is_a?(Amber::Server::RequestBodyWithDeadline)
+    self.body = current_body
   end
 
   # Returns the URL-encoded form fields of the body, for any request
@@ -275,8 +360,8 @@ class HTTP::Request
   # first, in drawn order, whose constraint accepts the request or that has
   # none. Header and media-type `api_version` blocks rely on this, since each
   # version draws the same path. When no later route on the path takes the
-  # request, the router's choice stays matched and `Amber::Pipe::Pipeline`
-  # answers 404.
+  # request, the router's choice stays matched, the rejection is recorded, and
+  # `Amber::Pipe::Pipeline` answers 404 without asking the constraint again.
   def matched_route
     @matched_route ||= first_route_taking_request(router.match_by_request(self))
   end
@@ -297,16 +382,35 @@ class HTTP::Request
   # Records that the request constraint of *match*'s route accepted this
   # request while the router chose that route.
   def request_constraint_accepted!(match : Amber::Router::RoutedResult(Amber::Route)) : Nil
-    @request_constraint_accepted_match = match
+    @request_constraint_checked_match = match
+    @request_constraint_check_passed = true
+  end
+
+  # Records that the request constraint of *match*'s route rejected this
+  # request, and that no route drawn after it on the same path took the
+  # request, so `Amber::Pipe::Pipeline` answers 404 without asking again.
+  def request_constraint_rejected!(match : Amber::Router::RoutedResult(Amber::Route)) : Nil
+    @request_constraint_checked_match = match
+    @request_constraint_check_passed = false
   end
 
   # Whether the router's accepted check belongs to *match*, the very result
   # object, so `Amber::Pipe::Pipeline` need not ask that constraint again.
   # A check recorded for any other lookup vouches for nothing.
   def request_constraint_accepted?(match : Amber::Router::RoutedResult(Amber::Route)) : Bool
-    accepted_match = @request_constraint_accepted_match
-    return false unless accepted_match
-    accepted_match.same?(match)
+    checked_match?(match) && @request_constraint_check_passed
+  end
+
+  # Whether the router's rejecting check belongs to *match*, the very result
+  # object. A check recorded for any other lookup says nothing.
+  def request_constraint_rejected?(match : Amber::Router::RoutedResult(Amber::Route)) : Bool
+    checked_match?(match) && !@request_constraint_check_passed
+  end
+
+  private def checked_match?(match : Amber::Router::RoutedResult(Amber::Route)) : Bool
+    checked_match = @request_constraint_checked_match
+    return false unless checked_match
+    checked_match.same?(match)
   end
 
   private def router
@@ -326,6 +430,9 @@ class HTTP::Request
     route_set.each_later_result_at_same_path(match) do |later_match|
       return later_match if request_constraint_accepts?(later_match)
     end
+    # Every route on the path has rejected the request; the router's choice
+    # stays matched, and the pipeline answers 404 without asking again.
+    request_constraint_rejected!(match)
     match
   end
 

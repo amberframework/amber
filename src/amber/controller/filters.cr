@@ -15,9 +15,11 @@ module Amber::Controller
 
         if self.responds_to? :before_filters
           self.before_filters
-          @filters.run(:before, :all)
-          @filters.run(:before, :except, action)
-          @filters.run(:before, action)
+          # A filter that halts (`halt!`, `redirect_to`) writes the response
+          # body; no later filter runs after it.
+          return if @filters.run(:before, :all) { !context.content.nil? }
+          return if @filters.run(:before, :except, action) { !context.content.nil? }
+          @filters.run(:before, action) { !context.content.nil? }
         end
       end
 
@@ -92,11 +94,30 @@ module Amber::Controller
       end
     end
 
-    def run(precedence : Symbol, action : Symbol, except_action : Symbol | Nil = nil)
-      filters[precedence].each do |filter|
+    # Runs, in the order they were registered, the filters of `precedence`
+    # registered for `action` (`:all`, `:except`, or an action name).
+    # `except_action` is the action being dispatched; an `:except` filter
+    # that names it is skipped. A precedence with no filters runs nothing.
+    def run(precedence : Symbol, action : Symbol, except_action : Symbol | Nil = nil) : Nil
+      run(precedence, action, except_action) { false }
+    end
+
+    # Runs the same filters as the method without a block, and yields after
+    # each filter that runs. Returns `true`, without running the filters that
+    # remain, as soon as the block returns `true`; returns `false` when every
+    # filter ran.
+    def run(precedence : Symbol, action : Symbol, except_action : Symbol | Nil = nil, & : -> Bool) : Bool
+      list_of_filters = filters[precedence]?
+      return false unless list_of_filters
+
+      list_of_filters.each do |filter|
+        next unless filter.action == action
         next if except_filter_and_has_action?(filter, except_action)
-        filter.blk.call if filter.action == action
+
+        filter.blk.call
+        return true if yield
       end
+      false
     end
 
     def [](name)

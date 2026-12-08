@@ -251,7 +251,7 @@ module Amber
         destination = topic || @joined_topic || @topic_path
         if topic.nil? && received_message?(message)
           send_to_subscribers(destination, message.to_json)
-        elsif message.is_a?(Hash)
+        elsif topic.nil? && message.is_a?(Hash) && !message.is_a?(Hash(String, JSON::Any))
           internal_rebroadcast!(message)
         else
           formatted_message = {

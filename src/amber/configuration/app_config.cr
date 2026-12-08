@@ -21,8 +21,11 @@ module Amber::Configuration
     @[YAML::Field(key: "logging")]
     property logging : LoggingConfig = LoggingConfig.new
 
-    @[YAML::Field(key: "jobs")]
+    @[YAML::Field(key: "jobs", presence: true)]
     property jobs : JobsConfig = JobsConfig.new
+
+    @[YAML::Field(ignore: true)]
+    @jobs_present : Bool = false
 
     @[YAML::Field(key: "mailer")]
     property mailer : MailerConfig = MailerConfig.new
@@ -65,6 +68,12 @@ module Amber::Configuration
     end
 
     def initialize
+    end
+
+    # Returns true when this config says how to run jobs: its YAML had a
+    # `jobs:` section, or code changed `jobs` from the defaults.
+    def has_jobs_settings? : Bool
+      @jobs_present || jobs != JobsConfig.new
     end
 
     # Retrieve a registered custom configuration section by key and type.

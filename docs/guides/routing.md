@@ -142,7 +142,7 @@ end
 
 ## Pipelines
 
-Pipelines are ordered sequences of middleware (pipes) that process requests before they reach the controller. Define pipelines and assign routes to them.
+Pipelines are ordered sequences of middleware (pipes) that process requests before they reach the controller. Define pipelines and assign routes to them. A WebSocket handshake runs no pipes; see [WebSocket Routes](#websocket-routes).
 
 ```crystal
 Amber::Server.configure do
@@ -424,6 +424,29 @@ routes :web do
 end
 ```
 
+A WebSocket handshake runs no pipes, whichever `routes` block its
+`websocket` line is in. Route constraints do apply, and so does the
+`Origin` check, which stops pages of other sites (see
+[Handshake Origin](websockets.md#handshake-origin)). Authenticate the
+visitor in the socket's `on_connect`, which can read the session without
+`Amber::Pipe::Session`:
+
+```crystal
+struct UserSocket < Amber::WebSockets::ClientSocket
+  channel "chat:*", ChatChannel
+
+  # Accepts a signed-in visitor; anyone else is closed with code 1008.
+  def on_connect : Bool
+    !session["user_id"]?.nil?
+  end
+end
+```
+
+Look the user up here if accounts can be blocked or deleted. Sign out with
+`session.destroy`, which also closes the visitor's open sockets (see
+[When a Session Ends](websockets.md#when-a-session-ends)). Authorize each
+room in the channel's `handle_joined`.
+
 A `websocket` line inside a `constraint` block is held to that constraint:
 a handshake that fails it gets a 404. Nested `constraint` blocks combine,
 so a route inside both must meet both, and two sockets may share a path
@@ -459,10 +482,10 @@ Three more rules complete the picture:
   order, and the first whose constraint accepts it, or that has none,
   answers. When none does, the request gets 404; a later route on another
   path is never tried. Paths that end in a known response extension
-  (`get "/export.json"`) are not handed on yet: there a request the first
-  route's constraint rejects gets 404, or the route drawn without the
-  extension, and `amber routes --check` reports the later routes as
-  duplicates.
+  (`get "/export.json"`) are handed on the same way, so header and
+  media-type `api_version` blocks can each draw `/export.json`. A request
+  none of them takes there goes on to a different route drawn without the
+  extension (`get "/export"`), if there is one, and otherwise gets 404.
 - Routes that draw the same `:name` at the same position share one parameter
   rule, the one the first of them declared.
 - A path that ends in a known response extension (`/users/1.json`) is also

@@ -313,7 +313,7 @@ content_type "application/json", "application/cbor", "application/cose"
 - `application/cbor` carries the JSON-compatible contract as deterministic CBOR.
 - `application/cose` carries that CBOR document in a tagged COSE Encrypt0 envelope using ChaCha20-Poly1305.
 
-`respond_with` picks the response format from the `Accept` header among the types the response schema declares (all three when the action has no response schema). The highest `q` wins, and `q=0` refuses a type. A type the client names outright beats one it reaches through `*/*` or `application/*`; at equal quality COSE beats CBOR beats JSON, and a wildcard alone answers JSON. When the client accepts none of the declared types, the response is `406`. Pass `format: :json`, `:cbor` or `:cose` to choose the format yourself.
+`respond_with` picks the response format from the `Accept` header among the types the response schema declares (all three when the action has no response schema). The highest `q` wins, and `q=0` refuses a type; any weight above 0 accepts it. A type the client names outright beats one it reaches through `*/*` or `application/*`, and `application/cose; cose-type="cose-encrypt0"` names Amber's COSE response outright. A range with any other parameter (`application/json; charset=utf-8`, `application/cose; cose-type="cose-sign1"`) counts only when no other range matches that type, so a wildcard in the same header decides instead. At equal quality COSE beats CBOR beats JSON, and a wildcard alone answers JSON. When the client accepts none of the declared types, the response is `406`. Pass `format: :json`, `:cbor` or `:cose` to choose the format yourself.
 
 ### Choosing JSON or CBOR
 

@@ -285,26 +285,37 @@ module Amber::Router
       finding_for(report, "/records/:id").should be_nil
     end
 
-    it "reports later header versions on a path that ends in a response extension, which the router does not yet hand on" do
+    it "reports nothing for later header versions on a path that ends in a response extension" do
       router = Router.new
       router.draw :api do
         api_version "v1", strategy: :header, header: "Api-Version" do
           get "/export", HelloController, :index
           get "/export.json", HelloController, :index
+          get "/feed(.xml)", HelloController, :index
         end
         api_version "v2", strategy: :header, header: "Api-Version" do
           get "/export", HelloController, :show
           get "/export.json", HelloController, :show
+          get "/feed(.xml)", HelloController, :show
         end
       end
 
-      report = audit(router)
-      finding_for(report, "/export").should be_nil
-      finding = finding_for(report, "/export.json").should_not be_nil
+      audit(router).list_of_findings.should be_empty
+    end
+
+    it "still reports a duplicate on a path that ends in a response extension when an earlier route there has no constraint" do
+      router = Router.new
+      router.draw :api do
+        get "/ledger.json", HelloController, :index
+        api_version "v2", strategy: :header, header: "Api-Version" do
+          get "/ledger.json", HelloController, :show
+        end
+      end
+
+      finding = finding_for(audit(router), "/ledger.json").should_not be_nil
       finding.category.should eq RouteAudit::Finding::Category::Duplicate
       finding.error?.should be_true
       finding.controller_action.should eq "HelloController#show"
-      finding.explanation.should contain "response extension"
     end
 
     it "still reports a duplicate when an earlier route on the same path has no constraint" do

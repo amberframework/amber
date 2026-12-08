@@ -189,20 +189,11 @@ module Amber::Controller::Helpers
       end
 
       # Scores the declared formats against the media ranges of one Accept
-      # header, read in place without allocating. Each slot is a declared
-      # format, in declaration order.
+      # header, read in place without allocating through
+      # `Amber::Support::AcceptHeader`. Each slot is a declared format, in
+      # declaration order.
       private struct Negotiation
-        WILDCARD_MEDIA_RANGE = "*/*".to_slice
-
-        # How specifically a media range names a format (see `specificity`).
-        NO_MATCH                     = -1
-        TYPE_WITH_FOREIGN_PARAMETERS =  0
-        ANY_TYPE                     =  1
-        ANY_SUBTYPE                  =  2
-        BARE_TYPE                    =  3
-        TYPE_WITH_FORMAT_PARAMETERS  =  4
-
-        @specificity_by_slot = StaticArray(Int32, FORMAT_COUNT).new(NO_MATCH)
+        @specificity_by_slot = StaticArray(Int32, FORMAT_COUNT).new(Amber::Support::AcceptHeader::NO_MATCH)
         @quality_by_slot = StaticArray(Int32, FORMAT_COUNT).new(0)
         @position_by_slot = StaticArray(Int32, FORMAT_COUNT).new(0)
         @media_range_count = 0
@@ -217,22 +208,7 @@ module Amber::Controller::Helpers
         # Reads the comma-separated media ranges of *accept*, each with
         # optional media type parameters and an optional `;q=` weight.
         def read(accept : String) : Nil
-          header = accept.to_slice
-          segment_start = 0
-          while segment_start <= header.size
-            segment_end = header.index(','.ord.to_u8, segment_start) || header.size
-            segment = header[segment_start, segment_end - segment_start]
-            segment_start = segment_end + 1
-
-            parameters_index = segment.index(';'.ord.to_u8)
-            media_range = Negotiation.trim(parameters_index ? segment[0, parameters_index] : segment)
-            next if media_range.empty?
-
-            if parameters_index
-              quality, range_parameters = Negotiation.read_parameters(segment[parameters_index + 1..])
-            else
-              quality, range_parameters = 1000, Bytes.empty
-            end
+          Amber::Support::AcceptHeader.each_media_range(accept) do |media_range, range_parameters, quality|
             score(media_range, range_parameters, quality, @media_range_count)
             @media_range_count += 1
           end
@@ -255,25 +231,17 @@ module Amber::Controller::Helpers
 
         private def preferred?(slot : UInt8, current : UInt8) : Bool
           return @quality_by_slot[slot] > @quality_by_slot[current] unless @quality_by_slot[slot] == @quality_by_slot[current]
-          range_rank = Negotiation.range_rank(@specificity_by_slot[slot])
-          current_range_rank = Negotiation.range_rank(@specificity_by_slot[current])
+          range_rank = Amber::Support::AcceptHeader.range_rank(@specificity_by_slot[slot])
+          current_range_rank = Amber::Support::AcceptHeader.range_rank(@specificity_by_slot[current])
           return range_rank > current_range_rank unless range_rank == current_range_rank
           @position_by_slot[slot] < @position_by_slot[current]
-        end
-
-        # How a matching range ranks when qualities tie between formats: a
-        # range that names the type (with any parameters) over `type/*` over
-        # `*/*`.
-        def self.range_rank(specificity : Int32) : Int32
-          names_the_type = specificity == TYPE_WITH_FOREIGN_PARAMETERS || specificity == TYPE_WITH_FORMAT_PARAMETERS
-          names_the_type ? BARE_TYPE : specificity
         end
 
         private def score(media_range : Bytes, range_parameters : Bytes, quality : Int32, position : Int32) : Nil
           slot = 0_u8
           while slot < @response_count
             id = Content.format_id_at(@response_order, slot)
-            specificity = Negotiation.specificity(media_range, range_parameters, MEDIA_TYPES[id].to_slice, MEDIA_TYPE_PARAMETERS[id].to_slice)
+            specificity = Amber::Support::AcceptHeader.specificity(media_range, range_parameters, MEDIA_TYPES[id].to_slice, MEDIA_TYPE_PARAMETERS[id].to_slice)
             if specificity > @specificity_by_slot[slot]
               @specificity_by_slot[slot] = specificity
               @quality_by_slot[slot] = quality
@@ -281,146 +249,6 @@ module Amber::Controller::Helpers
             end
             slot &+= 1
           end
-        end
-
-        # How specifically a media range (*media_range* with
-        # *range_parameters*) names a format sent as *media_type* with
-        # *format_parameters*: one of the constants below, highest first.
-        # Media types and parameters compare without regard to case.
-        #
-        # RFC 9110 section 12.5.1 lets `text/html;level=1` take precedence
-        # only for a representation with `level=1`, so the bare `text/html`
-        # range governs Amber's plain `text/html`, and `text/*` or `*/*` do
-        # too. A range whose parameters all appear on the format, such as
-        # `application/json;charset=utf-8` for `json`, is the most specific
-        # match. A range with a parameter the format lacks still applies
-        # when nothing else matches, so `text/html;level=1` alone selects
-        # `html`.
-        def self.specificity(media_range : Bytes, range_parameters : Bytes, media_type : Bytes, format_parameters : Bytes) : Int32
-          if same_ascii_text?(media_range, media_type)
-            return BARE_TYPE if range_parameters.empty?
-            return TYPE_WITH_FORMAT_PARAMETERS if all_parameters_present?(range_parameters, format_parameters)
-            return TYPE_WITH_FOREIGN_PARAMETERS
-          end
-          return ANY_TYPE if media_range == WILDCARD_MEDIA_RANGE
-
-          slash_index = media_type.index('/'.ord.to_u8) || media_type.size
-          is_type_wildcard = media_range.size == slash_index + 2 && media_range[slash_index] === '/' && media_range[slash_index + 1] === '*'
-          return ANY_SUBTYPE if is_type_wildcard && same_ascii_text?(media_range[0, slash_index], media_type[0, slash_index])
-          NO_MATCH
-        end
-
-        # Whether every `;`-separated `name=value` in *range_parameters*
-        # appears in *format_parameters*. A quoted value equals its
-        # unquoted form.
-        def self.all_parameters_present?(range_parameters : Bytes, format_parameters : Bytes) : Bool
-          parameter_start = 0
-          while parameter_start <= range_parameters.size
-            parameter_end = range_parameters.index(';'.ord.to_u8, parameter_start) || range_parameters.size
-            parameter = range_parameters[parameter_start, parameter_end - parameter_start]
-            parameter_start = parameter_end + 1
-            next if trim(parameter).empty?
-            return false unless parameter_present?(parameter, format_parameters)
-          end
-          true
-        end
-
-        private def self.parameter_present?(parameter : Bytes, format_parameters : Bytes) : Bool
-          name, value = name_and_value(parameter)
-          parameter_start = 0
-          while parameter_start <= format_parameters.size
-            parameter_end = format_parameters.index(';'.ord.to_u8, parameter_start) || format_parameters.size
-            format_parameter = format_parameters[parameter_start, parameter_end - parameter_start]
-            parameter_start = parameter_end + 1
-            format_name, format_value = name_and_value(format_parameter)
-            return true if same_ascii_text?(name, format_name) && same_ascii_text?(value, format_value)
-          end
-          false
-        end
-
-        # Splits `name=value` into its trimmed name and its trimmed,
-        # unquoted value.
-        private def self.name_and_value(parameter : Bytes) : {Bytes, Bytes}
-          equals_index = parameter.index('='.ord.to_u8)
-          return {trim(parameter), Bytes.empty} unless equals_index
-          value = trim(parameter[equals_index + 1..])
-          is_quoted = value.size >= 2 && value[0] === '"' && value[-1] === '"'
-          {trim(parameter[0, equals_index]), is_quoted ? value[1, value.size - 2] : value}
-        end
-
-        # Reads *parameters* (the text after a media range's first `;`).
-        # Returns the `q` weight in thousandths, 0 to 1000 (1000 when
-        # absent, 0 when it is not a number; the last `q` counts), and the
-        # media type parameters, which are those before the first `q`.
-        # RFC 9110 ends a media range at its weight, so parameters after
-        # the weight are ignored.
-        def self.read_parameters(parameters : Bytes) : {Int32, Bytes}
-          quality = 1000
-          media_type_parameters_end = parameters.size
-          has_read_quality = false
-          parameter_start = 0
-          while parameter_start <= parameters.size
-            parameter_end = parameters.index(';'.ord.to_u8, parameter_start) || parameters.size
-            parameter = parameters[parameter_start, parameter_end - parameter_start]
-
-            equals_index = parameter.index('='.ord.to_u8)
-            name = trim(equals_index ? parameter[0, equals_index] : parameter)
-            if name.size == 1 && (name[0] === 'q' || name[0] === 'Q')
-              quality = equals_index ? quality_thousandths(trim(parameter[equals_index + 1..])) : 0
-              media_type_parameters_end = Math.max(parameter_start - 1, 0) unless has_read_quality
-              has_read_quality = true
-            end
-            parameter_start = parameter_end + 1
-          end
-          {quality, trim(parameters[0, media_type_parameters_end])}
-        end
-
-        # Reads a qvalue such as `0.5`, `.25` or `1` as thousandths, clamped
-        # to 0 through 1000. Digits past the third decimal are ignored; any
-        # other text makes the value 0.
-        def self.quality_thousandths(value : Bytes) : Int32
-          index = 0
-          whole = 0
-          digit_count = 0
-          while index < value.size && (digit = value[index].unsafe_chr.to_i?)
-            whole = Math.min(whole * 10 + digit, 1000)
-            digit_count += 1
-            index += 1
-          end
-          thousandths = 0
-          if index < value.size && value[index] === '.'
-            index += 1
-            place = 100
-            while index < value.size && (digit = value[index].unsafe_chr.to_i?)
-              thousandths += digit * place
-              place //= 10
-              digit_count += 1
-              index += 1
-            end
-          end
-          return 0 unless index == value.size && digit_count > 0
-          Math.min(whole * 1000 + thousandths, 1000)
-        end
-
-        # Strips spaces and tabs (HTTP's optional whitespace) from both ends.
-        def self.trim(bytes : Bytes) : Bytes
-          first = 0
-          last = bytes.size
-          while first < last && (bytes[first] === ' ' || bytes[first] === '\t')
-            first += 1
-          end
-          while last > first && (bytes[last - 1] === ' ' || bytes[last - 1] === '\t')
-            last -= 1
-          end
-          bytes[first, last - first]
-        end
-
-        private def self.same_ascii_text?(left : Bytes, right : Bytes) : Bool
-          return false unless left.size == right.size
-          left.size.times do |index|
-            return false unless left[index].unsafe_chr.downcase == right[index].unsafe_chr.downcase
-          end
-          true
         end
       end
     end

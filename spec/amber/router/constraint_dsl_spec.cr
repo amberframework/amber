@@ -206,10 +206,7 @@ module Amber
           create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/defaulted-versioned-items")).body.should eq "Index"
         end
 
-        # Router#match checks a constraint itself on a path that ends in a
-        # response extension and does not yet hand a rejected request on.
-        # These turn on with that change to src/amber/router/router.cr.
-        pending "answers the second header version on a path that ends in a response extension" do
+        it "answers the second header version on a path that ends in a response extension" do
           Amber::Server.router.draw :web do
             api_version "v1", strategy: :header, header: "Api-Version" do
               get "/versioned-export.json", HelloController, :index
@@ -231,7 +228,7 @@ module Amber
           undrawn_version.status_code.should eq 404
         end
 
-        pending "answers the second header version on an extension path ahead of the route without the extension" do
+        it "answers the second header version on an extension path ahead of the route without the extension" do
           Amber::Server.router.draw :web do
             api_version "v1", strategy: :header, header: "Api-Version" do
               get "/versioned-report.json", HelloController, :index
@@ -249,6 +246,50 @@ module Amber
           second_version.body.should eq "Show"
           undrawn_version = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/versioned-report.json", HTTP::Headers{"Api-Version" => "v3"}))
           undrawn_version.body.should eq "New"
+        end
+
+        it "answers each media-type version on a path that ends in a response extension, and 404 for a version none draws" do
+          Amber::Server.router.draw :web do
+            api_version "v1", strategy: :media_type, media_type: "application/vnd.specapp" do
+              get "/media-versioned-export.json", HelloController, :index
+            end
+            api_version "v2", strategy: :media_type, media_type: "application/vnd.specapp" do
+              get "/media-versioned-export.json", HelloController, :show
+            end
+          end
+          pipeline = Amber::Pipe::Pipeline.new
+          pipeline.build :web { }
+          pipeline.prepare_pipelines
+
+          first_version = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/media-versioned-export.json", HTTP::Headers{"Accept" => "application/vnd.specapp.v1+json"}))
+          first_version.body.should eq "Index"
+          second_version = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/media-versioned-export.json", HTTP::Headers{"Accept" => "application/vnd.specapp.v2+json"}))
+          second_version.status_code.should eq 200
+          second_version.body.should eq "Show"
+          undrawn_version = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/media-versioned-export.json", HTTP::Headers{"Accept" => "application/vnd.specapp.v10+json"}))
+          undrawn_version.status_code.should eq 404
+        end
+
+        it "answers the second header version on the extension of an optional part, and 404 for a version none draws" do
+          Amber::Server.router.draw :web do
+            api_version "v1", strategy: :header, header: "Api-Version" do
+              get "/versioned-feed(.xml)", HelloController, :index
+            end
+            api_version "v2", strategy: :header, header: "Api-Version" do
+              get "/versioned-feed(.xml)", HelloController, :show
+            end
+          end
+          pipeline = Amber::Pipe::Pipeline.new
+          pipeline.build :web { }
+          pipeline.prepare_pipelines
+
+          with_extension = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/versioned-feed.xml", HTTP::Headers{"Api-Version" => "v2"}))
+          with_extension.status_code.should eq 200
+          with_extension.body.should eq "Show"
+          without_extension = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/versioned-feed", HTTP::Headers{"Api-Version" => "v2"}))
+          without_extension.body.should eq "Show"
+          undrawn_version = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/versioned-feed.xml", HTTP::Headers{"Api-Version" => "v3"}))
+          undrawn_version.status_code.should eq 404
         end
 
         it "does not hand a rejected request to a later route on another path" do

@@ -28,7 +28,7 @@ rules:
     message: "Inherit from Grant::Base; Grant is the Amber V2 ORM."
     check:
       kind: line_regex
-      pattern: '^\s*[^#\s].*\bGranite::'
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?\bGranite::'
 
   - id: amber/security-headers-pipe
     modes: [always]
@@ -37,7 +37,7 @@ rules:
     message: "Plug Amber::Pipe::SecurityHeaders, the Amber V2 security headers pipe."
     check:
       kind: line_regex
-      pattern: '^\s*[^#\s].*\bAmber::Pipe::SecureHeaders\b'
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?\bAmber::Pipe::SecureHeaders\b'
 
   - id: amber/views-are-ecr
     modes: [always]
@@ -46,7 +46,7 @@ rules:
     message: "Write this view as ECR; Amber V2 renders .ecr templates."
     check:
       kind: line_regex
-      pattern: '^\s*[^#\s].*\.(slang|liquid)["'']'
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?\.(slang|liquid)["'']'
 
   - id: amber/json-perimeter
     modes: [always]
@@ -55,7 +55,7 @@ rules:
     message: "Parse this payload straight into a JSON::Serializable type with sentinel defaults."
     check:
       kind: line_regex
-      pattern: '^\s*[^#\s].*(\bJSON\.parse\b|\bJSON::Any\b|\.as_(h|a|s|i|i64|f|bool)\??(\s|\)|\.|$))'
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?(\bJSON\.parse\b|\bJSON::Any\b|\.as_(h|a|s|i|i64|f|bool)\??(\s|\)|\.|$))'
 
   - id: amber/narrow-nil
     modes: [always]
@@ -64,7 +64,7 @@ rules:
     message: "Narrow with `if value = maybe`, or raise a named error."
     check:
       kind: line_regex
-      pattern: '^\s*[^#\s].*\.not_nil!'
+      pattern: '^\s*(?:[^#\s](?:[^#]|#\{)*)?\.not_nil!'
 
   - id: amber/output-through-log
     modes: [always]

@@ -48,8 +48,11 @@ module Amber
 
       def draw(valve : Symbol, namespace : String, &)
         scope.push(namespace)
-        with DSL::Router.new(self, valve, scope) yield
-        scope.pop
+        begin
+          with DSL::Router.new(self, valve, scope) yield
+        ensure
+          scope.pop
+        end
       end
 
       # Adds *route* to the table. The routing DSL also passes where it drew
@@ -101,7 +104,12 @@ module Amber
       # whose method has a lowercase letter, such as `delete`, is a different
       # method and matches no route.
       def match_by_request(request)
-        http_verb = request.opens_websocket_over_http2? ? "GET" : request.method
+        if request.opens_websocket_over_http2?
+          http_verb = "GET"
+        else
+          http_verb = request.method
+          request.enforce_form_body_limit
+        end
         return RoutedResult(Route).new(nil) unless names_a_routable_method?(http_verb)
 
         match(http_verb, request.path, request)
@@ -112,7 +120,12 @@ module Amber
       # (a lowercase letter, or a letter outside ASCII that a case conversion
       # would turn into one) names a different method.
       private def names_a_routable_method?(request_method : String) : Bool
-        !request_method.empty? && request_method.each_char.all?(&.ascii_uppercase?)
+        return false if request_method.empty?
+        # Runs on every request: the block form allocates no iterator.
+        request_method.each_byte do |byte|
+          return false unless 'A'.ord <= byte <= 'Z'.ord
+        end
+        true
       end
 
       def match_by_controller_action(controller, action)
@@ -136,14 +149,18 @@ module Amber
       # 1. the full path, when the route it reaches spells the extension as
       #    the fixed end of its own path (`get "/overview.md"`,
       #    `get "/overview(.md)"`) and that route's request constraint, if
-      #    any, accepts `request`;
+      #    any, accepts `request`. When the constraint rejects `request`, the
+      #    routes drawn later on the same path (same verb, same path as
+      #    written) are tried in drawn order, and the first whose constraint
+      #    accepts `request`, or that has none, answers; header and media-type
+      #    `api_version` blocks that draw `/export.json` rely on this;
       # 2. the path without the extension (`/users/1.json` matches
       #    `/users/:id`, and the controller responds in that format);
       # 3. the full path as written.
       #
       # Step 1 runs only when some drawn route spells a known extension, so an
-      # app without one matches exactly as before. A declared route whose
-      # request constraint rejected `request` in step 1 is not offered again,
+      # app without one matches exactly as before. When no route on the path
+      # takes `request` in step 1, the first of them is not offered again,
       # neither in step 3 nor in step 2 through another expansion of the same
       # route (`get "/notes(.md)"` also matches `/notes`). A different route
       # that matches the path without the extension still answers; when none
@@ -157,6 +174,9 @@ module Amber
           literal = find_route(http_verb, resource)
           if declares_extension?(literal, extension)
             return literal if constraint_accepts?(literal, request)
+            if later_match = later_route_taking_request(literal, request)
+              return later_match
+            end
             rejected_route = literal.payload?
           end
         end
@@ -298,11 +318,6 @@ module Amber
         last_segment.ends_with?(extension)
       end
 
-      # A constraint that reads `request.params` sees the candidate's route
-      # parameters, because the candidate stands as the request's matched route
-      # while the constraint runs. An accepted check is recorded on the request
-      # against this exact result, so the pipeline skips its own check only when
-      # this result became the request's matched route.
       # Whether two matches came from one drawn route: the same verb, scope and
       # resource as written, and the same controller action. The optional
       # expansions of one route share all of these.
@@ -313,6 +328,25 @@ module Amber
           candidate.action == drawn.action
       end
 
+      # The first route drawn after *rejected*'s route on the same tree path
+      # whose request constraint accepts *request*, or that has none, or `nil`
+      # when there is none. Each later route is asked once, and an acceptance
+      # is recorded as `#constraint_accepts?` records it.
+      private def later_route_taking_request(rejected : RoutedResult(Route), request : HTTP::Request?) : RoutedResult(Route)?
+        return unless request
+        return unless @routes.has_a_later_route_at_same_path?(rejected)
+
+        @routes.each_later_result_at_same_path(rejected) do |later_match|
+          return later_match if constraint_accepts?(later_match, request)
+        end
+        nil
+      end
+
+      # A constraint that reads `request.params` sees the candidate's route
+      # parameters, because the candidate stands as the request's matched route
+      # while the constraint runs. An accepted check is recorded on the request
+      # against this exact result, so the pipeline skips its own check only when
+      # this result became the request's matched route.
       private def constraint_accepts?(result : RoutedResult(Route), request : HTTP::Request?) : Bool
         constraint = result.payload?.try(&.request_constraint)
         return true unless constraint && request

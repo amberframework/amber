@@ -16,7 +16,93 @@ private def type_check_fixture(name : String) : {Process::Status, String}
   {status, compiler_output.to_s}
 end
 
+# Implements only the abstract methods, so `mark_dead` and `record_dead_job`
+# are the defaults, and keeps what reaches `mark_failed`.
+private class AdapterWithoutDeadSet < Amber::Jobs::QueueAdapter
+  getter list_of_failures = [] of {String, String}
+
+  def enqueue(envelope : Amber::Jobs::JobEnvelope) : Nil
+  end
+
+  def dequeue(queue : String) : Amber::Jobs::JobEnvelope?
+    nil
+  end
+
+  def schedule(envelope : Amber::Jobs::JobEnvelope, at : Time) : Nil
+  end
+
+  def promote_due_jobs : Nil
+  end
+
+  def size(queue : String) : Int32
+    0
+  end
+
+  def clear(queue : String) : Nil
+  end
+
+  def mark_completed(id : String) : Nil
+  end
+
+  def mark_failed(id : String, error : String) : Nil
+    @list_of_failures << {id, error}
+  end
+
+  def retry_failed(id : String) : Nil
+  end
+
+  def dead_jobs : Array(Amber::Jobs::JobEnvelope)
+    [] of Amber::Jobs::JobEnvelope
+  end
+
+  def all_jobs : Array(Amber::Jobs::JobEnvelope)
+    [] of Amber::Jobs::JobEnvelope
+  end
+end
+
+# Keeps dead jobs in a list of its own.
+private class AdapterWithDeadSet < AdapterWithoutDeadSet
+  getter list_of_dead = [] of {String, String}
+
+  def mark_dead(id : String, error : String) : Nil
+    @list_of_dead << {id, error}
+  end
+end
+
 describe Amber::Jobs::QueueAdapter do
+  describe "#mark_dead" do
+    it "records the job as failed, with its error, in an adapter that has no dead set" do
+      adapter = AdapterWithoutDeadSet.new
+
+      adapter.mark_dead("job-1", "Max retries exceeded")
+
+      adapter.list_of_failures.should eq([{"job-1", "Max retries exceeded"}])
+    end
+
+    context "at the boundary: record_dead_job, the default that calls it" do
+      it "records the envelope's job as failed" do
+        adapter = AdapterWithoutDeadSet.new
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "AnyJob", payload: "{}")
+
+        adapter.record_dead_job(envelope, "Max retries exceeded")
+
+        adapter.list_of_failures.should eq([{envelope.id, "Max retries exceeded"}])
+      end
+    end
+
+    context "just past the boundary: an adapter with its own mark_dead" do
+      it "keeps the dead job out of the failed jobs" do
+        adapter = AdapterWithDeadSet.new
+        envelope = Amber::Jobs::JobEnvelope.new(job_class: "AnyJob", payload: "{}")
+
+        adapter.record_dead_job(envelope, "Max retries exceeded")
+
+        adapter.list_of_dead.should eq([{envelope.id, "Max retries exceeded"}])
+        adapter.list_of_failures.should be_empty
+      end
+    end
+  end
+
   it "lets a worker and a scheduler compile against a custom adapter that implements only the abstract methods" do
     status, compiler_output = type_check_fixture("custom_queue_adapter_without_mark_dead.cr")
 
