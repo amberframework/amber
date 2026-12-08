@@ -61,8 +61,8 @@ module Amber::Mailer
     # Builds a mailer configuration from the typed `mailer:` settings section.
     #
     # Raises `Amber::Exceptions::ConfigurationError` when SMTP settings are
-    # invalid or when `mailer.adapter` is neither a built-in name nor a
-    # registered adapter factory.
+    # invalid or when `mailer.adapter` is neither a built-in name, `custom`,
+    # nor a registered adapter factory.
     def self.from_settings(mailer_settings : Amber::Configuration::MailerConfig) : self
       mailer_settings.validate!
       adapter_symbol = resolve_settings_adapter(mailer_settings.adapter)
@@ -212,6 +212,7 @@ module Amber::Mailer
       case adapter_name
       when "memory" then :memory
       when "smtp"   then :smtp
+      when "custom" then :custom # `custom_adapter=` may come later, in an initializer
       else
         registered = nil
         available = LIST_OF_SETTINGS_ADAPTER_NAMES.dup

@@ -486,6 +486,37 @@ module Amber::Configuration
         end
       end
 
+      it "reads true and false spellings of AMBER_MAILER_SMTP_USE_TLS in any letter case" do
+        {"true" => true, "1" => true, "YES" => true, "False" => false, "0" => false, "no" => false}.each do |text, expected|
+          with_env({"AMBER_MAILER_SMTP_USE_TLS" => text}) do
+            config = AppConfig.new
+            config.mailer.smtp.use_tls = !expected
+            EnvOverride.apply_all(config)
+            config.mailer.smtp.use_tls.should eq expected
+          end
+        end
+      end
+
+      it "keeps the earlier use_tls when AMBER_MAILER_SMTP_USE_TLS is blank" do
+        ["", "  "].each do |text|
+          with_env({"AMBER_MAILER_SMTP_USE_TLS" => text}) do
+            config = AppConfig.new
+            EnvOverride.apply_all(config)
+            config.mailer.smtp.use_tls.should be_true
+          end
+        end
+      end
+
+      it "refuses any other AMBER_MAILER_SMTP_USE_TLS" do
+        ["ture", "on", "2"].each do |text|
+          with_env({"AMBER_MAILER_SMTP_USE_TLS" => text}) do
+            expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_MAILER_SMTP_USE_TLS must be true/) do
+              EnvOverride.apply_all(AppConfig.new)
+            end
+          end
+        end
+      end
+
       it "overrides pubsub.adapter from AMBER_PUBSUB_ADAPTER" do
         with_env({"AMBER_PUBSUB_ADAPTER" => "redis"}) do
           config = AppConfig.new

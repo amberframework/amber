@@ -492,8 +492,10 @@ module Amber::Configuration
       if v = ENV["AMBER_MAILER_SMTP_PASSWORD"]?
         config.password = v
       end
-      if v = ENV["AMBER_MAILER_SMTP_USE_TLS"]?
-        config.use_tls = parse_bool(v)
+      # A typo here must not turn encryption off, so a value that is neither
+      # true nor false stops the boot.
+      if (v = ENV["AMBER_MAILER_SMTP_USE_TLS"]?) && !v.blank?
+        config.use_tls = parse_strict_bool("AMBER_MAILER_SMTP_USE_TLS", v)
       end
       if v = ENV["AMBER_MAILER_SMTP_USE_IMPLICIT_TLS"]?
         config.use_implicit_tls = parse_bool(v)
@@ -622,6 +624,20 @@ module Amber::Configuration
     # Accepts "true", "1", "yes" (case-insensitive) as true; everything else is false.
     private def self.parse_bool(value : String) : Bool
       value.downcase.in?("true", "1", "yes")
+    end
+
+    # Parses a boolean, in any letter case, and raises
+    # `Amber::Exceptions::ConfigurationError` naming *variable_name* for any
+    # text that is neither true nor false.
+    private def self.parse_strict_bool(variable_name : String, value : String) : Bool
+      case value.strip.downcase
+      when "true", "1", "yes" then true
+      when "false", "0", "no" then false
+      else
+        raise Amber::Exceptions::ConfigurationError.new(
+          "#{variable_name} must be true, 1, yes, false, 0 or no, got #{value.inspect}"
+        )
+      end
     end
   end
 end

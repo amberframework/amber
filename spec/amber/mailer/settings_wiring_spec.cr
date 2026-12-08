@@ -301,6 +301,16 @@ describe Amber::Mailer::Configuration do
       Amber::Mailer::Configuration.reset
     end
 
+    it "works with `adapter: custom` in YAML and the adapter assigned in an initializer" do
+      with_mailer_settings(Amber::Configuration::AppConfig.from_yaml("mailer:\n  adapter: custom\n  default_from: yaml@example.com\n")) do
+        custom = RecordingDeliveryAdapter1566.new("yaml-custom")
+        Amber::Mailer::Configuration.configure { |config| config.custom_adapter = custom }
+
+        Amber::Mailer::Configuration.instance.default_from.should eq("yaml@example.com")
+        Amber::Mailer::Configuration.instance.build_adapter.should be(custom)
+      end
+    end
+
     it "handles concurrent deliveries through a custom DeliveryAdapter" do
       Amber::Mailer::Configuration.reset
       custom = RecordingDeliveryAdapter1566.new("concurrent")
