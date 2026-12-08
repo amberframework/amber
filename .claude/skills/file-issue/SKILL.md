@@ -26,22 +26,23 @@ REPO=amberframework/amber   # the repository the problem lives in
 WORDS="session cookie expiry" # two to four words from the problem
 ```
 
-1. Decide if it is a security problem. Ask: could someone read or change another user's data, get past a CSRF, CORS or session check, make Amber use more memory or work than its limits allow, run code, or learn a secret? If yes, stop. Report it through private vulnerability reporting (`https://github.com/$REPO/security/advisories/new`), as SECURITY.md says. Never in a public issue.
-2. Pick the repository whose code has the problem. The `amber` command (`amber new`, `amber db`, `amber-lsp`) lives in `amberframework/amber_cli`; the framework in `amberframework/amber`; TLS and crypto in `amberframework/beryl`; regular expressions in `amberframework/mica`. Work against Amber V2 (`v2-dev`); Amber 1.x (`master`) takes only problems that stop an existing app from compiling or running. Search for the same problem there, open and closed:
+1. Pick the repository whose code has the problem, and set `REPO` to it. The `amber` command (`amber new`, `amber db`, `amber-lsp`) lives in `amberframework/amber_cli`, not here; the framework in `amberframework/amber`; TLS and crypto in `amberframework/beryl`; regular expressions in `amberframework/mica`. Work against Amber V2 (`v2-dev`); Amber 1.x (`master`) takes only problems that stop an existing app from compiling or running.
+2. Decide if it is a security problem. Ask: could someone read or change another user's data, get past a CSRF, CORS or session check, make Amber use more memory or work than its limits allow, run code, or learn a secret? If yes, stop. Report it through private vulnerability reporting (`https://github.com/$REPO/security/advisories/new`), as SECURITY.md says. Never in a public issue.
+3. Search for the same problem in `$REPO`, open and closed:
    ```sh
    gh issue list -R $REPO --state all --search "$WORDS" --json number,title,state,url
    gh pr list -R $REPO --state all --search "$WORDS" --json number,title,state,url
    ```
    Try two or three word sets. Read every result that looks close.
-   - The same problem is already open: do not file. Add new facts to that issue as a comment instead (ask your person first, step 9).
+   - The same problem is already open: do not file. Add new facts to that issue as a comment instead (ask your person first, step 10).
    - A closed issue or merged pull request covers it: link it under "What we found". File only if the problem came back.
    - Related, not the same: link it under "What we found".
-3. Keep it to one problem. Two defects make two issues. A list of five small fixes makes five issues, or one task only when one change fixes them all.
-4. Pick the form:
+4. Keep it to one problem. Two defects make two issues. A list of five small fixes makes five issues, or one task only when one change fixes them all.
+5. Pick the form:
    - **Bug** (`bug.yml`, label `kind:bug`): Amber does something it should not, or fails to do what its docs say.
    - **Feature or change** (`feature_or_change.yml`, label `kind:enhancement`): Amber should do something new or different. An idea nobody has agreed to yet goes to Discussions first.
    - **Task** (`task.yml`, no label): docs, tests, CI, a refactor, a dependency update.
-5. Write the body in the form's order, with the form's labels as `###` headings. That is how GitHub renders a form, so a body you post with `gh` matches one filed in the browser. Start with `### Before you file` and each box ticked (`- [X] ...`), only when it is true. Then:
+6. Write the body in the form's order, with the form's labels as `###` headings. That is how GitHub renders a form, so a body you post with `gh` matches one filed in the browser. Start with `### Before you file` and each box ticked (`- [X] ...`), only when it is true. Then:
    1. **What is wrong.** The symptom a person would recognize, in two or three sentences.
    2. **Bug only:** steps to reproduce (numbered), expected result, actual result, and versions (Amber, Crystal, operating system), each under its own heading.
    3. **What we found.** A short list. Each line names a file and line (`src/amber/router/router.cr:64`) and what it does there.
@@ -51,10 +52,10 @@ WORDS="session cookie expiry" # two to four words from the problem
    7. **Scope.** What the issue leaves out, and where the attachment is, if there is one.
    8. **For agents.** The companion: links, the evidence (logs, traces, line-by-line notes) and the decisions already made, so nobody re-argues them. Wrap it in `<details><summary>For agents: links, evidence and decisions already made</summary>` and `</details>`. When it runs past about 60 lines, attach a file and say so under Scope.
    Rules for every part: short, plain sentences, one idea per line; every type, method, file, setting and command marked as code; facts you checked, with anything you did not run labeled "not checked". Leave an optional heading out when you have nothing for it. When a required field cannot be filled yet, write "To be confirmed by a maintainer." Do not guess.
-6. Leave sizing out. Whoever takes the issue sizes it with the take-work skill, and sizing never stands in the way of a claim.
-7. Write a title of at most 70 characters that names the symptom (bug), the change (feature) or the work (task). Start with the area: `Router: ...`, `CSRF pipe: ...`. No "Bug:" prefix; the label says that.
-8. Check the result: every required field has text; the part above "For agents" fits on one screen; every check under "What done looks like" is a spec or a command with an expected result.
-9. Show your person the exact title, body and command, and wait for their yes (AGENTS.md rule 7). Then post:
+7. Leave sizing out. Whoever takes the issue sizes it with the take-work skill, and sizing never stands in the way of a claim.
+8. Write a title of at most 70 characters that names the symptom (bug), the change (feature) or the work (task). Start with the area: `Router: ...`, `CSRF pipe: ...`. No "Bug:" prefix; the label says that.
+9. Check the result: every required field has text; the part above "For agents" fits on one screen; every check under "What done looks like" is a spec or a command with an expected result.
+10. Show your person the exact title, body and command, and wait for their yes (AGENTS.md rule 7). Then post:
    ```sh
    gh issue create -R $REPO --title "<title>" --body-file issue.md --label "<label>"
    ```
