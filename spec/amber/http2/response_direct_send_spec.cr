@@ -1,8 +1,8 @@
 require "../../spec_helper"
 require "../../support/http2_test_client"
 
-# The race examples hold writes and wait on handlers; a mutation that loses
-# a wakeup fails its example at the deadline instead of stalling the run.
+# The race examples hold writes and wait on handlers; an example that a
+# lost wakeup leaves waiting ends the run at the deadline, which names it.
 ExampleDeadline.cover_this_file
 
 # A lone stream's response leaves by the direct send
@@ -29,13 +29,8 @@ module ResponseDirectSendSpec
   # the values repeat a character whose Huffman code is longer than a
   # byte, so the encoder sends them as they are.
   LARGE_HEADER_VALUE_SIZE = 1_200
-  # The body of each "/leak" request; 1,024 of them stay unacknowledged
-  # in the core, well inside the 1 MiB connection window.
-  LEAKED_BODY_SIZE = 256
-  # The bodies "/read" requests send to bring the core's pending
-  # connection credit near half a window.
-  READ_BODY_SIZE  = 63_000
-  READ_BODY_COUNT =      8
+  # The request body "/unread-and-hold" leaves unread.
+  UNREAD_BODY_SIZE = 256
   # The 8-byte PING a spec queues in the core as another fiber would.
   QUEUED_PING_OPAQUE = "m3m3m3m3"
 
@@ -51,12 +46,8 @@ module ResponseDirectSendSpec
     end
   {% end %}
 
-  # Lets the handler of "/leak-and-hold" return once it ended its response.
+  # Lets the handler of "/unread-and-hold" return once it ended its response.
   class_getter closed_response_release = Channel(Nil).new(1)
-
-  # What the handler of "/leak" raises after it ended its response.
-  class HandlerFailedAfterResponse < Exception
-  end
 
   # Serves:
   # - "/hold": waits for `held_request_release`, then answers `HELLO_BODY`;
@@ -64,11 +55,9 @@ module ResponseDirectSendSpec
   # - "/late": `HELLO_BODY`, ended at once, then a write on its stream
   #   whose error goes to `late_write_errors`;
   # - "/empty": 204 with no body, so its HEADERS frame ends the stream;
-  # - "/read": reads the whole request body, then answers `HELLO_BODY`;
-  # - "/leak": waits for the whole request body without reading it,
-  #   answers `HELLO_BODY`, ends the response, then raises;
-  # - "/leak-and-hold": as "/leak", but waits for
-  #   `closed_response_release` instead of raising;
+  # - "/unread-and-hold": waits for the whole request body without reading
+  #   it, answers `HELLO_BODY`, ends the response, then waits for
+  #   `closed_response_release`;
   # - "/large-header" and "/large-header-empty": `HELLO_BODY`, or a 204
   #   with no body, under a header of `LARGE_HEADER_VALUE_SIZE` bytes, so
   #   the header block is past the direct send head;
@@ -87,12 +76,8 @@ module ResponseDirectSendSpec
         write_after_the_response_ended(context)
       when "/empty"
         context.response.status = :no_content
-      when "/read"
-        context.request.body.try &.skip_to_end
-        context.response.print(HELLO_BODY)
-      when "/leak", "/leak-and-hold"
+      when "/unread-and-hold"
         end_response_leaving_the_body_unread(context)
-        raise HandlerFailedAfterResponse.new("failed after its response ended") if path == "/leak"
         ResponseDirectSendSpec.closed_response_release.receive
       when "/large-header"
         context.response.headers["x-filler"] = "~" * LARGE_HEADER_VALUE_SIZE
@@ -271,6 +256,10 @@ module ResponseDirectSendSpec
     accepted = Channel({ObservedSocket, Amber::HTTP2::ServeConnection}).new(16)
     spawn(name: "response direct send listener") do
       while socket = listener.accept?
+        # As Amber's own listeners do: a direct send's payload is a write
+        # of its own, which would otherwise wait for the client's delayed
+        # acknowledgment of the head (about 40 ms on Linux).
+        socket.tcp_nodelay = true
         server_socket = wrap.call(socket)
         connection = Amber::HTTP2::ServeConnection.new(server_socket, handler, policy, inline_serve_limit: inline_serve_limit)
         accepted.send({server_socket, connection})
@@ -312,7 +301,9 @@ module ResponseDirectSendSpec
   # it is queued); yields the client and closes it however the block ends,
   # so no server reader fiber outlives the example.
   def self.with_settled_client(port : Int32, initial_window_size : Int32 = 65_535, &)
-    client = HTTP2TestClient.new(TCPSocket.new("127.0.0.1", port), initial_window_size: initial_window_size)
+    socket = TCPSocket.new("127.0.0.1", port)
+    socket.tcp_nodelay = true
+    client = HTTP2TestClient.new(socket, initial_window_size: initial_window_size)
     begin
       get_and_check(client)
       yield client
@@ -383,9 +374,18 @@ module ResponseDirectSendSpec
     connection.@lock.synchronize { connection.@core.@connection_pending_credit }
   end
 
-  # How many closed streams the core keeps unacknowledged request bytes for.
-  def self.closed_unacknowledged_count(connection : Amber::HTTP2::ServeConnection) : Int32
-    connection.@lock.synchronize { connection.@core.@closed_unacknowledged.size }
+  # Fills the core's table of closed streams whose request bytes nobody
+  # acknowledged, so the next stream to close with unread bytes evicts the
+  # oldest entry, which holds *oldest_bytesize* bytes. Even ids belong to
+  # no stream a client opens.
+  def self.fill_closed_stream_table(connection : Amber::HTTP2::ServeConnection, oldest_bytesize : Int64) : Nil
+    connection.@lock.synchronize do
+      closed_unacknowledged = connection.@core.@closed_unacknowledged
+      closed_unacknowledged.should be_empty
+      H2::Connection::CLOSED_STREAMS_KEPT.times do |index|
+        closed_unacknowledged[(index + 1) * 2] = index == 0 ? oldest_bytesize : 1_i64
+      end
+    end
   end
 
   # Returns true when the connection has no stream, no writer and nothing
@@ -394,14 +394,6 @@ module ResponseDirectSendSpec
     connection.@lock.synchronize do
       connection.@streams.empty? && !connection.@is_writing.get && connection.@core.outbound_bytes == 0
     end
-  end
-
-  # Sends a "/leak" POST with its whole body at once, checks its response
-  # and waits until its handler has raised and the stream is forgotten.
-  def self.send_leaking_request(client : HTTP2TestClient, connection : Amber::HTTP2::ServeConnection) : Nil
-    stream_id = client.send_request_with_body_at_once("POST", "/leak", [] of {String, String}, Bytes.new(LEAKED_BODY_SIZE, 'b'.ord.to_u8))
-    client.response(stream_id).body.to_s.should eq HELLO_BODY
-    wait_until { idle?(connection) }.should be_true
   end
 
   # Returns true when a write from *from* on holds a frame of *type* on
@@ -702,40 +694,24 @@ describe Amber::HTTP2::ServeConnection do
           # The client sends nothing unasked, so nothing it sends wakes a
           # writer.
           client.opens_windows = false
-          half_window = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new).limits.connection_window_size // 2
-
-          # Bodies a handler reads are credited at once; the core holds
-          # the credit back until half the connection window is pending.
-          ResponseDirectSendSpec::READ_BODY_COUNT.times do
-            stream_id = client.send_request("POST", "/read", body: Bytes.new(ResponseDirectSendSpec::READ_BODY_SIZE, 'r'.ord.to_u8))
-            client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
-          end
-          ResponseDirectSendSpec.wait_until { ResponseDirectSendSpec.idle?(connection) }.should be_true
-          ResponseDirectSendSpec.pending_connection_credit(connection).should eq ResponseDirectSendSpec::READ_BODY_COUNT * ResponseDirectSendSpec::READ_BODY_SIZE
-
-          # A handler that ends its response, leaving its body unread, and
-          # then raises resets a stream the core already closed: its bytes
-          # are never acknowledged, and the core keeps them for the last
-          # `CLOSED_STREAMS_KEPT` such streams.
-          H2::Connection::CLOSED_STREAMS_KEPT.times { ResponseDirectSendSpec.send_leaking_request(client, connection) }
-          ResponseDirectSendSpec.closed_unacknowledged_count(connection).should eq H2::Connection::CLOSED_STREAMS_KEPT
-          # From here each closing stream credits the oldest one's bytes;
-          # stop one credit short of half a window.
-          while ResponseDirectSendSpec.pending_connection_credit(connection) + ResponseDirectSendSpec::LEAKED_BODY_SIZE < half_window
-            ResponseDirectSendSpec.send_leaking_request(client, connection)
-          end
-          ResponseDirectSendSpec.pending_connection_credit(connection).should be < half_window
+          half_window = connection.@core.@limits.connection_window_size // 2
+          # Placed in the core by hand, so the example needs no thousand
+          # requests and does not depend on how streams come to stay
+          # unacknowledged (amberframework/amber#1581).
+          ResponseDirectSendSpec.fill_closed_stream_table(connection, half_window.to_i64)
+          ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
 
           sends_before = observed_socket.direct_response_send_count
           writes_before = observed_socket.list_of_writes.size
           begin
-            stream_id = client.send_request_with_body_at_once("POST", "/leak-and-hold", [] of {String, String},
-              Bytes.new(ResponseDirectSendSpec::LEAKED_BODY_SIZE, 'b'.ord.to_u8))
+            stream_id = client.send_request_with_body_at_once("POST", "/unread-and-hold", [] of {String, String},
+              Bytes.new(ResponseDirectSendSpec::UNREAD_BODY_SIZE, 'b'.ord.to_u8))
             client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
             observed_socket.direct_response_send_count.should eq sends_before + 1
-            # The direct send's END_STREAM pushed the credit past half a
-            # window; the WINDOW_UPDATE goes out while the handler holds.
-            ResponseDirectSendSpec.wait_until(2.seconds) do
+            # The direct send's END_STREAM evicted the oldest entry and
+            # credited half a window; the WINDOW_UPDATE goes out while the
+            # handler holds.
+            ResponseDirectSendSpec.wait_until do
               ResponseDirectSendSpec.wrote_connection_frame?(observed_socket, H2::FrameType::WindowUpdate, writes_before)
             end.should be_true
             ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
@@ -746,7 +722,7 @@ describe Amber::HTTP2::ServeConnection do
       end
     end
 
-    it "queues a response whose header block is past the direct send head, and the next response decodes and goes out directly" do
+    it "queues a response with a body whose header block is past the direct send head, and the next response decodes and goes out directly" do
       ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
         ResponseDirectSendSpec.with_settled_client(port) do |client|
           observed_socket, _connection = accepted.receive
@@ -763,15 +739,6 @@ describe Amber::HTTP2::ServeConnection do
           list_of_frames.first.declared_bytesize.should be > Amber::HTTP2::ServeConnection::DIRECT_SEND_MAX_LEADING_BYTESIZE
           list_of_frames.last.present_bytesize.should eq ResponseDirectSendSpec::HELLO_BODY.bytesize
 
-          empty_id = client.send_request("GET", "/large-header-empty")
-          empty_result = client.response(empty_id)
-          empty_result.status.should eq 204
-          empty_result.has_ended?.should be_true
-          empty_result.header("x-filler").should eq "^" * ResponseDirectSendSpec::LARGE_HEADER_VALUE_SIZE
-          empty_write = observed_socket.write_with_headers_of(empty_id) || fail("no HEADERS for stream #{empty_id}")
-          list_of_empty_frames = ResponseDirectSendSpec.list_of_written_frames(empty_write)
-          list_of_empty_frames.map(&.type).should eq [H2::FrameType::Headers.value]
-          list_of_empty_frames.first.declared_bytesize.should be > Amber::HTTP2::ServeConnection::DIRECT_SEND_MAX_LEADING_BYTESIZE
           observed_socket.direct_response_send_count.should eq sends_before
 
           # The header table both sides keep is intact: the next response
@@ -783,6 +750,31 @@ describe Amber::HTTP2::ServeConnection do
           tagged_result.body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
           observed_socket.direct_response_send_count.should eq sends_before + 1
         end
+      end
+    end
+
+    it "queues a body-less response whose header block is past the direct send head, and the next response decodes and goes out directly" do
+      ResponseDirectSendSpec.with_gated_connection do |client, gated_socket, connection|
+        sends_before = gated_socket.direct_response_send_count
+        gated_socket.hold_next_write
+        stream_id = client.send_request("GET", "/large-header-empty")
+        list_of_frames = ResponseDirectSendSpec.list_of_written_frames(ResponseDirectSendSpec.receive_held_write(gated_socket))
+        list_of_frames.map(&.type).should eq [H2::FrameType::Headers.value]
+        list_of_frames.first.declared_bytesize.should be > Amber::HTTP2::ServeConnection::DIRECT_SEND_MAX_LEADING_BYTESIZE
+        # A direct send would write the same one frame; only the queued
+        # writer copies the core's bytes out first.
+        connection.@outbound_copy.empty?.should be_false
+        gated_socket.release_held_write
+        result = client.response(stream_id)
+        result.status.should eq 204
+        result.has_ended?.should be_true
+        result.header("x-filler").should eq "^" * ResponseDirectSendSpec::LARGE_HEADER_VALUE_SIZE
+
+        ResponseDirectSendSpec.wait_until { ResponseDirectSendSpec.idle?(connection) }.should be_true
+        tagged_result = client.response(client.send_request("GET", "/tagged/after-large-header"))
+        tagged_result.header("x-tag").should eq "after-large-header"
+        tagged_result.body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
+        gated_socket.direct_response_send_count.should eq sends_before + 1
       end
     end
 
