@@ -38,13 +38,13 @@
 pack: amber/review
 library: amber
 version: 1.0.0
-rules_version: 3
+rules_version: 4
 untouched_code_severity: MINOR # a match on a line the change did not add or modify
 
 modes:
   contributor:
     context: |
-      Review rules for changes to the Amber repository (rules version 3).
+      Review rules for changes to the Amber repository (rules version 4).
       Index: docs/decisions/README.md and .github/CONTRIBUTING.md.
 
 fixtures:
@@ -587,9 +587,9 @@ rules:
 
   - id: amber-review/unreachable-code
     title: No unreachable code
-    rules_version: 3
+    rules_version: 4
     enforced_from: advisory
-    becomes_enforced_when: "A CI job that runs `crystal tool unreachable --format=json spec/**/*_spec.cr` runs on every pull request to v2-dev and is green on v2-dev."
+    becomes_enforced_when: "A CI job that runs `crystal tool unreachable --format=json $(find spec -name '*_spec.cr' | sort)` runs on every pull request to v2-dev and is green on v2-dev."
     modes: [contributor]
     applies_to: ["src/**"]
     severity: warning
@@ -598,7 +598,7 @@ rules:
     check:
       kind: ci
       program: crystal_tool_unreachable
-      command: "crystal tool unreachable --format=json spec/**/*_spec.cr"
+      command: "crystal tool unreachable --format=json $(find spec -name '*_spec.cr' | sort)"
     why: >-
       Code that never runs is never tested, misleads the reader about what the
       program does, and is where a planted change hides; `crystal tool unreachable`
