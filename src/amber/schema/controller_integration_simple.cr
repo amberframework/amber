@@ -5,13 +5,19 @@ module Amber::Schema
     # The content types `respond_with` can write when no response schema narrows them.
     SCHEMA_RESPONSE_CONTENT_TYPES = ["application/json", "application/cbor", "application/cose"]
 
-    private WILDCARD_MEDIA_RANGE = "*/*".to_slice
-
     SCHEMA_FORMAT_BY_CONTENT_TYPE = {
       "application/json" => :json,
       "application/cbor" => :cbor,
       "application/cose" => :cose,
     }
+
+    # :nodoc:
+    # The media type parameters that describe each format's body, as
+    # `MEDIA_TYPE_PARAMETERS` does for `respond_with` with a block. A media
+    # range with these parameters names the format outright. Every COSE
+    # response is a COSE_Encrypt0 message (`COSE.seal_object`), so RFC 9052's
+    # `cose-type` for it is always `cose-encrypt0`.
+    SCHEMA_FORMAT_PARAMETERS = {:json => "", :cbor => "", :cose => "cose-type=cose-encrypt0"}
 
     # Among types the client names outright with equal quality, the higher wins.
     SCHEMA_FORMAT_PREFERENCE = {:json => 0, :cbor => 1, :cose => 2}
@@ -433,14 +439,22 @@ module Amber::Schema
       Amber::Schema::Parser::ParserRegistry.parse_request(request, schema_class)
     end
 
-    # Picks the response format for `format: :auto` from the Accept header.
+    # Picks the response format for `format: :auto` from the Accept header,
+    # by the rules `respond_with` with a block uses (both read the header
+    # through `Amber::Support::AcceptHeader`).
     #
     # Each offered content type gets the quality (`q`) of the most specific
-    # media range that names it: an exact type beats `application/*`, which
-    # beats `*/*`. The highest quality wins, and a type the client names
-    # outright beats one it reaches through a wildcard. Among exact matches of
-    # equal quality, COSE beats CBOR beats JSON; among wildcard matches, JSON
-    # wins. A type with `q=0` is never chosen.
+    # media range that names it: the bare type beats `application/*`, which
+    # beats `*/*`. `application/cose;cose-type="cose-encrypt0"`, which names
+    # the COSE message Amber sends, beats even the bare type. A range with
+    # any other parameter (`application/json;charset=utf-8`,
+    # `application/cose;cose-type="cose-sign1"`) counts only when no other
+    # range matches. A type with
+    # `q=0` is never chosen. The highest quality wins; on equal quality, a
+    # type the client names outright beats one it reaches through
+    # `application/*`, which beats one it reaches through `*/*`. Among
+    # types named outright with equal quality, COSE beats CBOR beats JSON;
+    # among wildcard matches, JSON wins.
     #
     # When no offered type is acceptable, the answer is the format the client
     # prefers among all three, so a response schema can refuse it with 406.
@@ -464,18 +478,19 @@ module Amber::Schema
         format = SCHEMA_FORMAT_BY_CONTENT_TYPE[content_type]?
         next unless format
 
-        quality, specificity = accepted_quality(accept, content_type)
-        next unless quality > 0.0
+        quality, specificity = accepted_quality(accept, content_type, SCHEMA_FORMAT_PARAMETERS[format])
+        next unless quality > 0
 
-        # Quality counts most (RFC 9110 allows three decimals), then whether
-        # the client named the type outright, then the tie-break preference.
-        is_named_outright = specificity == 2
-        preference = if is_named_outright
+        # Quality counts most (thousandths, as RFC 9110 allows three
+        # decimals), then how specifically the range names the type, then
+        # the tie-break preference.
+        range_rank = Amber::Support::AcceptHeader.range_rank(specificity)
+        preference = if range_rank == Amber::Support::AcceptHeader::BARE_TYPE
                        SCHEMA_FORMAT_PREFERENCE[format]
                      else
                        format == :json ? 1 : 0
                      end
-        score = (quality * 1000).round.to_i * 100 + (is_named_outright ? 10 : 0) + preference
+        score = quality * 100 + range_rank * 10 + preference
         if score > best_score
           best_score = score
           best_format = format
@@ -484,100 +499,23 @@ module Amber::Schema
       best_format
     end
 
-    # The quality the client gives *content_type* (a lowercase media type),
-    # and how specific the matching range of the *accept* header was: 2 for
-    # an exact type, 1 for `type/*`, 0 for `*/*`, -1 when no range matches.
-    # Media ranges compare without regard to case.
-    private def accepted_quality(accept : String, content_type : String) : Tuple(Float64, Int32)
+    # The quality, in thousandths, the client gives *content_type* (a
+    # lowercase media type whose body *format_parameters* describe), and the
+    # specificity (an `Amber::Support::AcceptHeader` constant) of the media
+    # range that set it, the most specific one that matches.
+    private def accepted_quality(accept : String, content_type : String, format_parameters : String) : {Int32, Int32}
       offered = content_type.to_slice
-      slash_index = offered.index('/'.ord.to_u8) || offered.size
-      best_specificity = -1
-      best_quality = 0.0
-      each_accept_media_range(accept) do |media_range, quality|
-        specificity = if same_ascii_text?(media_range, offered)
-                        2
-                      elsif media_range.size == slash_index + 2 && media_range[slash_index] === '/' &&
-                            media_range[slash_index + 1] === '*' && same_ascii_text?(media_range[0, slash_index], offered[0, slash_index])
-                        1
-                      elsif media_range == WILDCARD_MEDIA_RANGE
-                        0
-                      else
-                        -1
-                      end
+      offered_parameters = format_parameters.to_slice
+      best_specificity = Amber::Support::AcceptHeader::NO_MATCH
+      best_quality = 0
+      Amber::Support::AcceptHeader.each_media_range(accept) do |media_range, range_parameters, quality|
+        specificity = Amber::Support::AcceptHeader.specificity(media_range, range_parameters, offered, offered_parameters)
         next unless specificity > best_specificity
 
         best_specificity = specificity
         best_quality = quality
       end
       {best_quality, best_specificity}
-    end
-
-    # Yields each media range of an Accept header, as the header's own bytes
-    # without surrounding whitespace, with its quality (`q`, clamped to 0.0
-    # through 1.0; 1.0 when absent, 0.0 when unreadable). Empty ranges are
-    # skipped. The header is read in place, so only a `q` value allocates.
-    private def each_accept_media_range(accept : String, & : Bytes, Float64 ->) : Nil
-      header = accept.to_slice
-      segment_start = 0
-      while segment_start <= header.size
-        segment_end = header.index(','.ord.to_u8, segment_start) || header.size
-        segment = header[segment_start, segment_end - segment_start]
-        segment_start = segment_end + 1
-
-        parameters_index = segment.index(';'.ord.to_u8)
-        media_range = trim_whitespace(parameters_index ? segment[0, parameters_index] : segment)
-        next if media_range.empty?
-
-        quality = parameters_index ? accept_parameters_quality(segment[parameters_index + 1..]) : 1.0
-        yield media_range, quality
-      end
-    end
-
-    # The quality named by the `q` parameter among *parameters* (the text
-    # after a media range's first `;`). The last `q` counts, as before.
-    private def accept_parameters_quality(parameters : Bytes) : Float64
-      quality = 1.0
-      parameter_start = 0
-      while parameter_start <= parameters.size
-        parameter_end = parameters.index(';'.ord.to_u8, parameter_start) || parameters.size
-        parameter = parameters[parameter_start, parameter_end - parameter_start]
-        parameter_start = parameter_end + 1
-
-        equals_index = parameter.index('='.ord.to_u8)
-        name = trim_whitespace(equals_index ? parameter[0, equals_index] : parameter)
-        next unless name.size == 1 && (name[0] === 'q' || name[0] === 'Q')
-
-        value = equals_index ? trim_whitespace(parameter[equals_index + 1..]) : Bytes.empty
-        parsed_quality = String.new(value).to_f?
-        quality = parsed_quality ? parsed_quality.clamp(0.0, 1.0) : 0.0
-      end
-      quality
-    end
-
-    # Strips whitespace from both ends of *bytes*, as `String#strip` would:
-    # ASCII whitespace in place, and any Unicode whitespace through
-    # `String#strip` when the bytes hold a non-ASCII character.
-    private def trim_whitespace(bytes : Bytes) : Bytes
-      return String.new(bytes).strip.to_slice if bytes.any? { |byte| byte >= 0x80 }
-
-      first = 0
-      last = bytes.size
-      while first < last && bytes[first].unsafe_chr.ascii_whitespace?
-        first += 1
-      end
-      while last > first && bytes[last - 1].unsafe_chr.ascii_whitespace?
-        last -= 1
-      end
-      bytes[first, last - first]
-    end
-
-    # Whether *text* equals *lowercase*, ignoring the case of ASCII letters.
-    private def same_ascii_text?(text : Bytes, lowercase : Bytes) : Bool
-      return false unless text.size == lowercase.size
-      text.size.times do |index|
-        return false unless text[index].unsafe_chr.downcase == lowercase[index].unsafe_chr
-      end
-      true
     end
 
     private def schema_content_type(format : Symbol) : String

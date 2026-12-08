@@ -199,7 +199,8 @@ end
 
 `Amber::Jobs.configuration` starts from the `jobs:` section of your environment
 YAML file; changes made in code afterward (`Amber::Jobs.configure` or
-`Amber::Server.configure`) take precedence. The settings are checked when the
+`Amber::Server.configure`) take precedence. The two intervals take whole or
+decimal seconds. The settings are checked when the
 configuration is built: fewer than one worker, a polling or scheduler interval
 that is not positive, or an `adapter` other than `memory` raises
 `Amber::Exceptions::ConfigurationError`. A custom adapter is set in code with
@@ -224,6 +225,12 @@ AMBER_JOBS_AUTO_START=true
 AMBER_JOBS_POLLING_INTERVAL_SECONDS=0.5
 AMBER_JOBS_WORK_STEALING=true
 ```
+
+These variables apply to a settings file as it loads. They do not apply to a
+config your code assigns with `settings.app_config = config`: that assignment
+copies the config's `jobs` values into `Amber::Jobs.configuration`, replacing
+earlier changes made in code. A config with no `jobs:` section, whose `jobs`
+values are still the defaults, leaves `Amber::Jobs.configuration` as it is.
 
 ## Workers
 

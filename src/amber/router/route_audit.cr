@@ -21,8 +21,8 @@ module Amber::Router
   #   is chosen. When it rejects the request, the routes drawn later on the
   #   same tree path (same verb, same path as written) are tried in drawn
   #   order (`HTTP::Request#matched_route`); when none takes it, the answer
-  #   is 404. A later route on another path is never tried. On a path that
-  #   ends in a response extension (`/export.json`) nothing is handed on yet.
+  #   is 404. A later route on another path is never tried. A path that ends
+  #   in a response extension (`/export.json`) is handed on the same way.
   # - A `*glob` matches one or more whole segments.
   # - A position in the tree holds one glob. A later route that draws a glob
   #   with another name at the same position replaces the earlier glob and

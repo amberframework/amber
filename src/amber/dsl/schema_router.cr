@@ -24,7 +24,10 @@ module Amber::DSL
         controller = {{controller.id}}.new(context)
         controller.run_before_filter({{action}}) unless context.content
         unless context.content
-          context.content = controller.{{ action.id }}.to_s
+          action_result = controller.{{ action.id }}
+          # An action that halts (`halt!`, `redirect_to`) has written the
+          # body already; its return value is the status code, not the body.
+          context.content ||= action_result.to_s
           controller.run_after_filter({{action}})
         end
       }
@@ -38,7 +41,7 @@ module Amber::DSL
       router.add(%route, {{file}}, {{line}}, {{companion}})
 
       # Store route metadata for OpenAPI generation
-      store_route_metadata({{controller.id.stringify}}, {{action.id.stringify}}, %verb, {{resource}})
+      store_route_metadata({{controller.id.stringify}}, {{action.id.stringify}}, %verb, "#{%route.scope}#{%route.resource}")
     end
 
     # Store route metadata for OpenAPI documentation generation
@@ -54,8 +57,11 @@ module Amber::DSL
 
     macro namespace(scoped_namespace)
       scope.push({{scoped_namespace}})
-      {{yield}}
-      scope.pop
+      begin
+        {{yield}}
+      ensure
+        scope.pop
+      end
     end
 
     # Scopes all routes defined in the block to require the given constraint.

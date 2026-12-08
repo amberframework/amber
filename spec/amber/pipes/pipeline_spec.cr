@@ -24,6 +24,18 @@ module Amber
       end
     end
 
+    # Rejects every request and counts how often it is asked.
+    class CountingRejectsConstraint
+      include Amber::Router::Constraint
+
+      getter calls = 0
+
+      def matches?(request : HTTP::Request) : Bool
+        @calls += 1
+        false
+      end
+    end
+
     describe Pipeline do
       it "connects pipes to the pipeline for given valve" do
         pipeline = Pipeline.new
@@ -82,6 +94,52 @@ module Amber
           create_request_and_return_io(pipeline, request).status_code.should eq 404
         end
 
+        it "asks the first route's constraint once when no later route on its path accepts the request" do
+          first_version = CountingRejectsConstraint.new
+          second_version = CountingRejectsConstraint.new
+          Amber::Server.router.draw :web do
+            constraint first_version do
+              get "/counted-versions", HelloController, :world
+            end
+            constraint second_version do
+              get "/counted-versions", HelloController, :world
+            end
+          end
+
+          create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/counted-versions")).status_code.should eq 404
+          first_version.calls.should eq 1
+          second_version.calls.should eq 1
+        end
+
+        it "asks a lone route's constraint once when it rejects the request" do
+          lone_version = CountingRejectsConstraint.new
+          Amber::Server.router.draw :web do
+            constraint lone_version do
+              get "/counted-lone", HelloController, :world
+            end
+          end
+
+          create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/counted-lone")).status_code.should eq 404
+          lone_version.calls.should eq 1
+        end
+
+        it "asks each route's constraint once on a path that ends in a response extension when none accepts" do
+          first_version = CountingRejectsConstraint.new
+          second_version = CountingRejectsConstraint.new
+          Amber::Server.router.draw :web do
+            constraint first_version do
+              get "/counted-export.json", HelloController, :world
+            end
+            constraint second_version do
+              get "/counted-export.json", HelloController, :world
+            end
+          end
+
+          create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/counted-export.json")).status_code.should eq 404
+          first_version.calls.should eq 1
+          second_version.calls.should eq 1
+        end
+
         it "raises exception when route not found" do
           request = HTTP::Request.new("GET", "/bad/route")
           create_request_and_return_io(pipeline, request).status_code.should eq 404
@@ -136,6 +194,27 @@ module Amber
           response.body.empty?.should be_true
           response.headers[HTTP::Server::Context::CONTENT_TYPE].should eq "text/html"
         end
+      end
+
+      it "sends the route's security headers on the 404 for a request no route on the path accepts" do
+        Amber::Server.router.draw :web do
+          constraint RejectsAllConstraint.new do
+            get "/guarded-versions", HelloController, :world
+          end
+          constraint RejectsAllConstraint.new do
+            get "/guarded-versions", HelloController, :world
+          end
+        end
+        guarded_pipeline = Pipeline.new
+        guarded_pipeline.build :web do
+          plug Amber::Pipe::SecurityHeaders.new
+        end
+        guarded_pipeline.prepare_pipelines
+
+        response = create_request_and_return_io(guarded_pipeline, HTTP::Request.new("GET", "/guarded-versions"))
+        response.status_code.should eq 404
+        response.headers["X-Content-Type-Options"]?.should eq "nosniff"
+        response.headers["X-Frame-Options"]?.should_not be_nil
       end
     end
   end

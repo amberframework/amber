@@ -50,6 +50,48 @@ module Amber
           scope.to_s.should eq("/foo/bar")
         end
       end
+
+      describe "#dup" do
+        it "returns an independent copy of the current scope stack" do
+          scope = Scope.new
+          scope.push("/admin")
+          snapshot = scope.dup
+          scope.pop
+
+          snapshot.to_s.should eq("/admin")
+          scope.to_s.should eq("")
+        end
+
+        context "at the boundary: empty and nested scopes" do
+          it "snapshots an empty scope and a nested scope with identical output" do
+            empty_scope = Scope.new
+            empty_scope.dup.to_s.should eq("")
+
+            scope = Scope.new
+            scope.push("/api")
+            scope.push("/v1")
+            scope.dup.to_s.should eq("/api/v1")
+          end
+        end
+
+        context "just past the boundary: popping past the snapshot stack depth" do
+          it "keeps the snapshot isolated from original mutations and raises IndexError when popped empty" do
+            scope = Scope.new
+            scope.push("/api")
+            scope.push("/v1")
+
+            snapshot = scope.dup
+            scope.pop
+            scope.pop
+            scope.push("/other")
+
+            snapshot.to_s.should eq("/api/v1")
+            snapshot.pop.should eq("/v1")
+            snapshot.pop.should eq("/api")
+            expect_raises(IndexError) { snapshot.pop }
+          end
+        end
+      end
     end
   end
 end
