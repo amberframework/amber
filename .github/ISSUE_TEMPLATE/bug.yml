@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Agents filing this issue:** follow the file-issue skill (`.claude/skills/file-issue/SKILL.md`).
+
         **Before you write code for any issue, people and agents alike:** read [AGENTS.md](https://github.com/amberframework/amber/blob/v2-dev/AGENTS.md) and run the take-work skill (`.claude/skills/take-work/SKILL.md`). It reads the thread, checks for a claim, and claims the issue with `/claim`.
 
         This form gives the issue the four parts [CONTRIBUTING](https://github.com/amberframework/amber/blob/v2-dev/.github/CONTRIBUTING.md#how-work-is-stated) names, so someone with no history in the project can take it. Keep it short enough to read in one screen; attach long logs and traces as files.

@@ -114,7 +114,7 @@ Anything the project must trust runs in CI the project controls; anything that o
 
 | Step | How it is enforced | Where you see it |
 |---|---|---|
-| Open an issue in the takeable shape | **Gate:** the issue forms require where it applies and what done looks like, and for a bug the reproduction, the behavior and the versions; blank issues are off | the form at **New issue** |
+| Open an issue in the takeable shape | **Prompt:** the file-issue skill (search first, one problem per issue, pick the form, fill each field). **Gate:** the issue forms require where it applies and what done looks like, and for a bug the reproduction, the behavior and the versions; blank issues are off | the form at **New issue**; `.claude/skills/file-issue/SKILL.md` |
 | Security problems stay private | **Gate:** the issue chooser links private vulnerability reporting, and the bug form requires a box saying the report is not a security problem | **New issue**; [SECURITY.md](../SECURITY.md) |
 | Read AGENTS.md and run take-work before any code | **Prompt:** the first lines of every issue form, and the comment a workflow posts on every new issue | the form; the issue's first comment |
 | A maintainer confirms the issue | **Judgment:** whether a change is wanted is a product call | a maintainer's comment on the issue |

@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Agents filing this issue:** follow the file-issue skill (`.claude/skills/file-issue/SKILL.md`).
+
         **Before you write code for any issue, people and agents alike:** read [AGENTS.md](https://github.com/amberframework/amber/blob/v2-dev/AGENTS.md) and run the take-work skill (`.claude/skills/take-work/SKILL.md`). It reads the thread, checks for a claim, and claims the issue with `/claim`.
 
         An idea that is not yet agreed belongs in [Discussions](https://github.com/amberframework/amber/discussions) first. A change starts once a maintainer confirms it on this issue.

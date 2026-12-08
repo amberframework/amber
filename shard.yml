@@ -39,6 +39,7 @@ ai_docs:
   # Contributor files for working on amber itself; Minecart leaves them out of
   # applications (spec/amber/ai_docs_distribution_spec.cr holds this list).
   exclude:
+    - .claude/skills/file-issue
     - .claude/skills/take-work
     - .claude/skills/prepare-pull-request
     - .claude/skills/pre-review

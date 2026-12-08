@@ -80,13 +80,14 @@ describe "issue forms" do
     list_of_file_names.should eq IssueFormsSpec::LIST_OF_FORM_FILE_NAMES.sort
   end
 
-  it "opens every form by sending people and agents to AGENTS.md and the take-work skill" do
+  it "opens every form by sending agents to the file-issue skill, and everyone to AGENTS.md and take-work" do
     IssueFormsSpec::LIST_OF_FORM_FILE_NAMES.each do |file_name|
       first_element = IssueFormsSpec.form(file_name).body.first
       first_element.type.should eq "markdown"
       opening_text = first_element.attributes.value || ""
       opening_text.should contain "AGENTS.md"
       opening_text.should contain "take-work"
+      opening_text.should contain "file-issue"
       opening_text.should contain "/claim"
     end
   end
