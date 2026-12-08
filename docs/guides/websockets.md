@@ -13,9 +13,9 @@ class ChatChannel < Amber::WebSockets::Channel
     # Called when a client joins this channel
   end
 
-  def handle_message(client_socket, message)
+  def handle_message(client_socket, msg)
     # Broadcast the message to all subscribers
-    rebroadcast!(message)
+    rebroadcast!(msg)
   end
 
   def handle_leave(client_socket)
@@ -44,6 +44,11 @@ Amber::Server.configure do
 end
 ```
 
+A handshake runs no pipes, so a pipe plugged into `:web` does not protect
+the socket. Route constraints and the `Origin` check do apply. Authenticate
+in `on_connect`, as [Client Sockets](#client-sockets) shows; the one above
+accepts everyone.
+
 ## Channels
 
 Channels handle the communication logic for a specific topic. Each channel class inherits from `Amber::WebSockets::Channel` and must implement `handle_message`.
@@ -53,8 +58,8 @@ Channels handle the communication logic for a specific topic. Each channel class
 ```crystal
 class RoomChannel < Amber::WebSockets::Channel
   # Required: handle incoming messages
-  def handle_message(client_socket, message)
-    rebroadcast!(message)
+  def handle_message(client_socket, msg)
+    rebroadcast!(msg)
   end
 
   # Optional: called when a client joins this channel
@@ -136,6 +141,8 @@ end
 
 A `ClientSocket` struct maps a user to a WebSocket connection. Authentication and authorization happen here, and the socket subscribes to one or more channels.
 
+A handshake runs no pipes, so `on_connect` is where a connection is authenticated. It reads the session and cookies itself; a value that a pipe sets on the context, such as a current user, is not there.
+
 ```crystal
 struct UserSocket < Amber::WebSockets::ClientSocket
   channel "chat:*", ChatChannel
@@ -143,7 +150,7 @@ struct UserSocket < Amber::WebSockets::ClientSocket
 
   def on_connect : Bool
     # Access session, cookies, params for authentication
-    if user_id = session["user_id"]?
+    if session["user_id"]?
       true  # Allow connection
     else
       false # Reject connection (socket will be closed)
@@ -432,7 +439,7 @@ Errors in one channel are isolated and do not affect other channels or crash the
 
 ```crystal
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, message)
+  def handle_message(client_socket, msg)
     # If this raises, only this channel is affected
     raise "Something went wrong"
   end

@@ -674,7 +674,7 @@ Amber CLI 2.0.21 still pins 2.0.0-beta.17. Notes:
   `SETTINGS_ENABLE_CONNECT_PROTOCOL` (`server.http2.extended_connect`,
   `AMBER_SERVER_HTTP2_EXTENDED_CONNECT`, default true). An extended CONNECT
   with `:protocol websocket` reaches the same socket routes, constraints,
-  pipeline, `ClientSocket` and channels as an HTTP/1.1 Upgrade, and runs
+  `ClientSocket` and channels as an HTTP/1.1 Upgrade, and runs
   over its stream under HTTP/2 flow control. `Amber::HTTP2::Client#open_websocket`
   opens one on a stream of the shared connection.
 
