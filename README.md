@@ -16,7 +16,7 @@ _Amber makes building web applications fast, simple, and enjoyable - with fewer 
 
 # Welcome! Introducing Amber
 
-**Amber 2.0.0-beta.19 is available for testing.** It is a pre-release: use it
+**Amber 2.0.0-beta.20 is available for testing.** It is a pre-release: use it
 for evaluation and new projects that can tolerate breaking changes, not for
 production workloads. The supported beta path is an ECR web application
 created by the standalone [Amber CLI](https://github.com/amberframework/amber_cli).
@@ -127,20 +127,22 @@ crystal spec
 amber watch
 ```
 
-Amber CLI 2.0.21 still writes `2.0.0-beta.17` into the generated `shard.yml`;
+Amber CLI 2.0.22 still writes `2.0.0-beta.19` into the generated `shard.yml`;
 the CLI release that pins this beta changes that. To use this beta
-now, replace `amber`'s `commit:` line with the `version:` below, run
-`minecart update amber`, and check that `shard.lock` lists `amber` at
-`2.0.0-beta.19`. Remove the `commit:` line: when both are present, Minecart
-uses the commit and the app stays on the old release. A MySQL app moves to
-crystal-mysql 0.21.0 in the same step, as
-[Upgrading](RELEASE_NOTES_V2_BETA19.md#upgrading) in the release notes shows.
+now, replace `amber`'s `commit:` line with the `version:` below and move
+`grant` to the 0.31.1 commit given under
+[Upgrading](RELEASE_NOTES_V2_BETA20.md#upgrading) in the release notes. Then
+run `minecart update amber grant`, and check that `shard.lock` lists `amber`
+at `2.0.0-beta.20`. Remove `amber`'s old `commit:` line: when both are
+present, Minecart uses the commit and the app stays on the old release. A
+MySQL app also moves `mysql` to the 0.21.1 commit first, and runs
+`minecart update amber grant mysql`.
 
 ```yaml
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.19
+    version: 2.0.0-beta.20
 ```
 
 [Read the complete beta installation guide](docs/beta-installation.md),

@@ -222,6 +222,42 @@ module Amber
         serve_file(context, file_info, file_path, file_path, last_modified)
       end
 
+      # The most ranges one request may ask for (see `#serve_file`).
+      MAX_RANGES = 100
+
+      # Serves *file_path*, whole when the request's ranges would cost more
+      # than that: more than `MAX_RANGES` of them, or several that together
+      # cover more bytes than the file has. Otherwise `bytes=0-,0-,0-` sends
+      # the file once for each range. RFC 9110, section 14.2 lets a server
+      # ignore `Range`, and names these two cases.
+      private def serve_file(context : HTTP::Server::Context, file_info, file_path : Path, original_file_path : Path, last_modified : Time)
+        request_headers = context.request.headers
+        range_header = request_headers["Range"]?
+        if range_header && costs_more_than_the_file?(range_header, file_info.size)
+          request_headers.delete("Range")
+        end
+        super
+      end
+
+      private def costs_more_than_the_file?(range_header : String, file_size : Int64) : Bool
+        # A header whose unit is not `bytes=`, or whose ranges do not parse, is
+        # left to `HTTP::StaticFileHandler`, which answers 416 or 400. Parsing
+        # before the count keeps that answer whatever the number of commas.
+        byte_ranges = range_header.lchop?("bytes=")
+        return false unless byte_ranges
+        list_of_ranges = parse_ranges(byte_ranges, file_size)
+        return false unless list_of_ranges
+
+        # More than `MAX_RANGES` of them, or several that together cover more
+        # bytes than the file has (`bytes=0-,0-,...`), would cost more than
+        # sending the file once. RFC 9110, section 14.2 lets a server ignore a
+        # `Range` with many small or overlapping ranges.
+        return true if list_of_ranges.size > MAX_RANGES
+        return false if list_of_ranges.any? { |range| range.begin >= file_size }
+
+        list_of_ranges.sum(0_i64) { |range| Math.min(range.end, file_size - 1) - range.begin + 1 } > file_size
+      end
+
       private def add_vary_accept_encoding(headers : HTTP::Headers) : Nil
         if current = headers["Vary"]?
           unless current.split(',').any? { |value| value.strip.downcase == "accept-encoding" }
