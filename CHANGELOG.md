@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
+  covers reading an issue's thread before starting, claiming work (with the
+  `claimed` label), sizing, and how review works; a new pull request
+  template, `SECURITY.md` (report through GitHub private vulnerability
+  reporting), `AGENTS.md`, `docs/decisions/`, the review rules as data in
+  `docs/contributing/review_rules.yml`, and five optional skills for each
+  stage of a change under `.claude/skills/`. Applications are unchanged:
+  `shard.yml`'s `ai_docs.exclude` keeps the contributor skills and
+  `AGENTS.md` out of what Minecart installs. The CI checks that run the
+  `ci` review rules arrive in a follow-up pull request.
+
 - **Controller filters run in subclasses and stop after a halt; an action
   keeps the body it wrote (#1558).** A subclass runs its parent's
   `before_action` and `after_action` filters as well as its own, and a
