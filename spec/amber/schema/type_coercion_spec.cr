@@ -236,6 +236,20 @@ module Amber::Schema
         end
       end
 
+      context "Time coercion of a date and time with no zone" do
+        it "reads it as UTC and keeps the time" do
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00"), "Time").should eq(JSON::Any.new("2026-01-15T10:30:00Z"))
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30"), "Time").should eq(JSON::Any.new("2026-01-15T10:30:00Z"))
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15 10:30:00.123456"), "Time").should eq(JSON::Any.new("2026-01-15T10:30:00.123456Z"))
+        end
+
+        it "refuses an impossible time, an impossible date and text after the time" do
+          ["2026-01-15T99:99", "2026-01-15T10:30garbage", "2026-02-30T10:30"].each do |text|
+            TypeCoercion.coerce(JSON::Any.new(text), "Time").should be_nil
+          end
+        end
+      end
+
       context "Time coercion of dates without leading zeros" do
         it "accepts one-digit fields" do
           TypeCoercion.coerce(JSON::Any.new("1/5/2026"), "Time").should eq(JSON::Any.new("2026-01-05T00:00:00Z"))

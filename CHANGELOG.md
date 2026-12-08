@@ -143,8 +143,9 @@
     - `format: "date"` accepted `2026-1-5`, which is now a validation error;
       send `2026-01-05`.
     - A `Time` field given a date and time with a `T` and no zone
-      (`2026-01-15T10:30:00`) kept only the date, at midnight. That is now a
-      validation error; send `2026-01-15T10:30:00Z` or an offset.
+      (`2026-01-15T10:30:00`, or `2026-01-15T10:30` from a browser's
+      `datetime-local` field) kept only the date, at midnight. It now keeps
+      the time, read as UTC.
     - A `Time` field read `2026-01-15 10:30:00 +0200` as 10:30 UTC and now
       reads it as 08:30 UTC.
     - `respond_with` answered 200 with JSON when `Accept` named no type the
@@ -196,6 +197,8 @@
     registered raises when the mailer configuration is first used.
 
   Thanks to @renich (#1626).
+
+#1628 lands separately.
 
 ## 2.0.0-beta.20 (2026-12-08)
 

@@ -254,8 +254,9 @@ module Amber::Schema
         # Handle empty string
         return nil if raw.empty?
 
-        if Amber::Support::TextFormats.iso8601_datetime?(raw, allow_space_separator: true)
-          if time = parse_strict_iso8601(raw)
+        zoned_raw = with_utc_zone(raw)
+        if Amber::Support::TextFormats.iso8601_datetime?(zoned_raw, allow_space_separator: true)
+          if time = parse_strict_iso8601(zoned_raw)
             return JSON::Any.new(format_rfc3339(time)) if time.year >= 1000 && time.year <= 9999
           end
           return nil
@@ -295,6 +296,15 @@ module Amber::Schema
       else
         nil
       end
+    end
+
+    # Returns *text* with the UTC zone added when it is a date and time with no
+    # zone, such as `2026-01-15T10:30:00` or the `2026-01-15T10:30` a browser's
+    # `datetime-local` field sends. Any other text comes back unchanged.
+    private def self.with_utc_zone(text : String) : String
+      is_minute_precision = text.bytesize == "2026-01-15T10:30".bytesize
+      zoned_text = is_minute_precision ? "#{text}:00Z" : "#{text}Z"
+      Amber::Support::TextFormats.iso8601_datetime?(zoned_text, allow_space_separator: true) ? zoned_text : text
     end
 
     # Writes each digit that stands alone as two digits: `1/5/2026` becomes
