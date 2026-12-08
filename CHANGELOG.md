@@ -2,10 +2,18 @@
 
 ## Unreleased
 
+- **The contributor process is enforced.** A `/claim` comment assigns the
+  issue and adds the `claimed` label, `/release` gives it back, and a daily
+  workflow asks quiet holders after 7 days and releases the claim 7 days after
+  an unanswered question. Five statuses on every pull request to `v2-dev`
+  (`contributor-process/description`, `issue-linked`, `issue-claimed`,
+  `author-gate`, `maintainer-review`) say what is missing; they bind once a
+  maintainer makes them required. New issues and first-time contributors'
+  pull requests get one comment naming the next step. Nothing in this entry
+  ships into applications.
 - **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
   covers reading an issue's thread before starting, claiming work (a `/claim`
-  comment; a maintainer assigns you or adds the `claimed` label), sizing, and
-  how review works. New with it: a pull request template, `SECURITY.md`
+  comment), sizing, and how review works. New with it: a pull request template, `SECURITY.md`
   (report through GitHub private vulnerability reporting), `MAINTAINERS.md`
   (a change to a path `SECURITY.md` lists merges only with a listed
   maintainer's recorded approval), `AGENTS.md`, a root `CONTRIBUTING.md`,

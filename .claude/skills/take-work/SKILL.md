@@ -5,7 +5,7 @@ description: Load before writing any code for an issue in an amberframework repo
 
 # take-work
 
-Skill version: 5
+Skill version: 6
 Stage 1 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 Run it once before any code, and run steps 1 to 4 again just before you open the pull request for review.
 
@@ -48,11 +48,11 @@ UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print 
    - the issue is closed.
    Write the quote, its author, its time and its link as the evidence.
    When it is TAKEN, stop: fill the Output with `Status: TAKEN`, write "not written: taken" for the claim and the sizing, and choose another issue.
-   A quiet claim is still a claim. CONTRIBUTING's stale-claim rule says when a maintainer asks the holder and when the issue goes back to Ready; until a maintainer releases it, the work stays TAKEN. When the claim is older than that rule's first period and nobody has asked yet, write a question to `question.md` asking a maintainer to check the claim; the command is `gh issue comment $N -R $REPO --body-file question.md`. Ask first: show the person you work for the exact text and the command, and run it only after they say yes. Without a yes, keep the file and post nothing.
+   A quiet claim is asked about and released by the daily workflow CONTRIBUTING's stale-claim rule describes; until it releases the claim, the work stays TAKEN. When someone holds the issue without an assignee (only a comment or only the label), write a question to `question.md` asking whether they still hold it; the command is `gh issue comment $N -R $REPO --body-file question.md`. Ask first: show the person you work for the exact text and the command, and run it only after they say yes. Without a yes, keep the file and post nothing.
 4. When the issue holds several items (a task list or numbered defects), name the one item you take, and apply step 3 to that item alone.
 5. Size the work. For each question under "Sizing" in CONTRIBUTING.md, in its order, answer `yes`, `no` or `unknown`, with one piece of evidence: a quote from the issue, a `path:line` in the code, or a pull request number. Write `unknown` whenever nothing you read settles the question. Count the `yes` answers and map the count with CONTRIBUTING's yes-count-to-points line. Unknown answers are not counted; list them so a maintainer can settle them.
 6. Sizing never stands in the way of a claim. At 8 or 13 points, post the claim with a proposed split in the same comment.
-7. Write the claim comment in the exact words of the Output. Its first line is `/claim`, alone and as plain text, outside any quote or code block. A maintainer then assigns you or adds the `claimed` label. When a maintainer answers that someone else holds the issue, the work is TAKEN: stop as step 3 says. Name the branch `fix/<N>-<short-name>` for a defect and `feature/<N>-<short-name>` for anything else, where `<short-name>` is two to four lowercase words joined by hyphens.
+7. Write the claim comment in the exact words of the Output. Its first line, `/claim`, is the command, alone and as plain text: a quoted or fenced `/claim` is ignored. When it runs, a workflow assigns you, adds the `claimed` label and replies. When the reply says someone else holds the issue, the work is TAKEN: stop as step 3 says. Name the branch `fix/<N>-<short-name>` for a defect and `feature/<N>-<short-name>` for anything else, where `<short-name>` is two to four lowercase words joined by hyphens.
 8. Post the claim and the sizing as one comment, start the branch from the remote target, and open a draft pull request at your first commit:
    ```sh
    gh issue comment $N -R $REPO --body-file claim.md
@@ -72,7 +72,7 @@ Fill every line. Keep the headings and the table columns as written.
 
 ```text
 take-work result
-Skill version: 5
+Skill version: 6
 Rules version: <rules_version from docs/contributing/review_rules.yml>
 Issue: <REPO>#<N> "<title>" (read <YYYY-MM-DD HH:MM> UTC)
 Item taken: <the whole issue | the item's name>

@@ -45,7 +45,7 @@ A pull request that changes a file matching any of these paths, whoever wrote it
 - `src/amber/support/trusted_proxies.cr`, `src/amber/pipes/client_ip.cr`, `src/amber/router/client_address.cr`: client addresses and trusted proxies
 - `src/amber/mailer.cr`, `src/amber/mailer/**`: the mailer
 - `src/amber/configuration.cr`, `src/amber/configuration/**`, `src/amber/environment.cr`, `src/amber/environment/**`: configuration loading, `AMBER_*` overrides and secrets
-- `scripts/**`, `.github/workflows/**`, `.circleci/**`, `Dockerfile`, `Makefile`: build, release and CI
+- `scripts/**`, `.github/workflows/**`, `.github/actions/**`, `.circleci/**`, `Dockerfile`, `Makefile`: build, release and CI, including the contributor-process workflows and the program they run
 - `shard.yml`, `shard.lock`: dependencies
 - `docs/contributing/review_rules.yml`, `.claude/**`, `AGENTS.md`, `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/**`, `.github/pull_request_template.md`, `SECURITY.md`, `MAINTAINERS.md`: the review process itself, because these files decide what blocks a merge
 - `CLAUDE.md`, `.claude/skills/guides/**`, `docs/guides/**`, `.amber-lsp/**`, `shard.yml`'s `ai_docs` section, `spec/amber/ai_docs_distribution_spec.cr`: files that ship into every generated application (Minecart copies the first three into its assistant context, and amber-lsp reads `.amber-lsp/` from `lib/amber/`), and the spec that decides which assistant files ship. The application templates themselves live in amber_cli, not in this repository.

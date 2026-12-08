@@ -1,0 +1,94 @@
+require "./claim_rules"
+require "./github_connection"
+
+module Contributing
+  # Once a day, for every open issue labeled `claimed`: asks each holder who
+  # has been quiet for DAYS_BEFORE_THE_QUESTION days whether they are still
+  # working on it, and releases a holder who has not answered
+  # DAYS_AFTER_THE_QUESTION days after that question. Activity is a comment
+  # from the holder on the issue, or an update to a pull request of theirs
+  # that links the issue; the claim itself starts the clock.
+  class RemindOrReleaseStaleClaims
+    def initialize(@connection : GithubConnection, @now : Time, @output : IO)
+    end
+
+    def perform : Nil
+      @connection.list_of_open_issues_labeled(ClaimRules::LABEL_NAME).each do |issue|
+        if issue.list_of_assignees.empty?
+          @output.puts "##{issue.number}: labeled `claimed` with no assignee; a maintainer decides who holds it."
+          next
+        end
+        list_of_events = @connection.list_of_timeline_events(issue.number)
+        list_of_released_logins = issue.list_of_assignee_logins.select do |holder_login|
+          review_claim(issue, holder_login, list_of_events)
+        end
+        if !list_of_released_logins.empty? && (issue.list_of_assignee_logins - list_of_released_logins).empty?
+          @connection.remove_label(issue.number, ClaimRules::LABEL_NAME)
+        end
+      end
+    end
+
+    # Asks or releases as the rules say; returns true when it released.
+    private def review_claim(issue : Github::Issue, holder_login : String, list_of_events : Array(Github::TimelineEvent)) : Bool
+      last_activity = last_activity_of(holder_login, issue, list_of_events)
+      question_time = last_question_time(holder_login, list_of_events)
+
+      if question_time && question_time > last_activity
+        if @now - question_time >= ClaimRules::DAYS_AFTER_THE_QUESTION.days
+          release(issue.number, holder_login)
+          return true
+        end
+        @output.puts "##{issue.number}: asked @#{holder_login} on #{question_time.to_s("%F")}; waiting."
+      elsif @now - last_activity >= ClaimRules::DAYS_BEFORE_THE_QUESTION.days
+        ask(issue.number, holder_login, last_activity)
+      else
+        @output.puts "##{issue.number}: @#{holder_login} was active on #{last_activity.to_s("%F")}."
+      end
+      false
+    end
+
+    private def last_activity_of(holder_login : String, issue : Github::Issue, list_of_events : Array(Github::TimelineEvent)) : Time
+      list_of_activity_times = [issue.created_at]
+      list_of_events.each do |event|
+        event_time = event.created_at
+        if event_time && (event.assignment_of?(holder_login) || event.comment_by?(holder_login))
+          list_of_activity_times << event_time
+        end
+        mentioning_pull_request = event.mentioning_pull_request?
+        if mentioning_pull_request && mentioning_pull_request.user.login == holder_login
+          list_of_activity_times << mentioning_pull_request.updated_at
+        end
+      end
+      list_of_activity_times.max
+    end
+
+    # Returns when this workflow last asked *holder_login* the question, or
+    # nil. Only the workflow's own comments count, so nobody can start the
+    # clock by pasting the marker.
+    private def last_question_time(holder_login : String, list_of_events : Array(Github::TimelineEvent)) : Time?
+      marker = ClaimRules.question_marker(holder_login)
+      list_of_question_times = list_of_events.compact_map do |event|
+        author = event.user
+        next unless event.event == "commented" && author && author.actions_bot?
+        next unless (event.body || "").includes?(marker)
+        event.created_at
+      end
+      list_of_question_times.max?
+    end
+
+    private def ask(issue_number : Int32, holder_login : String, last_activity : Time) : Nil
+      release_date = (@now + ClaimRules::DAYS_AFTER_THE_QUESTION.days).to_s("%F")
+      @connection.add_comment(issue_number, <<-MARKDOWN)
+        #{ClaimRules.question_marker(holder_login)}
+        @#{holder_login}, are you still working on this? The last activity from you was on #{last_activity.to_s("%F")}. Reply here, or push to your pull request, to keep the claim. With no answer by #{release_date}, the claim is released and the issue is open to anyone. Comment `/release` to give it back now.
+        MARKDOWN
+      @output.puts "##{issue_number}: asked @#{holder_login}."
+    end
+
+    private def release(issue_number : Int32, holder_login : String) : Nil
+      @connection.remove_assignee(issue_number, holder_login)
+      @connection.add_comment(issue_number, "Released @#{holder_login}'s claim: no answer #{ClaimRules::DAYS_AFTER_THE_QUESTION} days after the question above. This issue is open to anyone: comment `/claim` on a line of its own to take it. Any branch already pushed stays, and the next person may build on it with credit.")
+      @output.puts "##{issue_number}: released @#{holder_login}."
+    end
+  end
+end

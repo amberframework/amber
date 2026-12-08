@@ -1,0 +1,65 @@
+name: Contributor process self-test
+
+# Proves a change to the contributor-process program before it reaches
+# v2-dev, where contributor-process.yml runs it with write permissions. This
+# workflow runs the pull request's own code, so its token is read-only and it
+# writes nothing: the program runs with --dry-run, printing each comment,
+# label, assignment and status it would make.
+
+on:
+  pull_request:
+    branches: [v2-dev]
+    paths:
+      - scripts/contributing/**
+      - spec/scripts/contributing/**
+      - .github/actions/build-contributor-process/**
+      - .github/workflows/contributor-process*.yml
+      - .github/ISSUE_TEMPLATE/**
+      - .github/pull_request_template.md
+      - docs/contributing/review_rules.yml
+      - SECURITY.md
+      - MAINTAINERS.md
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  specs:
+    name: Contributor-process specs and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Run the contributor-process specs
+        run: crystal spec spec/scripts/contributing
+      - name: Check formatting
+        run: crystal tool format --check scripts spec/scripts
+
+  dry-run:
+    name: Dry run against this pull request and the open claims
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Gates on this pull request (statuses printed, not set)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" check-gates --dry-run'
+      - name: Greeting for this pull request (printed, not posted)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" greet --dry-run'
+      - name: Claim sweep over the open claimed issues (printed, not posted)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" sweep-claims --dry-run'

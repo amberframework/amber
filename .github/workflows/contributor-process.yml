@@ -1,0 +1,154 @@
+name: Contributor process
+
+# Puts Amber's contributor process in front of people and their agents at
+# the moment it applies, and sets the pull request gates as commit statuses.
+# The steps and what enforces each: .github/CONTRIBUTING.md, "How the
+# process is enforced".
+#
+# Safety, because these jobs react to text from people outside the project:
+# - Every job checks out v2-dev, never a pull request's code, and runs only
+#   the program built from it. pull_request_target and issue_comment take
+#   this workflow file from the default branch (v2-dev), so a pull request
+#   cannot change what judges it.
+# - Titles, bodies and comments reach the program only inside the event file
+#   and API answers, as data. No `${{ }}` expression holding them appears in
+#   a `run:` line; `if:` conditions read them only to choose a job.
+# - The token has no permission by default; each job asks for the least it
+#   needs (issues: write to reply and claim; statuses: write to set gates).
+# - Every action is pinned to a full commit SHA; Crystal is a release
+#   tarball checked against its sha256.
+
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created, edited]
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [v2-dev]
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  greet-issue:
+    name: Greet a new issue
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out v2-dev
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v2-dev
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Greet
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" greet'
+
+  greet-pull-request:
+    name: Greet a first-time contributor's pull request
+    if: github.event_name == 'pull_request_target' && github.event.action == 'opened'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check out v2-dev
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v2-dev
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Greet
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" greet'
+
+  claim-or-release:
+    name: Claim or release an issue
+    if: >-
+      github.event_name == 'issue_comment' && github.event.action == 'created' &&
+      !github.event.issue.pull_request && github.event.comment.user.type != 'Bot' &&
+      (contains(github.event.comment.body, '/claim') || contains(github.event.comment.body, '/release'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: contributor-process-claim-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out v2-dev
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v2-dev
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Claim or release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" respond-to-comment'
+
+  check-gates:
+    name: Set the pull request gates
+    # Runs on every push and description edit, and on a pull request comment
+    # from its author (a pre-review result) or holding /recheck.
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       github.event.comment.user.type != 'Bot' &&
+       (github.event.comment.user.login == github.event.issue.user.login || contains(github.event.comment.body, '/recheck')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: contributor-process-gates-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Check out v2-dev
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v2-dev
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Set the gates
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" check-gates'
+
+  sweep-claims:
+    name: Ask quiet claim holders, release lapsed claims
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: contributor-process-sweep
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out v2-dev
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v2-dev
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Sweep claims
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" sweep-claims'
