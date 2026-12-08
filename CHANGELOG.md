@@ -22,6 +22,8 @@ where there is one.
 **Affected:** apps built with Crystal 1.20.x (1.20.0, 1.20.1, 1.20.2, 1.20.3) or
 1.21.0 - on 2.0.0-beta.19 by default, and on 2.0.0-beta.18 when the app sets a
 connection timeout.
+On 2.0.0-beta.11 and earlier, the same Crystal versions also read an unread gzip or
+deflate body as the next request, with default settings; update to beta.20.
 **Not affected:** apps built with crystal-alpha 1.22.3.
 
 When an action did not read a request's body, the standard library's HTTP/1.1 loop on
