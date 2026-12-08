@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Configuration loader, settings sync, `EnvOverride`, `CredentialsDirectory`, and `BuildHTTPServer` fixes (#1568).**
+  `Amber::Environment::Loader#detect_format` now treats empty, comment-only, and
+  non-mapping YAML as V1 instead of crashing on `Nil`; `Amber::Environment::Settings`
+  keeps flat server properties synchronized with `settings.server` and preserves
+  `logging.colorize: false` in V1-to-V2 conversion; `SectionField.write_every_field`
+  serializes nilable collection element types such as `Hash(String, String?)` so
+  `EnvOverride` reaches absent custom sections; `CredentialsDirectory` classifies
+  UNIX domain sockets as `CredentialNotARegularFile` or
+  `CredentialsDirectoryNotFound`; and `ServerConfig#check_connection_settings!`
+  validates `request_slots` so `BuildHTTPServer` rejects invalid slot settings.
+
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
   the bytes in place instead of building an iterator. Every method gets the

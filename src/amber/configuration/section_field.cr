@@ -112,6 +112,7 @@ module Amber::Configuration
     end
 
     # :nodoc:
+    # collar: none, :nodoc: called by SectionField.yaml_of for EnvOverride custom defaults; driven by env_override_spec.cr
     def self.write_every_field(instance : T, builder : YAML::Nodes::Builder) : Nil forall T
       builder.mapping do
         {% for ivar in T.instance_vars %}
@@ -127,8 +128,18 @@ module Amber::Configuration
               {% nested_section = types.size == 1 && types[0] < ::YAML::Serializable %}
               {% writable = nested_section || types.all? do |type|
                    scalar = type <= ::String || type <= ::Bool || type < ::Int || type < ::Float || type <= ::Time || type < ::Enum
-                   collection = (type <= ::Array || type <= ::Hash) &&
-                                type.type_vars.all? { |inner| inner <= ::String || inner <= ::Bool || inner < ::Int || inner < ::Float }
+                   collection = if type <= ::Array
+                                  inner_types = type.type_vars[0].union_types.reject { |inner_type| inner_type == ::Nil }
+                                  !inner_types.empty? && inner_types.all? { |inner_type| inner_type <= ::String || inner_type <= ::Bool || inner_type < ::Int || inner_type < ::Float }
+                                elsif type <= ::Hash
+                                  key_type = type.type_vars[0]
+                                  value_types = type.type_vars[1].union_types.reject { |inner_type| inner_type == ::Nil }
+                                  (key_type <= ::String || key_type <= ::Bool || key_type < ::Int || key_type < ::Float) &&
+                                    !value_types.empty? &&
+                                    value_types.all? { |inner_type| inner_type <= ::String || inner_type <= ::Bool || inner_type < ::Int || inner_type < ::Float }
+                                else
+                                  false
+                                end
                    scalar || collection
                  end %}
             {% end %}
