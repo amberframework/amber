@@ -596,6 +596,16 @@ def session(cells_path, alongside)
       ensure
         # Whatever happened, bring back what the pair wrote before the droplets are destroyed.
         ssh!(target["public_ip"], "systemctl show amber-bench --property=ActiveState,MainPID,CPUUsageNSec,MemoryCurrent,MemoryPeak,TasksCurrent > /tmp/accounting.txt; journalctl -u amber-bench --no-pager > /tmp/journal.txt")
+        # "pcaps_kept": "one per cell" brings back pair 1 run 1's packet sample of each cell, gzipped,
+        # and the sha256 of every sample. It runs after the pair's last cell, so it loads no measurement.
+        if plan["pcaps_kept"] == "one per cell"
+          begin
+            ssh!(loadgen["public_ip"], "set -e; cd /opt/amber-bench/results/cells; find . -name sample.pcap -print0 | sort -z | xargs -0 -r sha256sum | sed 's#  \\./#  #' > pcap_manifest-pair#{k}.sha256; " \
+                                       "find . -name sample.pcap ! -path '*/pair1-run1/*' -delete; find . -name sample.pcap -exec gzip -9 {} +")
+          rescue => e
+            log "pair#{k} packet samples kept whole: #{e.message[0, 200]}"
+          end
+        end
         rsync!("root@#{loadgen["public_ip"]}:/opt/amber-bench/results/cells/", "#{out_dir}/")
         rsync!("root@#{target["public_ip"]}:/tmp/accounting.txt", "#{out_dir}/pairs/pair#{k}/target-service-accounting.txt")
         rsync!("root@#{target["public_ip"]}:/tmp/journal.txt", "#{out_dir}/pairs/pair#{k}/target-service-journal.txt")

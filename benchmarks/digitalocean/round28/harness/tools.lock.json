@@ -582,6 +582,18 @@
         "version": "0.10.0",
         "checksum": "sha256-v2:b76337e2e0c9532f74c20b7f50fc32f0ccc0ab0877b9e86bc77f346b78efef08"
       }
+    },
+    "dnew9-beryl-0.2.9-mica-0.10.1": {
+      "dir": "shards/dnew9-beryl-0.2.9-mica-0.10.1",
+      "description": "H2F-6 single-stream build only: the runtime entries of Amber v2.0.0-beta.19's own shard.lock (c8c3b816), Mica 0.10.1 and Beryl 0.2.9. Installed with `minecart install --frozen`, which checks each sha256-v2 checksum.",
+      "beryl": {
+        "version": "0.2.9",
+        "checksum": "sha256-v2:8d1b19dcb2bdd20bd17321e684ac9d1bf450eb0f6294ccf53019e11a011ddd60"
+      },
+      "mica": {
+        "version": "0.10.1",
+        "checksum": "sha256-v2:f283dfc5c5f0886f99641ab9b25b5ea33732b1ef2654b50f6948a8dd23c6e6f8"
+      }
     }
   },
   "local_tools": {
