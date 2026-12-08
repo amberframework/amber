@@ -1,3 +1,8 @@
+{% unless flag?(:without_zlib) %}
+  require "compress/deflate"
+  require "compress/gzip"
+  require "compress/zlib"
+{% end %}
 require "http/request"
 
 # Reopens `HTTP::Request` with the body the HTTP server built for a request,
@@ -37,5 +42,27 @@ class HTTP::Request
   def restore_server_body : Nil
     return unless @original_server_body_recorded
     self.body = @original_server_body
+  end
+
+  # :nodoc:
+  # Whether the body the HTTP server built for this request is a decompressing
+  # reader. Crystal before 1.21.1 inflates a `gzip` or `deflate` request body
+  # into one (GHSA-jfq5-c3x6-w7jj), and the standard library's keep-alive loop
+  # drains only `FixedLengthContent` and `ChunkedContent`, so such a body left
+  # unread keeps the connection open. Read on the recorded server body, the
+  # reader as the server built it, before any Amber wrapper, so no unwrapping
+  # is needed. Always `false` with `-Dwithout_zlib`, whose server never
+  # decompresses, and `false` on Crystal 1.21.1 and later and on crystal-alpha,
+  # which leave the raw body in place, and for an HTTP/2 request, whose body is
+  # the raw stream.
+  def server_body_inflated? : Bool
+    {% if flag?(:without_zlib) %}
+      false
+    {% else %}
+      recorded = @original_server_body
+      recorded.is_a?(Compress::Gzip::Reader) ||
+        recorded.is_a?(Compress::Deflate::Reader) ||
+        recorded.is_a?(Compress::Zlib::Reader)
+    {% end %}
   end
 end

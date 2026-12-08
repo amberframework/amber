@@ -30,6 +30,20 @@
   whichever of those deadlines were in use; upgrading Crystal to 1.21.1 or
   later, or taking this fix, is the real remedy.
 
+- **A compressed request body the application accepts but an action leaves
+  unread no longer keeps a keep-alive connection open on Crystal before
+  1.21.1.** When `params.accepts_encoded_request_bodies` is on, a `gzip` or
+  `deflate` request body reaches the application. Crystal before 1.21.1
+  inflates it into a decompressing reader (GHSA-jfq5-c3x6-w7jj) that the
+  standard library's HTTP/1.1 loop drains only when it is `FixedLengthContent`
+  or `ChunkedContent`, so an action, 404 or halt that left the inflated body
+  unread kept the connection open with its bytes unread. Amber now closes a
+  connection whose server-built body is a decompressing reader, set before the
+  handler runs so it goes out with the response headers. The default — refusing
+  an encoded body with `415 Unsupported Media Type` and closing — is
+  unchanged. Crystal 1.21.1 and later, and crystal-alpha, leave the raw body
+  in place for the loop to drain and were never affected.
+
 - **Reading `HTTP::Request#method` leaves the request body as it was
   (#1597).** Amber's `method` looks for a `_method` form field, and used to
   replace or drain the body to do it: a form body could not be rewound, and

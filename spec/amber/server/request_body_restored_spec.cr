@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "compress/gzip"
 
 # A keep-alive connection whose request body an action, a 404 or a halted
 # filter never reads must not have those leftover bytes parsed as the next
@@ -108,6 +109,26 @@ private def smuggling_request(target : String, *, chunked : Bool = false, expect
   end
 end
 
+# A POST whose gzip-encoded body the action leaves unread. The inner bytes
+# are a complete GET /desync/marker, so an inflate-then-read would expose the
+# smuggled request; the action never reads them. There is no trailing
+# plaintext request: on Crystal before 1.21.1 the server inflates the body
+# into a reader its loop will not drain, and on later compilers the raw body
+# is drained and a trailing request would legitimately pipeline.
+private def gzip_unread_request : String
+  compressed = IO::Memory.new
+  Compress::Gzip::Writer.open(compressed) do |gzip|
+    gzip.print("GET /desync/marker HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n\r\n")
+  end
+  body = compressed.to_s
+  String.build do |io|
+    io << "POST /desync/unread HTTP/1.1\r\nHost: x\r\n"
+    io << "Content-Encoding: gzip\r\nContent-Type: application/octet-stream\r\n"
+    io << "Content-Length: " << body.bytesize << "\r\nConnection: keep-alive\r\n\r\n"
+    io << body
+  end
+end
+
 describe "a keep-alive connection with an unread request body" do
   server = nil.as(Amber::Server::HTTPServerWithConnectionLimits?)
   port = 0
@@ -164,5 +185,26 @@ describe "a keep-alive connection with an unread request body" do
     status_count, _raw = send_raw(port, "GET /desync/ok HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n\r\nGET /desync/marker HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
     MARKER_RUNS.get.should eq 1
     status_count.should eq 2
+  end
+
+  it "closes the connection after an unread gzip body the app accepts (finding 3)" do
+    original = Amber.settings.params.accepts_encoded_request_bodies?
+    Amber.settings.params.accepts_encoded_request_bodies = true
+    raw = ""
+    begin
+      _, raw = send_raw(port, gzip_unread_request)
+    ensure
+      Amber.settings.params.accepts_encoded_request_bodies = original
+    end
+    MARKER_RUNS.get.should eq 0
+    {% if compare_versions(Crystal::VERSION, "1.21.1") < 0 %}
+      # The server inflated the body into a reader its keep-alive loop will
+      # not drain; the fix closes the connection, so the first response that
+      # went out carries `Connection: close` and the leftover bytes cannot be
+      # read as the next request. Later compilers leave the raw body in place,
+      # which the loop drains, so no close is forced there.
+      first_response_head = raw.split("\r\n\r\n", 2).first
+      first_response_head.downcase.should contain("connection: close")
+    {% end %}
   end
 end
