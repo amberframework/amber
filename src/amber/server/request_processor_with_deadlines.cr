@@ -1,4 +1,5 @@
 require "http/server"
+require "./request_server_body"
 require "./connection_reaper"
 require "./connection_with_deadlines"
 require "./request_loop"
@@ -109,6 +110,9 @@ module Amber
             refuse_upgrade_with_a_body(context.response)
             return
           end
+          # Remember the body the server built before wrapping it, so it can
+          # be put back after the request (HTTP::Request#restore_server_body).
+          context.request.record_server_body
           if body = context.request.body
             context.request.body = RequestBodyWithDeadline.new(body, @deadline)
           end
@@ -121,6 +125,7 @@ module Amber
             client_stopped_reading = true
             raise error
           ensure
+            context.request.restore_server_body
             hand_over_connection(context.response, client_stopped_reading)
           end
         end
