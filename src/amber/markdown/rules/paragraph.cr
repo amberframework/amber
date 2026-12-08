@@ -14,12 +14,21 @@ module Amber::Markdown::Rule
       has_reference_defs = false
 
       while container.text[0]? == '[' &&
+            !footnote_definition_line?(container.text) &&
             (pos = parser.inline_lexer.reference(container.text, parser.refmap)) && pos > 0
         container.text = container.text.byte_slice(pos)
         has_reference_defs = true
       end
 
       container.unlink if has_reference_defs && container.text.each_char.all? &.ascii_whitespace?
+    end
+
+    private def footnote_definition_line?(text : String) : Bool
+      if first_line = text.each_line.first?
+        first_line.matches?(Parser::Block::FOOTNOTE_DEF_PATTERN)
+      else
+        false
+      end
     end
 
     def can_contain?(type)

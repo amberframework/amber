@@ -62,6 +62,27 @@
   instead of the nonexistent `route_list`.
   Thanks to @renich (#1621).
 
+- **`Amber::Markdown` collects multiple footnotes, fixes TOC anchors and
+  empty headings, honors `gfm: false`, aligns table header columns, and
+  fixes `advance_next_nonspace` (#1569).** Footnote definitions are now
+  collected after walking paragraph nodes so unlinking the first
+  definition no longer aborts traversal. Heading anchors and TOC entries
+  now extract full plain text across formatted and inline-code children,
+  handle empty headings without raising `NilAssertionError`, and
+  `to_html_with_toc` enables heading anchors automatically without
+  mutating the caller's `Options`. `Options#gfm` now defaults to `true`
+  to match existing rendering behavior and disables tables,
+  strikethrough, task lists, and bare URL autolinks when set to `false`.
+  Table header rows truncate extra columns to match the separator row,
+  `Parser::Block#advance_next_nonspace` assigns `@column =
+  @next_nonspace_column`, and `docs/guides/markdown.md` documents the
+  `render_markdown` controller helper.
+  - Upgrade note: `Amber::Markdown.to_html_with_toc` now emits heading
+    anchor elements inside headings in `:html` so `:toc` links resolve
+    by default. `Amber::Markdown::Options#gfm` now defaults to `true`
+    and actively gates GFM extensions when set to `false`.
+  Thanks to @renich (#1622).
+
 ## 2.0.0-beta.20 (2026-12-08)
 
 Amber 2.0.0-beta.20 moves to Beryl 0.2.10 and Mica 0.10.2. Grant 0.31.1 is
