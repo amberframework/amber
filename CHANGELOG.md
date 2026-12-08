@@ -185,9 +185,10 @@
   instances when no `mailer:` section is present. Applications can wire custom
   `DeliveryAdapter` backends via `config.custom_adapter = adapter` or by
   registering named factories with `Amber::Mailer::Configuration.register_adapter`.
-  - `AMBER_MAILER_SMTP_USE_TLS` takes `true`, `1`, `yes`, `false`, `0` or
-    `no` in any letter case. A blank value keeps the earlier setting, and any
-    other text stops the boot; both turned TLS off before.
+  - `AMBER_MAILER_SMTP_USE_TLS` and `AMBER_MAILER_SMTP_USE_IMPLICIT_TLS` take
+    `true`, `1`, `yes`, `false`, `0` or `no` in any letter case. A blank value
+    keeps the earlier setting, and any other text stops the boot; both were
+    read as `false` before.
   - `mailer.adapter: custom` in YAML works with `config.custom_adapter = ...`
     in an initializer.
   - Upgrade note: the `mailer:` section and the `AMBER_MAILER_*` variables

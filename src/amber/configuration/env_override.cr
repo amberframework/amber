@@ -492,14 +492,10 @@ module Amber::Configuration
       if v = ENV["AMBER_MAILER_SMTP_PASSWORD"]?
         config.password = v
       end
-      # A typo here must not turn encryption off, so a value that is neither
-      # true nor false stops the boot.
-      if (v = ENV["AMBER_MAILER_SMTP_USE_TLS"]?) && !v.blank?
-        config.use_tls = parse_strict_bool("AMBER_MAILER_SMTP_USE_TLS", v)
-      end
-      if v = ENV["AMBER_MAILER_SMTP_USE_IMPLICIT_TLS"]?
-        config.use_implicit_tls = parse_bool(v)
-      end
+      # A typo in either of these must not turn encryption off, so a value
+      # that is neither true nor false stops the boot.
+      config.use_tls = strict_bool_override("AMBER_MAILER_SMTP_USE_TLS", config.use_tls)
+      config.use_implicit_tls = strict_bool_override("AMBER_MAILER_SMTP_USE_IMPLICIT_TLS", config.use_implicit_tls)
       if v = ENV["AMBER_MAILER_SMTP_CA_CERTIFICATES_FILE"]?
         config.ca_certificates_file = v
       end
@@ -626,10 +622,14 @@ module Amber::Configuration
       value.downcase.in?("true", "1", "yes")
     end
 
-    # Parses a boolean, in any letter case, and raises
-    # `Amber::Exceptions::ConfigurationError` naming *variable_name* for any
-    # text that is neither true nor false.
-    private def self.parse_strict_bool(variable_name : String, value : String) : Bool
+    # Returns the boolean in *variable_name*, in any letter case, or
+    # *current_value* when the variable is unset or blank. Raises
+    # `Amber::Exceptions::ConfigurationError` naming the variable for any text
+    # that is neither true nor false.
+    private def self.strict_bool_override(variable_name : String, current_value : Bool) : Bool
+      value = ENV[variable_name]?
+      return current_value if value.nil? || value.blank?
+
       case value.strip.downcase
       when "true", "1", "yes" then true
       when "false", "0", "no" then false
