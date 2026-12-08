@@ -16,6 +16,7 @@ module Amber::Router
 
     @files : Types::Files?
     @multipart : Types::Params?
+    @multipart_entries : HTTP::Params?
     @json : Types::Params?
     @form : HTTP::Params?
     # The tempfile copy of a multipart body that `request.body` was rewound
@@ -78,6 +79,13 @@ module Amber::Router
       multipart
     end
 
+    # Returns all parsed multipart fields including repeated keys such as
+    # `tags[]`, reusing the cached body parse.
+    def multipart_form_params : HTTP::Params
+      multipart
+      @multipart_entries || HTTP::Params.new
+    end
+
     def []=(key : Types::Key, value)
       query[key.to_s] = value
     end
@@ -86,10 +94,13 @@ module Amber::Router
       !!self.[key.to_s]?
     end
 
-    def fetch_all(key : Types::Key) : Array
+    # Returns every value sent for *key* across query, multipart, or form params.
+    def fetch_all(key : Types::Key) : Array(String)
       _key = key.to_s
       if query.has_key?(_key)
         query.fetch_all(_key)
+      elsif content_type?(MULTIPART_FORM)
+        multipart_form_params.fetch_all(_key)
       else
         form.fetch_all(_key)
       end
@@ -193,7 +204,8 @@ module Amber::Router
     end
 
     private def parse_multipart_in_place : Types::Params
-      fields, @files = parse_body { Parsers::Multipart.parse_parts(@request, @request.param_budget) }
+      fields, entries, @files = parse_body { Parsers::Multipart.parse_parts_with_entries(@request, @request.param_budget) }
+      @multipart_entries = entries
       @multipart = fields
     end
 
@@ -210,8 +222,9 @@ module Amber::Router
       return Types::Params.new unless content_type?(MULTIPART_FORM)
 
       earlier_copy = @body_copy
-      fields, @files, @body_copy = parse_body { Parsers::Multipart.parse(@request) }
+      fields, entries, @files, @body_copy = parse_body { Parsers::Multipart.parse_with_entries(@request) }
       Amber::Router::File.discard(earlier_copy) if earlier_copy
+      @multipart_entries = entries
       @multipart = fields
     end
 

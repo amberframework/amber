@@ -170,7 +170,7 @@ module Amber::Schema::Parser
     # file uploads available after routing and CSRF have inspected the request.
     # Every field and file is admitted against a fresh budget built from
     # *limits*.
-    def self.parse_router_params(params : Amber::Router::Types::Params, files : Amber::Router::Types::Files, limits : Amber::Configuration::ParamsConfig = Amber.settings.params) : Hash(String, JSON::Any)
+    def self.parse_router_params(params : Amber::Router::Types::Params | HTTP::Params, files : Amber::Router::Types::Files, limits : Amber::Configuration::ParamsConfig = Amber.settings.params) : Hash(String, JSON::Any)
       budget = Amber::Router::Parsers::ParamBudget.new(limits)
       params.each { |key, value| budget.admit!(key, value) }
       files.each_key { |name| budget.admit!(name) }
@@ -180,7 +180,7 @@ module Amber::Schema::Parser
     # Builds schema data from fields and files that *budget* already admitted
     # (the request's own budget charged them while routing parsed the body).
     # One budget covers fields and files, so padding stays cumulative.
-    def self.parse_router_params(params : Amber::Router::Types::Params, files : Amber::Router::Types::Files, budget : Amber::Router::Parsers::ParamBudget) : Hash(String, JSON::Any)
+    def self.parse_router_params(params : Amber::Router::Types::Params | HTTP::Params, files : Amber::Router::Types::Files, budget : Amber::Router::Parsers::ParamBudget) : Hash(String, JSON::Any)
       result = QueryParser.parse_admitted_params(params, budget)
 
       files.each do |name, upload|
