@@ -30,11 +30,11 @@ module Amber::HTTP2
   #   has no writer fiber. A WebSocket message on a tunnel takes the right
   #   itself when nothing is queued and writes its frame straight from its
   #   own buffers (`#send_frame_directly`), giving the right up without the
-  #   lock; the messages after it take the right without the lock too, on
-  #   send credit that message left with the tunnel (`SocketWriteRight`,
-  #   `#take_back_tunnel_send_credit`); a lone stream's response does the same with its HEADERS and
-  #   DATA when they fit one frame and the windows, or with its HEADERS
-  #   alone when it has no body (`#send_response`). Any
+  #   lock. It leaves send credit with the tunnel, on which the tunnel's
+  #   next messages take the right without the lock too (`SocketWriteRight`,
+  #   `#take_back_tunnel_send_credit`). A lone stream's response writes its
+  #   HEADERS and DATA directly when they fit one frame and the windows, or
+  #   its HEADERS alone when it has no body (`#send_response`). Any
   #   error while writing (not only an `IO::Error`) gives up the right to
   #   write and closes the connection;
   # - the process-wide `DeadlineWatchdog`: enforces the preface, idle,
@@ -54,7 +54,8 @@ module Amber::HTTP2
   # that takes nothing; after a forced close the wait is `LINGER_PERIOD`.
   #
   # Every touch of the core, the stream table and the request bodies happens
-  # under one lock per connection. Handler fibers take it only to queue
+  # under one lock per connection, except a tunnel's message sent on credit,
+  # which touches none of them. Handler fibers take the lock only to queue
   # their frames or read their body, never across I/O, and wait outside it.
   #
   # Requests served inline share the connection's fiber, so fiber-local

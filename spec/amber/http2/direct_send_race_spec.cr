@@ -9,15 +9,11 @@ require "../../support/http2_test_client"
 # acknowledgments. Every frame must reach the client, the tunnel's messages
 # in order.
 #
-# The release is safe by a store-then-load handshake on two sequentially
-# consistent atomics (see `ServeConnection#take_right_to_write`). The gated
-# example below proves a frame queued while a direct sender holds the right
-# is written by that sender's release. The parallel examples run the
-# connection on four threads to exercise delivery and teardown across
-# threads. They do not guard the release's ordering: no spec can force the
-# one interleaving in which reversing its two operations loses a wakeup
-# (0 of 200 runs caught that reversal). The ordering comments at both
-# atomic sites are what guard it.
+# The release and the request for a writer are one atomic operation each
+# (`SocketWriteRight`, whose own spec races them). The gated example below
+# proves a frame queued while a direct sender holds the right is written by
+# that sender's release; the parallel examples run the connection on four
+# threads to exercise delivery and teardown across threads.
 #
 # Nothing here reopens `ServeConnection`: the server's socket is wrapped,
 # and a direct send is recognized by its first socket write, the DATA
