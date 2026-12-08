@@ -2,6 +2,28 @@ require "../../spec_helper"
 require "json"
 include SessionHelper
 
+# Serves one request per step through the Session and Flash pipes, keeping
+# the cookies each response sets the way a browser does, and returns the
+# notice each step's action saw.
+private def notices_across_requests(*list_of_steps : Amber::Router::Flash::FlashStore -> String?) : Array(String?)
+  browser_cookies = HTTP::Cookies.new
+  list_of_steps.map do |step|
+    request_headers = HTTP::Headers.new
+    browser_cookies.add_request_headers(request_headers)
+    context = create_context(HTTP::Request.new("GET", "/", request_headers))
+    notice_seen = nil
+    serve_through_session_and_flash(context) { |action_context| notice_seen = step.call(action_context.flash) }
+    HTTP::Cookies.from_server_headers(context.response.headers).each do |cookie|
+      if cookie.expired?
+        browser_cookies.delete(cookie.name)
+      else
+        browser_cookies << cookie
+      end
+    end
+    notice_seen
+  end.to_a
+end
+
 module Amber
   module Pipe
     describe Flash do
@@ -47,6 +69,74 @@ module Amber
                 notice_after_read = context.flash[:notice]?
               end
               notice_after_read.should be_nil
+            end
+          end
+
+          # Collar: a message read through `flash.notice` is shown once; the
+          # request after the one that read it sees nothing.
+          it "clears a message read through flash.notice on the next request" do
+            with_session_store(store) do
+              list_of_notices = notices_across_requests(
+                ->(flash : Router::Flash::FlashStore) : String? { flash.notice = "Saved"; nil },
+                ->(flash : Router::Flash::FlashStore) : String? { flash.notice },
+                ->(flash : Router::Flash::FlashStore) : String? { flash.notice },
+              )
+
+              list_of_notices.should eq [nil, "Saved", nil]
+            end
+          end
+
+          # Collar: `flash.keep` carries a read message exactly one more
+          # request, and the request after that sees nothing.
+          it "keeps a read message for exactly one more request with flash.keep" do
+            with_session_store(store) do
+              list_of_notices = notices_across_requests(
+                ->(flash : Router::Flash::FlashStore) : String? { flash[:notice] = "Saved"; nil },
+                ->(flash : Router::Flash::FlashStore) : String? { shown = flash[:notice]; flash.keep; shown },
+                ->(flash : Router::Flash::FlashStore) : String? { flash[:notice] },
+                ->(flash : Router::Flash::FlashStore) : String? { flash[:notice] },
+              )
+
+              list_of_notices.should eq [nil, "Saved", "Saved", nil]
+            end
+          end
+
+          it "keeps a read message for exactly one more request with flash.keep(:notice)" do
+            with_session_store(store) do
+              list_of_notices = notices_across_requests(
+                ->(flash : Router::Flash::FlashStore) : String? { flash[:notice] = "Saved"; nil },
+                ->(flash : Router::Flash::FlashStore) : String? { shown = flash[:notice]; flash.keep(:notice); shown },
+                ->(flash : Router::Flash::FlashStore) : String? { flash[:notice] },
+                ->(flash : Router::Flash::FlashStore) : String? { flash[:notice] },
+              )
+
+              list_of_notices.should eq [nil, "Saved", "Saved", nil]
+            end
+          end
+
+          # Collar: a message replaced after it was read is the one the next
+          # request shows, once.
+          it "carries a message written after the old one was read to the next request only" do
+            with_session_store(store) do
+              list_of_notices = notices_across_requests(
+                ->(flash : Router::Flash::FlashStore) : String? { flash[:notice] = "Old"; nil },
+                ->(flash : Router::Flash::FlashStore) : String? { shown = flash[:notice]; flash[:notice] = "New"; shown },
+                ->(flash : Router::Flash::FlashStore) : String? { flash[:notice] },
+                ->(flash : Router::Flash::FlashStore) : String? { flash[:notice] },
+              )
+
+              list_of_notices.should eq [nil, "Old", "New", nil]
+            end
+          end
+
+          it "shows a flash.now(:notice, ...) message in its own request and never carries it" do
+            with_session_store(store) do
+              list_of_notices = notices_across_requests(
+                ->(flash : Router::Flash::FlashStore) : String? { flash.now(:notice, "Hi"); flash[:notice] },
+                ->(flash : Router::Flash::FlashStore) : String? { flash[:notice] },
+              )
+
+              list_of_notices.should eq ["Hi", nil]
             end
           end
         end
@@ -161,6 +251,136 @@ module Amber
           flash_store = Flash::FlashStore.from_session flash_store.to_session
 
           flash_store.has_key?("some_key").should be_true
+        end
+      end
+
+      describe "#notice" do
+        it "returns the message and marks it as read" do
+          flash_store = Flash::FlashStore.from_session({"notice" => "Saved"}.to_json)
+
+          flash_store.notice.should eq "Saved"
+          flash_store.to_session.should eq "{}"
+        end
+
+        it "returns nil when no notice is set" do
+          Flash::FlashStore.new.notice.should be_nil
+        end
+
+        it "is replaced by notice= after it was read" do
+          flash_store = Flash::FlashStore.from_session({"notice" => "Old"}.to_json)
+          flash_store.notice
+
+          flash_store.notice = "New"
+
+          flash_store.to_session.should eq %({"notice":"New"})
+        end
+      end
+
+      describe "#alert" do
+        it "returns the message and marks it as read" do
+          flash_store = Flash::FlashStore.from_session({"alert" => "Failed"}.to_json)
+
+          flash_store.alert.should eq "Failed"
+          flash_store.to_session.should eq "{}"
+        end
+
+        it "returns nil when no alert is set" do
+          Flash::FlashStore.new.alert.should be_nil
+        end
+      end
+
+      describe "#[] with a String key" do
+        it "marks the value as read" do
+          flash_store = Flash::FlashStore.from_session({"notice" => "Saved"}.to_json)
+
+          flash_store["notice"].should eq "Saved"
+          flash_store.to_session.should eq "{}"
+        end
+
+        it "returns nil for a key that is not set" do
+          Flash::FlashStore.new["missing"].should be_nil
+        end
+      end
+
+      describe "#keep with no key" do
+        it "keeps every read message for the next request" do
+          flash_store = Flash::FlashStore.from_session({"notice" => "Saved", "alert" => "Check"}.to_json)
+          flash_store[:notice]
+          flash_store["alert"]
+
+          flash_store.keep
+
+          Hash(String, String).from_json(flash_store.to_session).should eq({"notice" => "Saved", "alert" => "Check"})
+        end
+
+        it "carries a flash.now message to the next request" do
+          flash_store = Flash::FlashStore.new
+          flash_store.now(:notice, "Hi")
+
+          flash_store.keep
+
+          flash_store.to_session.should eq %({"notice":"Hi"})
+        end
+      end
+
+      describe "#keep with a Symbol key" do
+        it "keeps that read message and lets the others go" do
+          flash_store = Flash::FlashStore.from_session({"notice" => "Saved", "alert" => "Check"}.to_json)
+          flash_store[:notice]
+          flash_store[:alert]
+
+          flash_store.keep(:notice)
+
+          flash_store.to_session.should eq %({"notice":"Saved"})
+        end
+      end
+
+      describe "#now with a Symbol key" do
+        it "shows the message in this request and does not carry it" do
+          flash_store = Flash::FlashStore.new
+
+          flash_store.now(:notice, "Hi")
+
+          flash_store[:notice]?.should eq "Hi"
+          flash_store.to_session.should eq "{}"
+        end
+      end
+
+      describe "writing a key after it was read" do
+        it "carries the new value written with a Symbol key" do
+          flash_store = Flash::FlashStore.from_session({"notice" => "Old"}.to_json)
+          flash_store[:notice]
+
+          flash_store[:notice] = "New"
+
+          flash_store.to_session.should eq %({"notice":"New"})
+        end
+
+        it "carries the new value written with a String key" do
+          flash_store = Flash::FlashStore.from_session({"notice" => "Old"}.to_json)
+          flash_store["notice"]
+
+          flash_store["notice"] = "New"
+
+          flash_store.to_session.should eq %({"notice":"New"})
+        end
+
+        it "carries the new value merged in, as redirect_to's flash: option does" do
+          flash_store = Flash::FlashStore.from_session({"notice" => "Old"}.to_json)
+          flash_store[:notice]
+
+          flash_store.merge!({"notice" => "New"})
+
+          flash_store.to_session.should eq %({"notice":"New"})
+        end
+
+        it "carries a value written after a flash.now of the same key" do
+          flash_store = Flash::FlashStore.new
+          flash_store.now(:notice, "Now")
+
+          flash_store[:notice] = "Next"
+
+          flash_store.to_session.should eq %({"notice":"Next"})
         end
       end
 

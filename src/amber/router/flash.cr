@@ -28,42 +28,49 @@ module Amber
 
         def initialize
           @store = {} of String => String
-          @read = [] of String
-          @now = [] of String
+          @read = Set(String).new
+          @now = Set(String).new
         end
 
-        def fetch(key : String)
-          @read << key
-          @store.fetch(key, nil)
-        end
-
-        def fetch(key : Symbol)
-          fetch key.to_s
-        end
-
-        def fetch(key : String, default_value : String?)
-          @read << key
-          @store.fetch(key, default_value)
-        end
-
-        def fetch(key : Symbol, default_value : String?)
-          fetch key.to_s, default_value
-        end
-
-        def []=(key : Symbol, value : String)
-          @store[key.to_s] = value
-        end
-
-        def []?(key : Symbol)
-          fetch(key.to_s, nil)
-        end
-
-        def []?(key : String)
+        # Returns the message under *key*, or `nil`, and marks it as read so
+        # it is not carried to the next request.
+        def fetch(key : String | Symbol) : String?
           fetch(key, nil)
         end
 
-        def [](key : Symbol)
-          fetch(key)
+        # Returns the message under *key*, or *default_value*, and marks it
+        # as read so it is not carried to the next request.
+        def fetch(key : String | Symbol, default_value : String?) : String?
+          key_name = key.to_s
+          @read << key_name
+          @store.fetch(key_name, default_value)
+        end
+
+        # Sets the message under *key* for the next request. A message
+        # written after the old one was read, or after `now`, is carried.
+        def []=(key : String | Symbol, value : String) : String
+          key_name = key.to_s
+          @read.delete(key_name)
+          @now.delete(key_name)
+          @store[key_name] = value
+        end
+
+        # Returns the message under *key*, or `nil`, and marks it as read.
+        def []?(key : String | Symbol) : String?
+          fetch(key, nil)
+        end
+
+        # Returns the message under *key*, or `nil` when none is set, and
+        # marks it as read. Like `#[]?`, it never raises for a missing key,
+        # so `notice` and `alert` read as `nil` when unset.
+        def [](key : String | Symbol) : String?
+          fetch(key, nil)
+        end
+
+        # Sets every message in *messages* as `[]=` does.
+        def merge!(messages : Hash(String, String)) : self
+          messages.each { |key, value| self[key] = value }
+          self
         end
 
         def each(&)
@@ -73,36 +80,47 @@ module Amber
           end
         end
 
-        def now(key, value)
-          @now << key
+        # Sets the message under *key* for this request only.
+        def now(key : String | Symbol, value : String) : String
           self[key] = value
+          @now << key.to_s
+          value
         end
 
-        def keep(key = nil)
-          @read.delete key
-          @now.delete key
+        # Carries the message under *key* to the next request even though it
+        # was read or set with `now`; with no *key*, carries every message,
+        # including messages set with `now`.
+        def keep(key : String | Symbol | Nil = nil) : Nil
+          if key
+            key_name = key.to_s
+            @read.delete(key_name)
+            @now.delete(key_name)
+          else
+            @read.clear
+            @now.clear
+          end
         end
 
-        def alert
-          self["alert"]
+        def alert : String?
+          self[:alert]
         end
 
-        def alert=(message)
-          self["alert"] = message
+        def alert=(message : String) : String
+          self[:alert] = message
         end
 
-        def notice
-          self["notice"]
+        def notice : String?
+          self[:notice]
         end
 
-        def notice=(message)
-          self["notice"] = message
+        def notice=(message : String) : String
+          self[:notice] = message
         end
 
         def to_session
           return EMPTY_SESSION_JSON if @store.empty?
 
-          reject { |key, _| @read.includes? key }.reject { |key, _| @now.includes? key }.to_json
+          @store.reject { |key, _| @read.includes?(key) || @now.includes?(key) }.to_json
         end
       end
     end
