@@ -236,6 +236,20 @@ module Amber::Schema
         end
       end
 
+      context "Time coercion of dates without leading zeros" do
+        it "accepts one-digit fields" do
+          TypeCoercion.coerce(JSON::Any.new("1/5/2026"), "Time").should eq(JSON::Any.new("2026-01-05T00:00:00Z"))
+          TypeCoercion.coerce(JSON::Any.new("2026-1-5"), "Time").should eq(JSON::Any.new("2026-01-05T00:00:00Z"))
+          TypeCoercion.coerce(JSON::Any.new("2026-1-5 9:05:07"), "Time").should eq(JSON::Any.new("2026-01-05T09:05:07Z"))
+        end
+
+        it "refuses text after the date or time" do
+          ["1/5/2026x", "1/5/20261", "2026-01-15garbage", "2026-1-5 9:05:070"].each do |text|
+            TypeCoercion.coerce(JSON::Any.new(text), "Time").should be_nil
+          end
+        end
+      end
+
       context "Array coercion" do
         it "keeps arrays and coerces elements" do
           value = JSON::Any.new([JSON::Any.new("1"), JSON::Any.new("2"), JSON::Any.new("3")])

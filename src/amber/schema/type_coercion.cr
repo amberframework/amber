@@ -263,6 +263,9 @@ module Amber::Schema
 
         # Try parsing with each non-ISO format, verifying full-string consumption
         # so trailing garbage or invalid timestamps are never truncated.
+        # One-digit fields such as `1/5/2026` are padded for that check, since
+        # every format writes at least two digits.
+        padded_raw = pad_single_digits(raw)
         has_iso_t = raw.includes?('T')
         TIME_FORMATS.each do |format|
           next if !has_iso_t && format.includes?('T')
@@ -272,7 +275,7 @@ module Amber::Schema
             next unless time.offset.abs < 86_400
             # Validate the parsed time makes sense (year should be reasonable)
             # and consumed the entire string without ignoring trailing text.
-            if time.year >= 1000 && time.year <= 9999 && time.to_s(format) == raw
+            if time.year >= 1000 && time.year <= 9999 && time.to_s(format) == padded_raw
               return JSON::Any.new(format_rfc3339(time))
             end
           rescue Time::Format::Error | Time::Error | ArgumentError
@@ -291,6 +294,23 @@ module Amber::Schema
         end
       else
         nil
+      end
+    end
+
+    # Writes each digit that stands alone as two digits: `1/5/2026` becomes
+    # `01/05/2026`.
+    private def self.pad_single_digits(text : String) : String
+      String.build(text.bytesize + 4) do |io|
+        previous_is_digit = false
+        reader = Char::Reader.new(text)
+        while reader.has_next?
+          char = reader.current_char
+          next_char = reader.next_char
+          is_digit = char.ascii_number?
+          io << '0' if is_digit && !previous_is_digit && !next_char.ascii_number?
+          io << char
+          previous_is_digit = is_digit
+        end
       end
     end
 

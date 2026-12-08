@@ -138,6 +138,18 @@
   declared response schema types including `q=0` and defaults to the declared
   media type such as `application/cbor` when `Accept` is omitted or blank; and
   file fields declaring only `min_size:` now run `FileUploadValidator`.
+  - A `Time` field still accepts dates without leading zeros (`1/5/2026`).
+  - Upgrade notes:
+    - `format: "date"` accepted `2026-1-5`, which is now a validation error;
+      send `2026-01-05`.
+    - A `Time` field given a date and time with a `T` and no zone
+      (`2026-01-15T10:30:00`) kept only the date, at midnight. That is now a
+      validation error; send `2026-01-15T10:30:00Z` or an offset.
+    - A `Time` field read `2026-01-15 10:30:00 +0200` as 10:30 UTC and now
+      reads it as 08:30 UTC.
+    - `respond_with` answered 200 with JSON when `Accept` named no type the
+      response schema offers, and now answers 406.
+
   Thanks to @renich (#1625).
 
 - **Schema DSL, typed collection getters, conditional branches, and response
