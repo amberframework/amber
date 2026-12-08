@@ -40,7 +40,7 @@ Open <http://localhost:3000> for your first page, and `/pets` for the feature yo
 > **Amber 2.0.0-beta.20 is a beta.** Use it to try Amber and for new projects that can take breaking changes. Wait for the final release before you run production on it.
 > A new app can start one beta behind: [get the newest one](docs/getting-started.md#create-the-application).
 
-[Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md)
+[Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md) · [Help build Amber](#help-build-amber)
 
 <img src="docs/brand/first-page.svg" width="100%" alt="The first page of a new Amber app in a browser. It says: Your new idea starts here. A card lists the first edits to make.">
 
@@ -106,7 +106,7 @@ A bad request never reaches your code:
 </picture>
 </p>
 
-Measured December 4, 2026 with 2.0.0&#8209;beta.17: the app `amber new --tls` makes, on DigitalOcean's smallest server (1 vCPU, 512 MB), with TLS 1.3 and 16 connections. Each bar is the median run. [Method, ranges and every result](benchmarks/digitalocean/round28/AC6/RESULTS.md), including where Amber loses.
+Measured December 4, 2026, on a development build from after beta.17: the app `amber new --tls` makes, plus two test endpoints, on DigitalOcean's smallest server (1 vCPU, 512 MB), with TLS 1.3 and 16 connections. Each bar is the median run. [Method, ranges and every result](benchmarks/digitalocean/round28/AC6/RESULTS.md), including where Amber loses.
 
 ## Meet the crew
 
@@ -128,12 +128,25 @@ Your coding agent can join too. Every new app comes with Amber's guides and conn
 
 <img src="docs/brand/icon-read.svg" width="22" height="22" align="top" alt="">&nbsp; **Read:** [Amber V2 documentation](https://amberframework.org/docs/v2)
 
-<img src="docs/brand/icon-build.svg" width="22" height="22" align="top" alt="">&nbsp; **Build:** [Contributing guide](.github/CONTRIBUTING.md), with pull requests to `v2-dev`
+<img src="docs/brand/icon-build.svg" width="22" height="22" align="top" alt="">&nbsp; **Build:** [Help build Amber](#help-build-amber), or see the [project board](https://github.com/orgs/amberframework/projects/6)
 
 <img src="docs/brand/icon-manners.svg" width="22" height="22" align="top" alt="">&nbsp; **Our manners:** [Code of conduct](.github/CODE_OF_CONDUCT.md) and [Amber's philosophy](.github/AMBER_PHILOSOPHY.md)
 
 > [!CAUTION]
 > **Found a security problem?** [Report it privately](https://github.com/amberframework/amber/security/advisories/new), so it can be fixed before it is public.
+
+### Help build Amber
+
+People and agents follow the same steps. Start with [AGENTS.md](AGENTS.md) (nine rules, one screen), then follow the skill for the step you are on:
+
+| When | Skill to follow | File |
+|---|---|---|
+| Before you open an issue | file-issue | [`.claude/skills/file-issue/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/file-issue/SKILL.md) |
+| Before you write code for an issue | take-work | [`.claude/skills/take-work/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/take-work/SKILL.md) |
+| Before you ask for review | prepare-pull-request, then pre-review | [`.claude/skills/prepare-pull-request/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/prepare-pull-request/SKILL.md), [`.claude/skills/pre-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/pre-review/SKILL.md) |
+| When you review a pull request | code-review, then re-review after each push | [`.claude/skills/code-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/code-review/SKILL.md), [`.claude/skills/re-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/re-review/SKILL.md) |
+
+Each skill is a plain Markdown file: a person reads it as a checklist, and an agent loads it as instructions. The full process is in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 <details>
 <summary><b>I have an Amber 1.x app</b></summary>
@@ -174,7 +187,7 @@ Then run `shards install` and follow [routing](docs/guides/routing.md) and [conf
 
 Amber is built and maintained by [crimson-knight](https://github.com/crimson-knight) and [AgentC Consulting](https://agentc.consulting), with recent help from [renich](https://github.com/renich) and [tcoatswo](https://github.com/tcoatswo).
 
-Thanks to [everyone who has contributed](https://github.com/amberframework/amber/graphs/contributors) since 2017. [Come build with us](.github/CONTRIBUTING.md).
+Thanks to [everyone who has contributed](https://github.com/amberframework/amber/graphs/contributors) since 2017. [Come build with us](#help-build-amber).
 
 [MIT license](LICENSE)
 

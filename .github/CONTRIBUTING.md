@@ -1,125 +1,131 @@
 # Contributing to Amber
 
-First thank you for taking the time to contribute and making our community great!
+Thank you for helping. Amber V2 work targets the `v2-dev` branch; Amber 1.x (`master`) takes only fixes that stop existing apps from compiling or running. Everyone, person or agent, follows the same steps below. Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Amber is an open source project and we love to receive contributions from our community — you! The following is a set of guidelines for contributing to Amber, which are hosted in the Amber Framework on GitHub.
+Each step has a skill to follow, a Markdown file a person reads as a checklist and an agent loads as instructions:
 
-Following these guidelines helps to communicate that you respect the time of the developers managing and developing this open source project. In return, they should reciprocate that respect in addressing your issue, assessing changes, and helping you finalize your pull requests. These are just guidelines, not rules. Use your best judgment, and feel free to propose changes to this document in a pull request.
+| When | Skill to follow | File |
+|---|---|---|
+| Before you open an issue | file-issue | [`.claude/skills/file-issue/SKILL.md`](../.claude/skills/file-issue/SKILL.md) |
+| Before you write code for an issue | take-work | [`.claude/skills/take-work/SKILL.md`](../.claude/skills/take-work/SKILL.md) |
+| Before you ask for review | prepare-pull-request, then pre-review | [`.claude/skills/prepare-pull-request/SKILL.md`](../.claude/skills/prepare-pull-request/SKILL.md), [`.claude/skills/pre-review/SKILL.md`](../.claude/skills/pre-review/SKILL.md) |
+| When you review a pull request | code-review, then re-review after each push | [`.claude/skills/code-review/SKILL.md`](../.claude/skills/code-review/SKILL.md), [`.claude/skills/re-review/SKILL.md`](../.claude/skills/re-review/SKILL.md) |
 
-### Table of contents
+## Before you start
 
-[What should I know before I get started?](#what-should-i-know-before-i-get-started)
+Questions and early feature ideas go to [GitHub Discussions](https://github.com/amberframework/amber/discussions); open an issue once there is a defect or an agreed change.
 
-  * [Code of Conduct](./CODE_OF_CONDUCT.md)
-  * [Ground Rules](#ground-rules)
+1. Every change starts from an issue. If none exists, open one in the shape below and wait for a maintainer to confirm it on the issue before opening a pull request. A typo or a broken link needs no issue: write `No issue: <why>` in the description.
+2. Read the issue, every comment on it, and its Development panel (linked pull requests). Search open pull requests for `#N`: `gh pr list -R amberframework/amber --search "#N"`.
+3. If someone has claimed it, or an open pull request already fixes it, pick another issue, or ask on the issue whether they want help.
+4. Do steps 2 and 3 again just before you open your pull request. Two people fixing one bug wastes both their time.
 
-[How Can I Contribute?](#how-can-i-contribute)
+## How work is stated
 
-  * [How to report a bug](#how-to-report-a-bug)
-  * [How to suggest a feature or enhancement](#how-to-suggest-a-feature-or-enhancement)
-  * [Your First Contribution](#your-first-contribution)
-  * [Pull Requests](#pull-requests)
+An issue nobody opens has failed, however accurate it is. An issue that someone with no history in the project can pick up is short, in this order:
 
-[Style Guides](#style-guides)
+1. **What is wrong**: the symptom a user would recognize, in two or three sentences. A bug adds steps to reproduce, the expected result, the actual result, and the Amber, Crystal and operating system versions.
+2. **What we found**: a short list, each line with a file and line.
+3. **The open question**, when there is one: in bold, on its own line, then one sentence on why it is the question.
+4. **What done looks like**: checks a contributor can run, each a spec name or a command with its expected result. These checks are the test; nobody tests it separately.
+5. **One warning** for the trap, and **one note on scope** that says where the attachment is.
 
-  * [Coding Style Guides](#coding-style-guides)
-  * [Documenting code](#documenting-code)
-  * [Spec Guides](#spec-guides)
+Everything else (links, logs, traces, line-by-line evidence, decisions already made) goes in a companion for agents, folded in a `<details>` block at the end of the body, or in a file attached to the issue when it is long. Mark every type, method, file and command as code. Whoever takes the issue sizes it (the take-work skill); sizing never stands in the way of a claim. An issue with several separate defects gets a task list, one line per defect; each line is ticked with the pull request number that fixes it.
 
-## What should I know before I get started?
-### Ground Rules
+## Claiming and releasing work
 
-Be a law abiding contributor!
+Work moves through four states, shown on the issue and its pull request: **Ready** (open and confirmed by a maintainer, with no assignee and no `claimed` label), **Claimed**, **In review** and **Done**.
 
-This project adheres to the Contributor Covenant [CODE OF CONDUCT](https://github.com/amberframework/amber/blob/master/.github/CODE_OF_CONDUCT.md). By participating, you are expected to uphold this code. Please report unacceptable behavior to [gitter channel](https://gitter.im/amberframework/amber)
+- **Claim:** comment `/claim` on a line of its own on the issue (add "branch `fix/N-short-name`" on the next line if you like). A maintainer assigns you, or adds the `claimed` label when GitHub will not let us assign you; the issue is now **Claimed**. Claim one item of a multi-item issue by naming it in the same comment.
+- **Show progress:** open a draft pull request with `Closes #N` at your first commit. It appears on the issue at once, so nobody starts the same work.
+- **In review:** mark the pull request ready for review; the work is now **In review**. It is **Done** when the pull request merges.
+- **Release:** comment `/release` on a line of its own when you stop. A maintainer removes the assignee and the `claimed` label, and the issue is **Ready** again. Your branch stays, and the next person may build on it with credit.
+- **Stale claims:** after 7 days with no commit or comment, a maintainer asks on the issue whether you are still working on it. After 7 more days with no answer, the issue goes back to **Ready** with a note. Nobody takes over a claim without that question asked in public first.
 
-## How Can I Contribute
+## Sizing
 
-### How to report a bug
+A size measures how much is unknown and how much can go wrong, not hours. It is the count of "yes" answers to the questions below (sizing rubric version 1). Each answer cites evidence (the issue, a file, a pull request) or says "unknown"; never guess.
 
-This section guides you through submitting a bug report for Amber. Following these guidelines helps maintainers and the community understand your report, reproduce the behavior, and find related reports.
+| # | Question | Past amber changes it would have flagged |
+|---|---|---|
+| 1 | Does the change need a release of another repository first (Mica, Beryl, Crystal)? | #1538 closed unmerged waiting for mica#62; #1576 and #1578 waited on Mica and Beryl releases |
+| 2 | Does the issue hold more than one separate defect? | #1571 (four items) was fixed twice, in #1591 and #1594; one item of #1564 was fixed inside #1585 unnoticed; #1565 needed #1583 and then #1589 |
+| 3 | Does correctness depend on timing, fibers or concurrent connections? | the stress spec #1544 added failed on macOS until #1573; #1532 needed #1533 after review |
+| 4 | Can the result differ by Crystal version or operating system? | #1434 (beta.7 did not compile on Crystal 1.20); #1592 failed on Crystal 1.20.0; #1533 reads different TCP state numbers on Linux and macOS |
+| 5 | Does it change behavior that generated apps or other shards rely on (a public method, a default, amber_cli's templates)? | #1595 changed which body an action writes; #1546 depends on the pipeline amber_cli generates; #1461 (an environment setting not applied) |
+| 6 | Does it touch a path listed in [SECURITY.md](../SECURITY.md) as always reviewed? | #1580 (eleven fixes across 74 files) |
+| 7 | Is the smallest or largest valid value of some input undecided? | #1584 (a sixth format overflowed a `UInt16`); #1582 (`q=0` and version bounds) |
+| 8 | Does it change state that outlives one request (class variables, pools, shared buffers, router scopes)? | #1552 and #1585 (shared mutable `Scope`); #1529 (request slots and cross-request safety fixes) |
 
-**Before Submitting A Bug Report**
+Yes count to points: 0 is **1**, 1 is **2**, 2 is **3**, 3 is **5**, 4 is **8**, 5 or more is **13**. Sizing never stands in the way of a claim: whoever takes the issue sizes it, claims it, and at 8 or 13 proposes a split in the same comment.
 
-Before creating bug reports, please check this list as you might find out that you don't need to create one. When you are creating a bug report, please include as many details as possible. Fill out the required template, the information it asks for helps us resolve issues faster.
+Post the answers as one comment on the issue, ending with `Sizing rubric v1: N points`. When a change sized small turns out hard, say on the issue which question should have been a yes; that is how the questions improve. A new rubric version is replayed on past issues before it is used, and old scores keep the version they were made with.
 
-**How Do I Submit A (Good) Bug Report?**
+## How review works
 
-Bugs are tracked as [GitHub issues](https://github.com/amberframework/amber/issues). After you've determined the cause of the bug, create an issue and provide the following information by filling in the template.
+Every pull request is reviewed the same way, whoever wrote it.
 
-**A good bug report**
+- **CI on the pull request is the proof.** A result that ran only on the author's machine counts as unverified, and the description labels it so. If CI does not run a check the change depends on, adding that CI job is part of the change. Three contribution checks (new specs fail on the parent commit, every spec file runs in some CI job, the description's sections and file list match the diff) arrive as CI jobs in a follow-up pull request; until then, new specs failing on the parent commit is advisory: the reviewer checks it by reading, or in a sandbox without credentials, and writes "not run" otherwise. The reviewer checks the other two by reading, and a description that does not match the diff blocks a merge today. The absence of these CI jobs is not a missing CI check.
+- **The rules are data.** The review applies [`docs/contributing/review_rules.yml`](../docs/contributing/review_rules.yml) and writes which `rules_version` it applied. Rules with a pattern are checked by the scan in the pre-review skill (amber-lsp will check them once it reads this file); rules with kind `builtin` use amber-lsp's own rules; rules marked `judgment` are checked by the reviewer.
+- **The review states** the commit it read, a verdict (APPROVED or NEEDS CHANGES), each finding as MAJOR or MINOR, and the rules version.
+- **Re-review** judges each MAJOR again against the new commits, and reviews whatever else the new commits changed.
 
-* Contains the information needed to reproduce and fix problems
-* Is an efficient form of communication for both bug reporter and bug receiver
-* Is resolved as fast as possible
-* Is sent to the person in charge
-* Establishes a common ground of collaboration
+**MAJOR** (the pull request does not merge until it is fixed):
 
-Explain the problem and include additional details to help maintainers reproduce the problem:
+- A rule in `review_rules.yml` with `review_severity: MAJOR` and `enforced_from: enforced`, matched on a line the change adds or modifies.
+- A failing or missing CI check.
+- Something listed under "What done looks like" on the issue that the change does not do.
+- Work that can get stuck with no recovery: a job, fiber or connection that can stop without reaching success or a visible failure.
+- A claim in the description that the diff contradicts (a file in "Files in reading order" the diff does not change, "no behavior change" with changed behavior).
+- A change to a public method, setting or default with no upgrade note (a sentence stating the old behavior and the new one, in the description, the CHANGELOG, or a guide the change updates). Advisory for now: see the next section.
+- A change to a path SECURITY.md lists without a maintainer's recorded approval. Such a change merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](../MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is a listed maintainer who wrote the change by hand, or an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head. A maintainer's own hand-written change is approved the same way as their agent's.
 
-* Use a clear and descriptive title for the issue to identify the problem.
-* Describe the exact steps which reproduce the problem in as many details as possible. For example, start by explaining how you started Amber, e.g. which command exactly you used in the terminal, or how you started Amber otherwise. When listing steps, don't just say what you did, but explain how you did it. For example, if you moved the cursor to the end of a line, explain if you used the mouse, or a keyboard shortcut or an Amber command, and if so which one?
-* Provide specific examples to demonstrate the steps. Include links to files or GitHub projects, or copy/pasteable snippets, which you use in those examples. If you're providing snippets in the issue, use Markdown code blocks.
-* Describe the behavior you observed after following the steps and point out what exactly is the problem with that behavior.
-* Explain which behavior you expected to see instead and why.
-* Include screenshots and animated GIFs which show you following the described steps and clearly demonstrate the problem. If you use the keyboard while following the steps, record the GIF with the Keybinding Resolver shown. You can use this tool to record GIFs on macOS and Windows, and this tool or this tool on Linux.
-* If the problem is related to performance, include a CPU profile capture and a screenshot with your report.
-* If the problem wasn't triggered by a specific action, describe what you were doing before the problem happened and share more information using the guidelines below.
+**MINOR** (fix it in this pull request or file an issue for it):
 
-### How to suggest a feature or enhancement
+- A rule match on a line the change did not touch.
+- Wording of doc comments and messages; naming that reads correctly but could read better.
+- Style the formatter does not decide (a `class` that could be a `struct` or `record`, a `.try` chain that a named local would make clearer, eager string building in a log call).
 
-This section guides you through submitting an enhancement suggestion for Amber, including completely new features and minor improvements to existing functionality. Following these guidelines helps maintainers and the community understand your suggestion and find related suggestions.
+**Never a MINOR**, however small or however labeled (an item that is advisory today, listed in the next section, is reported as advisory until it starts blocking):
 
-Before creating enhancement suggestions, please check this list as you might find out that you don't need to create one. When you are creating an enhancement suggestion, please include as many details as possible. Fill in the template, including the steps that you imagine you would take if the feature you're requesting existed.
+- An unmet item of "What done looks like", even one called a follow-up. Only the issue's author or a maintainer removes an item, by editing the issue.
+- A missing boundary test, or a new test that passes on the parent commit.
+- A deleted, skipped or loosened spec without a reason and a same-layer replacement.
+- An unpinned dependency or an action not pinned to a commit SHA.
+- A finding on a line the change adds or modifies in a path SECURITY.md lists as always reviewed. (A rule match on an untouched line there stays MINOR, as everywhere.)
 
-**Before Submitting An Enhancement Suggestion**
- * Check if there's already a shard which provides that enhancement.
- * Perform a cursory search to see if the enhancement has already been suggested. If it has, add a comment to the existing issue instead of opening a new one.
+## What blocks a merge today, and what starts blocking later
 
-**How Do I Submit A (Good) Enhancement Suggestion?**
+Every review lists both groups. Only the first group can stop a merge. The second group is reported in its own "Advisory (will start blocking)" section with its own count, so you can fix those items now, before they block.
 
-Enhancement suggestions are tracked as GitHub issues. After you've determined which repository your enhancement suggestion is related to, create an issue on that repository and provide the following information:
+**Blocks a merge today:**
 
-* Use a clear and descriptive title for the issue to identify the suggestion.
-* Provide a step-by-step description of the suggested enhancement in as many details as possible.
-* Provide specific examples to demonstrate the steps. Include copy/pasteable snippets which you use in those examples, as Markdown code blocks.
-* Describe the current behavior and explain which behavior you expected to see instead and why.
-* Include screenshots and animated GIFs which help you demonstrate the steps or point out the part of Amber which the suggestion is related to. You can use this tool to record GIFs on macOS and Windows, and this tool or this tool on Linux.
-* Explain why this enhancement would be useful to most Amber users and isn't something that can or should be implemented as a community package.
-* List some other text editors or applications where this enhancement exists.
-* Specify which version of Amber you're using. You can get the exact version by running Amber -v in your terminal, or by starting Amber and running the Application: About command from the Command Palette.
-* Specify the name and version of the OS you're using.
+- Reading the issue and its comments, and claiming the work, before you start, when the change has an issue.
+- A complete description: every section of the template filled, and the file list and Scope matching the diff.
+- One concern per pull request, merging cleanly into `v2-dev`.
+- Every CI job on the pull request passing, and the changed code run by CI.
+- A golden test for each changed behavior, run through the real code.
+- A reason and a same-layer replacement for every deleted, skipped or loosened spec.
+- Every item under "What done looks like" on the issue done.
+- A cap or a reachable removal for every collection that a recurring path appends to, with a drain that raises when it cannot drain.
+- `shard.yml` holding package facts only; application and feature settings live in the application's configuration.
+- Dependencies pinned to an exact version with a checksum, and CI actions pinned to a commit SHA.
+- A maintainer's recorded approval of any change to a path SECURITY.md lists ([MAINTAINERS.md](../MAINTAINERS.md) names the maintainers).
 
-### Your First Contribution
+**Starts blocking later.** Each rule says when, in its `becomes_enforced_when` field:
 
-Unsure where to begin contributing to Amber? You can start by looking through these beginner and help-wanted issues:
+- New specs fail on the parent commit: once the CI job that checks it (it arrives in a follow-up pull request) runs on every pull request and is green on `v2-dev`.
+- No unreachable code: once a CI job running `crystal tool unreachable` (a later pull request) runs on every pull request and is green on `v2-dev`.
+- No whole-list search on a path that runs repeatedly: once amber-lsp reports it and that check is green on `v2-dev`, or the project lead switches it on. Judged only on the lines a pull request adds or changes.
+- One release after the rules land, judged only on the lines a pull request adds or changes: doc comments on public API; full type signatures on public methods; upgrade notes; boundary tests at both edges and one step outside, with the specific error asserted, operation-breaking boundaries first, and one failing spec per field; no `not_nil!` to drop nil; no query per row.
+- Review aids with no switch date yet: clean commits whose subjects name the issue, callers of changed code covered by specs, and a small model reading the change correctly.
 
-Beginner issues - issues which should only require a few lines of code, and a test or two.
-Help wanted issues - issues which should be a bit more involved than beginner issues.
-Both issue lists are sorted by total number of comments. While not perfect, number of comments is a reasonable proxy for impact a given change will have.
+## Decisions
 
-### Pull Requests
+When a change makes a choice someone could re-argue later (a limit, a default, a trade-off), record it under [`docs/decisions/`](../docs/decisions/README.md) and link it from the pull request.
 
-* Fill in the required template
-* Document new code based on the [Documenting Code](https://crystal-lang.org/docs/conventions/documenting_code.html)
-* Include thoughtfully-worded, well-structured
-* End files with a newline.
-* Format your code with `crystal tool format`
-* Build `amber.min.js` executing `npm install && npm run build` if `amber.js` has been changed
-* Specs Styleguide
+## Style
 
-## Style Guides
-
-### Coding Style Guides
-
-* [Style Guide](https://crystal-lang.org/docs/conventions/coding_style.html)
-
-### Documenting code
-
-* [Documenting Code](https://crystal-lang.org/docs/conventions/documenting_code.html)
-
-### Spec Guides
-
-* Include thoughtfully-worded, well-structured Crystal specs in the `./spec` folder.
-* Treat `describe` as a noun or situation.
-* Treat `it` as a statement about state or how an operation changes state.
+- [Crystal coding style](https://crystal-lang.org/reference/latest/conventions/coding_style.html), enforced by `crystal tool format --check`.
+- [Documenting code](https://crystal-lang.org/reference/latest/conventions/documenting_code.html): every public type and method.
+- Specs live in `spec/`, mirroring `src/`. `describe` names a type or `"#method"`; `it` states what happens; boundary cases sit in contexts named `at the boundary: ...` and `just past the boundary: ...`.

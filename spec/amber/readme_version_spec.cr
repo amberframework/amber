@@ -10,7 +10,7 @@ describe "README.md" do
     current_version = YAML.parse(File.read(File.join(repository_path, "shard.yml")))["version"].as_s
     readme = File.read(File.join(repository_path, "README.md"))
 
-    list_of_named_versions = readme.scan(/\b2\.\d+\.\d+-(?:alpha|beta|rc)\.\d+\b/).map(&.[0]).uniq!
+    list_of_named_versions = readme.scan(/\b2\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?\b/).map(&.[0]).uniq!
 
     list_of_named_versions.should eq([current_version])
   end
