@@ -68,7 +68,7 @@ Every pull request is reviewed the same way, whoever wrote it.
 - Work that can get stuck with no recovery: a job, fiber or connection that can stop without reaching success or a visible failure.
 - A claim in the description that the diff contradicts (a file in "Files in reading order" the diff does not change, "no behavior change" with changed behavior).
 - A change to a public method, setting or default with no upgrade note (a sentence stating the old behavior and the new one, in the description, the CHANGELOG, or a guide the change updates). Advisory for now: see the next section.
-- A security-sensitive path changed without a maintainer's review: a GitHub review, or a comment giving a verdict on the change, from a maintainer other than the author.
+- A change to a path SECURITY.md lists without a maintainer's recorded approval. Such a change merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](../MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head.
 
 **MINOR** (fix it in this pull request or file an issue for it):
 
@@ -99,7 +99,7 @@ Every review lists both groups. Only the first group can stop a merge. The secon
 - Every item under "What done looks like" on the issue done.
 - `shard.yml` holding package facts only; application and feature settings live in the application's configuration.
 - Dependencies pinned to an exact version with a checksum, and CI actions pinned to a commit SHA.
-- A maintainer's review of any change to a path SECURITY.md lists.
+- A maintainer's recorded approval of any change to a path SECURITY.md lists ([MAINTAINERS.md](../MAINTAINERS.md) names the maintainers).
 
 **Starts blocking later.** Each rule says when, in its `becomes_enforced_when` field:
 

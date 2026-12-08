@@ -5,7 +5,7 @@ description: Load when you are asked to review someone's pull request to an ambe
 
 # code-review
 
-Skill version: 4
+Skill version: 5
 Stage 4 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The reviewer runs it. It reuses pre-review step 3 (the rule scan). Rely on the project's CI for build and spec results: read the code, the diff and the CI logs, and do not build or run the pull request on your own machine. When you want to build or run someone else's pull request (a spec you write, the fail-on-parent run, a failing input), do it only inside a disposable container or VM that holds no GitHub token, SSH key or other credential, because compiling Crystal runs the code's macros, so building a pull request runs its author's programs as you.
 
@@ -16,7 +16,7 @@ The reviewer runs it. It reuses pre-review step 3 (the rule scan). Rely on the p
 - The issue it closes (the number after `Closes #` in the body): take-work step 1's command, for "What done looks like".
 - `docs/contributing/review_rules.yml`: top-level `rules_version` (`grep -m1 '^rules_version:'`) and `untouched_code_severity`; for each rule `id`, `title`, `enforced_from`, `becomes_enforced_when`, `lines_judged`, `applies_to`, `exclude_from`, `check` (all keys), `review_severity`, `why`, `source`, `exceptions`, `examples.good`, `examples.bad`.
 - `.github/CONTRIBUTING.md`, "How review works": the MAJOR list, the MINOR list and the "Never a MINOR" list; and "What blocks a merge today, and what starts blocking later": which review items that are not rules are advisory today.
-- `SECURITY.md`, "Paths that always get a maintainer's review".
+- `SECURITY.md`, "Paths that always get a maintainer's review"; `MAINTAINERS.md`, the list of maintainers.
 
 ## Steps
 
@@ -32,7 +32,7 @@ UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print 
    ```
 2. Find the base. Open pull request: `BASE=$(git merge-base $UPSTREAM/v2-dev $HEAD_SHA)`. Merged pull request: `BASE=$(git merge-base $HEAD_SHA <mergeCommit>^1)`, the target as it stood before the merge. Then `git diff --stat $BASE $HEAD_SHA` and `git log --oneline $BASE..$HEAD_SHA`. Read from a scratch checkout of the head (`git worktree add ${TMPDIR:-/tmp}/review-$PR $HEAD_SHA`) so your own branch stays untouched; reading files does not run them, so build nothing there.
 3. Read the issue. Each item under "What done looks like" (an older issue without that heading: each item of its expected-result list, saying so in the row) (or each task-list item this pull request names) becomes one criteria row: done (PASS, with the spec that shows it) or not done (MAJOR).
-4. When any changed file is on a path SECURITY.md lists, write the threat model before any finding: who the attacker is (for Amber, usually a remote client who controls request headers, cookies, bodies, uploads and WebSocket frames), what they control, and what they must not gain. Judge security findings only inside that model. Add the row "Maintainer review (SECURITY.md path)": PASS when a maintainer other than the author left a GitHub review, or a comment that gives a verdict on the change (`gh pr view $PR -R $REPO --json reviews,comments`, author association `MEMBER` or `OWNER`); MAJOR when neither exists.
+4. When any changed file is on a path SECURITY.md lists, write the threat model before any finding: who the attacker is (for Amber, usually a remote client who controls request headers, cookies, bodies, uploads and WebSocket frames), what they control, and what they must not gain. Judge security findings only inside that model. Add the row "Maintainer approval (SECURITY.md path)": PASS when a maintainer named in `MAINTAINERS.md` left an approving GitHub review of the head, or, when the author is an agent working under a maintainer's account, that maintainer left a comment on the pull request approving it that names the reviewed head SHA, alongside an independent review of that head (`gh pr view $PR -R $REPO --json reviews,comments`); MAJOR when neither exists. Your own review is the independent review, never the approval.
 5. Apply the rules. Pick them by pre-review step 2 and scan by pre-review step 3, using `$BASE` and `$HEAD_SHA` in place of `HEAD`. One criteria row per rule that applies:
    - a rule with `enforced_from: enforced`: a match on a line the pull request adds or modifies takes the rule's `review_severity`; a match on a line it did not touch takes `untouched_code_severity`;
    - a rule with `enforced_from: advisory`: a match on a line the pull request adds or modifies is ADVISORY (never MAJOR or MINOR), listed under "Advisory (will start blocking)" with the rule's `becomes_enforced_when`; a rule with a `lines_judged` field is not judged on lines the pull request did not touch;
@@ -56,7 +56,7 @@ The Category column names the kind of each row (`test`, `api`, `anti-pattern`, `
 
 ```text
 # Review: <REPO>#<PR> "<title>"
-Skill version: 4
+Skill version: 5
 Rules version: <rules_version>
 Reviewed commit: <full SHA>
 Base: <target branch> at <full SHA>
