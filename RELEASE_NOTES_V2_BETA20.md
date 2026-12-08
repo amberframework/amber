@@ -17,7 +17,7 @@ Read the entries marked "Upgrade note" and "Changed" before you upgrade.
   [release notes](https://github.com/amberframework/beryl/releases/tag/v0.2.10).
   Mica 0.10.2: a small HTTP/2 response takes 4 fewer locks, and a received
   DATA frame on the stream used last skips the stream table. Grant 0.31.1
-  and crystal-mysql 0.21.1 pin the same releases.
+  pins the same two releases, and crystal-mysql 0.21.1 the same Beryl.
 
 - **Routing allocates 80 bytes less per request (#1608).** The check that a
   request's method is uppercase ASCII letters, added in 2.0.0-beta.19, reads
@@ -103,14 +103,18 @@ Read the entries marked "Upgrade note" and "Changed" before you upgrade.
   reports the later ones as `Duplicate`. A constraint that rejects a request
   is asked once.
 
-- **`context.format` and schema responses read `Accept` as `respond_with`
-  does (#1560).** `MimeTypes.get_request_format` answers `"html"` for `*/*`
-  or a type with no known extension (it returned `nil`), and its return type
-  is `String`. In a schema response, a range with a parameter the format is
-  not sent with counts only when no other range matches, and plain decimal
-  weights are read to three places. A weight above 0 always accepts the
-  type there. `respond_with` with a block strips all whitespace around
-  ranges.
+- **Schema responses read `Accept` as `respond_with` does, and
+  `context.format` always has an answer (#1560).**
+  `MimeTypes.get_request_format` still goes by the first media range. It
+  answers `"html"` when that is `*/*` or a type with no known extension (it
+  returned `nil`), and its return type is `String`. In a schema response, a
+  range with a parameter the format is not sent with counts only when no
+  other range matches, and plain decimal weights are read to three places. A
+  weight above 0 always accepts the type there. `respond_with` with a block
+  strips all whitespace around ranges.
+  - Upgrade note: code that tested `context.format` for `nil` tests for
+    `"html"`. A schema response to
+    `Accept: application/cbor;level=1, */*;q=0.5` is now JSON (it was CBOR).
 
 - **`Settings#app_config=` reaches `Amber::Jobs` (#1565).** It rebuilds
   `Amber::Jobs.configuration` from the `jobs:` section it is given, and
@@ -119,7 +123,12 @@ Read the entries marked "Upgrade note" and "Changed" before you upgrade.
   with. `Settings#jobs` returns `Amber::Jobs.configuration`.
   `polling_interval_seconds` and `scheduler_interval_seconds` accept whole
   numbers, and an infinite or oversized interval raises
-  `ConfigurationError`.
+  `ConfigurationError`. The HTTP/2 and request slots settings in seconds
+  also accept a YAML alias (`*interval`) and digit separators (`1_000.5`).
+  - Upgrade note: assigning `app_config` replaces jobs settings made earlier
+    in code, so call `Amber::Jobs.configure` after it. A config with no
+    `jobs:` section and default `jobs` values leaves the jobs configuration
+    as it is.
 
 ## Upgrading
 
@@ -127,7 +136,7 @@ Read the entries marked "Upgrade note" and "Changed" before you upgrade.
    `version: 2.0.0-beta.20`. Remove the `commit:` line: when both are
    present, Minecart uses the commit and the app stays on the old release.
 2. Move `grant` (`github: crimson-knight/grant`) to
-   `commit: @GRANT_COMMIT@ # v0.31.1`.
+   `commit: 702e1c5b59ae18a11d4d0a853c274eab8baa758c # v0.31.1`.
 3. If the app lists `mica` or `beryl` itself, set them to Amber's exact
    versions, `0.10.2` and `0.2.10`.
 4. Run `minecart update amber grant`. A MySQL app first moves `mysql` too
@@ -143,7 +152,7 @@ Read the entries marked "Upgrade note" and "Changed" before you upgrade.
 moves to [crystal-mysql 0.21.1](https://github.com/crimson-knight/crystal-mysql/releases/tag/v0.21.1)
 in the same step as this beta. In `shard.yml`, pin `mysql`
 (`github: crimson-knight/crystal-mysql`) to
-`commit: @MYSQL_COMMIT@ # v0.21.1`.
+`commit: a7f8bf8ca865783a8a8faa7c207ab5a13a2d09ee # v0.21.1`.
 
 ## Credit
 

@@ -129,12 +129,14 @@ amber watch
 
 Amber CLI 2.0.22 still writes `2.0.0-beta.19` into the generated `shard.yml`;
 the CLI release that pins this beta changes that. To use this beta
-now, replace `amber`'s `commit:` line with the `version:` below, run
-`minecart update amber grant`, and check that `shard.lock` lists `amber` at
-`2.0.0-beta.20`. Remove the `commit:` line: when both are present, Minecart
-uses the commit and the app stays on the old release. Grant moves to 0.31.1
-and, in a MySQL app, crystal-mysql to 0.21.1 in the same step, as
-[Upgrading](RELEASE_NOTES_V2_BETA20.md#upgrading) in the release notes shows.
+now, replace `amber`'s `commit:` line with the `version:` below and move
+`grant` to the 0.31.1 commit given under
+[Upgrading](RELEASE_NOTES_V2_BETA20.md#upgrading) in the release notes. Then
+run `minecart update amber grant`, and check that `shard.lock` lists `amber`
+at `2.0.0-beta.20`. Remove `amber`'s old `commit:` line: when both are
+present, Minecart uses the commit and the app stays on the old release. A
+MySQL app also moves `mysql` to the 0.21.1 commit first, and runs
+`minecart update amber grant mysql`.
 
 ```yaml
 dependencies:
