@@ -24,6 +24,19 @@ See the [beta installation guide](docs/beta-installation.md) for supported
 platforms and an end-to-end verification procedure, or the
 [migration guide](docs/migration-guide.md) when upgrading an Amber 1.x app.
 
+## Contributing, opening an issue, or picking up work
+
+People and agents follow the same steps. Start with [AGENTS.md](AGENTS.md) (nine rules, one screen), then follow the skill for the step you are on:
+
+| When | Skill to follow | File |
+|---|---|---|
+| Before you open an issue | file-issue | [`.claude/skills/file-issue/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/file-issue/SKILL.md) |
+| Before you write code for an issue | take-work | [`.claude/skills/take-work/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/take-work/SKILL.md) |
+| Before you ask for review | prepare-pull-request, then pre-review | [`.claude/skills/prepare-pull-request/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/prepare-pull-request/SKILL.md), [`.claude/skills/pre-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/pre-review/SKILL.md) |
+| When you review a pull request | code-review, then re-review after each push | [`.claude/skills/code-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/code-review/SKILL.md), [`.claude/skills/re-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/re-review/SKILL.md) |
+
+Each skill is a plain Markdown file: a person reads it as a checklist, and an agent loads it as instructions. The full process is in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
+
 **Amber** is a web application framework written in [Crystal](https://crystal-lang.org/) inspired by Kemal, Rails, Phoenix, Flutter and other popular application frameworks.
 
 The original purpose of Amber was not to create yet another framework, but to take advantage of the beautiful Crystal language capabilities and provide engineers and the Crystal community with an efficient, cohesive, well maintained web framework that embraces the language philosophies, conventions, and guidelines.
@@ -161,20 +174,13 @@ Use Amber badge
 
 Contributing to Amber can be a rewarding way to learn, teach, and build experience in just about any skill you can imagine. You don’t have to become a lifelong contributor to enjoy participating in Amber.
 
-Tracking issues? Check our [project board](https://github.com/orgs/amberframework/projects/1?fullscreen=true).
+Tracking issues? Check our [project board](https://github.com/orgs/amberframework/projects/6).
 
 Code Triage? Join us on [codetriage](https://www.codetriage.com/amberframework/amber).
 
 [![Open Source Contributors](https://www.codetriage.com/amberframework/amber/badges/users.svg)](https://www.codetriage.com/amberframework/amber)
 
-Amber is a community effort and we want You to be part of it. [Join Amber Community!](https://github.com/amberframework/amber/blob/master/.github/CONTRIBUTING.md)
-
-1. Fork it https://github.com/amberframework/amber/fork
-2. Create your feature branch `git checkout -b my-new-feature`
-3. Write and execute specs and formatting checks with `crystal spec` and `crystal tool format --check`
-4. Commit your changes `git commit -am 'Add some feature'`
-5. Push to the branch `git push origin my-new-feature`
-6. Create a new Pull Request
+Amber is a community effort and we want You to be part of it. How to open an issue, pick up work and get a pull request merged is at the top of this page, under "Contributing, opening an issue, or picking up work", and in full in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## Contributors
 

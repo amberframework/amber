@@ -1,7 +1,7 @@
-<!-- Keep every heading. Write "None" under a heading that has nothing. A CI check that reads these sections arrives in a follow-up pull request. -->
+<!-- Follow the skills in .claude/skills/ (https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/README.md): take-work before code, prepare-pull-request and pre-review before review. Keep every heading. Write "None" under a heading that has nothing. A CI check that reads these sections arrives in a follow-up pull request. -->
 
 ## Issue
-Closes #<!-- number -->. <!-- For an issue with several items, name the items this closes. -->
+Closes #<!-- number -->. <!-- An issue you claimed with /claim. For an issue with several items, name the items this closes. When no issue applies (a typo, a broken link), replace this line with: No issue: <why, in a few words> -->
 
 ## What
 <!-- One to three sentences naming the types, methods, pipes or settings this changes. -->

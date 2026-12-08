@@ -2,6 +2,15 @@
 
 Thank you for helping. Amber V2 work targets the `v2-dev` branch; Amber 1.x (`master`) takes only fixes that stop existing apps from compiling or running. Everyone, person or agent, follows the same steps below. Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
+Each step has a skill to follow, a Markdown file a person reads as a checklist and an agent loads as instructions:
+
+| When | Skill to follow | File |
+|---|---|---|
+| Before you open an issue | file-issue | [`.claude/skills/file-issue/SKILL.md`](../.claude/skills/file-issue/SKILL.md) |
+| Before you write code for an issue | take-work | [`.claude/skills/take-work/SKILL.md`](../.claude/skills/take-work/SKILL.md) |
+| Before you ask for review | prepare-pull-request, then pre-review | [`.claude/skills/prepare-pull-request/SKILL.md`](../.claude/skills/prepare-pull-request/SKILL.md), [`.claude/skills/pre-review/SKILL.md`](../.claude/skills/pre-review/SKILL.md) |
+| When you review a pull request | code-review, then re-review after each push | [`.claude/skills/code-review/SKILL.md`](../.claude/skills/code-review/SKILL.md), [`.claude/skills/re-review/SKILL.md`](../.claude/skills/re-review/SKILL.md) |
+
 ## Before you start
 
 Questions and early feature ideas go to [GitHub Discussions](https://github.com/amberframework/amber/discussions); open an issue once there is a defect or an agreed change.
@@ -13,23 +22,24 @@ Questions and early feature ideas go to [GitHub Discussions](https://github.com/
 
 ## How work is stated
 
-An issue that someone with no history in the project can pick up has four parts, in this order:
+An issue nobody opens has failed, however accurate it is. An issue that someone with no history in the project can pick up is short, in this order:
 
-1. **What is wrong**: the symptom a user would recognize, with the Amber and Crystal versions.
-2. **What we found**: the facts that changed the picture (the failing spec, the line, the measurement).
-3. **The open question**: written as a question, in bold, on its own line, then one sentence on why it is the question. Write "None" when the fix is clear.
-4. **What done looks like**: the specs that must pass and the behavior that must stay unchanged.
+1. **What is wrong**: the symptom a user would recognize, in two or three sentences. A bug adds steps to reproduce, the expected result, the actual result, and the Amber, Crystal and operating system versions.
+2. **What we found**: a short list, each line with a file and line.
+3. **The open question**, when there is one: in bold, on its own line, then one sentence on why it is the question.
+4. **What done looks like**: checks a contributor can run, each a spec name or a command with its expected result. These checks are the test; nobody tests it separately.
+5. **One warning** for the trap, and **one note on scope** that says where the attachment is.
 
-Keep the body short enough to read in one screen. Attach long detail (logs, traces, benchmark tables, design notes) as a file on the issue and link it. An issue with several separate defects gets a task list, one line per defect; each line is ticked with the pull request number that fixes it.
+Everything else (links, logs, traces, line-by-line evidence, decisions already made) goes in a companion for agents, folded in a `<details>` block at the end of the body, or in a file attached to the issue when it is long. Mark every type, method, file and command as code. Whoever takes the issue sizes it (the take-work skill); sizing never stands in the way of a claim. An issue with several separate defects gets a task list, one line per defect; each line is ticked with the pull request number that fixes it.
 
 ## Claiming and releasing work
 
 Work moves through four states, shown on the issue and its pull request: **Ready** (open and confirmed by a maintainer, with no assignee and no `claimed` label), **Claimed**, **In review** and **Done**.
 
-- **Claim:** comment on the issue: "Taking this, branch `fix/N-short-name`." A maintainer assigns you, or adds the `claimed` label when GitHub will not let us assign you; the issue is now **Claimed**. Claim one item of a multi-item issue by naming it.
+- **Claim:** comment `/claim` on a line of its own on the issue (add "branch `fix/N-short-name`" on the next line if you like). A maintainer assigns you, or adds the `claimed` label when GitHub will not let us assign you; the issue is now **Claimed**. Claim one item of a multi-item issue by naming it in the same comment.
 - **Show progress:** open a draft pull request with `Closes #N` at your first commit. It appears on the issue at once, so nobody starts the same work.
 - **In review:** mark the pull request ready for review; the work is now **In review**. It is **Done** when the pull request merges.
-- **Release:** comment "Releasing this" when you stop; a maintainer removes the assignee or the `claimed` label, and the issue is **Ready** again. Your branch stays, and the next person may build on it with credit.
+- **Release:** comment `/release` on a line of its own when you stop. A maintainer removes the assignee and the `claimed` label, and the issue is **Ready** again. Your branch stays, and the next person may build on it with credit.
 - **Stale claims:** after 7 days with no commit or comment, a maintainer asks on the issue whether you are still working on it. After 7 more days with no answer, the issue goes back to **Ready** with a note. Nobody takes over a claim without that question asked in public first.
 
 ## Sizing
@@ -47,7 +57,7 @@ A size measures how much is unknown and how much can go wrong, not hours. It is 
 | 7 | Is the smallest or largest valid value of some input undecided? | #1584 (a sixth format overflowed a `UInt16`); #1582 (`q=0` and version bounds) |
 | 8 | Does it change state that outlives one request (class variables, pools, shared buffers, router scopes)? | #1552 and #1585 (shared mutable `Scope`); #1529 (request slots and cross-request safety fixes) |
 
-Yes count to points: 0 is **1**, 1 is **2**, 2 is **3**, 3 is **5**, 4 is **8**, 5 or more is **13**. Split a 13 before anyone claims it, and look for a split at 8.
+Yes count to points: 0 is **1**, 1 is **2**, 2 is **3**, 3 is **5**, 4 is **8**, 5 or more is **13**. Sizing never stands in the way of a claim: whoever takes the issue sizes it, claims it, and at 8 or 13 proposes a split in the same comment.
 
 Post the answers as one comment on the issue, ending with `Sizing rubric v1: N points`. When a change sized small turns out hard, say on the issue which question should have been a yes; that is how the questions improve. A new rubric version is replayed on past issues before it is used, and old scores keep the version they were made with.
 
@@ -68,7 +78,7 @@ Every pull request is reviewed the same way, whoever wrote it.
 - Work that can get stuck with no recovery: a job, fiber or connection that can stop without reaching success or a visible failure.
 - A claim in the description that the diff contradicts (a file in "Files in reading order" the diff does not change, "no behavior change" with changed behavior).
 - A change to a public method, setting or default with no upgrade note (a sentence stating the old behavior and the new one, in the description, the CHANGELOG, or a guide the change updates). Advisory for now: see the next section.
-- A change to a path SECURITY.md lists without a maintainer's recorded approval. Such a change merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](../MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head.
+- A change to a path SECURITY.md lists without a maintainer's recorded approval. Such a change merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](../MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is a listed maintainer who wrote the change by hand, or an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head. A maintainer's own hand-written change is approved the same way as their agent's.
 
 **MINOR** (fix it in this pull request or file an issue for it):
 
@@ -97,6 +107,7 @@ Every review lists both groups. Only the first group can stop a merge. The secon
 - A golden test for each changed behavior, run through the real code.
 - A reason and a same-layer replacement for every deleted, skipped or loosened spec.
 - Every item under "What done looks like" on the issue done.
+- A cap or a reachable removal for every collection that a recurring path appends to, with a drain that raises when it cannot drain.
 - `shard.yml` holding package facts only; application and feature settings live in the application's configuration.
 - Dependencies pinned to an exact version with a checksum, and CI actions pinned to a commit SHA.
 - A maintainer's recorded approval of any change to a path SECURITY.md lists ([MAINTAINERS.md](../MAINTAINERS.md) names the maintainers).
@@ -105,6 +116,7 @@ Every review lists both groups. Only the first group can stop a merge. The secon
 
 - New specs fail on the parent commit: once the CI job that checks it (it arrives in a follow-up pull request) runs on every pull request and is green on `v2-dev`.
 - No unreachable code: once a CI job running `crystal tool unreachable` (a later pull request) runs on every pull request and is green on `v2-dev`.
+- No whole-list search on a path that runs repeatedly: once amber-lsp reports it and that check is green on `v2-dev`, or the project lead switches it on. Judged only on the lines a pull request adds or changes.
 - One release after the rules land, judged only on the lines a pull request adds or changes: doc comments on public API; full type signatures on public methods; upgrade notes; boundary tests at both edges and one step outside, with the specific error asserted, operation-breaking boundaries first, and one failing spec per field; no `not_nil!` to drop nil; no query per row.
 - Review aids with no switch date yet: clean commits whose subjects name the issue, callers of changed code covered by specs, and a small model reading the change correctly.
 

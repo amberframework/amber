@@ -15,6 +15,7 @@ module AiDocsDistributionSpec
   CLAUDE_PATH         = File.expand_path("../../.claude", __DIR__)
 
   CONTRIBUTOR_ONLY_PATHS = [
+    ".claude/skills/file-issue",
     ".claude/skills/take-work",
     ".claude/skills/prepare-pull-request",
     ".claude/skills/pre-review",

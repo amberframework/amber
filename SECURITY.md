@@ -33,7 +33,7 @@ A failing spec that runs under `crystal spec` is ideal.
 
 ## Paths that always get a maintainer's review
 
-A pull request that changes a file matching any of these paths, whoever wrote it and however small it is, merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head. Each path exists in the repository; `**` means every file below that folder.
+A pull request that changes a file matching any of these paths, whoever wrote it and however small it is, merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is a listed maintainer who wrote the change by hand, or an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head. A maintainer's own hand-written change is approved the same way as their agent's. Each path exists in the repository; `**` means every file below that folder.
 
 - `src/amber/pipes/session.cr`, `src/amber/router/session.cr`, `src/amber/router/session/**`, `src/amber/adapters/*session*`: sessions and session stores
 - `src/amber/router/cookies.cr`, `src/amber/router/cookies/**`: cookies, including signing and encryption
