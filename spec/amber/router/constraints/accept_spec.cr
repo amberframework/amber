@@ -97,6 +97,22 @@ module Amber::Router::Constraints
         (bytes_with_checks.to_i64 - bytes_without_checks.to_i64).should be < 10_000
       end
 
+      it "reads a header of many entries once, not once per entry" do
+        constraint = Accept.new("application/vnd.myapp", "v1")
+        # A header of a million empty entries, one per comma. The fix looks for
+        # an entry's ';' inside the entry, so the whole header is read once, in a
+        # few tens of milliseconds. The old code looked for ';' from each entry
+        # to the end of the header, so it read the header about a million times
+        # over: seconds of work. This ceiling sits far above the linear cost and
+        # far below the quadratic one, so the fastest of several runs stays under
+        # it even on a busy machine. The two give the same match result and the
+        # same allocation, so only the time tells them apart.
+        request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "," * 1_000_000})
+        constraint.matches?(request).should be_false
+        fastest = Array.new(6) { Time.measure { constraint.matches?(request) } }.min
+        fastest.should be < 1500.milliseconds
+      end
+
       describe "with a media type and no version" do
         it "is built from the media type alone" do
           constraint = Accept.new("application/json")
