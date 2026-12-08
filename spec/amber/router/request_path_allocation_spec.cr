@@ -58,19 +58,21 @@ describe "Request path allocation" do
   describe "Amber::Router::Router#match_by_request" do
     # "GETs" is checked to its last letter and then matches no route, so the
     # call costs the empty result it returns and whatever the check costs.
+    # The collector counts small objects by the block, so two equal runs can
+    # read a few KiB apart; an iterator per call would add 80,000 bytes.
     it "checks the request method's letters without allocating" do
       router = Amber::Router::Router.new
       request = HTTP::Request.new("GETs", "/notes/1")
       router.match_by_request(request)
       empty_results = bytes_allocated_by do
-        64.times { Amber::Router::RoutedResult(Amber::Route).new(nil) }
+        1_000.times { Amber::Router::RoutedResult(Amber::Route).new(nil) }
       end
       found = 0
       allocated = bytes_allocated_by do
-        64.times { found += 1 if router.match_by_request(request).found? }
+        1_000.times { found += 1 if router.match_by_request(request).found? }
       end
       found.should eq 0
-      allocated.should eq empty_results
+      allocated.should be < empty_results + 1_000_u64 * 40
     end
   end
 
