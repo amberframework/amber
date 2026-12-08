@@ -236,6 +236,32 @@ module Amber::Schema
         end
       end
 
+      context "integer coercion of floats" do
+        it "accepts whole floats up to each end of the type" do
+          TypeCoercion.coerce(JSON::Any.new(2_147_483_647.0), "Int32").try(&.as_i64).should eq Int32::MAX
+          TypeCoercion.coerce(JSON::Any.new(-2_147_483_648.0), "Int32").try(&.as_i64).should eq Int32::MIN
+          # The largest Float64 below 2 to the 63rd power.
+          TypeCoercion.coerce(JSON::Any.new(9_223_372_036_854_774_784.0), "Int64").try(&.as_i64).should eq 9_223_372_036_854_774_784_i64
+          TypeCoercion.coerce(JSON::Any.new(-9_223_372_036_854_775_808.0), "Int64").try(&.as_i64).should eq Int64::MIN
+        end
+
+        it "refuses the next float outside each end of the type" do
+          [2_147_483_648.0, -2_147_483_649.0].each do |number|
+            TypeCoercion.coerce(JSON::Any.new(number), "Int32").should be_nil
+          end
+          [9_223_372_036_854_775_808.0, -9_223_372_036_854_777_856.0].each do |number|
+            TypeCoercion.coerce(JSON::Any.new(number), "Int64").should be_nil
+          end
+        end
+
+        it "refuses huge, infinite, NaN and fractional floats" do
+          [1e300, -1e300, Float64::INFINITY, -Float64::INFINITY, Float64::NAN, 1.5].each do |number|
+            TypeCoercion.coerce(JSON::Any.new(number), "Int32").should be_nil
+            TypeCoercion.coerce(JSON::Any.new(number), "Int64").should be_nil
+          end
+        end
+      end
+
       context "Time coercion of Unix seconds" do
         it "accepts the first and the last second a Time can hold" do
           TypeCoercion.coerce(JSON::Any.new(-62_135_596_800_i64), "Time").should eq(JSON::Any.new("0001-01-01T00:00:00Z"))

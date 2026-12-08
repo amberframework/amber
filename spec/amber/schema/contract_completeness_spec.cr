@@ -67,6 +67,18 @@ module Amber::Schema::ContractCompleteness
       TypeCoercion.clear_custom_coercions
     end
 
+    it "gives a validation error for a float an integer field cannot hold" do
+      # 2 to the 63rd power is the first whole number past Int64, and a form
+      # value with those digits arrives as a float.
+      [1e300, -1e300, 9_223_372_036_854_775_808.0, Float64::INFINITY, Float64::NAN].each do |number|
+        {"age", "total"}.each do |field_name|
+          result = NumberRangeSchema.new({field_name => JSON::Any.new(number)}).validate
+          result.failure?.should be_true
+          result.errors.map(&.field).should eq [field_name]
+        end
+      end
+    end
+
     it "gives a validation error for Unix seconds outside a Time field's range" do
       [-62_135_596_801_i64, 253_402_300_800_i64, Int64::MIN, Int64::MAX].each do |seconds|
         result = NumberRangeSchema.new({"starts_at" => JSON::Any.new(seconds)}).validate
