@@ -37,7 +37,7 @@ amber watch
 Open <http://localhost:3000> for your first page, and `/pets` for the feature you just made.
 
 > [!IMPORTANT]
-> **Amber 2.0.0-beta.19 is a beta.** Use it to try Amber and for new projects that can take breaking changes. Wait for the final release before you run production on it.
+> **Amber 2.0.0-beta.20 is a beta.** Use it to try Amber and for new projects that can take breaking changes. Wait for the final release before you run production on it.
 > A new app can start one beta behind: [get the newest one](docs/getting-started.md#create-the-application).
 
 [Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md)
@@ -151,7 +151,7 @@ Amber 1.x is deprecated and takes no more changes. Its last release is [v1.5.0](
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.19
+    version: 2.0.0-beta.20
 ```
 
 Then run `shards install` and follow [routing](docs/guides/routing.md) and [configuration](docs/guides/configuration.md).

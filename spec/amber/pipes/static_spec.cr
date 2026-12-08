@@ -353,6 +353,59 @@ module Amber
         end
       end
 
+      describe "with several byte ranges" do
+        filename = "several-ranges.bin"
+        content = "0123456789" * 100
+
+        respond_to_range = ->(range : String) do
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          File.write(file, content)
+          begin
+            create_request_and_return_io(Static.new(PUBLIC_PATH), HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => range}))
+          ensure
+            File.delete?(file)
+          end
+        end
+
+        it "sends each of a few ranges, overlapping ones included" do
+          {"bytes=0-3,10-13" => 2, "bytes=0-9, 5-14, -4" => 3, "bytes=0-499,500-" => 2}.each do |range, part_count|
+            response = respond_to_range.call(range)
+            response.status_code.should eq 206
+            response.headers["Content-Type"].should start_with "multipart/byterange"
+            response.body.scan("Content-Range: bytes ").size.should eq part_count
+          end
+        end
+
+        it "sends as many ranges as MAX_RANGES, and the whole file for more" do
+          response = respond_to_range.call("bytes=" + Array.new(Static::MAX_RANGES, "0-0").join(','))
+          response.status_code.should eq 206
+          response.body.scan("Content-Range: bytes ").size.should eq Static::MAX_RANGES
+
+          response = respond_to_range.call("bytes=" + Array.new(Static::MAX_RANGES + 1, "0-0").join(','))
+          response.status_code.should eq 200
+          response.body.should eq content
+        end
+
+        it "sends the whole file once for ranges that cover more bytes than it has" do
+          {"bytes=0-,0-", "bytes=0-,0-,0-", "bytes=0-999,-1", "bytes=0-9223372036854775807,0-9223372036854775807"}.each do |range|
+            response = respond_to_range.call(range)
+            response.status_code.should eq 200
+            response.body.should eq content
+          end
+        end
+
+        it "still answers 416 for a range past the end and 400 for one it cannot read" do
+          respond_to_range.call("bytes=0-,0-,1000-").status_code.should eq 416
+          respond_to_range.call("bytes=0-,0-,x").status_code.should eq 400
+        end
+
+        it "leaves a malformed or unknown-unit header to the standard handler, however many commas" do
+          long = (["0-0"] * (Static::MAX_RANGES + 5)).join(',')
+          respond_to_range.call("items=#{long}").status_code.should eq 416
+          respond_to_range.call("bytes=#{long},x").status_code.should eq 400
+        end
+      end
+
       it "serves precompressed files and varies on content encoding" do
         filename = "compressed-0123456789abcdef.css"
         file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)

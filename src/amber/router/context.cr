@@ -76,9 +76,9 @@ class HTTP::Server::Context
   end
 
   # Whether this is a WebSocket handshake: an HTTP/2 extended CONNECT with
-  # `:protocol websocket` (RFC 8441), or an HTTP/1.1 upgrade tested the way
-  # `HTTP::WebSocketHandler` tests it: `Upgrade: websocket` in any letter
-  # case, and `Upgrade` among the `Connection` header's words.
+  # `:protocol websocket` (RFC 8441), or an HTTP/1.1 upgrade: `Upgrade:
+  # websocket` in any letter case, and `Upgrade` among the `Connection`
+  # header's comma-separated options.
   def websocket? : Bool
     return true if request.opens_websocket_over_http2?
 
@@ -87,7 +87,7 @@ class HTTP::Server::Context
     return false unless upgrade
     return false unless upgrade.compare("websocket", case_insensitive: true) == 0
 
-    headers.includes_word?("Connection", "Upgrade")
+    Amber::Support::ConnectionHeader.lists?(headers, "upgrade")
   end
 
   # TODO rename this method to something move descriptive
