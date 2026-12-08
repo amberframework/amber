@@ -7,6 +7,8 @@
 </picture>
 </a>
 
+<br>
+
 <p align="center">
   <picture>
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/brand/badges-phone-dark.svg">
@@ -27,13 +29,12 @@
 brew install amberframework/amber_cli/amber_cli
 amber new my_app --type web
 cd my_app
-shards install
-amber generate scaffold Pet name:string:required species:string:required
+amber generate scaffold Pet name:string:required species:string:required adopted:bool
 amber database migrate
 amber watch
 ```
 
-Open <http://localhost:3000/pets>. That page is yours.
+Open <http://localhost:3000> for your first page, and `/pets` for the feature you just made.
 
 > [!IMPORTANT]
 > **Amber 2.0.0-beta.19 is a beta.** Use it to try Amber and for new projects that can take breaking changes. Wait for the final release before you run production on it.
@@ -41,7 +42,9 @@ Open <http://localhost:3000/pets>. That page is yours.
 
 [Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md)
 
-<!-- screenshot -->
+<img src="docs/img/first-page.jpg" width="100%" alt="The first page of a new Amber app in a browser. It says: Your new idea starts here. A card lists the first edits to make.">
+
+<p align="center"><i>The first page of a new app, straight from <code>amber new</code>.</i></p>
 
 ## What it feels like
 
@@ -70,7 +73,7 @@ end
 A bad request never reaches your code:
 
 ```mermaid
-flowchart LR
+flowchart TD
     request(["Request"]) --> router["Router"]
     router --> pipes["Pipes<br/>sessions, CSRF"]
     pipes --> schema{"Schema"}
@@ -89,13 +92,13 @@ flowchart LR
 
 | | What you get | Guide |
 |---|---|---|
-| 🧭 | Routes, controllers and ECR views | [Routing](docs/guides/routing.md) |
-| ✅ | Requests checked before your code runs | [Schemas](docs/guides/schema-api.md) |
-| ⏱️ | Background jobs with retries | [Jobs](docs/guides/background-jobs.md) |
-| ✉️ | Email over SMTP | [Mailer](docs/guides/mailer.md) |
-| 💬 | Live updates over WebSockets | [WebSockets](docs/guides/websockets.md) |
-| 🧪 | Test helpers for requests and sockets | [Testing](docs/guides/testing.md) |
-| 🗄️ | Models and migrations, through Grant and Micrate | [Models](https://amberframework.org/docs/v2/guides/models/grant) |
+| <img src="docs/brand/icon-routes.svg" width="24" alt=""> | Routes, controllers and ECR views | [Routing](docs/guides/routing.md) |
+| <img src="docs/brand/icon-schemas.svg" width="24" alt=""> | Requests checked before your code runs | [Schemas](docs/guides/schema-api.md) |
+| <img src="docs/brand/icon-jobs.svg" width="24" alt=""> | Background jobs with retries | [Jobs](docs/guides/background-jobs.md) |
+| <img src="docs/brand/icon-mail.svg" width="24" alt=""> | Email over SMTP | [Mailer](docs/guides/mailer.md) |
+| <img src="docs/brand/icon-sockets.svg" width="24" alt=""> | Live updates over WebSockets | [WebSockets](docs/guides/websockets.md) |
+| <img src="docs/brand/icon-tests.svg" width="24" alt=""> | Test helpers for requests and sockets | [Testing](docs/guides/testing.md) |
+| <img src="docs/brand/icon-models.svg" width="24" alt=""> | Models and migrations, through Grant and Micrate | [Models](https://amberframework.org/docs/v2/guides/models/grant) |
 
 **In preview:** sign-in generators and native apps. **On the roadmap:** [see what's next](https://amberframework.org/roadmap/).
 
@@ -107,6 +110,8 @@ flowchart LR
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/speed-dark.svg">
   <img src="docs/brand/speed-light.svg" width="100%" alt="Requests per second over HTTPS on a $4 server. GET: Kemal 27,548, Amber 27,103, Go net/http 21,577, Node Fastify 11,135, Phoenix 4,784, Rails 1,169. Checked JSON POST: Go net/http 14,629, Kemal 14,030, Amber 12,223, Node Fastify 5,774, Phoenix 2,997, Rails 918.">
 </picture>
+
+<br>
 
 Measured December 4, 2026 with 2.0.0&#8209;beta.17: the app `amber new --tls` makes, on DigitalOcean's smallest server (1 vCPU, 512 MB), with TLS 1.3 and 16 connections. Each bar is the median run. [Method, ranges and every result](benchmarks/digitalocean/round28/AC6/RESULTS.md), including where Amber loses.
 

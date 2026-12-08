@@ -107,3 +107,17 @@ end
   files.each { |file, svg| File.write(File.join(OUT, "#{file}-#{name}.svg"), svg + "\n") }
 end
 puts "wrote #{Dir[File.join(OUT, '*.svg')].size} SVG files"
+
+# Line icons for the "What's inside" table, in one amber that reads on both themes.
+ICONS = {
+  'routes' => '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.500 6H15a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h6.500"/>',
+  'schemas' => '<path d="M12 3l7.500 3v5.500c0 4.500-3 7.800-7.500 9.500-4.500-1.700-7.500-5-7.500-9.500V6z"/><path d="M8.800 12l2.300 2.300 4.200-4.600"/>',
+  'jobs' => '<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',
+  'mail' => '<rect x="3.500" y="5.500" width="17" height="13" rx="2"/><path d="M4.500 7.500L12 13l7.500-5.500"/>',
+  'sockets' => '<path d="M4 5.500h16v10.500h-9L7 19.500V16H4z"/><path d="M8 9.500h8M8 12.500h5"/>',
+  'tests' => '<path d="M9 3.500h6M10 3.500v6L5 18a1.700 1.700 0 0 0 1.500 2.500h11A1.700 1.700 0 0 0 19 18l-5-8.500v-6M7.500 15h9"/>',
+  'models' => '<ellipse cx="12" cy="6" rx="7.500" ry="2.800"/><path d="M4.500 6v12c0 1.500 3.400 2.800 7.500 2.800s7.500-1.300 7.500-2.800V6M4.500 12c0 1.500 3.400 2.800 7.500 2.800s7.500-1.300 7.500-2.800"/>'
+}.freeze
+ICONS.each do |name, shapes|
+  File.write(File.join(OUT, "icon-#{name}.svg"), %(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#E5690F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">#{shapes}</svg>\n))
+end

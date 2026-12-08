@@ -1,6 +1,6 @@
 #!/usr/bin/ruby
 # Builds the animated README banner, in light and dark, for a wide page
-# (hero-*.svg, 1280x440) and for a phone (hero-phone-*.svg, 720x860).
+# (hero-*.svg, 1280x440) and for a phone (hero-phone-*.svg, 720x930).
 # The terminal types one real command, then shows what that command writes.
 # It plays once and rests on the finished state.
 # Usage: hero.rb <art-dir> <out-dir>
@@ -110,14 +110,14 @@ end
 
 def phone(theme)
   left = 40
-  open_svg(720, 900, theme, 20, 110, [420, 200, 400]) + <<~SVG + close_svg(720, 900, theme)
+  open_svg(720, 930, theme, 20, 110, [420, 200, 400]) + <<~SVG + close_svg(720, 930, theme)
     <g mask="url(#desk)"><image x="-190" y="8" width="910" height="610" href="#{AMBER}"/></g>
-    <rect y="400" width="720" height="500" fill="#{theme[:ground]}"/>
+    <rect y="400" width="720" height="530" fill="#{theme[:ground]}"/>
     <rect y="399" width="720" height="2" fill="#{theme[:edge]}"/>
     #{text_at('Fraunces-700', 112, -0.01, 'Amber', left: left - 2, baseline: 506, fill: theme[:text])}
     #{text_at('Fraunces-600', 60, -0.005, 'Build the business.', left: left, baseline: 586, fill: theme[:text])}
     #{text_at('Fraunces-600', 60, -0.005, 'Not the boilerplate.', left: left, baseline: 652, fill: theme[:text])}
-    #{terminal(theme, left: left, top: 684, width: 640, height: 188, command_lines: ['amber generate scaffold Pet'], size: 31, line_height: 0, chip_size: 24, chip_height: 42, rows: [3, 3])}
+    #{terminal(theme, left: left, top: 684, width: 640, height: 212, command_lines: ['amber generate scaffold Pet'], size: 31, line_height: 0, chip_size: 24, chip_height: 42, rows: [3, 3])}
   SVG
 end
 
