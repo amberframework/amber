@@ -208,10 +208,11 @@ end
 private class ListenerStepReached < Exception
 end
 
-# Runs `start` up to the point where it builds its listener, which is after
-# it starts the jobs system, so an example binds no port.
+# Runs `start` up to the point where it binds its port, which is after it
+# starts the jobs system, so an example listens on nothing.
 private class ServerThatStopsBeforeListening < Amber::Server
-  def build_http_server(server_settings : Amber::Configuration::ServerConfig) : Amber::HTTP2::DualProtocolServer
+  def self.bind_tcp_listener(server : HTTP::Server, host : String, port : Int32, reuse_port : Bool, tcp_nodelay : Bool,
+                             listen_backlog : Int32 = Amber::Configuration::ServerConfig::DEFAULT_LISTEN_BACKLOG) : Socket::IPAddress
     raise ListenerStepReached.new("start reached its listener step")
   end
 end
