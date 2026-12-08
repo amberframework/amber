@@ -1,11 +1,11 @@
 ---
 name: pre-review
-description: Load after prepare-pull-request and before you mark a pull request to an amberframework repository ready or ask anyone to review it. The author's gate - twelve named checks, each PASS, FAIL or N/A with one line of evidence, ending READY or NOT READY. Not for reviewing someone else's pull request (use code-review).
+description: Load after prepare-pull-request and before you mark a pull request to amberframework/amber ready or ask anyone to review it. The author's gate - twelve named checks, each PASS, FAIL or N/A with one line of evidence, ending READY or NOT READY. Not for reviewing someone else's pull request (use code-review).
 ---
 
 # pre-review
 
-Skill version: 5
+Skill version: 6
 Stage 3 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The author runs it on their own pull request. The checks are the ones the reviewer applies, run earlier, so the reviewer finds nothing you could have found alone. Its step 3 (the rule scan) is the one code-review points to.
 
@@ -60,7 +60,7 @@ You run this on your own pull request, so building and running its code here is 
 |---|---|---|---|
 | 1 | Own work cleaned | advisory | `git status --short` is clean (in your checkout; without one, judge the diff alone); no debug output (`puts`, `p`, `pp`), scratch or evidence files in the diff; every commit subject names the issue; no "wip" subject |
 | 2 | The code was run | enforced | you or a CI job on the head exercised the changed path (a spec run or a program); quote its last line; formatter clean (`crystal tool format --check`, locally or in that job) |
-| 3 | Specs exercise the changed code | enforced | each changed method in `src/` is called by a changed spec through the real method, not a copy or a double; rule `amber-review/spec-loosened-needs-reason` holds |
+| 3 | Specs exercise the changed code | enforced | each changed method in `src/` is called by a spec through the real method, not a copy or a double (by a changed spec when its behavior changed); rule `amber-review/spec-loosened-needs-reason` holds |
 | 4 | A golden test exists | enforced | rule `amber-review/golden-test` holds for each changed behavior |
 | 5 | Boundaries at both edges and one step outside | per rule | the four `amber-review/boundary-*` rules, `amber-review/specific-error-asserted`, `amber-review/operation-breaking-boundaries-first` and `amber-review/each-field-fails-alone` hold; the description's boundary table names each spec (when the template at `BASE` has one) |
 | 6 | New specs fail on the parent | per rule | prepare-pull-request step 6 gives no NO EVIDENCE and no BROKEN example; quote its command and the parent's failing assertion |
@@ -79,7 +79,7 @@ N/A is allowed only where the check cannot apply (for example check 5 for a chan
 
 ```text
 pre-review result
-Skill version: 5
+Skill version: 6
 Rules version: <rules_version>
 Pull request: <REPO>#<PR> "<title>"
 Head: <full SHA>; base v2-dev at <full SHA>

@@ -1,11 +1,11 @@
 ---
 name: take-work
-description: Load before writing any code for an issue in an amberframework repository, when you are about to pick up, claim or size that issue. It reads the issue, every comment and every pull request linked to it or naming its number, stops when someone else has claimed it, and produces the claim comment and the sizing table.
+description: Load before writing any code for an issue in amberframework/amber, when you are about to pick up, claim or size that issue. It reads the issue, every comment and every pull request linked to it or naming its number, stops when someone else has claimed it, and produces the claim comment and the sizing table.
 ---
 
 # take-work
 
-Skill version: 6
+Skill version: 7
 Stage 1 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 Run it once before any code, and run steps 1 to 4 again just before you open the pull request for review.
 
@@ -43,7 +43,7 @@ UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print 
    For each one found, read its body and files: `gh pr view <number> -R $REPO --json title,state,author,body,files,mergedAt`.
 3. Decide whether the work is free. It is TAKEN when any of these holds:
    - someone else commented `/claim` or that they are taking it ("I can take this", "Taking this", "working on this") and has not released it since;
-   - the issue has an assignee other than you, or the `claimed` label;
+   - the issue has an assignee other than you, or the `claimed` label when the claim it records is not yours;
    - someone else's open pull request names it (`Closes #N`, `Fixes #N`, or the number in its title), or a merged one already fixes the item you would take;
    - the issue is closed.
    Write the quote, its author, its time and its link as the evidence.
@@ -72,7 +72,7 @@ Fill every line. Keep the headings and the table columns as written.
 
 ```text
 take-work result
-Skill version: 6
+Skill version: 7
 Rules version: <rules_version from docs/contributing/review_rules.yml>
 Issue: <REPO>#<N> "<title>" (read <YYYY-MM-DD HH:MM> UTC)
 Item taken: <the whole issue | the item's name>

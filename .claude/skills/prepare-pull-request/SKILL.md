@@ -1,6 +1,6 @@
 ---
 name: prepare-pull-request
-description: Load when your change to an amberframework repository is written and its specs pass, and you are about to write the pull request description, record decisions, attach evidence or get the branch ready for review. It fills every section of the pull request template from the diff, writes decision records, runs the new specs on the parent commit, builds the boundary table and covers the git steps. Run pre-review after it.
+description: Load when your change to amberframework/amber is written and its specs pass, and you are about to write the pull request description, record decisions, attach evidence or get the branch ready for review. It fills every section of the pull request template from the diff, writes decision records, runs the new specs on the parent commit, builds the boundary table and covers the git steps. Run pre-review after it.
 ---
 
 # prepare-pull-request
@@ -63,7 +63,7 @@ UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print 
 10. Write the description. Copy every `## ` heading of `.github/pull_request_template.md` in order and fill each from the diff, writing `None` under a heading with nothing:
     - Issue: `Closes #N`, or the item of a multi-item issue.
     - Files in reading order: exactly the files of `git diff --name-only "$BASE" HEAD`, the file that explains the shape first, one line each.
-    - Scope: start with one of the seven phrases in the template's comment: docs-only, test-only, no behavior change, refactor, additive, changes behavior in <named area>, or security-sensitive.
+    - Scope: one of the phrases in the template's comment.
     - Testing: the fail-on-parent block quotes the failing assertion lines from `parent.txt` and the summary line from `branch.txt`; then the boundary table from step 7.
     - Checklist: tick a box only when it holds; an unticked box names the gap after it.
     - Rules version applied: `review_rules.yml rules_version: <n>; prepare-pull-request skill version 4`.
