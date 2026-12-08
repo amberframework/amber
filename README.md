@@ -139,12 +139,12 @@ Your coding agent can join too. Every new app comes with Amber's guides and conn
 
 People and agents follow the same steps. Start with [AGENTS.md](AGENTS.md) (nine rules, one screen), then follow the skill for the step you are on:
 
-| When | Skill to follow | File |
-|---|---|---|
-| Before you open an issue | file-issue | [`.claude/skills/file-issue/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/file-issue/SKILL.md) |
-| Before you write code for an issue | take-work | [`.claude/skills/take-work/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/take-work/SKILL.md) |
-| Before you ask for review | prepare-pull-request, then pre-review | [`.claude/skills/prepare-pull-request/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/prepare-pull-request/SKILL.md), [`.claude/skills/pre-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/pre-review/SKILL.md) |
-| When you review a pull request | code-review, then re-review after each push | [`.claude/skills/code-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/code-review/SKILL.md), [`.claude/skills/re-review/SKILL.md`](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/re-review/SKILL.md) |
+| When | Skill to follow |
+|---|---|
+| Before you open an issue | [file-issue](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/file-issue/SKILL.md) |
+| Before you write code for an issue | [take-work](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/take-work/SKILL.md) |
+| Before you ask for review | [prepare-pull-request](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/prepare-pull-request/SKILL.md), then [pre-review](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/pre-review/SKILL.md) |
+| When you review a pull request | [code-review](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/code-review/SKILL.md), then [re-review](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/re-review/SKILL.md) after each push |
 
 Each skill is a plain Markdown file: a person reads it as a checklist, and an agent loads it as instructions. The full process is in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
