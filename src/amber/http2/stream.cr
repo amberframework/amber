@@ -147,7 +147,7 @@ module Amber::HTTP2
         @connection.reset_stream(self, ::Mica::HTTP2::ErrorCode::InternalError)
         return
       end
-      tunnel = StreamTunnel.new(self, body, @connection.policy.write_timeout)
+      tunnel = StreamTunnel.new(self, body, @connection.write_right, @connection.policy.write_timeout)
       @connection.register_tunnel(self, tunnel)
       begin
         # The client waits for the 2xx before it sends a byte.
@@ -248,6 +248,20 @@ module Amber::HTTP2
     # (see `ServeConnection#send_frame_directly`).
     def send_frame_directly(head : Bytes, payload : Bytes) : Bool
       @connection.send_frame_directly(self, head, payload)
+    end
+
+    # Writes what the connection queued while this stream's tunnel held the
+    # right to write (see `ServeConnection#write_outbound`).
+    # collar: none, needs a live connection; tunnel_send_credit_spec.cr drives it
+    protected def write_queued_frames : Nil
+      @connection.write_outbound
+    end
+
+    # Closes the connection after a write of this stream's tunnel failed
+    # with *error* (see `ServeConnection#close_after_failed_write`).
+    # collar: none, needs a live connection; tunnel_send_credit_spec.cr drives it
+    protected def close_connection_after_failed_write(error : Exception) : Nil
+      @connection.close_after_failed_write(error)
     end
 
     # Ends the response stream, sending the staged headers first when no

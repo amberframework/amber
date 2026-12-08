@@ -392,7 +392,7 @@ module ResponseDirectSendSpec
   # queued.
   def self.idle?(connection : Amber::HTTP2::ServeConnection) : Bool
     connection.@lock.synchronize do
-      connection.@streams.empty? && !connection.@is_writing.get && connection.@core.outbound_bytes == 0
+      connection.@streams.empty? && !connection.@write_right.held? && connection.@core.outbound_bytes == 0
     end
   end
 
@@ -495,7 +495,7 @@ describe Amber::HTTP2::ServeConnection do
         ResponseDirectSendSpec.hold_writer_on_ping_acknowledgment(client, gated_socket)
         stream_id = client.send_request("GET", "/hello")
         # The handler queued its frames and found the right held.
-        ResponseDirectSendSpec.wait_until { connection.@is_write_pending.get }.should be_true
+        ResponseDirectSendSpec.wait_until { connection.@write_right.writer_asked? }.should be_true
         gated_socket.release_held_write
         client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
         gated_socket.direct_response_send_count.should eq sends_before
@@ -584,10 +584,10 @@ describe Amber::HTTP2::ServeConnection do
         ResponseDirectSendSpec.starts_direct_response_send?(held_write).should be_true
         # The direct sender holds the right to write, and nothing wants a
         # writer yet.
-        connection.@is_writing.get.should be_true
-        connection.@is_write_pending.get.should be_false
+        connection.@write_right.held?.should be_true
+        connection.@write_right.writer_asked?.should be_false
         client.write_frame(H2::PingFrame.new(7_u64, ack: false))
-        ResponseDirectSendSpec.wait_until { connection.@is_write_pending.get }.should be_true
+        ResponseDirectSendSpec.wait_until { connection.@write_right.writer_asked? }.should be_true
         gated_socket.release_held_write
 
         # Nothing else happens on the connection: only the direct sender's
@@ -614,13 +614,13 @@ describe Amber::HTTP2::ServeConnection do
         (list_of_frames.first.flags & H2::Flags::END_STREAM).should eq H2::Flags::END_STREAM
         # The sender holds the right to write, and the queued writer's copy
         # of the core's bytes was never taken.
-        connection.@is_writing.get.should be_true
+        connection.@write_right.held?.should be_true
         connection.@outbound_copy.empty?.should be_true
         gated_socket.release_held_write
         result = client.response(stream_id)
         result.status.should eq 204
         result.has_ended?.should be_true
-        ResponseDirectSendSpec.wait_until { !connection.@is_writing.get }.should be_true
+        ResponseDirectSendSpec.wait_until { !connection.@write_right.held? }.should be_true
       end
     end
 
@@ -670,7 +670,7 @@ describe Amber::HTTP2::ServeConnection do
         # `#read_request_body` leaves a frame between its unlock and its
         # `#wake_writer`: queued, with no fiber holding the right to write.
         connection.@lock.synchronize { connection.@core.ping(ResponseDirectSendSpec::QUEUED_PING_OPAQUE.to_slice) }
-        connection.@is_writing.get.should be_false
+        connection.@write_right.held?.should be_false
         connection.@core.outbound_bytes.should eq H2::FRAME_HEADER_SIZE + 8
         ResponseDirectSendSpec.held_request_release.send(nil)
         client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY
@@ -785,7 +785,7 @@ describe Amber::HTTP2::ServeConnection do
         # The second stream's handler encodes its HEADERS after the first
         # stream's, queues them and finds the right to write held.
         second_id = client.send_request("GET", "/tagged/second")
-        ResponseDirectSendSpec.wait_until { connection.@is_write_pending.get }.should be_true
+        ResponseDirectSendSpec.wait_until { connection.@write_right.writer_asked? }.should be_true
         connection.@lock.synchronize { connection.@core.outbound_bytes }.should be > 0
         gated_socket.release_held_write
 
@@ -820,7 +820,7 @@ describe Amber::HTTP2::ServeConnection do
         # error: the core queues RST_STREAM (PROTOCOL_ERROR) under the lock
         # and the reader wakes the writer after releasing it.
         client.write_frame(H2::WindowUpdateFrame.new(stream_id.to_u32, 0_u32))
-        ResponseDirectSendSpec.wait_until { connection.@is_write_pending.get }.should be_true
+        ResponseDirectSendSpec.wait_until { connection.@write_right.writer_asked? }.should be_true
         connection.@lock.synchronize { connection.@streams.has_key?(stream_id) }.should be_false
         gated_socket.release_held_write
 
@@ -849,7 +849,7 @@ describe Amber::HTTP2::ServeConnection do
         sends_before = gated_socket.direct_response_send_count
         stream_id = ResponseDirectSendSpec.hold_direct_send_of_post(client, gated_socket, "/hello")
         connection.start_drain
-        connection.@is_write_pending.get.should be_true
+        connection.@write_right.writer_asked?.should be_true
         gated_socket.release_held_write
 
         client.response(stream_id).body.to_s.should eq ResponseDirectSendSpec::HELLO_BODY

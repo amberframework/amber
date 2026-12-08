@@ -38,6 +38,39 @@ module Amber::HTTP2
       body.take_into(read).should eq 0
     end
 
+    it "views lent bytes without a chunk, marked as lent until they are read" do
+      body = request_body_for_spec
+      body.can_view_next_bytes?.should be_true
+      body.view_lent_bytes("lent".to_slice)
+      body.may_view_lent_bytes?.should be_true
+      body.can_view_next_bytes?.should be_false
+      # The client has begun its body, so it waits for no 100 (Continue).
+      body.expects_continue = true
+      body.take_continue_request.should be_false
+      read = Bytes.new(4)
+      body.read(read[0, 3]).should eq 3
+      body.can_view_next_bytes?.should be_false
+      body.read(read + 3).should eq 1
+      String.new(read).should eq "lent"
+      body.may_view_lent_bytes?.should be_false
+      body.can_view_next_bytes?.should be_true
+    end
+
+    it "takes no bytes into the view past a waiting chunk or uncredited bytes, or once it ended or was aborted" do
+      body = request_body_for_spec
+      body.append("first".to_slice)
+      body.can_view_next_bytes?.should be_false
+      body.take_into(Bytes.new(5)).should eq 5
+      body.can_view_next_bytes?.should be_false
+      body.take_acknowledgement.should eq 5
+      body.can_view_next_bytes?.should be_true
+      body.mark_ended
+      body.can_view_next_bytes?.should be_false
+      aborted_body = request_body_for_spec
+      aborted_body.mark_aborted
+      aborted_body.can_view_next_bytes?.should be_false
+    end
+
     it "queues a streamed body's later frames and reads them in order across partial reads" do
       body = request_body_for_spec
       body.append("hello ".to_slice)
