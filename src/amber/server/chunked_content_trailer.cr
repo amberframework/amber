@@ -10,12 +10,11 @@ require "http/content"
 # its extensions strictly; this brings that reader over for the versions before
 # it, so the same inputs are refused and the connection closes.
 #
-# The methods below are Crystal 1.22.3's own, kept byte-for-byte so this reader
-# behaves exactly as 1.22.3's does, with one deliberate exception: `read_trailer`
-# refuses an invalid trailer with `IO::Error` (through `HTTP::Headers#add?`), as
-# beta.20 already did, rather than the `ArgumentError` that `HTTP::Headers#add`
-# raises on 1.22.3. Both refuse the trailer and close the connection; keeping
-# `IO::Error` leaves the exception an app sees on these versions unchanged.
+# The methods below are Crystal 1.22.3's own, with one deliberate exception:
+# `read_trailer` adds each trailer through `HTTP::Headers#add?` and refuses an
+# invalid one with `IO::Error`, where 1.22.3 raises `ArgumentError`. On Crystal
+# before 1.22.0 `add?` checks only the value, so a trailer name is not checked
+# there, as in beta.20. Every trailer line must end in CRLF on all versions.
 #
 # `HTTP::VALID_TOKEN_CHAR_MAP` arrived in 1.22.0, so it is defined here only for
 # the versions before that; the reader itself is brought over for every version
@@ -281,8 +280,8 @@ require "http/content"
         raise IO::Error.new("Trailing headers too long") if max_size < 0
 
         key, value = HTTP.parse_header(line.byte_slice(0, line.bytesize - 2))
-        # `add?` refuses an invalid trailer value with a false return, as
-        # beta.20 did, so the refusal stays an `IO::Error` on these versions.
+        # `add?` refuses an invalid trailer with a false return, so the refusal
+        # is an `IO::Error`.
         unless headers.add?(key, value)
           raise IO::Error.new("Invalid HTTP chunked content: invalid trailer")
         end
