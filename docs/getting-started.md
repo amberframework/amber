@@ -25,12 +25,12 @@ shards install
 are added. The generated application uses:
 
 - Amber `2.0.0-beta.19` from `amberframework/amber`, as Amber CLI 2.0.22
-  pins it. To use 2.0.0-beta.20, replace its `commit:` line with
-  `version: 2.0.0-beta.20`, as shown under "Manual framework installation",
-  and move `grant` to the 0.31.1 commit given under
-  [Upgrading](../RELEASE_NOTES_V2_BETA20.md#upgrading) in the release notes.
+  pins it. To use 2.0.0-beta.21, replace its `commit:` line with
+  `version: 2.0.0-beta.21`, as shown under "Manual framework installation",
+  and move `grant` to the 0.31.2 commit given under
+  [Upgrading](../RELEASE_NOTES_V2_BETA21.md#upgrading) in the release notes.
   Then run `minecart update amber grant`, and check that `shard.lock` lists
-  `amber` at `2.0.0-beta.20`; with both lines present, Minecart uses the
+  `amber` at `2.0.0-beta.21`; with both lines present, Minecart uses the
   commit and the app stays on the old release. A MySQL app also moves `mysql`
   to the 0.21.1 commit first, and runs `minecart update amber grant mysql`
 - ECR templates
@@ -110,7 +110,7 @@ name: "my_app"
 server:
   host: "127.0.0.1"
   port: 3000
-  secret_key_base: "replace_this_in_production"
+  secret_key_base: "" # paste the output of: openssl rand -hex 32
 
 logging:
   severity: "debug"
@@ -122,6 +122,10 @@ Environment variables override YAML values:
 ```bash
 AMBER_SERVER_HOST=0.0.0.0 AMBER_SERVER_PORT=8080 amber watch
 ```
+
+Production needs a secret: the server does not start there without one. Run
+`openssl rand -hex 32` once and set the result as `AMBER_SERVER_SECRET_KEY_BASE`,
+the same value for every process and host of the app.
 
 See the [configuration guide](guides/configuration.md) for every section and
 override.
@@ -136,7 +140,7 @@ branch:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.20
+    version: 2.0.0-beta.21
 
 crystal: ">= 1.20.0, < 2.0"
 ```

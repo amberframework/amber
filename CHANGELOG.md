@@ -2,18 +2,116 @@
 
 ## Unreleased
 
-- **Claims are automated, and pull requests show what is missing.** A `/claim`
-  comment assigns the issue and adds the `claimed` label, `/release` gives it
-  back, and a daily workflow asks quiet holders after 7 days and releases the
-  claim 7 days after an unanswered question. Five statuses on every pull
-  request to `v2-dev`
-  (`contributor-process/description`, `issue-linked`, `issue-claimed`,
-  `author-gate`, `maintainer-review`) tell a contributor what is still
-  missing. They are information: reviews and a maintainer's approval decide a
-  merge. A maintainer's own agent may post the maintainer's `Approved:` comment
-  after a fresh independent review finds no MAJOR, and the comment says so.
-  New issues and first-time contributors' pull requests get one comment naming
-  the next step. Nothing in this entry ships into applications.
+## 2.0.0-beta.21 (2026-12-08)
+
+Amber 2.0.0-beta.21 fixes two security issues, described under "Security",
+and carries ten pull requests from @renich: schema, router, Markdown,
+OpenAPI, mailer, configuration, testing and documentation fixes, some with
+upgrade notes. It moves to Mica 0.10.3 and Grant 0.31.2; Beryl 0.2.10 and
+crystal-mysql 0.21.1 stay as they were in beta.20. Amber CLI 2.0.22
+still pins 2.0.0-beta.19. Notes: `RELEASE_NOTES_V2_BETA21.md`.
+
+### Security
+
+This release fixes two security issues in the Amber V2 betas. We recommend every
+V2 app update.
+
+#### Cookies could be signed with an empty key
+
+**Affected:** apps on 2.0.0-beta.1 to 2.0.0-beta.20 whose `secret_key_base` is missing or
+blank, or whose `previous_secrets` holds a blank entry. An app made with `amber new` is
+affected in production unless `AMBER_SERVER_SECRET_KEY_BASE` or `server.secret_key_base`
+was set. With a nested (V2) settings file, a variable that is set but blank also counts,
+even when the file has a secret.
+
+Amber signed and encrypted cookies with the empty key. Anyone who could reach the app,
+with no account, could forge a session cookie and act as any user, including an
+administrator, when the app keeps its login in the session cookie (the default). They
+could also read an encrypted cookie they had obtained.
+
+In beta.21 an empty key is never used. In production the server does not start without a
+`secret_key_base`; in other environments each process uses a random one and logs a warning.
+
+**What to do:**
+
+1. If the secret is missing or blank, run `openssl rand -hex 32` once and set the result as
+   `AMBER_SERVER_SECRET_KEY_BASE`, the same value for every process and host of the app.
+   - Before this update, an app with a flat (V1) settings file (one with no `server:`
+     section), or with no settings file, ignores that variable: set `secret_key_base` in
+     the file, or `settings.secret_key_base` in code.
+   - A secret assigned in code wins over the file and the variable. If your code assigns
+     `settings.secret_key_base`, make sure the value is not blank, or remove the line.
+     Before this update, cookies ignored `settings.server.secret_key_base` assigned in
+     code: assign `settings.secret_key_base` instead.
+   - If the file has a good secret and only the variable is blank, remove the variable.
+   - A value copied from Amber's guides is public: treat it as missing, and replace it
+     where it is set.
+   - An app whose cookies already use a good secret keeps it.
+2. Remove any blank entry, and any value copied from Amber's guides, from
+   `previous_secrets`.
+3. Update to beta.21. If you cannot update yet, do steps 1 and 2 now and restart every
+   process.
+4. Everyone signs in again once when the key changes. Then review recent account and
+   administrator activity.
+
+Read the `secret_key_base` upgrade notes under "Changes" first if the app signs links or
+stores encrypted values.
+
+#### A chunked request body could be read as two requests (request smuggling)
+
+**Affected:** apps on every 2.0.0 beta before this one, with default settings, built with
+Crystal before 1.22.3, when an action or a pipe such as CSRF reads a chunked body.
+
+Crystal before 1.22.3 accepts a line in a chunked body's framing that ends in a line feed
+alone. Behind a proxy that shares one connection between visitors and forwards such a body
+unchanged, part of one visitor's body could run as a separate request. beta.21 brings
+Crystal 1.22.3's strict reader to apps built with any earlier Crystal that Amber supports,
+1.22.0 to 1.22.2 included: the read fails and the connection closes.
+
+**What to do:** update to beta.21 and rebuild the app. Your Crystal version can stay as it is.
+If you cannot update Amber yet, building with Crystal 1.22.3 refuses these lines too.
+
+**Behavior change on Crystal before 1.22.3:** chunk sizes, chunk extensions and line endings
+are checked strictly. `HTTP::Client` uses the same reader, so it raises `IO::Error` for a
+chunked response that breaks these rules.
+
+### Changes
+
+- **Mica 0.10.3 and Grant 0.31.2.** With Mica 0.10.2, a program that uses
+  `Mica::Deflate::CRC32` built its CRC-32 tables with the CRC-32
+  instructions at startup, so it stopped with SIGILL on an ARMv8.0 arm64
+  processor without the optional CRC extension. Mica 0.10.3 builds the same
+  tables without those instructions; output and speed are unchanged. Grant
+  0.31.2 moves to the same Mica and changes nothing else. Upgrade note: an
+  app that lists `mica` moves it to 0.10.3, and an app on asset_pipeline
+  0.42.0 moves to asset_pipeline 0.42.1, which uses Mica 0.10.3.
+
+- **`secret_key_base`: settings and upgrade notes for the cookie key fix.**
+  - A custom server built with `Amber::Server::BuildHTTPServer` gets the same
+    start check and warning.
+  - "Remember me" cookies, carts and flash messages kept in cookies are lost
+    when the key changes, and a form opened before the update fails its CSRF
+    check once. In a rolling deploy, the old processes accept forged cookies
+    until the last one stops.
+  - `AMBER_SERVER_SECRET_KEY_BASE` also fills a missing secret for a flat
+    settings file or no file, and a blank variable no longer clears the
+    secret in the file.
+  - A blank entry in `previous_secrets` is ignored.
+  - Upgrade notes:
+    - `MessageVerifier.new` and `MessageEncryptor.new` raise `ArgumentError`
+      for a blank secret. Read the secret from `settings.secret_key_base`;
+      `settings.server.secret_key_base` can be blank.
+    - A blank `AMBER_ENCRYPTION_KEY` counts as not set, so the key comes from
+      `.encryption_key`; with no key there either, Amber raises
+      `EncryptionKeyMissing`, which names both. Before you update, open a
+      settings file written with an empty key with
+      `Amber::Support::FileEncryptor.read` on the old Amber version, then
+      encrypt it again with a real key. `amber encrypt` cannot open it: it
+      refuses keys under 32 bytes.
+    - Links, tokens and stored values the app signed or encrypted with the
+      empty key no longer verify or decrypt. Re-encrypt stored values with
+      the new secret before you update.
+    - `server.validate!` refuses a production secret made only of spaces.
 
 - **`Amber::Testing` helpers and the testing guide work as documented
   (#1570).** `ContextBuilder#header` keeps earlier values for the same
@@ -223,6 +321,38 @@
 
   Thanks to @renich (#1626).
 
+- **Configuration loader, settings sync, `EnvOverride`, `CredentialsDirectory`, and `BuildHTTPServer` fixes (#1568).**
+  `Amber::Environment::Loader#detect_format` now treats empty, comment-only, and
+  non-mapping YAML as V1 instead of crashing on `Nil`; `Amber::Environment::Settings`
+  keeps flat server properties synchronized with `settings.server` and preserves
+  `logging.colorize: false` in V1-to-V2 conversion; `SectionField.write_every_field`
+  serializes nilable collection element types such as `Hash(String, String?)` so
+  `EnvOverride` reaches absent custom sections; `CredentialsDirectory` classifies
+  UNIX domain sockets as `CredentialNotARegularFile` or
+  `CredentialsDirectoryNotFound`; and `ServerConfig#check_connection_settings!`
+  validates `request_slots` so `BuildHTTPServer` rejects invalid slot settings.
+  - Upgrade notes:
+    - Values assigned in code to `settings.server` (`host`, `port`,
+      `port_reuse`, `process_count`, `ssl.key_file`, `ssl.cert_file`,
+      `secret_key_base`) were ignored by the server and now take effect. An
+      app that set the secret this way signs cookies with the new value, so
+      its users sign in again once.
+    - A config assigned with `settings.app_config = config` now also supplies
+      the host, port, process count and TLS files the server uses. When it
+      has no `secret_key_base`, the secret configured before stays in use.
+    - Invalid `server.request_slots` values in YAML or
+      `AMBER_SERVER_REQUEST_SLOTS_*` were accepted and now stop the server at
+      start, as does `enabled: true` on Crystal before 1.22.
+    - A UNIX socket in place of a credential file raised
+      `CredentialUnreadable` and now raises `CredentialNotARegularFile`; in
+      place of the directory it raised `CredentialsDirectoryUnreadable` and
+      now raises `CredentialsDirectoryNotFound`. `CredentialsError` covers
+      all four.
+    - `logging.colorize: false` in a flat file was ignored by
+      `settings.logging_v2` and now applies.
+
+  Thanks to @renich (#1628).
+
 - **A contributor process for Amber V2.** `.github/CONTRIBUTING.md` now
   covers reading an issue's thread before starting, claiming work (a `/claim`
   comment), sizing, and how review works. New with it: a pull request
@@ -231,8 +361,7 @@
   only with a listed maintainer's recorded approval), `AGENTS.md`, a root
   `CONTRIBUTING.md`, `docs/decisions/`, and the review rules as data in
   `docs/contributing/review_rules.yml`. Six optional skills under
-  `.claude/skills/` cover each step, from opening an issue to re-review. The
-  CI jobs for the contribution checks arrive in a follow-up pull request.
+  `.claude/skills/` cover each step, from opening an issue to re-review.
 - **Issues open from three forms: bug, feature or change, and task.** The
   forms keep an issue short, require what is wrong and what done looks like
   (checks a contributor can run), and fold the depth into a companion for
@@ -243,6 +372,23 @@
   `AGENTS.md` and the contribution skills, for people and agents who open an
   issue on Amber or change Amber itself. `shard.yml`'s `ai_docs.exclude`
   keeps the contributor skills and `AGENTS.md` out of what Minecart installs.
+
+- **Claims are automated, and pull requests show what is missing.** A `/claim`
+  comment assigns the issue and adds the `claimed` label, `/release` gives it
+  back, and a daily workflow asks quiet holders after 7 days and releases the
+  claim 7 days after an unanswered question. Five statuses on every pull
+  request to `v2-dev`
+  (`contributor-process/description`, `issue-linked`, `issue-claimed`,
+  `author-gate`, `maintainer-review`) tell a contributor what is still
+  missing. They are information: reviews and a maintainer's approval decide a
+  merge. A maintainer's own agent may post the maintainer's `Approved:` comment
+  after a fresh independent review finds no MAJOR, and the comment says so.
+  New issues and first-time contributors' pull requests get one comment naming
+  the next step. Nothing in this entry ships into applications.
+
+Thank you to Renich Bon Ciric (@renich) for the ten pull requests in this
+release: #1592, #1615, #1620, #1621, #1622, #1623, #1624, #1625, #1626 and
+#1628.
 
 ## 2.0.0-beta.20 (2026-12-08)
 

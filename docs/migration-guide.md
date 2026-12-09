@@ -47,10 +47,10 @@ amber watch
 
 The generated project uses ECR. Amber CLI 2.0.22 pins it to `2.0.0-beta.19` with
 a `commit:` line. To use the current beta, replace that `commit:` line with
-`version: 2.0.0-beta.20` in its `shard.yml`, and move `grant` to the 0.31.1
-commit given under [Upgrading](../RELEASE_NOTES_V2_BETA20.md#upgrading) in the
+`version: 2.0.0-beta.21` in its `shard.yml`, and move `grant` to the 0.31.2
+commit given under [Upgrading](../RELEASE_NOTES_V2_BETA21.md#upgrading) in the
 release notes. Then run `minecart update amber grant`, and check that
-`shard.lock` lists `amber` at `2.0.0-beta.20`. With both lines present,
+`shard.lock` lists `amber` at `2.0.0-beta.21`. With both lines present,
 Minecart uses the commit and the app stays on the old release. A MySQL app
 also moves `mysql` to the 0.21.1 commit first, and runs
 `minecart update amber grant mysql`. See the
@@ -81,7 +81,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.20
+    version: 2.0.0-beta.21
   # No redis dependency needed for default configuration
 ```
 
@@ -432,7 +432,7 @@ dependencies:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.20
+    version: 2.0.0-beta.21
   pg:
     github: will/crystal-pg
   granite:
@@ -469,7 +469,7 @@ V2 uses typed configuration sections organized under a single `AppConfig` class,
 name: "my_app"
 host: "0.0.0.0"
 port: 3000
-secret_key_base: "abc123"
+secret_key_base: "" # your app's secret
 redis_url: "redis://localhost:6379"
 ```
 
@@ -481,7 +481,7 @@ name: "my_app"
 server:
   host: "0.0.0.0"
   port: 3000
-  secret_key_base: "abc123"
+  secret_key_base: "" # your app's secret
   port_reuse: true
   process_count: 1
   ssl:
@@ -521,7 +521,7 @@ Every configuration property can be overridden with an environment variable foll
 
 ```bash
 AMBER_SERVER_PORT=8080
-AMBER_SERVER_SECRET_KEY_BASE=my_secret
+AMBER_SERVER_SECRET_KEY_BASE="$(cat /etc/my_app/secret_key_base)" # made once with: openssl rand -hex 32
 DATABASE_URL=postgres://prod-host/my_app
 AMBER_SESSION_STORE=adapter
 AMBER_SESSION_ADAPTER=redis
@@ -678,7 +678,7 @@ earlier pipe set as it is, but code that runs after it and uses
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.20
+    version: 2.0.0-beta.21
 ```
 
 ### Add to shard.yml (as needed)
@@ -698,7 +698,7 @@ is published.
 ## Migration Checklist
 
 - [ ] Install Amber CLI 2.0.22 or newer from `amberframework/amber_cli`
-- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.20` and remove bundled dependencies
+- [ ] Update `shard.yml` to point to `amberframework/amber` at `2.0.0-beta.21` and remove bundled dependencies
 - [ ] Run `shards install`
 - [ ] Replace `YAML.mapping` with `YAML::Serializable` in all custom types
 - [ ] Rename all `.slang` templates to `.ecr` and convert syntax
