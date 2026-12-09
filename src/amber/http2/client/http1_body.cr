@@ -8,13 +8,21 @@ module Amber::HTTP2
     # Closing it leaves the rest of the body unread. Once the caller is
     # done, the client keeps the connection only when the body was read to
     # its end (`read_to_its_end?`); otherwise it closes it, unread.
+    #
+    # A read that raises closes the connection and leaves the body failed:
+    # every later read raises the same error again.
     class HTTP1Body < IO
       getter? closed = false
+      # The error the first failed read raised; every later read raises it.
+      @read_failure : Exception? = nil
 
       def initialize(@session : HTTP1Session, @raw_body : IO)
       end
 
       def read(slice : Bytes) : Int32
+        if read_failure = @read_failure
+          raise read_failure
+        end
         raise IO::Error.new("Closed stream") if @closed
         read_raw(slice)
       end
@@ -32,14 +40,15 @@ module Amber::HTTP2
       # a chunked body whose last chunk the caller had already reached (its
       # terminating chunk and trailer are read here, under the request's
       # clock). A body that runs to the end of the connection, one with
-      # payload left, or a read that fails, gives false, and the connection
-      # must close.
+      # payload left, or one whose read failed (now or earlier), gives
+      # false, and the connection must close.
       def read_to_its_end? : Bool
+        return false if @read_failure
         raw_body = @raw_body
         return raw_body.read_remaining == 0 if raw_body.is_a?(IO::Sized)
         return false if raw_body.is_a?(::HTTP::UnknownLengthContent)
         read_raw(Bytes.new(1)) == 0
-      rescue error : IO::Error
+      rescue error
         Log.debug { "HTTP/1.1 client: the end of the body could not be read: #{error.message}" }
         false
       end
@@ -61,11 +70,22 @@ module Amber::HTTP2
           raise ConnectionLostError.new("The HTTP/1.1 client was closed while the response body was read")
         end
         count
-      rescue error : IO::Error
+      rescue error
         @session.close
+        raise @read_failure = failure_while_reading(error)
+      end
+
+      # The error to raise, and to raise again on every later read, for
+      # *error*, raised while the body was read: a client error as it is, a
+      # transport failure as `ConnectionLostError`, and a body the stdlib
+      # reader refused for any other reason as `InvalidResponseError`.
+      private def failure_while_reading(error : Exception) : Exception
         # `Client::Error`: inside an `IO` subclass a bare `Error` means `IO::Error`.
-        raise error if error.is_a?(Client::Error)
-        raise ConnectionLostError.new("The HTTP/1.1 connection failed while its response body was read: #{error.message}", cause: error)
+        return error if error.is_a?(Client::Error)
+        if error.is_a?(IO::Error)
+          return ConnectionLostError.new("The HTTP/1.1 connection failed while its response body was read: #{error.message}", cause: error)
+        end
+        InvalidResponseError.new("The HTTP/1.1 response body is malformed: #{error.message}", cause: error)
       end
     end
   end

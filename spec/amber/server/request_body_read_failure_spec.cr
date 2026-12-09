@@ -1,0 +1,201 @@
+require "../../spec_helper"
+
+# A request body whose read failed stays failed: every later read raises the
+# same error again, and the connection closes after the response. A valid
+# chunked body is read in full and the connection stays open for the next
+# request. Each example runs with connection deadlines on and off, which hand
+# the app a different body wrapper.
+
+private NEXT_REQUEST = "GET /read-failure/next HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+
+private NEXT_REQUEST_RUNS = Atomic(Int32).new(0)
+
+# Each failed read the controller saw: the error of the first read, and the
+# error of the read after it (nil when that read did not raise).
+private LIST_OF_READ_FAILURES = Channel({Exception, Exception?}).new(16)
+
+class RequestBodyReadFailureController < Amber::Controller::Base
+  # Reads the body; when the read raises, reads once more and records both
+  # errors.
+  def read_twice
+    body = request.body
+    return "no body" unless body
+    begin
+      "read:#{body.gets_to_end}"
+    rescue first_error
+      second_error = begin
+        body.gets_to_end
+        nil
+      rescue error
+        error
+      end
+      LIST_OF_READ_FAILURES.send({first_error, second_error})
+      "failed"
+    end
+  end
+
+  def next_request
+    NEXT_REQUEST_RUNS.add(1)
+    "next"
+  end
+end
+
+private def read_failure_pipeline : Amber::Pipe::Pipeline
+  Amber::Server.router.draw :request_body_read_failure do
+    post "/read-failure/body", RequestBodyReadFailureController, :read_twice
+    get "/read-failure/next", RequestBodyReadFailureController, :next_request
+  end
+  pipeline = Amber::Pipe::Pipeline.new
+  pipeline.build(:request_body_read_failure) { }
+  pipeline.prepare_pipelines
+  pipeline
+end
+
+private def with_server(handler : HTTP::Handler, timeouts : Amber::Server::ConnectionTimeouts, & : Int32 ->)
+  server = Amber::Server::HTTPServerWithConnectionLimits.new(
+    handler, Amber::Configuration::HTTP2Config.new, Amber::Server::ConnectionLimit.new(256), timeouts)
+  address = Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true)
+  spawn { server.listen }
+  yield address.port
+ensure
+  server.try(&.close)
+end
+
+# Sends a chunked POST with *chunked_body*, then *after_body*, and returns
+# what came back, with whether the server closed the connection within two
+# seconds. With *ends_input*, the client stops writing after the body.
+private def post_chunked(port : Int32, chunked_body : String, after_body : String = NEXT_REQUEST,
+                         *, ends_input : Bool = false) : {String, Bool}
+  socket = TCPSocket.new("127.0.0.1", port)
+  socket.read_timeout = 2.seconds
+  socket << "POST /read-failure/body HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n" \
+            "Transfer-Encoding: chunked\r\n\r\n#{chunked_body}#{after_body}"
+  socket.flush
+  socket.close_write if ends_input
+  received = IO::Memory.new
+  has_server_closed = begin
+    IO.copy(socket, received)
+    true
+  rescue IO::TimeoutError
+    false
+  rescue IO::Error
+    true # reset: the server closed with bytes still unread
+  end
+  socket.close
+  {received.to_s, has_server_closed}
+end
+
+# The read failure the controller recorded, or a failed expectation after
+# two seconds.
+private def recorded_read_failure : {Exception, Exception?}
+  select
+  when failure = LIST_OF_READ_FAILURES.receive
+    failure
+  when timeout(2.seconds)
+    fail "the controller recorded no read failure"
+  end
+end
+
+private DEADLINES_ON  = Amber::Server::ConnectionTimeouts.new(keep_alive: 150.seconds)
+private DEADLINES_OFF = Amber::Server::ConnectionTimeouts.new(keep_alive: nil)
+
+# A trailer value with a control character. Crystal 1.22.3 and later refuse
+# it with `ArgumentError`; the strict reader Amber brings to the versions
+# before it refuses it with `IO::Error`.
+{% if compare_versions(Crystal::VERSION, "1.22.3") >= 0 %}
+  private INVALID_TRAILER_ERROR   = ArgumentError
+  private INVALID_TRAILER_MESSAGE = "Header content contains invalid character '\\u0001'"
+{% else %}
+  private INVALID_TRAILER_ERROR   = IO::Error
+  private INVALID_TRAILER_MESSAGE = "Invalid HTTP chunked content: invalid trailer"
+{% end %}
+
+describe "a request body whose read fails" do
+  {"on" => DEADLINES_ON, "off" => DEADLINES_OFF}.each do |state, timeouts|
+    describe "with connection deadlines #{state}" do
+      describe "at the boundary: a valid chunked body" do
+        it "reads every chunk and serves the next request on the same connection" do
+          NEXT_REQUEST_RUNS.set(0)
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, _ = post_chunked(port, "3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n")
+            received.should contain("read:abcde")
+            received.scan("HTTP/1.1 200 ").size.should eq 2
+            NEXT_REQUEST_RUNS.get.should eq 1
+          end
+        end
+
+        it "reads a valid final chunk with a trailer and serves the next request on the same connection" do
+          NEXT_REQUEST_RUNS.set(0)
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, _ = post_chunked(port, "3\r\nabc\r\n0\r\nX-Checksum: 1\r\n\r\n")
+            received.should contain("read:abc")
+            received.scan("HTTP/1.1 200 ").size.should eq 2
+            NEXT_REQUEST_RUNS.get.should eq 1
+          end
+        end
+      end
+
+      describe "just past the boundary: a malformed chunk size" do
+        it "raises the same error on the read after the failed one, and closes the connection" do
+          NEXT_REQUEST_RUNS.set(0)
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "zz\r\nabc\r\n0\r\n\r\n")
+            first_error, second_error = recorded_read_failure
+            first_error.should be_a(IO::Error)
+            first_error.message.should eq "Invalid HTTP chunked content: invalid chunk line"
+            second_error.should be(first_error)
+            received.scan("HTTP/1.1 ").size.should eq 1
+            has_server_closed.should be_true
+            NEXT_REQUEST_RUNS.get.should eq 0
+          end
+        end
+      end
+
+      describe "just past the boundary: chunk data with no CRLF after it" do
+        it "raises the same error on the read after the failed one, and closes the connection" do
+          NEXT_REQUEST_RUNS.set(0)
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "3\r\nabcXY0\r\n\r\n")
+            first_error, second_error = recorded_read_failure
+            first_error.should be_a(IO::Error)
+            first_error.message.should eq "Invalid HTTP chunked content: expected CRLF"
+            second_error.should be(first_error)
+            received.scan("HTTP/1.1 ").size.should eq 1
+            has_server_closed.should be_true
+            NEXT_REQUEST_RUNS.get.should eq 0
+          end
+        end
+      end
+
+      describe "just past the boundary: a trailer value with a control character" do
+        it "raises the same error on the read after the failed one, and closes the connection" do
+          NEXT_REQUEST_RUNS.set(0)
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "3\r\nabc\r\n0\r\nX-Checksum: 1\u00012\r\n\r\n")
+            first_error, second_error = recorded_read_failure
+            first_error.class.should eq INVALID_TRAILER_ERROR
+            first_error.message.should eq INVALID_TRAILER_MESSAGE
+            second_error.should be(first_error)
+            received.scan("HTTP/1.1 ").size.should eq 1
+            has_server_closed.should be_true
+            NEXT_REQUEST_RUNS.get.should eq 0
+          end
+        end
+      end
+
+      describe "just past the boundary: a final chunk cut off before its closing CRLF" do
+        it "raises the same error on the read after the failed one, and closes the connection" do
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "3\r\nabc\r\n0\r\n", "", ends_input: true)
+            first_error, second_error = recorded_read_failure
+            first_error.should be_a(IO::EOFError)
+            first_error.message.should eq "End of file reached"
+            second_error.should be(first_error)
+            received.scan("HTTP/1.1 ").size.should be <= 1
+            has_server_closed.should be_true
+          end
+        end
+      end
+    end
+  end
+end
