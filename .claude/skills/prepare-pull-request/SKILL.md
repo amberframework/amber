@@ -5,7 +5,7 @@ description: Load when your change to amberframework/amber is written and its sp
 
 # prepare-pull-request
 
-Skill version: 4
+Skill version: 5
 Stage 2 of 5: take-work, prepare-pull-request, pre-review, code-review, re-review.
 The author runs it. Its fail-on-parent run (step 6) is the one later stages point to.
 
@@ -57,7 +57,7 @@ UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print 
    git worktree remove --force "$SCRATCH/parent"
    ```
    Classify each new or changed example: PROVES (an assertion fails on the parent and it passes on the branch), WEAK (the parent fails to compile or load before any assertion runs), NO EVIDENCE (passes on both), BROKEN (fails on the branch). Rewrite a NO EVIDENCE spec until it PROVES; fix every BROKEN one.
-7. Build the boundary table: one row per input the change accepts (parameter, setting, header, parsed value). Give the valid range, the smallest and largest valid values, one step outside each with the error class asserted, and the spec `path:line` for each edge. An input with no bound reads `no bound: <reason>`.
+7. Build the boundary table; every new or changed behavior needs one, and a missing table or row blocks the merge (the boundary rules are `enforced`). One row per input the change accepts (parameter, setting, header, parsed value). Give the valid range, the source of the limit, the smallest and largest valid values, one step outside each with the exact error class and message asserted, and the spec `path:line` for each edge. Where an RFC or other published standard governs the input (HTTP fields, cookies, URIs, mail, WebSocket frames), take the limits from it and name the document and section in the source column; otherwise name the constant or setting that sets the limit. An input with no bound reads `no bound: <reason>`.
 8. Attach evidence. Each number in the description (counts, timings, sizes) comes from a file in `$SCRATCH/evidence/` whose first line is the exact command that produced it. Before attaching a file, check it for paths on your machine, hostnames and secrets, and remove them. Attach each file to the pull request: drag it into a comment on the web, or run `gh gist create <file>` and link the gist (anyone with the link can read a gist). Attaching publishes the file: ask first: show the person you work for the exact text and the command, and run it only after they say yes. Without a yes, keep the file and post nothing. Write no path on your machine in the description. A result that ran only on your machine carries the words "unverified: ran locally" until CI shows it.
 9. Write a decision record for each choice someone could later re-argue (the list under "When to write one"). Take the next number from `ls docs/decisions/`, name the file `docs/decisions/NNNN-short-title.md`, fill every heading of "The shape", and commit it with the change.
 10. Write the description. Copy every `## ` heading of `.github/pull_request_template.md` in order and fill each from the diff, writing `None` under a heading with nothing:
@@ -66,7 +66,7 @@ UPSTREAM=$(git remote -v | awk '/amberframework\/amber(\.git)? \(fetch\)/{print 
     - Scope: one of the phrases in the template's comment.
     - Testing: the fail-on-parent block quotes the failing assertion lines from `parent.txt` and the summary line from `branch.txt`; then the boundary table from step 7.
     - Checklist: tick a box only when it holds; an unticked box names the gap after it.
-    - Rules version applied: `review_rules.yml rules_version: <n>; prepare-pull-request skill version 4`.
+    - Rules version applied: `review_rules.yml rules_version: <n>; prepare-pull-request skill version 5`.
 11. Check the file list mechanically, then publish the description:
     ```sh
     git diff --name-only "$BASE" HEAD | sort > "$SCRATCH/diff_files.txt"
@@ -81,7 +81,7 @@ Two parts: this summary, then the description itself.
 
 ```text
 prepare-pull-request result
-Skill version: 4
+Skill version: 5
 Rules version: <rules_version>
 Pull request: <REPO>#<PR> (draft | ready | merged)
 Base: $UPSTREAM/v2-dev at <full SHA> (fetched <YYYY-MM-DD HH:MM> UTC); head <full SHA>

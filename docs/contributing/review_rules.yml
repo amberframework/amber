@@ -29,8 +29,15 @@
 # report at their review_severity and decide READY and APPROVED. `advisory`
 # rules are reported in a separate Advisory count and never block; each names
 # in `becomes_enforced_when` what must be true before it switches to
-# `enforced`, and `lines_judged` limits it to the lines a pull request adds or
-# changes.
+# `enforced`. A rule with `lines_judged`, enforced or advisory, is judged only
+# on the lines a pull request adds or changes.
+#
+# Rules version 8 (the project lead's ruling, 2026-12-09): the boundary rules
+# block today. The four `amber-review/boundary-*` rules,
+# `amber-review/specific-error-asserted` and
+# `amber-review/operation-breaking-boundaries-first` are `enforced`; every new
+# or changed behavior gets a boundary table with the exact error asserted at
+# each edge.
 #
 # A change to any rule bumps rules_version here and on that rule. Every review,
 # grade and lint result records the rules_version it applied.
@@ -38,13 +45,13 @@
 pack: amber/review
 library: amber
 version: 1.0.0
-rules_version: 7
+rules_version: 8
 untouched_code_severity: MINOR # a match on a line the change did not add or modify
 
 modes:
   contributor:
     context: |
-      Review rules for changes to the Amber repository (rules version 7).
+      Review rules for changes to the Amber repository (rules version 8).
       Index: docs/decisions/README.md and .github/CONTRIBUTING.md.
 
 fixtures:
@@ -121,9 +128,8 @@ rules:
 
   - id: amber-review/boundary-smallest-valid
     title: The smallest valid value passes
-    rules_version: 7
-    enforced_from: advisory
-    becomes_enforced_when: "one release after the rules land"
+    rules_version: 8
+    enforced_from: enforced
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
     modes: [contributor]
     applies_to: ["src/**", "spec/**"]
@@ -156,9 +162,8 @@ rules:
 
   - id: amber-review/boundary-largest-valid
     title: The largest valid value passes
-    rules_version: 7
-    enforced_from: advisory
-    becomes_enforced_when: "one release after the rules land"
+    rules_version: 8
+    enforced_from: enforced
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
     modes: [contributor]
     applies_to: ["src/**", "spec/**"]
@@ -192,9 +197,8 @@ rules:
 
   - id: amber-review/boundary-below-smallest
     title: One step below the smallest valid value fails with the specific error
-    rules_version: 7
-    enforced_from: advisory
-    becomes_enforced_when: "one release after the rules land"
+    rules_version: 8
+    enforced_from: enforced
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
     modes: [contributor]
     applies_to: ["src/**", "spec/**"]
@@ -233,9 +237,8 @@ rules:
 
   - id: amber-review/boundary-above-largest
     title: One step above the largest valid value fails with the specific error
-    rules_version: 7
-    enforced_from: advisory
-    becomes_enforced_when: "one release after the rules land"
+    rules_version: 8
+    enforced_from: enforced
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
     modes: [contributor]
     applies_to: ["src/**", "spec/**"]
@@ -272,9 +275,8 @@ rules:
 
   - id: amber-review/specific-error-asserted
     title: A failure spec names the error class
-    rules_version: 2
-    enforced_from: advisory
-    becomes_enforced_when: "one release after the rules land"
+    rules_version: 8
+    enforced_from: enforced
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
     modes: [contributor]
     applies_to: ["spec/**"]
@@ -304,9 +306,8 @@ rules:
 
   - id: amber-review/operation-breaking-boundaries-first
     title: Boundaries that break the operation are tested before business limits
-    rules_version: 7
-    enforced_from: advisory
-    becomes_enforced_when: "one release after the rules land"
+    rules_version: 8
+    enforced_from: enforced
     lines_judged: "Only lines the pull request adds or changes; lines it did not touch are not judged against this rule."
     modes: [contributor]
     applies_to: ["src/**", "spec/**"]
