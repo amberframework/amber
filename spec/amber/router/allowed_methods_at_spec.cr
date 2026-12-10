@@ -45,5 +45,44 @@ describe Amber::Router::Router do
 
       router.allowed_methods_at("/drawn/7.json").should eq ["PUT"]
     end
+
+    describe "given a request" do
+      first_version = Amber::Router::Constraints::Header.new("Api-Version", "1")
+      second_version = Amber::Router::Constraints::Header.new("Api-Version", "2")
+
+      it "leaves out a method whose only route rejects the request" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("GET", "/drawn", handler))
+        router.add(Amber::Route.new("DELETE", "/drawn", handler, request_constraint: first_version))
+
+        router.allowed_methods_at("/drawn", HTTP::Request.new("OPTIONS", "/drawn")).should eq ["GET"]
+      end
+
+      it "lists a method whose route accepts the request" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("DELETE", "/drawn", handler, request_constraint: first_version))
+        request = HTTP::Request.new("OPTIONS", "/drawn", HTTP::Headers{"Api-Version" => "1"})
+
+        router.allowed_methods_at("/drawn", request).should eq ["DELETE"]
+      end
+
+      it "lists a method when a later route on the same path accepts the request" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("DELETE", "/drawn", handler, :first, request_constraint: first_version))
+        router.add(Amber::Route.new("DELETE", "/drawn", handler, :second, request_constraint: second_version))
+        request = HTTP::Request.new("OPTIONS", "/drawn", HTTP::Headers{"Api-Version" => "2"})
+
+        router.allowed_methods_at("/drawn", request).should eq ["DELETE"]
+      end
+
+      it "leaves out a method when every route on the path rejects the request" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("DELETE", "/drawn", handler, :first, request_constraint: first_version))
+        router.add(Amber::Route.new("DELETE", "/drawn", handler, :second, request_constraint: second_version))
+        request = HTTP::Request.new("OPTIONS", "/drawn", HTTP::Headers{"Api-Version" => "3"})
+
+        router.allowed_methods_at("/drawn", request).should be_empty
+      end
+    end
   end
 end

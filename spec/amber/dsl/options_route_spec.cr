@@ -36,6 +36,10 @@ private def options_route_pipeline : Amber::Pipe::Pipeline
     post "/options_route/profile", OptionsRouteController, :create_account
     options "/options_route/described", OptionsRouteController, :describe_account
     post "/options_route/described", OptionsRouteController, :create_account
+    get "/options_route/guarded", OptionsRouteController, :show_account
+    constraint(Amber::Router::Constraints::Header.new("X-Admin", "1")) do
+      delete "/options_route/guarded", OptionsRouteController, :destroy_account
+    end
   end
   Amber::Server.router.draw :options_route_cors do
     post "/options_route/cors/account", OptionsRouteController, :create_account
@@ -101,6 +105,24 @@ describe Amber::DSL::Router do
       OptionsRouteController.list_of_actions_run.should be_empty
       answer.status_code.should eq 204
       answer.headers["Allow"].should eq "GET, HEAD, POST, OPTIONS"
+    end
+  end
+
+  describe "a method drawn in a constraint block" do
+    it "is left out of Allow when the request does not meet the constraint" do
+      answer = answer_from(pipeline, HTTP::Request.new("OPTIONS", "/options_route/guarded"))
+
+      OptionsRouteController.list_of_actions_run.should be_empty
+      answer.status_code.should eq 204
+      answer.headers["Allow"].should eq "GET, HEAD, OPTIONS"
+    end
+
+    it "is listed in Allow when the request meets the constraint" do
+      answer = answer_from(pipeline, HTTP::Request.new("OPTIONS", "/options_route/guarded", HTTP::Headers{"X-Admin" => "1"}))
+
+      OptionsRouteController.list_of_actions_run.should be_empty
+      answer.status_code.should eq 204
+      answer.headers["Allow"].should eq "GET, HEAD, DELETE, OPTIONS"
     end
   end
 

@@ -10,9 +10,12 @@
   `Allow` header listing every method drawn for the path; a CORS pipe in the
   pipeline adds its headers as before. Before this change it ran the action
   the line named, with that action's filters. A route drawn with `options`
-  still runs its own action. Upgrade note: an app that served something on
-  `OPTIONS` through a `post` (or other verb) line now draws an `options` route
-  for it before that line.
+  still runs its own action. `Allow` leaves out a method whose routes on the
+  path sit in a `constraint` block that rejects the request. Upgrade note: an
+  app that answered `OPTIONS` through a `post` (or other verb) line, for
+  example CORS headers added in a controller `before_action`, now plugs
+  `Amber::Pipe::CORS` into the valve, or draws an `options` route for the
+  path before that line.
 
 ## 2.0.0-beta.21 (2026-12-08)
 

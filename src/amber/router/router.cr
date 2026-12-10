@@ -205,10 +205,17 @@ module Amber
       # *path* was drawn for, in `LIST_OF_METHODS_IN_ALLOW_ORDER`, as an
       # `Allow` header lists them (RFC 9110, section 10.2.1).
       # The HEAD and OPTIONS routes a verb line draws beside its own count.
-      # A request constraint is not asked, since it judges a whole request.
+      #
+      # Given *request*, a method counts only when one of its routes on
+      # *path* would take that request: a route drawn in a `constraint`
+      # block (host, subdomain, header, `api_version`) whose constraint
+      # rejects *request* is left out, as the pipeline would answer it 404.
+      # Asking records nothing on *request*. Without *request*, every drawn
+      # route counts.
+      #
       # Returns an empty array when no route is drawn for *path*.
-      def allowed_methods_at(path : String) : Array(String)
-        @list_of_drawn_methods.select { |drawn_method| match(drawn_method, path).found? }
+      def allowed_methods_at(path : String, request : HTTP::Request? = nil) : Array(String)
+        @list_of_drawn_methods.select { |drawn_method| method_takes_request_at?(drawn_method, path, request) }
       end
 
       # Every route added to this router, in the order it was drawn, companions
@@ -373,6 +380,31 @@ module Amber
         accepted = request.matching_candidate(result) { constraint.matches?(request) }
         request.request_constraint_accepted!(result) if accepted
         accepted
+      end
+
+      # Whether a route drawn for *drawn_method* on *path* would take
+      # *request*: the route the table finds, or one drawn after it on the
+      # same path, has no request constraint or one that accepts *request*.
+      private def method_takes_request_at?(drawn_method : String, path : String, request : HTTP::Request?) : Bool
+        result = match(drawn_method, path)
+        return false unless result.found?
+        return true unless request
+        return true if constraint_would_accept?(result, request)
+        return false unless @routes.has_a_later_route_at_same_path?(result)
+
+        @routes.each_later_result_at_same_path(result) do |later_result|
+          return true if constraint_would_accept?(later_result, request)
+        end
+        false
+      end
+
+      # Asks the request constraint of *result*'s route about *request*
+      # without recording the answer on *request*, which already holds the
+      # check for the route that is answering it.
+      private def constraint_would_accept?(result : RoutedResult(Route), request : HTTP::Request) : Bool
+        constraint = result.payload?.try(&.request_constraint)
+        return true unless constraint
+        request.matching_candidate(result) { constraint.matches?(request) }
       end
 
       # Adds *drawn_method* to the methods `#allowed_methods_at` asks about,
