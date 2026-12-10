@@ -14,6 +14,12 @@ require "http/content"
     @read_failure : Exception? = nil
 
     # :nodoc:
+    # Whether a read, peek or skip of this body has raised.
+    def read_failed? : Bool
+      !@read_failure.nil?
+    end
+
+    # :nodoc:
     def read(slice : Bytes) : Int32
       if read_failure = @read_failure
         raise read_failure
