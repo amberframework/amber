@@ -1,9 +1,15 @@
 require "http/server/handler"
 require "./chunked_content_keeps_read_failure"
+{% unless flag?(:without_zlib) %}
+  require "compress/deflate"
+  require "compress/gzip"
+  require "compress/zlib"
+{% end %}
 
 {% if compare_versions(Crystal::VERSION, "1.22.0") < 0 %}
   module Amber
     class Server
+      # :nodoc:
       # The handler `Amber::HTTP2::DualProtocolServer` puts around the app on
       # Crystal before 1.22 with connection deadlines off, where stdlib's own
       # processor serves HTTP/1.1. That processor runs an upgrade handler
@@ -13,6 +19,10 @@ require "./chunked_content_keeps_read_failure"
       # failed read may have stopped anywhere in the body's framing. With
       # deadlines on, `RequestProcessorWithDeadlines` does the same, and on
       # Crystal 1.22 and later `RequestLoop` stops before the upgrade.
+      #
+      # Crystal before 1.21.1 hands the app a decompressing reader for a
+      # `gzip` or `deflate` body, which hides whether the body under it
+      # failed, so an upgrade after such a body closes the connection too.
       class CloseUpgradeAfterFailedBody
         include HTTP::Handler
 
@@ -29,14 +39,24 @@ require "./chunked_content_keeps_read_failure"
             @app_handler.call(context)
           ensure
             response = context.response
-            if response.upgrade_handler && body_read_failed?(server_body)
+            if response.upgrade_handler && body_may_have_failed?(server_body)
               response.upgrade_handler = CLOSE_INSTEAD_OF_UPGRADE
             end
           end
         end
 
-        private def body_read_failed?(server_body : IO?) : Bool
-          server_body.is_a?(HTTP::ChunkedContent) && server_body.read_failed?
+        # Whether *server_body*, the body the server built, failed to read,
+        # or is a decompressing reader whose body under it cannot be checked.
+        private def body_may_have_failed?(server_body : IO?) : Bool
+          return server_body.read_failed? if server_body.is_a?(HTTP::ChunkedContent)
+
+          {% if flag?(:without_zlib) %}
+            false
+          {% else %}
+            server_body.is_a?(Compress::Gzip::Reader) ||
+              server_body.is_a?(Compress::Deflate::Reader) ||
+              server_body.is_a?(Compress::Zlib::Reader)
+          {% end %}
         end
       end
     end

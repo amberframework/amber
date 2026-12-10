@@ -89,10 +89,11 @@ end
 # what came back, with whether the server closed the connection within two
 # seconds. With *ends_input*, the client stops writing after the body.
 private def post_chunked(port : Int32, chunked_body : String, after_body : String = NEXT_REQUEST,
-                         *, ends_input : Bool = false) : {String, Bool}
+                         *, ends_input : Bool = false, content_encoding : String? = nil) : {String, Bool}
   socket = TCPSocket.new("127.0.0.1", port)
   socket.read_timeout = 2.seconds
   socket << "POST /read-failure/body HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n" \
+            "#{content_encoding ? "Content-Encoding: #{content_encoding}\r\n" : ""}" \
             "Transfer-Encoding: chunked\r\n\r\n#{chunked_body}#{after_body}"
   socket.flush
   socket.close_write if ends_input
@@ -132,6 +133,21 @@ private DEADLINES_OFF = Amber::Server::ConnectionTimeouts.new(keep_alive: nil)
 {% else %}
   private INVALID_TRAILER_ERROR   = IO::Error
   private INVALID_TRAILER_MESSAGE = "Invalid HTTP chunked content: invalid trailer"
+{% end %}
+
+# "abc" compressed with gzip (23 bytes), and a gzip header followed by a
+# malformed chunk size. Written as bytes so the file compiles with
+# `-Dwithout_zlib`.
+private GZIP_ABC    = String.new(Bytes[0x1f, 0x8b, 0x08, 0x00, 0x3a, 0xb1, 0x1a, 0x6b, 0x00, 0x03, 0x4b, 0x4c, 0x4a, 0x06, 0x00, 0xc2, 0x41, 0x24, 0x35, 0x03, 0x00, 0x00, 0x00])
+private GZIP_HEADER = String.new(Bytes[0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03])
+
+# Crystal before 1.21.1 hands the app a decompressing reader for a gzip body,
+# which hides whether the body under it failed; with deadlines off Amber then
+# closes the connection after any upgrade (`CloseUpgradeAfterFailedBody`).
+{% if !flag?(:without_zlib) && compare_versions(Crystal::VERSION, "1.21.1") < 0 %}
+  private INFLATED_BODY_CLOSES_AN_UPGRADE_WITH_DEADLINES_OFF = true
+{% else %}
+  private INFLATED_BODY_CLOSES_AN_UPGRADE_WITH_DEADLINES_OFF = false
 {% end %}
 
 describe "a request body whose read fails" do
@@ -177,6 +193,36 @@ describe "a request body whose read fails" do
           UPGRADE_RUNS.set(0)
           with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
             received, has_server_closed = post_chunked(port, "zz\r\n0\r\n\r\n", "")
+            received.should_not contain("upgraded")
+            has_server_closed.should be_true
+            UPGRADE_RUNS.get.should eq 0
+          end
+        end
+      end
+
+      describe "at the boundary: a valid gzip body, then an upgrade" do
+        it "hands the connection to the upgrade handler, except with deadlines off on Crystal before 1.21.1" do
+          UPGRADE_RUNS.set(0)
+          with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "17\r\n#{GZIP_ABC}\r\n0\r\n\r\n", "", content_encoding: "gzip")
+            received.should contain("101 Switching Protocols")
+            has_server_closed.should be_true
+            if timeouts == DEADLINES_OFF && INFLATED_BODY_CLOSES_AN_UPGRADE_WITH_DEADLINES_OFF
+              received.should_not contain("upgraded")
+              UPGRADE_RUNS.get.should eq 0
+            else
+              received.should end_with("upgraded")
+              UPGRADE_RUNS.get.should eq 1
+            end
+          end
+        end
+      end
+
+      describe "just past the boundary: a gzip body with a malformed chunk size, then an upgrade" do
+        it "closes the connection instead of handing it to the upgrade handler" do
+          UPGRADE_RUNS.set(0)
+          with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "a\r\n#{GZIP_HEADER}\r\nzz\r\n0\r\n\r\n", "", content_encoding: "gzip")
             received.should_not contain("upgraded")
             has_server_closed.should be_true
             UPGRADE_RUNS.get.should eq 0
