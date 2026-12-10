@@ -1,0 +1,125 @@
+require "../../../spec_helper"
+
+# A raw HTTP/1.1 server: every accepted connection reads requests one at a
+# time and answers each with the next answer in *list_of_answers* (raw
+# bytes, "\n" line ends), until the list runs out.
+private class InterimResponseServer
+  getter accepted_count = Atomic(Int32).new(0)
+
+  @server : TCPServer
+
+  def initialize(@list_of_answers : Array(String))
+    @server = TCPServer.new("127.0.0.1", 0)
+    spawn(name: "interim response spec server") { accept_connections }
+  end
+
+  def port : Int32
+    @server.local_address.port
+  end
+
+  def close : Nil
+    @server.close
+  end
+
+  private def accept_connections : Nil
+    while socket = @server.accept?
+      @accepted_count.add(1)
+      answer(socket)
+    end
+  rescue IO::Error
+    # The spec closed the server.
+  end
+
+  private def answer(socket : TCPSocket) : Nil
+    spawn(name: "interim response spec connection") do
+      while (request = HTTP::Request.from_io(socket)).is_a?(HTTP::Request)
+        answer_text = @list_of_answers.shift?
+        break unless answer_text
+        socket << answer_text.gsub("\n", "\r\n")
+        socket.flush
+      end
+    rescue IO::Error
+    ensure
+      socket.close
+    end
+  end
+end
+
+private def with_client(list_of_answers : Array(String), & : Amber::HTTP2::Client, InterimResponseServer ->) : Nil
+  server = InterimResponseServer.new(list_of_answers)
+  client = Amber::HTTP2::Client.new("127.0.0.1", server.port)
+  begin
+    yield client, server
+  ensure
+    client.close
+    server.close
+  end
+end
+
+private EARLY_HINTS = "HTTP/1.1 103 Early Hints\nLink: </style.css>; rel=preload\n\n"
+private CONTINUE    = "HTTP/1.1 100 Continue\n\n"
+
+describe "Amber::HTTP2::Client HTTP/1.1 interim responses (RFC 9110 section 15.2)" do
+  describe "at the boundary: no interim response" do
+    it "returns the final response" do
+      with_client(["HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
+        response = client.get("/first")
+        response.status_code.should eq 200
+        response.body.should eq "A"
+      end
+    end
+  end
+
+  describe "just past the boundary: interim responses before the final one" do
+    it "reads past a 103 to the 200, and the next request gets its own answer" do
+      answers = [EARLY_HINTS + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]
+      with_client(answers) do |client, server|
+        first = client.get("/first")
+        first.status_code.should eq 200
+        first.body.should eq "A"
+        first.headers["Link"]?.should be_nil
+        second = client.get("/second")
+        second.status_code.should eq 200
+        second.body.should eq "B"
+        server.accepted_count.get.should eq 1
+      end
+    end
+
+    it "reads past two interim responses (100, then 103) to the 200" do
+      with_client([CONTINUE + EARLY_HINTS + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
+        response = client.post("/upload", body: "x")
+        response.status_code.should eq 200
+        response.body.should eq "A"
+      end
+    end
+
+    it "reads past the most interim responses allowed, MAX_INTERIM_RESPONSES (5)" do
+      with_client([EARLY_HINTS * 5 + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
+        response = client.get("/first")
+        response.status_code.should eq 200
+        response.body.should eq "A"
+      end
+    end
+
+    it "refuses one interim response more than MAX_INTERIM_RESPONSES" do
+      with_client([EARLY_HINTS * 6 + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
+        expect_raises(Amber::HTTP2::Client::InvalidResponseError, "The server sent more than 5 interim (1xx) responses before its final response") do
+          client.get("/first")
+        end
+      end
+    end
+
+    it "returns a 101 Switching Protocols as the response, and sends the next request on a new connection" do
+      answers = ["HTTP/1.1 101 Switching Protocols\nConnection: Upgrade\nUpgrade: example/1\n\n", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]
+      with_client(answers) do |client, server|
+        upgrade_headers = HTTP::Headers{"Connection" => "Upgrade", "Upgrade" => "example/1"}
+        response = client.get("/upgrade", headers: upgrade_headers)
+        response.status_code.should eq 101
+        response.headers["Upgrade"].should eq "example/1"
+        second = client.get("/second")
+        second.body.should eq "B"
+        server.accepted_count.get.should eq 2
+      end
+    end
+  end
+end
