@@ -132,14 +132,23 @@ module Amber
             return
           end
 
-          # RFC 6455's opening handshake is a GET with no body. Over HTTP/1.1 a
-          # declared body would stay on the connection after the headers, and
-          # `response.upgrade` would then read those leftover bytes as WebSocket
-          # frames. Refuse such a handshake before switching protocols, judging
-          # it by the headers it declares rather than by reading the body. (Over
-          # HTTP/2 the body travels in DATA frames, so no bytes are left on the
-          # connection to misread, and this does not apply.)
+          # RFC 6455 section 4.2.1: the opening handshake is a GET that carries
+          # no body. Over HTTP/1.1 both matter at the upgrade decision. A
+          # non-GET method means the request is not an opening handshake, so it
+          # is refused rather than upgraded. A declared body would stay on the
+          # connection after the headers, and `response.upgrade` would then read
+          # those leftover bytes as WebSocket frames, so a handshake that
+          # declares one is refused too. Each is judged by the headers the
+          # request declares, before switching protocols, rather than by reading
+          # the body. (Over HTTP/2 the pseudo-method is CONNECT — RFC 8441
+          # extended CONNECT — and the body travels in DATA frames, so no bytes
+          # are left on the connection to misread; neither check applies there.)
           unless is_over_http2
+            unless request.method == "GET"
+              response.respond_with_status(:bad_request)
+              return
+            end
+
             declared_body_length = request.content_length
             if request.headers.has_key?("Transfer-Encoding") || (declared_body_length && declared_body_length > 0)
               response.respond_with_status(:bad_request)
