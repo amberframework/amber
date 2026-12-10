@@ -35,6 +35,10 @@ private def empty_segment_router : Amber::Router::Router
   router
 end
 
+# Draws the routes on the live router and starts a server for them. Call it
+# from `before_all`: a spec that calls `Amber::Server.reset_instance` replaces
+# the router, so routes drawn while the file loads are gone by the time the
+# examples run, wherever the suite order puts that spec first.
 private def start_empty_segment_server : Int32
   Amber::Server.router.draw :empty_segments do
     get "/segments/admin", EmptySegmentAdminController, :secret
@@ -154,7 +158,8 @@ describe Amber::Router::Router do
   end
 
   describe "over a real connection, an action behind a filter" do
-    port = start_empty_segment_server
+    port = 0
+    before_all { port = start_empty_segment_server }
 
     it "runs the filter for the canonical path" do
       EMPTY_SEGMENT_HITS.clear
