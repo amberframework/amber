@@ -91,8 +91,10 @@ module Amber::Adapters
     # session's entry by `SessionConfig::CLOCK_SKEW_SECONDS` on both sides
     # of the signing-out server's clock, and keeps it longer when this time
     # puts the session's end plus that skew further out (a signing-out
-    # server whose clock runs ahead of the store). It never shortens the
-    # entry, so a store clock that runs ahead of the servers is harmless.
+    # server whose clock runs ahead of the store), by at most one more
+    # `CLOCK_SKEW_SECONDS`. It never shortens the entry, so a store clock
+    # that runs ahead of the servers is harmless, and one that runs far
+    # behind cannot keep entries for years.
     def current_time : Time?
       nil
     end

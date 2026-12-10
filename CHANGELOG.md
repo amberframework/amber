@@ -25,8 +25,9 @@
   the entry also covers the 300 seconds of clock difference allowed between
   servers, on both sides of the signing-out server's clock; an adapter that
   reports its store's clock through the new `SessionAdapter#current_time`
-  (default `nil`; for example Redis `TIME`) can make the entry longer, never
-  shorter. With `session.adapter: memory` (the default) the list lives
+  (default `nil`; for example Redis `TIME`) can make the entry longer by up
+  to 300 more seconds, never shorter, and a store clock more than 300
+  seconds off is logged as a warning. With `session.adapter: memory` (the default) the list lives
   in each process, apart from the sessions, and holds up to
   `session.max_memory_sessions` (10,000) ids. When a sign-out finds it full
   of entries that have not ended, it refuses every cookie session issued up

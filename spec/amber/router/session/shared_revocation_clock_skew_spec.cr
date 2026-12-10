@@ -178,6 +178,33 @@ describe "a sign-out kept in a shared adapter, from a server 2 * CLOCK_SKEW_SECO
   end
 end
 
+# The longest a store clock may keep an entry: the padded life plus one more
+# CLOCK_SKEW_SECONDS, counted from the sign-out by the store's clock.
+private CAPPED_ENTRY_SECONDS = LEFT + 1 + 3 * SKEW
+
+describe "a sign-out kept in a shared adapter whose store clock runs far behind" do
+  {
+    "at the cap: the sign-out server 2 * CLOCK_SKEW_SECONDS ahead of the store"                  => (2 * SKEW).seconds,
+    "one step outside: the sign-out server 2 * CLOCK_SKEW_SECONDS + 1 ahead of the store"        => (2 * SKEW + 1).seconds,
+    "far outside: the store reports the Unix epoch while the sign-out server reads the time now" => Time.utc - Time::UNIX_EPOCH,
+    "far outside: the store reports a time before the year 1900"                                 => 4_000_000_000.seconds,
+  }.each_with_index do |(case_name, sign_out_server_lead), index|
+    it "keeps the entry for at most the padded life plus CLOCK_SKEW_SECONDS, #{case_name}" do
+      store_now = case_name.starts_with?("far") ? Time.unix(Time.utc.to_unix) - sign_out_server_lead : Time.unix(Time.utc.to_unix)
+      adapter = ClockedSessionAdapter.new(store_now, reports_its_time: true)
+      adapter_name = "clock_skew_store_behind_#{index}"
+      Amber::Adapters::AdapterFactory.register_session_adapter(adapter_name) { adapter.as(Amber::Adapters::SessionAdapter) }
+      signed_out_copy(adapter_name, Time.unix((store_now + sign_out_server_lead).to_unix))
+      entry = "amber.revoked_session:skewed-#{adapter_name}"
+
+      adapter.clock = store_now + (CAPPED_ENTRY_SECONDS - 1).seconds
+      adapter.exists?(entry, "revoked").should be_true
+      adapter.clock = store_now + CAPPED_ENTRY_SECONDS.seconds
+      adapter.exists?(entry, "revoked").should be_false
+    end
+  end
+end
+
 describe Amber::Adapters::SessionAdapter do
   it "reports no clock of its own by default, so a shared revocation is padded on both sides" do
     Amber::Adapters::MemorySessionAdapter.new.current_time.should be_nil

@@ -12,6 +12,8 @@ module Amber::Router::Session
   # the time to live it is given; that time covers the clock skew allowed
   # between servers (`revoke`). Decision record 0009.
   class RevokedSessionList
+    Log = ::Log.for(self)
+
     private ENTRY_PREFIX = "amber.revoked_session:"
     private ENTRY_FIELD  = "revoked"
 
@@ -33,7 +35,9 @@ module Amber::Router::Session
     # clock. When the adapter reports its store's clock
     # (`SessionAdapter#current_time`), the entry is kept until the session's
     # end (*now* + *seconds*) plus the skew by that clock instead, when that
-    # is longer; a store clock never shortens the entry.
+    # is longer, up to one more `CLOCK_SKEW_SECONDS`; a store clock never
+    # shortens the entry, and one more than the skew away from this server's
+    # clock is logged as a warning.
     def revoke(session_id : String, seconds : Int32, now : Time = Time.utc) : Nil
       seconds = Math.max(seconds, 1)
       return @revoked_in_process.revoke(session_id, seconds, now) if in_process?
@@ -58,15 +62,25 @@ module Amber::Router::Session
     # The time to live of a shared entry for a session that ends *seconds*
     # after *now*: the padded form (*seconds* plus the skew on both sides),
     # or longer when the store's clock puts the session's end plus the skew
-    # further out; at most `Int32::MAX`.
+    # further out, but never past the padded form plus one more skew. That
+    # bound is what a store clock within the allowed skew of every server
+    # can ask for, so a store clock far behind cannot keep entries for years;
+    # never past `Int32::MAX` either.
     private def shared_entry_seconds(seconds : Int32, now : Time) : Int32
       skew = Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS.to_i64
-      shared_seconds = seconds.to_i64 + 2 * skew
-      if store_now = adapter.current_time
-        seconds_by_store_clock = now.to_unix + seconds + skew - store_now.to_unix
-        shared_seconds = Math.max(shared_seconds, seconds_by_store_clock)
+      padded_seconds = seconds.to_i64 + 2 * skew
+      store_now = adapter.current_time
+      return Math.min(padded_seconds, Int32::MAX.to_i64).to_i32 if store_now.nil?
+
+      store_clock_offset = store_now.to_unix - now.to_unix
+      if store_clock_offset.abs > skew
+        Log.warn do
+          "The session store's clock is #{store_clock_offset} s from this server's; " \
+          "keep every server and the store within #{skew} s of each other."
+        end
       end
-      Math.min(shared_seconds, Int32::MAX.to_i64).to_i32
+      seconds_by_store_clock = seconds.to_i64 + skew - store_clock_offset
+      Math.min(seconds_by_store_clock.clamp(padded_seconds, padded_seconds + skew), Int32::MAX.to_i64).to_i32
     end
 
     private def in_process? : Bool
