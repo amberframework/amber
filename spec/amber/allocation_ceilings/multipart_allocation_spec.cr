@@ -6,8 +6,8 @@ require "../../spec_helper"
 # limits are Amber's own `ParamsConfig` defaults: `max_part_header_bytes`
 # (16,384, counted from the boundary line through the blank line that ends
 # the headers) and `max_value_bytes` (1,048,576). Each ceiling is the
-# highest value measured over 25 runs on 2026-12-10, plus about 25 percent,
-# rounded up. A request one byte past a limit has its own ceiling, set the
+# highest value measured over 50 runs on 2026-12-10, plus 25 to 40 percent,
+# rounded up (docs/decisions/0004). A request one byte past a limit has its own ceiling, set the
 # same way and below the ceiling of the largest request accepted.
 
 private MULTIPART_FORM_CEILING           =     9_216_u64 # measured 6,262 to 6,754

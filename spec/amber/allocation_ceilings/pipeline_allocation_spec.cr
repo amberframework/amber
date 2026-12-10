@@ -7,8 +7,8 @@ require "../../spec_helper"
 # answers a body larger than it accepts with an error. Amber's limit for a
 # URL-encoded form is `max_form_body_bytes`, set here to 4,096 bytes so each
 # call stays small; the default (8,388,608) runs the same code. Each ceiling
-# is the highest value measured over 25 runs on 2026-12-10, plus about 25
-# percent, rounded up.
+# is the highest value measured over 50 runs on 2026-12-10, plus 25 to 40
+# percent, rounded up (docs/decisions/0004).
 
 private PIPELINE_GET_CEILING          = 45_056_u64 # measured 35,440 to 35,603
 private PIPELINE_FORM_LIMIT_CEILING   = 79_872_u64 # measured 62,419 to 63,049
