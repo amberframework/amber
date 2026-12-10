@@ -102,6 +102,30 @@ describe Amber::Router::Router do
         router.allowed_methods_at("/users/report.json", request).should eq ["GET"]
       end
 
+      it "leaves out a route with an optional extension whose constraint rejects the request" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("GET", "/notes(.md)", handler, :notes, request_constraint: first_version))
+
+        router.allowed_methods_at("/notes.md", HTTP::Request.new("OPTIONS", "/notes.md")).should be_empty
+      end
+
+      it "lists a route with an optional extension whose constraint accepts the request" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("GET", "/notes(.md)", handler, :notes, request_constraint: first_version))
+        request = HTTP::Request.new("OPTIONS", "/notes.md", HTTP::Headers{"Api-Version" => "1"})
+
+        router.allowed_methods_at("/notes.md", request).should eq ["GET"]
+      end
+
+      it "leaves out the route without the extension when its own constraint rejects the request too" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("GET", "/export", handler, :plain, request_constraint: Amber::Router::Constraints::Host.new("admin.example.com")))
+        router.add(Amber::Route.new("GET", "/export.json", handler, :versioned, request_constraint: first_version))
+        request = HTTP::Request.new("OPTIONS", "/export.json", HTTP::Headers{"Host" => "www.example.com"})
+
+        router.allowed_methods_at("/export.json", request).should be_empty
+      end
+
       it "leaves the request's recorded constraint check as it was" do
         router = Amber::Router::Router.new
         router.add(Amber::Route.new("OPTIONS", "/export.json", handler, :answering, request_constraint: first_version))
