@@ -1,0 +1,50 @@
+# Where this repository shows its current version. Read by
+# scripts/version_references.rb (copied unchanged from amberframework/mica).
+# In every `text`, {version} stands for the version and the rest is literal.
+
+# The one place the version is typed.
+source: {path: shard.yml, text: "\nversion: {version}\n"}
+
+# Newest first; the first version here that is not the current one is the
+# previous version, whose leftovers `check` also looks for.
+previous: {path: CHANGELOG.md, text: "\n## {version} ("}
+
+# Text that `write` updates. Each is in its file once, or `count:` times.
+# The sentences around a version in docs/ name the Amber CLI release that
+# generates apps and the Grant commit to move to; update those by hand at a
+# release, after `write`.
+references:
+  - {path: src/amber/version.cr, text: 'VERSION = "{version}"'}
+  - {path: README.md, text: "> **Amber {version} is a beta.**"}
+  - {path: README.md, text: "github: amberframework/amber\n    version: {version}\n"}
+  - {path: docs/beta-installation.md, text: "release contract for Amber `{version}` and"}
+  - {path: docs/getting-started.md, text: "To use {version}, replace"}
+  - {path: docs/getting-started.md, text: "`version: {version}`, as shown"}
+  - {path: docs/getting-started.md, text: "`amber` at `{version}`;"}
+  - {path: docs/getting-started.md, text: "github: amberframework/amber\n    version: {version}\n"}
+  - {path: docs/migration-guide.md, text: "`version: {version}` in its"}
+  - {path: docs/migration-guide.md, text: "`amber` at `{version}`."}
+  - {path: docs/migration-guide.md, text: "github: amberframework/amber\n    version: {version}\n", count: 3}
+  - {path: docs/migration-guide.md, text: "`amberframework/amber` at `{version}`"}
+  - {path: scripts/check_beta_contract.sh, text: 'test "$shard_version" = "{version}"'}
+  - {path: scripts/check_beta_contract.sh, text: "grep -F 'version: {version}'"}
+  - {path: scripts/release_checksums.sh, text: "scripts/release_checksums.sh v{version}\n"}
+
+# Files searched for the current or previous version typed anywhere else.
+scan:
+  - "*.md"
+  - .github/*.md
+  - .github/ISSUE_TEMPLATE/*
+  - docs/**/*.md
+  - src/**/*.cr
+  - scripts/*.sh
+  - Makefile
+  - Dockerfile
+
+# History stays as written: whole files, and a version right after one of
+# these words.
+history_files: [CHANGELOG.md, "RELEASE_NOTES_V2_BETA*.md"]
+history_words: [since, before, until, added in, changed in, fixed in, new in]
+
+# Sentences, as {path, text}, whose numbers stay as written.
+allowed_text: []

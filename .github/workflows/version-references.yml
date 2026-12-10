@@ -1,0 +1,24 @@
+name: Version references
+
+# Every place that shows the current version agrees with the one source named
+# in scripts/version_references.yml.
+on:
+  push:
+    branches: [v2-dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  version-references:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check the version references
+        run: ruby scripts/version_references.rb check
+      - name: Test the check
+        run: ruby scripts/version_references_test.rb
