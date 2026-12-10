@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Fixed
+
+- An `OPTIONS` request now answers from the router and never runs another
+  method's action. The `OPTIONS` route that a `get`, `post`, `put`, `patch`
+  or `delete` line draws beside its own answers `204 No Content` with an
+  `Allow` header listing every method drawn for the path; a CORS pipe in the
+  pipeline adds its headers as before. Before this change it ran the action
+  the line named, with that action's filters. A route drawn with `options`
+  still runs its own action. Upgrade note: an app that served something on
+  `OPTIONS` through a `post` (or other verb) line now draws an `options` route
+  for it before that line.
+
 ## 2.0.0-beta.21 (2026-12-08)
 
 Amber 2.0.0-beta.21 fixes two security issues, described under "Security",

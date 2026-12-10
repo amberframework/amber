@@ -2,6 +2,7 @@ require "./engine"
 require "./scope"
 require "./route_info"
 require "./drawn_route"
+require "./answer_options_from_routes"
 
 module Amber
   module Router
@@ -11,6 +12,9 @@ module Amber
       # one per `Content::TYPE` key. No key is a dotted suffix of another, so
       # at most one of them ends any path.
       PATH_EXTENSIONS = Controller::Helpers::Responders::Content::TYPE.keys.map { |key| ".#{key}" }
+      # The order `#allowed_methods_at` lists these methods in; a method
+      # drawn outside the list follows them, in the order it was first drawn.
+      LIST_OF_METHODS_IN_ALLOW_ORDER = %w(GET HEAD POST PUT PATCH DELETE OPTIONS TRACE CONNECT)
       property :routes, :routes_hash, :socket_routes, :scope
 
       def initialize
@@ -18,6 +22,7 @@ module Amber
         @routes_hash = {} of String => Route
         @list_of_drawn_routes = [] of DrawnRoute
         @list_of_first_priorities = [] of Int32
+        @list_of_drawn_methods = [] of String
         @named_routes = {} of Symbol => Route
         @extension_routes_drawn = false
         @socket_routes = Array(NamedTuple(path: String, handler: WebSockets::Server::Handler)).new
@@ -64,6 +69,7 @@ module Amber
         build_node(route.verb, route.resource)
         @list_of_first_priorities << @routes.insert_count
         @list_of_drawn_routes << DrawnRoute.new(route, declared_in_file, declared_on_line, drawn_as_companion)
+        note_drawn_method(route.verb.upcase)
         @extension_routes_drawn ||= spells_extension?(route.trail)
         @routes.add(route.trail, route, route.constraints)
         unless drawn_as_companion
@@ -193,6 +199,16 @@ module Amber
         return stripped if stripped.found?
 
         literal || find_route(http_verb, resource)
+      end
+
+      # The methods a request to *path* can use: each method some route on
+      # *path* was drawn for, in `LIST_OF_METHODS_IN_ALLOW_ORDER`, as an
+      # `Allow` header lists them (RFC 9110, section 10.2.1).
+      # The HEAD and OPTIONS routes a verb line draws beside its own count.
+      # A request constraint is not asked, since it judges a whole request.
+      # Returns an empty array when no route is drawn for *path*.
+      def allowed_methods_at(path : String) : Array(String)
+        @list_of_drawn_methods.select { |drawn_method| match(drawn_method, path).found? }
       end
 
       # Every route added to this router, in the order it was drawn, companions
@@ -357,6 +373,17 @@ module Amber
         accepted = request.matching_candidate(result) { constraint.matches?(request) }
         request.request_constraint_accepted!(result) if accepted
         accepted
+      end
+
+      # Adds *drawn_method* to the methods `#allowed_methods_at` asks about,
+      # keeping them in `LIST_OF_METHODS_IN_ALLOW_ORDER`.
+      private def note_drawn_method(drawn_method : String) : Nil
+        return if @list_of_drawn_methods.includes?(drawn_method)
+
+        list_of_known_methods = LIST_OF_METHODS_IN_ALLOW_ORDER.select { |known_method| known_method == drawn_method || @list_of_drawn_methods.includes?(known_method) }
+        list_of_other_methods = @list_of_drawn_methods.reject { |other_method| LIST_OF_METHODS_IN_ALLOW_ORDER.includes?(other_method) }
+        list_of_other_methods << drawn_method unless LIST_OF_METHODS_IN_ALLOW_ORDER.includes?(drawn_method)
+        @list_of_drawn_methods = list_of_known_methods + list_of_other_methods
       end
 
       # A conservative test made once per drawn route: whether any fixed
