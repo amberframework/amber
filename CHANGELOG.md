@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Added
+
+- Boundary contracts. A parameter's range or size is stated once, as an
+  annotation (`Amber::Contract::Range`, `Amber::Contract::Size`,
+  `Amber::Contract::Unbounded`) on a method in a type that includes
+  `Amber::Contract::Enforced`; the method refuses an argument outside its
+  bound with `Amber::Contract::BoundaryError`, an `ArgumentError`.
+  `require "amber/contract/spec"` gives `Amber::Contract.describe_boundaries`,
+  which writes a type's boundary specs from its contracts, and
+  `Amber::Contract.describe_schema_boundaries`, which writes an endpoint
+  request schema's boundary specs from its field bounds. Decision record
+  0009.
+
+### Changed
+
+- `Amber::Pipe::Compression.new` takes `level : Int8` and
+  `brotli_quality : UInt8?`, and `TextHelpers#word_wrap` takes
+  `line_width : UInt16` (at most 65,535), the smallest types that hold their
+  ranges. A bound crossed raises `Amber::Contract::BoundaryError`, whose
+  message reads `Amber::Pipe::Compression.new: level must be in -1..9, got
+  10`. Upgrade note: a literal argument keeps compiling; a variable typed
+  `Int32` is converted first (`level: setting.to_i8`).
+
 ### Fixed
 
 - An `OPTIONS` request now answers from the router and never runs another
