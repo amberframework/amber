@@ -15,9 +15,7 @@ module Amber::Router::Session
   # session older than *max_age_seconds* is deleted from the server and the
   # visitor starts a new one; the server copy also expires at that moment,
   # whatever `expires` says. A cookie written before Amber 2.0.0-beta.22
-  # (no cookie name inside it, no issue time) is read while
-  # `Cookies::UnboundValueWindow` is open and written back in the new form
-  # on the same response.
+  # (no cookie name inside it) reads as no session.
   class AdapterSessionStore < AbstractStore
     @id : String?
     @is_changed : Bool = false
@@ -227,22 +225,14 @@ module Amber::Router::Session
     # Returns the session id the request's cookie carries when the session
     # can be used at *now*, and `nil` otherwise. A session past its lifetime
     # is deleted from the server; one issued more than
-    # `SessionConfig::CLOCK_SKEW_SECONDS` after *now* is refused, and so is a
-    # cookie in the form written before Amber 2.0.0-beta.22 that carries an
-    # issue time (that form never had one). Sets `@issued_at` from the cookie.
+    # `SessionConfig::CLOCK_SKEW_SECONDS` after *now* is refused, and so is
+    # a cookie with no issue time. Sets `@issued_at` from the cookie.
     private def read_session_id(now : Time) : String?
       cookie_value = cookies.encrypted[key]
       return unless cookie_value
 
       issued_at, session_id = split_cookie_value(cookie_value)
-      encrypted_cookies = cookies.encrypted
-      read_unbound = encrypted_cookies.is_a?(Amber::Router::Cookies::AbstractStore) && encrypted_cookies.read_unbound?(key)
-      if read_unbound
-        # A cookie written before the issue time was added: its lifetime
-        # starts now, and the response writes the new form.
-        return unless issued_at.nil?
-        @is_changed = true
-      elsif issued_at.nil?
+      if issued_at.nil?
         return
       elsif issued_at > now.to_unix + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS
         return
@@ -255,8 +245,8 @@ module Amber::Router::Session
       session_id
     end
 
-    # Splits a cookie value into its issue time (`nil` when it has none, as
-    # in a cookie written before Amber 2.0.0-beta.22) and its session id.
+    # Splits a cookie value into its issue time (`nil` when it has none) and
+    # its session id.
     private def split_cookie_value(cookie_value : String) : {Int64?, String}
       issued_at_text, separator, session_id = cookie_value.partition(ISSUED_AT_SEPARATOR)
       issued_at = issued_at_text.to_i64? unless separator.empty?

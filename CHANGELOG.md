@@ -61,28 +61,12 @@
 
 ### Upgrade notes
 
-- Cookie values written by 2.0.0-beta.21 and earlier carry no cookie name.
-  They are still read until 2027-03-01 00:00 UTC, and a session read in
-  that form is written back in the new form on the same response, so
-  visitors stay signed in. From 2027-03-01 values in the old form are
-  refused: a visitor who has not returned by then signs in again, and any
-  other signed or encrypted cookie the app set before upgrading reads as
-  missing until the app sets it again.
-- The old form is accepted for a fixed window: from the upgrade until
-  2027-03-01 00:00 UTC (`UnboundValueWindow::ACCEPTED_UNTIL`). A session
-  read in the old form has no issue time, so it is given one when it is
-  read, and the rewritten cookie lives one `session.max_age_seconds` from
-  then. An old-form session cookie is read only when it holds an `id` and
-  no issue time, as 2.0.0-beta.21 wrote it. beta.21 marked no session as
-  signed in, so signing such a session out lists nothing, and a copy of the
-  old cookie is read until the window closes, as before the upgrade. Once
-  the visitor signs in again after the upgrade (`regenerate_session!`) and
-  then signs out, the old cookie's id stays revoked until the window
-  closes, so a copy of it is never read again; a copy is also refused once
-  the revoked list has been full.
-- Cookie sessions written by 2.0.0-beta.20 and earlier may hold no `id`
-  (beta.21 added one to every session that holds anything). Those sessions
-  are refused, so their visitors sign in again once at the upgrade.
+- Existing sessions end at the upgrade, and users sign in again. Signed
+  and encrypted cookie values written by 2.0.0-beta.21 and earlier carry no
+  cookie name, and they are no longer read: such a session cookie reads as
+  no session (it adds nothing to the revoked session list), and any other
+  signed or encrypted cookie the app set before upgrading reads as missing
+  until the app sets it again.
 - A `previous_secrets` entry shorter than 32 bytes stops the server: remove
   it, or replace it with the full secret it stood for.
 - Encrypted files written with a key shorter than 32 bytes cannot be read

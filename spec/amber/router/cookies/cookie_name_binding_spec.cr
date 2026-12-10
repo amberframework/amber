@@ -41,22 +41,10 @@ describe "signed and encrypted cookie values are bound to their cookie name" do
       jar_with("amber.session", written_value(jar, "amber.sessio")).signed["amber.session"].should be_nil
     end
 
-    context "a value written by 2.0.0-beta.21 (signed with no cookie name)" do
+    it "reads a value written by 2.0.0-beta.21 (signed with no cookie name) as nil" do
       unbound_value = Amber::Support::MessageVerifier.new(SECRET).generate("dark")
 
-      it "is read while the window is open, and reported as read in the old form" do
-        signed = Amber::Router::Cookies::SignedStore.new(jar_with("pref", unbound_value), SECRET, unbound_values_accepted: true)
-
-        signed["pref"].should eq("dark")
-        signed.read_unbound?("pref").should be_true
-      end
-
-      it "is refused once the window has closed" do
-        signed = Amber::Router::Cookies::SignedStore.new(jar_with("pref", unbound_value), SECRET, unbound_values_accepted: false)
-
-        signed["pref"].should be_nil
-        signed.read_unbound?("pref").should be_false
-      end
+      jar_with("pref", unbound_value).signed["pref"].should be_nil
     end
   end
 
@@ -75,35 +63,10 @@ describe "signed and encrypted cookie values are bound to their cookie name" do
       jar_with("amber.session", written_value(jar, "token")).encrypted["amber.session"].should be_nil
     end
 
-    context "a value written by 2.0.0-beta.21 (sealed with no cookie name)" do
+    it "reads a value written by 2.0.0-beta.21 (sealed with no cookie name) as nil" do
       unbound_value = Base64.strict_encode(Amber::Support::MessageEncryptor.new(SECRET).encrypt_and_sign("abc"))
 
-      it "is read while the window is open, and reported as read in the old form" do
-        encrypted = Amber::Router::Cookies::EncryptedStore.new(jar_with("token", unbound_value), SECRET, unbound_values_accepted: true)
-
-        encrypted["token"].should eq("abc")
-        encrypted.read_unbound?("token").should be_true
-      end
-
-      it "is refused once the window has closed" do
-        encrypted = Amber::Router::Cookies::EncryptedStore.new(jar_with("token", unbound_value), SECRET, unbound_values_accepted: false)
-
-        encrypted["token"].should be_nil
-      end
-    end
-  end
-
-  describe Amber::Router::Cookies::UnboundValueWindow do
-    context "at the boundary: one second before ACCEPTED_UNTIL" do
-      it "is open" do
-        Amber::Router::Cookies::UnboundValueWindow.open?(Amber::Router::Cookies::UnboundValueWindow::ACCEPTED_UNTIL - 1.second).should be_true
-      end
-    end
-
-    context "just past the boundary: ACCEPTED_UNTIL itself" do
-      it "is closed" do
-        Amber::Router::Cookies::UnboundValueWindow.open?(Amber::Router::Cookies::UnboundValueWindow::ACCEPTED_UNTIL).should be_false
-      end
+      jar_with("token", unbound_value).encrypted["token"].should be_nil
     end
   end
 

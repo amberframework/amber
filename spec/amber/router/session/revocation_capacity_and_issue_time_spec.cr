@@ -1,9 +1,9 @@
 require "../../../spec_helper"
 
 # A sign-out is never forgotten when the revoked session list fills up, an
-# issue time ahead of the clock is refused, a signed-out copy of a cookie in
-# the form written before Amber 2.0.0-beta.22 that signed in again is never
-# read again, and only signed-in sessions are ever listed.
+# issue time ahead of the clock is refused, a cookie in the form written
+# before Amber 2.0.0-beta.22 is no session, and only signed-in sessions are
+# ever listed.
 private SECRET  = "q" * 64
 private MAX_AGE = 3_600
 private SKEW    = Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS
@@ -25,7 +25,7 @@ private def old_form_session(session : Hash(String, String)) : String
 end
 
 private def cookie_store(value : String, list : Amber::Router::Session::RevokedSessionList, now : Time) : Amber::Router::Session::CookieStore
-  signed = Amber::Router::Cookies::SignedStore.new(jar_holding("ses", value), SECRET, unbound_values_accepted: true)
+  signed = Amber::Router::Cookies::SignedStore.new(jar_holding("ses", value), SECRET)
   Amber::Router::Session::CookieStore.new(signed, "ses", 0, max_age_seconds: MAX_AGE, revoked_sessions: list, now: now)
 end
 
@@ -126,14 +126,16 @@ describe "sign-outs of sessions that never signed in" do
     cookie_store(signed_in, list, now + 1.second)["user_id"].should eq("42")
   end
 
-  it "add nothing when 10,000 of them are in the form written by 2.0.0-beta.21" do
+  it "add nothing when 10,000 of them are in the form written by 2.0.0-beta.21, which reads as no session" do
     now = Time.utc
     in_process, list = revoked_list(10_000)
     signed_in = bound_session({"user_id" => "42", "id" => "user", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
 
     10_000.times do |index|
       anonymous = old_form_session({"csrf.token" => "t#{index}", "id" => "old-anonymous-#{index}"})
-      cookie_store(anonymous, list, now).destroy
+      store = cookie_store(anonymous, list, now)
+      store["csrf.token"].should be_nil
+      store.destroy
     end
 
     in_process.size.should eq(0)
@@ -215,7 +217,7 @@ describe "an issue time ahead of the clock" do
     store.id_from_request.should be_nil
   end
 
-  it "is refused by the adapter store in an old-form cookie, which never carried one" do
+  it "is refused by the adapter store in a cookie sealed with no cookie name (2.0.0-beta.21 form)" do
     adapter = Amber::Adapters::MemorySessionAdapter.new
     adapter.set("ses:f5", "user_id", "42")
     value = Base64.strict_encode(encryptor.encrypt_and_sign("#{now.to_unix}|ses:f5"))
@@ -227,65 +229,50 @@ describe "an issue time ahead of the clock" do
   end
 end
 
-describe "a session cookie in the form written before 2.0.0-beta.22" do
+describe "a session cookie in the form written by 2.0.0-beta.21 (signed with no cookie name)" do
   now = Time.utc
 
-  it "is refused when it carries an issue time, which that form never wrote" do
-    _, list = revoked_list(100)
-    value = old_form_session({"user_id" => "1", "id" => "o1", "_issued_at" => "99999999999"})
-    store = cookie_store(value, list, now)
+  {
+    "a signed-in session with an id"          => {"user_id" => "7", "id" => "o1", "_signed_in" => "1"},
+    "a session with an id and no issue time"  => {"user_id" => "7", "id" => "o2"},
+    "a session that also holds an issue time" => {"user_id" => "7", "id" => "o3", "_issued_at" => now.to_unix.to_s},
+    "a session with no id"                    => {"user_id" => "7"},
+  }.each do |shape, session|
+    it "gives an empty session for #{shape}, while the same session in the current form is read" do
+      _, list = revoked_list(100)
+      current_form = session.merge({"_issued_at" => now.to_unix.to_s})
 
-    store["user_id"].should be_nil
-    store.id_from_request.should be_nil
+      store = cookie_store(old_form_session(session), list, now)
+      store["user_id"].should be_nil
+      store.id_from_request.should be_nil
+      cookie_store(bound_session(current_form), list, now)["user_id"].should eq("7")
+    end
   end
 
-  it "is refused when it holds no id, since its sign-out could not be revoked" do
-    _, list = revoked_list(100)
-    cookie_store(old_form_session({"user_id" => "1"}), list, now)["user_id"].should be_nil
-  end
-
-  it "is never read again after sign-out once it signed in again, also past the session's lifetime" do
-    _, list = revoked_list(100)
-    old_copy = old_form_session({"user_id" => "7", "id" => "o2"})
-    other_copy = old_form_session({"user_id" => "8", "id" => "o3"})
-    signing_out = cookie_store(old_copy, list, now)
-    signing_out["user_id"].should eq("7")
-    signing_out.regenerate_id
-    signing_out.destroy
-
-    later = now + (MAX_AGE * 2).seconds
-    cookie_store(old_copy, list, later)["user_id"].should be_nil
-    cookie_store(other_copy, list, later)["user_id"].should eq("8")
-  end
-
-  it "lists nothing at sign-out when it never signed in again, as before this change" do
+  it "adds nothing to the revoked list when it signs out, and stays no session" do
     in_process, list = revoked_list(100)
-    old_copy = old_form_session({"user_id" => "7", "id" => "o7"})
+    old_copy = old_form_session({"user_id" => "7", "id" => "o4", "_signed_in" => "1"})
     cookie_store(old_copy, list, now).destroy
 
     in_process.size.should eq(0)
-    cookie_store(old_copy, list, now + 1.second)["user_id"].should eq("7")
+    in_process.revoked_before.should be_nil
+    cookie_store(old_copy, list, now + 1.second)["user_id"].should be_nil
   end
 
-  it "is never read again after sign-out once it was rewritten in the new form and the visitor signed in again" do
-    _, list = revoked_list(100)
-    old_copy = old_form_session({"user_id" => "7", "id" => "o4"})
-    first_read = cookie_store(old_copy, list, now)
-    first_read.regenerate_id
-    first_read.destroy
+  it "gives an empty session in the adapter store, while the current form is read" do
+    adapter = Amber::Adapters::MemorySessionAdapter.new
+    adapter.set("ses:o5", "user_id", "7")
+    encryptor = Amber::Support::MessageEncryptor.new(SECRET)
+    old_value = Base64.strict_encode(encryptor.encrypt_and_sign("ses:o5"))
+    current_value = Base64.strict_encode(encryptor.encrypt("#{now.to_unix}|ses:o5", purpose: "ses"))
 
-    cookie_store(old_copy, list, now + (MAX_AGE * 2).seconds)["user_id"].should be_nil
-  end
+    old_store = Amber::Router::Session::AdapterSessionStore.new(adapter, jar_holding("ses", old_value), "ses", 0,
+      max_age_seconds: MAX_AGE, now: now)
+    old_store["user_id"].should be_nil
+    old_store.id_from_request.should be_nil
 
-  it "is refused once the revoked list was full, though its own entry was dropped" do
-    in_process, list = revoked_list(1)
-    old_copy = old_form_session({"user_id" => "7", "id" => "o5"})
-    signing_out = cookie_store(old_copy, list, now)
-    signing_out.regenerate_id
-    signing_out.destroy
-    cookie_store(bound_session({"id" => "o6", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"}), list, now).destroy
-
-    in_process.revoked_before.should_not be_nil
-    cookie_store(old_copy, list, now + 10.seconds)["user_id"].should be_nil
+    current_store = Amber::Router::Session::AdapterSessionStore.new(adapter, jar_holding("ses", current_value), "ses", 0,
+      max_age_seconds: MAX_AGE, now: now)
+    current_store["user_id"].should eq("7")
   end
 end

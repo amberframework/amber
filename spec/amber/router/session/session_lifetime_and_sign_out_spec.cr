@@ -64,15 +64,16 @@ describe "session lifetime and sign-out" do
       store["user_id"].should be_nil
     end
 
-    it "reads a session written by 2.0.0-beta.21, gives it an issue time and rewrites it in the new form" do
+    it "reads a session written by 2.0.0-beta.21 as no session; the next sign-in writes the current form" do
       legacy_value = Amber::Support::MessageVerifier.new(SECRET).generate({"user_id" => "42", "id" => "b"}.to_json)
       jar = jar_holding("ses", legacy_value)
       store = Amber::Router::Session::CookieStore.new(jar.signed, "ses", 0,
         max_age_seconds: MAX_AGE, revoked_sessions: revoked_sessions, now: now)
 
-      store["user_id"].should eq("42")
-      store["_issued_at"].should eq(now.to_unix.to_s)
-      store.changed?.should be_true
+      store["user_id"].should be_nil
+      store.id_from_request.should be_nil
+      store.regenerate_id
+      store["user_id"] = "42"
       store.set_session
       rewritten_value = jar_headers(jar).get("Set-Cookie").first.partition(';').first.partition('=').last
       Amber::Support::MessageVerifier.new(SECRET).verified(rewritten_value, purpose: "ses").should_not be_nil
@@ -129,16 +130,16 @@ describe "session lifetime and sign-out" do
       end
     end
 
-    it "reads a cookie written by 2.0.0-beta.21 and marks the session to be rewritten" do
+    it "reads a cookie written by 2.0.0-beta.21 as no session" do
       adapter = Amber::Adapters::MemorySessionAdapter.new
       adapter.set("ses:c", "user_id", "42")
       legacy_value = Base64.strict_encode(encryptor.encrypt_and_sign("ses:c"))
       store = Amber::Router::Session::AdapterSessionStore.new(adapter, jar_holding("ses", legacy_value), "ses", 0,
         max_age_seconds: MAX_AGE, now: now)
 
-      store["user_id"].should eq("42")
-      store.issued_at.should eq(now.to_unix)
-      store.changed?.should be_true
+      store["user_id"].should be_nil
+      store.id_from_request.should be_nil
+      store.session_id.should_not eq("ses:c")
     end
 
     it "never keeps a session on the server past the end of its lifetime" do

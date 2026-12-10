@@ -719,10 +719,11 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
   again. An app that runs more than one process uses a shared adapter for
   sign-outs to reach every process (the server warns at startup otherwise);
   each entry there also covers the 300 seconds of clock difference allowed
-  between servers. A session signed in under 2.0.0-beta.21 is listed only
-  after it signs in again.
+  between servers.
 - Signed and encrypted cookies carry their cookie name inside what is signed,
-  so a value set under one cookie name is refused under any other.
+  so a value set under one cookie name is refused under any other. Values
+  written by 2.0.0-beta.21 and earlier carry no name and read as missing, so
+  sessions from before the upgrade end and their users sign in again.
 
 A request whose flash is empty does not write the session, so a visitor who
 never sends a session cookie back is given no session.
