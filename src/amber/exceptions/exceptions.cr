@@ -57,13 +57,14 @@ module Amber
         super("The request was not found. #{RouteNotFound.method_shown_for(request)} - #{request.path}")
       end
 
-      # The method the page names: GET for a HEAD request, which is answered
-      # as its GET without the body (RFC 9110 section 9.3.2), so the page,
-      # and the Content-Length sent for it, are the same as GET's (RFC 9110
-      # section 8.6); the request's own method otherwise.
+      # The method the page names: GET for a request whose request line says
+      # HEAD, which is answered as its GET without the body (RFC 9110 section
+      # 9.3.2), so the page, and the Content-Length sent for it, are the same
+      # as GET's (RFC 9110 section 8.6); the request's routed method otherwise,
+      # HEAD included when a POST's override names it, since that page is sent.
       def self.method_shown_for(request : HTTP::Request) : String
-        method = request.method
-        method == "HEAD" ? "GET" : method
+        return "GET" if request.request_line_method == "HEAD"
+        request.method
       end
     end
 

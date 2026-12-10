@@ -120,5 +120,41 @@ require "../../spec_helper"
         rest.should eq "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 24\r\n\r\n503 Service Unavailable\n"
       end
     end
+
+    # RFC 9110 section 9.3.2 follows the method on the request line. A POST
+    # whose `_method` or `X-HTTP-Method-Override` names HEAD is a POST on the
+    # wire, so the client reads the body its Content-Length announces.
+    context "just past the boundary: a POST whose method override names HEAD" do
+      it "sends the body of a POST with an X-HTTP-Method-Override: HEAD header, then answers the next request" do
+        bytes = exchange("POST /any HTTP/1.1\nHost: x\nX-HTTP-Method-Override: HEAD\nContent-Length: 0\n\n" + SECOND_REQUEST, PrintEverywhere.new("Hello world"))
+        first, rest = split_after_head(bytes)
+        first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\n"
+        rest.should eq "Hello worldHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+      end
+
+      it "sends the body of a POST with _method=HEAD in its query, then answers the next request" do
+        bytes = exchange("POST /any?_method=HEAD HTTP/1.1\nHost: x\nContent-Length: 0\n\n" + SECOND_REQUEST, PrintEverywhere.new("Hello world"))
+        first, rest = split_after_head(bytes)
+        first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\n"
+        rest.should eq "Hello worldHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+      end
+
+      it "sends a controller action's full body and Content-Length for a POST with _method=HEAD in its query" do
+        bytes = exchange("POST /head-response/hello?_method=HEAD HTTP/1.1\nHost: x\nContent-Length: 0\n\n" + SECOND_REQUEST, head_response_pipeline)
+        first, rest = split_after_head(bytes)
+        first.should start_with "HTTP/1.1 200 OK\r\n"
+        first.should contain "Content-Length: 11\r\n"
+        rest.should start_with "Hello worldHTTP/1.1 200 OK\r\n"
+        rest.should end_with "\r\n\r\nHello world"
+      end
+
+      it "sends a controller action's full body and Content-Length for a POST with _method=HEAD in its form body" do
+        bytes = exchange("POST /head-response/hello HTTP/1.1\nHost: x\nConnection: close\nContent-Type: application/x-www-form-urlencoded\nContent-Length: 12\n\n_method=HEAD", head_response_pipeline)
+        first, rest = split_after_head(bytes)
+        first.should start_with "HTTP/1.1 200 OK\r\n"
+        first.should contain "Content-Length: 11\r\n"
+        rest.should eq "Hello world"
+      end
+    end
   end
 {% end %}

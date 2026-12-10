@@ -26,6 +26,7 @@
 require "http/server"
 require "./slot_response"
 require "./retirable_request_body"
+require "../http2/request_line_method"
 
 module Amber
   class Server
@@ -87,7 +88,10 @@ module Amber
               break unless request
 
               # RFC 9110 section 9.3.2: a response to HEAD carries no body.
-              answers_head = request.is_a?(HTTP::Request) && request.method == "HEAD"
+              # The method on the request line decides, not a `_method` or
+              # `X-HTTP-Method-Override` naming HEAD: such a request is a POST
+              # on the wire, and its client reads the body it is announced.
+              answers_head = request.is_a?(HTTP::Request) && request.request_line_method == "HEAD"
               response = SlotResponse.new(io, source, discards_its_body: answers_head)
               request_body = nil
 

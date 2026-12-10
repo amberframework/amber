@@ -20,5 +20,13 @@ describe Amber::Exceptions::RouteNotFound do
         Amber::Exceptions::RouteNotFound.new(HTTP::Request.new("POST", "/missing")).message.should eq "The request was not found. POST - /missing"
       end
     end
+
+    context "just past the boundary: a POST whose method override names HEAD, sent with its page" do
+      it "names the overridden method, since the page is sent" do
+        headers = HTTP::Headers{"X-HTTP-Method-Override" => "HEAD"}
+        Amber::Exceptions::RouteNotFound.method_shown_for(HTTP::Request.new("POST", "/missing", headers)).should eq "HEAD"
+        Amber::Exceptions::RouteNotFound.method_shown_for(HTTP::Request.new("POST", "/missing?_method=HEAD")).should eq "HEAD"
+      end
+    end
   end
 end

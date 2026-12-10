@@ -164,7 +164,8 @@ class HTTP::Server::Context
     end
     write_cookies_still_waiting
     # A response that drops its own body still takes the content, so a HEAD
-    # reports the Content-Length a GET would.
-    response.print(@content) unless request.method == "HEAD" && !response.discards_its_body?
+    # reports the Content-Length a GET would. The request line's method
+    # decides, as in the request loop: a POST overridden to HEAD gets its body.
+    response.print(@content) unless request.request_line_method == "HEAD" && !response.discards_its_body?
   end
 end
