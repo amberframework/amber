@@ -35,8 +35,15 @@ private class InterimResponseServer
       while (request = HTTP::Request.from_io(socket)).is_a?(HTTP::Request)
         answer_text = @list_of_answers.shift?
         break unless answer_text
-        socket << answer_text.gsub("\n", "\r\n")
-        socket.flush
+        # "PAUSE:<milliseconds>" between parts of an answer waits that long.
+        answer_text.split(/(PAUSE:\d+)/).each do |part|
+          if pause = part.lchop?("PAUSE:")
+            sleep pause.to_i.milliseconds
+          else
+            socket << part.gsub("\n", "\r\n")
+            socket.flush
+          end
+        end
       end
     rescue IO::Error
     ensure
@@ -98,6 +105,50 @@ describe Amber::HTTP2::Client::HTTP1Session do
       end
     end
 
+    it "reads a 103 that carries Content-Length as bodiless (RFC 9112 section 6.3)" do
+      answers = ["HTTP/1.1 103 Early Hints\nContent-Length: 5\n\nHTTP/1.1 200 OK\nContent-Length: 1\n\nA", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]
+      with_client(answers) do |client, server|
+        client.get("/first").body.should eq "A"
+        client.get("/second").body.should eq "B"
+        server.accepted_count.get.should eq 1
+      end
+    end
+
+    it "reads a 103 that carries Transfer-Encoding as bodiless (RFC 9112 section 6.3)" do
+      answers = ["HTTP/1.1 103 Early Hints\nTransfer-Encoding: chunked\n\nHTTP/1.1 200 OK\nContent-Length: 1\n\nA", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]
+      with_client(answers) do |client, server|
+        client.get("/first").body.should eq "A"
+        client.get("/second").body.should eq "B"
+        server.accepted_count.get.should eq 1
+      end
+    end
+
+    context "at the boundary: the final head arrives within the response head timeout, counted from the request" do
+      it "returns the 200 sent 100 ms after a 103, with a 1 s timeout" do
+        server = InterimResponseServer.new([EARLY_HINTS + "PAUSE:100" + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"])
+        client = Amber::HTTP2::Client.new("127.0.0.1", server.port, response_head_timeout: 1.second)
+        begin
+          client.get("/first").body.should eq "A"
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+
+    context "just past the boundary: an interim head does not restart the response head timeout" do
+      it "raises TimeoutError when the 200 comes 400 ms after the request, past a 300 ms timeout, though a 103 came at 200 ms" do
+        server = InterimResponseServer.new(["PAUSE:200" + EARLY_HINTS + "PAUSE:200" + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"])
+        client = Amber::HTTP2::Client.new("127.0.0.1", server.port, response_head_timeout: 300.milliseconds)
+        begin
+          expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/first") }
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+
     context "at the boundary: no interim response" do
       it "returns the final response" do
         with_client(["HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
@@ -120,10 +171,13 @@ describe Amber::HTTP2::Client::HTTP1Session do
 
     context "just past the boundary: six interim responses" do
       it "raises InvalidResponseError" do
-        with_client([EARLY_HINTS * 6 + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
+        with_client([EARLY_HINTS * 6 + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]) do |client, server|
           expect_raises(Amber::HTTP2::Client::InvalidResponseError, "The server sent more than 5 interim (1xx) responses before its final response") do
             client.get("/first")
           end
+          # The session is closed: the next request opens a new connection.
+          client.get("/second").body.should eq "B"
+          server.accepted_count.get.should eq 2
         end
       end
     end

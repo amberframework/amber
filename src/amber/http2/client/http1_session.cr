@@ -80,8 +80,11 @@ module Amber::HTTP2
           request.headers.has_key?("Idempotency-Key") || request.headers.has_key?("X-Idempotency-Key")
       end
 
-      # Sends *request* and returns the response head: status, header
-      # fields, and the coded body still to read from `body_io`. Every read
+      # Sends *request* and returns the final response head: status, header
+      # fields, and the coded body still to read from `body_io`. Interim
+      # (1xx) heads before it are read and dropped, up to
+      # `MAX_INTERIM_RESPONSES` (one more raises `InvalidResponseError`); a
+      # 101 Switching Protocols is returned as the response. Every read
       # and write, the body's included, is bounded by *clock*: the head
       # reads by its response head timeout, the body reads by its body read
       # timeout.
@@ -139,7 +142,8 @@ module Amber::HTTP2
       end
 
       # Reads response heads from *io* until the final one and returns it,
-      # or `nil` when the server closed the connection first. An interim
+      # or `nil` when the server closed the connection first, or the final
+      # head's header section did not parse (as `HTTP::Client::Response.from_io?`). An interim
       # response (1xx other than 101, such as 100 Continue or 103 Early
       # Hints) carries no body and is followed by the final response on the
       # same connection (RFC 9110 section 15.2), so it is read and dropped. A
@@ -149,12 +153,42 @@ module Amber::HTTP2
       private def read_final_response_head(io : IO, request : ::HTTP::Request) : ::HTTP::Client::Response?
         count_of_interim_responses = 0
         loop do
-          response = ::HTTP::Client::Response.from_io?(io, ignore_body: request.ignore_body?, decompress: false) { |head| head }
-          return response unless response && interim?(response.status)
-          count_of_interim_responses += 1
-          if count_of_interim_responses > MAX_INTERIM_RESPONSES
-            raise InvalidResponseError.new("The server sent more than #{MAX_INTERIM_RESPONSES} interim (1xx) responses before its final response")
+          status_line = io.gets(4096, chomp: true)
+          return nil unless status_line
+          pieces = status_line.split(3)
+          raise InvalidResponseError.new("The HTTP/1.1 status line is malformed: #{status_line.inspect}") if pieces.size < 2
+          http_version = pieces[0]
+          unless ::HTTP::SUPPORTED_VERSIONS.includes?(http_version)
+            raise InvalidResponseError.new("The HTTP/1.1 response has an unsupported version: #{http_version.inspect}")
           end
+          status_code = pieces[1].to_i?
+          unless status_code && 100 <= status_code < 1000
+            raise InvalidResponseError.new("The HTTP/1.1 status code is invalid: #{pieces[1].inspect}")
+          end
+          status = ::HTTP::Status.new(status_code)
+          status_message = pieces[2]?.try(&.chomp) || ""
+
+          if interim?(status)
+            count_of_interim_responses += 1
+            if count_of_interim_responses > MAX_INTERIM_RESPONSES
+              raise InvalidResponseError.new("The server sent more than #{MAX_INTERIM_RESPONSES} interim (1xx) responses before its final response")
+            end
+            # An interim response ends at its header section, whatever its
+            # header fields say (RFC 9112 section 6.3), so its fields are
+            # read with no body.
+            read = ::HTTP.parse_headers_and_body(io, body_type: ::HTTP::BodyType::Prohibited, decompress: false) { }
+            raise InvalidResponseError.new("The HTTP/1.1 interim response's header section is malformed") if read.is_a?(::HTTP::Status)
+            next
+          end
+
+          # The final response, read as `HTTP::Client::Response.from_io?` reads it.
+          body_type = ::HTTP::BodyType::OnDemand
+          body_type = ::HTTP::BodyType::Mandatory if ::HTTP::Client::Response.mandatory_body?(status)
+          body_type = ::HTTP::BodyType::Prohibited if request.ignore_body?
+          ::HTTP.parse_headers_and_body(io, body_type: body_type, decompress: false) do |headers, body|
+            return ::HTTP::Client::Response.new(status, nil, headers, status_message, http_version, body)
+          end
+          return nil
         end
       end
 

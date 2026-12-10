@@ -1,6 +1,6 @@
 # 0008. Amber's HTTP/1.1 client reads past at most five interim responses
 
-Date: 2026-12-10. Pull request: (this pull request). Issue: none.
+Date: 2026-12-10. Pull request: #1845. Issue: none.
 
 ## What was chosen
 `Amber::HTTP2::Client::HTTP1Session#send_request` reads response heads until the final one: an interim response (1xx other than 101) is read and dropped, and a 101 Switching Protocols is returned as the response. One request may receive at most `HTTP1Session::MAX_INTERIM_RESPONSES` = 5 interim responses; the sixth raises `InvalidResponseError` ("The server sent more than 5 interim (1xx) responses before its final response") and the session is closed.
