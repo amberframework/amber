@@ -708,11 +708,15 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
   as empty, so a copied cookie stops working then. `expires` and
   `max_age_seconds` take 0 (1 for `max_age_seconds`) to 34,560,000 seconds
   (400 days); the server does not start with a value outside that range.
+- A session issued more than 300 seconds ahead of the server's clock is read
+  as empty; keep the clocks of servers that share a secret within that.
 - `session.destroy` (sign-out) also ends a cookie session for every copy of
-  its cookie: the session id is listed as revoked in `adapter` until the
-  session would have expired. The `memory` adapter's list is per process, so
-  an app that runs more than one process uses a shared adapter for sign-outs
-  to reach every process.
+  its cookie: the session id is listed as revoked until the session would
+  have expired. With `adapter: memory` the list lives in each process and
+  holds up to `max_memory_sessions` ids; when a sign-out finds it full, every
+  cookie session issued up to then is refused and those visitors sign in
+  again. An app that runs more than one process uses a shared adapter for
+  sign-outs to reach every process (the server warns at startup otherwise).
 - Signed and encrypted cookies carry their cookie name inside what is signed,
   so a value set under one cookie name is refused under any other.
 

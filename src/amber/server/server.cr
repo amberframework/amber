@@ -141,6 +141,23 @@ module Amber
       end
     end
 
+    # :nodoc:
+    #
+    # Logs a warning when a sign-out reaches only the process that handled
+    # it: more than one process, sessions in the cookie, and the revoked
+    # session list in each process's own `memory` adapter.
+    def self.warn_about_per_process_sign_outs : Nil
+      settings = Amber.settings
+      return unless settings.process_count > 1
+      return unless {:signed_cookie, :encrypted_cookie}.includes?(settings.session[:store])
+      return unless settings.session[:adapter] == "memory"
+
+      Log.warn do
+        "This app runs #{settings.process_count} processes with cookie sessions and session.adapter memory, " \
+        "so a sign-out revokes the session only in the process that handled it; set session.adapter to a shared adapter such as Redis."
+      end
+    end
+
     def version
       "Amber #{Amber::VERSION}"
     end

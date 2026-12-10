@@ -183,8 +183,10 @@ module Amber::Router::Session
     # Resets the session's time to live on the server: `expires` seconds
     # from now when it is set (sliding expiration), and never past the end
     # of the session's lifetime (`max_age_seconds` from `issued_at`).
+    # With `expires: 0` the time to live set when the session was written
+    # (`set_session`, `regenerate_id`) stands, and nothing is sent.
     def touch
-      adapter.expire(session_id, server_seconds_left)
+      adapter.expire(session_id, server_seconds_left) if @expires > 0
     end
 
     def set_session
@@ -224,7 +226,10 @@ module Amber::Router::Session
 
     # Returns the session id the request's cookie carries when the session
     # can be used at *now*, and `nil` otherwise. A session past its lifetime
-    # is deleted from the server. Sets `@issued_at` from the cookie.
+    # is deleted from the server; one issued more than
+    # `SessionConfig::CLOCK_SKEW_SECONDS` after *now* is refused, and so is a
+    # cookie in the form written before Amber 2.0.0-beta.22 that carries an
+    # issue time (that form never had one). Sets `@issued_at` from the cookie.
     private def read_session_id(now : Time) : String?
       cookie_value = cookies.encrypted[key]
       return unless cookie_value
@@ -232,17 +237,21 @@ module Amber::Router::Session
       issued_at, session_id = split_cookie_value(cookie_value)
       encrypted_cookies = cookies.encrypted
       read_unbound = encrypted_cookies.is_a?(Amber::Router::Cookies::AbstractStore) && encrypted_cookies.read_unbound?(key)
-      if issued_at.nil?
+      if read_unbound
         # A cookie written before the issue time was added: its lifetime
         # starts now, and the response writes the new form.
-        return unless read_unbound
+        return unless issued_at.nil?
+        @is_changed = true
+      elsif issued_at.nil?
+        return
+      elsif issued_at > now.to_unix + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS
+        return
       elsif now.to_unix - issued_at > max_age_seconds
         adapter.destroy(session_id)
         return
       else
         @issued_at = issued_at
       end
-      @is_changed = true if read_unbound
       session_id
     end
 

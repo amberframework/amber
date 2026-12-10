@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "log/spec"
 
 # Secrets and keys shorter than the cipher needs, and session lifetimes
 # outside their range, are refused at startup with a message naming the
@@ -212,6 +213,44 @@ describe "secret and session settings" do
         config.session.max_age_seconds.should eq(600)
       ensure
         ENV["AMBER_SESSION_MAX_AGE_SECONDS"] = earlier
+      end
+    end
+  end
+end
+
+# Runs the block with *process_count* processes and sessions in *store*
+# with *adapter*, then restores both.
+private def with_processes_and_sessions(process_count : Int32, store : String, adapter : String, &)
+  earlier_process_count = Amber.settings.process_count
+  earlier_session_config = Amber.settings.session_config
+  Amber.settings.process_count = process_count
+  Amber.settings.session = {"key" => "spec.session", "store" => store, "expires" => 0, "adapter" => adapter}
+  yield
+ensure
+  Amber.settings.process_count = earlier_process_count if earlier_process_count
+  Amber.settings.session = earlier_session_config if earlier_session_config
+end
+
+describe "the per-process sign-out warning" do
+  it "is logged once for 2 processes, a cookie store and the memory adapter" do
+    {"signed_cookie", "encrypted_cookie"}.each do |store|
+      with_processes_and_sessions(2, store, "memory") do
+        Log.capture("amber.server", :warn) do |logs|
+          Amber::Server.warn_about_per_process_sign_outs
+          logs.check(:warn, "This app runs 2 processes with cookie sessions and session.adapter memory, so a sign-out revokes the session only in the process that handled it; set session.adapter to a shared adapter such as Redis.")
+          logs.empty
+        end
+      end
+    end
+  end
+
+  it "is not logged for 1 process, a shared adapter, or the adapter store" do
+    [{1, "signed_cookie", "memory"}, {2, "signed_cookie", "redis"}, {2, "adapter", "memory"}].each do |process_count, store, adapter|
+      with_processes_and_sessions(process_count, store, adapter) do
+        Log.capture("amber.server", :warn) do |logs|
+          Amber::Server.warn_about_per_process_sign_outs
+          logs.empty
+        end
       end
     end
   end

@@ -13,12 +13,20 @@
   read, for cookie and adapter stores alike, and an adapter session's time to
   live on the server never runs past it, also with `session.expires: 0`.
   `AMBER_SESSION_MAX_AGE_SECONDS` sets it too. Decision record 0009.
+- A session whose issue time is more than 300 seconds ahead of the server's
+  clock (`SessionConfig::CLOCK_SKEW_SECONDS`, the clock difference allowed
+  between servers) is read as empty, in every store.
 - Sign-out ends a cookie session for every copy of its cookie:
-  `session.destroy` lists the session id as revoked in the session adapter
-  (`session.adapter`, `memory` by default) until the session would have
-  expired. With the `memory` adapter the list is per process; an app that
-  runs more than one process uses a shared adapter for sign-outs to reach
-  every process.
+  `session.destroy` lists the session id as revoked until the session would
+  have expired. With `session.adapter: memory` (the default) the list lives
+  in each process, apart from the sessions, and holds up to
+  `session.max_memory_sessions` (10,000) ids. When a sign-out finds it full
+  of entries that have not ended, it refuses every cookie session issued up
+  to that moment: those visitors sign in again, and no signed-out copy is
+  ever read again. An app that runs more than one process uses a shared
+  adapter (such as Redis), which must keep each entry for its time to live,
+  for sign-outs to reach every process; the server logs a warning at startup
+  otherwise.
 - `server.secret_key_base` and every entry of `previous_secrets` must be at
   least 32 bytes (counted in bytes, not characters), and `session.expires`
   and `session.max_age_seconds` must be within 0 (1 for `max_age_seconds`)
@@ -36,11 +44,15 @@
   refused: a visitor who has not returned by then signs in again, and any
   other signed or encrypted cookie the app set before upgrading reads as
   missing until the app sets it again.
-- A session read in the old form has no issue time, so it is given one
-  when it is read, and the rewritten cookie lives one
-  `session.max_age_seconds` from then. A copy of an old-form cookie taken
-  before the upgrade is accepted until 2027-03-01 unless the session was
-  signed out (`session.destroy`) after the upgrade.
+- The old form is accepted for a fixed window: from the upgrade until
+  2027-03-01 00:00 UTC (`UnboundValueWindow::ACCEPTED_UNTIL`). A session
+  read in the old form has no issue time, so it is given one when it is
+  read, and the rewritten cookie lives one `session.max_age_seconds` from
+  then. An old-form session cookie is read only when it holds an `id` and
+  no issue time, as 2.0.0-beta.21 wrote it. Once such a session is signed
+  out (`session.destroy`) after the upgrade, its id stays revoked until the
+  window closes, so a copy of the old cookie is never read again; a copy is
+  also refused once the revoked list has been full.
 - A `previous_secrets` entry shorter than 32 bytes stops the server: remove
   it, or replace it with the full secret it stood for.
 - Encrypted files written with a key shorter than 32 bytes cannot be read

@@ -77,6 +77,12 @@ module Amber::Router::Session
     # The session key that holds when the session was issued.
     ISSUED_AT_KEY = "_issued_at"
 
+    # The session key that holds the id of a session first read in the form
+    # written before Amber 2.0.0-beta.22. Copies of that old cookie are read
+    # while `Cookies::UnboundValueWindow` is open, so `destroy` keeps this id
+    # revoked until the window closes.
+    OLD_FORM_ID_KEY = "_old_form_id"
+
     property key : String
     property expires : Int32
     property store : Amber::Router::Cookies::SignedStore | Amber::Router::Cookies::EncryptedStore
@@ -96,11 +102,15 @@ module Amber::Router::Session
 
     getter id_from_request : String?
 
+    # The time the session was read and judged at.
+    @read_at : Time
+
     # *now* is the time the session is judged at; it defaults to the clock.
     def initialize(@store, @key, @expires,
                    @max_age_seconds : Int32 = Amber.settings.session[:max_age_seconds].to_i,
                    @revoked_sessions : RevokedSessionList = RevokedSessionList.new(Amber.settings.session[:adapter].to_s),
                    now : Time = Time.utc)
+      @read_at = now
       @session = current_session
       check_read_session(now)
       @id_from_request = @session["id"]
@@ -143,15 +153,25 @@ module Amber::Router::Session
     end
 
     # Lists the id the cookie carried, and the id the session holds now,
-    # as revoked until the session's lifetime would have ended.
+    # as revoked until the session's lifetime would have ended. The id of a
+    # session first read in the old cookie form stays revoked until
+    # `Cookies::UnboundValueWindow::ACCEPTED_UNTIL` when that is later, so a
+    # signed-out copy of the old cookie is never read again.
     private def revoke_session_ids : Nil
-      list_of_session_ids = [@id_from_request, session["id"]].compact.uniq
-      return if list_of_session_ids.empty?
-
+      now = @read_at
       issued_at = issued_at_unix
-      remaining_seconds = issued_at ? max_age_seconds - (Time.utc.to_unix - issued_at) : max_age_seconds.to_i64
+      remaining_seconds = issued_at ? max_age_seconds - (now.to_unix - issued_at) : max_age_seconds.to_i64
       seconds = remaining_seconds.clamp(1_i64, max_age_seconds.to_i64).to_i32
-      list_of_session_ids.each { |session_id| revoked_sessions.revoke(session_id, seconds) }
+      [@id_from_request, session["id"]].compact.uniq.each do |session_id|
+        revoked_sessions.revoke(session_id, seconds, now)
+      end
+
+      old_form_id = session[OLD_FORM_ID_KEY]
+      return if old_form_id.nil?
+
+      seconds_until_window_closes = (Amber::Router::Cookies::UnboundValueWindow::ACCEPTED_UNTIL - now).total_seconds.ceil.to_i64
+      old_form_seconds = Math.max(seconds_until_window_closes, seconds.to_i64).clamp(1_i64, Int32::MAX.to_i64).to_i32
+      revoked_sessions.revoke(old_form_id, old_form_seconds, now)
     end
 
     def update(hash : Hash(String | Symbol, String))
@@ -189,27 +209,32 @@ module Amber::Router::Session
     end
 
     # Replaces a session read from the cookie with an empty one when it
-    # cannot be used at *now*: older than `max_age_seconds`, revoked, or
-    # with no issue time in the new cookie form. A session in the form
-    # written before Amber 2.0.0-beta.22 is kept, given an issue time when it
-    # has none, and marked changed so the response writes the new form.
+    # cannot be used at *now*: revoked, older than `max_age_seconds`, issued
+    # more than `SessionConfig::CLOCK_SKEW_SECONDS` after *now*, or with no
+    # issue time in the new cookie form. A session in the form written before
+    # Amber 2.0.0-beta.22 must hold an id and no issue time (that form never
+    # had one); it is given the issue time *now*, remembers its id in
+    # `OLD_FORM_ID_KEY`, and is marked changed so the response writes the
+    # new form.
     private def check_read_session(now : Time) : Nil
       return if session.empty?
 
       read_unbound = store.read_unbound?(key)
-      if session_id = session["id"]
-        return end_read_session if revoked_sessions.revoked?(session_id)
-      end
-
       issued_at = issued_at_unix
-      if issued_at.nil?
-        return end_read_session unless read_unbound
-
-        session[ISSUED_AT_KEY] = now.to_unix.to_s
-      elsif now.to_unix - issued_at > max_age_seconds
-        return end_read_session
+      now_unix = now.to_unix
+      if read_unbound
+        return end_read_session unless issued_at.nil? && session["id"]
+      else
+        return end_read_session if issued_at.nil?
+        return end_read_session if issued_at > now_unix + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS
+        return end_read_session if now_unix - issued_at > max_age_seconds
       end
-      session.changed = true if read_unbound
+      return end_read_session if revoked_sessions.revoked?(session["id"], issued_at, now)
+      return unless read_unbound
+
+      session[ISSUED_AT_KEY] = now_unix.to_s
+      session[OLD_FORM_ID_KEY] = session["id"]
+      session.changed = true
     end
 
     # Starts this request with an empty session that replaces the cookie.

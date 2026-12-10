@@ -93,8 +93,8 @@ describe "session lifetime and sign-out" do
         max_age_seconds: MAX_AGE, revoked_sessions: revoked_sessions, now: now)
 
       store.destroy
-      revoked_sessions.revoked?("d").should be_true
-      revoked_sessions.revoked?("e").should be_false
+      revoked_sessions.revoked?("d", now.to_unix).should be_true
+      revoked_sessions.revoked?("e", now.to_unix).should be_false
     end
   end
 

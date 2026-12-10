@@ -96,7 +96,7 @@ describe "A cookie forged with a blank secret" do
         it "gives no session" do
           with_secrets(configured_secret, previous_secrets) do
             LIST_OF_BLANK_SECRETS.each do |blank_secret|
-              forged_session = ForgedCookie.signed({"user_id" => "1"}.to_json, blank_secret)
+              forged_session = ForgedCookie.signed({"user_id" => "1", "id" => "forged-session"}.to_json, blank_secret)
               context_with_cookie("amber.session", forged_session).session["user_id"].should be_nil
             end
           end
@@ -112,7 +112,7 @@ describe "A cookie forged with a blank secret" do
         encrypted_cookie(ForgedCookie.encrypted_version_2("1", secret)).should eq "1"
         encrypted_cookie(ForgedCookie.encrypted_version_1("1", secret)).should eq "1"
         encrypted_cookie(ForgedCookie.encrypted_with_single_key("1", secret)).should eq "1"
-        context_with_cookie("amber.session", ForgedCookie.signed({"user_id" => "1"}.to_json, secret)).session["user_id"].should eq "1"
+        context_with_cookie("amber.session", ForgedCookie.signed({"user_id" => "1", "id" => "accepted-session"}.to_json, secret)).session["user_id"].should eq "1"
       end
     end
   end

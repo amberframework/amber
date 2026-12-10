@@ -14,6 +14,12 @@ module Amber::Configuration
     # put on a cookie's lifetime (RFC 6265bis, sections 5.6.1 and 5.6.2).
     MAX_LIFETIME_SECONDS = 34_560_000
 
+    # How far ahead of this server's clock a session's issue time may be,
+    # in seconds: the clock difference allowed between the servers that sign
+    # and read a session. A session issued later than that is refused, in
+    # every store. Decision record 0009.
+    CLOCK_SKEW_SECONDS = 300
+
     property key : String = "amber.session"
 
     # Where sessions live. `signed_cookie` (the default) and `encrypted_cookie`
@@ -39,8 +45,10 @@ module Amber::Configuration
     property adapter : String = "memory"
 
     # The most sessions the `memory` adapter keeps in one process. When it is
-    # full, the session used longest ago is dropped to make room. It is read
-    # once, when the memory adapter is first built.
+    # full, the session used longest ago is dropped to make room. With
+    # `adapter: memory` it is also the most revoked cookie-session ids a
+    # process keeps (`Router::Session::RevokedSessionsInProcess`). It is read
+    # once, when each is first built.
     property max_memory_sessions : Int32 = Amber::Adapters::MemorySessionAdapter::DEFAULT_MAX_SESSIONS
 
     def initialize

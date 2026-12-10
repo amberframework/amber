@@ -140,10 +140,10 @@ describe "session handling reproductions" do
     end
   end
 
-  it "refuses a short AMBER_ENCRYPTION_KEY" do
+  it "refuses a short encryption key passed to FileEncryptor, naming it as passed" do
     path = File.tempname("amber-short-key", ".enc")
     begin
-      expect_raises(Amber::Exceptions::ConfigurationError, "AMBER_ENCRYPTION_KEY must hold an encryption key of at least 32 bytes, got 1") do
+      expect_raises(Amber::Exceptions::ConfigurationError, "the encryption key passed to FileEncryptor must hold an encryption key of at least 32 bytes, got 1") do
         Amber::Support::FileEncryptor.write(path, "db_password: hunter2", "k")
       end
       File.exists?(path).should be_false

@@ -9,14 +9,19 @@ module Amber::Support
     # takes. A shorter key is refused, wherever it came from.
     MINIMUM_KEY_BYTESIZE = 32
 
+    # How `read` and `write` name the key they were given when it is short:
+    # it may have come from anywhere. A key read by `encryption_key` is
+    # named by its source there first.
+    private PASSED_KEY_SOURCE = "the encryption key passed to FileEncryptor"
+
     def self.read(filename : String, encryption_key = self.encryption_key)
-      check_key_bytesize!(encryption_key, ENCRYPT_ENV)
+      check_key_bytesize!(encryption_key, PASSED_KEY_SOURCE)
       encryptor = Amber::Support::MessageEncryptor.new(encryption_key)
       encryptor.verify_and_decrypt(File.open(filename, &.getb_to_end))
     end
 
     def self.write(filename : String, body : (String | Bytes), encryption_key = self.encryption_key)
-      check_key_bytesize!(encryption_key, ENCRYPT_ENV)
+      check_key_bytesize!(encryption_key, PASSED_KEY_SOURCE)
       encryptor = MessageEncryptor.new(encryption_key)
       File.write(filename, encryptor.encrypt_and_sign(body))
     end
