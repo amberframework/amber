@@ -17,6 +17,8 @@ module Amber::Configuration
   #     - "https://admin.example:8443"
   #   origin_required: true
   #   heartbeat_interval_seconds: 30
+  #   max_channels_per_socket: 100
+  #   max_subscribers_per_channel: 10000
   # ```
   #
   # Each entry is a whole origin as a browser writes it: lowercase scheme
@@ -53,6 +55,24 @@ module Amber::Configuration
 
     HEARTBEAT_INTERVAL_SECONDS_RANGE = 1..30
 
+    # The most channel topics (`"chat:lobby"`, `"chat:42"`) one socket may
+    # be joined to at once. A join past it is refused with
+    # `{"event":"join_refused","topic":"...","reason":"too_many_channels"}`;
+    # the socket stays open and keeps the channels it has. The default is
+    # docs/decisions/0007-websocket-join-limits-and-close-codes.md.
+    property max_channels_per_socket : Int32 = 100
+
+    MAX_CHANNELS_PER_SOCKET_RANGE = 1..10_000
+
+    # The most sockets one channel topic may have joined at once, in this
+    # server process. A join past it is refused with
+    # `{"event":"join_refused","topic":"...","reason":"channel_full"}`;
+    # the socket stays open and keeps the channels it has. The default is
+    # docs/decisions/0007-websocket-join-limits-and-close-codes.md.
+    property max_subscribers_per_channel : Int32 = 10_000
+
+    MAX_SUBSCRIBERS_PER_CHANNEL_RANGE = 1..1_000_000
+
     def initialize
     end
 
@@ -64,14 +84,20 @@ module Amber::Configuration
     end
 
     # Raises `Amber::Exceptions::ConfigurationError` for an entry that no
-    # browser's `Origin` could equal, so a mistyped origin fails the boot.
+    # browser's `Origin` could equal, or a number outside its range, so a
+    # mistyped setting fails the boot.
     def validate! : Nil
       list_of_errors = self.class.list_of_errors_in(@allowed_origins)
-      unless HEARTBEAT_INTERVAL_SECONDS_RANGE.includes?(@heartbeat_interval_seconds)
-        list_of_errors << "websockets.heartbeat_interval_seconds: #{@heartbeat_interval_seconds} is outside " \
-                          "#{HEARTBEAT_INTERVAL_SECONDS_RANGE.begin} to #{HEARTBEAT_INTERVAL_SECONDS_RANGE.end}"
-      end
+      add_error_unless_within(list_of_errors, "heartbeat_interval_seconds", @heartbeat_interval_seconds, HEARTBEAT_INTERVAL_SECONDS_RANGE)
+      add_error_unless_within(list_of_errors, "max_channels_per_socket", @max_channels_per_socket, MAX_CHANNELS_PER_SOCKET_RANGE)
+      add_error_unless_within(list_of_errors, "max_subscribers_per_channel", @max_subscribers_per_channel, MAX_SUBSCRIBERS_PER_CHANNEL_RANGE)
       raise Amber::Exceptions::ConfigurationError.new(list_of_errors) unless list_of_errors.empty?
+    end
+
+    private def add_error_unless_within(list_of_errors : Array(String), setting : String, value : Int32, range : Range(Int32, Int32)) : Nil
+      return if range.includes?(value)
+
+      list_of_errors << "websockets.#{setting}: #{value} is outside #{range.begin} to #{range.end}"
     end
 
     # :nodoc:

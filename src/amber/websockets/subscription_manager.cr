@@ -8,6 +8,15 @@ module Amber
     # and to the socket's `handle_error` method for reporting.
     struct SubscriptionManager
       Log = ::Log.for(self)
+
+      # The `reason` of a join refused because the socket holds
+      # `websockets.max_channels_per_socket` channels.
+      REASON_TOO_MANY_CHANNELS = "too_many_channels"
+
+      # The `reason` of a join refused because the topic holds
+      # `websockets.max_subscribers_per_channel` sockets.
+      REASON_CHANNEL_FULL = "channel_full"
+
       property subscriptions = Hash(String, Channel).new
 
       def dispatch(client_socket, message)
@@ -31,15 +40,19 @@ module Amber
       # and the socket's presence is untracked. Called once when the socket
       # disconnects.
       def leave_every_channel(client_socket) : Nil
-        list_of_joined_channels = subscriptions.values
+        list_of_joined_subscriptions = subscriptions.to_a
         subscriptions.clear
-        list_of_joined_channels.each(&.unsubscribe_from_channel(client_socket))
+        # Every place is given back before any channel hears of the leave,
+        # so a channel callback that raises cannot keep a place taken.
+        list_of_joined_subscriptions.each { |topic, _channel| ChannelSubscriberCounts.give_back_place_in(topic) }
+        list_of_joined_subscriptions.each { |_topic, channel| channel.unsubscribe_from_channel(client_socket) }
       end
 
       private def join(client_socket, message)
-        return if subscriptions[message["topic"]]?
-        if channel = client_socket.class.get_topic_channel(WebSockets.topic_path(message["topic"]))
-          add_subscription(client_socket, message["topic"].as_s, channel, message)
+        topic = message["topic"].as_s
+        return if subscriptions.has_key?(topic)
+        if channel = client_socket.class.get_topic_channel(WebSockets.topic_path(topic))
+          add_subscription(client_socket, topic, channel, message)
         end
       rescue ex : Exception
         Log.error(exception: ex) { "Error joining channel #{message["topic"]?}: #{ex.message}" }
@@ -53,11 +66,30 @@ module Amber
       # meanwhile and leave every channel before this one is stored; so once
       # the cleanup has started, the join is undone, and nothing a
       # disconnecting socket adds outlives it.
+      #
+      # Before the channel hears of the join, it is refused when the socket
+      # already holds `websockets.max_channels_per_socket` channels, or the
+      # topic already holds `websockets.max_subscribers_per_channel` sockets
+      # (see `ChannelSubscriberCounts`). Each stored subscription holds one
+      # place in its topic, given back whenever it is removed.
       private def add_subscription(client_socket, topic : String, channel : Channel, message) : Nil
+        websockets_config = Amber.settings.websockets
+        if subscriptions.size >= websockets_config.max_channels_per_socket
+          Log.debug { "Socket #{client_socket.id} holds #{subscriptions.size} channels; the join of #{topic} was refused" }
+          tell_client_join_refused(client_socket, topic, REASON_TOO_MANY_CHANNELS)
+          return
+        end
+        unless ChannelSubscriberCounts.take_place_in?(topic, websockets_config.max_subscribers_per_channel)
+          Log.debug { "Channel #{topic} is full; the join of socket #{client_socket.id} was refused" }
+          tell_client_join_refused(client_socket, topic, REASON_CHANNEL_FULL)
+          return
+        end
+
         if join_error = channel.error_refusing_join(client_socket, message, topic)
           # Refused by the channel's `handle_joined`: the socket stays
           # unsubscribed, its own error hook hears about it, and its client
           # is told, so a client library can tell a refusal from a lost join.
+          ChannelSubscriberCounts.give_back_place_in(topic)
           client_socket.handle_error(join_error, "channel_join")
           tell_client_join_refused(client_socket, topic)
           return
@@ -67,14 +99,19 @@ module Amber
 
         # The cleanup may already have taken this subscription and left it.
         if added_channel = subscriptions.delete(topic)
+          ChannelSubscriberCounts.give_back_place_in(topic)
           added_channel.unsubscribe_from_channel(client_socket)
         end
       end
 
-      # Sends the client `{"event":"join_refused","topic":...}`. It says
-      # only that the join was refused: the reason stays on the server.
-      private def tell_client_join_refused(client_socket, topic : String) : Nil
-        client_socket.socket.send({"event" => "join_refused", "topic" => topic}.to_json)
+      # Sends the client `{"event":"join_refused","topic":...}`. A join the
+      # channel's `handle_joined` refused carries no reason: that reason
+      # stays on the server. A join refused by a limit names the limit in
+      # `reason`, so the client knows to leave a channel or try later.
+      private def tell_client_join_refused(client_socket, topic : String, reason : String? = nil) : Nil
+        reply = {"event" => "join_refused", "topic" => topic}
+        reply["reason"] = reason if reason
+        client_socket.socket.send(reply.to_json)
       rescue ex : IO::Error
         Log.debug(exception: ex) { "The client refused the join of #{topic} was gone" }
       end
@@ -93,9 +130,10 @@ module Amber
       end
 
       private def leave(client_socket, message)
-        if channel = subscriptions[message["topic"].as_s]?
+        topic = message["topic"].as_s
+        if channel = subscriptions[topic]?
           channel.unsubscribe_from_channel(client_socket)
-          subscriptions.delete(message["topic"].as_s)
+          ChannelSubscriberCounts.give_back_place_in(topic) if subscriptions.delete(topic)
         end
       rescue ex : Exception
         Log.error(exception: ex) { "Error leaving channel #{message["topic"]?}: #{ex.message}" }
