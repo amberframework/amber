@@ -87,10 +87,12 @@ module Amber::Adapters
     # server sharing the store reads alike (for example Redis `TIME`), or
     # `nil` when the store has no such clock. The default is `nil`.
     #
-    # `Amber::Router::Session::RevokedSessionList` measures how long a
-    # revoked cookie session stays listed from this time when it is given,
-    # and otherwise pads the entry by `SessionConfig::CLOCK_SKEW_SECONDS` on
-    # both sides of this server's clock.
+    # `Amber::Router::Session::RevokedSessionList` pads a revoked cookie
+    # session's entry by `SessionConfig::CLOCK_SKEW_SECONDS` on both sides
+    # of the signing-out server's clock, and keeps it longer when this time
+    # puts the session's end plus that skew further out (a signing-out
+    # server whose clock runs ahead of the store). It never shortens the
+    # entry, so a store clock that runs ahead of the servers is harmless.
     def current_time : Time?
       nil
     end

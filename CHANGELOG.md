@@ -23,9 +23,10 @@
   fixation). A session that never signed in, such as one holding only a
   CSRF token, is not listed, in either cookie form. With a shared adapter
   the entry also covers the 300 seconds of clock difference allowed between
-  servers, measured by the store's own clock when the adapter reports one
-  through the new `SessionAdapter#current_time` (default `nil`; an adapter
-  for a store with a clock, such as Redis `TIME`, may return it). With `session.adapter: memory` (the default) the list lives
+  servers, on both sides of the signing-out server's clock; an adapter that
+  reports its store's clock through the new `SessionAdapter#current_time`
+  (default `nil`; for example Redis `TIME`) can make the entry longer, never
+  shorter. With `session.adapter: memory` (the default) the list lives
   in each process, apart from the sessions, and holds up to
   `session.max_memory_sessions` (10,000) ids. When a sign-out finds it full
   of entries that have not ended, it refuses every cookie session issued up

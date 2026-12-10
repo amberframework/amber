@@ -144,25 +144,36 @@ describe "a sign-out kept in a shared adapter with no clock of its own" do
   end
 end
 
-describe "a sign-out kept in a shared adapter that reports its own time" do
-  adapter_now = Time.unix(Time.utc.to_unix)
-  adapter = ClockedSessionAdapter.new(adapter_now, reports_its_time: true)
-  Amber::Adapters::AdapterFactory.register_session_adapter("clock_skew_adapter_time") { adapter.as(Amber::Adapters::SessionAdapter) }
-  # The sign-out server runs CLOCK_SKEW_SECONDS behind the adapter.
-  copy, last_second = signed_out_copy("clock_skew_adapter_time", adapter_now - SKEW.seconds)
+describe "a sign-out kept in a shared adapter whose store clock runs ahead of every server" do
+  store_now = Time.unix(Time.utc.to_unix)
+  adapter = ClockedSessionAdapter.new(store_now, reports_its_time: true)
+  Amber::Adapters::AdapterFactory.register_session_adapter("clock_skew_store_ahead") { adapter.as(Amber::Adapters::SessionAdapter) }
+  # Every server reads 400 s behind the store, more than CLOCK_SKEW_SECONDS.
+  copy, last_second = signed_out_copy("clock_skew_store_ahead", store_now - 400.seconds)
 
-  context "at the boundary: a reader CLOCK_SKEW_SECONDS behind the adapter, at the session's last second" do
-    it "finds the revocation" do
-      adapter.clock = last_second + SKEW.seconds
-      cookie_store(copy, "clock_skew_adapter_time", last_second)["user_id"].should be_nil
+  it "still finds the revocation at the session's last second, since a store clock never shortens the entry" do
+    adapter.clock = last_second + 400.seconds
+    cookie_store(copy, "clock_skew_store_ahead", last_second)["user_id"].should be_nil
+  end
+end
+
+describe "a sign-out kept in a shared adapter, from a server 2 * CLOCK_SKEW_SECONDS ahead of the store" do
+  store_now = Time.unix(Time.utc.to_unix)
+  adapter = ClockedSessionAdapter.new(store_now, reports_its_time: true)
+  Amber::Adapters::AdapterFactory.register_session_adapter("clock_skew_store_lengthens") { adapter.as(Amber::Adapters::SessionAdapter) }
+  copy, last_second = signed_out_copy("clock_skew_store_lengthens", store_now + (2 * SKEW).seconds)
+
+  context "at the boundary: a reader CLOCK_SKEW_SECONDS behind the store, at the session's last second" do
+    it "finds the revocation, which the store's clock kept past the padding" do
+      adapter.clock = store_now + (LEFT + 3 * SKEW).seconds
+      cookie_store(copy, "clock_skew_store_lengthens", last_second)["user_id"].should be_nil
     end
   end
 
-  context "one step outside: one second after that, by the adapter's clock" do
-    it "has dropped the entry, since no reader within CLOCK_SKEW_SECONDS of the adapter reads the session then" do
-      adapter.clock = last_second + (SKEW + 1).seconds
-      adapter.exists?("amber.revoked_session:skewed-clock_skew_adapter_time", "revoked").should be_false
-      cookie_store(copy, "clock_skew_adapter_time", last_second + 1.second)["user_id"].should be_nil
+  context "one step outside: one second after that, by the store's clock" do
+    it "has dropped the entry, since no reader within CLOCK_SKEW_SECONDS of the store reads the session then" do
+      adapter.clock = store_now + (LEFT + 3 * SKEW + 1).seconds
+      adapter.exists?("amber.revoked_session:skewed-clock_skew_store_lengthens", "revoked").should be_false
     end
   end
 end

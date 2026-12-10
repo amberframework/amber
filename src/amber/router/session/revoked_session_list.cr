@@ -29,10 +29,11 @@ module Amber::Router::Session
     #
     # In a shared adapter the entry is read by servers whose clocks differ
     # from this one by up to `SessionConfig::CLOCK_SKEW_SECONDS`, so it is
-    # kept until the session's end (*now* + *seconds*) plus that skew, by
-    # the adapter's own clock (`SessionAdapter#current_time`) when it has
-    # one, and otherwise for *seconds* plus the skew on both sides of this
-    # server's clock.
+    # kept for *seconds* plus that skew on both sides of this server's
+    # clock. When the adapter reports its store's clock
+    # (`SessionAdapter#current_time`), the entry is kept until the session's
+    # end (*now* + *seconds*) plus the skew by that clock instead, when that
+    # is longer; a store clock never shortens the entry.
     def revoke(session_id : String, seconds : Int32, now : Time = Time.utc) : Nil
       seconds = Math.max(seconds, 1)
       return @revoked_in_process.revoke(session_id, seconds, now) if in_process?
@@ -55,17 +56,17 @@ module Amber::Router::Session
     end
 
     # The time to live of a shared entry for a session that ends *seconds*
-    # after *now*: never shorter than 1 second, nor longer than the padded
-    # form, whatever the adapter's clock says.
+    # after *now*: the padded form (*seconds* plus the skew on both sides),
+    # or longer when the store's clock puts the session's end plus the skew
+    # further out; at most `Int32::MAX`.
     private def shared_entry_seconds(seconds : Int32, now : Time) : Int32
       skew = Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS.to_i64
-      padded_seconds = seconds.to_i64 + 2 * skew
-      shared_seconds = if adapter_now = adapter.current_time
-                         now.to_unix + seconds + skew - adapter_now.to_unix
-                       else
-                         padded_seconds
-                       end
-      shared_seconds.clamp(1_i64, Math.min(padded_seconds, Int32::MAX.to_i64)).to_i32
+      shared_seconds = seconds.to_i64 + 2 * skew
+      if store_now = adapter.current_time
+        seconds_by_store_clock = now.to_unix + seconds + skew - store_now.to_unix
+        shared_seconds = Math.max(shared_seconds, seconds_by_store_clock)
+      end
+      Math.min(shared_seconds, Int32::MAX.to_i64).to_i32
     end
 
     private def in_process? : Bool
