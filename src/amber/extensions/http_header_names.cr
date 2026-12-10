@@ -20,6 +20,7 @@ struct HTTP::Headers
 
     # The byte *byte* compares as: an ASCII uppercase letter as its
     # lowercase letter, every other byte (`_` and `-` included) as itself.
+    # collar: none, private to HTTP::Headers::Key, called by its #hash and #==; driven through HTTP::Headers by http_header_names_spec.cr
     private def normalize_byte(byte)
       char = byte.unsafe_chr
       return byte + 32 if char.ascii_uppercase?
