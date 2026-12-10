@@ -66,69 +66,171 @@ module Amber::Schema::Parser
       set_nested_value_internal(hash, key, budget) { yield }
     end
 
-    # Internal implementation for nested value setting
-    private def self.set_nested_value_internal(hash : Hash(String, JSON::Any), key : String, budget : Amber::Router::Parsers::ParamBudget, & : -> JSON::Any) : Bool
+    # Sets or appends an array returned by the block at nested *key*, enforcing
+    # *budget* including the array container's depth before the block runs.
+    # For keys ending in `[]`, appends into an existing array or creates an
+    # empty one without overwriting non-array values; bracket-only keys such as
+    # `[]` stay plain keys.
+    def self.set_nested_array(hash : Hash(String, JSON::Any), key : String, budget : Amber::Router::Parsers::ParamBudget, & : -> Array(JSON::Any)) : Bool
       budget.check_key_shape!(key)
-      parts = parse_nested_key(key)
-      # Only bracketed segments are indices; the base name, and dot-separated
-      # names, are plain fields such as `-1`.
-      parts.skip(1).each { |part| budget.check_segment!(part) } if key.includes?('[')
+      is_append = key.ends_with?("[]")
+      parts, has_brackets = parse_nested_key(key)
+      parts.skip(1).each { |part| budget.check_segment!(part) } if has_brackets
 
-      # Handle array notation with indices: tags[0], tags[1]
-      if indexed_key = FormKey.indexed_name_and_index(key)
-        base_key, index_text = indexed_key
-        hash[base_key] ||= JSON::Any.new([] of JSON::Any)
-        if array = hash[base_key].as_a?
-          index = budget.reserve_array_slot!(array, index_text)
-          array[index] = yield
-          return true
-        end
-        return false
+      if parts.empty?
+        budget.check_depth!(2)
+        hash[key] = JSON::Any.new(yield)
+        return true
       end
 
-      # Handle simple array notation: tags[]
-      if key.ends_with?("[]")
-        base_key = key[0..-3]
-        hash[base_key] ||= JSON::Any.new([] of JSON::Any)
-        if array = hash[base_key].as_a?
-          array << yield
-          return true
-        end
-        return false
-      end
+      budget.check_depth!(parts.size + 1)
 
-      # Handle nested object notation: user[profile][name]
-      if parts.size == 1
-        # Simple key
-        hash[key] = yield
+      container = resolve_nested_container(hash, parts, has_brackets, budget)
+      return false unless container
+
+      final_part = parts.last
+      if is_append
+        case container
+        when Hash(String, JSON::Any)
+          container[final_part] ||= JSON::Any.new([] of JSON::Any)
+          array = container[final_part].as_a?
+          return false unless array
+          array.concat(yield)
+        when Array(JSON::Any)
+          return false unless FormKey.digits?(final_part)
+          slot = budget.reserve_array_slot!(container, final_part)
+          container[slot] = JSON::Any.new([] of JSON::Any) if container[slot].raw.nil?
+          array = container[slot].as_a?
+          return false unless array
+          array.concat(yield)
+        end
       else
-        # Nested key
-        current = hash
-        parts[0..-2].each do |part|
-          current[part] ||= JSON::Any.new({} of String => JSON::Any)
-          if nested = current[part].as_h?
-            current = nested
-          else
-            # Type conflict, skip this parameter
-            return false
-          end
+        case container
+        when Hash(String, JSON::Any)
+          container[final_part] = JSON::Any.new(yield)
+        when Array(JSON::Any)
+          return false unless FormKey.digits?(final_part)
+          slot = budget.reserve_array_slot!(container, final_part)
+          container[slot] = JSON::Any.new(yield)
         end
-        current[parts.last] = yield
       end
       true
     end
 
-    # Parse nested keys handling both brackets and dots
-    private def self.parse_nested_key(key : String) : Array(String)
-      # Split on brackets and remove empty parts
-      parts = FormKey.segments(key)
+    # Internal implementation for nested value setting
+    private def self.set_nested_value_internal(hash : Hash(String, JSON::Any), key : String, budget : Amber::Router::Parsers::ParamBudget, & : -> JSON::Any) : Bool
+      budget.check_key_shape!(key)
+      is_append = key.ends_with?("[]")
+      parts, has_brackets = parse_nested_key(key)
+      # Only bracketed segments are indices; the base name, and dot-separated
+      # names, are plain fields such as `-1`.
+      parts.skip(1).each { |part| budget.check_segment!(part) } if has_brackets
 
-      # If no brackets found, try splitting on dots
-      if parts.size == 1 && key.includes?('.')
-        parts = key.split('.')
+      # Keys made only of brackets name no segment and stay plain keys.
+      if parts.empty?
+        hash[key] = yield
+        return true
       end
 
-      parts
+      # Trailing `[]` adds an array container level on top of the named segments.
+      budget.check_depth!(parts.size + 1) if is_append
+
+      if !is_append && parts.size == 1
+        hash[key] = yield
+        return true
+      end
+
+      container = resolve_nested_container(hash, parts, has_brackets, budget)
+      return false unless container
+
+      final_part = parts.last
+      if is_append
+        case container
+        when Hash(String, JSON::Any)
+          container[final_part] ||= JSON::Any.new([] of JSON::Any)
+          array = container[final_part].as_a?
+          return false unless array
+          array << yield
+        when Array(JSON::Any)
+          return false unless FormKey.digits?(final_part)
+          slot = budget.reserve_array_slot!(container, final_part)
+          container[slot] = JSON::Any.new([] of JSON::Any) if container[slot].raw.nil?
+          array = container[slot].as_a?
+          return false unless array
+          array << yield
+        end
+      else
+        case container
+        when Hash(String, JSON::Any)
+          container[final_part] = yield
+        when Array(JSON::Any)
+          return false unless FormKey.digits?(final_part)
+          slot = budget.reserve_array_slot!(container, final_part)
+          container[slot] = yield
+        end
+      end
+      true
+    end
+
+    private def self.resolve_nested_container(
+      hash : Hash(String, JSON::Any),
+      parts : Array(String),
+      has_brackets : Bool,
+      budget : Amber::Router::Parsers::ParamBudget,
+    ) : Hash(String, JSON::Any) | Array(JSON::Any) | Nil
+      current : Hash(String, JSON::Any) | Array(JSON::Any) = hash
+
+      parts[0..-2].each_with_index do |part, index|
+        next_is_array = has_brackets && FormKey.digits?(parts[index + 1])
+
+        case current
+        when Hash(String, JSON::Any)
+          if next_is_array
+            current[part] ||= JSON::Any.new([] of JSON::Any)
+            array = current[part].as_a?
+            return nil unless array
+            current = array
+          else
+            current[part] ||= JSON::Any.new({} of String => JSON::Any)
+            nested = current[part].as_h?
+            return nil unless nested
+            current = nested
+          end
+        when Array(JSON::Any)
+          return nil unless FormKey.digits?(part)
+          slot = budget.reserve_array_slot!(current, part)
+          if next_is_array
+            current[slot] = JSON::Any.new([] of JSON::Any) if current[slot].raw.nil?
+            nested_array = current[slot].as_a?
+            return nil unless nested_array
+            current = nested_array
+          else
+            current[slot] = JSON::Any.new({} of String => JSON::Any) if current[slot].raw.nil?
+            nested = current[slot].as_h?
+            return nil unless nested
+            current = nested
+          end
+        end
+      end
+
+      current
+    end
+
+    # Parse nested keys handling both brackets and dots.
+    # Returns the parsed segments and whether bracket syntax was present.
+    private def self.parse_nested_key(key : String) : {Array(String), Bool}
+      # Split on brackets and remove empty parts
+      has_brackets = key.includes?('[') || key.includes?(']')
+      parts = FormKey.segments(key)
+
+      # Only split on dots when the key contains no bracket characters; keys
+      # like `user.tags[]` stay `["user.tags"]` instead of leaking literal `[]`
+      # or treating dot-separated segments as array indices.
+      if !has_brackets && parts.size == 1 && key.includes?('.')
+        return {key.split('.'), false}
+      end
+
+      {parts, has_brackets}
     end
 
     # Try to parse value as JSON, number, or boolean

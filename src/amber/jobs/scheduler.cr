@@ -6,9 +6,8 @@ module Amber::Jobs
   # useful for adapters that separate scheduled jobs from the immediate queue
   # (like the MemoryQueueAdapter).
   #
-  # In the MemoryQueueAdapter, scheduled job promotion happens during dequeue,
-  # so the scheduler serves as an additional check to ensure jobs are promoted
-  # even when no dequeue calls are happening.
+  # Each tick calls the adapter's `QueueAdapter#promote_due_jobs`, so due jobs
+  # reach their queues even when no worker is calling `dequeue`.
   #
   # ## Usage
   #
@@ -31,8 +30,8 @@ module Amber::Jobs
 
     # Starts the scheduler in a background fiber.
     #
-    # The scheduler will periodically trigger dequeue on all configured queues
-    # to promote scheduled jobs. This is a no-op if the scheduler is already running.
+    # The scheduler will periodically promote due scheduled jobs into their
+    # queues. This is a no-op if the scheduler is already running.
     def start : Nil
       return if @is_running
       @is_running = true
@@ -65,9 +64,7 @@ module Amber::Jobs
     # This is exposed as a public method primarily for testing purposes, allowing
     # specs to trigger scheduler behavior without running in a fiber.
     def tick : Nil
-      # The MemoryQueueAdapter promotes scheduled jobs during dequeue,
-      # so calling dequeue on known queues triggers promotion.
-      # For other adapters, this may need to be overridden or extended.
+      @adapter.promote_due_jobs
     end
   end
 end

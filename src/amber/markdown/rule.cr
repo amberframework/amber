@@ -70,8 +70,16 @@ module Amber::Markdown
     LINE_ENDING     = /\n|\x0d|\x0d\n/
     PUNCTUATION     = /[$+<=>^`|~\p{P}]/
 
-    UNSAFE_PROTOCOL      = /^javascript:|vbscript:|file:|data:/i
-    UNSAFE_DATA_PROTOCOL = /^data:image\/(?:png|gif|jpeg|webp)/i
+    # Safe mode keeps a link or image destination only when it is a relative
+    # reference or its scheme is on this list.
+    SAFE_URL_SCHEMES = {"http", "https", "mailto", "tel", "ftp"}
+
+    # A URL scheme as RFC 3986 section 3.1 defines it, at the start of a
+    # destination.
+    URL_SCHEME = /\A([a-zA-Z][a-zA-Z0-9+.\-]*):/
+
+    # The image types safe mode accepts in a `data:` destination.
+    SAFE_DATA_IMAGE = /\Adata:image\/(?:png|gif|jpeg|webp)[;,]/i
 
     CODE_INDENT = 4
 

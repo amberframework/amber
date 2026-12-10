@@ -1,3 +1,6 @@
+require "./mailer/error"
+require "./mailer/mailbox"
+require "./mailer/header_field"
 require "./mailer/email"
 require "./mailer/delivery_adapter"
 require "./mailer/mime"

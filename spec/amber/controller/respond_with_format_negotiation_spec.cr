@@ -12,6 +12,19 @@ class NegotiationJSONOnlyController < Amber::Controller::Base
   end
 end
 
+class NegotiationCBOROnlyResponseSchema < Amber::Schema::Definition
+  content_type "application/cbor"
+  field :title, String, required: true
+end
+
+class NegotiationCBOROnlyController < Amber::Controller::Base
+  response_schema :show, NegotiationCBOROnlyResponseSchema
+
+  def show
+    respond_with({title: "latest"})
+  end
+end
+
 class NegotiationOpenController < Amber::Controller::Base
   def show
     respond_with({title: "latest"})
@@ -33,6 +46,12 @@ private def negotiated_content_type(controller_class, accept : String?) : {Int32
   controller.run_before_filter(:show)
   controller.show
   {response.status_code, response.headers["Content-Type"]?}
+end
+
+private def negotiated_format(accept : String) : Symbol
+  request = HTTP::Request.new("GET", "/notes/latest", HTTP::Headers{"Accept" => accept})
+  context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
+  NegotiationOpenController.new(context).negotiation_probe
 end
 
 describe Amber::Schema::ControllerIntegration do
@@ -87,10 +106,87 @@ describe Amber::Schema::ControllerIntegration do
           .should eq({200, "application/cbor"})
       end
 
+      it "answers COSE to a client that names only COSE with any weight above 0" do
+        ["0.001", "0.0010", "0.0009", "0.0006", "0.0004", "0.00000001", "5e-1", "1e0", "1e-9", "+0.5", "+1", "7", "inf"].each do |weight|
+          negotiated_format("application/cose;q=#{weight}").should eq(:cose), "q=#{weight}"
+          negotiated_format("application/cose;q=#{weight}, application/json;q=0").should eq(:cose), "q=#{weight}, JSON refused"
+        end
+      end
+
+      it "refuses a type whose weight is 0, below 0 or not a number" do
+        ["0", "0.", "0.000", "0.0000000", "+0", "0e5", "-0", "-0.5", "-inf", "nan", "high", "0.5x", "5e-1x", ""].each do |weight|
+          negotiated_format("application/cose;q=#{weight}, application/json;q=0.001").should eq(:json), "q=#{weight}"
+        end
+      end
+
+      it "ranks a weight written as another kind of number by its value" do
+        negotiated_format("application/cose;q=5e-1, application/json;q=0.499").should eq(:cose)
+        negotiated_format("application/cose;q=5e-1, application/json;q=0.501").should eq(:json)
+        negotiated_format("application/cose;q=+0.5, application/json;q=0.501").should eq(:json)
+        negotiated_format("application/cose;q=0.0004, application/json;q=0.002").should eq(:json)
+        negotiated_format("application/json;q=inf, application/cose;q=0.999").should eq(:json)
+      end
+
       it "matches a type wildcard only on the same main type" do
         negotiated_content_type(NegotiationOpenController, "text/*, application/cbor;q=0.5")
           .should eq({200, "application/cbor"})
         negotiated_content_type(NegotiationOpenController, "APPLICATION/*;q=0.9, application/json;q=0")
+          .should eq({200, "application/cbor"})
+      end
+
+      it "lets the bare type govern a format over a range with a parameter the format lacks" do
+        negotiated_content_type(NegotiationOpenController, "application/json;charset=utf-8, application/json;q=0, application/cbor;q=0.5")
+          .should eq({200, "application/cbor"})
+        negotiated_content_type(NegotiationOpenController, "application/cbor;level=1, application/cbor;q=0.1, application/json;q=0.5")
+          .should eq({200, "application/json"})
+      end
+
+      it "lets a wildcard govern a format over a range with a parameter the format lacks" do
+        negotiated_content_type(NegotiationOpenController, "application/cbor;level=1, */*;q=0.5")
+          .should eq({200, "application/json"})
+        negotiated_content_type(NegotiationOpenController, "application/cbor;level=1, application/*;q=0.5")
+          .should eq({200, "application/json"})
+      end
+
+      it "answers COSE when the client names the COSE message Amber sends, ahead of a wildcard" do
+        negotiated_format(%(application/cose; cose-type="cose-encrypt0", */*;q=0.1)).should eq(:cose)
+        negotiated_format("application/cose; cose-type=cose-encrypt0, */*;q=0.1").should eq(:cose)
+        negotiated_format(%(application/cose; cose-type="cose-encrypt0", application/*;q=0.1)).should eq(:cose)
+        negotiated_format("application/cose, */*;q=0.1").should eq(:cose)
+      end
+
+      it "seals the response for a client that names the COSE message Amber sends" do
+        provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 7_u8), "negotiation-key")
+        output = IO::Memory.new
+        headers = HTTP::Headers{"Accept" => %(application/cose; cose-type="cose-encrypt0", */*;q=0.1)}
+        context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/notes/latest", headers), HTTP::Server::Response.new(output))
+        controller = NegotiationOpenController.new(context)
+        controller.run_before_filter(:show)
+        controller.respond_with({title: "latest"}, key_provider: provider)
+
+        output.rewind
+        response = HTTP::Client::Response.from_io(output)
+        response.headers["Content-Type"].should eq("application/cose")
+        Amber::Schema::COSE.decrypt_object(IO::Memory.new(response.body), provider)["title"].as_s.should eq("latest")
+      end
+
+      it "lets a wildcard govern COSE when the client names another kind of COSE message" do
+        negotiated_format(%(application/cose; cose-type="cose-sign1", */*;q=0.1)).should eq(:json)
+        negotiated_format(%(application/cose; cose-type="cose-encrypt", */*;q=0.1)).should eq(:json)
+        negotiated_format(%(application/cose; cose-type="cose-sign1")).should eq(:cose)
+      end
+
+      it "lets a q=0 for the COSE message Amber sends refuse COSE over the bare type" do
+        negotiated_format(%(application/cose; cose-type="cose-encrypt0"; q=0, application/cose, application/json;q=0.1)).should eq(:json)
+      end
+
+      it "uses a range with a parameter the format lacks when nothing else names the format" do
+        negotiated_content_type(NegotiationOpenController, "application/cbor;level=1, application/json;q=0.5")
+          .should eq({200, "application/cbor"})
+      end
+
+      it "reads a range's parameters only up to its q weight" do
+        negotiated_content_type(NegotiationOpenController, "application/cbor;q=0.9;level=1, application/cbor;q=0.2, application/json;q=0.5")
           .should eq({200, "application/cbor"})
       end
 
@@ -123,6 +219,53 @@ describe Amber::Schema::ControllerIntegration do
       it "answers 406 when the client accepts only CBOR" do
         negotiated_content_type(NegotiationJSONOnlyController, "application/cbor")
           .should eq({406, "application/json"})
+      end
+
+      it "answers 406 when the client refuses JSON with q=0" do
+        negotiated_content_type(NegotiationJSONOnlyController, "application/json;q=0")
+          .should eq({406, "application/json"})
+        negotiated_content_type(NegotiationJSONOnlyController, "application/json;q=0, */*")
+          .should eq({406, "application/json"})
+        negotiated_content_type(NegotiationJSONOnlyController, "text/html")
+          .should eq({406, "application/json"})
+      end
+    end
+
+    context "on an endpoint whose response schema offers only CBOR" do
+      it "defaults to application/cbor when Accept is omitted, empty, or contains only empty list elements" do
+        negotiated_content_type(NegotiationCBOROnlyController, nil)
+          .should eq({200, "application/cbor"})
+        negotiated_content_type(NegotiationCBOROnlyController, "")
+          .should eq({200, "application/cbor"})
+        negotiated_content_type(NegotiationCBOROnlyController, ", ,")
+          .should eq({200, "application/cbor"})
+      end
+
+      it "answers 406 when the client refuses CBOR with q=0 or asks only for JSON" do
+        negotiated_content_type(NegotiationCBOROnlyController, "application/cbor;q=0")
+          .should eq({406, "application/json"})
+        negotiated_content_type(NegotiationCBOROnlyController, "application/json")
+          .should eq({406, "application/json"})
+      end
+    end
+  end
+
+  describe "#respond_with" do
+    it "writes the declared CBOR response type when Accept is omitted" do
+      negotiated_content_type(NegotiationCBOROnlyController, nil).should eq({200, "application/cbor"})
+    end
+
+    context "at the boundary: wildcard Accept on CBOR-only response schema" do
+      it "serves application/cbor for */*" do
+        negotiated_content_type(NegotiationCBOROnlyController, "*/*").should eq({200, "application/cbor"})
+      end
+    end
+
+    context "just past the boundary: client rejects the only offered media type with q=0" do
+      it "returns 406 instead of falling back to 200 JSON" do
+        status, _content_type = negotiated_content_type(NegotiationJSONOnlyController, "application/json;q=0")
+        status.should eq(406)
+        status.should_not eq(200)
       end
     end
   end

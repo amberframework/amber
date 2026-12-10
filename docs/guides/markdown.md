@@ -18,7 +18,7 @@ html = Amber::Markdown.to_html("# Hello World")
 Converts a Markdown string to HTML:
 
 ```crystal
-Amber::Markdown.to_html(source : String, options = Options.new) : String
+Amber::Markdown.to_html(source : String, options : Options = Options.new) : String
 ```
 
 Returns an empty string when given an empty source.
@@ -36,7 +36,7 @@ Amber::Markdown.to_html("**Bold** and *italic*")
 Converts Markdown to HTML and generates a table of contents from headings:
 
 ```crystal
-Amber::Markdown.to_html_with_toc(source : String, options = Options.new) : {html: String, toc: String}
+Amber::Markdown.to_html_with_toc(source : String, options : Options = Options.new) : {html: String, toc: String}
 ```
 
 Returns a named tuple with `:html` and `:toc` keys. The `:toc` value is an HTML string containing a `<ul>` list of headings with anchor links.
@@ -59,7 +59,7 @@ The `Amber::Markdown::Options` class controls rendering behavior:
 
 ```crystal
 options = Amber::Markdown::Options.new(
-  gfm: false,          # Enable GFM extensions (tables, strikethrough, task lists, autolinks)
+  gfm: true,           # Enable GFM extensions (tables, strikethrough, task lists, autolinks)
   toc: false,          # Generate anchor links in headings for TOC
   smart: false,        # Convert quotes, dashes, and ellipses to typographic equivalents
   source_pos: false,   # Add data-sourcepos attributes to block elements
@@ -74,7 +74,7 @@ options = Amber::Markdown::Options.new(
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `gfm` | `Bool` | `false` | Enables GFM extensions: tables, strikethrough, task lists, bare URL autolinks |
+| `gfm` | `Bool` | `true` | Enables GFM extensions: tables, strikethrough, task lists, bare URL autolinks |
 | `toc` | `Bool` | `false` | Generates anchor `<a>` elements inside headings for linking from a TOC |
 | `smart` | `Bool` | `false` | Converts `--` to en dash, `---` to em dash, `...` to ellipsis, straight quotes to curly |
 | `source_pos` | `Bool` | `false` | Adds `data-source-pos` attributes to block-level elements |
@@ -85,7 +85,7 @@ options = Amber::Markdown::Options.new(
 
 ## GFM Extensions
 
-When `gfm: true` is set, the following GitHub Flavored Markdown extensions are enabled.
+By default (`gfm: true`), the following GitHub Flavored Markdown extensions are enabled. Pass `gfm: false` to disable them.
 
 ### Tables
 
@@ -213,7 +213,9 @@ html = Amber::Markdown.to_html("<script>alert('xss')</script>", options)
 # HTML blocks are replaced with: <!-- raw HTML omitted -->
 ```
 
-Additionally, links and images with potentially unsafe protocols (e.g., `javascript:`) have their destinations removed.
+Safe mode also decides which link and image destinations are kept. A relative destination (`/path`, `page.html`, `#section`, `?page=2`) is kept. A destination with a scheme is kept when the scheme is `http`, `https`, `mailto`, `tel` or `ftp`, and a link or an image may also use a `data:` URL holding a PNG, GIF, JPEG or WebP image. Every other scheme (`javascript:`, `vbscript:`, `file:`, other `data:` URLs, and any scheme not listed) has its destination removed: the link is written as `<a>` with no `href`, and the image as `<img src="">`, with its alt text and title kept as attribute values.
+
+Numeric character references follow CommonMark: `&#` with 1 to 7 decimal digits or `&#x` with 1 to 6 hexadecimal digits, ending in `;`. Anything else stays as written. Amber's Markdown extends the standard library's `HTML` module with `HTML.decode_entities`, so this rule also applies to an application that calls `HTML.decode_entities` itself.
 
 ## Base URL for Relative Links
 
@@ -239,12 +241,12 @@ html = Amber::Markdown.to_html("```\nsome code\n```", options)
 
 ## Controller Helper
 
-The `MarkdownHelper` module is included in `Amber::Controller::Base` automatically. It provides a convenient `markdown` helper for use in controllers and templates.
+The `MarkdownHelper` module is included in `Amber::Controller::Base` automatically. It provides a convenient `render_markdown` helper for use in controllers and templates.
 
 ```crystal
 class PagesController < ApplicationController
   def show
-    @content = Amber::Markdown.to_html(raw_markdown)
+    @content = render_markdown(raw_markdown)
     render("show.ecr")
   end
 end

@@ -94,6 +94,7 @@ module Amber
       ApplyCollectorSettings.new(server_settings).perform
       Log.info { "#{paint(version, :light_cyan)} serving application \"#{settings.name.capitalize}\" at #{paint(host_url, :light_cyan).mode(:underline)}" }
       handler.prepare_pipelines
+      Amber::Jobs.auto_start
       server = build_http_server(server_settings)
 
       if socket_path = unix_socket_path
@@ -125,6 +126,18 @@ module Amber
           Log.error(exception: e) { "Restarting server..." }
           sleep 1.second
         end
+      end
+    end
+
+    # :nodoc:
+    #
+    # Logs a warning when this process signs cookies with a random secret.
+    def self.warn_about_a_random_secret_key_base : Nil
+      return if Amber.settings.has_a_configured_secret_key_base?
+
+      Log.warn do
+        "No secret_key_base is set, so this process signs cookies with a random one. " \
+        "Sessions end when it stops and other processes refuse them; set AMBER_SERVER_SECRET_KEY_BASE or server.secret_key_base."
       end
     end
 
@@ -247,6 +260,9 @@ module Amber
     # than one process. The settings are read as they stand at start, after
     # the environment file, `AMBER_*` variables and `config/settings.cr`.
     #
+    # In production it raises the same error when no `secret_key_base` is
+    # configured, or only a blank one.
+    #
     # It also raises `Amber::Exceptions::TLSNotCompiledIn` when the settings
     # ask for TLS (`server.ssl`, or the `smtp` mailer with `use_tls` or
     # `use_implicit_tls`) and the
@@ -255,6 +271,7 @@ module Amber
     def check_listener_settings! : Nil
       # Settings changed in config/settings.cr after they loaded are checked here.
       settings.server.check_connection_settings!
+      self.class.check_secret_key_base!
       if unix_socket_path
         Amber::Configuration::ServerConfig.check_unix_socket!(settings.server_terminates_tls?, settings.process_count)
       end
@@ -265,6 +282,22 @@ module Amber
       if mailer.adapter_symbol == :smtp && (mailer.smtp.use_tls || mailer.smtp.use_implicit_tls)
         raise Amber::Exceptions::TLSNotCompiledIn.new(Amber::TLS::STARTTLS)
       end
+    end
+
+    # :nodoc:
+    #
+    # Raises `Amber::Exceptions::ConfigurationError` in production when no
+    # `secret_key_base` is configured, or only a blank one. `run` and `start`
+    # check it before they fork or bind, and `BuildHTTPServer` checks it for a
+    # program that binds its own listeners.
+    def self.check_secret_key_base! : Nil
+      return if Amber.settings.has_a_configured_secret_key_base?
+      return unless Amber.env.production?
+
+      raise Amber::Exceptions::ConfigurationError.new(
+        "server.secret_key_base is not set. Amber signs login cookies with it, so the server does not start in production without one. " \
+        "Run `openssl rand -hex 32` once and set the result as AMBER_SERVER_SECRET_KEY_BASE, the same value for every process and host of this app."
+      )
     end
 
     # Binds the HTTPS listener from `server.ssl`. Without `require "amber/tls"`

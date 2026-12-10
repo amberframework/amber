@@ -16,17 +16,35 @@ module Amber::Controller::Helpers
         markdown: "text/markdown; charset=utf-8",
       }
 
+      # :nodoc:
       # The media type of each response format without its parameters,
       # indexed by format id (the order of the `html xml js json text
       # markdown` methods below). Accept media ranges are matched against
       # these.
       MEDIA_TYPES = {"text/html", "application/xml", "text/javascript", "application/json", "text/plain", "text/markdown"}
 
-      # How many response formats there are (the size of `MEDIA_TYPES`).
-      FORMAT_COUNT = 6
+      # :nodoc:
+      # The media type parameters each response format is sent with,
+      # indexed like `MEDIA_TYPES`: `MEDIA_TYPES[id]`, then `; ` and these
+      # when present, is the format's value in `TYPE`. A media range's
+      # parameters are compared with these.
+      MEDIA_TYPE_PARAMETERS = {"", "", "", "charset=utf-8", "", "charset=utf-8"}
 
+      # Expanded in a macro block so the count is a literal that
+      # `StaticArray(Int32, FORMAT_COUNT)` accepts.
+      {% begin %}
+        # :nodoc:
+        # How many response formats there are.
+        FORMAT_COUNT = {{ @type.constant("MEDIA_TYPES").size }}
+      {% end %}
+
+      # :nodoc:
       # Bits that store one format id in `@response_order`.
       FORMAT_ID_BITS = 3
+
+      # :nodoc:
+      # Selects one format id once `@response_order` is shifted to it.
+      FORMAT_ID_MASK = (1_u32 << FORMAT_ID_BITS) - 1
 
       @requested_responses : String | Array(String) | Nil
       @html_response : String | ProcType | Nil
@@ -97,12 +115,16 @@ module Amber::Controller::Helpers
       # section 12.5.1 describes, or nil when it accepts none (a 406).
       #
       # Each declared format takes its quality from the most specific media
-      # range that matches it: an exact type beats `type/*`, which beats
-      # `*/*`. A format with quality 0 is never chosen. Among the rest the
-      # highest quality wins, then the format the client named outright,
-      # then the format whose range comes first in the request, then the
-      # format declared first. Without any media range (no Accept header, or
-      # an empty one) the first declared format answers.
+      # range that matches it. From most to least specific: the type with
+      # parameters the format is sent with (`application/json;charset=utf-8`
+      # for `json`), the bare type, `type/*`, `*/*`, and last the type with a
+      # parameter the format lacks (`text/html;level=1` for `html`), which
+      # counts only when nothing else matches. A format with quality 0 is
+      # never chosen. Among the rest the highest quality wins, then the
+      # format whose range names its type over `type/*` over `*/*`, then the
+      # format whose range comes first in the request, then the format
+      # declared first. Without any media range (no Accept header, or an
+      # empty one) the first declared format answers.
       private def select_type : String?
         raise "You must define at least one response_type." if @response_count == 0
         requested = @requested_responses
@@ -146,7 +168,12 @@ module Amber::Controller::Helpers
       end
 
       private def response_id_at(index : UInt8) : UInt8
-        ((@response_order >> (index * FORMAT_ID_BITS)) & 0b111).to_u8
+        Content.format_id_at(@response_order, index)
+      end
+
+      # The format id stored at *index* of a declaration order.
+      protected def self.format_id_at(response_order : UInt32, index : UInt8) : UInt8
+        ((response_order >> (index * FORMAT_ID_BITS)) & FORMAT_ID_MASK).to_u8
       end
 
       private def type_for(id : UInt8) : String
@@ -162,12 +189,11 @@ module Amber::Controller::Helpers
       end
 
       # Scores the declared formats against the media ranges of one Accept
-      # header, read in place without allocating. Each slot is a declared
-      # format, in declaration order.
+      # header, read in place without allocating through
+      # `Amber::Support::AcceptHeader`. Each slot is a declared format, in
+      # declaration order.
       private struct Negotiation
-        WILDCARD_MEDIA_RANGE = "*/*".to_slice
-
-        @specificity_by_slot = StaticArray(Int32, FORMAT_COUNT).new(-1)
+        @specificity_by_slot = StaticArray(Int32, FORMAT_COUNT).new(Amber::Support::AcceptHeader::NO_MATCH)
         @quality_by_slot = StaticArray(Int32, FORMAT_COUNT).new(0)
         @position_by_slot = StaticArray(Int32, FORMAT_COUNT).new(0)
         @media_range_count = 0
@@ -179,22 +205,11 @@ module Amber::Controller::Helpers
           @media_range_count > 0
         end
 
-        # Reads the comma-separated media ranges of *accept*, each with an
-        # optional `;q=` weight. Parameters other than `q` are ignored.
+        # Reads the comma-separated media ranges of *accept*, each with
+        # optional media type parameters and an optional `;q=` weight.
         def read(accept : String) : Nil
-          header = accept.to_slice
-          segment_start = 0
-          while segment_start <= header.size
-            segment_end = header.index(','.ord.to_u8, segment_start) || header.size
-            segment = header[segment_start, segment_end - segment_start]
-            segment_start = segment_end + 1
-
-            parameters_index = segment.index(';'.ord.to_u8)
-            media_range = Negotiation.trim(parameters_index ? segment[0, parameters_index] : segment)
-            next if media_range.empty?
-
-            quality = parameters_index ? Negotiation.quality_parameter(segment[parameters_index + 1..]) : 1000
-            score(media_range, quality, @media_range_count)
+          Amber::Support::AcceptHeader.each_media_range(accept) do |media_range, range_parameters, quality|
+            score(media_range, range_parameters, quality, @media_range_count)
             @media_range_count += 1
           end
         end
@@ -216,17 +231,17 @@ module Amber::Controller::Helpers
 
         private def preferred?(slot : UInt8, current : UInt8) : Bool
           return @quality_by_slot[slot] > @quality_by_slot[current] unless @quality_by_slot[slot] == @quality_by_slot[current]
-          is_named_outright = @specificity_by_slot[slot] == 2
-          current_is_named_outright = @specificity_by_slot[current] == 2
-          return is_named_outright unless is_named_outright == current_is_named_outright
+          range_rank = Amber::Support::AcceptHeader.range_rank(@specificity_by_slot[slot])
+          current_range_rank = Amber::Support::AcceptHeader.range_rank(@specificity_by_slot[current])
+          return range_rank > current_range_rank unless range_rank == current_range_rank
           @position_by_slot[slot] < @position_by_slot[current]
         end
 
-        private def score(media_range : Bytes, quality : Int32, position : Int32) : Nil
+        private def score(media_range : Bytes, range_parameters : Bytes, quality : Int32, position : Int32) : Nil
           slot = 0_u8
           while slot < @response_count
-            id = (@response_order >> (slot * FORMAT_ID_BITS)) & 0b111
-            specificity = Negotiation.specificity(media_range, MEDIA_TYPES[id].to_slice)
+            id = Content.format_id_at(@response_order, slot)
+            specificity = Amber::Support::AcceptHeader.specificity(media_range, range_parameters, MEDIA_TYPES[id].to_slice, MEDIA_TYPE_PARAMETERS[id].to_slice)
             if specificity > @specificity_by_slot[slot]
               @specificity_by_slot[slot] = specificity
               @quality_by_slot[slot] = quality
@@ -234,87 +249,6 @@ module Amber::Controller::Helpers
             end
             slot &+= 1
           end
-        end
-
-        # How specifically *media_range* names *media_type*: 2 for the type
-        # itself, 1 for `type/*`, 0 for `*/*`, -1 when it does not match.
-        # Media types compare without regard to case.
-        def self.specificity(media_range : Bytes, media_type : Bytes) : Int32
-          return 2 if same_ascii_text?(media_range, media_type)
-          return 0 if media_range == WILDCARD_MEDIA_RANGE
-
-          slash_index = media_type.index('/'.ord.to_u8) || media_type.size
-          is_type_wildcard = media_range.size == slash_index + 2 && media_range[slash_index] === '/' && media_range[slash_index + 1] === '*'
-          return 1 if is_type_wildcard && same_ascii_text?(media_range[0, slash_index], media_type[0, slash_index])
-          -1
-        end
-
-        # The `q` parameter among *parameters* (the text after a media
-        # range's first `;`) in thousandths, 0 to 1000: 1000 when absent, 0
-        # when it is not a number. The last `q` counts.
-        def self.quality_parameter(parameters : Bytes) : Int32
-          quality = 1000
-          parameter_start = 0
-          while parameter_start <= parameters.size
-            parameter_end = parameters.index(';'.ord.to_u8, parameter_start) || parameters.size
-            parameter = parameters[parameter_start, parameter_end - parameter_start]
-            parameter_start = parameter_end + 1
-
-            equals_index = parameter.index('='.ord.to_u8)
-            name = trim(equals_index ? parameter[0, equals_index] : parameter)
-            next unless name.size == 1 && (name[0] === 'q' || name[0] === 'Q')
-
-            quality = equals_index ? quality_thousandths(trim(parameter[equals_index + 1..])) : 0
-          end
-          quality
-        end
-
-        # Reads a qvalue such as `0.5`, `.25` or `1` as thousandths, clamped
-        # to 0 through 1000. Digits past the third decimal are ignored; any
-        # other text makes the value 0.
-        def self.quality_thousandths(value : Bytes) : Int32
-          index = 0
-          whole = 0
-          digit_count = 0
-          while index < value.size && (digit = value[index].unsafe_chr.to_i?)
-            whole = Math.min(whole * 10 + digit, 1000)
-            digit_count += 1
-            index += 1
-          end
-          thousandths = 0
-          if index < value.size && value[index] === '.'
-            index += 1
-            place = 100
-            while index < value.size && (digit = value[index].unsafe_chr.to_i?)
-              thousandths += digit * place
-              place //= 10
-              digit_count += 1
-              index += 1
-            end
-          end
-          return 0 unless index == value.size && digit_count > 0
-          Math.min(whole * 1000 + thousandths, 1000)
-        end
-
-        # Strips spaces and tabs (HTTP's optional whitespace) from both ends.
-        def self.trim(bytes : Bytes) : Bytes
-          first = 0
-          last = bytes.size
-          while first < last && (bytes[first] === ' ' || bytes[first] === '\t')
-            first += 1
-          end
-          while last > first && (bytes[last - 1] === ' ' || bytes[last - 1] === '\t')
-            last -= 1
-          end
-          bytes[first, last - first]
-        end
-
-        private def self.same_ascii_text?(left : Bytes, right : Bytes) : Bool
-          return false unless left.size == right.size
-          left.size.times do |index|
-            return false unless left[index].unsafe_chr.downcase == right[index].unsafe_chr.downcase
-          end
-          true
         end
       end
     end

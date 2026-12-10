@@ -174,6 +174,44 @@ module Amber::Schema
           result = TypeCoercion.coerce(value, "Time")
           result.should be_nil
         end
+
+        it "preserves RFC 3339 time-of-day and fractional seconds without truncating to midnight" do
+          result = TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.123456Z"), "Time")
+          result.should_not be_nil
+          result.try(&.as_s).should eq("2026-01-15T10:30:00.123456Z")
+
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.100Z"), "Time").try(&.as_s).should eq("2026-01-15T10:30:00.100Z")
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.5Z"), "Time").try(&.as_s).should eq("2026-01-15T10:30:00.500Z")
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.123400Z"), "Time").try(&.as_s).should eq("2026-01-15T10:30:00.123400Z")
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.123456700Z"), "Time").try(&.as_s).should eq("2026-01-15T10:30:00.123456700Z")
+          TypeCoercion.coerce(JSON::Any.new("2023-12-25 10:30:00.500"), "Time").try(&.as_s).should eq("2023-12-25T10:30:00.500Z")
+
+          offset = TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00+02:00"), "Time")
+          offset.try(&.as_s).should eq("2026-01-15T08:30:00Z")
+        end
+      end
+
+      context "at the boundary: exact RFC 3339 subsecond and calendar date boundaries" do
+        it "coerces 9-digit nanoseconds and exact date-only strings" do
+          nano = TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.123456789Z"), "Time")
+          nano.try(&.as_s).should eq("2026-01-15T10:30:00.123456789Z")
+
+          date_only = TypeCoercion.coerce(JSON::Any.new("2026-01-15"), "Time")
+          date_only.try(&.as_s).should eq("2026-01-15T00:00:00Z")
+        end
+      end
+
+      context "just past the boundary: invalid RFC 3339 times, offsets, and trailing garbage" do
+        it "returns nil instead of truncating invalid timestamps, offsets, or suffixes" do
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T99:99:99Z"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T24:00:00Z"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00+24:00"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00+02:60"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00+99:99"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15 10:30:00 +2400"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15garbage"), "Time").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00Zgarbage"), "Time").should be_nil
+        end
       end
 
       context "UUID coercion" do
@@ -195,6 +233,73 @@ module Amber::Schema
           value = JSON::Any.new("")
           result = TypeCoercion.coerce(value, "UUID")
           result.should be_nil
+        end
+      end
+
+      context "integer coercion of floats" do
+        it "accepts whole floats up to each end of the type" do
+          TypeCoercion.coerce(JSON::Any.new(2_147_483_647.0), "Int32").try(&.as_i64).should eq Int32::MAX
+          TypeCoercion.coerce(JSON::Any.new(-2_147_483_648.0), "Int32").try(&.as_i64).should eq Int32::MIN
+          # The largest Float64 below 2 to the 63rd power.
+          TypeCoercion.coerce(JSON::Any.new(9_223_372_036_854_774_784.0), "Int64").try(&.as_i64).should eq 9_223_372_036_854_774_784_i64
+          TypeCoercion.coerce(JSON::Any.new(-9_223_372_036_854_775_808.0), "Int64").try(&.as_i64).should eq Int64::MIN
+        end
+
+        it "refuses the next float outside each end of the type" do
+          [2_147_483_648.0, -2_147_483_649.0].each do |number|
+            TypeCoercion.coerce(JSON::Any.new(number), "Int32").should be_nil
+          end
+          [9_223_372_036_854_775_808.0, -9_223_372_036_854_777_856.0].each do |number|
+            TypeCoercion.coerce(JSON::Any.new(number), "Int64").should be_nil
+          end
+        end
+
+        it "refuses huge, infinite, NaN and fractional floats" do
+          [1e300, -1e300, Float64::INFINITY, -Float64::INFINITY, Float64::NAN, 1.5].each do |number|
+            TypeCoercion.coerce(JSON::Any.new(number), "Int32").should be_nil
+            TypeCoercion.coerce(JSON::Any.new(number), "Int64").should be_nil
+          end
+        end
+      end
+
+      context "Time coercion of Unix seconds" do
+        it "accepts the first and the last second a Time can hold" do
+          TypeCoercion.coerce(JSON::Any.new(-62_135_596_800_i64), "Time").should eq(JSON::Any.new("0001-01-01T00:00:00Z"))
+          TypeCoercion.coerce(JSON::Any.new(253_402_300_799_i64), "Time").should eq(JSON::Any.new("9999-12-31T23:59:59Z"))
+        end
+
+        it "refuses one second outside each end, and the ends of Int64" do
+          [-62_135_596_801_i64, 253_402_300_800_i64, Int64::MIN, Int64::MAX].each do |seconds|
+            TypeCoercion.coerce(JSON::Any.new(seconds), "Time").should be_nil
+          end
+        end
+      end
+
+      context "Time coercion of a date and time with no zone" do
+        it "reads it as UTC and keeps the time" do
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00"), "Time").should eq(JSON::Any.new("2026-01-15T10:30:00Z"))
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30"), "Time").should eq(JSON::Any.new("2026-01-15T10:30:00Z"))
+          TypeCoercion.coerce(JSON::Any.new("2026-01-15 10:30:00.123456"), "Time").should eq(JSON::Any.new("2026-01-15T10:30:00.123456Z"))
+        end
+
+        it "refuses an impossible time, an impossible date and text after the time" do
+          ["2026-01-15T99:99", "2026-01-15T10:30garbage", "2026-02-30T10:30"].each do |text|
+            TypeCoercion.coerce(JSON::Any.new(text), "Time").should be_nil
+          end
+        end
+      end
+
+      context "Time coercion of dates without leading zeros" do
+        it "accepts one-digit fields" do
+          TypeCoercion.coerce(JSON::Any.new("1/5/2026"), "Time").should eq(JSON::Any.new("2026-01-05T00:00:00Z"))
+          TypeCoercion.coerce(JSON::Any.new("2026-1-5"), "Time").should eq(JSON::Any.new("2026-01-05T00:00:00Z"))
+          TypeCoercion.coerce(JSON::Any.new("2026-1-5 9:05:07"), "Time").should eq(JSON::Any.new("2026-01-05T09:05:07Z"))
+        end
+
+        it "refuses text after the date or time" do
+          ["1/5/2026x", "1/5/20261", "2026-01-15garbage", "2026-1-5 9:05:070"].each do |text|
+            TypeCoercion.coerce(JSON::Any.new(text), "Time").should be_nil
+          end
         end
       end
 
@@ -289,6 +394,35 @@ module Amber::Schema
         it "rejects non-finite floating-point strings" do
           TypeCoercion.coerce(JSON::Any.new("NaN"), "Float64").should be_nil
           TypeCoercion.coerce(JSON::Any.new("Infinity"), "Float64").should be_nil
+        end
+      end
+
+      context "JSON::Any and Array(JSON::Any) coercion" do
+        it "preserves JSON::Any values, mixed Array(JSON::Any) elements, and root-qualified built-in types" do
+          raw = JSON::Any.new([JSON::Any.new("a"), JSON::Any.new(1_i64), JSON::Any.new(nil)])
+          TypeCoercion.coerce(JSON::Any.new("raw"), "JSON::Any").should eq(JSON::Any.new("raw"))
+          TypeCoercion.coerce(raw, "Array(JSON::Any)").should eq(raw)
+
+          uuid = UUID.random.to_s
+          TypeCoercion.coerce(JSON::Any.new(uuid), "::UUID").should eq(JSON::Any.new(uuid))
+          TypeCoercion.coerce(JSON::Any.new([JSON::Any.new(uuid)]), "::Array(::UUID)").should eq(JSON::Any.new([JSON::Any.new(uuid)]))
+          TypeCoercion.coerce(JSON::Any.new({"a" => JSON::Any.new("7")}), "::Hash(::String, ::Int32)").should eq(JSON::Any.new({"a" => JSON::Any.new(7)}))
+          TypeCoercion.coerce(JSON::Any.new({"a" => JSON::Any.new(nil)}), "::Hash(::String, ::JSON::Any)").should eq(JSON::Any.new({"a" => JSON::Any.new(nil)}))
+        end
+      end
+
+      context "at the boundary: empty Array(JSON::Any) and JSON array string" do
+        it "accepts an empty array and parses a JSON array string" do
+          empty = JSON::Any.new([] of JSON::Any)
+          TypeCoercion.coerce(empty, "Array(JSON::Any)").should eq(empty)
+          TypeCoercion.coerce(JSON::Any.new(%([1, "x", null])), "Array(JSON::Any)").try(&.as_a.size).should eq(3)
+        end
+      end
+
+      context "just past the boundary: non-array value for Array(JSON::Any)" do
+        it "returns nil for a hash or invalid JSON string" do
+          TypeCoercion.coerce(JSON::Any.new({"k" => JSON::Any.new("v")}), "Array(JSON::Any)").should be_nil
+          TypeCoercion.coerce(JSON::Any.new("{bad"), "Array(JSON::Any)").should be_nil
         end
       end
     end

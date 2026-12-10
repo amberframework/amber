@@ -23,7 +23,9 @@ module Amber::Router::Cookies
       return nil if separator_index.nil? || separator_index >= pair_end
 
       name = segment.byte_slice(0, separator_index).strip
-      return nil if name.empty?
+      # `HTTP::Cookie.new` raises on an invalid name. Checking first keeps a
+      # header full of them from raising once for each pair.
+      return nil unless cookie_name?(name)
 
       HTTP::Cookie.new(name, value_from(segment.byte_slice(separator_index + 1, pair_end - separator_index - 1).lstrip))
     rescue IO::Error | ArgumentError
@@ -45,6 +47,16 @@ module Amber::Router::Cookies
 
       value_end = text.to_slice.index { |byte| !cookie_character?(byte) } || text.bytesize
       text.byte_slice(0, value_end).strip
+    end
+
+    # Whether *name* is an RFC 9110 token, the names `HTTP::Cookie` takes.
+    private def self.cookie_name?(name : String) : Bool
+      return false if name.empty?
+
+      name.each_byte.all? do |byte|
+        character = byte.unsafe_chr
+        character.ascii_alphanumeric? || character.in?('!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~')
+      end
     end
 
     # RFC 6265 cookie-octets plus the space the standard library also accepts:

@@ -208,7 +208,7 @@ module Amber::Configuration
         descriptor = LibC.open(directory.check_no_null_byte, flags)
         if descriptor < 0
           errno = Errno.value
-          if errno.enoent? || errno.enotdir?
+          if errno.enoent? || errno.enotdir? || non_regular_open_error?(errno)
             raise Amber::Exceptions::CredentialsDirectoryNotFound.new(directory)
           end
           raise Amber::Exceptions::CredentialsDirectoryUnreadable.new(directory)
@@ -335,6 +335,7 @@ module Amber::Configuration
 
       errno = Errno.value
       return if errno.enoent?
+      raise Amber::Exceptions::CredentialNotARegularFile.new(name, directory) if non_regular_open_error?(errno)
       # Permission errors and anything unexpected mean the file cannot be read.
       raise Amber::Exceptions::CredentialUnreadable.new(name, directory) unless symlink_error?(errno)
 
@@ -346,6 +347,7 @@ module Amber::Configuration
 
       target_errno = Errno.value
       return if target_errno.enoent?
+      raise Amber::Exceptions::CredentialNotARegularFile.new(name, directory) if non_regular_open_error?(target_errno)
       # A link to a link is refused: only one step is followed.
       raise Amber::Exceptions::CredentialSymlinkOutsideDirectory.new(name, directory) if symlink_error?(target_errno)
       raise Amber::Exceptions::CredentialUnreadable.new(name, directory)
@@ -359,6 +361,12 @@ module Amber::Configuration
     # `O_NOFOLLOW` on a symlink fails with ELOOP (EMLINK on FreeBSD).
     private def symlink_error?(errno : Errno) : Bool
       errno.eloop? || errno.emlink?
+    end
+
+    # Opening a UNIX domain socket fails with ENXIO on Linux and EOPNOTSUPP on
+    # macOS and BSDs.
+    private def non_regular_open_error?(errno : Errno) : Bool
+      errno.enxio? || errno.eopnotsupp?
     end
 
     # Returns the name, inside the open directory, of the file the symlink

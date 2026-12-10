@@ -40,8 +40,10 @@ module Amber::Markdown::Parser
               backslash(node)
             when '`'
               backtick(node)
-            when '*', '_', '~'
+            when '*', '_'
               handle_delim(char, node)
+            when '~'
+              @options.gfm && handle_delim(char, node)
             when '\'', '"'
               @options.smart? && handle_delim(char, node)
             when '['
@@ -55,7 +57,7 @@ module Amber::Markdown::Parser
             when '&'
               entity(node)
             else
-              bare_url_autolink(node) || string(node)
+              (@options.gfm && bare_url_autolink(node)) || string(node)
             end
 
       unless res
@@ -867,7 +869,7 @@ module Amber::Markdown::Parser
       start_pos = @pos
       while (char = char_at?(@pos)) && main_char?(char)
         # Stop before potential bare URL starts (after whitespace or at start)
-        if (char == 'h' || char == 'w') && @pos > start_pos
+        if @options.gfm && (char == 'h' || char == 'w') && @pos > start_pos
           prev = char_at?(@pos - 1)
           if prev && (prev.ascii_whitespace? || prev == '(')
             remaining = @text.byte_slice(@pos)

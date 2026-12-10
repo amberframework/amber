@@ -5,13 +5,19 @@ module Amber::Schema
     # The content types `respond_with` can write when no response schema narrows them.
     SCHEMA_RESPONSE_CONTENT_TYPES = ["application/json", "application/cbor", "application/cose"]
 
-    private WILDCARD_MEDIA_RANGE = "*/*".to_slice
-
     SCHEMA_FORMAT_BY_CONTENT_TYPE = {
       "application/json" => :json,
       "application/cbor" => :cbor,
       "application/cose" => :cose,
     }
+
+    # :nodoc:
+    # The media type parameters that describe each format's body, as
+    # `MEDIA_TYPE_PARAMETERS` does for `respond_with` with a block. A media
+    # range with these parameters names the format outright. Every COSE
+    # response is a COSE_Encrypt0 message (`COSE.seal_object`), so RFC 9052's
+    # `cose-type` for it is always `cose-encrypt0`.
+    SCHEMA_FORMAT_PARAMETERS = {:json => "", :cbor => "", :cose => "cose-type=cose-encrypt0"}
 
     # Among types the client names outright with equal quality, the higher wins.
     SCHEMA_FORMAT_PREFERENCE = {:json => 0, :cbor => 1, :cose => 2}
@@ -94,11 +100,23 @@ module Amber::Schema
 
       enforce_schema_content_type!(schema_entry.schema_class)
 
-      data = merge_request_data(schema_entry.schema_class)
-      schema = schema_entry.factory.call(data)
+      schema_class = schema_entry.schema_class
+      declared_source_data = read_request_data_by_declared_source(schema_class)
+      schema = schema_entry.factory.call(declared_source_data.data)
       result = schema.validate
       @validated_schema = schema
-      result
+      return result if schema_class.additional_properties? || declared_source_data.list_of_shadowing_keys.empty?
+
+      # A closed schema rejects every body or query key it does not read. A
+      # key that carries the name of a declared field without being that
+      # field's source is such a key, although the field's name itself is
+      # declared.
+      list_of_errors = result.errors.dup
+      declared_source_data.list_of_shadowing_keys.each do |shadowing_key|
+        next if list_of_errors.any? { |error| error.field == shadowing_key && error.code == "unexpected_field" }
+        list_of_errors << Amber::Schema::UnexpectedFieldError.new(shadowing_key)
+      end
+      Amber::Schema::LegacyResult.failure(list_of_errors)
     rescue ex : Amber::Schema::RequestParseError
       Amber::Schema::LegacyResult.failure([ex] of Amber::Schema::Error)
     rescue ex : Amber::Schema::SchemaDefinitionError
@@ -178,9 +196,13 @@ module Amber::Schema
       schema.as(T)
     end
 
-    # Helper to check if validation passed
+    # Returns whether request schema validation ran and failed.
     def validation_failed? : Bool
-      @validation_result && @validation_result.failure?
+      if result = @validation_result
+        result.failure?
+      else
+        false
+      end
     end
 
     # Respond with a NamedTuple, such as `respond_with({title: "latest", count: 1})`.
@@ -258,15 +280,19 @@ module Amber::Schema
         list_of_offered_content_types = declared.empty? ? ["application/json"] : declared
       end
 
-      selected_format = negotiate_schema_format(format, list_of_offered_content_types)
+      selected_format = if schema_entry && format == :auto && (accept = request.headers["Accept"]?) && accept_header_has_ranges?(accept)
+                          most_acceptable_format(accept, list_of_offered_content_types)
+                        else
+                          negotiate_schema_format(format, list_of_offered_content_types)
+                        end
       if schema_entry
-        selected_content_type = schema_content_type(selected_format)
-        unless list_of_offered_content_types.includes?(selected_content_type)
+        if selected_format.nil? || !list_of_offered_content_types.includes?(schema_content_type(selected_format))
           response.status_code = 406
           response.content_type = "application/json"
+          error_detail = selected_format ? "The declared response schema does not provide #{schema_content_type(selected_format)}" : "The declared response schema cannot satisfy the Accept header"
           response.print Amber::Schema::ResponseFormatters::JSONResponse.new.error_response(
             406,
-            "The declared response schema does not provide #{selected_content_type}",
+            error_detail,
             "response_media_type_not_acceptable"
           )
           context.content = ""
@@ -329,31 +355,50 @@ module Amber::Schema
       response.close
     end
 
-    # Merge request data from all sources (body, query params, path params)
-    private def merge_request_data(schema_class : Amber::Schema::Definition.class | Nil = nil) : Hash(String, JSON::Any)
+    # Request data with no schema bound: path, query and body values in one
+    # hash, the body winning.
+    private def merge_request_data : Hash(String, JSON::Any)
+      merge_unscoped_request_data(parse_request_body(nil))
+    end
+
+    # What a bound schema is given to validate, plus the body and query keys
+    # that were kept away from it.
+    private record RequestDataByDeclaredSource,
+      data : Hash(String, JSON::Any),
+      list_of_shadowing_keys : Array(String)
+
+    # Reads each declared field from its declared source and from nowhere
+    # else: a `Header` field from the header named by its `source_name`, a
+    # `Path` field from the route, a `Query` field from the query string, a
+    # `Cookie` field from the cookie, and a body field from the body key named
+    # by its `source_name`.
+    #
+    # Body keys no field reads are additional properties and are passed on
+    # under their own name. The exception is a body key that carries the name
+    # of a declared field: passing it on would let the request body supply a
+    # value for a field declared to come from somewhere else, so it is held
+    # back and listed in `list_of_shadowing_keys`. A query key that carries
+    # the name of a declared field without being a `Query` field's source is
+    # listed there too; it was never passed on.
+    private def read_request_data_by_declared_source(schema_class : Amber::Schema::Definition.class) : RequestDataByDeclaredSource
       body_data = parse_request_body(schema_class)
-      return merge_unscoped_request_data(body_data) unless schema_class
 
       route_data = {} of String => JSON::Any
-      begin
-        if request.valid_route?
-          request.route.params.each { |key, value| route_data[key] = JSON::Any.new(value) }
-        end
-      rescue
-        # Unit-created request contexts may not have a resolved route.
-      end
+      route_params_of_this_request.each { |key, value| route_data[key] = JSON::Any.new(value) }
 
       query_data = {} of String => JSON::Any
       request.query_params.each { |key, value| query_data[key] = JSON::Any.new(value) }
 
       data = {} of String => JSON::Any
       consumed_body_fields = Set(String).new
+      consumed_query_keys = Set(String).new
       schema_class.fields.each do |name, field|
         source_name = field.options["source_name"]?.try(&.as_s?) || name
         value = case field.source
                 when Amber::Schema::ParamSource::Path
                   route_data[source_name]?
                 when Amber::Schema::ParamSource::Query
+                  consumed_query_keys << source_name
                   query_data[source_name]?
                 when Amber::Schema::ParamSource::Header
                   request.headers[source_name]?.try { |header| JSON::Any.new(header) }
@@ -365,20 +410,33 @@ module Amber::Schema
                 end
         data[name] = value if value
       end
+      list_of_shadowing_keys = [] of String
       body_data.each do |name, value|
-        data[name] = value unless consumed_body_fields.includes?(name)
+        next if consumed_body_fields.includes?(name)
+        if schema_class.fields.has_key?(name)
+          list_of_shadowing_keys << name
+        else
+          data[name] = value
+        end
       end
-      data
+      query_data.each_key do |name|
+        next if consumed_query_keys.includes?(name) || list_of_shadowing_keys.includes?(name)
+        list_of_shadowing_keys << name if schema_class.fields.has_key?(name)
+      end
+      RequestDataByDeclaredSource.new(data, list_of_shadowing_keys)
+    end
+
+    # The path parameters of the matched route, or none when the request
+    # matched no route.
+    private def route_params_of_this_request : Hash(String, String)
+      route = request.matched_route.payload?
+      return {} of String => String unless route
+      request.matched_route.params
     end
 
     private def merge_unscoped_request_data(body_data : Hash(String, JSON::Any)) : Hash(String, JSON::Any)
       data = {} of String => JSON::Any
-      begin
-        if request.valid_route?
-          request.route.params.each { |key, value| data[key] = JSON::Any.new(value) }
-        end
-      rescue
-      end
+      route_params_of_this_request.each { |key, value| data[key] = JSON::Any.new(value) }
       request.query_params.each { |key, value| data[key] = JSON::Any.new(value) }
       data.merge!(body_data)
       data
@@ -389,26 +447,54 @@ module Amber::Schema
       Amber::Schema::Parser::ParserRegistry.parse_request(request, schema_class)
     end
 
-    # Picks the response format for `format: :auto` from the Accept header.
+    # Picks the response format for `format: :auto` from the Accept header,
+    # by the rules `respond_with` with a block uses (both read the header
+    # through `Amber::Support::AcceptHeader`).
     #
     # Each offered content type gets the quality (`q`) of the most specific
-    # media range that names it: an exact type beats `application/*`, which
-    # beats `*/*`. The highest quality wins, and a type the client names
-    # outright beats one it reaches through a wildcard. Among exact matches of
-    # equal quality, COSE beats CBOR beats JSON; among wildcard matches, JSON
-    # wins. A type with `q=0` is never chosen.
+    # media range that names it: the bare type beats `application/*`, which
+    # beats `*/*`. `application/cose;cose-type="cose-encrypt0"`, which names
+    # the COSE message Amber sends, beats even the bare type. A range with
+    # any other parameter (`application/json;charset=utf-8`,
+    # `application/cose;cose-type="cose-sign1"`) counts only when no other
+    # range matches. A type with
+    # `q=0` is never chosen; any weight above 0, even one RFC 9110 does not
+    # allow (`5e-1`, `0.0004`), accepts the type, so a client that asks only
+    # for COSE is not answered in plaintext. The highest quality wins; on equal quality, a
+    # type the client names outright beats one it reaches through
+    # `application/*`, which beats one it reaches through `*/*`. Among
+    # types named outright with equal quality, COSE beats CBOR beats JSON;
+    # among wildcard matches, JSON wins.
     #
-    # When no offered type is acceptable, the answer is the format the client
-    # prefers among all three, so a response schema can refuse it with 406.
-    # With no Accept header, or none of the three acceptable, it is JSON.
+    # When no offered type is acceptable on an endpoint without a response
+    # schema, the answer falls back to the preferred format among all three or
+    # the default offered format. With no `Accept` header, or only blank/empty
+    # list elements, it returns `default_offered_format`.
     private def negotiate_schema_format(requested : Symbol, list_of_offered_content_types : Array(String)) : Symbol
       return requested unless requested == :auto
       accept = request.headers["Accept"]?
-      return :json unless accept
+      return default_offered_format(list_of_offered_content_types) if accept.nil? || !accept_header_has_ranges?(accept)
 
       most_acceptable_format(accept, list_of_offered_content_types) ||
         most_acceptable_format(accept, SCHEMA_RESPONSE_CONTENT_TYPES) ||
-        :json
+        default_offered_format(list_of_offered_content_types)
+    end
+
+    private def accept_header_has_ranges?(accept : String) : Bool
+      accept.each_char do |char|
+        return true if char != ',' && !char.whitespace?
+      end
+      false
+    end
+
+    private def default_offered_format(list_of_offered_content_types : Array(String)) : Symbol
+      return :json if list_of_offered_content_types.includes?("application/json")
+      list_of_offered_content_types.each do |content_type|
+        if format = SCHEMA_FORMAT_BY_CONTENT_TYPE[content_type]?
+          return format
+        end
+      end
+      :json
     end
 
     # The format among *list_of_content_types* the client accepts most, or nil
@@ -420,18 +506,19 @@ module Amber::Schema
         format = SCHEMA_FORMAT_BY_CONTENT_TYPE[content_type]?
         next unless format
 
-        quality, specificity = accepted_quality(accept, content_type)
-        next unless quality > 0.0
+        quality, specificity = accepted_quality(accept, content_type, SCHEMA_FORMAT_PARAMETERS[format])
+        next unless quality > 0
 
-        # Quality counts most (RFC 9110 allows three decimals), then whether
-        # the client named the type outright, then the tie-break preference.
-        is_named_outright = specificity == 2
-        preference = if is_named_outright
+        # Quality counts most (thousandths, as RFC 9110 allows three
+        # decimals), then how specifically the range names the type, then
+        # the tie-break preference.
+        range_rank = Amber::Support::AcceptHeader.range_rank(specificity)
+        preference = if range_rank == Amber::Support::AcceptHeader::BARE_TYPE
                        SCHEMA_FORMAT_PREFERENCE[format]
                      else
                        format == :json ? 1 : 0
                      end
-        score = (quality * 1000).round.to_i * 100 + (is_named_outright ? 10 : 0) + preference
+        score = quality * 100 + range_rank * 10 + preference
         if score > best_score
           best_score = score
           best_format = format
@@ -440,100 +527,23 @@ module Amber::Schema
       best_format
     end
 
-    # The quality the client gives *content_type* (a lowercase media type),
-    # and how specific the matching range of the *accept* header was: 2 for
-    # an exact type, 1 for `type/*`, 0 for `*/*`, -1 when no range matches.
-    # Media ranges compare without regard to case.
-    private def accepted_quality(accept : String, content_type : String) : Tuple(Float64, Int32)
+    # The quality, in thousandths, the client gives *content_type* (a
+    # lowercase media type whose body *format_parameters* describe), and the
+    # specificity (an `Amber::Support::AcceptHeader` constant) of the media
+    # range that set it, the most specific one that matches.
+    private def accepted_quality(accept : String, content_type : String, format_parameters : String) : {Int32, Int32}
       offered = content_type.to_slice
-      slash_index = offered.index('/'.ord.to_u8) || offered.size
-      best_specificity = -1
-      best_quality = 0.0
-      each_accept_media_range(accept) do |media_range, quality|
-        specificity = if same_ascii_text?(media_range, offered)
-                        2
-                      elsif media_range.size == slash_index + 2 && media_range[slash_index] === '/' &&
-                            media_range[slash_index + 1] === '*' && same_ascii_text?(media_range[0, slash_index], offered[0, slash_index])
-                        1
-                      elsif media_range == WILDCARD_MEDIA_RANGE
-                        0
-                      else
-                        -1
-                      end
+      offered_parameters = format_parameters.to_slice
+      best_specificity = Amber::Support::AcceptHeader::NO_MATCH
+      best_quality = 0
+      Amber::Support::AcceptHeader.each_media_range(accept, keeps_positive_weights: true) do |media_range, range_parameters, quality|
+        specificity = Amber::Support::AcceptHeader.specificity(media_range, range_parameters, offered, offered_parameters)
         next unless specificity > best_specificity
 
         best_specificity = specificity
         best_quality = quality
       end
       {best_quality, best_specificity}
-    end
-
-    # Yields each media range of an Accept header, as the header's own bytes
-    # without surrounding whitespace, with its quality (`q`, clamped to 0.0
-    # through 1.0; 1.0 when absent, 0.0 when unreadable). Empty ranges are
-    # skipped. The header is read in place, so only a `q` value allocates.
-    private def each_accept_media_range(accept : String, & : Bytes, Float64 ->) : Nil
-      header = accept.to_slice
-      segment_start = 0
-      while segment_start <= header.size
-        segment_end = header.index(','.ord.to_u8, segment_start) || header.size
-        segment = header[segment_start, segment_end - segment_start]
-        segment_start = segment_end + 1
-
-        parameters_index = segment.index(';'.ord.to_u8)
-        media_range = trim_whitespace(parameters_index ? segment[0, parameters_index] : segment)
-        next if media_range.empty?
-
-        quality = parameters_index ? accept_parameters_quality(segment[parameters_index + 1..]) : 1.0
-        yield media_range, quality
-      end
-    end
-
-    # The quality named by the `q` parameter among *parameters* (the text
-    # after a media range's first `;`). The last `q` counts, as before.
-    private def accept_parameters_quality(parameters : Bytes) : Float64
-      quality = 1.0
-      parameter_start = 0
-      while parameter_start <= parameters.size
-        parameter_end = parameters.index(';'.ord.to_u8, parameter_start) || parameters.size
-        parameter = parameters[parameter_start, parameter_end - parameter_start]
-        parameter_start = parameter_end + 1
-
-        equals_index = parameter.index('='.ord.to_u8)
-        name = trim_whitespace(equals_index ? parameter[0, equals_index] : parameter)
-        next unless name.size == 1 && (name[0] === 'q' || name[0] === 'Q')
-
-        value = equals_index ? trim_whitespace(parameter[equals_index + 1..]) : Bytes.empty
-        parsed_quality = String.new(value).to_f?
-        quality = parsed_quality ? parsed_quality.clamp(0.0, 1.0) : 0.0
-      end
-      quality
-    end
-
-    # Strips whitespace from both ends of *bytes*, as `String#strip` would:
-    # ASCII whitespace in place, and any Unicode whitespace through
-    # `String#strip` when the bytes hold a non-ASCII character.
-    private def trim_whitespace(bytes : Bytes) : Bytes
-      return String.new(bytes).strip.to_slice if bytes.any? { |byte| byte >= 0x80 }
-
-      first = 0
-      last = bytes.size
-      while first < last && bytes[first].unsafe_chr.ascii_whitespace?
-        first += 1
-      end
-      while last > first && bytes[last - 1].unsafe_chr.ascii_whitespace?
-        last -= 1
-      end
-      bytes[first, last - first]
-    end
-
-    # Whether *text* equals *lowercase*, ignoring the case of ASCII letters.
-    private def same_ascii_text?(text : Bytes, lowercase : Bytes) : Bool
-      return false unless text.size == lowercase.size
-      text.size.times do |index|
-        return false unless text[index].unsafe_chr.downcase == lowercase[index].unsafe_chr
-      end
-      true
     end
 
     private def schema_content_type(format : Symbol) : String
@@ -545,7 +555,7 @@ module Amber::Schema
     end
 
     private def enforce_schema_content_type!(schema_class : Amber::Schema::Definition.class) : Nil
-      return unless request.body
+      return unless Amber::Schema::Parser::ParserRegistry.request_has_body?(request)
       declared = schema_class.content_types
       allowed = declared.empty? ? ["application/json"] : declared
       actual = (request.headers["Content-Type"]? || "").split(';', 2).first.downcase.strip

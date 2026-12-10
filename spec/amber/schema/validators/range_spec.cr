@@ -269,6 +269,29 @@ module Amber::Schema::Validator
           result.success.should be_true
         end
       end
+
+      context "at the boundary: Int64 values outside Int32 range within bounds" do
+        it "validates large Int64 values without OverflowError" do
+          validator = Range.new("id", min: -5_000_000_000.0, max: 5_000_000_000.0)
+          [3_000_000_000_i64, -3_000_000_000_i64].each do |big_value|
+            data = {"id" => JSON::Any.new(big_value)}
+            result = LegacyResult.new(true, data)
+            validator.validate(Context.new(data, result, TestSchema.new(data)))
+            result.success.should be_true
+          end
+        end
+      end
+
+      context "just past the boundary: Int64 value past max bound" do
+        it "records a RangeError instead of raising OverflowError" do
+          validator = Range.new("id", min: 0.0, max: 3_000_000_000.0)
+          data = {"id" => JSON::Any.new(3_000_000_001_i64)}
+          result = LegacyResult.new(true, data)
+          validator.validate(Context.new(data, result, TestSchema.new(data)))
+          result.success.should be_false
+          result.errors.first.should be_a(RangeError)
+        end
+      end
     end
   end
 
@@ -343,6 +366,25 @@ module Amber::Schema::Validator
         context = Context.new(data, result, schema)
         validator.validate(context)
         result.success.should be_false
+      end
+
+      context "at the boundary: Int64 value above Int32::MAX meeting min" do
+        it "validates 3_000_000_000_i64 without OverflowError" do
+          data = {"id" => JSON::Any.new(3_000_000_000_i64)}
+          result = LegacyResult.new(true, data)
+          Min.new("id", 0.0).validate(Context.new(data, result, TestSchema.new(data)))
+          result.success.should be_true
+        end
+      end
+
+      context "just past the boundary: negative Int64 below Int32::MIN failing min" do
+        it "records RangeError without raising OverflowError" do
+          data = {"id" => JSON::Any.new(-3_000_000_000_i64)}
+          result = LegacyResult.new(true, data)
+          Min.new("id", 0.0).validate(Context.new(data, result, TestSchema.new(data)))
+          result.success.should be_false
+          result.errors.first.should be_a(RangeError)
+        end
       end
     end
   end
@@ -437,6 +479,25 @@ module Amber::Schema::Validator
         context = Context.new(data, result, schema)
         validator.validate(context)
         result.success.should be_false
+      end
+
+      context "at the boundary: Int64 value outside Int32 range within max" do
+        it "accepts -3_000_000_000_i64 without OverflowError" do
+          data = {"id" => JSON::Any.new(-3_000_000_000_i64)}
+          result = LegacyResult.new(true, data)
+          Max.new("id", 10.0).validate(Context.new(data, result, TestSchema.new(data)))
+          result.success.should be_true
+        end
+      end
+
+      context "just past the boundary: Int64 value above Int32::MAX exceeding max" do
+        it "records RangeError without raising OverflowError" do
+          data = {"id" => JSON::Any.new(3_000_000_000_i64)}
+          result = LegacyResult.new(true, data)
+          Max.new("id", 100.0).validate(Context.new(data, result, TestSchema.new(data)))
+          result.success.should be_false
+          result.errors.first.should be_a(RangeError)
+        end
       end
     end
   end

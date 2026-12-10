@@ -20,14 +20,26 @@ module Amber::DSL
     # Enhanced route macro that works exactly like the regular router
     # Schema annotation processing happens inside the controller
     macro route(verb, resource, controller, action, constraints = {} of String => Amber::Router::ParamConstraint, route_name = nil, file = __FILE__, line = __LINE__, companion = false)
+      {% if companion && verb == :options %}
+      # The OPTIONS route a verb line draws beside its own answers from the
+      # route table and never runs the action the line names.
+      %drawing_router = router
+      %handler = ->(context : HTTP::Server::Context){
+        Amber::Router::AnswerOptionsFromRoutes.new(%drawing_router, context).perform
+      }
+      {% else %}
       %handler = ->(context : HTTP::Server::Context){
         controller = {{controller.id}}.new(context)
         controller.run_before_filter({{action}}) unless context.content
         unless context.content
-          context.content = controller.{{ action.id }}.to_s
+          action_result = controller.{{ action.id }}
+          # An action that halts (`halt!`, `redirect_to`) has written the
+          # body already; its return value is the status code, not the body.
+          context.content ||= action_result.to_s
           controller.run_after_filter({{action}})
         end
       }
+      {% end %}
       %verb = {{verb.upcase.id.stringify}}
       %route = Amber::Route.new(
         %verb, {{resource}}, %handler, {{action}}, valve, scope, "{{controller.id}}", {{constraints}},
@@ -38,7 +50,7 @@ module Amber::DSL
       router.add(%route, {{file}}, {{line}}, {{companion}})
 
       # Store route metadata for OpenAPI generation
-      store_route_metadata({{controller.id.stringify}}, {{action.id.stringify}}, %verb, {{resource}})
+      store_route_metadata({{controller.id.stringify}}, {{action.id.stringify}}, %verb, "#{%route.scope}#{%route.resource}")
     end
 
     # Store route metadata for OpenAPI documentation generation
@@ -54,8 +66,11 @@ module Amber::DSL
 
     macro namespace(scoped_namespace)
       scope.push({{scoped_namespace}})
-      {{yield}}
-      scope.pop
+      begin
+        {{yield}}
+      ensure
+        scope.pop
+      end
     end
 
     # Scopes all routes defined in the block to require the given constraint.
@@ -138,14 +153,39 @@ module Amber::DSL
       {% end %}
     end
 
-    # Declares a WebSocket endpoint at *path*. Inside a `constraint` block,
-    # a handshake that fails the constraint gets a 404.
-    def websocket(path, app_socket)
-      socket_handler = Amber::WebSockets::Server.create_endpoint(path, app_socket)
+    # Declares a WebSocket endpoint at *path*, prefixed by any enclosing
+    # `namespace`, scoped `routes`, or URL-based `api_version`. Inside a
+    # `constraint` block, a handshake that fails the constraint gets a 404.
+    def websocket(path : String, app_socket : Amber::WebSockets::ClientSocket.class) : Amber::WebSockets::Server::Handler
+      socket_handler = Amber::WebSockets::Server.create_endpoint(scoped_websocket_path(path), app_socket)
       if constraint = @_active_constraint
         Amber::Server.router.constrain_socket_route(socket_handler, constraint)
       end
       socket_handler
+    end
+
+    private def scoped_websocket_path(path : String) : String
+      prefix = scope.to_s
+      return path if prefix.empty?
+      raw_path = path.empty? ? prefix : "#{prefix.rstrip('/')}/#{path.lstrip('/')}"
+      collapse_repeated_slashes(raw_path)
+    end
+
+    private def collapse_repeated_slashes(path : String) : String
+      return path unless path.includes?("//")
+
+      String.build(path.bytesize) do |io|
+        previous_slash = false
+        path.each_char do |char|
+          if char == '/'
+            io << char unless previous_slash
+            previous_slash = true
+          else
+            io << char
+            previous_slash = false
+          end
+        end
+      end
     end
   end
 end

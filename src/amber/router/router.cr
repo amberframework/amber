@@ -2,6 +2,7 @@ require "./engine"
 require "./scope"
 require "./route_info"
 require "./drawn_route"
+require "./answer_options_from_routes"
 
 module Amber
   module Router
@@ -11,6 +12,9 @@ module Amber
       # one per `Content::TYPE` key. No key is a dotted suffix of another, so
       # at most one of them ends any path.
       PATH_EXTENSIONS = Controller::Helpers::Responders::Content::TYPE.keys.map { |key| ".#{key}" }
+      # The order `#allowed_methods_at` lists these methods in; a method
+      # drawn outside the list follows them, in the order it was first drawn.
+      LIST_OF_METHODS_IN_ALLOW_ORDER = %w(GET HEAD POST PUT PATCH DELETE OPTIONS TRACE CONNECT)
       property :routes, :routes_hash, :socket_routes, :scope
 
       def initialize
@@ -18,6 +22,7 @@ module Amber
         @routes_hash = {} of String => Route
         @list_of_drawn_routes = [] of DrawnRoute
         @list_of_first_priorities = [] of Int32
+        @list_of_drawn_methods = [] of String
         @named_routes = {} of Symbol => Route
         @extension_routes_drawn = false
         @socket_routes = Array(NamedTuple(path: String, handler: WebSockets::Server::Handler)).new
@@ -48,22 +53,30 @@ module Amber
 
       def draw(valve : Symbol, namespace : String, &)
         scope.push(namespace)
-        with DSL::Router.new(self, valve, scope) yield
-        scope.pop
+        begin
+          with DSL::Router.new(self, valve, scope) yield
+        ensure
+          scope.pop
+        end
       end
 
       # Adds *route* to the table. The routing DSL also passes where it drew
       # the route and whether a verb line drew it on its own (a HEAD or
-      # OPTIONS companion); `RouteAudit` reports with them.
-      def add(route : Route, declared_in_file : String = "", declared_on_line : Int32 = 0, drawn_as_companion : Bool = false)
+      # OPTIONS companion); `RouteAudit` reports with them. Companion routes
+      # do not overwrite primary route metadata in `@routes_hash` or
+      # `@named_routes`.
+      def add(route : Route, declared_in_file : String = "", declared_on_line : Int32 = 0, drawn_as_companion : Bool = false) : Nil
         build_node(route.verb, route.resource)
         @list_of_first_priorities << @routes.insert_count
         @list_of_drawn_routes << DrawnRoute.new(route, declared_in_file, declared_on_line, drawn_as_companion)
+        note_drawn_method(route.verb.upcase)
         @extension_routes_drawn ||= spells_extension?(route.trail)
         @routes.add(route.trail, route, route.constraints)
-        @routes_hash["#{route.controller.downcase}##{route.action.to_s.downcase}"] = route
-        if route_name = route.name
-          @named_routes[route_name] = route
+        unless drawn_as_companion
+          @routes_hash["#{route.controller.downcase}##{route.action.to_s.downcase}"] = route
+          if route_name = route.name
+            @named_routes[route_name] = route
+          end
         end
       end
 
@@ -95,9 +108,34 @@ module Amber
       # HTTP/2 (an extended CONNECT, RFC 8441) is matched as the GET an
       # HTTP/1.1 handshake is, so it reaches the same HTTP route and is held
       # to the same request constraint.
+      #
+      # HTTP method names are case-sensitive (RFC 9110, section 9.1), and a
+      # route drawn with `delete` answers the method `DELETE`. A request
+      # whose method has a lowercase letter, such as `delete`, is a different
+      # method and matches no route.
       def match_by_request(request)
-        http_verb = request.opens_websocket_over_http2? ? "GET" : request.method
+        if request.opens_websocket_over_http2?
+          http_verb = "GET"
+        else
+          http_verb = request.method
+          request.enforce_form_body_limit
+        end
+        return RoutedResult(Route).new(nil) unless names_a_routable_method?(http_verb)
+
         match(http_verb, request.path, request)
+      end
+
+      # A route's verb is drawn in lowercase and answers the same name in
+      # uppercase ASCII letters. Any other character in a request's method
+      # (a lowercase letter, or a letter outside ASCII that a case conversion
+      # would turn into one) names a different method.
+      private def names_a_routable_method?(request_method : String) : Bool
+        return false if request_method.empty?
+        # Runs on every request: the block form allocates no iterator.
+        request_method.each_byte do |byte|
+          return false unless 'A'.ord <= byte <= 'Z'.ord
+        end
+        true
       end
 
       def match_by_controller_action(controller, action)
@@ -121,14 +159,18 @@ module Amber
       # 1. the full path, when the route it reaches spells the extension as
       #    the fixed end of its own path (`get "/overview.md"`,
       #    `get "/overview(.md)"`) and that route's request constraint, if
-      #    any, accepts `request`;
+      #    any, accepts `request`. When the constraint rejects `request`, the
+      #    routes drawn later on the same path (same verb, same path as
+      #    written) are tried in drawn order, and the first whose constraint
+      #    accepts `request`, or that has none, answers; header and media-type
+      #    `api_version` blocks that draw `/export.json` rely on this;
       # 2. the path without the extension (`/users/1.json` matches
       #    `/users/:id`, and the controller responds in that format);
       # 3. the full path as written.
       #
       # Step 1 runs only when some drawn route spells a known extension, so an
-      # app without one matches exactly as before. A declared route whose
-      # request constraint rejected `request` in step 1 is not offered again,
+      # app without one matches exactly as before. When no route on the path
+      # takes `request` in step 1, the first of them is not offered again,
       # neither in step 3 nor in step 2 through another expansion of the same
       # route (`get "/notes(.md)"` also matches `/notes`). A different route
       # that matches the path without the extension still answers; when none
@@ -142,6 +184,9 @@ module Amber
           literal = find_route(http_verb, resource)
           if declares_extension?(literal, extension)
             return literal if constraint_accepts?(literal, request)
+            if later_match = later_route_taking_request(literal, request)
+              return later_match
+            end
             rejected_route = literal.payload?
           end
         end
@@ -154,6 +199,23 @@ module Amber
         return stripped if stripped.found?
 
         literal || find_route(http_verb, resource)
+      end
+
+      # The methods a request to *path* can use: each method some route on
+      # *path* was drawn for, in `LIST_OF_METHODS_IN_ALLOW_ORDER`, as an
+      # `Allow` header lists them (RFC 9110, section 10.2.1).
+      # The HEAD and OPTIONS routes a verb line draws beside its own count.
+      #
+      # Given *request*, a method counts only when one of its routes on
+      # *path* would take that request: a route drawn in a `constraint`
+      # block (host, subdomain, header, `api_version`) whose constraint
+      # rejects *request* is left out, as the pipeline would answer it 404.
+      # Asking records nothing on *request*. Without *request*, every drawn
+      # route counts.
+      #
+      # Returns an empty array when no route is drawn for *path*.
+      def allowed_methods_at(path : String, request : HTTP::Request? = nil) : Array(String)
+        @list_of_drawn_methods.select { |drawn_method| method_takes_request_at?(drawn_method, path, request) }
       end
 
       # Every route added to this router, in the order it was drawn, companions
@@ -283,11 +345,6 @@ module Amber
         last_segment.ends_with?(extension)
       end
 
-      # A constraint that reads `request.params` sees the candidate's route
-      # parameters, because the candidate stands as the request's matched route
-      # while the constraint runs. An accepted check is recorded on the request
-      # against this exact result, so the pipeline skips its own check only when
-      # this result became the request's matched route.
       # Whether two matches came from one drawn route: the same verb, scope and
       # resource as written, and the same controller action. The optional
       # expansions of one route share all of these.
@@ -298,12 +355,78 @@ module Amber
           candidate.action == drawn.action
       end
 
+      # The first route drawn after *rejected*'s route on the same tree path
+      # whose request constraint accepts *request*, or that has none, or `nil`
+      # when there is none. Each later route is asked once, and an acceptance
+      # is recorded as `#constraint_accepts?` records it.
+      private def later_route_taking_request(rejected : RoutedResult(Route), request : HTTP::Request?) : RoutedResult(Route)?
+        return unless request
+        return unless @routes.has_a_later_route_at_same_path?(rejected)
+
+        @routes.each_later_result_at_same_path(rejected) do |later_match|
+          return later_match if constraint_accepts?(later_match, request)
+        end
+        nil
+      end
+
+      # A constraint that reads `request.params` sees the candidate's route
+      # parameters, because the candidate stands as the request's matched route
+      # while the constraint runs. An accepted check is recorded on the request
+      # against this exact result, so the pipeline skips its own check only when
+      # this result became the request's matched route.
       private def constraint_accepts?(result : RoutedResult(Route), request : HTTP::Request?) : Bool
         constraint = result.payload?.try(&.request_constraint)
         return true unless constraint && request
         accepted = request.matching_candidate(result) { constraint.matches?(request) }
         request.request_constraint_accepted!(result) if accepted
         accepted
+      end
+
+      # Whether a route drawn for *drawn_method* on *path* would take
+      # *request*. The lookup is the one a request with that method makes
+      # (`#match` with the request, so a path ending in a response extension
+      # falls back as it does there); then the route it finds, or one drawn
+      # after it on the same path, has no request constraint or one that
+      # accepts *request*.
+      private def method_takes_request_at?(drawn_method : String, path : String, request : HTTP::Request?) : Bool
+        return match(drawn_method, path).found? unless request
+
+        request.keeping_constraint_check do
+          route_takes_request?(match(drawn_method, path, request), request)
+        end
+      end
+
+      # Whether *result*'s route, or a route drawn after it on the same path,
+      # would take *request*, as `HTTP::Request#matched_route` decides.
+      private def route_takes_request?(result : RoutedResult(Route), request : HTTP::Request) : Bool
+        return false unless result.found?
+        return true if constraint_would_accept?(result, request)
+        return false unless @routes.has_a_later_route_at_same_path?(result)
+
+        @routes.each_later_result_at_same_path(result) do |later_result|
+          return true if constraint_would_accept?(later_result, request)
+        end
+        false
+      end
+
+      # Asks the request constraint of *result*'s route about *request*
+      # without recording the answer on *request*, which already holds the
+      # check for the route that is answering it.
+      private def constraint_would_accept?(result : RoutedResult(Route), request : HTTP::Request) : Bool
+        constraint = result.payload?.try(&.request_constraint)
+        return true unless constraint
+        request.matching_candidate(result) { constraint.matches?(request) }
+      end
+
+      # Adds *drawn_method* to the methods `#allowed_methods_at` asks about,
+      # keeping them in `LIST_OF_METHODS_IN_ALLOW_ORDER`.
+      private def note_drawn_method(drawn_method : String) : Nil
+        return if @list_of_drawn_methods.includes?(drawn_method)
+
+        list_of_known_methods = LIST_OF_METHODS_IN_ALLOW_ORDER.select { |known_method| known_method == drawn_method || @list_of_drawn_methods.includes?(known_method) }
+        list_of_other_methods = @list_of_drawn_methods.reject { |other_method| LIST_OF_METHODS_IN_ALLOW_ORDER.includes?(other_method) }
+        list_of_other_methods << drawn_method unless LIST_OF_METHODS_IN_ALLOW_ORDER.includes?(drawn_method)
+        @list_of_drawn_methods = list_of_known_methods + list_of_other_methods
       end
 
       # A conservative test made once per drawn route: whether any fixed

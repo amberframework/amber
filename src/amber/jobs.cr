@@ -9,6 +9,10 @@ require "./jobs/job"
 module Amber::Jobs
   Log = ::Log.for(self)
 
+  # The largest exponent the default retry backoff uses: 2^20 seconds, about
+  # 12 days. Attempt 20 and every later attempt wait that long.
+  MAX_BACKOFF_EXPONENT = 20
+
   # The global job registry maps job class names to deserialization procs.
   # Jobs register themselves using the `Amber::Jobs.register` macro.
   @@job_registry = Hash(String, Proc(String, Job)).new
@@ -29,6 +33,13 @@ module Amber::Jobs
   # The scheduler instance.
   @@scheduler : Scheduler?
 
+  # Whether `start` has run without a matching `stop`.
+  @@is_running = false
+
+  # Guards `start`, `stop` and the running state, which may be reached from
+  # more than one thread under `-Dpreview_mt`.
+  @@lifecycle_mutex = Mutex.new
+
   # Returns the current queue adapter, creating a default MemoryQueueAdapter if none is set.
   def self.adapter : QueueAdapter
     @@adapter ||= create_adapter_from_configuration
@@ -39,13 +50,21 @@ module Amber::Jobs
     @@adapter = adapter
   end
 
-  # Returns the current configuration, creating a default if none exists.
+  # Returns the current configuration. On first read it is built from the
+  # `jobs:` section of the application settings (with any `AMBER_JOBS_*`
+  # overrides), so code that changes it afterward, such as a
+  # `Amber::Server.configure` block, takes precedence over the YAML.
+  # `Amber::Environment::Settings#app_config=` builds it again when the
+  # config it is given has jobs settings; `AMBER_JOBS_*` variables do not
+  # apply to a config assigned that way.
   def self.configuration : Configuration
-    @@configuration ||= Configuration.new
+    @@configuration ||= Configuration.from_settings(Amber.settings.jobs_v2)
   end
 
-  # Sets the configuration directly.
-  def self.configuration=(config : Configuration)
+  # Sets the configuration directly. Setting `nil` makes the next read build
+  # it from the application settings again. `Amber.settings.jobs` returns
+  # whatever this holds.
+  def self.configuration=(config : Configuration?)
     @@configuration = config
   end
 
@@ -64,12 +83,16 @@ module Amber::Jobs
   # ```
   # Amber::Jobs.register(MyJob)
   # ```
+  #
+  # The job is registered under its fully qualified name (`Billing::ChargeJob`
+  # for a `ChargeJob` registered inside `module Billing`), which is the name
+  # `Job#enqueue` records in the envelope.
   macro register(job_class)
-    Amber::Jobs.register_job({{job_class.stringify}}) do |payload|
+    Amber::Jobs.register_job({{job_class}}.name) do |payload|
       {{job_class}}.from_json(payload).as(Amber::Jobs::Job)
     end
 
-    Amber::Jobs.register_retry_backoff({{job_class.stringify}}) do |attempt|
+    Amber::Jobs.register_retry_backoff({{job_class}}.name) do |attempt|
       {{job_class}}.retry_backoff(attempt)
     end
   end
@@ -91,8 +114,15 @@ module Amber::Jobs
     if policy = @@retry_backoff_registry[class_name]?
       policy.call(attempt)
     else
-      (2 ** attempt).seconds
+      exponential_backoff(attempt)
     end
+  end
+
+  # Amber's default retry delay: 2^attempt seconds, with the exponent kept
+  # between 0 and `MAX_BACKOFF_EXPONENT`.
+  def self.exponential_backoff(attempt : Int32) : Time::Span
+    exponent = attempt.clamp(0, MAX_BACKOFF_EXPONENT)
+    (2_i64 ** exponent).seconds
   end
 
   # Deserializes a job from its class name and JSON payload.
@@ -112,11 +142,41 @@ module Amber::Jobs
   # Starts the background jobs system.
   #
   # Spawns the configured number of workers and starts the scheduler.
-  # This is typically called automatically when the Amber server starts
-  # if `is_auto_start_enabled` is true in the configuration.
+  # `Amber::Server#start` calls it through `auto_start` when
+  # `is_auto_start_enabled` is true in the configuration (`jobs.auto_start`
+  # in the YAML). Calling it while the system is running does nothing.
+  #
+  # Raises the error that stopped it: for example
+  # `Amber::Exceptions::ConfigurationError` when the settings cannot run
+  # (`jobs.workers: 0`), `ArgumentError` when `configuration.adapter` names
+  # an adapter Amber cannot build, or whatever a custom adapter, worker or
+  # scheduler raises. The system then stays stopped, with no worker left
+  # running, so a later `start` with a valid configuration starts it.
   def self.start : Nil
+    @@lifecycle_mutex.synchronize do
+      start_unless_running
+    end
+  end
+
+  private def self.start_unless_running : Nil
+    return if @@is_running
     config = configuration
 
+    begin
+      start_workers_and_scheduler(config)
+    rescue ex
+      # Stop whatever started before the failure, then report it.
+      stop_workers_and_scheduler
+      raise ex
+    end
+    # Marked running only once everything started, so a failed start
+    # leaves `running?` false.
+    @@is_running = true
+
+    Log.info { "Background jobs system started with #{@@list_of_workers.size} worker(s)" }
+  end
+
+  private def self.start_workers_and_scheduler(config : Configuration) : Nil
     # Start workers
     config.number_of_workers.times do
       worker = Worker.new(
@@ -146,16 +206,42 @@ module Amber::Jobs
       interval: config.scheduler_interval,
     )
     @@scheduler.try(&.start)
-
-    Log.info { "Background jobs system started with #{@@list_of_workers.size} worker(s)" }
   end
 
-  # Stops all workers and the scheduler.
-  def self.stop : Nil
+  # Call inside `@@lifecycle_mutex`.
+  private def self.stop_workers_and_scheduler : Nil
     @@list_of_workers.each(&.stop)
     @@list_of_workers.clear
     @@scheduler.try(&.stop)
     @@scheduler = nil
+  end
+
+  # Starts the background jobs system when the configuration enables auto
+  # start. `Amber::Server#start` calls this before it takes requests.
+  def self.auto_start : Nil
+    start if configuration.is_auto_start_enabled?
+  end
+
+  # Returns true between `start` and `stop`.
+  def self.running? : Bool
+    @@lifecycle_mutex.synchronize do
+      @@is_running
+    end
+  end
+
+  # Returns how many workers `start` started, work-stealing worker included.
+  def self.number_of_running_workers : Int32
+    @@lifecycle_mutex.synchronize do
+      @@list_of_workers.size
+    end
+  end
+
+  # Stops all workers and the scheduler.
+  def self.stop : Nil
+    @@lifecycle_mutex.synchronize do
+      stop_workers_and_scheduler
+      @@is_running = false
+    end
 
     Log.info { "Background jobs system stopped" }
   end

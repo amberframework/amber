@@ -18,6 +18,8 @@ module Amber::Configuration
     property ca_certificates_file : String? = nil
     property helo_domain : String = "localhost"
 
+    def_equals @host, @port, @username, @password, @use_tls, @use_implicit_tls, @ca_certificates_file, @helo_domain
+
     def initialize
     end
   end
@@ -30,6 +32,8 @@ module Amber::Configuration
 
     @[YAML::Field(key: "smtp")]
     property smtp : SMTPConfig = SMTPConfig.new
+
+    def_equals @adapter, @default_from, @smtp
 
     def initialize
     end

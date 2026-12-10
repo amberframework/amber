@@ -427,6 +427,20 @@ module Amber::Configuration
         end
       end
 
+      it "raises on a secret_key_base of 32 spaces in production" do
+        # `Env.new` writes `AMBER_ENV`.
+        earlier_environment = ENV["AMBER_ENV"]?
+        config = ServerConfig.new
+        config.secret_key_base = " " * 32
+        begin
+          expect_raises(Amber::Exceptions::ConfigurationError, "server.secret_key_base must be set in production") do
+            config.validate!(Amber::Environment::Env.new("production"))
+          end
+        ensure
+          ENV["AMBER_ENV"] = earlier_environment
+        end
+      end
+
       it "passes validation with valid config" do
         config = ServerConfig.new
         config.port = 3000
@@ -453,6 +467,40 @@ module Amber::Configuration
             expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
               config.validate!
             end
+          end
+        end
+      end
+    end
+
+    describe "#check_connection_settings!" do
+      it "passes for default connection, TLS, and request slot settings" do
+        ServerConfig.new.check_connection_settings!.should be_nil
+      end
+
+      context "at the boundary: request_slots buffer_bytesize 4,096 and 1,048,576" do
+        it "accepts both buffer bounds" do
+          {RequestSlotsConfig::MIN_BUFFER_BYTESIZE, RequestSlotsConfig::MAX_BUFFER_BYTESIZE}.each do |buffer_bytesize|
+            config = ServerConfig.new
+            config.request_slots.buffer_bytesize = buffer_bytesize
+            config.check_connection_settings!.should be_nil
+          end
+        end
+      end
+
+      context "just past the boundary: invalid request_slots buffer_bytesize or count" do
+        it "raises ConfigurationError for buffer_bytesize 0 or 4,095 and count 0" do
+          {0, RequestSlotsConfig::MIN_BUFFER_BYTESIZE - 1}.each do |buffer_bytesize|
+            config = ServerConfig.new
+            config.request_slots.buffer_bytesize = buffer_bytesize
+            expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.buffer_bytesize/) do
+              config.check_connection_settings!
+            end
+          end
+
+          bad_count = ServerConfig.new
+          bad_count.request_slots.count = 0
+          expect_raises(Amber::Exceptions::ConfigurationError, /server\.request_slots\.count/) do
+            bad_count.check_connection_settings!
           end
         end
       end

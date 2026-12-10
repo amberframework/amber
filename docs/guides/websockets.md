@@ -13,9 +13,9 @@ class ChatChannel < Amber::WebSockets::Channel
     # Called when a client joins this channel
   end
 
-  def handle_message(client_socket, message)
+  def handle_message(client_socket, msg)
     # Broadcast the message to all subscribers
-    rebroadcast!(message)
+    rebroadcast!(msg)
   end
 
   def handle_leave(client_socket)
@@ -44,6 +44,12 @@ Amber::Server.configure do
 end
 ```
 
+A handshake runs no pipes, so a pipe plugged into `:web` does not protect
+the socket. Route constraints do apply, and so does the `Origin` check,
+which stops pages of other sites (see [Handshake Origin](#handshake-origin)).
+Authenticate in `on_connect`, as [Client Sockets](#client-sockets) shows; the
+one above accepts everyone.
+
 ## Channels
 
 Channels handle the communication logic for a specific topic. Each channel class inherits from `Amber::WebSockets::Channel` and must implement `handle_message`.
@@ -53,8 +59,8 @@ Channels handle the communication logic for a specific topic. Each channel class
 ```crystal
 class RoomChannel < Amber::WebSockets::Channel
   # Required: handle incoming messages
-  def handle_message(client_socket, message)
-    rebroadcast!(message)
+  def handle_message(client_socket, msg)
+    rebroadcast!(msg)
   end
 
   # Optional: called when a client joins this channel
@@ -91,7 +97,7 @@ Send messages to all subscribers of a channel topic:
 ```crystal
 class ChatChannel < Amber::WebSockets::Channel
   def handle_message(client_socket, message)
-    # Broadcast to all subscribers of this channel's topic
+    # Send the message to every subscriber of the topic the sender joined
     rebroadcast!(message)
 
     # broadcast! is an alias for rebroadcast!
@@ -99,6 +105,11 @@ class ChatChannel < Amber::WebSockets::Channel
   end
 end
 ```
+
+A message goes to the topic the channel names, or to the topic the sender
+joined. `rebroadcast!(message)` sends the received message to the topic the
+sender joined; `rebroadcast!(message["payload"], "chat:archive")` sends its
+payload, as the `payload` of a `"message"` event, to `chat:archive`.
 
 ### Broadcasting from Outside a Channel
 
@@ -136,6 +147,8 @@ end
 
 A `ClientSocket` struct maps a user to a WebSocket connection. Authentication and authorization happen here, and the socket subscribes to one or more channels.
 
+A handshake runs no pipes, so `on_connect` is where a connection is authenticated. It reads the session and cookies itself; a value that a pipe sets on the context, such as a current user, is not there. Look the user up in `on_connect` if accounts can be blocked or deleted. Sign out with `session.destroy`, which also closes the visitor's open sockets (see [When a Session Ends](#when-a-session-ends)). Authorize each room in the channel's `handle_joined`.
+
 ```crystal
 struct UserSocket < Amber::WebSockets::ClientSocket
   channel "chat:*", ChatChannel
@@ -143,7 +156,7 @@ struct UserSocket < Amber::WebSockets::ClientSocket
 
   def on_connect : Bool
     # Access session, cookies, params for authentication
-    if user_id = session["user_id"]?
+    if session["user_id"]?
       true  # Allow connection
     else
       false # Reject connection (socket will be closed)
@@ -186,6 +199,10 @@ Inside `on_connect`, you have access to:
 - `cookies` -- The cookie store
 - `params` -- Request parameters
 - `context` -- The full HTTP::Server::Context
+
+When `on_connect` returns `false` (or raises), the connection is closed with close code 1008 and nothing else happens to it: it is never registered, none of its messages are read, it recovers no earlier connection and `on_disconnect` is not called for it.
+
+A channel authorizes a join in `handle_joined` by raising `Amber::WebSockets::JoinRefused` (any other error raised there refuses the join too; the value the method returns decides nothing). The socket is then not subscribed to the topic, the client is sent `{"event":"join_refused","topic":"..."}` with no reason in it, and the error goes to the channel's `on_error` and the socket's `handle_error` (with the context `"channel_join"`).
 
 ## Message Protocol
 
@@ -278,7 +295,7 @@ process (the relay's own code, without TLS or the network) it allocated
 
 ## Presence Tracking
 
-Amber automatically tracks which sockets are present in each channel topic. When a socket joins or leaves, a `presence_diff` event is broadcast to all subscribers.
+Amber automatically tracks which sockets are present in each channel, across all of its topics. When a socket joins or leaves a topic, a `presence_diff` event is sent to the subscribers of that topic.
 
 ### Accessing Presence Data
 
@@ -296,13 +313,13 @@ class ChatChannel < Amber::WebSockets::Channel
   end
 end
 
-# Class-level access
-ChatChannel.presence_list("chat:lobby")
+# Class-level access, by the channel's path: every socket in any "chat:*" topic
+ChatChannel.presence_list("chat")
 ```
 
 ### Presence Diff Events
 
-When a socket joins or leaves a channel, a `presence_diff` event is automatically broadcast:
+When a socket joins or leaves a topic, a `presence_diff` event is sent to the subscribers of that topic (`chat:lobby`):
 
 ```json
 {
@@ -325,9 +342,81 @@ When a socket joins or leaves a channel, a `presence_diff` event is automaticall
 When a client disconnects and reconnects within the reconnection window (default: 60 seconds), Amber can recover the connection:
 
 1. The client reconnects with its `connection_id` as a query parameter
-2. The server looks up any buffered messages for that connection
-3. Buffered messages are sent to the client
-4. The `on_reconnect` callback is invoked
+2. `on_connect` decides whether the new connection is accepted, as for any connection
+3. The server checks that the earlier connection had the same owner (see `recovery_identity` below)
+4. Buffered messages are sent to the client
+5. The `on_reconnect` callback is invoked
+
+A connection that `on_connect` refuses recovers nothing, and the earlier connection stays recoverable for its owner. A connection that is accepted but is not the owner continues as the new connection it is, under a `connection_id` of its own. `on_connect` always runs under the new connection's own id; the id the client named is taken only once recovery succeeds.
+
+The owner of a connection is, by default, the session its handshake carried: `recovery_identity` returns the session id from the request's cookie. So with no code at all:
+
+- another visitor, with another session or none, cannot recover the connection;
+- recovery ends when the session is destroyed (`session.destroy` at sign-out) or given a new id (`regenerate_session!` at sign-in); see "When a Session Ends" below;
+- a connection whose handshake brought no session is not recoverable, and nothing is kept for it after it disconnects.
+
+A cookie session gets its id the first time it is written, so it is in the visitor's cookie from the first response that stores anything in the session.
+
+### When a Session Ends
+
+A connection opened with a session belongs to that session. When the session is destroyed (`session.destroy`) or given a new id (`regenerate_session!`), Amber closes its connections with close code 1008, whatever `recovery_identity` returns. The client connects again with its current cookie, as a new connection.
+
+In the server process that handled the sign-out, this happens at once:
+
+- every open connection of the session is closed, in fibers of their own, so the sign-out response never waits on a socket;
+- its disconnected connections are forgotten, and for one reconnection window nothing is recorded or recovered for the old id;
+- a handshake that was still running `on_connect` when the session ended is closed when it completes.
+
+In the other server processes (`process_count` above 1, or several servers), it depends on where sessions are kept:
+
+| Sessions | Pub/sub adapter | A connection in another process closes |
+|----------|-----------------|----------------------------------------|
+| Server-side store (`store: adapter`) shared by the processes | any | at its next incoming message or its next heartbeat, so within `heartbeat_interval_seconds` (30 by default) |
+| Any | one shared by the processes (Redis, say) | when the announcement arrives, which is at once in practice |
+| Cookie (`signed_cookie`, `encrypted_cookie`) | none shared | when it disconnects on its own; until then it stays open |
+
+Every connection asks the session store whether its session still exists at the handshake, before each incoming message and at each heartbeat. A server-side store answers for all processes; a session with no data left in the store counts as ended. A cookie session lives in the visitor's cookie, so a process cannot know that another process ended it. An application that runs several processes and needs sign-out to close every connection at once uses a server-side session store or a shared pub/sub adapter. The announcement carries a SHA-256 digest of the session id, never the id.
+
+When the session store cannot be read, the connection is closed and the client connects again.
+
+Override `recovery_identity` to bind recovery to something else, the signed-in user across all of that user's sessions, for example:
+
+```crystal
+struct UserSocket < Amber::WebSockets::ClientSocket
+  def on_connect : Bool
+    !session["user_id"]?.nil?
+  end
+
+  def recovery_identity : String?
+    session["user_id"]?
+  end
+end
+```
+
+`nil` names no owner and never matches, so a signed-out connection of this socket recovers nothing. Return something only the owner's connections have: a constant would make every connection the owner of every other.
+
+## Handshake Origin
+
+A page on any site can open a WebSocket to your application, and the visitor's browser sends your cookies with it. Amber therefore checks the `Origin` header of every handshake before it upgrades the connection, and answers 403 unless the origin is the application's own: the host and port in the request's `Host`, over HTTPS when the application was reached over HTTPS. A sibling subdomain, another port and `null` are other origins.
+
+Pages served from another origin are listed in the settings:
+
+```yaml
+websockets:
+  allowed_origins:
+    - "https://admin.example"
+  origin_required: false
+```
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `allowed_origins` | `[]` | Whole origins, as a browser sends them, that may connect besides the application's own. `"*"` allows every origin; use it only for sockets that trust no cookie |
+| `origin_required` | `false` | Refuse a handshake that has no `Origin` |
+| `heartbeat_interval_seconds` | `30` | Seconds between heartbeats (1 to 30). At each one the server pings the client and checks that the connection's session still exists |
+
+A handshake with no `Origin` is accepted by default. Every browser sends `Origin` on a WebSocket handshake, so a handshake without one comes from a program (a native application, another server, a command-line tool) that carries no visitor's cookies for another site to borrow. Set `origin_required: true` when browsers are your only clients.
+
+Behind a reverse proxy that replaces `Host` with the upstream's address, the application cannot see its public host: list the public origin in `allowed_origins`, or have the proxy pass `Host` through.
 
 ```javascript
 // Client-side reconnection (JavaScript)
@@ -347,7 +436,6 @@ end
 | Constant | Default | Description |
 |----------|---------|-------------|
 | `MAX_SOCKET_IDLE_TIME` | `100.seconds` | Maximum idle time before disconnect |
-| `BEAT_INTERVAL` | `30.seconds` | Ping interval for keepalive |
 | `RECONNECT_WINDOW` | `60.seconds` | Window for connection recovery |
 | `DEFAULT_MESSAGE_BUFFER_SIZE` | `100` | Max buffered messages during disconnect |
 
@@ -357,7 +445,7 @@ Errors in one channel are isolated and do not affect other channels or crash the
 
 ```crystal
 class ChatChannel < Amber::WebSockets::Channel
-  def handle_message(client_socket, message)
+  def handle_message(client_socket, msg)
     # If this raises, only this channel is affected
     raise "Something went wrong"
   end

@@ -9,9 +9,12 @@ module Amber::Support
   #
   # *digest* is `:sha256` (the default), `:sha384` or `:sha512`; `:sha1` is
   # accepted for cookies signed by Amber 1. Messages signed with any of
-  # *previous_secrets* still verify, for key rotation.
+  # *previous_secrets* still verify, for key rotation; a blank one is ignored.
+  # A blank *secret* raises `ArgumentError`: anyone could sign with it.
   class MessageVerifier
     Log = ::Log.for(self)
+
+    private SEPARATOR = "--"
 
     getter secret : String
     getter previous_secrets : Array(String)
@@ -19,6 +22,8 @@ module Amber::Support
     @digest : Symbol
 
     def initialize(@secret : String, digest : Symbol | String = :sha256, @previous_secrets = [] of String)
+      raise ArgumentError.new("MessageVerifier needs a secret that is not blank") if @secret.blank?
+
       @digest = MessageAuthentication.supported_digest_name(digest)
     end
 
@@ -27,13 +32,18 @@ module Amber::Support
     end
 
     def verified(signed_message : String)
-      data, digest = signed_message.split("--")
+      parts = data_and_digest(signed_message)
+      return unless parts
+
+      data, digest = parts
       if valid_message?(data, digest)
         String.new(decode(data))
       else
         # Try previous secrets for key rotation support
         try_previous_secrets(data, digest)
       end
+    rescue Base64::Error
+      nil
     rescue argument_error : ArgumentError
       message = argument_error.message
       return if message && message.includes?("invalid base64")
@@ -45,12 +55,17 @@ module Amber::Support
     end
 
     def verify_raw(signed_message : String) : Bytes
-      data, digest = signed_message.split("--")
+      parts = data_and_digest(signed_message)
+      raise(Exceptions::InvalidSignature.new) unless parts
+
+      data, digest = parts
       if valid_message?(data, digest)
         decode(data)
       else
         # Try previous secrets for key rotation support
         @previous_secrets.each do |old_secret|
+          next if old_secret.blank?
+
           if signed_under?(old_secret, data, digest)
             Log.info { "Message verified with rotated secret key" }
             return decode(data)
@@ -58,15 +73,36 @@ module Amber::Support
         end
         raise(Exceptions::InvalidSignature.new)
       end
+    rescue Base64::Error
+      raise(Exceptions::InvalidSignature.new)
     end
 
     def generate(value : String | Bytes)
       data = encode(value)
-      "#{data}--#{generate_digest(data)}"
+      "#{data}#{SEPARATOR}#{generate_digest(data)}"
+    end
+
+    # Splits a signed message into its data and its digest. A signed message
+    # is exactly `<data>--<digest>` with both parts non-empty. Standard
+    # Base64 has no `-`, so the first `--` ends the data, and everything
+    # after it is the digest: text added after a valid digest makes the
+    # digest differ, and the message is refused. A message with no
+    # separator or an empty part returns `nil`.
+    private def data_and_digest(signed_message : String) : {String, String}?
+      separator_index = signed_message.index(SEPARATOR)
+      return unless separator_index
+
+      data = signed_message.byte_slice(0, separator_index)
+      digest = signed_message.byte_slice(separator_index + SEPARATOR.bytesize)
+      return if data.empty? || digest.empty?
+
+      {data, digest}
     end
 
     private def try_previous_secrets(data : String, digest : String) : String?
       @previous_secrets.each do |old_secret|
+        next if old_secret.blank?
+
         if signed_under?(old_secret, data, digest)
           Log.info { "Message verified with rotated secret key" }
           return String.new(decode(data))

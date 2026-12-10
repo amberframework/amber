@@ -1,0 +1,90 @@
+name: Contributor process self-test
+
+# Proves a change to the contributor-process program before it reaches
+# v2-dev, where contributor-process.yml runs it with write permissions. This
+# workflow runs the pull request's own code, so its token is read-only and it
+# writes nothing: the program runs with --dry-run, printing each comment,
+# label, assignment and status it would make. It also runs both steps of the
+# pull request path with this pull request's program: step one records
+# results, and step two checks that record against a workflow_run event
+# built from this pull request, as contributor-process.yml does after merge.
+
+on:
+  pull_request:
+    branches: [v2-dev]
+    paths:
+      - scripts/contributing/**
+      - spec/scripts/contributing/**
+      - .github/actions/build-contributor-process/**
+      - .github/workflows/contributor-process*.yml
+      - .github/ISSUE_TEMPLATE/**
+      - .github/pull_request_template.md
+      - docs/contributing/review_rules.yml
+      - SECURITY.md
+      - MAINTAINERS.md
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  specs:
+    name: Contributor-process specs and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Run the contributor-process specs
+        run: crystal spec spec/scripts/contributing
+      - name: Check formatting
+        run: crystal tool format --check scripts spec/scripts
+
+  dry-run:
+    name: Dry run against this pull request and the open claims
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Statuses for this pull request, recorded as step one does (printed, not set)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" check-gates --dry-run --record-to "$RUNNER_TEMP/results.json"'
+      - name: Step two checks the record against this pull request's run (printed, not set)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          jq -n --argjson id "$RUN_ID" --arg sha "$HEAD_SHA" --arg branch "$HEAD_BRANCH" --arg repository "$HEAD_REPOSITORY" \
+            '{action: "completed", workflow_run: {id: $id, event: "pull_request", conclusion: "success",
+              path: ".github/workflows/contributor-process-pull-request.yml", head_sha: $sha, head_branch: $branch,
+              head_repository: {full_name: $repository}, pull_requests: []}}' > "$RUNNER_TEMP/workflow_run_event.json"
+          GITHUB_EVENT_PATH="$RUNNER_TEMP/workflow_run_event.json" \
+            "$RUNNER_TEMP/contributor_process" set-statuses-from-run --dry-run --recorded "$RUNNER_TEMP/results.json"
+      - name: Upload the recorded results, to read what step one would hand step two
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contributor-process-results-self-test
+          path: ${{ runner.temp }}/results.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Greeting for this pull request (printed, not posted)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" greet --dry-run'
+      - name: Claim sweep over the open claimed issues (printed, not posted)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" sweep-claims --dry-run'

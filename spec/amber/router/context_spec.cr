@@ -10,9 +10,15 @@ describe HTTP::Server::Context do
   {% for request_method in HTTP::Server::Context::METHODS %}
   describe "{{request_method.id}}" do
     it "returns true when request matches {{request_method.id}}" do
-      request = HTTP::Request.new("{{request_method.id}}", "/")
+      request = HTTP::Request.new({{request_method.id.stringify.upcase}}, "/")
       context = create_context(request)
       context.{{request_method.id}}?.should eq true
+    end
+
+    it "returns false for the method name in lowercase, which is another method" do
+      request = HTTP::Request.new("{{request_method.id}}", "/")
+      context = create_context(request)
+      context.{{request_method.id}}?.should eq false
     end
 
     it "returns false when request does not match {{request_method.id}}" do

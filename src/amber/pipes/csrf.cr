@@ -5,11 +5,20 @@ module Amber
   module Pipe
     # The CSRF Handler adds support for Cross Site Request Forgery.
     class CSRF < Base
+      @[Deprecated("The pipe checks every method outside `UNCHECKED_METHODS`")]
       CHECK_METHODS = %w(PUT POST PATCH DELETE)
-      HEADER_KEY    = "X-CSRF-TOKEN"
-      PARAM_KEY     = "_csrf"
-      CSRF_KEY      = "csrf.token"
-      TOKEN_LENGTH  = 32
+      # The only methods that pass without a token. HTTP method names are
+      # case-sensitive (RFC 9110, section 9.1), so the match is exact and
+      # every other method, known or not, must carry a valid token.
+      # An OPTIONS request runs no action of another method: the OPTIONS
+      # route a `post` or `delete` line draws beside its own answers from
+      # the route table (`Amber::Router::AnswerOptionsFromRoutes`), and only
+      # a route drawn with `options` runs an action, its own.
+      UNCHECKED_METHODS = %w(GET HEAD OPTIONS TRACE CONNECT)
+      HEADER_KEY        = "X-CSRF-TOKEN"
+      PARAM_KEY         = "_csrf"
+      CSRF_KEY          = "csrf.token"
+      TOKEN_LENGTH      = 32
 
       class_property token_strategy : PersistentToken | RefreshableToken = PersistentToken
 
@@ -21,8 +30,11 @@ module Amber
         end
       end
 
+      # Decides by the method on the request line. A `_method` parameter or
+      # an `X-HTTP-Method-Override` header changes which route answers a POST;
+      # it never makes the POST a safe request.
       def valid_http_method?(context)
-        !CHECK_METHODS.includes?(context.request.method)
+        UNCHECKED_METHODS.includes?(context.request.request_line_method)
       end
 
       def self.token(context)
@@ -59,7 +71,15 @@ module Amber
         end
 
         def valid_token?(context)
-          (request_token(context) == token(context)) && context.session.delete(CSRF_KEY)
+          token_from_request = request_token(context)
+          return false unless token_from_request
+
+          return false unless Crypto::Subtle.constant_time_compare(token_from_request.to_s, token(context))
+
+          # The token is spent. What `delete` returns differs by session
+          # store, so the answer does not depend on it.
+          context.session.delete(CSRF_KEY)
+          true
         end
       end
 

@@ -161,6 +161,26 @@ class HTTP2TestClient
     stream_id
   end
 
+  # Encodes the HEADERS frame of a request without sending it, for a spec
+  # that writes it with other frames at once (`#write_bytes`); returns the
+  # stream id and the frame. END_STREAM is set unless *sends_body_later*.
+  # Write the frame before any other request goes out: the encoder's
+  # header table assumes the server decodes the frames in this order.
+  def encode_request(method : String, path : String, list_of_fields : Array({String, String}) = [] of {String, String},
+                     sends_body_later : Bool = false) : {Int32, Bytes}
+    @write_lock.synchronize do
+      stream_id = @next_stream_id
+      @next_stream_id += 2
+      @streams_lock.synchronize { @streams[stream_id] = StreamResult.new }
+      list_of_headers = [HPACK::Header.new(":method", method), HPACK::Header.new(":scheme", "http"),
+                         HPACK::Header.new(":authority", "localhost"), HPACK::Header.new(":path", path)]
+      list_of_fields.each { |(name, value)| list_of_headers << HPACK::Header.new(name, value) }
+      block = @encoder.encode(list_of_headers)
+      @window_lock.synchronize { @stream_send_windows[stream_id] = @peer_initial_window }
+      {stream_id, H2::HeadersFrame.new(stream_id.to_u32, block, end_stream: !sends_body_later, end_headers: true).to_slice(max_frame_size: 16_384)}
+    end
+  end
+
   # Sends a GET for *path* and an RST_STREAM CANCEL for it, encoded into
   # one buffer and written at once, as a Rapid Reset client does; returns
   # the stream id.

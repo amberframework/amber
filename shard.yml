@@ -1,6 +1,6 @@
 name: amber
 
-version: 2.0.0-beta.18
+version: 2.0.0-beta.21
 
 authors:
   - Amber Team and Contributors <amberframework.org>
@@ -12,10 +12,10 @@ license: MIT
 dependencies:
   mica:
     github: amberframework/mica
-    version: "0.10.1"
+    version: "0.10.3"
   beryl:
     github: amberframework/beryl
-    version: "0.2.9"
+    version: "0.2.10"
 
 development_dependencies:
   ameba:
@@ -36,3 +36,13 @@ ai_docs:
     - docs/guides/schema-api.md
     - docs/guides/testing.md
     - docs/guides/websockets.md
+  # Contributor files for working on amber itself; Minecart leaves them out of
+  # applications (spec/amber/ai_docs_distribution_spec.cr holds this list).
+  exclude:
+    - .claude/skills/file-issue
+    - .claude/skills/take-work
+    - .claude/skills/prepare-pull-request
+    - .claude/skills/pre-review
+    - .claude/skills/code-review
+    - .claude/skills/re-review
+    - AGENTS.md

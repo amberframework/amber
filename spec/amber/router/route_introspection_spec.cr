@@ -1,9 +1,101 @@
 require "../../spec_helper"
 
+private class RouteIntrospection1556Controller < Amber::Controller::Base
+  def index
+    "ok"
+  end
+
+  def create
+    "ok"
+  end
+
+  def health
+    "ok"
+  end
+
+  def preflight
+    "ok"
+  end
+end
+
 module Amber
   module Router
     describe Router do
+      describe "#add" do
+        it "preserves the primary route in routes_hash when companion routes are added" do
+          router = Router.new
+          handler = ->(_context : HTTP::Server::Context) { }
+          primary = Route.new("GET", "/users", handler, :index, :web, Scope.new, "RouteIntrospection1556Controller", {} of String => Amber::Router::ParamConstraint, :users_index)
+          companion_head = Route.new("HEAD", "/users", handler, :index, :web, Scope.new, "RouteIntrospection1556Controller")
+          companion_options = Route.new("OPTIONS", "/users", handler, :index, :web, Scope.new, "RouteIntrospection1556Controller")
+
+          router.add(primary)
+          router.add(companion_head, drawn_as_companion: true)
+          router.add(companion_options, drawn_as_companion: true)
+
+          matched = router.match_by_controller_action("routeintrospection1556controller", "index")
+          matched.verb.should eq("GET")
+          matched.name.should eq(:users_index)
+        end
+
+        context "at the boundary: explicit head and options routes drawn as primary routes" do
+          it "stores explicit head and options routes while preserving post without companion overwrite" do
+            saved_registry = Amber::Schema::RouteRegistry.routes.dup
+            begin
+              router = Router.new
+              router.draw :web do
+                post "/items", RouteIntrospection1556Controller, :create, route_name: :items_create
+                head "/health", RouteIntrospection1556Controller, :health, route_name: :health_check
+                options "/preflight", RouteIntrospection1556Controller, :preflight, route_name: :cors_preflight
+              end
+
+              by_path = router.all_routes.index_by(&.path)
+              by_path["/items"].verb.should eq("POST")
+              by_path["/items"].name.should eq("items_create")
+              by_path["/health"].verb.should eq("HEAD")
+              by_path["/health"].name.should eq("health_check")
+              by_path["/preflight"].verb.should eq("OPTIONS")
+              by_path["/preflight"].name.should eq("cors_preflight")
+            ensure
+              Amber::Schema::RouteRegistry.routes = saved_registry
+            end
+          end
+        end
+
+        context "just past the boundary: companion route added without a primary entry" do
+          it "excludes companion-only routes from all_routes and match_by_controller_action" do
+            router = Router.new
+            handler = ->(_context : HTTP::Server::Context) { }
+            companion = Route.new("OPTIONS", "/only-companion", handler, :index, :web, Scope.new, "RouteIntrospection1556Controller")
+
+            router.add(companion, drawn_as_companion: true)
+
+            router.all_routes.should be_empty
+            expect_raises(KeyError, %(Missing hash key: "routeintrospection1556controller#index")) do
+              router.match_by_controller_action("routeintrospection1556controller", "index")
+            end
+          end
+        end
+      end
+
       describe "#all_routes" do
+        it "preserves primary GET verb and route_name when drawn via the DSL" do
+          saved_registry = Amber::Schema::RouteRegistry.routes.dup
+          begin
+            router = Router.new
+            router.draw :web do
+              get "/users", RouteIntrospection1556Controller, :index, route_name: :users_index
+            end
+
+            routes = router.all_routes
+            routes.size.should eq(1)
+            routes.first.verb.should eq("GET")
+            routes.first.name.should eq("users_index")
+          ensure
+            Amber::Schema::RouteRegistry.routes = saved_registry
+          end
+        end
+
         it "returns an empty array when no routes are registered" do
           router = Router.new
           router.all_routes.should be_empty

@@ -25,14 +25,33 @@ module Amber::Controller
       protected def params
         # If we have validated schema data, create a wrapper that provides
         # backward compatibility with the old params interface
-        if @request_data
-          SchemaParamsWrapper.new(@request_data.not_nil!, context.params)
+        if request_data = @request_data
+          SchemaParamsWrapper.new(request_data, context.params, names_answered_only_from_validated_data)
         else
           # Fall back to original params behavior
           original_params
         end
       end
       
+      # Every declared field's name and source name for the bound request
+      # schema. `params` answers these from the validated data only.
+      private def names_answered_only_from_validated_data : Set(String)
+        list_of_names = Set(String).new
+        action = @schema_action
+        return list_of_names unless action
+        schema_entry = Amber::Schema::Registry.request_schema(self.class.name, action)
+        return list_of_names unless schema_entry
+
+        schema_entry.schema_class.fields.each do |name, field|
+          list_of_names << name
+          source_name = field.options["source_name"]?
+          next unless source_name
+          source_name_text = source_name.as_s?
+          list_of_names << source_name_text if source_name_text
+        end
+        list_of_names
+      end
+
       # Helper method to access raw params when needed
       protected def raw_params
         context.params
@@ -41,52 +60,83 @@ module Amber::Controller
   end
 
   # Wrapper class that provides backward compatibility between Schema API
-  # and the existing Amber::Validators::Params interface
+  # and the existing Amber::Validators::Params interface.
+  #
+  # A key that names a declared schema field (by the field's name or its
+  # `source_name`) is answered from the validated data and from nowhere
+  # else: when validation left the field out, the key is absent here too,
+  # whatever the query string, a form or the request body carries under that
+  # name. Every other key is answered from the validated data first and from
+  # the raw request params second.
   class SchemaParamsWrapper
     getter validated_data : Hash(String, JSON::Any)
     getter raw_params : Amber::Router::Params
+    getter names_answered_only_from_validated_data : Set(String)
 
-    def initialize(@validated_data : Hash(String, JSON::Any), @raw_params : Amber::Router::Params)
+    def initialize(
+      @validated_data : Hash(String, JSON::Any),
+      @raw_params : Amber::Router::Params,
+      @names_answered_only_from_validated_data : Set(String) = Set(String).new,
+    )
     end
 
-    # Delegate array-like access to validated data first, then raw params
+    # The value for *key* as a string. Raises `KeyError` when a declared
+    # field has no validated value.
     def [](key : String | Symbol) : String
       key_str = key.to_s
-      if validated_data.has_key?(key_str)
-        # Convert JSON::Any to string for backward compatibility
-        json_value = validated_data[key_str]
-        case json_value.raw
-        when String
-          json_value.as_s
-        when Int64
-          json_value.as_i.to_s
-        when Float64
-          json_value.as_f.to_s
-        when Bool
-          json_value.as_bool.to_s
-        when Nil
-          ""
-        else
-          json_value.to_s
-        end
-      else
-        raw_params[key_str]
+      if validated_value = validated_data[key_str]?
+        return validated_value_as_text(validated_value) || ""
       end
+      if names_answered_only_from_validated_data.includes?(key_str)
+        raise KeyError.new("Missing param name: #{key_str.inspect}")
+      end
+      raw_params[key_str]
     end
 
     def []?(key : String | Symbol) : String?
       key_str = key.to_s
-      if validated_data.has_key?(key_str)
-        self[key_str]
-      else
-        raw_params[key_str]?
-      end
+      return self[key_str] if validated_data.has_key?(key_str)
+      return nil if names_answered_only_from_validated_data.includes?(key_str)
+      raw_params[key_str]?
     end
 
-    # Check if key exists in either validated data or raw params
+    # Whether *key* has a value here: in the validated data, or, for a key no
+    # schema field declares, in the raw params.
     def has_key?(key : String | Symbol) : Bool
       key_str = key.to_s
-      validated_data.has_key?(key_str) || raw_params.has_key?(key_str)
+      return true if validated_data.has_key?(key_str)
+      return false if names_answered_only_from_validated_data.includes?(key_str)
+      raw_params.has_key?(key_str)
+    end
+
+    # Every value for *key*. A declared field has one validated value or none.
+    def fetch_all(key : String | Symbol) : Array(String)
+      key_str = key.to_s
+      if validated_data.has_key?(key_str) || names_answered_only_from_validated_data.includes?(key_str)
+        value = self[key_str]?
+        return value ? [value] : [] of String
+      end
+      raw_params.fetch_all(key_str).map(&.to_s)
+    end
+
+    # The value for *key* parsed as JSON.
+    def json(key : String | Symbol) : JSON::Any
+      JSON.parse(self[key]?.to_s)
+    rescue JSON::ParseException
+      raise "Value of params.json(#{key.inspect}) is not JSON!"
+    end
+
+    private def validated_value_as_text(value : JSON::Any) : String?
+      raw = value.raw
+      if raw.is_a?(String)
+        raw
+      elsif raw.is_a?(Nil)
+        nil
+      elsif raw.is_a?(Int64) || raw.is_a?(Float64) || raw.is_a?(Bool)
+        raw.to_s
+      else
+        value.to_s
+      end
     end
 
     # Provide access to validation methods for migration
@@ -98,31 +148,19 @@ module Amber::Controller
       validator
     end
 
-    # Convert to hash combining validated and raw data
+    # Validated data over raw params, as strings. A raw param that names a
+    # declared field is left out; the field appears only with its validated
+    # value.
     def to_h : Hash(String, String?)
       result = {} of String => String?
 
-      # Start with raw params
-      raw_params.to_h.each do |k, v|
-        result[k] = v
+      raw_params.to_h.each do |key, value|
+        next if names_answered_only_from_validated_data.includes?(key)
+        result[key] = value
       end
 
-      # Override with validated data
-      validated_data.each do |k, v|
-        result[k] = case v.raw
-                    when String
-                      v.as_s
-                    when Int64
-                      v.as_i.to_s
-                    when Float64
-                      v.as_f.to_s
-                    when Bool
-                      v.as_bool.to_s
-                    when Nil
-                      nil
-                    else
-                      v.to_s
-                    end
+      validated_data.each do |key, value|
+        result[key] = validated_value_as_text(value)
       end
 
       result

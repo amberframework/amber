@@ -247,3 +247,199 @@ describe Amber::Jobs::Worker do
     end
   end
 end
+
+# Fails on its only allowed attempt.
+class OneShotFailingTestJob < Amber::Jobs::Job
+  include JSON::Serializable
+
+  def initialize
+  end
+
+  def perform
+    raise "boom"
+  end
+
+  def self.max_retries : Int32
+    1
+  end
+end
+
+# Fails every time and allows enough retries to reach large attempt numbers.
+class ManyRetriesFailingTestJob < Amber::Jobs::Job
+  include JSON::Serializable
+
+  def initialize
+  end
+
+  def perform
+    raise "transient"
+  end
+
+  def self.max_retries : Int32
+    40
+  end
+end
+
+Amber::Jobs.register(OneShotFailingTestJob)
+Amber::Jobs.register(ManyRetriesFailingTestJob)
+
+# An envelope for `ManyRetriesFailingTestJob` that has already run
+# `previous_attempts` times.
+private def many_retries_envelope(previous_attempts : Int32) : Amber::Jobs::JobEnvelope
+  envelope = Amber::Jobs::JobEnvelope.new(job_class: "ManyRetriesFailingTestJob", payload: "{}", max_retries: 40)
+  envelope.attempts = previous_attempts
+  envelope
+end
+
+describe "Amber::Jobs::Worker envelope state" do
+  it "records the attempt, the Completed status and no error for a job that succeeds" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    Amber::Jobs.adapter = adapter
+    worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+    WorkerTestJob.new(value: "tracked").enqueue
+    worker.process_next_job
+
+    tracked = adapter.all_jobs.first
+    tracked.attempts.should eq(1)
+    tracked.status.should eq(Amber::Jobs::JobEnvelope::Status::Completed)
+    tracked.last_error.should be_nil
+  end
+
+  it "records the attempt, the Dead status and the error for a job that dies" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    Amber::Jobs.adapter = adapter
+    worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+    OneShotFailingTestJob.new.enqueue
+    worker.process_next_job
+
+    dead = adapter.dead_jobs.first
+    dead.attempts.should eq(1)
+    dead.status.should eq(Amber::Jobs::JobEnvelope::Status::Dead)
+
+    tracked = adapter.all_jobs.first
+    tracked.attempts.should eq(1)
+    tracked.status.should eq(Amber::Jobs::JobEnvelope::Status::Dead)
+    tracked.last_error.should eq("Exception: boom")
+  end
+
+  it "records the attempt and the error on a job scheduled for retry" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    Amber::Jobs.adapter = adapter
+    worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+    FailingTestJob.new(error_message: "retry me").enqueue
+    worker.process_next_job
+
+    tracked = adapter.all_jobs.first
+    tracked.attempts.should eq(1)
+    tracked.status.should eq(Amber::Jobs::JobEnvelope::Status::Pending)
+    tracked.last_error.should eq("Exception: retry me")
+  end
+end
+
+describe "Amber::Jobs::Worker dead letters" do
+  it "schedules a retry on the attempt before the last" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    Amber::Jobs.adapter = adapter
+    worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+    FailingTestJob.new(error_message: "first").enqueue # max_retries is 2
+    worker.process_next_job
+
+    adapter.scheduled_size.should eq(1)
+    adapter.dead_size.should eq(0)
+    adapter.failed_size.should eq(0)
+  end
+
+  it "moves a job to the dead set once, and nowhere else, on its last attempt" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    Amber::Jobs.adapter = adapter
+    worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+    envelope = Amber::Jobs::JobEnvelope.new(
+      job_class: "FailingTestJob",
+      payload: %({"error_message":"last"}),
+      max_retries: 2
+    )
+    envelope.attempts = 1
+    adapter.enqueue(envelope)
+    worker.process_next_job
+
+    adapter.dead_size.should eq(1)
+    adapter.failed_size.should eq(0)
+    adapter.scheduled_size.should eq(0)
+    adapter.dead_jobs.first.attempts.should eq(2)
+  end
+
+  it "moves a job it cannot deserialize to the dead set only" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+    adapter.enqueue(Amber::Jobs::JobEnvelope.new(job_class: "MissingJob", payload: "{}"))
+    worker.process_next_job
+
+    adapter.dead_size.should eq(1)
+    adapter.failed_size.should eq(0)
+    adapter.dead_jobs.first.last_error.should eq("Unable to deserialize job class: MissingJob")
+  end
+end
+
+describe "Amber::Jobs::Worker retry backoff at high attempt numbers" do
+  it "schedules the retry for attempt 30" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    Amber::Jobs.adapter = adapter
+    worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+    adapter.enqueue(many_retries_envelope(29))
+    worker.process_next_job
+
+    adapter.scheduled_size.should eq(1)
+  end
+
+  it "schedules the retry for attempt 31 instead of dropping the job" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    Amber::Jobs.adapter = adapter
+    worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+    adapter.enqueue(many_retries_envelope(30))
+    worker.process_next_job
+
+    adapter.scheduled_size.should eq(1)
+    adapter.all_jobs.first.attempts.should eq(31)
+  end
+end
+
+# Fails every time, and its own backoff strategy raises.
+class BrokenBackoffFailingTestJob < Amber::Jobs::Job
+  include JSON::Serializable
+
+  def initialize
+  end
+
+  def perform
+    raise "transient"
+  end
+
+  def self.retry_backoff(attempt : Int32) : Time::Span
+    raise ArgumentError.new("no backoff for attempt #{attempt}")
+  end
+end
+
+Amber::Jobs.register(BrokenBackoffFailingTestJob)
+
+describe "Amber::Jobs::Worker with a backoff strategy that raises" do
+  it "schedules the retry with the default backoff instead of dropping the job" do
+    adapter = Amber::Jobs::MemoryQueueAdapter.new
+    Amber::Jobs.adapter = adapter
+    worker = Amber::Jobs::Worker.new(adapter: adapter)
+
+    before = Time.utc
+    BrokenBackoffFailingTestJob.new.enqueue
+    worker.process_next_job
+
+    adapter.scheduled_size.should eq(1)
+    adapter.all_jobs.first.scheduled_at.should be_close(before + 2.seconds, 1.second)
+  end
+end

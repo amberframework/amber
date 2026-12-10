@@ -25,7 +25,7 @@ module Amber::Environment
     # V1 format has "host", "port" at the root level.
     def detect_format(yaml_content : String) : Symbol
       parsed = YAML.parse(yaml_content)
-      if parsed["server"]?.try(&.as_h?)
+      if parsed.as_h?.try(&.["server"]?).try(&.as_h?)
         :v2
       else
         :v1
@@ -36,6 +36,7 @@ module Amber::Environment
       check_v1_listener_settings!(content)
       check_v1_security_headers!(content)
       settings = Settings.from_yaml(content)
+      Amber::Configuration::EnvOverride.fill_secret_key_base(settings)
       # V1 files keep their flat format, but request parameter limits are a
       # security boundary: apply the same overrides and validation as V2.
       Amber::Configuration::EnvOverride.apply_params(settings.params_config)
@@ -120,6 +121,13 @@ module Amber::Environment
       # load, so a bad value fails the boot instead of every response.
       app_config.security_headers.validate!
 
+      # Reject an allowed WebSocket origin no browser could send, at boot.
+      app_config.websockets.validate!
+
+      # Reject invalid SMTP host or port settings at boot while leaving custom
+      # adapter names to be resolved once initializers register their factories.
+      app_config.mailer.validate!
+
       # Build a Settings instance backed by the AppConfig
       settings = build_settings_from_app_config(app_config)
       settings
@@ -150,7 +158,9 @@ module Amber::Environment
 
     # Build a backward-compatible Settings instance from an AppConfig.
     private def build_settings_from_app_config(app_config : Amber::Configuration::AppConfig) : Settings
-      settings = Settings.from_yaml("name: #{app_config.name}")
+      # The name goes through the YAML library, so whatever characters it
+      # holds, it stays one scalar value and can set no other key.
+      settings = Settings.from_yaml({"name" => app_config.name}.to_yaml)
       settings.name = app_config.name
       settings.host = app_config.server.host
       settings.port = app_config.server.port
@@ -192,7 +202,7 @@ module Amber::Environment
       end
 
       # Store the AppConfig reference for V2 subsection accessors
-      settings.app_config = app_config
+      settings.loaded_app_config = app_config
 
       settings
     end

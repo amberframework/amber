@@ -151,6 +151,285 @@ describe Amber::Schema::Parser::QueryParser do
       result["items"].as_a[4].raw.should be_nil
       result["items"].as_a[5].as_s.should eq "sixth"
     end
+
+    it "parses nested bracketed arrays, objects inside indexed arrays, and nested array appends" do
+      params = HTTP::Params.parse("user[tags][]=ruby&user[tags][]=crystal&items[0][name]=alice&items[0][tags][]=one&items[0][tags][]=two&matrix[0][]=x&matrix[0][]=y")
+      result = Amber::Schema::Parser::QueryParser.parse_params_to_nested(params)
+
+      result.has_key?("user[tags]").should be_false
+      result["user"].as_h["tags"].as_a.map(&.as_s).should eq(["ruby", "crystal"])
+      items = result["items"].as_a
+      items.size.should eq(1)
+      items[0].as_h["name"].as_s.should eq("alice")
+      items[0].as_h["tags"].as_a.map(&.as_s).should eq(["one", "two"])
+      result["matrix"].as_a[0].as_a.map(&.as_s).should eq(["x", "y"])
+    end
+
+    context "at the boundary: nested array append right at max_nesting_depth" do
+      it "accepts a key whose trailing array level equals max_nesting_depth" do
+        limits = Amber::Configuration::ParamsConfig.new
+        limits.max_nesting_depth = 4
+        params = HTTP::Params.parse("a[b][c][]=x&a[b][c][]=y")
+        result = Amber::Schema::Parser::QueryParser.parse_params_to_nested(params, limits)
+
+        result["a"].as_h["b"].as_h["c"].as_a.map(&.as_s).should eq(["x", "y"])
+      end
+
+      it "keeps dot-containing keys with edge brackets intact instead of misclassifying dot segments as indices" do
+        params = HTTP::Params.parse("user.tags[]=a&user.tags[]=b&user.0.tags[]=c&user.-1.tags[]=d&user.0.b[=e")
+        result = Amber::Schema::Parser::QueryParser.parse_params_to_nested(params)
+
+        result["user.tags"].as_a.map(&.as_s).should eq(["a", "b"])
+        result["user.0.tags"].as_a.map(&.as_s).should eq(["c"])
+        result["user.-1.tags"].as_a.map(&.as_s).should eq(["d"])
+        result["user.0.b["].as_s.should eq("e")
+        result.has_key?("user").should be_false
+      end
+    end
+
+    context "just past the boundary: nested array append one level deeper than max_nesting_depth" do
+      it "raises ParameterLimitExceeded for max_nesting_depth" do
+        limits = Amber::Configuration::ParamsConfig.new
+        limits.max_nesting_depth = 4
+        params = HTTP::Params.parse("a[b][c][d][]=x")
+
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          Amber::Schema::Parser::QueryParser.parse_params_to_nested(params, limits)
+        end
+        error.limit_name.should eq("max_nesting_depth")
+      end
+    end
+  end
+
+  describe ".parse_admitted_params" do
+    it "nests bracketed arrays and indexed object arrays using a shared budget" do
+      budget = Amber::Router::Parsers::ParamBudget.new
+      params = HTTP::Params.parse("user[tags][]=ruby&user[tags][]=crystal&items[0][name]=alice")
+      result = Amber::Schema::Parser::QueryParser.parse_admitted_params(params, budget)
+
+      result["user"].as_h["tags"].as_a.map(&.as_s).should eq(["ruby", "crystal"])
+      result["items"].as_a[0].as_h["name"].as_s.should eq("alice")
+    end
+
+    context "at the boundary: indexed array followed by nested array append" do
+      it "populates nested arrays inside indexed array elements" do
+        budget = Amber::Router::Parsers::ParamBudget.new
+        params = HTTP::Params.parse("items[0][tags][]=a&items[0][tags][]=b")
+        result = Amber::Schema::Parser::QueryParser.parse_admitted_params(params, budget)
+
+        result["items"].as_a[0].as_h["tags"].as_a.map(&.as_s).should eq(["a", "b"])
+      end
+    end
+
+    context "just past the boundary: type conflict between scalar and nested array" do
+      it "skips conflicting array keys without crashing" do
+        budget = Amber::Router::Parsers::ParamBudget.new
+        params = HTTP::Params.parse("user[tags]=scalar&user[tags][]=conflict")
+        result = Amber::Schema::Parser::QueryParser.parse_admitted_params(params, budget)
+
+        result["user"].as_h["tags"].as_s.should eq("scalar")
+        result.has_key?("user[tags]").should be_false
+      end
+    end
+  end
+
+  describe ".set_nested_value" do
+    it "appends into nested bracketed arrays via block form" do
+      result = {} of String => JSON::Any
+      budget = Amber::Router::Parsers::ParamBudget.new
+      Amber::Schema::Parser::QueryParser.set_nested_value(result, "user[tags][]", budget) { JSON::Any.new("ruby") }.should be_true
+      Amber::Schema::Parser::QueryParser.set_nested_value(result, "user[tags][]", budget) { JSON::Any.new("crystal") }.should be_true
+
+      result["user"].as_h["tags"].as_a.map(&.as_s).should eq(["ruby", "crystal"])
+    end
+
+    context "at the boundary: nested indexed array with sparse padding" do
+      it "replaces nil padding with an object when a nested key arrives" do
+        result = {} of String => JSON::Any
+        budget = Amber::Router::Parsers::ParamBudget.new
+        Amber::Schema::Parser::QueryParser.set_nested_value(result, "items[1][name]", budget) { JSON::Any.new("bob") }.should be_true
+        Amber::Schema::Parser::QueryParser.set_nested_value(result, "items[0][name]", budget) { JSON::Any.new("alice") }.should be_true
+
+        result["items"].as_a.map(&.as_h["name"].as_s).should eq(["alice", "bob"])
+      end
+    end
+
+    context "just past the boundary: conflicting scalar blocks nested array yield" do
+      it "returns false without running the block" do
+        result = {} of String => JSON::Any
+        budget = Amber::Router::Parsers::ParamBudget.new
+        Amber::Schema::Parser::QueryParser.set_nested_value(result, "items[0]", budget) { JSON::Any.new("scalar") }.should be_true
+        ran = false
+        Amber::Schema::Parser::QueryParser.set_nested_value(result, "items[0][name]", budget) do
+          ran = true
+          JSON::Any.new("ignored")
+        end.should be_false
+        ran.should be_false
+      end
+    end
+  end
+
+  describe ".set_nested_array" do
+    it "appends arrays into nested bracketed keys and sets non-append nested array values" do
+      result = {} of String => JSON::Any
+      budget = Amber::Router::Parsers::ParamBudget.new
+
+      Amber::Schema::Parser::QueryParser.set_nested_array(result, "user[tags][]", budget) do
+        [JSON::Any.new("ruby"), JSON::Any.new("crystal")]
+      end.should be_true
+      Amber::Schema::Parser::QueryParser.set_nested_array(result, "items[0][labels]", budget) do
+        [JSON::Any.new("v2")]
+      end.should be_true
+
+      result["user"].as_h["tags"].as_a.map(&.as_s).should eq(["ruby", "crystal"])
+      result["items"].as_a[0].as_h["labels"].as_a.map(&.as_s).should eq(["v2"])
+    end
+
+    context "at the boundary: empty append preserves an existing array and skips a scalar conflict" do
+      it "preserves existing elements, refuses to clobber a scalar, and accepts depth at the limit" do
+        limits = Amber::Configuration::ParamsConfig.new
+        limits.max_nesting_depth = 4
+        budget = Amber::Router::Parsers::ParamBudget.new(limits)
+        result = {} of String => JSON::Any
+
+        Amber::Schema::Parser::QueryParser.set_nested_value(result, "user[tags][0]", budget) { JSON::Any.new("a") }.should be_true
+        Amber::Schema::Parser::QueryParser.set_nested_array(result, "user[tags][]", budget) { [] of JSON::Any }.should be_true
+        result["user"].as_h["tags"].as_a.map(&.as_s).should eq(["a"])
+
+        Amber::Schema::Parser::QueryParser.set_nested_value(result, "user[note]", budget) { JSON::Any.new("scalar") }.should be_true
+        ran = false
+        Amber::Schema::Parser::QueryParser.set_nested_array(result, "user[note][]", budget) do
+          ran = true
+          [] of JSON::Any
+        end.should be_false
+        ran.should be_false
+        result["user"].as_h["note"].as_s.should eq("scalar")
+
+        Amber::Schema::Parser::QueryParser.set_nested_array(result, "a[b][c]", budget) { [JSON::Any.new("ok")] }.should be_true
+        result["a"].as_h["b"].as_h["c"].as_a.map(&.as_s).should eq(["ok"])
+      end
+    end
+
+    context "just past the boundary: nested array container exceeds max_nesting_depth" do
+      it "raises ParameterLimitExceeded without running the block for both append and plain array keys" do
+        limits = Amber::Configuration::ParamsConfig.new
+        limits.max_nesting_depth = 4
+
+        ["a[b][c][d][]", "a[b][c][d]", "a.b.c.d"].each do |key|
+          budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          result = {} of String => JSON::Any
+          ran = false
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+            Amber::Schema::Parser::QueryParser.set_nested_array(result, key, budget) do
+              ran = true
+              [] of JSON::Any
+            end
+          end
+          error.limit_name.should eq("max_nesting_depth")
+          ran.should be_false
+        end
+      end
+    end
+  end
+end
+
+describe Amber::Schema::Parser::ParserRegistry do
+  describe ".parse_request" do
+    it "parses nested URL-encoded form arrays and repeated multipart array fields" do
+      form_req = HTTP::Request.new(
+        "POST",
+        "/",
+        HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"},
+        "user[tags][]=ruby&user[tags][]=crystal&items[0][name]=alice"
+      )
+      form_parsed = Amber::Schema::Parser::ParserRegistry.parse_request(form_req)
+      form_parsed["user"].as_h["tags"].as_a.map(&.as_s).should eq(["ruby", "crystal"])
+      form_parsed["items"].as_a[0].as_h["name"].as_s.should eq("alice")
+
+      boundary = "B1563"
+      mp_body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\nruby\r\n" \
+                "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\ncrystal\r\n" \
+                "--#{boundary}\r\nContent-Disposition: form-data; name=\"user[tags][]\"\r\n\r\nweb\r\n" \
+                "--#{boundary}\r\nContent-Disposition: form-data; name=\"user[tags][]\"\r\n\r\napi\r\n" \
+                "--#{boundary}\r\nContent-Disposition: form-data; name=\"items[0][name]\"\r\n\r\nalice\r\n" \
+                "--#{boundary}--\r\n"
+      mp_req = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, mp_body)
+      mp_parsed = Amber::Schema::Parser::ParserRegistry.parse_request(mp_req)
+      mp_parsed["tags"].as_a.map(&.as_s).should eq(["ruby", "crystal"])
+      mp_parsed["user"].as_h["tags"].as_a.map(&.as_s).should eq(["web", "api"])
+      mp_parsed["items"].as_a[0].as_h["name"].as_s.should eq("alice")
+    end
+
+    context "at the boundary: multipart repeated fields after routing or CSRF already read request.params" do
+      it "preserves all repeated array values from the cached multipart parse" do
+        boundary = "B1563Cached"
+        mp_body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"_csrf\"\r\n\r\ntok\r\n" \
+                  "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\nruby\r\n" \
+                  "--#{boundary}\r\nContent-Disposition: form-data; name=\"tags[]\"\r\n\r\ncrystal\r\n" \
+                  "--#{boundary}--\r\n"
+        mp_req = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, mp_body)
+        mp_req.params["_csrf"].should eq("tok")
+
+        parsed = Amber::Schema::Parser::ParserRegistry.parse_request(mp_req)
+        parsed["tags"].as_a.map(&.as_s).should eq(["ruby", "crystal"])
+      end
+    end
+
+    context "just past the boundary: multipart nested array key exceeding max_nesting_depth" do
+      it "raises RequestParseError with parameter_limit_exceeded" do
+        boundary = "B1563Deep"
+        limits = Amber::Configuration::ParamsConfig.new
+        limits.max_nesting_depth = 4
+        mp_body = "--#{boundary}\r\nContent-Disposition: form-data; name=\"a[b][c][d][]\"\r\n\r\nx\r\n--#{boundary}--\r\n"
+        mp_req = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, mp_body)
+        mp_req.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+
+        error = expect_raises(Amber::Schema::RequestParseError) do
+          Amber::Schema::Parser::ParserRegistry.parse_request(mp_req)
+        end
+        error.http_status.should eq(400)
+        error.code.should eq("parameter_limit_exceeded")
+      end
+    end
+  end
+end
+
+describe Amber::Schema::Parser::MultipartParser do
+  describe ".parse_router_params" do
+    it "preserves repeated array fields passed via HTTP::Params" do
+      entries = HTTP::Params.new
+      entries.add("tags[]", "ruby")
+      entries.add("tags[]", "crystal")
+      entries.add("user[tags][]", "web")
+      entries.add("user[tags][]", "api")
+
+      parsed = Amber::Schema::Parser::MultipartParser.parse_router_params(entries, Amber::Router::Types::Files.new)
+      parsed["tags"].as_a.map(&.as_s).should eq(["ruby", "crystal"])
+      parsed["user"].as_h["tags"].as_a.map(&.as_s).should eq(["web", "api"])
+    end
+
+    context "at the boundary: single-value Types::Params hash still works" do
+      it "parses a Types::Params hash without losing backwards compatibility" do
+        fields = {"user[name]" => "alice", "tags[]" => "ruby"} of String => String
+        parsed = Amber::Schema::Parser::MultipartParser.parse_router_params(fields, Amber::Router::Types::Files.new)
+        parsed["user"].as_h["name"].as_s.should eq("alice")
+        parsed["tags"].as_a.map(&.as_s).should eq(["ruby"])
+      end
+    end
+
+    context "just past the boundary: nested array parameter exceeding max_nesting_depth" do
+      it "raises ParameterLimitExceeded for max_nesting_depth" do
+        limits = Amber::Configuration::ParamsConfig.new
+        limits.max_nesting_depth = 4
+        entries = HTTP::Params.new
+        entries.add("a[b][c][d][]", "x")
+
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          Amber::Schema::Parser::MultipartParser.parse_router_params(entries, Amber::Router::Types::Files.new, limits)
+        end
+        error.limit_name.should eq("max_nesting_depth")
+      end
+    end
   end
 end
 

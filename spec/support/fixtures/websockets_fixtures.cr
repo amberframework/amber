@@ -4,6 +4,12 @@ struct UserSocket < Amber::WebSockets::ClientSocket
 
   channel "user_room:*", UserChannel
 
+  # The specs' sockets are built from requests with no session; they all
+  # belong to one owner, so a spec can recover what it disconnected.
+  def recovery_identity : String?
+    "spec-user"
+  end
+
   def on_disconnect(**args)
     test_field.push("on close #{self.id}")
   end
@@ -34,6 +40,12 @@ end
 # database does, so a spec can send it a message during the cleanup.
 struct SlowDisconnectSocket < Amber::WebSockets::ClientSocket
   property list_of_disconnects = Array(String).new
+
+  # Built from a request with no session; it names an owner so its
+  # disconnect leaves a reconnection entry.
+  def recovery_identity : String?
+    "spec-user"
+  end
 
   channel "slow_room:*", SlowRoomChannel
 
@@ -184,4 +196,37 @@ module Amber::WebSockets
       list_of_messages << message
     end
   end
+end
+
+# A socket whose channel sends each message it receives back to the room, as
+# the `Channel` doc comment shows, so a spec can follow a message from one
+# client to the others through a real channel.
+struct ChatRoomSocket < Amber::WebSockets::ClientSocket
+  channel "chat_room:*", ChatRoomChannel
+end
+
+class ChatRoomChannel < Amber::WebSockets::Channel
+  def handle_message(client_socket, msg)
+    rebroadcast!(msg)
+  end
+end
+
+# Relays what it receives with each of the calls a channel can use, named by
+# the message's `subject`.
+class RelayRoomChannel < Amber::WebSockets::Channel
+  def handle_message(client_socket, msg)
+    case msg["subject"].as_s
+    when "message"           then rebroadcast!(msg)
+    when "payload"           then rebroadcast!(msg["payload"])
+    when "payload_to_topic"  then rebroadcast!(msg["payload"], msg["topic"].as_s)
+    when "broadcast_payload" then broadcast!(msg["payload"], msg["topic"].as_s)
+    when "message_to_topic"  then rebroadcast!(msg, "relay_room:archive")
+    when "payload_as_h"      then rebroadcast!(msg["payload"].as_h)
+    end
+  end
+end
+
+struct RelayRoomSocket < Amber::WebSockets::ClientSocket
+  channel "relay_room:*", RelayRoomChannel
+  channel "chat_room:*", ChatRoomChannel
 end

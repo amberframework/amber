@@ -43,6 +43,8 @@ All available route methods: `get`, `post`, `put`, `patch`, `delete`, `options`,
 
 When you define a `get` route, a corresponding `head` route is automatically added. When you define any route other than `trace`, `connect`, `options`, or `head`, a corresponding `options` route is automatically added.
 
+That `options` route answers from the route table: `204 No Content` with an `Allow` header listing the methods drawn for the path that the request can use. It runs no filter and no action. A CORS pipe in the pipeline adds its headers or answers the preflight. To answer `OPTIONS` with your own action, draw an `options` line before the other lines for that path.
+
 ### URL Parameters
 
 Use `:param` syntax for dynamic URL segments:
@@ -142,7 +144,7 @@ end
 
 ## Pipelines
 
-Pipelines are ordered sequences of middleware (pipes) that process requests before they reach the controller. Define pipelines and assign routes to them.
+Pipelines are ordered sequences of middleware (pipes) that process requests before they reach the controller. Define pipelines and assign routes to them. A WebSocket handshake runs no pipes; see [WebSocket Routes](#websocket-routes).
 
 ```crystal
 Amber::Server.configure do
@@ -190,12 +192,12 @@ end
 
 | Pipe | Description |
 |------|-------------|
-| `Amber::Pipe::Error` | Error handling and exception pages |
+| `Amber::Pipe::Error` | Error handling and exception pages. An error page is the whole answer: a body the failed action had started, the headers that described or cached that body (`ETag`, `Cache-Control`, `Content-Encoding` and the like) and the cookies it set are dropped, and the page is sent with `Cache-Control: no-store` |
 | `Amber::Pipe::Logger` | Request logging |
 | `Amber::Pipe::Session` | Session management |
 | `Amber::Pipe::Flash` | Flash messages |
 | `Amber::Pipe::CSRF` | CSRF protection |
-| `Amber::Pipe::CORS` | Cross-Origin Resource Sharing |
+| `Amber::Pipe::CORS` | Cross-Origin Resource Sharing, as the Fetch standard's CORS protocol: `origins:` lists the origins that may read responses (`"*"` for any), a string is compared with the whole origin and a `Regex` must match the whole origin (as if written between `\A` and `\z`), a preflight passes only when its method and every header it names are allowed (`GET`, `HEAD` and `POST` are always allowed, and a preflight may name no headers), and `credentials: true` needs listed origins (with `"*"` or `"null"` it raises `ArgumentError`). The origin is read from the `Origin` header only |
 | `Amber::Pipe::SecurityHeaders` | Browser security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Content-Security-Policy: frame-ancestors`, `Referrer-Policy`, `Strict-Transport-Security` on HTTPS requests, and opt-in `Permissions-Policy` and `Cross-Origin-Opener-Policy`); values from the `security_headers` settings section |
 | `Amber::Pipe::Static` | Static file serving |
 | `Amber::Pipe::PoweredByAmber` | Adds X-Powered-By header |
@@ -234,7 +236,19 @@ end
 | `Constraints::Host` | Match by full hostname |
 | `Constraints::Subdomain` | Match by subdomain |
 | `Constraints::Header` | Match by request header value |
-| `Constraints::Accept` | Match by Accept header content type |
+| `Constraints::Accept` | Match by a media type the `Accept` header lists (see below) |
+
+`Constraints::Accept` reads each comma-separated entry of the `Accept`
+header, ignoring case, and skips an entry whose weight is zero (`;q=0`), since
+that entry refuses the type:
+
+- `Accept.new("application/json")` matches `application/json`,
+  `application/*` and `*/*` (what `curl` and most HTTP libraries send). It
+  does not match a type with a suffix, such as `application/ld+json`.
+- `Accept.new("application/vnd.myapp", "v1")` matches
+  `application/vnd.myapp.v1` with or without a suffix (`+json`, `+xml`). It
+  does not match `application/vnd.myapp.v10+json` or a wildcard range: the
+  client names the version it wants.
 
 ### URL Parameter Constraints
 
@@ -343,6 +357,9 @@ end
 ```
 
 Routes are matched when the `Api-Version` header matches the version string.
+Each version draws the same path; a request whose header names no drawn
+version gets 404, unless a route without a constraint is drawn on the same
+path after the versions, to answer it.
 
 ### Media Type-Based
 
@@ -354,7 +371,9 @@ routes :api do
 end
 ```
 
-Routes are matched when the `Accept` header contains the specified media type and version.
+Routes are matched when the `Accept` header lists the specified media type and
+version, as in `application/vnd.myapp.v1+json` (a `+json` or other suffix is
+optional). `v1` does not match `application/vnd.myapp.v10+json`.
 
 ## Named Routes
 
@@ -407,6 +426,29 @@ routes :web do
 end
 ```
 
+A WebSocket handshake runs no pipes, whichever `routes` block its
+`websocket` line is in. Route constraints do apply, and so does the
+`Origin` check, which stops pages of other sites (see
+[Handshake Origin](websockets.md#handshake-origin)). Authenticate the
+visitor in the socket's `on_connect`, which can read the session without
+`Amber::Pipe::Session`:
+
+```crystal
+struct UserSocket < Amber::WebSockets::ClientSocket
+  channel "chat:*", ChatChannel
+
+  # Accepts a signed-in visitor; anyone else is closed with code 1008.
+  def on_connect : Bool
+    !session["user_id"]?.nil?
+  end
+end
+```
+
+Look the user up here if accounts can be blocked or deleted. Sign out with
+`session.destroy`, which also closes the visitor's open sockets (see
+[When a Session Ends](websockets.md#when-a-session-ends)). Authorize each
+room in the channel's `handle_joined`.
+
 A `websocket` line inside a `constraint` block is held to that constraint:
 a handshake that fails it gets a 404. Nested `constraint` blocks combine,
 so a route inside both must meet both, and two sockets may share a path
@@ -437,8 +479,15 @@ only: [:show, :new]`, which draws the actions in the order listed.
 Three more rules complete the picture:
 
 - A request constraint (a `constraint` block) is checked after its route has
-  won. A request it rejects gets 404; the router does not fall back to any
-  later route.
+  won. A request it rejects goes on to the routes drawn later on the same
+  path (same verb, same path as written, parameter names included), in drawn
+  order, and the first whose constraint accepts it, or that has none,
+  answers. When none does, the request gets 404; a later route on another
+  path is never tried. Paths that end in a known response extension
+  (`get "/export.json"`) are handed on the same way, so header and
+  media-type `api_version` blocks can each draw `/export.json`. A request
+  none of them takes there goes on to a different route drawn without the
+  extension (`get "/export"`), if there is one, and otherwise gets 404.
 - Routes that draw the same `:name` at the same position share one parameter
   rule, the one the first of them declared.
 - A path that ends in a known response extension (`/users/1.json`) is also
@@ -508,10 +557,12 @@ that may match the same requests.
 
 ## Route Introspection
 
-The router supports inspecting registered routes at runtime via the `RoutePrinter`:
+The router supports inspecting registered routes at runtime via `all_routes`, `route_table`, and `RoutePrinter`:
 
 ```crystal
-Amber::Server.router.route_list
+Amber::Server.router.all_routes
+Amber::Server.router.route_table
+Amber::Router::RoutePrinter.print_routes
 ```
 
 This is useful for debugging and building admin panels that display all application routes.

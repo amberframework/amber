@@ -42,8 +42,9 @@ module Amber::Schema
         return custom_func.call(value)
       end
 
-      # Handle built-in types
-      case target_type
+      # Handle built-in types, normalizing optional root `::` qualifiers.
+      normalized_type = target_type.lchop("::")
+      case normalized_type
       when "String"
         coerce_to_string(value)
       when "Int32"
@@ -60,10 +61,12 @@ module Amber::Schema
         coerce_to_time(value)
       when "UUID"
         coerce_to_uuid(value)
+      when "JSON::Any"
+        value
       else
-        if element_type = TypeNames.array_element_type(target_type)
+        if element_type = TypeNames.array_element_type(normalized_type)
           coerce_to_array(value, element_type)
-        elsif value_type = TypeNames.string_hash_value_type(target_type)
+        elsif value_type = TypeNames.string_hash_value_type(normalized_type.starts_with?("Hash(::String, ") ? "Hash(String, #{normalized_type[15..]}" : normalized_type)
           coerce_to_hash(value, value_type)
         else
           # Unknown types require an explicitly registered coercion. Silently
@@ -111,8 +114,8 @@ module Amber::Schema
           nil
         end
       when Float32, Float64
-        int_value = raw.to_i64
-        if int_value >= Int32::MIN && int_value <= Int32::MAX && raw == int_value
+        int_value = whole_int64(raw)
+        if int_value && Int32::MIN <= int_value <= Int32::MAX
           JSON::Any.new(int_value.to_i32)
         else
           nil
@@ -139,8 +142,7 @@ module Amber::Schema
       when Int32
         JSON::Any.new(raw.to_i64)
       when Float32, Float64
-        int_value = raw.to_i64
-        if raw == int_value
+        if int_value = whole_int64(raw)
           JSON::Any.new(int_value)
         else
           nil
@@ -158,6 +160,18 @@ module Amber::Schema
       else
         nil
       end
+    end
+
+    # 2 to the 63rd power, the first Float64 above every Int64.
+    private FIRST_FLOAT_ABOVE_INT64 = 9_223_372_036_854_775_808.0
+
+    # Returns *number* as an Int64, or nil when it has a fraction or an Int64
+    # cannot hold it. NaN and the infinities fail the range check.
+    private def self.whole_int64(number : Float32 | Float64) : Int64?
+      return unless number >= -FIRST_FLOAT_ABOVE_INT64 && number < FIRST_FLOAT_ABOVE_INT64
+      return unless number == number.trunc
+
+      number.to_i64
     end
 
     private def self.coerce_to_float32(value : JSON::Any) : JSON::Any?
@@ -251,42 +265,102 @@ module Amber::Schema
         # Handle empty string
         return nil if raw.empty?
 
-        # Try parsing with each format
+        zoned_raw = with_utc_zone(raw)
+        if Amber::Support::TextFormats.iso8601_datetime?(zoned_raw, allow_space_separator: true)
+          if time = parse_strict_iso8601(zoned_raw)
+            return JSON::Any.new(format_rfc3339(time)) if time.year >= 1000 && time.year <= 9999
+          end
+          return nil
+        end
+
+        # Try parsing with each non-ISO format, verifying full-string consumption
+        # so trailing garbage or invalid timestamps are never truncated.
+        # One-digit fields such as `1/5/2026` are padded for that check, since
+        # every format writes at least two digits.
+        padded_raw = pad_single_digits(raw)
+        has_iso_t = raw.includes?('T')
         TIME_FORMATS.each do |format|
+          next if !has_iso_t && format.includes?('T')
           begin
             time = Time.parse(raw, format, Time::Location::UTC)
+            # Reject out-of-range offsets such as +2400 accepted by POSIX TZ.
+            next unless time.offset.abs < 86_400
             # Validate the parsed time makes sense (year should be reasonable)
-            # This helps avoid issues like parsing "25-12-2023" as year 0025
-            if time.year >= 1000 && time.year <= 9999
-              # Return the ISO8601 string representation
-              return JSON::Any.new(time.to_rfc3339)
+            # and consumed the entire string without ignoring trailing text.
+            if time.year >= 1000 && time.year <= 9999 && time.to_s(format) == padded_raw
+              return JSON::Any.new(format_rfc3339(time))
             end
-          rescue Time::Format::Error
-            # Continue to next format
-          rescue ArgumentError
-            # Invalid date (e.g., month 25)
+          rescue Time::Format::Error | Time::Error | ArgumentError
             # Continue to next format
           end
         end
 
-        # Try ISO8601 parsing as fallback
-        begin
-          time = Time.parse_iso8601(raw)
-          return JSON::Any.new(time.to_rfc3339)
-        rescue
-          nil
-        end
+        nil
       when Int32, Int64
         # Treat as Unix timestamp
         begin
           time = Time.unix(raw.to_i64)
           JSON::Any.new(time.to_rfc3339)
-        rescue
+        rescue ArgumentError | OverflowError
+          # Outside the years 1 to 9999, or past Int64 once the epoch is added.
           nil
         end
       else
         nil
       end
+    end
+
+    # Returns *text* with the UTC zone added when it is a date and time with no
+    # zone, such as `2026-01-15T10:30:00` or the `2026-01-15T10:30` a browser's
+    # `datetime-local` field sends. Any other text comes back unchanged.
+    private def self.with_utc_zone(text : String) : String
+      is_minute_precision = text.bytesize == "2026-01-15T10:30".bytesize
+      zoned_text = is_minute_precision ? "#{text}:00Z" : "#{text}Z"
+      Amber::Support::TextFormats.iso8601_datetime?(zoned_text, allow_space_separator: true) ? zoned_text : text
+    end
+
+    # Writes each digit that stands alone as two digits: `1/5/2026` becomes
+    # `01/05/2026`.
+    private def self.pad_single_digits(text : String) : String
+      String.build(text.bytesize + 4) do |io|
+        previous_is_digit = false
+        reader = Char::Reader.new(text)
+        while reader.has_next?
+          char = reader.current_char
+          next_char = reader.next_char
+          is_digit = char.ascii_number?
+          io << '0' if is_digit && !previous_is_digit && !next_char.ascii_number?
+          io << char
+          previous_is_digit = is_digit
+        end
+      end
+    end
+
+    private def self.parse_strict_iso8601(raw : String) : Time?
+      Time.parse_rfc3339(raw)
+    rescue Time::Format::Error
+      begin
+        Time.parse_iso8601(raw)
+      rescue Time::Format::Error | Time::Error | ArgumentError
+        nil
+      end
+    rescue Time::Error | ArgumentError
+      nil
+    end
+
+    # Crystal's `Time#to_rfc3339` accepts only 0, 3, 6, or 9 fraction digits.
+    private def self.format_rfc3339(time : Time) : String
+      nanosecond = time.nanosecond
+      return time.to_rfc3339 if nanosecond == 0
+
+      fraction_digits = if nanosecond % 1_000_000 == 0
+                          3
+                        elsif nanosecond % 1_000 == 0
+                          6
+                        else
+                          9
+                        end
+      time.to_rfc3339(fraction_digits: fraction_digits)
     end
 
     private def self.coerce_to_uuid(value : JSON::Any) : JSON::Any?
@@ -325,8 +399,10 @@ module Amber::Schema
     end
 
     private def self.coerce_to_array(value : JSON::Any, element_type : String) : JSON::Any?
+      normalized_element = element_type.lchop("::")
       case raw = value.raw
       when Array
+        return value if normalized_element == "JSON::Any"
         # Already an array, coerce elements
         coerced_elements = [] of JSON::Any
         raw.each do |element|
@@ -354,7 +430,7 @@ module Amber::Schema
           end
         rescue
           # Not valid JSON, try comma-separated values for simple types
-          case element_type
+          case normalized_element
           when "String", "Int32", "Int64", "Float32", "Float64"
             elements = raw.split(',').map(&.strip)
             coerced_elements = [] of JSON::Any
@@ -384,7 +460,7 @@ module Amber::Schema
         raw.each do |key, val|
           key_str = key.to_s
           # Special handling for JSON::Any - don't coerce, just keep as-is
-          if value_type == "JSON::Any"
+          if value_type.lchop("::") == "JSON::Any"
             coerced_hash[key_str] = val.is_a?(JSON::Any) ? val : JSON::Any.new(val)
           elsif coerced = coerce(val, value_type)
             coerced_hash[key_str] = coerced

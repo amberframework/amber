@@ -12,7 +12,7 @@ name: "my_app"
 server:
   host: "localhost"
   port: 3000
-  secret_key_base: "a_long_random_string_at_least_32_characters"
+  secret_key_base: "" # paste the output of: openssl rand -hex 32
 
 session:
   key: "my_app.session"
@@ -42,6 +42,7 @@ The `Amber::Configuration::AppConfig` class holds all configuration sections:
 | `mailer` | `MailerConfig` | Email delivery |
 | `static` | `StaticConfig` | Static file serving |
 | `security_headers` | `SecurityHeadersConfig` | Response headers sent by `Amber::Pipe::SecurityHeaders` |
+| `websockets` | `WebSocketsConfig` | Origins that may open a WebSocket |
 | `secrets` | `Hash(String, String)` | Key-value secret storage |
 
 ### ServerConfig
@@ -113,7 +114,8 @@ drops `-Duse_openssl` from its build scripts, because the flag no longer does
 anything. If its database uses client certificates, which beta.16 served
 only with `-Duse_openssl`, it moves to Grant 0.30.0 for PostgreSQL
 (`sslcert` and `sslkey` on Beryl) or, for MySQL, to crystal-mysql 0.19.0 on
-beta.17 and 0.20.0 on beta.18 (`ssl-cert` and `ssl-key` on Beryl), and
+beta.17, 0.20.0 on beta.18, 0.21.0 on beta.19 and 0.21.1 on beta.20 and beta.21
+(`ssl-cert` and `ssl-key` on Beryl), and
 builds with no flag.
 
 #### Running behind a TLS-terminating proxy
@@ -241,7 +243,7 @@ entry is checked when the settings load or the list is assigned.
 Validation rules:
 - `port` must be between 1 and 65535
 - `process_count` must be at least 1
-- `secret_key_base` must be set in production
+- `secret_key_base` must be set in production, to more than spaces
 - `secret_key_base` should be at least 32 characters when set
 - SSL files must exist when SSL is enabled
 - every `trusted_proxies` entry must be an IP address or CIDR block that does
@@ -426,7 +428,8 @@ Amber::TLS::Backend.bind_listener(server, "0.0.0.0", 2053, key_file, cert_file, 
 server.listen
 ```
 
-`BuildHTTPServer` checks the connection settings, raises the open file
+`BuildHTTPServer` checks the [application secret](#the-application-secret)
+and the connection settings, raises the open file
 limit for `max_connections`, maps the request slot pool, logs the limits,
 and returns the server; one connection limit covers every listener bound
 to it. Each listener holds one connection slot while it waits to accept, so
@@ -661,14 +664,18 @@ ends does not hold the request up: the response is retired at once, the
 fiber's write raises `IO::Error`, and the connection is closed instead of
 serving another request.
 
-On Crystal 1.22 and later, with request slots on or off, `request.body` in an
-HTTP/1.1 handler is an `Amber::Server::RetirableRequestBody`, which wraps the
-body stdlib built and refuses reads once the request has ended. Code that
-branches on the body's type (`is_a?(HTTP::FixedLengthContent)`, say) should
-look at `body.wrapped_body`, which is the stdlib body type:
+On `Amber::Server::BuildHTTPServer` and `Amber::Server#start`, whenever any
+HTTP/1.1 connection timeout is set, which is the default because
+`server.keep_alive_timeout_seconds` defaults to 150, `request.body` in an
+HTTP/1.1 handler is wrapped by `Amber::Server::RequestBodyWithDeadline`; on
+Crystal 1.22 and later, with request slots on or off, that wrapper in turn holds
+an `Amber::Server::RetirableRequestBody`, which wraps the body stdlib built and
+refuses reads once the request has ended. Code that branches on the body's type
+such as `is_a?(HTTP::FixedLengthContent)` should unwrap both layers in order:
 
 ```crystal
 body = context.request.body
+body = body.body if body.is_a?(Amber::Server::RequestBodyWithDeadline)
 body = body.wrapped_body if body.is_a?(Amber::Server::RetirableRequestBody)
 if body.is_a?(HTTP::FixedLengthContent)
   # ...
@@ -894,6 +901,25 @@ pipeline :static do
 end
 ```
 
+### WebSocketsConfig
+
+Which pages may open a WebSocket to the application. A handshake is answered 403, before the upgrade, unless its `Origin` is the application's own (the host and port in `Host`) or one listed here. See the WebSockets guide, "Handshake Origin".
+
+```yaml
+websockets:
+  allowed_origins:
+    - "https://admin.example"
+  origin_required: false
+```
+
+| Property | Type | Default | Description |
+|----------|------|---------|-------------|
+| `allowed_origins` | `Array(String)` | `[]` | Whole origins, as a browser sends them (lowercase, no path), allowed besides the application's own; `"*"` allows every origin. An entry that is not an origin fails the boot |
+| `origin_required` | `Bool` | `false` | Refuse a handshake with no `Origin`. Browsers always send one, so the default accepts clients that are not browsers |
+| `heartbeat_interval_seconds` | `Int32` | `30` | Seconds between heartbeats of a connection, 1 to 30. At each one the server pings the client and closes the connection (code 1008) when its session has ended; with a shared server-side session store this is the longest a connection outlives a sign-out handled by another process. A value outside the range fails the boot |
+
+This section is set in the settings file; it has no environment variable overrides.
+
 ## Environment Variable Overrides
 
 The settings in the table below, and the scalar fields, nested sections and existing `Hash` keys of a registered custom section, can be overridden with an environment variable. Environment variables always take highest priority, overriding both YAML file values and compiled-in defaults. The `static` and `secrets` sections take no environment overrides.
@@ -1045,6 +1071,22 @@ AMBER_STRIPE_CURRENCY=eur            # stripe.currency
 
 Values follow the field's type, as in the built-in pass: a `String` field keeps the text as given (an empty value stays empty), a `Bool` field accepts `true`, `1` or `yes`, a `Float` field accepts any number, and other fields read the value as a plain YAML scalar, so `8080` fills an `Int32`. A nested section that is nil or absent is created when one of its variables is set. A section type nested inside itself takes variables at its first level only. A `Hash` field takes a variable for each key it already has (`AMBER_{SECTION}_{FIELD}_{KEY}`), converted like a field of the Hash's value type; the environment cannot add keys to it. When the file has no such section and the registered default cannot be written as YAML, its `Hash` keys take no variables. Any other field takes its variable whatever the YAML holds there, so a malformed value in the file is replaced, not kept. The section is rebuilt from the YAML it was loaded from, so fields the type does not serialize keep their loaded values. When the file has no such section, it is rebuilt from the registered default: every field whose value is a `String`, `Bool`, integer, float, `Time`, enum, an `Array` or `Hash` of the first four, or a nested section, and every field whose converter defines its own `to_yaml`, keeps the default's value; any other field takes its declared default. A value that does not fit the field's type raises `Amber::Exceptions::ConfigurationError` naming the variable; the value itself is left out of the message.
 
+## The Application Secret
+
+Amber signs and encrypts cookies with `settings.secret_key_base`. Make one with `openssl rand -hex 32` and give every process and host of the app the same value. The highest of these wins, and a blank variable or file value counts as not set:
+
+1. A value assigned in code after the settings load, such as a credential: `Amber.settings.secret_key_base = credentials.secret_key_base`
+2. `AMBER_SERVER_SECRET_KEY_BASE`
+3. `server.secret_key_base` in the settings file
+
+In a flat (V1) settings file, the file's `secret_key_base` wins over the variable. Assigning a blank value with `settings.secret_key_base =` clears the secret, so check that a credential is present before you assign it.
+
+In production the server does not start without a secret, and `Amber::Server::BuildHTTPServer` refuses to build one for a program that binds its own listeners. In every other environment each process makes a random one and logs a warning: sessions end when the process stops.
+
+Assigning `settings.app_config = config` with no secret in `config` keeps the secret configured before. The host, port, process count and TLS files come from `config`.
+
+To change the secret and keep visitors signed in, put the old one in `settings.previous_secrets`. A blank entry there is ignored.
+
 ## Credentials Directory
 
 `Amber::Configuration::CredentialsDirectory` reads a directory with one file per credential, where the file name is the credential name and the file contents are its value. This is the layout systemd's `LoadCredential=` and `LoadCredentialEncrypted=` produce in `$CREDENTIALS_DIRECTORY`. `Amber::Configuration.register_credentials` reads that directory into a typed, registered section.
@@ -1162,7 +1204,7 @@ server:
   port: 3000
   port_reuse: true
   process_count: 4
-  secret_key_base: "use_a_strong_random_string_here_at_least_32_chars"
+  secret_key_base: "" # set AMBER_SERVER_SECRET_KEY_BASE
   ssl:
     key_file: "/etc/ssl/private/app.key"
     cert_file: "/etc/ssl/certs/app.crt"

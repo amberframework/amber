@@ -127,6 +127,16 @@ struct SpecOverrideHashConfig
   end
 end
 
+struct SpecOverrideNullableHashConfig
+  include YAML::Serializable
+
+  property urls : Hash(String, String?) = {"primary" => "https://old.example", "backup" => nil}
+  property tags : Array(String?) = ["alpha", nil]
+
+  def initialize
+  end
+end
+
 struct SpecOverrideQuotingHashConfig
   include YAML::Serializable
 
@@ -486,6 +496,69 @@ module Amber::Configuration
         end
       end
 
+      it "reads true and false spellings of AMBER_MAILER_SMTP_USE_TLS in any letter case" do
+        {"true" => true, "1" => true, "YES" => true, "False" => false, "0" => false, "no" => false}.each do |text, expected|
+          with_env({"AMBER_MAILER_SMTP_USE_TLS" => text}) do
+            config = AppConfig.new
+            config.mailer.smtp.use_tls = !expected
+            EnvOverride.apply_all(config)
+            config.mailer.smtp.use_tls.should eq expected
+          end
+        end
+      end
+
+      it "keeps the earlier use_tls when AMBER_MAILER_SMTP_USE_TLS is blank" do
+        ["", "  "].each do |text|
+          with_env({"AMBER_MAILER_SMTP_USE_TLS" => text}) do
+            config = AppConfig.new
+            EnvOverride.apply_all(config)
+            config.mailer.smtp.use_tls.should be_true
+          end
+        end
+      end
+
+      it "refuses any other AMBER_MAILER_SMTP_USE_TLS" do
+        ["ture", "on", "2"].each do |text|
+          with_env({"AMBER_MAILER_SMTP_USE_TLS" => text}) do
+            expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_MAILER_SMTP_USE_TLS must be true/) do
+              EnvOverride.apply_all(AppConfig.new)
+            end
+          end
+        end
+      end
+
+      it "reads true and false spellings of AMBER_MAILER_SMTP_USE_IMPLICIT_TLS in any letter case" do
+        {"true" => true, "1" => true, "YES" => true, "False" => false, "0" => false, "no" => false}.each do |text, expected|
+          with_env({"AMBER_MAILER_SMTP_USE_IMPLICIT_TLS" => text}) do
+            config = AppConfig.new
+            config.mailer.smtp.use_implicit_tls = !expected
+            EnvOverride.apply_all(config)
+            config.mailer.smtp.use_implicit_tls.should eq expected
+          end
+        end
+      end
+
+      it "keeps the earlier use_implicit_tls when AMBER_MAILER_SMTP_USE_IMPLICIT_TLS is blank" do
+        ["", "  "].each do |text|
+          with_env({"AMBER_MAILER_SMTP_USE_IMPLICIT_TLS" => text}) do
+            config = AppConfig.new
+            config.mailer.smtp.use_implicit_tls = true
+            EnvOverride.apply_all(config)
+            config.mailer.smtp.use_implicit_tls.should be_true
+          end
+        end
+      end
+
+      it "refuses any other AMBER_MAILER_SMTP_USE_IMPLICIT_TLS" do
+        ["ture", "on", "2"].each do |text|
+          with_env({"AMBER_MAILER_SMTP_USE_IMPLICIT_TLS" => text}) do
+            expect_raises(Amber::Exceptions::ConfigurationError, /AMBER_MAILER_SMTP_USE_IMPLICIT_TLS must be true/) do
+              EnvOverride.apply_all(AppConfig.new)
+            end
+          end
+        end
+      end
+
       it "overrides pubsub.adapter from AMBER_PUBSUB_ADAPTER" do
         with_env({"AMBER_PUBSUB_ADAPTER" => "redis"}) do
           config = AppConfig.new
@@ -739,6 +812,31 @@ module Amber::Configuration
             config.custom_configs["spec_override_hash"] = "labels:\n  team: core\n"
             EnvOverride.apply_all(config)
             config.custom(:spec_override_hash, SpecOverrideHashConfig).labels.should eq({"team" => "ops"})
+          end
+        end
+
+        it "overrides Hash(String, String?) keys when the custom section is absent from YAML" do
+          Amber::Configuration.register_custom("spec_override_nullable_hash", SpecOverrideNullableHashConfig.new)
+          vars = {
+            "AMBER_SPEC_OVERRIDE_NULLABLE_HASH_URLS_PRIMARY" => "https://new.example",
+            "AMBER_SPEC_OVERRIDE_NULLABLE_HASH_URLS_EXTRA"   => "https://ignored.example",
+          }
+          with_env(vars) do
+            config = AppConfig.new
+            EnvOverride.apply_all(config)
+            section = config.custom(:spec_override_nullable_hash, SpecOverrideNullableHashConfig)
+            section.urls.should eq({"primary" => "https://new.example", "backup" => nil})
+            section.tags.should eq(["alpha", nil])
+          end
+        end
+
+        it "fills a nil entry in a registered Hash(String, String?) default when absent from YAML" do
+          Amber::Configuration.register_custom("spec_override_nullable_hash_fill", SpecOverrideNullableHashConfig.new)
+          with_env({"AMBER_SPEC_OVERRIDE_NULLABLE_HASH_FILL_URLS_BACKUP" => "https://backup.example"}) do
+            config = AppConfig.new
+            EnvOverride.apply_all(config)
+            section = config.custom(:spec_override_nullable_hash_fill, SpecOverrideNullableHashConfig)
+            section.urls.should eq({"primary" => "https://old.example", "backup" => "https://backup.example"})
           end
         end
 

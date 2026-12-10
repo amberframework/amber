@@ -7,7 +7,17 @@ module Amber::Jobs
   #
   # ## Usage
   #
-  # Configuration is typically set through `Amber::Server.configure`:
+  # `Amber::Jobs.configuration` starts from the `jobs:` section of the
+  # environment's settings file (and its `AMBER_JOBS_*` overrides):
+  #
+  # ```yaml
+  # jobs:
+  #   workers: 2
+  #   queues: [critical, default]
+  #   auto_start: true
+  # ```
+  #
+  # Code can change it afterward, typically through `Amber::Server.configure`:
   #
   # ```
   # Amber::Server.configure do |app|
@@ -59,6 +69,36 @@ module Amber::Jobs
     property? is_auto_start_enabled : Bool = false
 
     def initialize
+    end
+
+    # The `jobs.adapter` names Amber can build from settings. A custom adapter
+    # is set in code with `Amber::Jobs.adapter = ...` instead.
+    LIST_OF_SETTINGS_ADAPTER_NAMES = ["memory"]
+
+    # Builds a configuration from the typed `jobs:` settings section.
+    #
+    # Raises `Amber::Exceptions::ConfigurationError` when a value cannot run:
+    # fewer than one worker, a polling or scheduler interval that is not
+    # positive, or an adapter name Amber does not know.
+    def self.from_settings(jobs_settings : Amber::Configuration::JobsConfig) : self
+      jobs_settings.validate!
+      unless LIST_OF_SETTINGS_ADAPTER_NAMES.includes?(jobs_settings.adapter)
+        raise Amber::Exceptions::ConfigurationError.new(
+          "jobs.adapter #{jobs_settings.adapter.inspect} is unknown; available: " \
+          "#{LIST_OF_SETTINGS_ADAPTER_NAMES.join(", ")}. Set a custom adapter in code " \
+          "with `Amber::Jobs.adapter = ...` and leave jobs.adapter out of the settings."
+        )
+      end
+
+      configuration = new
+      configuration.adapter = jobs_settings.adapter_symbol
+      configuration.list_of_queues = jobs_settings.queues.dup
+      configuration.number_of_workers = jobs_settings.workers
+      configuration.is_work_stealing_enabled = jobs_settings.work_stealing
+      configuration.polling_interval = jobs_settings.polling_interval
+      configuration.scheduler_interval = jobs_settings.scheduler_interval
+      configuration.is_auto_start_enabled = jobs_settings.auto_start
+      configuration
     end
 
     # Convenience setter that accepts an array of strings for queue names.

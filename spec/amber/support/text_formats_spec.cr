@@ -118,4 +118,56 @@ describe Amber::Support::TextFormats do
     elapsed = Time.measure { text_formats.web_address?(hostile_text).should be_false }
     elapsed.should be < 1.second
   end
+
+  describe ".iso_date?" do
+    it "accepts strict YYYY-MM-DD shapes" do
+      text_formats.iso_date?("2026-01-15").should be_true
+    end
+
+    context "at the boundary: exact 10-byte YYYY-MM-DD limits" do
+      it "accepts boundary digit shapes before calendar validation" do
+        text_formats.iso_date?("0000-01-01").should be_true
+        text_formats.iso_date?("9999-12-31").should be_true
+      end
+    end
+
+    context "just past the boundary: trailing garbage or wrong separator" do
+      it "rejects trailing suffixes and non-hyphen separators" do
+        text_formats.iso_date?("2026-01-15garbage").should be_false
+        text_formats.iso_date?("2026-01-15T00:00:00Z").should be_false
+        text_formats.iso_date?("2026/01/15").should be_false
+        text_formats.iso_date?("2026-1-5").should be_false
+      end
+    end
+  end
+
+  describe ".iso8601_datetime?" do
+    it "accepts RFC 3339 and ISO 8601 timestamps with fractional seconds and offsets" do
+      text_formats.iso8601_datetime?("2026-01-15T10:30:00Z").should be_true
+      text_formats.iso8601_datetime?("2026-01-15T10:30:00.123456Z").should be_true
+      text_formats.iso8601_datetime?("2026-01-15T10:30:00+02:00").should be_true
+      text_formats.iso8601_datetime?("2026-01-15T10:30:00+0200").should be_true
+    end
+
+    context "at the boundary: optional space separator and lowercase RFC 3339 markers" do
+      it "accepts space only when allow_space_separator is true" do
+        text_formats.iso8601_datetime?("2026-01-15 10:30:00Z").should be_false
+        text_formats.iso8601_datetime?("2026-01-15 10:30:00Z", allow_space_separator: true).should be_true
+        text_formats.iso8601_datetime?("2026-01-15t10:30:00.5z").should be_true
+      end
+    end
+
+    context "just past the boundary: trailing garbage, out-of-range times/offsets, or missing timezone" do
+      it "rejects trailing suffixes, empty fractions, out-of-range hours/offsets, and malformed offsets" do
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00Zgarbage").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00.Z").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00").should be_false
+        text_formats.iso8601_datetime?("2026-01-15garbage").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T24:00:00Z").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00+24:00").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00+02:60").should be_false
+        text_formats.iso8601_datetime?("2026-01-15T10:30:00+99:99").should be_false
+      end
+    end
+  end
 end

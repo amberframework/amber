@@ -1,5 +1,7 @@
 require "socket"
 require "base64"
+require "./error"
+require "./header_field"
 
 module Amber::Mailer
   # SMTP delivery adapter for sending emails via an SMTP server.
@@ -39,6 +41,8 @@ module Amber::Mailer
   # 8. Send the MIME message
   # 9. Send QUIT
   class SMTPAdapter < DeliveryAdapter
+    Log = ::Log.for(self)
+
     property host : String
     property port : Int32
     property username : String?
@@ -47,6 +51,20 @@ module Amber::Mailer
     property use_implicit_tls : Bool
     property ca_certificates_file : String?
     property helo_domain : String
+
+    # How long to wait for the connection to open.
+    property connect_timeout : Time::Span
+    # How long to wait for each read from the server. RFC 5321, section
+    # 4.5.3.2, recommends five minutes for most replies.
+    property read_timeout : Time::Span
+    # How long to wait for each write to the server.
+    property write_timeout : Time::Span
+
+    # A reply line is at most 512 characters (RFC 5321, section 4.5.3.1.5);
+    # reading one line stops at this many bytes.
+    REPLY_LINE_MAX_BYTES = 4096
+    # The most lines read for one reply.
+    REPLY_MAX_LINES = 256
 
     def initialize(
       @host : String = "localhost",
@@ -57,6 +75,9 @@ module Amber::Mailer
       @helo_domain : String = "localhost",
       @use_implicit_tls : Bool = false,
       @ca_certificates_file : String? = nil,
+      @connect_timeout : Time::Span = 30.seconds,
+      @read_timeout : Time::Span = 5.minutes,
+      @write_timeout : Time::Span = 5.minutes,
     )
     end
 
@@ -73,8 +94,24 @@ module Amber::Mailer
         end
       {% end %}
 
+      # Everything written to the server is checked before the connection
+      # opens: an address, a HELO domain or a header that would end its line
+      # fails the delivery with nothing sent.
+      if refusal = email.delivery_refusal
+        return refusal
+      end
       begin
-        socket = TCPSocket.new(@host, @port)
+        helo_domain = HeaderField.require_helo_domain(@helo_domain)
+        envelope = email.envelope
+        mime_message = with_crlf_line_endings(email.to_mime)
+      rescue ex : InvalidEmailError
+        return DeliveryResult.new(is_successful: false, error: "Email was not sent: #{ex.message}")
+      end
+
+      begin
+        socket = TCPSocket.new(@host, @port, connect_timeout: @connect_timeout)
+        socket.read_timeout = @read_timeout
+        socket.write_timeout = @write_timeout
       rescue ex : Socket::ConnectError
         return DeliveryResult.new(is_successful: false, error: "SMTP connection failed: #{ex.message}")
       rescue ex : Socket::Error
@@ -91,7 +128,7 @@ module Amber::Mailer
         read_response(io, expected_code: 220)
 
         # Send EHLO
-        send_command(io, "EHLO #{@helo_domain}", expected_code: 250)
+        send_command(io, "EHLO #{helo_domain}", expected_code: 250)
 
         # Upgrade to TLS if requested
         if @use_tls && !@use_implicit_tls
@@ -99,7 +136,7 @@ module Amber::Mailer
           io = start_tls(socket)
 
           # Re-send EHLO after TLS upgrade
-          send_command(io, "EHLO #{@helo_domain}", expected_code: 250)
+          send_command(io, "EHLO #{helo_domain}", expected_code: 250)
         end
 
         # Authenticate if credentials are provided
@@ -110,16 +147,15 @@ module Amber::Mailer
         end
 
         # Send envelope
-        send_command(io, "MAIL FROM:<#{email.from}>", expected_code: 250)
+        send_command(io, "MAIL FROM:<#{envelope.sender}>", expected_code: 250)
 
-        email.all_recipients.each do |recipient|
-          send_command(io, "RCPT TO:<#{recipient}>", expected_code: 250)
+        envelope.list_of_recipients.each do |recipient_address|
+          send_command(io, "RCPT TO:<#{recipient_address}>", expected_code: 250)
         end
 
         # Send message data
         send_command(io, "DATA", expected_code: 354)
 
-        mime_message = email.to_mime
         io << dot_stuffed(mime_message)
         # Ensure the message ends with CRLF.CRLF
         unless mime_message.ends_with?("\r\n")
@@ -127,8 +163,9 @@ module Amber::Mailer
         end
         send_command(io, ".", expected_code: 250)
 
-        # Quit
-        send_command(io, "QUIT", expected_code: 221)
+        # The server accepted the message with its 250 reply to the end of
+        # DATA, so the delivery succeeded whatever happens to QUIT.
+        quit(io)
 
         DeliveryResult.new(is_successful: true)
       rescue ex : SMTPError
@@ -160,6 +197,20 @@ module Amber::Mailer
       end
     end
 
+    # Says goodbye. A server that answers QUIT with an error, or closes the
+    # connection first, has still accepted the message.
+    private def quit(io : IO) : Nil
+      send_command(io, "QUIT", expected_code: 221)
+    rescue ex : SMTPError | IO::Error
+      Log.debug { "SMTP QUIT after an accepted message did not complete: #{ex.message}" }
+    end
+
+    # Every line break in *message* (CRLF, a lone LF or a lone CR) as CRLF,
+    # the only line break SMTP DATA carries (RFC 5321, section 2.3.8).
+    private def with_crlf_line_endings(message : String) : String
+      message.gsub(/\r\n|\r|\n/, "\r\n")
+    end
+
     # Starts TLS 1.3 over *socket*, verifying the server's certificate
     # against `host`.
     private def start_tls(socket : TCPSocket) : IO
@@ -182,25 +233,46 @@ module Amber::Mailer
       read_response(io, expected_code: expected_code)
     end
 
-    # Reads a response from the SMTP server.
+    # Reads one reply from the SMTP server (RFC 5321, section 4.2).
     #
-    # Handles multi-line responses (lines with a dash continuation character)
-    # and verifies the response code matches the expected value.
+    # A reply is one or more lines. Each line is a three-digit code, then
+    # `-` when more lines follow or a space when it is the last line, then
+    # optional text. The last line may also be the three digits alone, as in
+    # `250`.
     #
-    # Raises `SMTPError` if the response code does not match the expected code.
+    # Raises `SMTPError` when the server closes the connection, sends a line
+    # that is not a reply line or is longer than `REPLY_LINE_MAX_BYTES`,
+    # sends more than `REPLY_MAX_LINES` lines, or
+    # replies with a code other than *expected_code*. A server that stops
+    # answering raises `IO::TimeoutError` after `read_timeout`.
     private def read_response(io : IO, expected_code : Int32) : String
+      response_code : Int32? = nil
       response = String.build do |buffer|
+        line_count = 0
         loop do
-          line = io.gets
-          raise SMTPError.new("SMTP server closed connection unexpectedly") if line.nil?
+          raw_line = io.gets(REPLY_LINE_MAX_BYTES, chomp: false)
+          raise SMTPError.new("SMTP server closed connection unexpectedly") if raw_line.nil?
+          # A line that fills the limit without ending is refused whole; read
+          # in pieces, its tail would pass for the next reply line.
+          if raw_line.bytesize >= REPLY_LINE_MAX_BYTES && !raw_line.ends_with?('\n')
+            raise SMTPError.new("SMTP reply line is longer than #{REPLY_LINE_MAX_BYTES} bytes")
+          end
+          line = raw_line.chomp
+          line_count += 1
+          raise SMTPError.new("SMTP reply has more than #{REPLY_MAX_LINES} lines") if line_count > REPLY_MAX_LINES
           buffer << line << "\n"
 
-          # SMTP multi-line responses use "XXX-" format; last line uses "XXX "
-          break if line.size >= 4 && line[3]? == ' '
+          separator = line[3]?
+          code = line.size >= 3 ? line[0, 3].to_i?(strict: true) : nil
+          unless code && code >= 100 && (separator.nil? || separator == ' ' || separator == '-')
+            raise SMTPError.new("SMTP reply line is malformed: #{line[0, 80].inspect}")
+          end
+
+          response_code = code
+          break unless separator == '-'
         end
       end
 
-      response_code = response[0, 3].to_i?
       unless response_code == expected_code
         raise SMTPError.new("Expected SMTP response #{expected_code}, got: #{response.strip}")
       end
@@ -210,6 +282,6 @@ module Amber::Mailer
   end
 
   # Raised when an SMTP protocol error occurs during email delivery.
-  class SMTPError < Exception
+  class SMTPError < Error
   end
 end

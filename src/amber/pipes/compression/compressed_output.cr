@@ -35,7 +35,33 @@ module Amber
         @held_size = 0
         @closed = false
 
+        # Where a compressor writes. It passes everything to the response's
+        # output until the response is abandoned, and drops it from then on,
+        # so an abandoned compressor can be closed (which frees its tables)
+        # without a byte of its stream reaching the client.
+        private class CompressorDestination < IO
+          property? is_discarding = false
+
+          def initialize(@io : IO)
+          end
+
+          def read(slice : Bytes) : NoReturn
+            raise NotImplementedError.new("read")
+          end
+
+          def write(slice : Bytes) : Nil
+            @io.write(slice) unless is_discarding?
+          end
+
+          def flush : Nil
+            @io.flush unless is_discarding?
+          end
+        end
+
+        @compressor_destination : CompressorDestination
+
         def initialize(@io : IO, @context : HTTP::Server::Context, @level : Int32, @brotli_quality : Int32?)
+          @compressor_destination = CompressorDestination.new(@io)
         end
 
         def read(slice : Bytes) : NoReturn
@@ -94,6 +120,24 @@ module Amber
           @closed
         end
 
+        # Ends the output without sending anything more: what it held back is
+        # dropped, and a compressor it had chosen is closed into nothing, so
+        # its tables are freed now and not when the collector finds them. The
+        # response's own output stays open for the page that replaces the
+        # abandoned body (see `UnsentResponseBody.discard`).
+        def abandon : Nil
+          return if @closed
+          @closed = true
+          @is_decided = true
+          @held_size = 0
+          compressor = @compressor
+          return unless compressor
+
+          @compressor_destination.is_discarding = true
+          compressor.close
+          @compressor = nil
+        end
+
         private def hold_back(slice : Bytes) : Nil
           @held_back = Bytes.new(MINIMUM_COMPRESSED_BYTES) if @held_back.empty?
           (@held_back + @held_size).copy_from(slice)
@@ -123,18 +167,18 @@ module Amber
           list_of_offered = brotli_quality ? OFFERED_WITH_BROTLI : OFFERED_WITHOUT_BROTLI
           case ContentCoding.choose(@context.request.headers, list_of_offered)
           when "br"
-            @compressor = ::Mica::Brotli::Writer.new(@io, quality: brotli_quality || DEFAULT_BROTLI_QUALITY)
+            @compressor = ::Mica::Brotli::Writer.new(@compressor_destination, quality: brotli_quality || DEFAULT_BROTLI_QUALITY)
             response.headers["Content-Encoding"] = "br"
           when "gzip"
             # No header fields: the modification time is 0 ("no time stamp",
             # RFC 1952), so the same body always compresses to the same bytes.
-            @compressor = ::Mica::Gzip::Writer.new(@io, level: @level)
+            @compressor = ::Mica::Gzip::Writer.new(@compressor_destination, level: @level)
             response.headers["Content-Encoding"] = "gzip"
           when "deflate"
             @compressor = if ZLIB_FRAMED_DEFLATE
-                            ::Mica::Zlib::Writer.new(@io, level: @level)
+                            ::Mica::Zlib::Writer.new(@compressor_destination, level: @level)
                           else
-                            ::Mica::Deflate::Writer.new(@io, level: @level)
+                            ::Mica::Deflate::Writer.new(@compressor_destination, level: @level)
                           end
             response.headers["Content-Encoding"] = "deflate"
           else

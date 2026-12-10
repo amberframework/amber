@@ -6,7 +6,7 @@ module Amber::Schema::Validator
     @allowed_string_representations : Array(String)
     @enum_type : String
 
-    def initialize(@field_name : String, allowed_values : Array(String) | Array(Int32) | Array(Float64))
+    def initialize(@field_name : String, allowed_values : Array(String) | Array(Int32) | Array(Int64) | Array(Float64))
       if allowed_values.empty?
         raise ArgumentError.new("Enum validator requires at least one allowed value")
       end
@@ -21,8 +21,8 @@ module Amber::Schema::Validator
       @enum_type = case allowed_values
                    when Array(String)
                      "String"
-                   when Array(Int32)
-                     "Int32"
+                   when Array(Int32), Array(Int64)
+                     "Int64"
                    when Array(Float64)
                      "Float64"
                    else
@@ -55,7 +55,7 @@ module Amber::Schema::Validator
         # For string enums, allow type coercion - convert incoming value to string and compare
         value_as_string = extract_value(value).to_s
         @allowed_string_representations.includes?(value_as_string)
-      when "Int32", "Float64"
+      when "Int64", "Float64"
         # For numeric enums, be strict about types - only allow exact type matches
         extracted_value = extract_value(value)
 
@@ -64,9 +64,7 @@ module Amber::Schema::Validator
 
           # Strict type and value comparison for numeric enums
           case {extracted_value, allowed_extracted}
-          when {Int32, Int32}, {Int64, Int64}
-            extracted_value == allowed_extracted
-          when {Float32, Float32}, {Float64, Float64}
+          when {Int64, Int64}, {Float64, Float64}
             extracted_value == allowed_extracted
           else
             false
@@ -84,7 +82,7 @@ module Amber::Schema::Validator
       when String
         value.as_s
       when Int32, Int64
-        value.as_i
+        value.as_i64
       when Float32, Float64
         value.as_f
       when Bool

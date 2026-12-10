@@ -43,11 +43,17 @@ declare receives `406 Response Not Acceptable`.
 The `Accept` header is read as RFC 9110 describes: each declared format takes
 its quality (`q`) from the most specific media range that names it
 (`application/json` before `application/*` before `*/*`), a format with `q=0`
-is refused, and the declared format with the highest quality answers. On a
-tie, a type the client names outright wins, then the one listed first in the
-header, then the one declared first in the block. When the header accepts
-none of the declared formats, the answer is `406`. Without an `Accept` header,
-or with `*/*`, the first declared format answers.
+is refused, and the declared format with the highest quality answers. A range
+with the parameters a format is sent with, such as
+`application/json;charset=utf-8` for `json`, is the most specific match for
+that format. A range with a parameter the format lacks, such as
+`text/html;level=1`, yields to the bare type, `type/*` and `*/*`, and applies
+only when nothing else matches. On a tie, a type the client names outright
+wins, then a `type/*` range over `*/*`, then the one listed first in the
+header, then the one declared first in the block. A malformed `q` value counts
+as a refusal, and a partial type name such as `json` matches nothing. When the
+header accepts none of the declared formats, the answer is `406`. Without an
+`Accept` header, or with `*/*`, the first declared format answers.
 
 Keep format-specific rendering close to its normal source: ECR in `src/views/`,
 short JSON or Markdown serialization in the controller, and reusable document
@@ -61,6 +67,8 @@ Generate HTML form elements with automatic CSRF token inclusion and method overr
 ### form_for
 
 Generates a `<form>` tag with automatic CSRF token inclusion. For non-GET/POST methods (PUT, PATCH, DELETE), a hidden `_method` field is emitted.
+
+Amber reads that field from a body sent with a `Content-Length`, as browsers send it: up to `params.max_form_body_bytes` for a URL-encoded form and up to `params.max_multipart_restore_bytes` (both 8 MiB by default) for a multipart form. A form that uploads more names its method in the query string as well, `form_for("/photos/1?_method=PATCH", method: "PATCH")`, or the app raises `params.max_multipart_restore_bytes`.
 
 ```crystal
 form_for("/users", method: "POST") { "<input />" }
@@ -77,10 +85,34 @@ form_for("/users/1", method: "PATCH") { "<input />" }
 #    </form>
 ```
 
-In an ECR template:
+In an ECR template, keep `form_for` and its string-returning block inside a
+single `<%= ... %>` expression, because Crystal's ECR cannot split a block
+across separate `<%= ... %>` and `<% ... %>` tags:
 
 ```ecr
-<%= form_for("/users", method: "POST") { %>
+<%= form_for("/users", method: "POST") do
+  String.build do |html|
+    html << %(<div class="form-group">)
+    html << label("name")
+    html << text_field("name", class: "form-control")
+    html << "</div>"
+    html << %(<div class="form-group">)
+    html << label("email")
+    html << email_field("email", class: "form-control")
+    html << "</div>"
+    html << submit_button("Create User", class: "btn btn-primary")
+  end
+end %>
+```
+
+To write standard HTML markup directly inside an ECR template, emit `<form>`
+and `<%= csrf_tag %>` alongside the input helpers; for `PUT`, `PATCH`, or
+`DELETE` actions, also include `<%= hidden_field("_method", "PATCH") %>` since
+`form_for` emits `_method` automatically while raw `<form>` does not:
+
+```ecr
+<form action="/users" method="POST">
+  <%= csrf_tag %>
   <div class="form-group">
     <%= label("name") %>
     <%= text_field("name", class: "form-control") %>
@@ -90,7 +122,7 @@ In an ECR template:
     <%= email_field("email", class: "form-control") %>
   </div>
   <%= submit_button("Create User", class: "btn btn-primary") %>
-<% } %>
+</form>
 ```
 
 ### Input Fields
@@ -503,13 +535,14 @@ All helpers are available directly in ECR templates because they are included in
 
   <h1>Users (<%= pluralize(@users.size, "user") %>)</h1>
 
-  <%= form_for("/users", method: "POST") { %>
+  <form action="/users" method="POST">
+    <%= csrf_tag %>
     <%= label("name") %>
     <%= text_field("name", class: "form-control") %>
     <%= label("email") %>
     <%= email_field("email", class: "form-control") %>
     <%= submit_button("Create", class: "btn btn-primary") %>
-  <% } %>
+  </form>
 
   <p>Total sales: <%= number_to_currency(@total_sales) %></p>
   <p>Disk usage: <%= number_to_human_size(@disk_bytes) %></p>

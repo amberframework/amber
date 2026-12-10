@@ -22,11 +22,49 @@ module Amber::Router::Parsers
     # copied). The caller deletes the copy when the request finishes, as
     # `Amber::Router::Params#delete_uploaded_files` does.
     def self.parse(request : HTTP::Request, budget : ParamBudget = request.param_budget) : Tuple(Types::Params, Types::Files, ::File?)
+      multipart_params, _entries, files, body_copy = parse_with_entries(request, budget)
+      {multipart_params, files, body_copy}
+    end
+
+    # Parses a multipart body like `.parse`, also returning every field entry
+    # in arrival order as `HTTP::Params` so repeated keys such as `tags[]` are
+    # preserved alongside the single-value `Types::Params` view.
+    def self.parse_with_entries(request : HTTP::Request, budget : ParamBudget = request.param_budget) : Tuple(Types::Params, HTTP::Params, Types::Files, ::File?)
+      body_copy = copy_body_for_restore(request, budget.limits)
+
+      begin
+        multipart_params, multipart_entries, files = parse_parts_with_entries(request, budget)
+      rescue ex
+        Amber::Router::File.discard(body_copy) if body_copy
+        raise ex
+      end
+
+      if body_copy && request.body.same?(body_copy)
+        body_copy.rewind
+      end
+      {multipart_params, multipart_entries, files, body_copy}
+    end
+
+    # :nodoc:
+    # Parses `request.body` from where it stands, copying nothing but the
+    # uploaded files, and returns the fields and the files. When a limit
+    # trips, the tempfiles already written are removed.
+    def self.parse_parts(request : HTTP::Request, budget : ParamBudget) : Tuple(Types::Params, Types::Files)
+      multipart_params, _entries, files = parse_parts_with_entries(request, budget)
+      {multipart_params, files}
+    end
+
+    # :nodoc:
+    # Parses `request.body` from where it stands, returning both the collapsed
+    # `Types::Params` hash and the full multi-value `HTTP::Params` entries.
+    def self.parse_parts_with_entries(request : HTTP::Request, budget : ParamBudget) : Tuple(Types::Params, HTTP::Params, Types::Files)
       multipart_params = Types::Params.new
+      # `HTTP::Params#add` drops an earlier empty value, so the values are
+      # gathered here: `tags[]=` then `tags[]=ruby` keeps both.
+      values_by_name = {} of String => Array(String)
       files = Types::Files.new
       list_of_created_files = [] of Amber::Router::File
       limits = budget.limits
-      body_copy = copy_body_for_restore(request, limits)
 
       begin
         each_part(request, limits) do |upload|
@@ -40,21 +78,19 @@ module Amber::Router::Parsers
             end
             files[upload.name] = uploaded
           else
-            multipart_params[upload.name] = budget.read_value(upload.body)
+            field_value = budget.read_value(upload.body)
+            multipart_params[upload.name] = field_value
+            values_by_name.put_if_absent(upload.name) { [] of String } << field_value
           end
         end
       rescue ex
         delete_all(list_of_created_files)
-        Amber::Router::File.discard(body_copy) if body_copy
         raise ex
       end
-
-      if body_copy && request.body.same?(body_copy)
-        body_copy.rewind
-      end
-      {multipart_params, files, body_copy}
+      {multipart_params, HTTP::Params.new(values_by_name), files}
     end
 
+    # :nodoc:
     # Copies the request body to a tempfile and points the request at it,
     # when its declared `Content-Length` is within both
     # `max_multipart_restore_bytes` and `max_multipart_body_bytes`. Returns
@@ -65,14 +101,14 @@ module Amber::Router::Parsers
     # `request.body`) is then parsed from the copy followed by the rest of
     # the original body, and stays drained afterwards; the copy is still
     # returned, so it is deleted with the uploads.
-    private def self.copy_body_for_restore(request : HTTP::Request, limits : Amber::Configuration::ParamsConfig) : ::File?
+    def self.copy_body_for_restore(request : HTTP::Request, limits : Amber::Configuration::ParamsConfig) : ::File?
       body = request.body
       return unless body
 
       restore_limit = limits.max_multipart_restore_bytes
       return unless restore_limit > 0
 
-      declared_length = declared_content_length(request)
+      declared_length = request.declared_content_length
       return unless declared_length
       return if declared_length == 0
       return if declared_length > restore_limit || declared_length > limits.max_multipart_body_bytes
@@ -96,18 +132,6 @@ module Amber::Router::Parsers
 
       request.body = body_copy
       body_copy
-    end
-
-    # The request's `Content-Length` as a non-negative number, or nil when it
-    # is missing or not a number.
-    private def self.declared_content_length(request : HTTP::Request) : Int64?
-      header_value = request.headers["Content-Length"]?
-      return unless header_value
-
-      declared_length = header_value.to_i64?
-      return unless declared_length
-      return if declared_length < 0
-      declared_length
     end
 
     # Deletes every tempfile in *list_of_files*. One that cannot be deleted

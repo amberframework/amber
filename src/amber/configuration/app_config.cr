@@ -21,11 +21,17 @@ module Amber::Configuration
     @[YAML::Field(key: "logging")]
     property logging : LoggingConfig = LoggingConfig.new
 
-    @[YAML::Field(key: "jobs")]
+    @[YAML::Field(key: "jobs", presence: true)]
     property jobs : JobsConfig = JobsConfig.new
 
-    @[YAML::Field(key: "mailer")]
+    @[YAML::Field(ignore: true)]
+    @jobs_present : Bool = false
+
+    @[YAML::Field(key: "mailer", presence: true)]
     property mailer : MailerConfig = MailerConfig.new
+
+    @[YAML::Field(ignore: true)]
+    @mailer_present : Bool = false
 
     @[YAML::Field(key: "static")]
     property static : StaticConfig = StaticConfig.new
@@ -35,6 +41,9 @@ module Amber::Configuration
 
     @[YAML::Field(key: "security_headers")]
     property security_headers : SecurityHeadersConfig = SecurityHeadersConfig.new
+
+    @[YAML::Field(key: "websockets")]
+    property websockets : WebSocketsConfig = WebSocketsConfig.new
 
     @[YAML::Field(key: "secrets")]
     property secrets : Hash(String, String) = {} of String => String
@@ -62,6 +71,18 @@ module Amber::Configuration
     end
 
     def initialize
+    end
+
+    # Returns true when this config says how to run jobs: its YAML had a
+    # `jobs:` section, or code changed `jobs` from the defaults.
+    def has_jobs_settings? : Bool
+      @jobs_present || jobs != JobsConfig.new
+    end
+
+    # Returns true when this config says how to send mail: its YAML had a
+    # `mailer:` section, or code changed `mailer` from the defaults.
+    def has_mailer_settings? : Bool
+      @mailer_present || mailer != MailerConfig.new
     end
 
     # Retrieve a registered custom configuration section by key and type.
@@ -131,6 +152,12 @@ module Amber::Configuration
 
       begin
         security_headers.validate!
+      rescue ex : Amber::Exceptions::ConfigurationError
+        list_of_errors.concat(ex.list_of_errors)
+      end
+
+      begin
+        websockets.validate!
       rescue ex : Amber::Exceptions::ConfigurationError
         list_of_errors.concat(ex.list_of_errors)
       end
