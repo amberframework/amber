@@ -1,4 +1,5 @@
 require "../../../spec_helper"
+require "log/spec"
 
 # A sign-out kept in a shared adapter is read by servers whose clocks differ
 # from the sign-out server's by up to CLOCK_SKEW_SECONDS, so the entry lasts
@@ -12,6 +13,7 @@ private LEFT    = 100
 # `current_time` reports it only when *reports_its_time* is set.
 private class ClockedSessionAdapter < Amber::Adapters::SessionAdapter
   property clock : Time
+  getter list_of_expire_seconds = [] of Int32
 
   @data_of_session = {} of String => Hash(String, String)
   @expiry_of_session = {} of String => Time
@@ -62,6 +64,7 @@ private class ClockedSessionAdapter < Amber::Adapters::SessionAdapter
   end
 
   def expire(session_id : String, seconds : Int32) : Nil
+    @list_of_expire_seconds << seconds
     @expiry_of_session[session_id] = @clock + seconds.seconds
   end
 
@@ -183,24 +186,75 @@ end
 private CAPPED_ENTRY_SECONDS = LEFT + 1 + 3 * SKEW
 
 describe "a sign-out kept in a shared adapter whose store clock runs far behind" do
+  now = Time.unix(Time.utc.to_unix)
+  # Each case: the store's clock, and the sign-out server's clock.
   {
-    "at the cap: the sign-out server 2 * CLOCK_SKEW_SECONDS ahead of the store"                  => (2 * SKEW).seconds,
-    "one step outside: the sign-out server 2 * CLOCK_SKEW_SECONDS + 1 ahead of the store"        => (2 * SKEW + 1).seconds,
-    "far outside: the store reports the Unix epoch while the sign-out server reads the time now" => Time.utc - Time::UNIX_EPOCH,
-    "far outside: the store reports a time before the year 1900"                                 => 4_000_000_000.seconds,
-  }.each_with_index do |(case_name, sign_out_server_lead), index|
+    "at the cap: the sign-out server 2 * CLOCK_SKEW_SECONDS ahead of the store"           => {now, now + (2 * SKEW).seconds},
+    "one step outside: the sign-out server 2 * CLOCK_SKEW_SECONDS + 1 ahead of the store" => {now, now + (2 * SKEW + 1).seconds},
+    "far outside: the store reports the Unix epoch"                                       => {Time::UNIX_EPOCH, now},
+    "far outside: the store reports a time before the year 1900"                          => {now - 4_000_000_000.seconds, now},
+  }.each_with_index do |(case_name, clocks), index|
     it "keeps the entry for at most the padded life plus CLOCK_SKEW_SECONDS, #{case_name}" do
-      store_now = case_name.starts_with?("far") ? Time.unix(Time.utc.to_unix) - sign_out_server_lead : Time.unix(Time.utc.to_unix)
+      store_now, sign_out_now = clocks
       adapter = ClockedSessionAdapter.new(store_now, reports_its_time: true)
       adapter_name = "clock_skew_store_behind_#{index}"
       Amber::Adapters::AdapterFactory.register_session_adapter(adapter_name) { adapter.as(Amber::Adapters::SessionAdapter) }
-      signed_out_copy(adapter_name, Time.unix((store_now + sign_out_server_lead).to_unix))
+      signed_out_copy(adapter_name, sign_out_now)
       entry = "amber.revoked_session:skewed-#{adapter_name}"
 
       adapter.clock = store_now + (CAPPED_ENTRY_SECONDS - 1).seconds
       adapter.exists?(entry, "revoked").should be_true
       adapter.clock = store_now + CAPPED_ENTRY_SECONDS.seconds
       adapter.exists?(entry, "revoked").should be_false
+    end
+  end
+end
+
+# The time to live a shared list hands its adapter for *seconds*, with the
+# store clock *store_clock_offset* from this server's, or no store clock.
+private def shared_entry_seconds_for(seconds : Int32, store_clock_offset : Time::Span?, name : String) : Int32
+  now = Time.unix(Time.utc.to_unix)
+  store_now = store_clock_offset ? now + store_clock_offset : now
+  adapter = ClockedSessionAdapter.new(store_now, reports_its_time: !store_clock_offset.nil?)
+  Amber::Adapters::AdapterFactory.register_session_adapter(name) { adapter.as(Amber::Adapters::SessionAdapter) }
+  Amber::Router::Session::RevokedSessionList.new(name).revoke("long-lived", seconds, now)
+  adapter.list_of_expire_seconds.last
+end
+
+describe "a shared revocation entry for the longest remaining life" do
+  largest_unpadded = Int32::MAX - 2 * SKEW
+
+  {"with no store clock" => nil, "with a store clock equal to this server's" => 0.seconds}.each_with_index do |(case_name, offset), index|
+    context case_name do
+      it "is Int32::MAX at the boundary: a remaining life of Int32::MAX - 2 * CLOCK_SKEW_SECONDS" do
+        shared_entry_seconds_for(largest_unpadded, offset, "int32_edge_#{index}").should eq(Int32::MAX)
+      end
+
+      it "stays Int32::MAX one step outside, and at a remaining life of Int32::MAX, without overflowing" do
+        shared_entry_seconds_for(largest_unpadded + 1, offset, "int32_past_#{index}").should eq(Int32::MAX)
+        shared_entry_seconds_for(Int32::MAX, offset, "int32_top_#{index}").should eq(Int32::MAX)
+      end
+    end
+  end
+end
+
+describe "the warning about a store clock away from this server's" do
+  {
+    "at the boundary: the store CLOCK_SKEW_SECONDS ahead"       => {SKEW, false},
+    "at the boundary: the store CLOCK_SKEW_SECONDS behind"      => {-SKEW, false},
+    "one step outside: the store CLOCK_SKEW_SECONDS + 1 ahead"  => {SKEW + 1, true},
+    "one step outside: the store CLOCK_SKEW_SECONDS + 1 behind" => {-(SKEW + 1), true},
+  }.each_with_index do |(case_name, expectation), index|
+    offset_seconds, warns = expectation
+    it "#{warns ? "is" : "is not"} logged, #{case_name}" do
+      Log.capture("amber.router.session.revoked_session_list") do |logs|
+        shared_entry_seconds_for(LEFT, offset_seconds.seconds, "clock_warning_#{index}")
+        if warns
+          logs.check(:warn, "The session store's clock is #{offset_seconds} s from this server's; keep every server and the store within #{SKEW} s of each other.")
+        else
+          logs.empty
+        end
+      end
     end
   end
 end
