@@ -2,6 +2,7 @@ require "json"
 require "./comment"
 require "./issue"
 require "./pull_request"
+require "./workflow_run"
 
 module Contributing
   module Github
@@ -15,8 +16,15 @@ module Contributing
       getter issue : Issue? = nil
       getter comment : Comment? = nil
       getter pull_request : PullRequest? = nil
+      getter workflow_run : WorkflowRun? = nil
 
-      def initialize(@action : String = "", @issue : Issue? = nil, @comment : Comment? = nil, @pull_request : PullRequest? = nil)
+      def initialize(
+        @action : String = "",
+        @issue : Issue? = nil,
+        @comment : Comment? = nil,
+        @pull_request : PullRequest? = nil,
+        @workflow_run : WorkflowRun? = nil,
+      )
       end
     end
   end

@@ -1,3 +1,5 @@
+Replaced in part by 0005: pull request events now reach the job in two steps, not through `pull_request_target`.
+
 # 0001. The contributor-process statuses are information, set by a workflow that runs v2-dev's code
 
 Date: 2026-12-08. Pull request: the one that adds `.github/workflows/contributor-process.yml`. Issue: None (the project lead's request of 2026-12-08 to automate the contributor process).
