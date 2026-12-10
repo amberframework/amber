@@ -153,7 +153,7 @@ describe Amber::Router::Router do
     end
   end
 
-  describe "#match for a request over a real connection, an action behind a filter" do
+  describe "over a real connection, an action behind a filter" do
     port = start_empty_segment_server
 
     it "runs the filter for the canonical path" do

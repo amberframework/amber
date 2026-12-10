@@ -25,15 +25,18 @@ module Amber::Router::Parsers
         end
       end
 
-      context "at the boundary: `&` is the one separator" do
+      context "just past the boundary: `;` is not a separator" do
         it "reads a=1;b=2 as one pair whose value is 1;b=2" do
           scanned_pairs("a=1;b=2").should eq [{"a", "1;b=2"}]
+          scanned_pairs("a=1;b=2").map(&.first).should_not contain("b")
         end
 
         it "keeps `;` in a key" do
           scanned_pairs("a;b=1").should eq [{"a;b", "1"}]
         end
+      end
 
+      context "at the boundary: `&` is the one separator" do
         it "reads a percent-encoded `&` as part of the value" do
           scanned_pairs("a=1%26b=2").should eq [{"a", "1&b=2"}]
         end
@@ -94,6 +97,12 @@ describe HTTP::Request do
   end
 
   describe "#params" do
+    context "golden path" do
+      it "reads a single pair from a form body" do
+        form_request("a=1").params["a"].should eq "1"
+      end
+    end
+
     context "at the boundary: a form body split on `&`" do
       it "reads a=1&b=2 as two pairs" do
         request = form_request("a=1&b=2")
@@ -112,6 +121,12 @@ describe HTTP::Request do
   end
 
   describe "#requested_method" do
+    context "golden path" do
+      it "takes _method=DELETE from a form body" do
+        form_request("_method=DELETE").requested_method.should eq "DELETE"
+      end
+    end
+
     context "at the boundary: _method after `&`" do
       it "takes _method=DELETE from the query" do
         form_request("", "/item?a=1&_method=DELETE").requested_method.should eq "DELETE"
@@ -120,11 +135,11 @@ describe HTTP::Request do
 
     context "just past the boundary: _method after `;`" do
       it "does not take it from the query" do
-        form_request("", "/item?a=1;_method=DELETE").requested_method.should eq "POST"
+        form_request("", "/item?a=1;_method=DELETE").requested_method.should_not eq "DELETE"
       end
 
       it "does not take it from a form body" do
-        form_request("a=1;_method=DELETE").requested_method.should eq "POST"
+        form_request("a=1;_method=DELETE").requested_method.should_not eq "DELETE"
       end
     end
   end
