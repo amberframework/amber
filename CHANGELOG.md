@@ -68,7 +68,7 @@
   signed or encrypted cookie the app set before upgrading reads as missing
   until the app sets it again. An app with `session.store: adapter` on a
   persistent store (Redis) may clear its existing session keys at the
-  upgrade: no cookie reaches them any more, and under beta.21 an entry
+  upgrade: no cookie reaches them anymore, and under beta.21 an entry
   written with `session.expires: 0` had no time to live.
 - A `previous_secrets` entry shorter than 32 bytes stops the server: remove
   it, or replace it with the full secret it stood for.
