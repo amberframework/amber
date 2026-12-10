@@ -48,11 +48,18 @@ module Amber::HTTP2
         return raw_body.read_remaining == 0 if raw_body.is_a?(IO::Sized)
         return false if raw_body.is_a?(::HTTP::UnknownLengthContent)
         read_raw(Bytes.new(1)) == 0
-      rescue error
+      rescue error : IO::Error # `read_raw` raises only `Client::Error`, an `IO::Error`
         Log.debug { "HTTP/1.1 client: the end of the body could not be read: #{error.message}" }
         false
       end
 
+      # Reads the raw body. A read that raises closes the session, and the
+      # error it raises is raised again on every later read: a client error
+      # as it is, a transport failure as `ConnectionLostError`, and a body the
+      # stdlib reader refused for any other reason (Crystal 1.22.3 refuses an
+      # invalid trailer with `ArgumentError`) as `InvalidResponseError`.
+      # (`Client::Error`: inside an `IO` subclass a bare `Error` means
+      # `IO::Error`.)
       private def read_raw(slice : Bytes) : Int32
         return 0 if slice.empty?
         raw_body = @raw_body
@@ -70,22 +77,15 @@ module Amber::HTTP2
           raise ConnectionLostError.new("The HTTP/1.1 client was closed while the response body was read")
         end
         count
+      rescue error : Client::Error
+        @session.close
+        raise @read_failure = error
+      rescue error : IO::Error
+        @session.close
+        raise @read_failure = ConnectionLostError.new("The HTTP/1.1 connection failed while its response body was read: #{error.message}", cause: error)
       rescue error
         @session.close
-        raise @read_failure = failure_while_reading(error)
-      end
-
-      # The error to raise, and to raise again on every later read, for
-      # *error*, raised while the body was read: a client error as it is, a
-      # transport failure as `ConnectionLostError`, and a body the stdlib
-      # reader refused for any other reason as `InvalidResponseError`.
-      private def failure_while_reading(error : Exception) : Exception
-        # `Client::Error`: inside an `IO` subclass a bare `Error` means `IO::Error`.
-        return error if error.is_a?(Client::Error)
-        if error.is_a?(IO::Error)
-          return ConnectionLostError.new("The HTTP/1.1 connection failed while its response body was read: #{error.message}", cause: error)
-        end
-        InvalidResponseError.new("The HTTP/1.1 response body is malformed: #{error.message}", cause: error)
+        raise @read_failure = InvalidResponseError.new("The HTTP/1.1 response body is malformed: #{error.message}", cause: error)
       end
     end
   end
