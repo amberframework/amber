@@ -1,0 +1,312 @@
+require "../../spec_helper"
+
+# A request body whose read failed stays failed: every later read raises the
+# same error again, and the connection closes after the response. A valid
+# chunked body is read in full and the connection stays open for the next
+# request. Each example runs with connection deadlines on and off, which hand
+# the app a different body wrapper.
+
+private NEXT_REQUEST = "GET /read-failure/next HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+
+private NEXT_REQUEST_RUNS = Atomic(Int32).new(0)
+
+# Each failed read the controller saw: the error of the first read, and the
+# error of the read after it (nil when that read did not raise).
+private LIST_OF_READ_FAILURES = Channel({Exception, Exception?}).new(16)
+
+class RequestBodyReadFailureController < Amber::Controller::Base
+  # Reads the body; when the read raises, reads once more and records both
+  # errors.
+  def read_twice
+    body = request.body
+    return "no body" unless body
+    begin
+      "read:#{body.gets_to_end}"
+    rescue first_error
+      second_error = begin
+        body.gets_to_end
+        nil
+      rescue error
+        error
+      end
+      LIST_OF_READ_FAILURES.send({first_error, second_error})
+      "failed"
+    end
+  end
+
+  def next_request
+    NEXT_REQUEST_RUNS.add(1)
+    "next"
+  end
+end
+
+private def read_failure_pipeline : Amber::Pipe::Pipeline
+  Amber::Server.router.draw :request_body_read_failure do
+    post "/read-failure/body", RequestBodyReadFailureController, :read_twice
+    get "/read-failure/next", RequestBodyReadFailureController, :next_request
+  end
+  pipeline = Amber::Pipe::Pipeline.new
+  pipeline.build(:request_body_read_failure) { }
+  pipeline.prepare_pipelines
+  pipeline
+end
+
+# Upgrade handlers that ran after a chunked POST (see `UpgradeAfterBodyHandler`).
+private UPGRADE_RUNS = Atomic(Int32).new(0)
+
+# Reads the request body, rescuing a failed read, then asks for an upgrade
+# whose handler counts its runs and answers "upgraded" on the connection.
+private class UpgradeAfterBodyHandler
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
+    begin
+      context.request.body.try(&.gets_to_end)
+    rescue IO::Error
+      # The body read failed; the upgrade is still asked for.
+    end
+    context.response.status = HTTP::Status::SWITCHING_PROTOCOLS
+    context.response.upgrade do |io|
+      UPGRADE_RUNS.add(1)
+      io << "upgraded"
+      io.flush
+      io.close
+    end
+  end
+end
+
+private def with_server(handler : HTTP::Handler, timeouts : Amber::Server::ConnectionTimeouts, & : Int32 ->)
+  server = Amber::Server::HTTPServerWithConnectionLimits.new(
+    handler, Amber::Configuration::HTTP2Config.new, Amber::Server::ConnectionLimit.new(256), timeouts)
+  address = Amber::Server.bind_tcp_listener(server, "127.0.0.1", 0, false, true)
+  spawn { server.listen }
+  yield address.port
+ensure
+  server.try(&.close)
+end
+
+# Sends a chunked POST with *chunked_body*, then *after_body*, and returns
+# what came back, with whether the server closed the connection within two
+# seconds. With *ends_input*, the client stops writing after the body.
+private def post_chunked(port : Int32, chunked_body : String, after_body : String = NEXT_REQUEST,
+                         *, ends_input : Bool = false, content_encoding : String? = nil) : {String, Bool}
+  socket = TCPSocket.new("127.0.0.1", port)
+  socket.read_timeout = 2.seconds
+  socket << "POST /read-failure/body HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n" \
+            "#{content_encoding ? "Content-Encoding: #{content_encoding}\r\n" : ""}" \
+            "Transfer-Encoding: chunked\r\n\r\n#{chunked_body}#{after_body}"
+  socket.flush
+  socket.close_write if ends_input
+  received = IO::Memory.new
+  has_server_closed = begin
+    IO.copy(socket, received)
+    true
+  rescue IO::TimeoutError
+    false
+  rescue IO::Error
+    true # reset: the server closed with bytes still unread
+  end
+  socket.close
+  {received.to_s, has_server_closed}
+end
+
+# The read failure the controller recorded, or a failed expectation after
+# two seconds.
+private def recorded_read_failure : {Exception, Exception?}
+  select
+  when failure = LIST_OF_READ_FAILURES.receive
+    failure
+  when timeout(2.seconds)
+    fail "the controller recorded no read failure"
+  end
+end
+
+private DEADLINES_ON  = Amber::Server::ConnectionTimeouts.new(keep_alive: 150.seconds)
+private DEADLINES_OFF = Amber::Server::ConnectionTimeouts.new(keep_alive: nil)
+
+# A trailer value with a control character. Crystal 1.22.3 and later refuse
+# it with `ArgumentError`; the strict reader Amber brings to the versions
+# before it refuses it with `IO::Error`.
+{% if compare_versions(Crystal::VERSION, "1.22.3") >= 0 %}
+  private INVALID_TRAILER_ERROR   = ArgumentError
+  private INVALID_TRAILER_MESSAGE = "Header content contains invalid character '\\u0001'"
+{% else %}
+  private INVALID_TRAILER_ERROR   = IO::Error
+  private INVALID_TRAILER_MESSAGE = "Invalid HTTP chunked content: invalid trailer"
+{% end %}
+
+# For each content coding Crystal before 1.21.1 inflates: "abc" compressed
+# with it, and the start of a compressed body that a malformed chunk size
+# follows. Written as bytes so the file compiles with `-Dwithout_zlib`.
+private COMPRESSED_BODIES = [
+  {"gzip",
+   String.new(Bytes[0x1f, 0x8b, 0x08, 0x00, 0x3a, 0xb1, 0x1a, 0x6b, 0x00, 0x03, 0x4b, 0x4c, 0x4a, 0x06, 0x00, 0xc2, 0x41, 0x24, 0x35, 0x03, 0x00, 0x00, 0x00]),
+   String.new(Bytes[0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03])},
+  {"deflate",
+   String.new(Bytes[0x4b, 0x4c, 0x4a, 0x06, 0x00]),
+   String.new(Bytes[0x4b, 0x4c])},
+]
+
+# Crystal before 1.21.1 hands the app a decompressing reader for a gzip or
+# deflate body, which hides whether the body under it failed; with deadlines
+# off Amber then closes the connection after any upgrade
+# (`CloseUpgradeAfterFailedBody`).
+{% if !flag?(:without_zlib) && compare_versions(Crystal::VERSION, "1.21.1") < 0 %}
+  private INFLATED_BODY_CLOSES_AN_UPGRADE_WITH_DEADLINES_OFF = true
+{% else %}
+  private INFLATED_BODY_CLOSES_AN_UPGRADE_WITH_DEADLINES_OFF = false
+{% end %}
+
+describe "a request body whose read fails" do
+  {"on" => DEADLINES_ON, "off" => DEADLINES_OFF}.each do |state, timeouts|
+    describe "with connection deadlines #{state}" do
+      describe "at the boundary: a valid chunked body" do
+        it "reads every chunk and serves the next request on the same connection" do
+          NEXT_REQUEST_RUNS.set(0)
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, _ = post_chunked(port, "3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n")
+            received.should contain("read:abcde")
+            received.scan("HTTP/1.1 200 ").size.should eq 2
+            NEXT_REQUEST_RUNS.get.should eq 1
+          end
+        end
+
+        it "reads a valid final chunk with a trailer and serves the next request on the same connection" do
+          NEXT_REQUEST_RUNS.set(0)
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, _ = post_chunked(port, "3\r\nabc\r\n0\r\nX-Checksum: 1\r\n\r\n")
+            received.should contain("read:abc")
+            received.scan("HTTP/1.1 200 ").size.should eq 2
+            NEXT_REQUEST_RUNS.get.should eq 1
+          end
+        end
+      end
+
+      describe "at the boundary: a valid chunked body, then an upgrade" do
+        it "hands the connection to the upgrade handler" do
+          UPGRADE_RUNS.set(0)
+          with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "3\r\nabc\r\n0\r\n\r\n", "")
+            received.should contain("101 Switching Protocols")
+            received.should end_with("upgraded")
+            has_server_closed.should be_true
+            UPGRADE_RUNS.get.should eq 1
+          end
+        end
+      end
+
+      describe "just past the boundary: a malformed chunk size, then an upgrade" do
+        it "closes the connection instead of handing it to the upgrade handler" do
+          UPGRADE_RUNS.set(0)
+          with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "zz\r\n0\r\n\r\n", "")
+            received.should_not contain("upgraded")
+            has_server_closed.should be_true
+            UPGRADE_RUNS.get.should eq 0
+          end
+        end
+      end
+
+      # Crystal before 1.21.1 built with `-Dwithout_zlib` refuses a compressed
+      # request body before the app runs, so these examples need a server that
+      # reads one.
+      {% if !flag?(:without_zlib) || compare_versions(Crystal::VERSION, "1.21.1") >= 0 %}
+        COMPRESSED_BODIES.each do |coding, valid_body, body_start|
+          describe "at the boundary: a valid #{coding} body, then an upgrade" do
+            it "hands the connection to the upgrade handler, except with deadlines off on Crystal before 1.21.1" do
+              UPGRADE_RUNS.set(0)
+              with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
+                chunked_body = "#{valid_body.bytesize.to_s(16)}\r\n#{valid_body}\r\n0\r\n\r\n"
+                received, has_server_closed = post_chunked(port, chunked_body, "", content_encoding: coding)
+                received.should contain("101 Switching Protocols")
+                has_server_closed.should be_true
+                if timeouts == DEADLINES_OFF && INFLATED_BODY_CLOSES_AN_UPGRADE_WITH_DEADLINES_OFF
+                  received.should_not contain("upgraded")
+                  UPGRADE_RUNS.get.should eq 0
+                else
+                  received.should end_with("upgraded")
+                  UPGRADE_RUNS.get.should eq 1
+                end
+              end
+            end
+          end
+
+          describe "just past the boundary: a #{coding} body with a malformed chunk size, then an upgrade" do
+            it "closes the connection instead of handing it to the upgrade handler" do
+              UPGRADE_RUNS.set(0)
+              with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
+                chunked_body = "#{body_start.bytesize.to_s(16)}\r\n#{body_start}\r\nzz\r\n0\r\n\r\n"
+                received, has_server_closed = post_chunked(port, chunked_body, "", content_encoding: coding)
+                received.should_not contain("upgraded")
+                has_server_closed.should be_true
+                UPGRADE_RUNS.get.should eq 0
+              end
+            end
+          end
+        end
+      {% end %}
+
+      describe "just past the boundary: a malformed chunk size" do
+        it "raises the same error on the read after the failed one, and closes the connection" do
+          NEXT_REQUEST_RUNS.set(0)
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "zz\r\nabc\r\n0\r\n\r\n")
+            first_error, second_error = recorded_read_failure
+            first_error.should be_a(IO::Error)
+            first_error.message.should eq "Invalid HTTP chunked content: invalid chunk line"
+            second_error.should be(first_error)
+            received.scan("HTTP/1.1 ").size.should eq 1
+            has_server_closed.should be_true
+            NEXT_REQUEST_RUNS.get.should eq 0
+          end
+        end
+      end
+
+      describe "just past the boundary: chunk data with no CRLF after it" do
+        it "raises the same error on the read after the failed one, and closes the connection" do
+          NEXT_REQUEST_RUNS.set(0)
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "3\r\nabcXY0\r\n\r\n")
+            first_error, second_error = recorded_read_failure
+            first_error.should be_a(IO::Error)
+            first_error.message.should eq "Invalid HTTP chunked content: expected CRLF"
+            second_error.should be(first_error)
+            received.scan("HTTP/1.1 ").size.should eq 1
+            has_server_closed.should be_true
+            NEXT_REQUEST_RUNS.get.should eq 0
+          end
+        end
+      end
+
+      describe "just past the boundary: a trailer value with a control character" do
+        it "raises the same error on the read after the failed one, and closes the connection" do
+          NEXT_REQUEST_RUNS.set(0)
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "3\r\nabc\r\n0\r\nX-Checksum: 1\u00012\r\n\r\n")
+            first_error, second_error = recorded_read_failure
+            first_error.class.should eq INVALID_TRAILER_ERROR
+            first_error.message.should eq INVALID_TRAILER_MESSAGE
+            second_error.should be(first_error)
+            received.scan("HTTP/1.1 ").size.should eq 1
+            has_server_closed.should be_true
+            NEXT_REQUEST_RUNS.get.should eq 0
+          end
+        end
+      end
+
+      describe "just past the boundary: a final chunk cut off before its closing CRLF" do
+        it "raises the same error on the read after the failed one, and closes the connection" do
+          with_server(read_failure_pipeline, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "3\r\nabc\r\n0\r\n", "", ends_input: true)
+            first_error, second_error = recorded_read_failure
+            first_error.should be_a(IO::EOFError)
+            first_error.message.should eq "End of file reached"
+            second_error.should be(first_error)
+            received.scan("HTTP/1.1 ").size.should be <= 1
+            has_server_closed.should be_true
+          end
+        end
+      end
+    end
+  end
+end
