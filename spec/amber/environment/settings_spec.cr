@@ -21,6 +21,7 @@ module Amber::Environment
       settings.secrets.is_a?(Hash(String, String)?).should be_true
       settings.session.should eq({
         :key => "amber.session", :store => :signed_cookie, :expires => 0, :adapter => "memory",
+        :max_age_seconds => 1_209_600,
       })
       settings.ssl_key_file.should be_nil
       settings.ssl_cert_file.should be_nil

@@ -688,7 +688,8 @@ end
 session:
   key: "amber.session"         # Cookie name (default: "amber.session")
   store: "signed_cookie"       # Store type (default: "signed_cookie")
-  expires: 3600                # Session TTL in seconds (default: 0 = session cookie)
+  expires: 3600                # Cookie lifetime and adapter idle TTL in seconds (default: 0 = session cookie)
+  max_age_seconds: 1209600     # Longest a session lives, from sign-in (default: 1209600, two weeks)
   adapter: "memory"            # Backend adapter for store: adapter (default: "memory")
   max_memory_sessions: 10000   # Most sessions the memory adapter keeps (default: 10000)
 ```
@@ -702,6 +703,18 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
   carries only the encrypted session id. `redis` is read the same way.
 - The `memory` adapter keeps at most `max_memory_sessions` sessions per process.
   When it is full, starting a new session drops the session used longest ago.
+- Every session ends `max_age_seconds` after its first write or after sign-in
+  (`regenerate_session!`), whichever store keeps it: an older session is read
+  as empty, so a copied cookie stops working then. `expires` and
+  `max_age_seconds` take 0 (1 for `max_age_seconds`) to 34,560,000 seconds
+  (400 days); the server does not start with a value outside that range.
+- `session.destroy` (sign-out) also ends a cookie session for every copy of
+  its cookie: the session id is listed as revoked in `adapter` until the
+  session would have expired. The `memory` adapter's list is per process, so
+  an app that runs more than one process uses a shared adapter for sign-outs
+  to reach every process.
+- Signed and encrypted cookies carry their cookie name inside what is signed,
+  so a value set under one cookie name is refused under any other.
 
 A request whose flash is empty does not write the session, so a visitor who
 never sends a session cookie back is given no session.
@@ -981,6 +994,7 @@ The naming convention is `AMBER_{SECTION}_{KEY}`:
 | `AMBER_SESSION_EXPIRES` | `session.expires` |
 | `AMBER_SESSION_ADAPTER` | `session.adapter` |
 | `AMBER_SESSION_MAX_MEMORY_SESSIONS` | `session.max_memory_sessions` |
+| `AMBER_SESSION_MAX_AGE_SECONDS` | `session.max_age_seconds` |
 | `AMBER_PUBSUB_ADAPTER` | `pubsub.adapter` |
 | `AMBER_LOGGING_SEVERITY` | `logging.severity` |
 | `AMBER_LOGGING_COLORIZE` | `logging.colorize` |
@@ -1085,7 +1099,7 @@ In production the server does not start without a secret, and `Amber::Server::Bu
 
 Assigning `settings.app_config = config` with no secret in `config` keeps the secret configured before. The host, port, process count and TLS files come from `config`.
 
-To change the secret and keep visitors signed in, put the old one in `settings.previous_secrets`. A blank entry there is ignored.
+To change the secret and keep visitors signed in, put the old one in `settings.previous_secrets`. The secret and every entry of `previous_secrets` must be at least 32 bytes; the server does not start with a shorter one, and names the setting. `AMBER_ENCRYPTION_KEY` (or `.encryption_key`) must be at least 32 bytes too.
 
 ## Credentials Directory
 

@@ -512,9 +512,9 @@ module Amber::Configuration
         end
       end
 
-      if !@secret_key_base.blank? && @secret_key_base.size < 32
+      if !@secret_key_base.blank? && @secret_key_base.bytesize < Amber::Environment::Settings::MINIMUM_SECRET_BYTESIZE
         raise Amber::Exceptions::ConfigurationError.new(
-          "server.secret_key_base should be at least 32 characters, got #{@secret_key_base.size}"
+          "server.secret_key_base must be at least #{Amber::Environment::Settings::MINIMUM_SECRET_BYTESIZE} bytes, got #{@secret_key_base.bytesize}"
         )
       end
 

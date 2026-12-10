@@ -264,8 +264,9 @@ describe Amber::Router::Session::AdapterSessionStore do
         adapter = Amber::Adapters::MemorySessionAdapter.new
         cookies = MockCookiesStore.new
 
-        # Simulate existing session in cookies
-        cookies.encrypted.set("test.session", "existing_session_id")
+        # Simulate existing session in cookies: the cookie carries the time
+        # the session was issued, then its id.
+        cookies.encrypted.set("test.session", "#{Time.utc.to_unix}|existing_session_id")
 
         store_with_existing = Amber::Router::Session::AdapterSessionStore.new(adapter, cookies, "test.session", 3600)
         store_with_existing.session_id.should eq("existing_session_id")

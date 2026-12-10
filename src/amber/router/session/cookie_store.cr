@@ -62,23 +62,47 @@ module Amber::Router::Session
     end
   end
 
-  # This is the default Cookie Store
+  # The default session store: the whole session lives in the visitor's
+  # cookie, signed (`signed_cookie`) or encrypted (`encrypted_cookie`).
+  #
+  # The session records when it was issued (`ISSUED_AT_KEY`, Unix seconds),
+  # set on its first write and again by `regenerate_id` at sign-in. A session
+  # older than *max_age_seconds*, or whose id `destroy` listed in
+  # *revoked_sessions*, is read as empty, so a copied cookie stops working
+  # at sign-out and when its lifetime ends. A session read from a cookie
+  # written before Amber 2.0.0-beta.22 (no cookie name in its signature, no
+  # issue time) is read while `Cookies::UnboundValueWindow` is open and is
+  # written back in the new form on the same response.
   class CookieStore < AbstractStore
+    # The session key that holds when the session was issued.
+    ISSUED_AT_KEY = "_issued_at"
+
     property key : String
     property expires : Int32
     property store : Amber::Router::Cookies::SignedStore | Amber::Router::Cookies::EncryptedStore
     property session : SessionHash
+    getter max_age_seconds : Int32
+    getter revoked_sessions : RevokedSessionList
 
     forward_missing_to session
 
     def self.build(store, settings)
-      new(store, settings[:key].to_s, settings[:expires].to_i)
+      max_age_seconds = settings[:max_age_seconds]?.try(&.to_i) || Amber::Configuration::SessionConfig::DEFAULT_MAX_AGE_SECONDS
+      adapter_name = settings[:adapter]?.try(&.to_s) || "memory"
+      new(store, settings[:key].to_s, settings[:expires].to_i,
+        max_age_seconds: max_age_seconds,
+        revoked_sessions: RevokedSessionList.new(adapter_name))
     end
 
     getter id_from_request : String?
 
-    def initialize(@store, @key, @expires)
+    # *now* is the time the session is judged at; it defaults to the clock.
+    def initialize(@store, @key, @expires,
+                   @max_age_seconds : Int32 = Amber.settings.session[:max_age_seconds].to_i,
+                   @revoked_sessions : RevokedSessionList = RevokedSessionList.new(Amber.settings.session[:adapter].to_s),
+                   now : Time = Time.utc)
       @session = current_session
+      check_read_session(now)
       @id_from_request = @session["id"]
     end
 
@@ -91,18 +115,23 @@ module Amber::Router::Session
     end
 
     # Empties the session, its id included, and marks it changed so the
-    # empty session replaces the visitor's cookie.
+    # empty session replaces the visitor's cookie. The id is listed in
+    # `revoked_sessions` for the rest of the session's lifetime, so a copy
+    # of the cookie taken before this is read as empty too.
     def destroy
       end_websocket_connections
+      revoke_session_ids
       session.clear
     end
 
-    # Gives the session a new id and keeps its data. Call it (through
-    # `HTTP::Server::Context#regenerate_session!`) after sign-in.
+    # Gives the session a new id and a new issue time, and keeps its data.
+    # Call it (through `HTTP::Server::Context#regenerate_session!`) after
+    # sign-in: the session's lifetime starts again from here.
     def regenerate_id : String
       end_websocket_connections
       new_id = UUID.random.to_s
       session["id"] = new_id
+      session[ISSUED_AT_KEY] = Time.utc.to_unix.to_s
       new_id
     end
 
@@ -111,6 +140,18 @@ module Amber::Router::Session
     private def end_websocket_connections : Nil
       Amber::WebSockets::ClientSockets.end_connections_of_session(@id_from_request)
       Amber::WebSockets::ClientSockets.end_connections_of_session(session["id"])
+    end
+
+    # Lists the id the cookie carried, and the id the session holds now,
+    # as revoked until the session's lifetime would have ended.
+    private def revoke_session_ids : Nil
+      list_of_session_ids = [@id_from_request, session["id"]].compact.uniq
+      return if list_of_session_ids.empty?
+
+      issued_at = issued_at_unix
+      remaining_seconds = issued_at ? max_age_seconds - (Time.utc.to_unix - issued_at) : max_age_seconds.to_i64
+      seconds = remaining_seconds.clamp(1_i64, max_age_seconds.to_i64).to_i32
+      list_of_session_ids.each { |session_id| revoked_sessions.revoke(session_id, seconds) }
     end
 
     def update(hash : Hash(String | Symbol, String))
@@ -122,9 +163,13 @@ module Amber::Router::Session
       secure = !Amber.env.development? && !Amber.env.test?
       samesite = HTTP::Cookie::SameSite::Lax
 
-      # A session that holds anything is written with an id, so the visitor
-      # carries one from the first response that sets the cookie.
-      id unless session.empty?
+      # A session that holds anything is written with an id and an issue
+      # time, so the visitor carries both from the first response that sets
+      # the cookie.
+      unless session.empty?
+        id
+        session[ISSUED_AT_KEY] ||= Time.utc.to_unix.to_s
+      end
 
       store.set(key, session.to_json,
         expires: expires_at,
@@ -141,6 +186,41 @@ module Amber::Router::Session
       SessionHash.from_json(store[key] || "{}")
     rescue e : JSON::ParseException
       SessionHash.new
+    end
+
+    # Replaces a session read from the cookie with an empty one when it
+    # cannot be used at *now*: older than `max_age_seconds`, revoked, or
+    # with no issue time in the new cookie form. A session in the form
+    # written before Amber 2.0.0-beta.22 is kept, given an issue time when it
+    # has none, and marked changed so the response writes the new form.
+    private def check_read_session(now : Time) : Nil
+      return if session.empty?
+
+      read_unbound = store.read_unbound?(key)
+      if session_id = session["id"]
+        return end_read_session if revoked_sessions.revoked?(session_id)
+      end
+
+      issued_at = issued_at_unix
+      if issued_at.nil?
+        return end_read_session unless read_unbound
+
+        session[ISSUED_AT_KEY] = now.to_unix.to_s
+      elsif now.to_unix - issued_at > max_age_seconds
+        return end_read_session
+      end
+      session.changed = true if read_unbound
+    end
+
+    # Starts this request with an empty session that replaces the cookie.
+    private def end_read_session : Nil
+      @session = SessionHash.new.clear
+    end
+
+    # When the session was issued, in Unix seconds, or `nil` when it holds
+    # no readable issue time.
+    private def issued_at_unix : Int64?
+      session[ISSUED_AT_KEY].try(&.to_i64?)
     end
   end
 end

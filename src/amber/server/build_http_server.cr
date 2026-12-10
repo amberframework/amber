@@ -46,6 +46,7 @@ module Amber
 
       def perform : Amber::HTTP2::DualProtocolServer
         Server.check_secret_key_base!
+        Amber.settings.check_session_and_secrets!
         server_settings.check_connection_settings!
         Server.warn_about_a_random_secret_key_base
         max_connections = Server.effective_max_connections(server_settings.max_connections)

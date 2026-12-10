@@ -261,7 +261,9 @@ module Amber
     # the environment file, `AMBER_*` variables and `config/settings.cr`.
     #
     # In production it raises the same error when no `secret_key_base` is
-    # configured, or only a blank one.
+    # configured, or only a blank one. In every environment it raises it for
+    # a secret or a session lifetime `Settings#check_session_and_secrets!`
+    # refuses.
     #
     # It also raises `Amber::Exceptions::TLSNotCompiledIn` when the settings
     # ask for TLS (`server.ssl`, or the `smtp` mailer with `use_tls` or
@@ -272,6 +274,7 @@ module Amber
       # Settings changed in config/settings.cr after they loaded are checked here.
       settings.server.check_connection_settings!
       self.class.check_secret_key_base!
+      settings.check_session_and_secrets!
       if unix_socket_path
         Amber::Configuration::ServerConfig.check_unix_socket!(settings.server_terminates_tls?, settings.process_count)
       end

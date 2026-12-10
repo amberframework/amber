@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+### Session handling
+
+- Signed and encrypted cookie values are bound to their cookie name: what is
+  signed (or authenticated, for encrypted values) includes the name, so a
+  value set under one name is refused under any other. Decision record 0010.
+- Sessions expire after the configured lifetime, `session.max_age_seconds`,
+  default 1,209,600 (two weeks), counted from the session's first write or
+  from sign-in (`regenerate_session!`). It is checked when the session is
+  read, for cookie and adapter stores alike, and an adapter session's time to
+  live on the server never runs past it, also with `session.expires: 0`.
+  `AMBER_SESSION_MAX_AGE_SECONDS` sets it too. Decision record 0009.
+- Sign-out ends a cookie session for every copy of its cookie:
+  `session.destroy` lists the session id as revoked in the session adapter
+  (`session.adapter`, `memory` by default) until the session would have
+  expired. With the `memory` adapter the list is per process; an app that
+  runs more than one process uses a shared adapter for sign-outs to reach
+  every process.
+- `server.secret_key_base` and every entry of `previous_secrets` must be at
+  least 32 bytes (counted in bytes, not characters), and `session.expires`
+  and `session.max_age_seconds` must be within 0 (1 for `max_age_seconds`)
+  to 34,560,000 seconds. The server refuses to start otherwise, with a
+  message naming the setting. `AMBER_ENCRYPTION_KEY` (or `.encryption_key`)
+  must be at least 32 bytes; a shorter key is refused when an encrypted
+  file is read or written.
+
+### Upgrade notes
+
+- Cookie values written by 2.0.0-beta.21 and earlier carry no cookie name.
+  They are still read until 2027-03-01 00:00 UTC, and a session read in
+  that form is written back in the new form on the same response, so
+  visitors stay signed in. From 2027-03-01 values in the old form are
+  refused: a visitor who has not returned by then signs in again, and any
+  other signed or encrypted cookie the app set before upgrading reads as
+  missing until the app sets it again.
+- A session read in the old form has no issue time, so it is given one
+  when it is read, and the rewritten cookie lives one
+  `session.max_age_seconds` from then. A copy of an old-form cookie taken
+  before the upgrade is accepted until 2027-03-01 unless the session was
+  signed out (`session.destroy`) after the upgrade.
+- A `previous_secrets` entry shorter than 32 bytes stops the server: remove
+  it, or replace it with the full secret it stood for.
+- Encrypted files written with a key shorter than 32 bytes cannot be read
+  after the upgrade: before upgrading, decrypt them with the old key and
+  write them again with a key of 32 bytes or more (`openssl rand -hex 32`).
+
 ## 2.0.0-beta.21 (2026-12-08)
 
 Amber 2.0.0-beta.21 fixes two security issues, described under "Security",
