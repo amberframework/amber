@@ -10,24 +10,23 @@ source: {path: shard.yml, text: "\nversion: {version}\n"}
 previous: {path: CHANGELOG.md, text: "\n## {version} ("}
 
 # Text that `write` updates. Each is in its file once, or `count:` times.
-# The sentences around a version in docs/ name the Amber CLI release that
-# generates apps and the Grant commit to move to; update those by hand at a
-# release, after `write`.
+# Each sentence here stays true at any release: none pairs the version with a
+# CLI release, a Grant commit or one beta's release notes.
 references:
   - {path: src/amber/version.cr, text: 'VERSION = "{version}"'}
-  - {path: README.md, text: "> **Amber {version} is a beta.**"}
+  - {path: README.md, text: "> **Amber {version} is the newest release."}
   - {path: README.md, text: "github: amberframework/amber\n    version: {version}\n"}
   - {path: docs/beta-installation.md, text: "release contract for Amber `{version}` and"}
-  - {path: docs/getting-started.md, text: "To use {version}, replace"}
+  - {path: docs/beta-installation.md, text: "names a release older than `{version}`, move"}
+  - {path: docs/getting-started.md, text: "release is older than {version}, replace"}
   - {path: docs/getting-started.md, text: "`version: {version}`, as shown"}
   - {path: docs/getting-started.md, text: "`amber` at `{version}`;"}
   - {path: docs/getting-started.md, text: "github: amberframework/amber\n    version: {version}\n"}
+  - {path: docs/migration-guide.md, text: "release is older than {version}, replace"}
   - {path: docs/migration-guide.md, text: "`version: {version}` in its"}
   - {path: docs/migration-guide.md, text: "`amber` at `{version}`."}
   - {path: docs/migration-guide.md, text: "github: amberframework/amber\n    version: {version}\n", count: 3}
   - {path: docs/migration-guide.md, text: "`amberframework/amber` at `{version}`"}
-  - {path: scripts/check_beta_contract.sh, text: 'test "$shard_version" = "{version}"'}
-  - {path: scripts/check_beta_contract.sh, text: "grep -F 'version: {version}'"}
   - {path: scripts/release_checksums.sh, text: "scripts/release_checksums.sh v{version}\n"}
 
 # Files searched for the current or previous version typed anywhere else.
@@ -46,5 +45,9 @@ scan:
 history_files: [CHANGELOG.md, "RELEASE_NOTES_V2_BETA*.md"]
 history_words: [since, before, until, added in, changed in, fixed in, new in]
 
-# Sentences, as {path, text}, whose numbers stay as written.
-allowed_text: []
+# Sentences, as {path, text}, whose numbers stay as written: what the Amber
+# CLI 2.0.24 and 2.0.25 templates pin (amber_cli src/amber_cli/templates/app/shard.yml.ecr).
+allowed_text:
+  - {path: docs/beta-installation.md, text: "(tag `v2.0.0-beta.21`) and Grant"}
+  - {path: docs/getting-started.md, text: "(Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`)."}
+  - {path: docs/migration-guide.md, text: "(Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`)."}

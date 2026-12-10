@@ -24,15 +24,17 @@ shards install
 `--type web` is explicit so the command remains reproducible as more app types
 are added. The generated application uses:
 
-- Amber `2.0.0-beta.19` from `amberframework/amber`, as Amber CLI 2.0.22
-  pins it. To use 2.0.0-beta.21, replace its `commit:` line with
+- Amber from `amberframework/amber`, pinned by a `commit:` line whose comment
+  names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
+  When that release is older than 2.0.0-beta.21, replace the `commit:` line with
   `version: 2.0.0-beta.21`, as shown under "Manual framework installation",
-  and move `grant` to the 0.31.2 commit given under
-  [Upgrading](../RELEASE_NOTES_V2_BETA21.md#upgrading) in the release notes.
+  and move `grant` to the commit given in the upgrade steps of the release
+  notes that the release's entry in [CHANGELOG.md](../CHANGELOG.md) names.
   Then run `minecart update amber grant`, and check that `shard.lock` lists
   `amber` at `2.0.0-beta.21`; with both lines present, Minecart uses the
   commit and the app stays on the old release. A MySQL app also moves `mysql`
-  to the 0.21.1 commit first, and runs `minecart update amber grant mysql`
+  to the commit those notes give first, and runs
+  `minecart update amber grant mysql`
 - ECR templates
 - typed, sectioned environment configuration
 - a manifest-backed static-asset pipeline for CSS, JavaScript, images, fonts,

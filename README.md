@@ -37,8 +37,8 @@ amber watch
 Open <http://localhost:3000> for your first page, and `/pets` for the feature you just made.
 
 > [!IMPORTANT]
-> **Amber 2.0.0-beta.21 is a beta.** Use it to try Amber and for new projects that can take breaking changes. Wait for the final release before you run production on it.
-> A new app can start one beta behind: [get the newest one](docs/getting-started.md#create-the-application).
+> **Amber 2.0.0-beta.21 is the newest release. Every release before 2.0.0 is a beta:** use a beta to try Amber and for new projects that can take breaking changes, and run production on a release that is not a beta.
+> A new app can start on an older release than the newest: [move it to the newest](docs/getting-started.md#create-the-application).
 
 [Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md) · [Help build Amber](#help-build-amber)
 

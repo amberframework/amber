@@ -45,14 +45,15 @@ crystal spec
 amber watch
 ```
 
-The generated project uses ECR. Amber CLI 2.0.22 pins it to `2.0.0-beta.19` with
-a `commit:` line. To use the current beta, replace that `commit:` line with
-`version: 2.0.0-beta.21` in its `shard.yml`, and move `grant` to the 0.31.2
-commit given under [Upgrading](../RELEASE_NOTES_V2_BETA21.md#upgrading) in the
-release notes. Then run `minecart update amber grant`, and check that
-`shard.lock` lists `amber` at `2.0.0-beta.21`. With both lines present,
-Minecart uses the commit and the app stays on the old release. A MySQL app
-also moves `mysql` to the 0.21.1 commit first, and runs
+The generated project uses ECR. The Amber CLI pins Amber with a `commit:` line
+whose comment names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
+When that release is older than 2.0.0-beta.21, replace that `commit:` line with
+`version: 2.0.0-beta.21` in its `shard.yml`, and move `grant` to the commit
+given in the upgrade steps of the release notes that the release's entry in
+[CHANGELOG.md](../CHANGELOG.md) names. Then run `minecart update amber grant`,
+and check that `shard.lock` lists `amber` at `2.0.0-beta.21`. With both lines
+present, Minecart uses the commit and the app stays on the old release. A
+MySQL app also moves `mysql` to the commit those notes give first, and runs
 `minecart update amber grant mysql`. See the
 [beta installation guide](beta-installation.md) for direct binary installation,
 supported platforms, and the exact verification procedure. New web apps use
