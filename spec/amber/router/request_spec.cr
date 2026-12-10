@@ -220,3 +220,58 @@ module Amber::Router
     end
   end
 end
+
+describe HTTP::Request do
+  describe "#keeping_constraint_check" do
+    handler = ->(_context : HTTP::Server::Context) { }
+
+    it "returns the block's value" do
+      HTTP::Request.new("GET", "/").keeping_constraint_check { 42 }.should eq 42
+    end
+
+    context "at the boundary: a check recorded before the block, or none" do
+      it "restores an accepted check recorded before the block" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("GET", "/kept", handler))
+        request = HTTP::Request.new("GET", "/kept")
+        kept_match = router.match("GET", "/kept")
+        other_match = router.match("GET", "/kept")
+        request.request_constraint_accepted!(kept_match)
+
+        request.keeping_constraint_check { request.request_constraint_rejected!(other_match) }
+
+        request.request_constraint_accepted?(kept_match).should be_true
+        request.request_constraint_rejected?(other_match).should be_false
+      end
+
+      it "leaves no check when none was recorded before the block" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("GET", "/kept", handler))
+        request = HTTP::Request.new("GET", "/kept")
+        other_match = router.match("GET", "/kept")
+
+        request.keeping_constraint_check { request.request_constraint_accepted!(other_match) }
+
+        request.request_constraint_accepted?(other_match).should be_false
+      end
+    end
+
+    context "just past the boundary: the block raises" do
+      it "restores the check when the block raises" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("GET", "/kept", handler))
+        request = HTTP::Request.new("GET", "/kept")
+        other_match = router.match("GET", "/kept")
+
+        expect_raises(ArgumentError, "raised inside the block") do
+          request.keeping_constraint_check do
+            request.request_constraint_accepted!(other_match)
+            raise ArgumentError.new("raised inside the block")
+          end
+        end
+
+        request.request_constraint_accepted?(other_match).should be_false
+      end
+    end
+  end
+end

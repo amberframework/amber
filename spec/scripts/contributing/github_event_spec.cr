@@ -127,3 +127,31 @@ describe Contributing::Github::CommitComparison do
     end
   end
 end
+
+describe Contributing::Github::WorkflowRun do
+  it "reads a workflow_run payload for a pull request from a fork, which GitHub links to no pull request" do
+    json = <<-JSON
+    {"action": "completed", "workflow_run": {"id": 48600000001, "name": "Contributor process (pull request)",
+      "event": "pull_request", "status": "completed", "conclusion": "success",
+      "path": ".github/workflows/contributor-process-pull-request.yml",
+      "head_branch": "fix/12-a-fix", "head_sha": "#{"a" * 40}", "pull_requests": [],
+      "head_repository": {"id": 1, "full_name": "newcomer/amber"}, "repository": {"full_name": "amberframework/amber"}}}
+    JSON
+    run = Contributing::Github::Event.from_json(json).workflow_run.should_not be_nil
+    run.id.should eq 48600000001_i64
+    run.event.should eq "pull_request"
+    run.head_sha.should eq "a" * 40
+    run.head_branch.should eq "fix/12-a-fix"
+    run.head_repository.try(&.full_name).should eq "newcomer/amber"
+    run.pull_requests.should be_empty
+  end
+
+  it "reads the pull requests GitHub links to a run from the same repository, whose repo has no full_name" do
+    json = %({"id": 1, "event": "pull_request", "head_sha": "#{"a" * 40}", "pull_requests": [{"id": 9, "number": 1852,
+      "head": {"ref": "fix/x", "sha": "#{"a" * 40}", "repo": {"id": 1, "url": "https://api.github.com/repos/amberframework/amber", "name": "amber"}},
+      "base": {"ref": "v2-dev", "sha": "#{"c" * 40}"}}]})
+    run = Contributing::Github::WorkflowRun.from_json(json)
+    run.pull_requests.map(&.number).should eq [1852]
+    run.pull_requests.first.head.repo.try(&.full_name).should eq ""
+  end
+end

@@ -25,6 +25,14 @@ module Amber::DSL
     RESOURCES = [:get, :post, :put, :patch, :delete, :options, :head, :trace, :connect]
 
     macro route(verb, resource, controller, action, constraints = {} of String => Amber::Router::ParamConstraint, route_name = nil, file = __FILE__, line = __LINE__, companion = false)
+      {% if companion && verb == :options %}
+      # The OPTIONS route a verb line draws beside its own answers from the
+      # route table and never runs the action the line names.
+      %drawing_router = router
+      %handler = ->(context : HTTP::Server::Context){
+        Amber::Router::AnswerOptionsFromRoutes.new(%drawing_router, context).perform
+      }
+      {% else %}
       %handler = ->(context : HTTP::Server::Context){
         controller = {{controller.id}}.new(context)
         controller.run_before_filter({{action}}) unless context.content
@@ -36,6 +44,7 @@ module Amber::DSL
           controller.run_after_filter({{action}})
         end
       }
+      {% end %}
       %verb = {{verb.upcase.id.stringify}}
       %route = Amber::Route.new(
         %verb, {{resource}}, %handler, {{action}}, valve, scope, "{{controller.id}}", {{constraints}},

@@ -1,0 +1,61 @@
+name: Contributor process (pull request)
+
+# Step one of two. Judges a pull request with v2-dev's contributor-process
+# program and records the five statuses it would set, as an artifact. Its
+# token is read-only, so it sets nothing. When it finishes,
+# contributor-process.yml (step two, `workflow_run`, run from v2-dev) checks
+# the record belongs to this run, judges the pull request again with
+# v2-dev's code and sets the statuses. Why two steps:
+# docs/decisions/0005-contributor-process-runs-in-two-steps.md.
+#
+# Safety: a `pull_request` run uses the pull request's own copy of this
+# file, so step two treats the artifact as untrusted data and copies no
+# status from it. This job checks out v2-dev, never the pull request's code,
+# and runs only the program built from it.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [v2-dev]
+
+permissions:
+  contents: read
+
+jobs:
+  record-gates:
+    name: Judge the contributor-process statuses (read-only)
+    # Runs on every push, description edit and change of target branch; an
+    # edit of the title alone changes no answer, so it is skipped.
+    if: github.event.action != 'edited' || github.event.changes.body || github.event.changes.base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Check out v2-dev
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v2-dev
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      # The pull request that adds this file runs it before v2-dev's program
+      # can record; that run records nothing, and step two sets nothing for it.
+      - name: Judge the pull request and record the results (nothing is set)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! "$RUNNER_TEMP/contributor_process" --help | grep -q -- '--record-to'; then
+            echo "v2-dev's contributor_process cannot record results yet; nothing to record."
+            exit 0
+          fi
+          "$RUNNER_TEMP/contributor_process" check-gates --dry-run --record-to "$RUNNER_TEMP/results.json"
+      - name: Upload the recorded results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: contributor-process-results
+          path: ${{ runner.temp }}/results.json
+          if-no-files-found: ignore
+          retention-days: 1
