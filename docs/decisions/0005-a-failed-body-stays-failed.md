@@ -1,4 +1,4 @@
-# 0004. An HTTP/1.1 body whose read raised stays failed, and its connection closes
+# 0005. An HTTP/1.1 body whose read raised stays failed, and its connection closes
 
 Date: 2026-12-10. Pull request: #1635. Issue: None (stability work on the HTTP/1.1 body readers).
 
