@@ -74,6 +74,27 @@ module Amber::Configuration
         end
       end
 
+      context "just past the boundary: a value too large for Int32" do
+        it "is refused when the settings are read, naming the type" do
+          {"max_channels_per_socket", "max_subscribers_per_channel"}.each do |setting|
+            expect_raises(YAML::ParseException, "Can't read Int32") do
+              WebSocketsConfig.from_yaml("#{setting}: 2147483648")
+            end
+          end
+        end
+      end
+
+      context "just past the boundary: a negative value" do
+        it "refuses -1, naming the setting and its range" do
+          expect_raises(Amber::Exceptions::ConfigurationError, "websockets.max_channels_per_socket: -1 is outside 1 to 10000") do
+            websockets_config_from("max_channels_per_socket: -1").validate!
+          end
+          expect_raises(Amber::Exceptions::ConfigurationError, "websockets.max_subscribers_per_channel: -1 is outside 1 to 1000000") do
+            websockets_config_from("max_subscribers_per_channel: -1").validate!
+          end
+        end
+      end
+
       it "reports every setting out of range at once" do
         config = websockets_config_from("heartbeat_interval_seconds: 0\nmax_channels_per_socket: 0\nmax_subscribers_per_channel: 0")
         errors_validating(config).should eq [
