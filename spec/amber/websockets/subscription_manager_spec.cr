@@ -8,12 +8,17 @@ require "../../spec_helper"
 private class LimitChannel < Amber::WebSockets::Channel
   class_property list_of_messages = [] of String
   class_property? refuse_next_join = false
+  class_property? raise_in_on_error = false
 
   def handle_joined(client_socket, message)
     return unless @@refuse_next_join
 
     @@refuse_next_join = false
     raise Amber::WebSockets::JoinRefused.new
+  end
+
+  def on_error(ex : Exception, client_socket)
+    raise "the error hook failed" if @@raise_in_on_error
   end
 
   def handle_message(client_socket, msg)
@@ -228,6 +233,25 @@ module Amber
           accepted_socket = limit_socket(IO::Memory.new)
           send_event(accepted_socket, "join", "limit_room:guarded")
           accepted_socket.subscribed_to_topic?("limit_room:guarded").should be_true
+          [refused_socket, accepted_socket].each(&.disconnect!)
+        end
+      end
+
+      it "gives a place back when the channel's on_error raises while it hears of a refused join" do
+        with_websockets_settings("max_subscribers_per_channel: 1") do
+          refused_socket = limit_socket(IO::Memory.new)
+          LimitChannel.refuse_next_join = true
+          LimitChannel.raise_in_on_error = true
+          begin
+            send_event(refused_socket, "join", "limit_room:fragile")
+          ensure
+            LimitChannel.raise_in_on_error = false
+          end
+          refused_socket.subscribed_to_topic?("limit_room:fragile").should be_false
+
+          accepted_socket = limit_socket(IO::Memory.new)
+          send_event(accepted_socket, "join", "limit_room:fragile")
+          accepted_socket.subscribed_to_topic?("limit_room:fragile").should be_true
           [refused_socket, accepted_socket].each(&.disconnect!)
         end
       end

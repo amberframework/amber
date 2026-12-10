@@ -17,6 +17,21 @@ module Amber
       # `websockets.max_subscribers_per_channel` sockets.
       REASON_CHANNEL_FULL = "channel_full"
 
+      # The reply to a refused join:
+      # `{"event":"join_refused","topic":"chat:42","reason":"channel_full"}`,
+      # with no `reason` when the channel's `handle_joined` refused it.
+      struct JoinRefusedReply
+        include JSON::Serializable
+
+        getter event : String = "join_refused"
+        getter topic : String
+        @[JSON::Field(emit_null: false)]
+        getter reason : String?
+
+        def initialize(@topic : String, @reason : String? = nil)
+        end
+      end
+
       property subscriptions = Hash(String, Channel).new
 
       def dispatch(client_socket, message)
@@ -85,7 +100,16 @@ module Amber
           return
         end
 
-        if join_error = channel.error_refusing_join(client_socket, message, topic)
+        # The place is given back whatever the join raises (a channel's
+        # `on_error` can raise while it hears of a refusal), so no join
+        # keeps a place it did not store.
+        begin
+          join_error = channel.error_refusing_join(client_socket, message, topic)
+        rescue ex : Exception
+          ChannelSubscriberCounts.give_back_place_in(topic)
+          raise ex
+        end
+        if join_error
           # Refused by the channel's `handle_joined`: the socket stays
           # unsubscribed, its own error hook hears about it, and its client
           # is told, so a client library can tell a refusal from a lost join.
@@ -109,9 +133,7 @@ module Amber
       # stays on the server. A join refused by a limit names the limit in
       # `reason`, so the client knows to leave a channel or try later.
       private def tell_client_join_refused(client_socket, topic : String, reason : String? = nil) : Nil
-        reply = {"event" => "join_refused", "topic" => topic}
-        reply["reason"] = reason if reason
-        client_socket.socket.send(reply.to_json)
+        client_socket.socket.send(JoinRefusedReply.new(topic, reason).to_json)
       rescue ex : IO::Error
         Log.debug(exception: ex) { "The client refused the join of #{topic} was gone" }
       end
