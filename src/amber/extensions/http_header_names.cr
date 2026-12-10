@@ -4,8 +4,8 @@ require "http/headers"
 # and `_` and `-` are different token characters. Crystal's `HTTP::Headers`
 # folds `_` into `-` when it compares names, so `X_Forwarded_For` and
 # `X-Forwarded-For`, or `Content_Length` and `Content-Length`, would be read
-# as one field. A proxy in front of the app treats them as two. This keeps
-# each name its own field: only ASCII letter case is folded.
+# as one field. This keeps each name its own field: only ASCII letter case
+# is folded.
 #
 # The comparison is in `HTTP::Headers::Key`, whose `#hash` and `#==` both
 # call `normalize_byte`, so this one method decides both. It applies to every
