@@ -37,7 +37,8 @@
 # `amber-review/specific-error-asserted` and
 # `amber-review/operation-breaking-boundaries-first` are `enforced`; every new
 # or changed behavior gets a boundary table with the exact error asserted at
-# each edge.
+# each edge. Decision record:
+# docs/decisions/0003-boundary-rules-block-a-merge.md.
 #
 # A change to any rule bumps rules_version here and on that rule. Every review,
 # grade and lint result records the rules_version it applied.
