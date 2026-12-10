@@ -54,7 +54,16 @@ module Amber
     class RouteNotFound < Base
       def initialize(request)
         @status_code = 404
-        super("The request was not found. #{request.method} - #{request.path}")
+        super("The request was not found. #{RouteNotFound.method_shown_for(request)} - #{request.path}")
+      end
+
+      # The method the page names: GET for a HEAD request, which is answered
+      # as its GET without the body (RFC 9110 section 9.3.2), so the page,
+      # and the Content-Length sent for it, are the same as GET's (RFC 9110
+      # section 8.6); the request's own method otherwise.
+      def self.method_shown_for(request : HTTP::Request) : String
+        method = request.method
+        method == "HEAD" ? "GET" : method
       end
     end
 

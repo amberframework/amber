@@ -51,14 +51,14 @@ require "../../spec_helper"
   private SECOND_REQUEST = "GET /head-response/hello HTTP/1.1\nHost: x\nConnection: close\n\n"
 
   describe "Amber::Server::RequestLoop answering HEAD (RFC 9110 section 9.3.2)" do
-    describe "at the boundary: GET, which carries its body" do
+    context "at the boundary: GET, which carries its body" do
       it "sends the body after the headers" do
         bytes = exchange("GET /any HTTP/1.1\nHost: x\nConnection: close\n\n", PrintEverywhere.new("Hello world"))
         bytes.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
       end
     end
 
-    describe "just past the boundary: HEAD" do
+    context "just past the boundary: HEAD" do
       it "sends the headers of a handler that prints a body, without the body, and answers the next request" do
         bytes = exchange("HEAD /any HTTP/1.1\nHost: x\n\n" + SECOND_REQUEST, PrintEverywhere.new("Hello world"))
         first, rest = split_after_head(bytes)
@@ -98,12 +98,15 @@ require "../../spec_helper"
         bytes = exchange("HEAD /head-response/missing HTTP/1.1\nHost: x\n\n" + SECOND_REQUEST, pipeline)
         first, rest = split_after_head(bytes)
         first.should start_with "HTTP/1.1 404 Not Found\r\n"
-        # The page names the request's method, which is one byte longer.
-        get_body.should contain "GET - /head-response/missing"
-        head_page = get_body.sub("GET - /head-response/missing", "HEAD - /head-response/missing")
-        first.should contain "Content-Length: #{head_page.bytesize}\r\n"
+        first.should eq get_head.sub("HTTP/1.1 404 Not Found\r\n", "HTTP/1.1 404 Not Found\r\nConnection: keep-alive\r\n")
+        first.should contain "Content-Length: #{get_body.bytesize}\r\n"
         rest.should start_with "HTTP/1.1 200 OK\r\n"
         rest.should end_with "\r\n\r\nHello world"
+      end
+
+      it "keeps the body of a lowercase head, which is another method (RFC 9110 section 9.1)" do
+        bytes = exchange("head /any HTTP/1.1\nHost: x\nConnection: close\n\n", PrintEverywhere.new("Hello world"))
+        bytes.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
       end
 
       it "sends a status the server answers itself as headers only" do
