@@ -41,6 +41,8 @@ describe Amber::Server::RequestBodyWithDeadline do
         first_error = expect_raises(IO::Error, INVALID_CHUNK_LINE_ERROR) { body.read(Bytes.new(4)) }
         second_error = expect_raises(IO::Error, INVALID_CHUNK_LINE_ERROR) { body.read(Bytes.new(4)) }
         second_error.should be(first_error)
+        # A failed body stays failed, even for a read into an empty buffer.
+        expect_raises(IO::Error, INVALID_CHUNK_LINE_ERROR) { body.read(Bytes.empty) }.should be(first_error)
         body.read_failed?.should be_true
       end
     end
