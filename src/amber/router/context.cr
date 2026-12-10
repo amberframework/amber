@@ -153,6 +153,7 @@ class HTTP::Server::Context
     cookie_jar.write(response.headers) if cookie_jar.has_cookies_to_write?
   end
 
+  # collar: none, protected, called by Amber::Pipe::Pipeline#call for each routed request; head_response_spec.cr drives its HEAD branch through the pipeline
   protected def finalize_response!
     {% if flag?(:amber_bench_legacy_keep_alive_headers) %}
       response.headers["Connection"] = "Keep-Alive"

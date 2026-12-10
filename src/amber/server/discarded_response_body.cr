@@ -17,6 +17,7 @@ module Amber
       def initialize(@connection : IO)
       end
 
+      # collar: none, never called by the server (a response is only written); a read is refused like stdlib's output's
       def read(slice : Bytes) : NoReturn
         raise IO::Error.new("Can't read from a response body")
       end
