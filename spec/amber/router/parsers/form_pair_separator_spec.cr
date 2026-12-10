@@ -2,9 +2,7 @@ require "../../../spec_helper"
 
 # application/x-www-form-urlencoded bodies and query strings split pairs on
 # `&` only, as the WHATWG URL Standard's urlencoded parser does (section
-# 5.1). Before this change `;` also split pairs, so `?a=1;_method=DELETE`
-# routed a POST to the DELETE action while a parser that follows the
-# standard read one pair, `a` = `1;_method=DELETE`.
+# 5.1). Before this change `;` also split pairs.
 
 private def scanned_pairs(body : String) : Array({String, String})
   list_of_pairs = [] of {String, String}
@@ -20,41 +18,43 @@ end
 
 module Amber::Router::Parsers
   describe FormScanner do
-    context "golden path" do
-      it "reads a=1&b=2 as two pairs" do
-        scanned_pairs("a=1&b=2").should eq [{"a", "1"}, {"b", "2"}]
-      end
-    end
-
-    context "at the boundary: `&` is the one separator" do
-      it "reads a=1;b=2 as one pair whose value is 1;b=2" do
-        scanned_pairs("a=1;b=2").should eq [{"a", "1;b=2"}]
+    describe "#each_pair" do
+      context "golden path" do
+        it "reads a=1&b=2 as two pairs" do
+          scanned_pairs("a=1&b=2").should eq [{"a", "1"}, {"b", "2"}]
+        end
       end
 
-      it "keeps `;` in a key" do
-        scanned_pairs("a;b=1").should eq [{"a;b", "1"}]
+      context "at the boundary: `&` is the one separator" do
+        it "reads a=1;b=2 as one pair whose value is 1;b=2" do
+          scanned_pairs("a=1;b=2").should eq [{"a", "1;b=2"}]
+        end
+
+        it "keeps `;` in a key" do
+          scanned_pairs("a;b=1").should eq [{"a;b", "1"}]
+        end
+
+        it "reads a percent-encoded `&` as part of the value" do
+          scanned_pairs("a=1%26b=2").should eq [{"a", "1&b=2"}]
+        end
       end
 
-      it "reads a percent-encoded `&` as part of the value" do
-        scanned_pairs("a=1%26b=2").should eq [{"a", "1&b=2"}]
-      end
-    end
+      context "at the boundary: empty sequences (WHATWG 5.1 step 3.1)" do
+        it "skips the empty pair in a=1&&b=2" do
+          scanned_pairs("a=1&&b=2").should eq [{"a", "1"}, {"b", "2"}]
+        end
 
-    context "at the boundary: empty sequences (WHATWG 5.1 step 3.1)" do
-      it "skips the empty pair in a=1&&b=2" do
-        scanned_pairs("a=1&&b=2").should eq [{"a", "1"}, {"b", "2"}]
-      end
+        it "skips leading and trailing `&`" do
+          scanned_pairs("&a=1&").should eq [{"a", "1"}]
+        end
 
-      it "skips leading and trailing `&`" do
-        scanned_pairs("&a=1&").should eq [{"a", "1"}]
-      end
+        it "reads a lone `=` as an empty name and an empty value" do
+          scanned_pairs("=").should eq [{"", ""}]
+        end
 
-      it "reads a lone `=` as an empty name and an empty value" do
-        scanned_pairs("=").should eq [{"", ""}]
-      end
-
-      it "reads a name with no `=` as an empty value" do
-        scanned_pairs("a&b=").should eq [{"a", ""}, {"b", ""}]
+        it "reads a name with no `=` as an empty value" do
+          scanned_pairs("a&b=").should eq [{"a", ""}, {"b", ""}]
+        end
       end
     end
   end
@@ -62,50 +62,70 @@ end
 
 describe HTTP::Request do
   describe "#query_params" do
-    it "reads a=1&b=2 as two pairs" do
-      request = HTTP::Request.new("GET", "/item?a=1&b=2")
-      request.query_params.to_h.should eq({"a" => "1", "b" => "2"})
+    context "golden path" do
+      it "reads a=1&b=2 as two pairs" do
+        request = HTTP::Request.new("GET", "/item?a=1&b=2")
+        request.query_params.to_h.should eq({"a" => "1", "b" => "2"})
+      end
     end
 
-    it "reads a=1;b=2 as one pair whose value is 1;b=2" do
-      request = HTTP::Request.new("GET", "/item?a=1;b=2")
-      request.query_params["a"].should eq "1;b=2"
-      request.query_params["b"]?.should be_nil
+    context "at the boundary: `&` separates, and an empty pair is skipped" do
+      it "skips the empty pair in a=1&&b=2" do
+        request = HTTP::Request.new("GET", "/item?a=1&&b=2")
+        request.query_params.to_h.should eq({"a" => "1", "b" => "2"})
+      end
     end
 
-    it "skips the empty pair in a=1&&b=2" do
-      request = HTTP::Request.new("GET", "/item?a=1&&b=2")
-      request.query_params.to_h.should eq({"a" => "1", "b" => "2"})
-    end
+    context "just past the boundary: `;` is not a separator" do
+      it "reads a=1;b=2 as one pair whose value is 1;b=2" do
+        request = HTTP::Request.new("GET", "/item?a=1;b=2")
+        request.query_params["a"].should eq "1;b=2"
+        request.query_params["b"]?.should be_nil
+      end
 
-    it "reads a query set later with `query=` the same way" do
-      request = HTTP::Request.new("GET", "/item?x=1")
-      request.query_params["x"].should eq "1"
-      request.query = "a=1;b=2"
-      request.query_params["a"].should eq "1;b=2"
-      request.query_params["x"]?.should be_nil
+      it "reads a query set later with `query=` the same way" do
+        request = HTTP::Request.new("GET", "/item?x=1")
+        request.query_params["x"].should eq "1"
+        request.query = "a=1;b=2"
+        request.query_params["a"].should eq "1;b=2"
+        request.query_params["x"]?.should be_nil
+      end
     end
   end
 
-  describe "#params from a form body" do
-    it "reads a=1;b=2 as one pair whose value is 1;b=2" do
-      request = form_request("a=1;b=2")
-      request.params["a"].should eq "1;b=2"
-      request.params["b"]?.should be_nil
+  describe "#params" do
+    context "at the boundary: a form body split on `&`" do
+      it "reads a=1&b=2 as two pairs" do
+        request = form_request("a=1&b=2")
+        request.params["a"].should eq "1"
+        request.params["b"].should eq "2"
+      end
+    end
+
+    context "just past the boundary: `;` in a form body" do
+      it "reads a=1;b=2 as one pair whose value is 1;b=2" do
+        request = form_request("a=1;b=2")
+        request.params["a"].should eq "1;b=2"
+        request.params["b"]?.should be_nil
+      end
     end
   end
 
   describe "#requested_method" do
-    it "takes _method=DELETE from the query when `&` separates it" do
-      form_request("", "/item?a=1&_method=DELETE").requested_method.should eq "DELETE"
+    context "at the boundary: _method after `&`" do
+      it "takes _method=DELETE from the query" do
+        form_request("", "/item?a=1&_method=DELETE").requested_method.should eq "DELETE"
+      end
     end
 
-    it "does not take _method from after a `;` in the query" do
-      form_request("", "/item?a=1;_method=DELETE").requested_method.should eq "POST"
-    end
+    context "just past the boundary: _method after `;`" do
+      it "does not take it from the query" do
+        form_request("", "/item?a=1;_method=DELETE").requested_method.should eq "POST"
+      end
 
-    it "does not take _method from after a `;` in a form body" do
-      form_request("a=1;_method=DELETE").requested_method.should eq "POST"
+      it "does not take it from a form body" do
+        form_request("a=1;_method=DELETE").requested_method.should eq "POST"
+      end
     end
   end
 end

@@ -3,10 +3,10 @@
 Date: 2026-12-10. Pull request: #PR. Issue: None.
 
 ## What was chosen
-`Amber::Router::Router#match` returns no route for a path that has an empty segment before its last byte (`//admin`, `/admin//`, `/a//b`) or a segment that is `.` or `..`, each dot written as `.`, `%2E` or `%2e` (RFC 3986, section 3.3; WHATWG URL Standard, path state). The request then answers 404 like any unknown path. One trailing slash (`/admin/`) still matches, as it did before.
+`Amber::Router::Router#match` returns no route for a path that has an empty segment before its last byte (`//admin`, `/admin//`, `/a//b`) or a segment that is `.` or `..`, each dot written as `.`, `%2E` or `%2e` (RFC 3986, section 3.3; WHATWG URL Standard, path state). The request then answers 404 like any unknown path. One trailing slash (`/admin/`) still matches, as it did before. When a path ends in a response extension, the path with the extension cut off is matched only when it passes the same check and does not end in `/`; otherwise the path is matched as sent, extension included.
 
 ## Why
-The route table used to skip empty segments, so `//admin` and `/admin//` reached the action drawn for `/admin`, and a glob captured `a//b` as `a/b`. A proxy, WAF or `constraint` that guards `/admin` by its exact spelling then saw a different path from the one Amber served. Refusing those spellings means whatever reaches the `/admin` action was spelled `/admin` (or `/admin/`), so every filter, constraint and outside rule attached to that path applies to it. A 404 needs no new response path: the existing not-found handling, logging and error pages apply unchanged.
+The route table used to skip empty segments, so `//admin` and `/admin//` reached the action drawn for `/admin`, and a glob captured `a//b` as `a/b`. A path is a sequence of segments (RFC 3986, section 3.3), and an empty segment is one of them, so `//admin` names a different resource from `/admin`. Refusing those spellings means whatever reaches the `/admin` action was spelled `/admin` (or `/admin/`). A 404 needs no new response path: the existing not-found handling, logging and error pages apply unchanged.
 
 ## Evidence
 - `spec/amber/router/empty_path_segments_spec.cr` fails on the parent commit: `//admin`, `/admin//`, `POST //admin//users` and `/files/a//b` matched there; on this branch they answer 404 over a real connection and the protected action never runs.

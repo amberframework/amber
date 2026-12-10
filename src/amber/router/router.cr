@@ -171,15 +171,19 @@ module Amber
       # does, the path is not found.
       #
       # A path with an empty segment (`//admin`, `/admin//`) or a dot segment
-      # (`/./admin`, `/admin/..`, percent-encoded or not) matches no route:
-      # the route table never folds it onto `/admin`, so a filter or a proxy
-      # rule written for the canonical path is never sidestepped by a
-      # spelling of it. One trailing `/` (`/admin/`) still matches as before.
+      # (`/./admin`, `/admin/..`, percent-encoded or not) matches no route;
+      # it is never matched as the path without that segment. One trailing
+      # `/` (`/admin/`) still matches as before. Step 2 applies the same
+      # rule to the path without its extension, and is skipped when the
+      # extension is the whole last segment (`/admin/.json`).
       def match(http_verb, resource, request : HTTP::Request? = nil) : RoutedResult(Route)
         return RoutedResult(Route).new(nil) if has_an_empty_or_dot_segment?(resource)
 
         extension = content_ext(resource)
         return find_route(http_verb, resource) unless extension
+
+        stripped_resource = resource.byte_slice(0, resource.bytesize - extension.bytesize)
+        return find_route(http_verb, resource) unless strippable_to?(stripped_resource)
 
         rejected_route : Route? = nil
         if @extension_routes_drawn
@@ -193,7 +197,7 @@ module Amber
           end
         end
 
-        stripped = find_route(http_verb, resource.byte_slice(0, resource.bytesize - extension.bytesize))
+        stripped = find_route(http_verb, stripped_resource)
         if rejected_route
           return stripped if stripped.found? && !same_registration?(stripped.payload?, rejected_route)
           return RoutedResult(Route).new(nil)
@@ -269,6 +273,13 @@ module Amber
             io << "\n"
           end
         end
+      end
+
+      # Whether *stripped_path*, a path with its extension cut off, may be
+      # matched in place of the path as sent: it neither ends in `/` (the
+      # extension was the whole last segment) nor has an empty or dot segment.
+      private def strippable_to?(stripped_path : String) : Bool
+        !stripped_path.ends_with?('/') && !has_an_empty_or_dot_segment?(stripped_path)
       end
 
       # Whether *path* has an empty segment before its last byte (`//`), or a

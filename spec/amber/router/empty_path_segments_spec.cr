@@ -1,10 +1,9 @@
 require "../../spec_helper"
 
-# A request path is matched as it was written: an empty segment (`//`) or a
-# dot segment (`.`, `..`, `%2E`) is part of the path, so it never folds onto
-# the route drawn for the canonical path. Before this change `//admin`,
-# `/admin//` and `POST //admin//users` reached the `/admin` routes, and a
-# glob captured `a//b` as `a/b`.
+# A request path is matched as it was written: a path with an empty segment
+# (`//`) or a dot segment (`.`, `..`, `%2E`) matches no route. Before this
+# change `//admin`, `/admin//` and `POST //admin//users` matched the
+# `/admin` routes, and a glob captured `a//b` as `a/b`.
 
 EMPTY_SEGMENT_HITS = [] of String
 
@@ -65,7 +64,7 @@ private def status_line_for(port : Int32, request_line : String, extra_headers :
 end
 
 describe Amber::Router::Router do
-  describe "#match with empty and dot segments" do
+  describe "#match" do
     router = empty_segment_router
 
     context "golden path" do
@@ -80,21 +79,27 @@ describe Amber::Router::Router do
       end
     end
 
-    context "at the boundary: a segment of three dots, /users/..." do
-      it "is an ordinary segment" do
+    context "at the boundary: segments made of dots and %2E that are not . or .." do
+      it "takes three dots, written as dots or %2E, as an ordinary segment" do
         router.match("GET", "/users/...").params["id"].should eq "..."
+        router.match("GET", "/users/%2e%2e%2e").found?.should be_true
+        router.match("GET", "/users/.%2e.").found?.should be_true
       end
-    end
 
-    context "at the boundary: a variable segment before /admin, /team/admin" do
-      it "matches /:section/admin" do
+      it "takes a cut-short or different escape as an ordinary segment" do
+        {"/users/.%2", "/users/%2", "/users/%2f", "/users/%3e", "/users/a.b"}.each do |path|
+          router.match("GET", path).found?.should be_true
+        end
+      end
+
+      it "matches /:section/admin with an ordinary section" do
         router.match("GET", "/team/admin").params["section"].should eq "team"
       end
     end
 
-    context "at the boundary: a dot inside a segment, /users/a.b" do
-      it "is an ordinary segment" do
-        router.match("GET", "/users/a.b").params["id"].should eq "a.b"
+    context "at the boundary: a dot segment followed by a response extension" do
+      it "takes /users/a..json as id a., in the json format" do
+        router.match("GET", "/users/a..json").params["id"].should eq "a."
       end
     end
 
@@ -127,15 +132,28 @@ describe Amber::Router::Router do
         router.match("GET", "/users/.").found?.should be_false
       end
 
-      it "does not match percent-encoded dots, /%2e/admin and /users/%2E%2e" do
-        router.match("GET", "/%2e/admin").found?.should be_false
-        router.match("GET", "/users/%2E%2e").found?.should be_false
-        router.match("GET", "/users/.%2e").found?.should be_false
+      it "does not match percent-encoded dots in either case" do
+        {"/%2e/admin", "/%2E/admin", "/users/%2E", "/users/%2E%2e", "/users/.%2e"}.each do |path|
+          router.match("GET", path).found?.should be_false
+        end
+      end
+    end
+
+    context "just past the boundary: a dot segment left once a response extension is cut off" do
+      it "matches the path as sent, extension included, never the dot segment" do
+        router.match("GET", "/users/..json").params["id"].should eq "..json"
+        router.match("GET", "/users/%2e.json").params["id"].should eq "..json"
+        router.match("GET", "/users/...json").params["id"].should eq "...json"
+        router.match("GET", "/files/a/...json").params["path"].should eq "a/...json"
+      end
+
+      it "does not match /admin/.json as /admin" do
+        router.match("GET", "/admin/.json").found?.should be_false
       end
     end
   end
 
-  describe "a protected action behind a filter, over a real connection" do
+  describe "#match for a request over a real connection, an action behind a filter" do
     port = start_empty_segment_server
 
     it "runs the filter for the canonical path" do

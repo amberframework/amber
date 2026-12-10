@@ -79,8 +79,7 @@ class HTTP::Request
   # checks each pair against the parameter limits as it is read. Pairs are
   # split on `&` only, as the WHATWG URL Standard's
   # `application/x-www-form-urlencoded` parser does (section 5.1), so
-  # `a=1;b=2` is one pair, `a` = `1;b=2`, here and in any intermediary that
-  # follows the standard. A rejected query raises on every access, so a
+  # `a=1;b=2` is one pair, `a` = `1;b=2`. A rejected query raises on every access, so a
   # caught error never exposes an unchecked parse. A request with no query
   # string has no pairs to check, so it skips the scan and allocates nothing
   # for it.
@@ -100,7 +99,7 @@ class HTTP::Request
   end
 
   # Crystal re-parses the query with `URI::Params.parse` (which also splits
-  # on `;`) after `query=` or `resource=`; forgetting the parse instead lets
+  # on `;`) after `query=`; forgetting the parse instead lets
   # the next `#query_params` read it again the WHATWG way.
   private def update_query_params
     @query_params = nil
