@@ -20,5 +20,7 @@ Nothing bounded how many topics one socket could join: 100,000 joins on one conn
 - Answering an invalid close code with an empty close, as before: RFC 6455 section 7.4 makes it a protocol error, and a client library that sent it learns nothing.
 - A process-wide cap on sockets: it is a different limit (connections, not joins) with its own trade-offs; left for its own change.
 
+The per-topic limit counts sockets, not people: one client that opens 10,000 sockets to a topic fills it for everyone else. Limiting sockets per client or per session is a separate setting, left for its own change.
+
 ## What would change it
 An application reporting more than 100 topics per socket as normal use (for example a client that follows one topic per visible list row), or more than 10,000 sockets on one topic in a single process as normal load, reopens the defaults. A later WebSocket RFC that registers codes in 1016 to 2999 widens the accepted ranges.
