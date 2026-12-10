@@ -162,6 +162,8 @@ class HTTP::Server::Context
       response.headers[CONTENT_TYPE] = Amber::Support::MimeTypes.mime_type(format, "text/html")
     end
     write_cookies_still_waiting
-    response.print(@content) unless request.method == "HEAD"
+    # A response that drops its own body still takes the content, so a HEAD
+    # reports the Content-Length a GET would.
+    response.print(@content) unless request.method == "HEAD" && !response.discards_its_body?
   end
 end

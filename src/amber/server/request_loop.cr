@@ -86,7 +86,9 @@ module Amber
               # EOF
               break unless request
 
-              response = SlotResponse.new(io, source)
+              # RFC 9110 section 9.3.2: a response to HEAD carries no body.
+              answers_head = request.is_a?(HTTP::Request) && request.method == "HEAD"
+              response = SlotResponse.new(io, source, discards_its_body: answers_head)
               request_body = nil
 
               begin
