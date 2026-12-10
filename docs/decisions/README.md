@@ -53,3 +53,4 @@ reported apps").>
 - State facts with their source. A number without how it was measured is labeled unverified.
 - Keep a record to one decision. Two choices get two records.
 - The repository is the source of truth: when a record and any other note disagree, the record wins until a newer record replaces it.
+
