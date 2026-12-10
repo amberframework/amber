@@ -135,15 +135,22 @@ private DEADLINES_OFF = Amber::Server::ConnectionTimeouts.new(keep_alive: nil)
   private INVALID_TRAILER_MESSAGE = "Invalid HTTP chunked content: invalid trailer"
 {% end %}
 
-# "abc" compressed with gzip (23 bytes), and a gzip header followed by a
-# malformed chunk size. Written as bytes so the file compiles with
-# `-Dwithout_zlib`.
-private GZIP_ABC    = String.new(Bytes[0x1f, 0x8b, 0x08, 0x00, 0x3a, 0xb1, 0x1a, 0x6b, 0x00, 0x03, 0x4b, 0x4c, 0x4a, 0x06, 0x00, 0xc2, 0x41, 0x24, 0x35, 0x03, 0x00, 0x00, 0x00])
-private GZIP_HEADER = String.new(Bytes[0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03])
+# For each content coding Crystal before 1.21.1 inflates: "abc" compressed
+# with it, and the start of a compressed body that a malformed chunk size
+# follows. Written as bytes so the file compiles with `-Dwithout_zlib`.
+private COMPRESSED_BODIES = [
+  {"gzip",
+   String.new(Bytes[0x1f, 0x8b, 0x08, 0x00, 0x3a, 0xb1, 0x1a, 0x6b, 0x00, 0x03, 0x4b, 0x4c, 0x4a, 0x06, 0x00, 0xc2, 0x41, 0x24, 0x35, 0x03, 0x00, 0x00, 0x00]),
+   String.new(Bytes[0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03])},
+  {"deflate",
+   String.new(Bytes[0x4b, 0x4c, 0x4a, 0x06, 0x00]),
+   String.new(Bytes[0x4b, 0x4c])},
+]
 
-# Crystal before 1.21.1 hands the app a decompressing reader for a gzip body,
-# which hides whether the body under it failed; with deadlines off Amber then
-# closes the connection after any upgrade (`CloseUpgradeAfterFailedBody`).
+# Crystal before 1.21.1 hands the app a decompressing reader for a gzip or
+# deflate body, which hides whether the body under it failed; with deadlines
+# off Amber then closes the connection after any upgrade
+# (`CloseUpgradeAfterFailedBody`).
 {% if !flag?(:without_zlib) && compare_versions(Crystal::VERSION, "1.21.1") < 0 %}
   private INFLATED_BODY_CLOSES_AN_UPGRADE_WITH_DEADLINES_OFF = true
 {% else %}
@@ -200,35 +207,44 @@ describe "a request body whose read fails" do
         end
       end
 
-      describe "at the boundary: a valid gzip body, then an upgrade" do
-        it "hands the connection to the upgrade handler, except with deadlines off on Crystal before 1.21.1" do
-          UPGRADE_RUNS.set(0)
-          with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
-            received, has_server_closed = post_chunked(port, "17\r\n#{GZIP_ABC}\r\n0\r\n\r\n", "", content_encoding: "gzip")
-            received.should contain("101 Switching Protocols")
-            has_server_closed.should be_true
-            if timeouts == DEADLINES_OFF && INFLATED_BODY_CLOSES_AN_UPGRADE_WITH_DEADLINES_OFF
-              received.should_not contain("upgraded")
-              UPGRADE_RUNS.get.should eq 0
-            else
-              received.should end_with("upgraded")
-              UPGRADE_RUNS.get.should eq 1
+      # Crystal before 1.21.1 built with `-Dwithout_zlib` refuses a compressed
+      # request body before the app runs, so these examples need a server that
+      # reads one.
+      {% if !flag?(:without_zlib) || compare_versions(Crystal::VERSION, "1.21.1") >= 0 %}
+        COMPRESSED_BODIES.each do |coding, valid_body, body_start|
+          describe "at the boundary: a valid #{coding} body, then an upgrade" do
+            it "hands the connection to the upgrade handler, except with deadlines off on Crystal before 1.21.1" do
+              UPGRADE_RUNS.set(0)
+              with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
+                chunked_body = "#{valid_body.bytesize.to_s(16)}\r\n#{valid_body}\r\n0\r\n\r\n"
+                received, has_server_closed = post_chunked(port, chunked_body, "", content_encoding: coding)
+                received.should contain("101 Switching Protocols")
+                has_server_closed.should be_true
+                if timeouts == DEADLINES_OFF && INFLATED_BODY_CLOSES_AN_UPGRADE_WITH_DEADLINES_OFF
+                  received.should_not contain("upgraded")
+                  UPGRADE_RUNS.get.should eq 0
+                else
+                  received.should end_with("upgraded")
+                  UPGRADE_RUNS.get.should eq 1
+                end
+              end
+            end
+          end
+
+          describe "just past the boundary: a #{coding} body with a malformed chunk size, then an upgrade" do
+            it "closes the connection instead of handing it to the upgrade handler" do
+              UPGRADE_RUNS.set(0)
+              with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
+                chunked_body = "#{body_start.bytesize.to_s(16)}\r\n#{body_start}\r\nzz\r\n0\r\n\r\n"
+                received, has_server_closed = post_chunked(port, chunked_body, "", content_encoding: coding)
+                received.should_not contain("upgraded")
+                has_server_closed.should be_true
+                UPGRADE_RUNS.get.should eq 0
+              end
             end
           end
         end
-      end
-
-      describe "just past the boundary: a gzip body with a malformed chunk size, then an upgrade" do
-        it "closes the connection instead of handing it to the upgrade handler" do
-          UPGRADE_RUNS.set(0)
-          with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
-            received, has_server_closed = post_chunked(port, "a\r\n#{GZIP_HEADER}\r\nzz\r\n0\r\n\r\n", "", content_encoding: "gzip")
-            received.should_not contain("upgraded")
-            has_server_closed.should be_true
-            UPGRADE_RUNS.get.should eq 0
-          end
-        end
-      end
+      {% end %}
 
       describe "just past the boundary: a malformed chunk size" do
         it "raises the same error on the read after the failed one, and closes the connection" do
