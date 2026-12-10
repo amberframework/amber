@@ -108,6 +108,7 @@ module Amber::Router::Session
     @revoked_before : Int64?
     @mutex = Mutex.new
 
+    # Holds at most *capacity* revoked ids at once.
     def initialize(@capacity : Int32)
     end
 

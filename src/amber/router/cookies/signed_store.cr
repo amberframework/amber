@@ -12,6 +12,9 @@ module Amber::Router::Cookies
 
     @list_of_names_read_unbound = [] of String
 
+    # Signs with *secret* and also verifies with each of *previous_secrets*;
+    # values in the form with no cookie name are read only while
+    # *unbound_values_accepted* is true.
     def initialize(@store, secret, previous_secrets : Array(String) = [] of String,
                    @unbound_values_accepted : Bool = UnboundValueWindow.open?)
       @verifier = Support::MessageVerifier.new(secret, previous_secrets: previous_secrets)

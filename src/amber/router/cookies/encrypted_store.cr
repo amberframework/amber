@@ -11,6 +11,9 @@ module Amber::Router::Cookies
 
     @list_of_names_read_unbound = [] of String
 
+    # Encrypts with *secret* and also decrypts with each of
+    # *previous_secrets*; values in the form with no cookie name are read
+    # only while *unbound_values_accepted* is true.
     def initialize(@store, secret, previous_secrets : Array(String) = [] of String,
                    @unbound_values_accepted : Bool = UnboundValueWindow.open?)
       @encryptor = Support::MessageEncryptor.new(secret, digest: :sha256, previous_secrets: previous_secrets)
