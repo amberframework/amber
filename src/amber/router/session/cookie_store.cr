@@ -80,7 +80,8 @@ module Amber::Router::Session
     # The session key that holds the id of a session first read in the form
     # written before Amber 2.0.0-beta.22. Copies of that old cookie are read
     # while `Cookies::UnboundValueWindow` is open, so `destroy` keeps this id
-    # revoked until the window closes.
+    # revoked until the window closes once the session has signed in again
+    # (`SIGNED_IN_KEY`).
     OLD_FORM_ID_KEY = "_old_form_id"
 
     # The session key `regenerate_id` (sign-in) sets. Only a session that
