@@ -20,8 +20,12 @@
   `session.destroy` lists the session id as revoked until the session would
   have expired, when the session was signed in with
   `regenerate_session!` (call it at sign-in; it also prevents session
-  fixation) or was first read in the beta.21 form. A session that never
-  signed in, such as one holding only a CSRF token, is not listed. With `session.adapter: memory` (the default) the list lives
+  fixation). A session that never signed in, such as one holding only a
+  CSRF token, is not listed, in either cookie form. With a shared adapter
+  the entry also covers the 300 seconds of clock difference allowed between
+  servers, measured by the store's own clock when the adapter reports one
+  through the new `SessionAdapter#current_time` (default `nil`; an adapter
+  for a store with a clock, such as Redis `TIME`, may return it). With `session.adapter: memory` (the default) the list lives
   in each process, apart from the sessions, and holds up to
   `session.max_memory_sessions` (10,000) ids. When a sign-out finds it full
   of entries that have not ended, it refuses every cookie session issued up
@@ -52,10 +56,13 @@
   read in the old form has no issue time, so it is given one when it is
   read, and the rewritten cookie lives one `session.max_age_seconds` from
   then. An old-form session cookie is read only when it holds an `id` and
-  no issue time, as 2.0.0-beta.21 wrote it. Once such a session is signed
-  out (`session.destroy`) after the upgrade, its id stays revoked until the
-  window closes, so a copy of the old cookie is never read again; a copy is
-  also refused once the revoked list has been full.
+  no issue time, as 2.0.0-beta.21 wrote it. beta.21 marked no session as
+  signed in, so signing such a session out lists nothing, and a copy of the
+  old cookie is read until the window closes, as before the upgrade. Once
+  the visitor signs in again after the upgrade (`regenerate_session!`) and
+  then signs out, the old cookie's id stays revoked until the window
+  closes, so a copy of it is never read again; a copy is also refused once
+  the revoked list has been full.
 - Cookie sessions written by 2.0.0-beta.20 and earlier may hold no `id`
   (beta.21 added one to every session that holds anything). Those sessions
   are refused, so their visitors sign in again once at the upgrade.

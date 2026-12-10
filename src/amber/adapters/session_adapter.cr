@@ -82,6 +82,18 @@ module Amber::Adapters
     def healthy? : Bool
       true
     end
+
+    # The time by the clock of the store this adapter talks to, which every
+    # server sharing the store reads alike (for example Redis `TIME`), or
+    # `nil` when the store has no such clock. The default is `nil`.
+    #
+    # `Amber::Router::Session::RevokedSessionList` measures how long a
+    # revoked cookie session stays listed from this time when it is given,
+    # and otherwise pads the entry by `SessionConfig::CLOCK_SKEW_SECONDS` on
+    # both sides of this server's clock.
+    def current_time : Time?
+      nil
+    end
   end
 
   abstract class SessionBatchOperations

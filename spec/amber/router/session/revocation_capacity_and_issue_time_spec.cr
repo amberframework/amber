@@ -1,8 +1,9 @@
 require "../../../spec_helper"
 
 # A sign-out is never forgotten when the revoked session list fills up, an
-# issue time ahead of the clock is refused, and a signed-out copy of a
-# cookie in the form written before Amber 2.0.0-beta.22 is never read again.
+# issue time ahead of the clock is refused, a signed-out copy of a cookie in
+# the form written before Amber 2.0.0-beta.22 that signed in again is never
+# read again, and only signed-in sessions are ever listed.
 private SECRET  = "q" * 64
 private MAX_AGE = 3_600
 private SKEW    = Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS
@@ -125,6 +126,21 @@ describe "sign-outs of sessions that never signed in" do
     cookie_store(signed_in, list, now + 1.second)["user_id"].should eq("42")
   end
 
+  it "add nothing when 10,000 of them are in the form written by 2.0.0-beta.21" do
+    now = Time.utc
+    in_process, list = revoked_list(10_000)
+    signed_in = bound_session({"user_id" => "42", "id" => "user", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
+
+    10_000.times do |index|
+      anonymous = old_form_session({"csrf.token" => "t#{index}", "id" => "old-anonymous-#{index}"})
+      cookie_store(anonymous, list, now).destroy
+    end
+
+    in_process.size.should eq(0)
+    in_process.revoked_before.should be_nil
+    cookie_store(signed_in, list, now + 1.second)["user_id"].should eq("42")
+  end
+
   it "lists a session once it was signed in through regenerate_id" do
     now = Time.utc
     in_process, list = revoked_list(10)
@@ -228,17 +244,27 @@ describe "a session cookie in the form written before 2.0.0-beta.22" do
     cookie_store(old_form_session({"user_id" => "1"}), list, now)["user_id"].should be_nil
   end
 
-  it "is never read again after sign-out, also past the session's lifetime" do
+  it "is never read again after sign-out once it signed in again, also past the session's lifetime" do
     _, list = revoked_list(100)
     old_copy = old_form_session({"user_id" => "7", "id" => "o2"})
     other_copy = old_form_session({"user_id" => "8", "id" => "o3"})
     signing_out = cookie_store(old_copy, list, now)
     signing_out["user_id"].should eq("7")
+    signing_out.regenerate_id
     signing_out.destroy
 
     later = now + (MAX_AGE * 2).seconds
     cookie_store(old_copy, list, later)["user_id"].should be_nil
     cookie_store(other_copy, list, later)["user_id"].should eq("8")
+  end
+
+  it "lists nothing at sign-out when it never signed in again, as before this change" do
+    in_process, list = revoked_list(100)
+    old_copy = old_form_session({"user_id" => "7", "id" => "o7"})
+    cookie_store(old_copy, list, now).destroy
+
+    in_process.size.should eq(0)
+    cookie_store(old_copy, list, now + 1.second)["user_id"].should eq("7")
   end
 
   it "is never read again after sign-out once it was rewritten in the new form and the visitor signed in again" do
@@ -254,7 +280,9 @@ describe "a session cookie in the form written before 2.0.0-beta.22" do
   it "is refused once the revoked list was full, though its own entry was dropped" do
     in_process, list = revoked_list(1)
     old_copy = old_form_session({"user_id" => "7", "id" => "o5"})
-    cookie_store(old_copy, list, now).destroy
+    signing_out = cookie_store(old_copy, list, now)
+    signing_out.regenerate_id
+    signing_out.destroy
     cookie_store(bound_session({"id" => "o6", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"}), list, now).destroy
 
     in_process.revoked_before.should_not be_nil

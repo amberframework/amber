@@ -717,7 +717,10 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
   holds up to `max_memory_sessions` ids; when a sign-out finds it full, every
   cookie session issued up to then is refused and those visitors sign in
   again. An app that runs more than one process uses a shared adapter for
-  sign-outs to reach every process (the server warns at startup otherwise).
+  sign-outs to reach every process (the server warns at startup otherwise);
+  each entry there also covers the 300 seconds of clock difference allowed
+  between servers. A session signed in under 2.0.0-beta.21 is listed only
+  after it signs in again.
 - Signed and encrypted cookies carry their cookie name inside what is signed,
   so a value set under one cookie name is refused under any other.
 

@@ -84,10 +84,11 @@ module Amber::Router::Session
     OLD_FORM_ID_KEY = "_old_form_id"
 
     # The session key `regenerate_id` (sign-in) sets. Only a session that
-    # holds it, or that was first read in the old form, is listed as revoked
-    # by `destroy`: an anonymous session (a CSRF token, a flash) holds nothing
-    # a copy could misuse, and listing it would let any visitor fill the
-    # revoked list for free.
+    # holds it is listed as revoked by `destroy`: an anonymous session (a
+    # CSRF token, a flash), in either cookie form, holds nothing a copy could
+    # misuse, and listing it would let any visitor fill the revoked list for
+    # free. A session in the form written before Amber 2.0.0-beta.22 never
+    # holds it until it signs in again.
     SIGNED_IN_KEY = "_signed_in"
 
     property key : String
@@ -133,9 +134,9 @@ module Amber::Router::Session
 
     # Empties the session, its id included, and marks it changed so the
     # empty session replaces the visitor's cookie. When the session was
-    # signed in (`regenerate_id`) or first read in the old form, its id is
-    # listed in `revoked_sessions` for the rest of the session's lifetime,
-    # so a copy of the cookie taken before this is read as empty too.
+    # signed in (`regenerate_id`), its ids are listed in `revoked_sessions`
+    # for the rest of the session's lifetime, so a copy of the cookie taken
+    # before this is read as empty too.
     def destroy
       end_websocket_connections
       revoke_session_ids
@@ -165,11 +166,14 @@ module Amber::Router::Session
     # as revoked until the session's lifetime ends (`max_age_seconds` from
     # its issue time, which may be up to
     # `SessionConfig::CLOCK_SKEW_SECONDS` ahead), when the session was
-    # signed in. The id of a
-    # session first read in the old cookie form stays revoked until
+    # signed in through `regenerate_id`; any other session lists nothing.
+    # When the signed-in session was first read in the old cookie form, the
+    # id of that old cookie stays revoked until
     # `Cookies::UnboundValueWindow::ACCEPTED_UNTIL` when that is later, so a
     # signed-out copy of the old cookie is never read again.
     private def revoke_session_ids : Nil
+      return unless session[SIGNED_IN_KEY]
+
       now = @read_at
       issued_at = issued_at_unix
       # A session exactly `max_age_seconds` old is still read, so the entry
@@ -177,10 +181,8 @@ module Amber::Router::Session
       remaining_seconds = (issued_at ? max_age_seconds - (now.to_unix - issued_at) : max_age_seconds.to_i64) + 1
       longest_seconds = max_age_seconds.to_i64 + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS + 1
       seconds = remaining_seconds.clamp(1_i64, longest_seconds).to_i32
-      if session[SIGNED_IN_KEY]
-        [@id_from_request, session["id"]].compact.uniq.each do |session_id|
-          revoked_sessions.revoke(session_id, seconds, now)
-        end
+      [@id_from_request, session["id"]].compact.uniq.each do |session_id|
+        revoked_sessions.revoke(session_id, seconds, now)
       end
 
       old_form_id = session[OLD_FORM_ID_KEY]

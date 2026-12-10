@@ -9,7 +9,8 @@ module Amber::Router::Session
   # when it is full it refuses every session issued up to that moment
   # instead of forgetting a sign-out. An app that runs more than one process
   # uses a shared adapter (such as Redis), which must keep each entry for
-  # the time to live it is given. Decision record 0009.
+  # the time to live it is given; that time covers the clock skew allowed
+  # between servers (`revoke`). Decision record 0009.
   class RevokedSessionList
     private ENTRY_PREFIX = "amber.revoked_session:"
     private ENTRY_FIELD  = "revoked"
@@ -23,14 +24,23 @@ module Amber::Router::Session
                    @revoked_in_process : RevokedSessionsInProcess = RevokedSessionsInProcess.shared)
     end
 
-    # Lists *session_id* as revoked for *seconds* (at least 1) from *now*.
+    # Lists *session_id* as revoked for *seconds* (at least 1) from *now*,
+    # this server's clock.
+    #
+    # In a shared adapter the entry is read by servers whose clocks differ
+    # from this one by up to `SessionConfig::CLOCK_SKEW_SECONDS`, so it is
+    # kept until the session's end (*now* + *seconds*) plus that skew, by
+    # the adapter's own clock (`SessionAdapter#current_time`) when it has
+    # one, and otherwise for *seconds* plus the skew on both sides of this
+    # server's clock.
     def revoke(session_id : String, seconds : Int32, now : Time = Time.utc) : Nil
       seconds = Math.max(seconds, 1)
       return @revoked_in_process.revoke(session_id, seconds, now) if in_process?
 
+      shared_seconds = shared_entry_seconds(seconds, now)
       adapter.batch(entry_id_of(session_id)) do |operations|
         operations.set(ENTRY_FIELD, "1")
-        operations.expire(seconds)
+        operations.expire(shared_seconds)
       end
     end
 
@@ -42,6 +52,20 @@ module Amber::Router::Session
       return false if session_id.nil?
 
       adapter.exists?(entry_id_of(session_id), ENTRY_FIELD)
+    end
+
+    # The time to live of a shared entry for a session that ends *seconds*
+    # after *now*: never shorter than 1 second, nor longer than the padded
+    # form, whatever the adapter's clock says.
+    private def shared_entry_seconds(seconds : Int32, now : Time) : Int32
+      skew = Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS.to_i64
+      padded_seconds = seconds.to_i64 + 2 * skew
+      shared_seconds = if adapter_now = adapter.current_time
+                         now.to_unix + seconds + skew - adapter_now.to_unix
+                       else
+                         padded_seconds
+                       end
+      shared_seconds.clamp(1_i64, Math.min(padded_seconds, Int32::MAX.to_i64)).to_i32
     end
 
     private def in_process? : Bool
