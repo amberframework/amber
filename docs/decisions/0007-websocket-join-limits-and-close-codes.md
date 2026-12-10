@@ -1,6 +1,6 @@
 # 0007. A socket joins at most 100 channel topics, a topic holds at most 10,000 sockets, and an invalid close code ends the connection with 1002
 
-Date: 2026-12-10. Pull request: (this pull request). Issue: none (internal review of the WebSocket server).
+Date: 2026-12-10. Pull request: #1855. Issue: none (internal review of the WebSocket server).
 
 ## What was chosen
 Two new settings in `Amber::Configuration::WebSocketsConfig`: `max_channels_per_socket` (default 100, range 1 to 10,000) and `max_subscribers_per_channel` (default 10,000, range 1 to 1,000,000, counted per channel topic in each server process). A join past either is refused before the channel's `handle_joined` runs, with `{"event":"join_refused","topic":"...","reason":"too_many_channels"}` or `"reason":"channel_full"`, and the socket stays open. A close frame whose code is outside 1000 to 1003, 1007 to 1014 and 3000 to 4999, or whose body is one byte, is answered with close code 1002, and `on_close` (the socket's disconnect cleanup) is called at once; every other protocol error `Connection` detects calls `on_close` the same way.
