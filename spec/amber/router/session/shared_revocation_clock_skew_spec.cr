@@ -166,3 +166,9 @@ describe "a sign-out kept in a shared adapter that reports its own time" do
     end
   end
 end
+
+describe Amber::Adapters::SessionAdapter do
+  it "reports no clock of its own by default, so a shared revocation is padded on both sides" do
+    Amber::Adapters::MemorySessionAdapter.new.current_time.should be_nil
+  end
+end
