@@ -8,14 +8,14 @@ private def parse_request(raw : String) : HTTP::Request
 end
 
 describe "HTTP header names (RFC 9110 section 5.1)" do
-  describe "at the boundary: names that differ only in ASCII letter case" do
+  context "at the boundary: names that differ only in ASCII letter case" do
     it "reads them as one field" do
       request = parse_request("GET / HTTP/1.1\nHost: x\nx-forwarded-for: 203.0.113.66\nX-FORWARDED-FOR: 198.51.100.7\n\n")
       request.headers.get("X-Forwarded-For").should eq ["203.0.113.66", "198.51.100.7"]
     end
   end
 
-  describe "just past the boundary: names that differ by `_` and `-`" do
+  context "just past the boundary: names that differ by `_` and `-`" do
     it "keeps X_Forwarded_For and X-Forwarded-For as two fields" do
       request = parse_request("GET / HTTP/1.1\nHost: x\nX_Forwarded_For: 203.0.113.66\nX-Forwarded-For: 198.51.100.7\n\n")
       request.headers.get("X-Forwarded-For").should eq ["198.51.100.7"]
