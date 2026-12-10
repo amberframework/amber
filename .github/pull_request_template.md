@@ -31,11 +31,12 @@ branch:
 **Boundary guards** (new examples that pass on the parent on purpose; once the fail-on-parent check arrives in a follow-up pull request, CI fails any other new example that passes on the parent):
 <!-- One line each: - `spec/path_spec.cr:LINE` boundary guard: why it already passed. Write "None" when there are none. -->
 
-**Boundaries** (one row per input the change accepts; for an input with no upper or lower bound, write "no upper bound: <reason>" or "no lower bound: <reason>" in that column):
+**Boundaries** (required for every new or changed behavior; a missing table or row blocks the merge):
+<!-- One row per input the change accepts. Each edge cell names its spec as `path:line`; the last cell gives one step below the smallest and one step above the largest, each with the exact error class and message the spec asserts. Where an RFC or other published standard governs the input, take the limits from it and name it in Source, for example "RFC 9110 section 5.4"; otherwise write the code or setting that sets the limit. For an input with no upper or lower bound, write "no upper bound: <reason>" or "no lower bound: <reason>" in that column. A change with no input (docs only, no behavior change) writes "None" and says so under Scope. -->
 
-| Input | Valid range | Smallest valid | Largest valid | One step outside, and the error asserted |
-|---|---|---|---|---|
-|  |  |  |  |  |
+| Input | Valid range | Source of the limit | Smallest valid | Largest valid | One step outside each, and the exact error asserted |
+|---|---|---|---|---|---|
+|  |  |  |  |  |  |
 
 ## API changes and upgrade notes
 <!-- Each public method, setting or default that changed, and what an app must do on upgrade. -->
