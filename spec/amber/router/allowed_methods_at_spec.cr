@@ -83,6 +83,36 @@ describe Amber::Router::Router do
 
         router.allowed_methods_at("/drawn", request).should be_empty
       end
+
+      it "lists the method of the route a path with a response extension falls back to" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("GET", "/export", handler, :plain))
+        router.add(Amber::Route.new("GET", "/export.json", handler, :versioned, request_constraint: first_version))
+        request = HTTP::Request.new("OPTIONS", "/export.json")
+
+        router.allowed_methods_at("/export.json", request).should eq ["GET"]
+      end
+
+      it "lists the method of a parameter route behind a host-constrained literal extension route" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("GET", "/users/report.json", handler, :report, request_constraint: Amber::Router::Constraints::Host.new("admin.example.com")))
+        router.add(Amber::Route.new("GET", "/users/:id", handler, :show))
+        request = HTTP::Request.new("OPTIONS", "/users/report.json", HTTP::Headers{"Host" => "www.example.com"})
+
+        router.allowed_methods_at("/users/report.json", request).should eq ["GET"]
+      end
+
+      it "leaves the request's recorded constraint check as it was" do
+        router = Amber::Router::Router.new
+        router.add(Amber::Route.new("OPTIONS", "/export.json", handler, :answering, request_constraint: first_version))
+        router.add(Amber::Route.new("GET", "/export.json", handler, :versioned, request_constraint: first_version))
+        request = HTTP::Request.new("OPTIONS", "/export.json", HTTP::Headers{"Api-Version" => "1"})
+        answering_match = router.match("OPTIONS", "/export.json", request)
+
+        router.allowed_methods_at("/export.json", request).should eq ["GET", "OPTIONS"]
+
+        request.request_constraint_accepted?(answering_match).should be_true
+      end
     end
   end
 end

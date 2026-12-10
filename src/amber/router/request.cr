@@ -364,6 +364,21 @@ class HTTP::Request
     end
   end
 
+  # Runs the block, then restores the request-constraint check recorded on
+  # this request before it, so a lookup made for another purpose (such as
+  # `Amber::Router::Router#allowed_methods_at`) leaves the check that
+  # belongs to the route answering this request as it was.
+  def keeping_constraint_check(& : -> T) : T forall T
+    previous_checked_match = @request_constraint_checked_match
+    previous_check_passed = @request_constraint_check_passed
+    begin
+      yield
+    ensure
+      @request_constraint_checked_match = previous_checked_match
+      @request_constraint_check_passed = previous_check_passed
+    end
+  end
+
   # Records that the request constraint of *match*'s route accepted this
   # request while the router chose that route.
   def request_constraint_accepted!(match : Amber::Router::RoutedResult(Amber::Route)) : Nil

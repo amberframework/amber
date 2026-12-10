@@ -383,12 +383,23 @@ module Amber
       end
 
       # Whether a route drawn for *drawn_method* on *path* would take
-      # *request*: the route the table finds, or one drawn after it on the
-      # same path, has no request constraint or one that accepts *request*.
+      # *request*. The lookup is the one a request with that method makes
+      # (`#match` with the request, so a path ending in a response extension
+      # falls back as it does there); then the route it finds, or one drawn
+      # after it on the same path, has no request constraint or one that
+      # accepts *request*.
       private def method_takes_request_at?(drawn_method : String, path : String, request : HTTP::Request?) : Bool
-        result = match(drawn_method, path)
+        return match(drawn_method, path).found? unless request
+
+        request.keeping_constraint_check do
+          route_takes_request?(match(drawn_method, path, request), request)
+        end
+      end
+
+      # Whether *result*'s route, or a route drawn after it on the same path,
+      # would take *request*, as `HTTP::Request#matched_route` decides.
+      private def route_takes_request?(result : RoutedResult(Route), request : HTTP::Request) : Bool
         return false unless result.found?
-        return true unless request
         return true if constraint_would_accept?(result, request)
         return false unless @routes.has_a_later_route_at_same_path?(result)
 
