@@ -1,6 +1,6 @@
 # 0010. Signed and encrypted cookie values carry their cookie name, and values in the old form are read until 2027-03-01
 
-Date: 2026-12-10. Pull request: #PR. Issue: none (session handling stability work).
+Date: 2026-12-10. Pull request: #1858. Issue: none (session handling stability work).
 
 ## What was chosen
 `SignedStore` signs `amber.purpose:<name bytesize>:<name>:<base64 value>` instead of the bare value, and `EncryptedStore` authenticates `AMB2purpose:<name bytesize>:<name>` with each XChaCha20-Poly1305 message instead of the bare `AMB2` header. A value read under any other cookie name fails verification. Values in the old form (written by 2.0.0-beta.21 and earlier, with no name) are still read until `Amber::Router::Cookies::UnboundValueWindow::ACCEPTED_UNTIL`, 2027-03-01 00:00 UTC; the session stores write such a session back in the new form on the response that read it. From that moment the old form is refused.

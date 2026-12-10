@@ -1,6 +1,6 @@
 # 0009. Sessions expire after session.max_age_seconds (default two weeks), and sign-out revokes a cookie session through a list kept in the session adapter
 
-Date: 2026-12-10. Pull request: #PR. Issue: none (session handling stability work).
+Date: 2026-12-10. Pull request: #1858. Issue: none (session handling stability work).
 
 ## What was chosen
 A new typed setting, `session.max_age_seconds` (default 1,209,600, two weeks; valid 1 to 34,560,000), is the longest a session lives from its first write or from sign-in (`regenerate_id`), in every store. The cookie stores keep the issue time inside the signed or encrypted session as `_issued_at`; the adapter store keeps it in the encrypted cookie beside the session id (`<issued_at>|<session id>`). Both refuse an older session when it is read, and the adapter store also caps the server's time to live at the end of the lifetime, so `expires: 0` no longer leaves a session on the server with no time to live. `session.expires` is now checked to 0 to 34,560,000. `CookieStore#destroy` (sign-out) lists the session id in a `RevokedSessionList`, kept in the adapter `session.adapter` names (`memory` by default), for the rest of the session's lifetime; a cookie session whose id is listed is read as empty.
