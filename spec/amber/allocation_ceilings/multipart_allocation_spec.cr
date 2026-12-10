@@ -7,12 +7,17 @@ require "../../spec_helper"
 # (16,384, counted from the boundary line through the blank line that ends
 # the headers) and `max_value_bytes` (1,048,576). Each ceiling is the
 # highest value measured over 25 runs on 2026-12-10, plus about 25 percent,
-# rounded up. A request one byte past a limit is refused while it streams,
-# so it stays within the ceiling of the largest request accepted.
+# rounded up. A request one byte past a limit has its own ceiling, set the
+# same way and below the ceiling of the largest request accepted.
 
-private MULTIPART_FORM_CEILING         =     8_192_u64 # measured 6,262 to 6,754
-private MULTIPART_HEADER_LIMIT_CEILING =    49_152_u64 # measured 38,730 to 39,601
-private MULTIPART_VALUE_LIMIT_CEILING  = 4_194_304_u64 # measured 3,134,828 to 3,138,100
+private MULTIPART_FORM_CEILING           =     9_216_u64 # measured 6,262 to 6,754
+private MULTIPART_HEADER_LIMIT_CEILING   =    50_176_u64 # measured 38,730 to 39,601
+private MULTIPART_HEADER_REFUSED_CEILING =    48_128_u64 # measured 37,545 to 38,016
+private MULTIPART_VALUE_LIMIT_CEILING    = 4_194_304_u64 # measured 3,134,776 to 3,138,282
+private MULTIPART_VALUE_REFUSED_CEILING  = 2_621_440_u64 # measured 2,082,866 to 2,086,340
+
+private PART_HEADER_REFUSAL = "Request parameters exceed the max_part_header_bytes limit of 16384."
+private VALUE_REFUSAL       = "Request parameters exceed the max_value_bytes limit of 1048576."
 
 private MULTIPART_BOUNDARY = "AmberCeilingBoundary"
 
@@ -36,11 +41,13 @@ private def parse_form(body : String) : Tuple(Amber::Router::Types::Params, HTTP
   Amber::Router::Parsers::Multipart.parse_parts_with_entries(request, Amber::Router::Parsers::ParamBudget.new)
 end
 
-# Parses *body* and returns the limit that refused it.
-private def refused_limit_name(body : String) : String
-  error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { parse_form(body) }
+# Parses *body*, expecting `ParameterLimitExceeded` for *limit_name* with
+# *message* and status 400.
+private def expect_refused(body : String, limit_name : String, message : String) : Nil
+  error = expect_raises(Amber::Exceptions::ParameterLimitExceeded, message) { parse_form(body) }
+  error.message.should eq message
+  error.limit_name.should eq limit_name
   error.status_code.should eq 400
-  error.limit_name
 end
 
 private def default_limits : Amber::Configuration::ParamsConfig
@@ -84,12 +91,12 @@ describe "Multipart allocation ceilings" do
     end
 
     context "just past the boundary: a part whose boundary line and headers take max_part_header_bytes + 1" do
-      it "raises ParameterLimitExceeded naming max_part_header_bytes within the same ceiling" do
+      it "raises ParameterLimitExceeded naming max_part_header_bytes within its own ceiling" do
         body = form_body(default_limits.max_part_header_bytes + 1)
-        refused_limit_name(body).should eq "max_part_header_bytes"
+        expect_refused(body, "max_part_header_bytes", PART_HEADER_REFUSAL)
 
-        expect_allocation_under(MULTIPART_HEADER_LIMIT_CEILING, "multipart parse, #{default_limits.max_part_header_bytes + 1}-byte part header refused") do
-          refused_limit_name(body)
+        expect_allocation_under(MULTIPART_HEADER_REFUSED_CEILING, "multipart parse, #{default_limits.max_part_header_bytes + 1}-byte part header refused") do
+          expect_refused(body, "max_part_header_bytes", PART_HEADER_REFUSAL)
         end
       end
     end
@@ -115,13 +122,13 @@ describe "Multipart allocation ceilings" do
     end
 
     context "just past the boundary: a field value of max_value_bytes + 1" do
-      it "raises ParameterLimitExceeded naming max_value_bytes within the same ceiling" do
+      it "raises ParameterLimitExceeded naming max_value_bytes within its own ceiling" do
         title = "v" * (default_limits.max_value_bytes + 1)
         body = form_body(FIRST_PART_OPENING.bytesize + 8, title)
-        refused_limit_name(body).should eq "max_value_bytes"
+        expect_refused(body, "max_value_bytes", VALUE_REFUSAL)
 
-        expect_allocation_under(MULTIPART_VALUE_LIMIT_CEILING, "multipart parse, #{default_limits.max_value_bytes + 1}-byte field value refused", calls: 8) do
-          refused_limit_name(body)
+        expect_allocation_under(MULTIPART_VALUE_REFUSED_CEILING, "multipart parse, #{default_limits.max_value_bytes + 1}-byte field value refused", calls: 8) do
+          expect_refused(body, "max_value_bytes", VALUE_REFUSAL)
         end
       end
     end

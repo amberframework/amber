@@ -10,9 +10,9 @@ require "../../spec_helper"
 # no allocation figure, so each ceiling is the highest value measured
 # over 25 runs on 2026-12-10, plus about 25 percent, rounded up.
 
-private ROUTER_MATCH_CEILING      =    256_u64 # measured 187 to 198
-private ROUTER_AT_LIMIT_CEILING   = 22_528_u64 # measured 16,984 to 17,418
-private ROUTER_PAST_LIMIT_CEILING =    128_u64 # measured 89 to 104
+private ROUTER_MATCH_CEILING      =    256_u64 # measured 187 to 199
+private ROUTER_AT_LIMIT_CEILING   = 22_528_u64 # measured 16,984 to 17,541
+private ROUTER_PAST_LIMIT_CEILING =    144_u64 # measured 89 to 109
 
 private def notes_router : Amber::Router::Router
   router = Amber::Router::Router.new

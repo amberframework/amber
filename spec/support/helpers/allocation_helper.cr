@@ -33,16 +33,17 @@ module AllocationHelper
 
   # Measures the block with `bytes_allocated_per_call` and fails the example
   # unless the bytes per call stay below *ceiling*. The failure names
-  # *path_name*, the measurement and the ceiling. Returns the measurement,
-  # and appends it to the file named by `AMBER_ALLOCATION_RECORD` when that
-  # variable is set, so a pull request can quote every number it measured.
-  def expect_allocation_under(ceiling : UInt64, path_name : String, calls : Int32 = 64, &) : UInt64
+  # *path_name*, the measurement and the ceiling, and points at the spec
+  # line that called this helper. Returns the measurement, and appends it to
+  # the file named by `AMBER_ALLOCATION_RECORD` when that variable is set, so
+  # a pull request can quote every number it measured.
+  def expect_allocation_under(ceiling : UInt64, path_name : String, calls : Int32 = 64, file : String = __FILE__, line : Int32 = __LINE__, &) : UInt64
     measured = bytes_allocated_per_call(calls) { yield }
     if record_path = ENV[ALLOCATION_RECORD_ENV]?
-      File.open(record_path, "a") { |file| file.puts "#{path_name}\t#{measured}\t#{ceiling}" }
+      File.open(record_path, "a") { |record| record.puts "#{path_name}\t#{measured}\t#{ceiling}" }
     end
     unless measured < ceiling
-      fail "#{path_name} allocated #{measured} bytes per call; its ceiling is #{ceiling}"
+      fail "#{path_name} allocated #{measured} bytes per call; its ceiling is #{ceiling}", file, line
     end
     measured
   end
