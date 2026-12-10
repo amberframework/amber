@@ -129,6 +129,10 @@ describe Contributing::CheckRecordedResultsBelongToRun do
     refusal_of(text).should start_with "Refused the recorded results of run 7: the recorded results are not the expected JSON:"
   end
 
+  it "refuses an empty record, as when the artifact holds no results.json" do
+    refusal_of("").should eq "Refused the recorded results of run 7: the recorded results are empty."
+  end
+
   it "refuses text that is not JSON" do
     refusal_of("not json").should start_with "Refused the recorded results of run 7: the recorded results are not the expected JSON:"
   end

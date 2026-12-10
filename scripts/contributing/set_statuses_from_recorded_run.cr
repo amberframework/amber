@@ -11,8 +11,11 @@ module Contributing
   # the run, then judges the pull request again with v2-dev's own code and
   # sets those statuses. The record decides which pull request is judged and
   # whether it was just opened; the statuses set are never copied from it,
-  # because the pull request can change the workflow that wrote it.
-  # A first-time contributor's newly opened pull request is greeted.
+  # because the pull request can change the workflow that wrote it. When the
+  # pull request has moved on since the run, its current head is judged, so
+  # the newest push never ends with no statuses even when runs finish out of
+  # order. A first-time contributor's newly opened pull request to v2-dev is
+  # greeted.
   class SetStatusesFromRecordedRun
     def initialize(
       @recorded_text : String?,
@@ -35,13 +38,23 @@ module Contributing
       pull_request = check.pull_request
       raise RecordedResultsRefused.new("Run #{@workflow_run.id}: the pull request was not read.") unless pull_request
       unless pull_request.head.sha == @workflow_run.head_sha
-        @output.puts "##{pull_request.number} moved on to #{pull_request.head.sha} after run #{@workflow_run.id} judged #{@workflow_run.head_sha}; the newer push's run sets the statuses."
-        return
+        @output.puts "##{pull_request.number} moved on to #{pull_request.head.sha} after run #{@workflow_run.id} judged #{@workflow_run.head_sha}; judging the current head."
       end
       gates = @build_gates.call(pull_request.number, pull_request)
       gates.perform
-      report_disagreements(recorded, gates.list_of_results)
-      GreetFirstTimePullRequest.new(pull_request.number, @repository, @connection, @output).perform if recorded.event_action == "opened"
+      report_disagreements(recorded, gates.list_of_results) if pull_request.head.sha == @workflow_run.head_sha
+      greet_if_just_opened(recorded, pull_request)
+    end
+
+    # Greets when the record says the pull request was just opened and it
+    # is an open pull request to v2-dev, whatever its head is now.
+    private def greet_if_just_opened(recorded : RecordedGateResults, pull_request : Github::PullRequest) : Nil
+      return unless recorded.event_action == "opened"
+      unless pull_request.state == "open" && pull_request.base.ref == CheckPullRequestGates::GATED_BRANCH
+        @output.puts "##{pull_request.number} is #{pull_request.state} and targets #{pull_request.base.ref}; the greeting is for open pull requests to #{CheckPullRequestGates::GATED_BRANCH}."
+        return
+      end
+      GreetFirstTimePullRequest.new(pull_request.number, @repository, @connection, @output).perform
     end
 
     # Names each status the pull request run recorded differently from

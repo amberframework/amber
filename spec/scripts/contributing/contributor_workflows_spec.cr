@@ -106,10 +106,11 @@ describe "contributor-process workflows" do
     permissions.should eq "      actions: read\n      contents: read\n      issues: write\n      pull-requests: read\n      statuses: write\n"
   end
 
-  it "reads one named file from the artifact, cut one byte past what the program reads" do
+  it "downloads an artifact of at most 65,536 bytes and reads one named file from it, cut one byte past what the program reads" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
     text.should contain %(unzip -p "$RUNNER_TEMP/recorded.zip" #{Contributing::RecordedGateResults::FILE_NAME} | head -c #{Contributing::CheckRecordedResultsBelongToRun::MAXIMUM_RECORDED_BYTES + 1} >)
     text.should contain "artifacts?name=#{Contributing::RecordedGateResults::ARTIFACT_NAME}"
+    text.should contain %([ "$size_in_bytes" -le #{Contributing::CheckRecordedResultsBelongToRun::MAXIMUM_ARTIFACT_BYTES} ] ||)
     ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml").should contain "name: #{Contributing::RecordedGateResults::ARTIFACT_NAME}\n"
   end
 

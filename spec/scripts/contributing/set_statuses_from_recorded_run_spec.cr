@@ -11,14 +11,15 @@ private def run_for(head_sha : String = RUN_HEAD) : Contributing::Github::Workfl
     head_repository: Contributing::Github::Repository.new("newcomer/amber"))
 end
 
-private def connection_with_pull_request(head_sha : String = RUN_HEAD, body : String = "") : ContributingSpec::FakeGithubConnection
+private def connection_with_pull_request(head_sha : String = RUN_HEAD, body : String = "", base_branch : String = "v2-dev", state : String = "open") : ContributingSpec::FakeGithubConnection
   connection = ContributingSpec::FakeGithubConnection.new
   connection.pull_requests_by_number[NUMBER] = Contributing::Github::PullRequest.new(
     number: NUMBER,
     user: Contributing::Github::User.new("newcomer"),
     head: Contributing::Github::CommitRef.new("fix/12-a-fix", head_sha, Contributing::Github::Repository.new("newcomer/amber")),
-    base: Contributing::Github::CommitRef.new("v2-dev", "c" * 40),
+    base: Contributing::Github::CommitRef.new(base_branch, "c" * 40),
     body: body,
+    state: state,
     author_association: "FIRST_TIME_CONTRIBUTOR",
   )
   connection.changed_files_by_sha[head_sha] << Contributing::Github::ChangedFile.new("src/amber/router/router.cr")
@@ -71,12 +72,13 @@ describe Contributing::SetStatusesFromRecordedRun do
     connection.list_of_statuses.size.should eq 10
   end
 
-  it "sets nothing when the pull request moved on past the run's head" do
+  it "judges the current head when the pull request moved on past the run's head, so the newest push gets statuses" do
     connection = connection_with_pull_request(head_sha: "b" * 40)
     output = IO::Memory.new
     set_statuses(record_claiming_success, connection, output: output)
-    connection.list_of_statuses.should be_empty
-    output.to_s.should contain "#1852 moved on to #{"b" * 40} after run 7 judged #{RUN_HEAD}"
+    connection.list_of_statuses.size.should eq 10
+    connection.list_of_statuses.all? { |status| status[0] == "b" * 40 }.should be_true
+    output.to_s.should contain "#1852 moved on to #{"b" * 40} after run 7 judged #{RUN_HEAD}; judging the current head."
   end
 
   it "sets nothing and raises when the record is refused" do
@@ -101,6 +103,27 @@ describe Contributing::SetStatusesFromRecordedRun do
     set_statuses(record_claiming_success("opened"), connection)
     connection.posted_comments_by_number[NUMBER].size.should eq 1
     connection.posted_comments_by_number[NUMBER].first.should start_with Contributing::GreetFirstTimePullRequest::MARKER
+  end
+
+  it "greets a just-opened pull request that moved on before its run was approved" do
+    connection = connection_with_pull_request(head_sha: "b" * 40)
+    set_statuses(record_claiming_success("opened"), connection)
+    connection.posted_comments_by_number[NUMBER].size.should eq 1
+  end
+
+  it "greets no pull request to another branch, whatever its record says" do
+    connection = connection_with_pull_request(base_branch: "master")
+    output = IO::Memory.new
+    set_statuses(record_claiming_success("opened"), connection, output: output)
+    connection.list_of_writes.should be_empty
+    connection.list_of_statuses.should be_empty
+    output.to_s.should contain "#1852 is open and targets master; the greeting is for open pull requests to v2-dev."
+  end
+
+  it "greets no closed pull request" do
+    connection = connection_with_pull_request(state: "closed")
+    set_statuses(record_claiming_success("opened"), connection)
+    connection.list_of_writes.should be_empty
   end
 
   it "greets nobody for a push to a pull request" do

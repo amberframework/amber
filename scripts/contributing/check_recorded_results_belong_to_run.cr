@@ -17,6 +17,10 @@ module Contributing
     # Five statuses of about 300 bytes each fit with room to spare.
     MAXIMUM_RECORDED_BYTES = 4096
 
+    # The largest zipped artifact the workflow downloads; the download step
+    # in contributor-process.yml repeats this number.
+    MAXIMUM_ARTIFACT_BYTES = 65_536
+
     # The pull_request actions the recording workflow runs on.
     LIST_OF_EVENT_ACTIONS = {"opened", "edited", "synchronize", "reopened", "ready_for_review"}
 
@@ -29,6 +33,7 @@ module Contributing
 
     def perform : RecordedGateResults
       refuse "the run's event is #{@workflow_run.event}, not pull_request" unless @workflow_run.event == "pull_request"
+      refuse "the recorded results are empty" if @recorded_text.empty?
       if @recorded_text.bytesize > MAXIMUM_RECORDED_BYTES
         refuse "the recorded results are #{@recorded_text.bytesize} bytes; at most #{MAXIMUM_RECORDED_BYTES} are read"
       end
