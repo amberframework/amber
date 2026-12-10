@@ -1,6 +1,6 @@
 # 0004. Request-path allocation ceilings are the measured bytes per call plus about 25 percent, read from GC.stats
 
-Date: 2026-12-10. Pull request: the one that adds `spec/amber/allocation_ceilings/`. Issue: the one that pull request closes.
+Date: 2026-12-10. Pull request: #1695. Issue: #1694.
 
 ## What was chosen
 Specs in `spec/amber/allocation_ceilings/` hold the router's match, the multipart parser and a full request through the pipeline to a ceiling of bytes allocated per call. `expect_allocation_under` in `spec/support/helpers/allocation_helper.cr` measures with `GC.stats.total_bytes`, leaves out one warm-up call, averages over 64 calls (1,000 for paths under about 200 bytes) and fails the example at or above the ceiling. Each ceiling is the highest value measured over 25 runs plus about 25 percent, rounded up to a round number, and the measured range sits in a comment beside it.
