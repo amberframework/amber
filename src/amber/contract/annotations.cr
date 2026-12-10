@@ -1,6 +1,6 @@
 module Amber::Contract
-  # States the inclusive range a numeric parameter accepts, once, where the
-  # parameter is declared.
+  # States the inclusive range an integer parameter accepts, once, where the
+  # parameter is declared. A parameter of another type does not compile.
   #
   # Keys:
   # - `min`, `max` (both required): the smallest and largest accepted value.
@@ -26,7 +26,9 @@ module Amber::Contract
   # Keys:
   # - `min`, `max` (both required): the smallest and largest accepted size.
   # - `unit` (required): `"bytes"` (`String#bytesize`), `"characters"`
-  #   (`String#size`) or `"elements"` (`#size` of a collection).
+  #   (`String#size`) or `"elements"` (`Array#size`).
+  # - `example_element` (required with `"elements"`): one element the
+  #   generated specs fill the array with.
   # - `nil_means`: as for `Range`.
   #
   # ```

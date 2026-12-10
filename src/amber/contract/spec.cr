@@ -45,7 +45,9 @@ module Amber::Contract
         # The `self.new` the compiler writes for each `initialize` carries its
         # annotations; `initialize` is the one that is wrapped.
         {% bounded = method.args.select { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
-        {% bounded = [] of Nil if is_class_method && method.name == "new" %}
+        {% if is_class_method && method.name == "new" && resolved.methods.any? { |other| other.name == "initialize" && other.args.map(&.name.stringify) == method.args.map(&.name.stringify) } %}
+          {% bounded = [] of Nil %}
+        {% end %}
         {% unless bounded.empty? %}
           {% found_a_contract = true %}
           {% constructor = method.name == "initialize" %}
@@ -63,10 +65,7 @@ module Amber::Contract
             {% if range %}
               {% examples[arg.name.stringify] = "#{base_type.id}.new(#{range[:min]})".id %}
             {% elsif size %}
-              {% if size[:unit] == "elements" %}
-                {% raise "Amber::Contract: #{label} *#{arg.name}*: element sizes are not generated yet" %}
-              {% end %}
-              {% examples[arg.name.stringify] = "(\"a\" * #{size[:min]})".id %}
+              {% examples[arg.name.stringify] = size[:unit] == "elements" ? "#{base_type.id}.new(#{size[:min]}) { #{size[:example_element]} }".id : "(\"a\" * #{size[:min]})".id %}
             {% elsif unbounded %}
               {% examples[arg.name.stringify] = unbounded[:example] %}
             {% else %}
@@ -143,12 +142,17 @@ module Amber::Contract
                 {% maximum = size[:max] %}
                 {% unit = size[:unit] %}
                 {% bound_text = "#{minimum} to #{maximum} #{unit.id}" %}
-                {% cases << {"the smallest #{name.id}, #{minimum} #{unit.id}", "(\"a\" * #{minimum})", true, ""} %}
-                {% cases << {"the largest #{name.id}, #{maximum} #{unit.id}", "(\"a\" * #{maximum})", true, ""} %}
+                {% elements = unit == "elements" %}
+                {% smallest_value = elements ? "#{base_type.id}.new(#{minimum}) { #{size[:example_element]} }" : "(\"a\" * #{minimum})" %}
+                {% largest_value = elements ? "#{base_type.id}.new(#{maximum}) { #{size[:example_element]} }" : "(\"a\" * #{maximum})" %}
+                {% below_value = elements ? "#{base_type.id}.new(#{minimum - 1}) { #{size[:example_element]} }" : "(\"a\" * #{minimum - 1})" %}
+                {% above_value = elements ? "#{base_type.id}.new(#{maximum + 1}) { #{size[:example_element]} }" : "(\"a\" * #{maximum + 1})" %}
+                {% cases << {"the smallest #{name.id}, #{minimum} #{unit.id}", smallest_value, true, ""} %}
+                {% cases << {"the largest #{name.id}, #{maximum} #{unit.id}", largest_value, true, ""} %}
                 {% if minimum > 0 %}
-                  {% cases << {"one step below the smallest #{name.id}, #{minimum - 1} #{unit.id}", "(\"a\" * #{minimum - 1})", false, "#{minimum - 1} #{unit.id}"} %}
+                  {% cases << {"one step below the smallest #{name.id}, #{minimum - 1} #{unit.id}", below_value, false, "#{minimum - 1} #{unit.id}"} %}
                 {% end %}
-                {% cases << {"one step above the largest #{name.id}, #{maximum + 1} #{unit.id}", "(\"a\" * #{maximum + 1})", false, "#{maximum + 1} #{unit.id}"} %}
+                {% cases << {"one step above the largest #{name.id}, #{maximum + 1} #{unit.id}", above_value, false, "#{maximum + 1} #{unit.id}"} %}
                 {% nil_means = size[:nil_means] %}
               {% end %}
 

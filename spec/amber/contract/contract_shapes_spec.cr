@@ -15,9 +15,28 @@ class ContractShapesNames
     short_code
   end
 
+  def tag(@[Amber::Contract::Size(min: 1, max: 3, unit: "elements", example_element: "red")] list_of_tags : Array(String)) : Int32
+    list_of_tags.size
+  end
+
   def self.page_offset(@[Amber::Contract::Range(min: 1, max: 200)] page_number : UInt8,
                        @[Amber::Contract::Range(min: 1, max: 100)] per_page : UInt8) : UInt16
     (page_number.to_u16 - 1) * per_page
+  end
+end
+
+# A hand-written `self.new` whose parameters differ from `initialize`'s.
+class ContractShapesCounter
+  include Amber::Contract::Enforced
+
+  getter count : UInt8
+
+  def initialize(@count : UInt8)
+  end
+
+  def self.new(@[Amber::Contract::Range(min: 1, max: 5)] count : UInt8,
+               @[Amber::Contract::Unbounded(reason: "any label", example: "visits")] label : String) : ContractShapesCounter
+    new(count)
   end
 end
 
@@ -44,6 +63,7 @@ class ContractShapesBox(T)
 end
 
 Amber::Contract.describe_boundaries(ContractShapesNames) { ContractShapesNames.new }
+Amber::Contract.describe_boundaries(ContractShapesCounter)
 Amber::Contract.describe_boundaries(ContractShapesPager) { ContractShapesPager.new }
 Amber::Contract.describe_boundaries(ContractShapesShortPager) { ContractShapesShortPager.new }
 Amber::Contract.describe_boundaries(ContractShapesBox) { ContractShapesBox(String).new }

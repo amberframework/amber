@@ -25,6 +25,10 @@ private LIST_OF_REFUSED_CONTRACTS = [
   {"contract_with_named_only_parameters", "Amber::Contract: ContractWithNamedOnlyParameters#page takes a splat or named-only parameters; contracts cover plain parameters only"},
   {"contract_with_forall", "Amber::Contract: ContractWithForall#page uses forall; contracts cover methods with concrete parameter types only"},
   {"override_without_contract", "Amber::Contract: ChildWithoutContract#page overrides a contracted method of ParentWithContract without restating its contract"},
+  {"class_method_override_without_contract", "Amber::Contract: ChildBuilder.build overrides a contracted method of ParentBuilder without restating its contract"},
+  {"range_on_float_parameter", "Amber::Contract: RangeOnFloatParameter#scale *factor*: Range covers integer parameters; Float64 is not one"},
+  {"elements_size_without_example_element", "Amber::Contract: ElementsSizeWithoutExampleElement#tag *list_of_tags*: an elements Size covers an Array parameter and needs example_element"},
+  {"lone_unbounded_without_example", "Amber::Contract: LoneUnboundedWithoutExample#label *text*: Unbounded needs reason and example"},
 ]
 
 describe Amber::Contract::Enforced do
