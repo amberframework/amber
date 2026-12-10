@@ -1,6 +1,6 @@
 # 0012. A request path with an empty or dot segment matches no route and answers 404
 
-Date: 2026-12-10. Pull request: #PR. Issue: None.
+Date: 2026-12-10. Pull request: #1873. Issue: None.
 
 ## What was chosen
 `Amber::Router::Router#match` returns no route for a path that has an empty segment before its last byte (`//admin`, `/admin//`, `/a//b`) or a segment that is `.` or `..`, each dot written as `.`, `%2E` or `%2e` (RFC 3986, section 3.3; WHATWG URL Standard, path state). The request then answers 404 like any unknown path. One trailing slash (`/admin/`) still matches, as it did before. When a path ends in a response extension, the path with the extension cut off is matched only when it passes the same check and does not end in `/`; otherwise the path is matched as sent, extension included.
