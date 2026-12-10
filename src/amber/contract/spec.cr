@@ -167,7 +167,7 @@ module Amber::Contract
                    end.join(", ").id %}
                 {% call = constructor ? "#{type}.new(#{call_arguments})".id : (is_class_method ? "#{type}.#{method.name}(#{call_arguments})".id : "(#{receiver.body}).#{method.name}(#{call_arguments})".id) %}
 
-                context "at the boundary: {{ boundary_case[0].id }}" do
+                context "{{ (boundary_case[2] ? "at the boundary" : "just past the boundary").id }}: {{ boundary_case[0].id }}" do
                   {% if boundary_case[2] %}
                     it "accepts it" do
                       returned = {{ call }}
@@ -226,7 +226,7 @@ module Amber::Contract
         list_of_cases = schema_boundary_cases(field_name, field)
         found_a_bound = true unless list_of_cases.empty?
         list_of_cases.each do |boundary_case|
-          context "at the boundary: #{boundary_case.description}" do
+          context "#{boundary_case.accepted? ? "at the boundary" : "just past the boundary"}: #{boundary_case.description}" do
             payload = valid_payload.dup
             payload[field_name] = boundary_case.value
             if boundary_case.accepted?
