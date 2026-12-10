@@ -59,18 +59,10 @@ end
 private EARLY_HINTS = "HTTP/1.1 103 Early Hints\nLink: </style.css>; rel=preload\n\n"
 private CONTINUE    = "HTTP/1.1 100 Continue\n\n"
 
-describe "Amber::HTTP2::Client HTTP/1.1 interim responses (RFC 9110 section 15.2)" do
-  describe "at the boundary: no interim response" do
-    it "returns the final response" do
-      with_client(["HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
-        response = client.get("/first")
-        response.status_code.should eq 200
-        response.body.should eq "A"
-      end
-    end
-  end
-
-  describe "just past the boundary: interim responses before the final one" do
+# Interim responses (RFC 9110 section 15.2), driven through `Client`, which
+# sends each HTTP/1.1 request with `HTTP1Session#send_request`.
+describe Amber::HTTP2::Client::HTTP1Session do
+  describe "#send_request" do
     it "reads past a 103 to the 200, and the next request gets its own answer" do
       answers = [EARLY_HINTS + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]
       with_client(answers) do |client, server|
@@ -93,22 +85,6 @@ describe "Amber::HTTP2::Client HTTP/1.1 interim responses (RFC 9110 section 15.2
       end
     end
 
-    it "reads past the most interim responses allowed, MAX_INTERIM_RESPONSES (5)" do
-      with_client([EARLY_HINTS * 5 + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
-        response = client.get("/first")
-        response.status_code.should eq 200
-        response.body.should eq "A"
-      end
-    end
-
-    it "refuses one interim response more than MAX_INTERIM_RESPONSES" do
-      with_client([EARLY_HINTS * 6 + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
-        expect_raises(Amber::HTTP2::Client::InvalidResponseError, "The server sent more than 5 interim (1xx) responses before its final response") do
-          client.get("/first")
-        end
-      end
-    end
-
     it "returns a 101 Switching Protocols as the response, and sends the next request on a new connection" do
       answers = ["HTTP/1.1 101 Switching Protocols\nConnection: Upgrade\nUpgrade: example/1\n\n", "HTTP/1.1 200 OK\nContent-Length: 1\n\nB"]
       with_client(answers) do |client, server|
@@ -119,6 +95,36 @@ describe "Amber::HTTP2::Client HTTP/1.1 interim responses (RFC 9110 section 15.2
         second = client.get("/second")
         second.body.should eq "B"
         server.accepted_count.get.should eq 2
+      end
+    end
+
+    context "at the boundary: no interim response" do
+      it "returns the final response" do
+        with_client(["HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
+          response = client.get("/first")
+          response.status_code.should eq 200
+          response.body.should eq "A"
+        end
+      end
+    end
+
+    context "at the boundary: MAX_INTERIM_RESPONSES (5) interim responses" do
+      it "reads past all five to the 200" do
+        with_client([EARLY_HINTS * 5 + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
+          response = client.get("/first")
+          response.status_code.should eq 200
+          response.body.should eq "A"
+        end
+      end
+    end
+
+    context "just past the boundary: six interim responses" do
+      it "raises InvalidResponseError" do
+        with_client([EARLY_HINTS * 6 + "HTTP/1.1 200 OK\nContent-Length: 1\n\nA"]) do |client, _server|
+          expect_raises(Amber::HTTP2::Client::InvalidResponseError, "The server sent more than 5 interim (1xx) responses before its final response") do
+            client.get("/first")
+          end
+        end
       end
     end
   end
