@@ -66,7 +66,10 @@ module Amber::Contract
     {% for group in [{resolved.methods, false}, {resolved.class.methods, true}] %}
       {% is_class_method = group[1] %}
       {% for method in group[0] %}
+        # The `self.new` the compiler writes for each `initialize` carries its
+        # annotations; `initialize` is the one that is wrapped.
         {% bounded = method.args.select { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
+        {% bounded = [] of Nil if is_class_method && method.name == "new" %}
         {% unless bounded.empty? %}
           {% label = method.name == "initialize" ? "#{resolved}.new" : (is_class_method ? "#{resolved}.#{method.name}" : "#{resolved}##{method.name}") %}
           {% if method.block_arg || method.accepts_block? %}
