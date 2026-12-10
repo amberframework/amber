@@ -40,6 +40,21 @@ private def send_through(pipeline : Amber::Pipe::Pipeline, raw : String, form_li
   context.response.status_code
 end
 
+# Sends *raw* like `send_through` and returns the whole response, for the
+# assertions made outside a measurement.
+private def response_to(pipeline : Amber::Pipe::Pipeline, raw : String, form_limit : Int32) : HTTP::Client::Response
+  request = HTTP::Request.from_io(IO::Memory.new(raw)).as(HTTP::Request)
+  limits = Amber::Configuration::ParamsConfig.new
+  limits.max_form_body_bytes = form_limit
+  request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+  output = IO::Memory.new
+  context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(output))
+  pipeline.call(context)
+  context.response.close
+  output.rewind
+  HTTP::Client::Response.from_io(output, decompress: false)
+end
+
 # A URL-encoded POST whose body, `title=` included, is *body_bytesize* bytes.
 private def form_post_bytes(body_bytesize : Int32) : String
   body = body_bytesize.zero? ? "" : "title=#{"t" * (body_bytesize - "title=".bytesize)}"
@@ -85,7 +100,9 @@ describe "Pipeline allocation ceilings" do
     context "just past the boundary: a form body of max_form_body_bytes + 1" do
       it "is answered 400 within the same ceiling" do
         raw = form_post_bytes(PIPELINE_FORM_LIMIT + 1)
-        send_through(pipeline, raw, PIPELINE_FORM_LIMIT).should eq 400
+        response = response_to(pipeline, raw, PIPELINE_FORM_LIMIT)
+        response.status_code.should eq 400
+        response.body.should contain("max_form_body_bytes")
 
         expect_allocation_under(PIPELINE_FORM_LIMIT_CEILING, "pipeline POST, #{PIPELINE_FORM_LIMIT + 1}-byte form refused") do
           send_through(pipeline, raw, PIPELINE_FORM_LIMIT)
