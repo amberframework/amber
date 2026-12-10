@@ -33,11 +33,11 @@ module Amber
     # end
     # ```
     #
-    # *level* is the gzip and deflate level, from 0 (stored, no compression)
-    # through 1 (fastest) to 9 (smallest); -1 selects the default, 6.
-    # *brotli_quality* is the Brotli quality, 0 to 11 (default 5, the
-    # quality the Brotli authors suggest for dynamic responses), or nil to
-    # offer gzip and deflate only.
+    # *level* is the gzip and deflate level: 0 is stored (no compression),
+    # 1 the fastest and 9 the smallest; -1 selects the default, 6.
+    # *brotli_quality* is the Brotli quality (default 5, the quality the
+    # Brotli authors suggest for dynamic responses). Their bounds are the
+    # contracts on `.new`.
     class Compression < Base
       include Amber::Contract::Enforced
 
@@ -46,10 +46,10 @@ module Amber
       # The Brotli quality used unless another is given.
       DEFAULT_BROTLI_QUALITY = 5_u8
 
-      # The level every gzip or deflate response is compressed at, 0 to 9.
+      # The level every gzip or deflate response is compressed at.
       getter level : Int8
-      # The quality every Brotli response is compressed at, 0 to 11, or nil
-      # when Brotli is not offered.
+      # The quality every Brotli response is compressed at, or nil when
+      # Brotli is not offered.
       getter brotli_quality : UInt8?
 
       # Both bounds are the contracts below; a value outside one raises

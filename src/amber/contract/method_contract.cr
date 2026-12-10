@@ -16,10 +16,12 @@ module Amber::Contract
   struct ParameterContract
     include JSON::Serializable
 
-    # The parameter's name inside the method.
+    # The parameter's name as callers write it (its external name).
     getter parameter_name : String
-    # The parameter's type restriction as written (`Int8`, `UInt8?`).
+    # The parameter's type restriction as the compiler prints it
+    # (`Int8`, `UInt8 | ::Nil`).
     getter type_name : String
+    # Which annotation states this parameter's contract.
     getter boundary_kind : BoundaryKind
     # The smallest accepted value or size; nil for an unbounded parameter.
     getter minimum : Int64?
@@ -89,8 +91,15 @@ module Amber::Contract
       elsif @unit == "elements"
         json.field "minItems", minimum_value
         json.field "maxItems", maximum_value
+      elsif @unit == "bytes"
+        # JSON Schema counts characters, and a character is 1 to 4 bytes in
+        # UTF-8, so a byte bound becomes the character bounds it implies
+        # plus the exact byte bound in an extension keyword.
+        json.field "minLength", (minimum_value + 3) // 4
+        json.field "maxLength", maximum_value
+        json.field "x-minBytes", minimum_value
+        json.field "x-maxBytes", maximum_value
       else
-        # JSON Schema counts characters; a byte bound is stated in the description too.
         json.field "minLength", minimum_value
         json.field "maxLength", maximum_value
       end
@@ -102,8 +111,9 @@ module Amber::Contract
   struct MethodContract
     include JSON::Serializable
 
-    # The method as callers write it: `Type.new` or `Type#method`.
+    # The method as callers write it: `Type.new`, `Type#method` or `Type.method`.
     getter method_label : String
+    # Each parameter's contract, in declaration order.
     getter list_of_parameters : Array(ParameterContract)
 
     def initialize(@method_label : String, @list_of_parameters : Array(ParameterContract))

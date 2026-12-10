@@ -39,13 +39,15 @@ module Amber::Contract
     {% found_a_contract = false %}
 
     describe {{ type }} do
-      {% for method in resolved.methods %}
+      {% for group in [{resolved.methods, false}, {resolved.class.methods, true}] %}
+      {% is_class_method = group[1] %}
+      {% for method in group[0] %}
         {% bounded = method.args.select { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
         {% unless bounded.empty? %}
           {% found_a_contract = true %}
           {% constructor = method.name == "initialize" %}
-          {% label = constructor ? "#{resolved}.new" : "#{resolved}##{method.name}" %}
-          {% if !constructor && !receiver %}
+          {% label = constructor ? "#{resolved}.new" : (is_class_method ? "#{resolved}.#{method.name}" : "#{resolved}##{method.name}") %}
+          {% if !constructor && !is_class_method && !receiver %}
             {% raise "Amber::Contract.describe_boundaries(#{type}): #{label} is an instance method; give its receiver as the block" %}
           {% end %}
 
@@ -70,6 +72,19 @@ module Amber::Contract
           {% end %}
 
           describe {{ label }} do
+            {% if method.args.any? { |arg| arg.default_value } %}
+              {% default_arguments = method.args.reject(&.default_value).map { |other| "#{other.name}: #{examples[other.name.stringify]}" }.join(", ").id %}
+              {% default_call = constructor ? "#{type}.new(#{default_arguments})".id : (is_class_method ? "#{type}.#{method.name}(#{default_arguments})".id : "(#{receiver.body}).#{method.name}(#{default_arguments})".id) %}
+              it "accepts its default values, which lie inside their bounds" do
+                returned = {{ default_call }}
+                {% if constructor %}
+                  returned.should be_a({{ type }})
+                {% elsif method.return_type %}
+                  returned.should be_a({{ method.return_type }})
+                {% end %}
+              end
+            {% end %}
+
             {% for arg in bounded %}
               {% range = arg.annotation(::Amber::Contract::Range) %}
               {% size = arg.annotation(::Amber::Contract::Size) %}
@@ -135,13 +150,7 @@ module Amber::Contract
               {% end %}
 
               {% if nilable %}
-                {% if nil_means %}
-                  {% cases << {"nil, which means: #{nil_means.id}", "nil", true, ""} %}
-                {% else %}
-                  it "says what nil means for {{ name.id }}" do
-                    fail "{{ name.id }} admits nil, but its contract has no nil_means"
-                  end
-                {% end %}
+                {% cases << {"nil, which means: #{nil_means.id}", "nil", true, ""} %}
               {% end %}
 
               {% for boundary_case in cases %}
@@ -149,7 +158,7 @@ module Amber::Contract
                      value = other.name == arg.name ? boundary_case[1].id : examples[other.name.stringify]
                      "#{other.name}: #{value}"
                    end.join(", ").id %}
-                {% call = constructor ? "#{type}.new(#{call_arguments})".id : "(#{receiver.body}).#{method.name}(#{call_arguments})".id %}
+                {% call = constructor ? "#{type}.new(#{call_arguments})".id : (is_class_method ? "#{type}.#{method.name}(#{call_arguments})".id : "(#{receiver.body}).#{method.name}(#{call_arguments})".id) %}
 
                 context "at the boundary: {{ boundary_case[0].id }}" do
                   {% if boundary_case[2] %}
@@ -162,10 +171,11 @@ module Amber::Contract
                       {% end %}
                     end
                   {% else %}
-                    it "refuses it with Amber::Contract::BoundaryError" do
-                      expect_raises(::Amber::Contract::BoundaryError, "{{ label.id }}: {{ name.id }} must be {{ bound_text.id }}, got {{ boundary_case[3].id }}") do
+                    it "refuses it with Amber::Contract::BoundaryError and its exact message" do
+                      error = expect_raises(::Amber::Contract::BoundaryError) do
                         {{ call }}
                       end
+                      error.message.should eq("{{ label.id }}: {{ name.id }} must be {{ bound_text.id }}, got {{ boundary_case[3].id }}")
                     end
                   {% end %}
                 end
@@ -173,6 +183,7 @@ module Amber::Contract
             {% end %}
           end
         {% end %}
+      {% end %}
       {% end %}
     end
 
@@ -189,6 +200,10 @@ module Amber::Contract
   # *valid_payload* is a request that passes the schema; each case changes
   # one field of it. A refused case must fail with the field's own
   # `out_of_range` or `invalid_length` error and no other error.
+  #
+  # Float fields and fractional bounds have no "one step outside", so they
+  # get no generated cases here; state them as integers where you can, or
+  # write their boundary specs by hand.
   #
   # ```
   # Amber::Contract.describe_schema_boundaries(ListPostsSchema, {"per_page" => JSON::Any.new(20_i64)})

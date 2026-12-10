@@ -1,0 +1,68 @@
+require "../../spec_helper"
+require "../../../src/amber/contract/spec"
+
+# A contracted method of each shape the wrapper covers: a String size in
+# characters and in bytes, a class method, a subclass that restates and
+# narrows its parent's contract, and a generic type.
+class ContractShapesNames
+  include Amber::Contract::Enforced
+
+  def rename(@[Amber::Contract::Size(min: 1, max: 4, unit: "characters")] first_name : String) : String
+    first_name
+  end
+
+  def store(@[Amber::Contract::Size(min: 0, max: 4, unit: "bytes")] short_code : String) : String
+    short_code
+  end
+
+  def self.page_offset(@[Amber::Contract::Range(min: 1, max: 200)] page_number : UInt8,
+                       @[Amber::Contract::Range(min: 1, max: 100)] per_page : UInt8) : UInt16
+    (page_number.to_u16 - 1) * per_page
+  end
+end
+
+class ContractShapesPager
+  include Amber::Contract::Enforced
+
+  def page(@[Amber::Contract::Range(min: 1, max: 200)] number : UInt8) : UInt8
+    number
+  end
+end
+
+class ContractShapesShortPager < ContractShapesPager
+  def page(@[Amber::Contract::Range(min: 1, max: 9)] number : UInt8) : UInt8
+    number
+  end
+end
+
+class ContractShapesBox(T)
+  include Amber::Contract::Enforced
+
+  def resize(@[Amber::Contract::Range(min: 1, max: 16)] slot_count : UInt8) : UInt8
+    slot_count
+  end
+end
+
+Amber::Contract.describe_boundaries(ContractShapesNames) { ContractShapesNames.new }
+Amber::Contract.describe_boundaries(ContractShapesPager) { ContractShapesPager.new }
+Amber::Contract.describe_boundaries(ContractShapesShortPager) { ContractShapesShortPager.new }
+Amber::Contract.describe_boundaries(ContractShapesBox) { ContractShapesBox(String).new }
+
+describe "a byte-sized contract" do
+  it "counts bytes, so four characters of two bytes each are refused" do
+    error = expect_raises(Amber::Contract::BoundaryError) { ContractShapesNames.new.store("éééé") }
+    error.message.should eq("ContractShapesNames#store: short_code must be 0 to 4 bytes, got 8 bytes")
+  end
+
+  it "writes the character bounds it implies and the exact byte bounds into its JSON Schema" do
+    short_code = ContractShapesNames.list_of_method_contracts.find! { |entry| entry.method_label.ends_with?("#store") }.list_of_parameters.first
+    schema = JSON.parse(JSON.build { |json| short_code.to_json_schema(json) })
+    schema.should eq(JSON.parse(%({"type":"string","minLength":0,"maxLength":4,"x-minBytes":0,"x-maxBytes":4})))
+  end
+end
+
+describe "a class method's contract" do
+  it "is labeled Type.method in its data" do
+    ContractShapesNames.list_of_method_contracts.map(&.method_label).should contain("ContractShapesNames.page_offset")
+  end
+end
