@@ -169,7 +169,15 @@ module Amber
       # route (`get "/notes(.md)"` also matches `/notes`). A different route
       # that matches the path without the extension still answers; when none
       # does, the path is not found.
+      #
+      # A path with an empty segment (`//admin`, `/admin//`) or a dot segment
+      # (`/./admin`, `/admin/..`, percent-encoded or not) matches no route:
+      # the route table never folds it onto `/admin`, so a filter or a proxy
+      # rule written for the canonical path is never sidestepped by a
+      # spelling of it. One trailing `/` (`/admin/`) still matches as before.
       def match(http_verb, resource, request : HTTP::Request? = nil) : RoutedResult(Route)
+        return RoutedResult(Route).new(nil) if has_an_empty_or_dot_segment?(resource)
+
         extension = content_ext(resource)
         return find_route(http_verb, resource) unless extension
 
@@ -261,6 +269,45 @@ module Amber
             io << "\n"
           end
         end
+      end
+
+      # Whether *path* has an empty segment before its last byte (`//`), or a
+      # segment that is `.` or `..`, each dot written as `.` or as `%2E`
+      # (the dot segments of RFC 3986, section 3.3, and of the WHATWG URL
+      # Standard's path parser). Scans bytes in place and allocates nothing.
+      private def has_an_empty_or_dot_segment?(path : String) : Bool
+        bytes = path.to_slice
+        segment_start = 0
+        index = 0
+        while index <= bytes.size
+          if index == bytes.size || bytes[index] == '/'.ord
+            segment = bytes[segment_start, index - segment_start]
+            return true if dot_segment?(segment)
+            return true if segment.empty? && segment_start > 0 && index < bytes.size
+            segment_start = index + 1
+          end
+          index += 1
+        end
+        false
+      end
+
+      # Whether *segment* is `.` or `..`, each dot written as `.`, `%2E` or `%2e`.
+      private def dot_segment?(segment : Bytes) : Bool
+        dots = 0
+        index = 0
+        while index < segment.size
+          if segment[index] == '.'.ord
+            index += 1
+          elsif segment[index] == '%'.ord && index + 2 < segment.size &&
+                segment[index + 1] == '2'.ord && (segment[index + 2] | 0x20) == 'e'.ord
+            index += 3
+          else
+            return false
+          end
+          dots += 1
+          return false if dots > 2
+        end
+        dots > 0
       end
 
       private def build_node(http_verb : Symbol | String, resource : String)
