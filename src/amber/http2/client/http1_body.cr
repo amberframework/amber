@@ -56,8 +56,8 @@ module Amber::HTTP2
       # Reads the raw body. A read that raises closes the session, and the
       # error it raises is raised again on every later read: a client error
       # as it is, a transport failure as `ConnectionLostError`, and a body the
-      # stdlib reader refused for any other reason (Crystal 1.22.3 refuses an
-      # invalid trailer with `ArgumentError`) as `InvalidResponseError`.
+      # stdlib reader refused with `ArgumentError` (Crystal 1.22.3 refuses an
+      # invalid trailer that way) as `InvalidResponseError`.
       # (`Client::Error`: inside an `IO` subclass a bare `Error` means
       # `IO::Error`.)
       private def read_raw(slice : Bytes) : Int32
@@ -83,7 +83,7 @@ module Amber::HTTP2
       rescue error : IO::Error
         @session.close
         raise @read_failure = ConnectionLostError.new("The HTTP/1.1 connection failed while its response body was read: #{error.message}", cause: error)
-      rescue error
+      rescue error : ArgumentError
         @session.close
         raise @read_failure = InvalidResponseError.new("The HTTP/1.1 response body is malformed: #{error.message}", cause: error)
       end

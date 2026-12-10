@@ -133,7 +133,7 @@ module Amber
           ensure
             context.request.restore_server_body
             body_read_failed = body_with_deadline.try(&.read_failed?) || false
-            hand_over_connection(context, client_stopped_reading || body_read_failed)
+            hand_over_connection(context, client_stopped_reading || body_read_failed, body_read_failed)
           end
         end
 
@@ -170,10 +170,20 @@ module Amber
           response.print("#{status.code} #{status.description}\n")
         end
 
-        private def hand_over_connection(context : HTTP::Server::Context, ends_the_connection : Bool) : Nil
+        private def hand_over_connection(context : HTTP::Server::Context, ends_the_connection : Bool, body_read_failed : Bool) : Nil
           response = context.response
           if upgrade_handler = response.upgrade_handler
             deadline = @deadline
+            # A body whose read failed may have stopped anywhere in its
+            # framing, so the connection is closed instead of handed to the
+            # upgrade handler. On Crystal 1.22 and later `RequestLoop` already
+            # stops before the upgrade; the stdlib loop before 1.22 does not.
+            if body_read_failed
+              response.upgrade_handler = ->(io : IO) do
+                io.close
+              end
+              return
+            end
             response.upgrade_handler = ->(io : IO) do
               deadline.hand_off
               upgrade_handler.call(io)

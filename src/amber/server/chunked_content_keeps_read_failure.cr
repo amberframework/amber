@@ -13,6 +13,7 @@ require "http/content"
     # The error the first failed read raised; every later read raises it.
     @read_failure : Exception? = nil
 
+    # :nodoc:
     def read(slice : Bytes) : Int32
       if read_failure = @read_failure
         raise read_failure
@@ -23,6 +24,7 @@ require "http/content"
       raise error
     end
 
+    # :nodoc:
     def read_byte : UInt8?
       if read_failure = @read_failure
         raise read_failure
@@ -33,6 +35,7 @@ require "http/content"
       raise error
     end
 
+    # :nodoc:
     def peek : Bytes?
       if read_failure = @read_failure
         raise read_failure
@@ -43,6 +46,7 @@ require "http/content"
       raise error
     end
 
+    # :nodoc:
     def skip(bytes_count : Int) : Nil
       if read_failure = @read_failure
         raise read_failure

@@ -51,6 +51,30 @@ private def read_failure_pipeline : Amber::Pipe::Pipeline
   pipeline
 end
 
+# Upgrade handlers that ran after a chunked POST (see `UpgradeAfterBodyHandler`).
+private UPGRADE_RUNS = Atomic(Int32).new(0)
+
+# Reads the request body, rescuing a failed read, then asks for an upgrade
+# whose handler counts its runs and answers "upgraded" on the connection.
+private class UpgradeAfterBodyHandler
+  include HTTP::Handler
+
+  def call(context : HTTP::Server::Context) : Nil
+    begin
+      context.request.body.try(&.gets_to_end)
+    rescue IO::Error
+      # The body read failed; the upgrade is still asked for.
+    end
+    context.response.status = HTTP::Status::SWITCHING_PROTOCOLS
+    context.response.upgrade do |io|
+      UPGRADE_RUNS.add(1)
+      io << "upgraded"
+      io.flush
+      io.close
+    end
+  end
+end
+
 private def with_server(handler : HTTP::Handler, timeouts : Amber::Server::ConnectionTimeouts, & : Int32 ->)
   server = Amber::Server::HTTPServerWithConnectionLimits.new(
     handler, Amber::Configuration::HTTP2Config.new, Amber::Server::ConnectionLimit.new(256), timeouts)
@@ -131,6 +155,31 @@ describe "a request body whose read fails" do
             received.should contain("read:abc")
             received.scan("HTTP/1.1 200 ").size.should eq 2
             NEXT_REQUEST_RUNS.get.should eq 1
+          end
+        end
+      end
+
+      describe "at the boundary: a valid chunked body, then an upgrade" do
+        it "hands the connection to the upgrade handler" do
+          UPGRADE_RUNS.set(0)
+          with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "3\r\nabc\r\n0\r\n\r\n", "")
+            received.should contain("101 Switching Protocols")
+            received.should end_with("upgraded")
+            has_server_closed.should be_true
+            UPGRADE_RUNS.get.should eq 1
+          end
+        end
+      end
+
+      describe "just past the boundary: a malformed chunk size, then an upgrade" do
+        it "closes the connection instead of handing it to the upgrade handler" do
+          UPGRADE_RUNS.set(0)
+          with_server(UpgradeAfterBodyHandler.new, timeouts) do |port|
+            received, has_server_closed = post_chunked(port, "zz\r\n0\r\n\r\n", "")
+            received.should_not contain("upgraded")
+            has_server_closed.should be_true
+            UPGRADE_RUNS.get.should eq 0
           end
         end
       end
