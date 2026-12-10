@@ -33,6 +33,11 @@ describe Amber::Contract::ParameterContract do
       json_schema_of(brotli_quality).should eq(JSON.parse(%({"type":["integer","null"],"minimum":0,"maximum":11,"description":"nil: offer gzip and deflate only"})))
     end
 
+    it "writes an unbounded parameter's reason as its description" do
+      text = Amber::Controller::Helpers::TextHelpers.list_of_method_contracts.first.list_of_parameters.first
+      json_schema_of(text).should eq(JSON.parse(%({"type":"string","description":"No bound: any text wraps, and a word longer than the line stays whole"})))
+    end
+
     it "writes a character size as a string length" do
       first_name = Amber::Contract::ParameterContract.new("first_name", "String", :size, minimum: 1, maximum: 64, unit: "characters")
       json_schema_of(first_name).should eq(JSON.parse(%({"type":"string","minLength":1,"maxLength":64})))

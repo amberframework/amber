@@ -58,8 +58,13 @@ module Amber::Contract
           end
         end
         write_bounds(json)
-        description = @nil_means
-        json.field "description", "nil: #{description}" if description
+        nil_meaning = @nil_means
+        unbounded_reason = @reason
+        if nil_meaning
+          json.field "description", "nil: #{nil_meaning}"
+        elsif unbounded_reason
+          json.field "description", "No bound: #{unbounded_reason}"
+        end
       end
     end
 
