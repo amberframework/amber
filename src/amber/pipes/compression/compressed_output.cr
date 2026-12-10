@@ -60,7 +60,7 @@ module Amber
 
         @compressor_destination : CompressorDestination
 
-        def initialize(@io : IO, @context : HTTP::Server::Context, @level : Int32, @brotli_quality : Int32?)
+        def initialize(@io : IO, @context : HTTP::Server::Context, @level : Int8, @brotli_quality : UInt8?)
           @compressor_destination = CompressorDestination.new(@io)
         end
 
@@ -167,18 +167,18 @@ module Amber
           list_of_offered = brotli_quality ? OFFERED_WITH_BROTLI : OFFERED_WITHOUT_BROTLI
           case ContentCoding.choose(@context.request.headers, list_of_offered)
           when "br"
-            @compressor = ::Mica::Brotli::Writer.new(@compressor_destination, quality: brotli_quality || DEFAULT_BROTLI_QUALITY)
+            @compressor = ::Mica::Brotli::Writer.new(@compressor_destination, quality: (brotli_quality || DEFAULT_BROTLI_QUALITY).to_i32)
             response.headers["Content-Encoding"] = "br"
           when "gzip"
             # No header fields: the modification time is 0 ("no time stamp",
             # RFC 1952), so the same body always compresses to the same bytes.
-            @compressor = ::Mica::Gzip::Writer.new(@compressor_destination, level: @level)
+            @compressor = ::Mica::Gzip::Writer.new(@compressor_destination, level: @level.to_i32)
             response.headers["Content-Encoding"] = "gzip"
           when "deflate"
             @compressor = if ZLIB_FRAMED_DEFLATE
-                            ::Mica::Zlib::Writer.new(@compressor_destination, level: @level)
+                            ::Mica::Zlib::Writer.new(@compressor_destination, level: @level.to_i32)
                           else
-                            ::Mica::Deflate::Writer.new(@compressor_destination, level: @level)
+                            ::Mica::Deflate::Writer.new(@compressor_destination, level: @level.to_i32)
                           end
             response.headers["Content-Encoding"] = "deflate"
           else

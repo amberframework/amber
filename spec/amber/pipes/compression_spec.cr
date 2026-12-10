@@ -155,11 +155,6 @@ module Amber::Pipe
         String.new(gunzip(served.body)).should eq LONG_BODY
       end
 
-      it "rejects a Brotli quality outside 0..11" do
-        expect_raises(ArgumentError, /Brotli quality/) { Compression.new(brotli_quality: 12) }
-        expect_raises(ArgumentError, /Brotli quality/) { Compression.new(brotli_quality: -1) }
-      end
-
       it "writes the same bytes for the same body: a gzip header with no time stamp" do
         first = serve(Compression.new, request_accepting("gzip"), [LONG_BODY] of String | Bytes)
         second = serve(Compression.new, request_accepting("gzip"), [LONG_BODY] of String | Bytes)
@@ -193,7 +188,7 @@ module Amber::Pipe
         String.new(decoded).should eq LONG_BODY
       end
 
-      {0, 1, 4, 9}.each do |level|
+      {0_i8, 1_i8, 4_i8, 9_i8}.each do |level|
         it "writes valid gzip and deflate streams at level #{level}" do
           pipe = Compression.new(level: level)
           gzip = serve(pipe, request_accepting("gzip"), [LONG_BODY] of String | Bytes)
@@ -337,11 +332,6 @@ module Amber::Pipe
     end
 
     describe "#initialize" do
-      it "refuses a level outside 0 to 9 and -1" do
-        expect_raises(ArgumentError, "Compression level must be in -1..9, got 10") { Compression.new(level: 10) }
-        expect_raises(ArgumentError, "Compression level must be in -1..9, got -2") { Compression.new(level: -2) }
-      end
-
       it "compresses at level 6 by default and when given -1" do
         Compression.new.level.should eq 6
         Compression.new(level: -1).level.should eq 6

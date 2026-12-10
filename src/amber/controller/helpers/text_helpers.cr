@@ -2,6 +2,8 @@ require "html"
 
 module Amber::Controller::Helpers
   module TextHelpers
+    include Amber::Contract::Enforced
+
     # Truncates text to a given length and appends an omission string.
     #
     # ```
@@ -119,15 +121,13 @@ module Amber::Controller::Helpers
     #
     # Each line takes as many characters as fit in *line_width*, up to the
     # last whitespace run (which becomes one newline) or the end of the text.
-    # A word longer than *line_width* stays whole. Raises `ArgumentError` when
-    # *line_width* is less than 1.
+    # A word longer than *line_width* stays whole.
     #
     # ```
     # word_wrap("A very long sentence", line_width: 10) # => "A very\nlong\nsentence"
     # ```
-    def word_wrap(text : String, line_width : Int32 = 80) : String
-      raise ArgumentError.new("line_width must be at least 1, got #{line_width}") if line_width < 1
-
+    def word_wrap(@[Amber::Contract::Unbounded(reason: "any text wraps, and a word longer than the line stays whole", example: "The quick brown fox")] text : String,
+                  @[Amber::Contract::Range(min: 1, max: 65_535)] line_width : UInt16 = 80) : String
       chars = text.chars
       size = chars.size
       String.build(text.bytesize) do |io|
@@ -152,7 +152,7 @@ module Amber::Controller::Helpers
     # The end of the longest line from *start*: at most *line_width*
     # characters with no newline among them, followed by whitespace or the
     # end of the text. `nil` when no such line starts at *start*.
-    private def wrapped_line_end(chars : Array(Char), start : Int32, line_width : Int32) : Int32?
+    private def wrapped_line_end(chars : Array(Char), start : Int32, line_width : UInt16) : Int32?
       size = chars.size
       longest = 0
       while longest < line_width && start + longest < size && chars[start + longest] != '\n'
