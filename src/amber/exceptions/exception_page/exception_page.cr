@@ -47,6 +47,7 @@ abstract class ExceptionPage
   # The request's method (GET for a HEAD, whose page and Content-Length are
   # its GET's, RFC 9110 sections 9.3.2 and 8.6), or the method on its request
   # line when resolving a `_method` override would read a rejected body again.
+  # collar: none, private to .new; RouteNotFound.method_shown_for's collared spec (route_not_found_spec.cr) drives the method it shows
   private def self.displayed_method(request : HTTP::Request) : String
     Amber::Exceptions::RouteNotFound.method_shown_for(request)
   rescue Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError
