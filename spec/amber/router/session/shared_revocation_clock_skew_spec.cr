@@ -250,7 +250,7 @@ describe "the warning about a store clock away from this server's" do
       Log.capture("amber.router.session.revoked_session_list") do |logs|
         shared_entry_seconds_for(LEFT, offset_seconds.seconds, "clock_warning_#{index}")
         if warns
-          logs.check(:warn, "The session store's clock is #{offset_seconds} s from this server's; keep every server and the store within #{SKEW} s of each other.").empty
+          logs.next(:warn, "The session store's clock is #{offset_seconds} s from this server's; keep every server and the store within #{SKEW} s of each other.").empty
         else
           logs.empty
         end

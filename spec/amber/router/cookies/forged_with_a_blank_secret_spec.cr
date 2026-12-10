@@ -92,9 +92,7 @@ describe "A cookie forged with a blank secret" do
             LIST_OF_BLANK_SECRETS.each do |blank_secret|
               signed_cookie(ForgedCookie.signed("1", blank_secret, purpose: "user_id")).should be_nil
               encrypted_cookie(ForgedCookie.encrypted_version_2("1", blank_secret, purpose: "user_id")).should be_nil
-              encrypted_cookie(ForgedCookie.encrypted_version_1("1", blank_secret)).should be_nil
             end
-            encrypted_cookie(ForgedCookie.encrypted_with_single_key("1", " " * 32)).should be_nil
           end
         end
 
@@ -136,7 +134,9 @@ describe "A cookie forged with a blank secret" do
       sealed = ForgedCookie.encrypted_version_2("1", blank_secret)
       expect_raises(Exception, "Decryption failed") { encryptor.verify_and_decrypt(sealed) }
       expect_raises(Exception, "Version 1 message does not decrypt") { encryptor.decrypt(sealed) }
+      expect_raises(Exception, "Decryption failed") { encryptor.verify_and_decrypt(ForgedCookie.encrypted_version_1("1", blank_secret)) }
     end
+    expect_raises(Exception, "Decryption failed") { encryptor.verify_and_decrypt(ForgedCookie.encrypted_with_single_key("1", " " * 32)) }
   end
 
   it "cannot be made with MessageVerifier or MessageEncryptor" do
