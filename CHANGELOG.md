@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Changes
+
+- **A path with an empty or dot segment no longer matches a route without
+  one.** `//admin`, `/admin//`, `/./admin`, `/admin/x/..` and their
+  `%2E` spellings used to reach the `/admin` routes, and a glob captured
+  `a//b` as `a/b`. They now answer 404, so a filter, constraint or proxy
+  rule written for `/admin` cannot be sidestepped by another spelling of
+  it. One trailing slash (`/admin/`) still matches as before. Upgrade note:
+  a link or client that sends doubled slashes gets 404; fix the link, or
+  redirect those paths in a pipe placed before the router. Decision record:
+  `docs/decisions/0012-paths-with-empty-or-dot-segments-match-no-route.md`.
+
+- **Form bodies and query strings split pairs only on `&`** (WHATWG URL
+  Standard, `application/x-www-form-urlencoded`, section 5.1). `;` used to
+  separate pairs too, so `a=1;b=2` read as two parameters while a proxy or
+  cache that follows the standard reads one. `a=1;b=2` is now one pair,
+  `a` = `1;b=2`; an empty pair (`a=1&&b=2`) is still skipped. Upgrade note:
+  a client or link that separates parameters with `;` must use `&`; until
+  it does, read the combined value and split it in the action. Browsers
+  and `HTTP::Params.encode` already use `&`.
+
 ## 2.0.0-beta.21 (2026-12-08)
 
 Amber 2.0.0-beta.21 fixes two security issues, described under "Security",
