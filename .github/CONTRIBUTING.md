@@ -105,6 +105,7 @@ Every review lists both groups. Only the first group can stop a merge. The secon
 - One concern per pull request, merging cleanly into `v2-dev`.
 - Every CI job on the pull request passing, and the changed code run by CI.
 - A golden test for each changed behavior, run through the real code.
+- Boundary tests for each new or changed behavior, judged on the lines a pull request adds or changes: a boundary table in the description, and specs for the smallest valid value, the largest valid value and one step outside each, with the specific error class and message asserted, and the inputs that break the operation (overflow, empty, nil, too large to read, bad encoding) tested before business limits. Where a published standard governs the input (an RFC for HTTP, cookies, headers, URIs, mail or WebSocket frames), the limits come from it and the table names the RFC and section. The project lead ruled on 2026-12-09 that boundary testing is the standard for AI-written code, so these block today.
 - A reason and a same-layer replacement for every deleted, skipped or loosened spec.
 - Every item under "What done looks like" on the issue done.
 - A cap or a reachable removal for every collection that a recurring path appends to, with a drain that raises when it cannot drain.
@@ -117,7 +118,7 @@ Every review lists both groups. Only the first group can stop a merge. The secon
 - New specs fail on the parent commit: once the CI job that checks it (it arrives in a follow-up pull request) runs on every pull request and is green on `v2-dev`.
 - No unreachable code: once a CI job running `crystal tool unreachable` (a later pull request) runs on every pull request and is green on `v2-dev`.
 - No whole-list search on a path that runs repeatedly: once amber-lsp reports it and that check is green on `v2-dev`, or the project lead switches it on. Judged only on the lines a pull request adds or changes.
-- One release after the rules land, judged only on the lines a pull request adds or changes: doc comments on public API; full type signatures on public methods; upgrade notes; boundary tests at both edges and one step outside, with the specific error asserted, operation-breaking boundaries first, and one failing spec per field; no `not_nil!` to drop nil; no query per row.
+- One release after the rules land, judged only on the lines a pull request adds or changes: doc comments on public API; full type signatures on public methods; upgrade notes; one failing spec per field; no `not_nil!` to drop nil; no query per row.
 - Review aids with no switch date yet: clean commits whose subjects name the issue, callers of changed code covered by specs, and a small model reading the change correctly.
 
 ## How each step is checked
