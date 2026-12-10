@@ -40,22 +40,14 @@ jobs:
           ref: v2-dev
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
-      # The pull request that adds this file runs it before v2-dev's program
-      # can record; that run records nothing, and step two sets nothing for it.
       - name: Judge the pull request and record the results (nothing is set)
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if ! "$RUNNER_TEMP/contributor_process" --help | grep -q -- '--record-to'; then
-            echo "v2-dev's contributor_process cannot record results yet; nothing to record."
-            exit 0
-          fi
-          "$RUNNER_TEMP/contributor_process" check-gates --dry-run --record-to "$RUNNER_TEMP/results.json"
+        run: '"$RUNNER_TEMP/contributor_process" check-gates --dry-run --record-to "$RUNNER_TEMP/results.json"'
       - name: Upload the recorded results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: contributor-process-results
           path: ${{ runner.temp }}/results.json
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 1

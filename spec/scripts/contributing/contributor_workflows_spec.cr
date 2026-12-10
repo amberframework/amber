@@ -83,6 +83,12 @@ describe "contributor-process workflows" do
     end
   end
 
+  it "records every judged pull request in step one, and fails the run when the record is missing" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml")
+    ContributorWorkflowsSpec.list_of_run_scripts(text).should eq [%('"$RUNNER_TEMP/contributor_process" check-gates --dry-run --record-to "$RUNNER_TEMP/results.json"')]
+    text.should contain "          if-no-files-found: error\n"
+  end
+
   it "gives step one a token that can only read" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml")
     text.should contain "\non:\n  pull_request:\n"
