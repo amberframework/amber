@@ -150,9 +150,9 @@ module Amber
         end
       end
 
-      # Measured 26,067,760 to 26,101,648 bytes in 8 runs (about 2.6 KB per
-      # refused join, half of it decoding the client's JSON); the ceiling is
-      # that plus about a quarter, as decision 0004 sets ceilings. Accepting
+      # Measured 24,310,208 to 24,334,864 bytes in 6 runs (about 2.4 KB per
+      # refused join, more than half of it decoding the client's JSON); the
+      # ceiling is that plus about a third, within decision 0004's margin. Accepting
       # the same joins allocated over 400 MB, because each join copied the
       # socket's growing list of topics.
       it "counts 10,000 refused joins against an allocation ceiling of 32 MiB" do
