@@ -91,11 +91,11 @@ describe "sign-out under memory pressure" do
   it "keeps a stolen copy refused after 10,000 other sign-outs" do
     now = Time.utc
     in_process, list = revoked_list(10_000)
-    victim_copy = bound_session({"user_id" => "42", "id" => "victim", "_issued_at" => now.to_unix.to_s})
+    victim_copy = bound_session({"user_id" => "42", "id" => "victim", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
 
     cookie_store(victim_copy, list, now).destroy
     10_000.times do |index|
-      throwaway = bound_session({"user_id" => "attacker", "id" => "throwaway-#{index}", "_issued_at" => now.to_unix.to_s})
+      throwaway = bound_session({"user_id" => "attacker", "id" => "throwaway-#{index}", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
       cookie_store(throwaway, list, now).destroy
     end
 
@@ -106,6 +106,50 @@ describe "sign-out under memory pressure" do
 
     signed_in_later = bound_session({"user_id" => "42", "id" => "fresh", "_issued_at" => (now.to_unix + 1).to_s})
     cookie_store(signed_in_later, list, now + 1.second)["user_id"].should eq("42")
+  end
+end
+
+describe "sign-outs of sessions that never signed in" do
+  it "add nothing to the revoked list, so 10,001 of them refuse no one" do
+    now = Time.utc
+    in_process, list = revoked_list(10_000)
+    signed_in = bound_session({"user_id" => "42", "id" => "user", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
+
+    10_001.times do |index|
+      anonymous = bound_session({"csrf.token" => "t#{index}", "id" => "anonymous-#{index}", "_issued_at" => now.to_unix.to_s})
+      cookie_store(anonymous, list, now).destroy
+    end
+
+    in_process.size.should eq(0)
+    in_process.revoked_before.should be_nil
+    cookie_store(signed_in, list, now + 1.second)["user_id"].should eq("42")
+  end
+
+  it "lists a session once it was signed in through regenerate_id" do
+    now = Time.utc
+    in_process, list = revoked_list(10)
+    store = cookie_store(bound_session({"csrf.token" => "agentc-placeholder:local-dev-only", "id" => "before", "_issued_at" => now.to_unix.to_s}), list, now)
+    signed_in_id = store.regenerate_id
+    store.destroy
+
+    in_process.size.should eq(2)
+    list.revoked?("before", now.to_unix, now).should be_true
+    list.revoked?(signed_in_id, now.to_unix, now).should be_true
+  end
+end
+
+describe "a signed-out session issued ahead of the clock" do
+  it "stays refused until its own end, CLOCK_SKEW_SECONDS past max_age_seconds from now" do
+    now = Time.utc
+    _, list = revoked_list(10)
+    issued_at = now.to_unix + SKEW
+    copy = bound_session({"user_id" => "42", "id" => "ahead", "_issued_at" => issued_at.to_s, "_signed_in" => "1"})
+    cookie_store(copy, list, now).destroy
+
+    end_of_life = Time.unix(issued_at + MAX_AGE)
+    cookie_store(copy, list, end_of_life - 1.second)["user_id"].should be_nil
+    cookie_store(copy, list, end_of_life)["user_id"].should be_nil
+    cookie_store(copy, list, end_of_life + 1.second)["user_id"].should be_nil
   end
 end
 
@@ -211,7 +255,7 @@ describe "a session cookie in the form written before 2.0.0-beta.22" do
     in_process, list = revoked_list(1)
     old_copy = old_form_session({"user_id" => "7", "id" => "o5"})
     cookie_store(old_copy, list, now).destroy
-    cookie_store(bound_session({"id" => "o6", "_issued_at" => now.to_unix.to_s}), list, now).destroy
+    cookie_store(bound_session({"id" => "o6", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"}), list, now).destroy
 
     in_process.revoked_before.should_not be_nil
     cookie_store(old_copy, list, now + 10.seconds)["user_id"].should be_nil

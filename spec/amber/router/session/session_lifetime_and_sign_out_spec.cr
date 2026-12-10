@@ -88,7 +88,7 @@ describe "session lifetime and sign-out" do
     end
 
     it "lists a destroyed session's id as revoked" do
-      value = bound_signed_session("ses", {"user_id" => "42", "id" => "d", "_issued_at" => now.to_unix.to_s})
+      value = bound_signed_session("ses", {"user_id" => "42", "id" => "d", "_issued_at" => now.to_unix.to_s, "_signed_in" => "1"})
       store = Amber::Router::Session::CookieStore.new(jar_holding("ses", value).signed, "ses", 0,
         max_age_seconds: MAX_AGE, revoked_sessions: revoked_sessions, now: now)
 

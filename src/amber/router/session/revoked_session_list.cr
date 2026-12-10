@@ -64,6 +64,8 @@ module Amber::Router::Session
   # and from then on every session issued at or before that moment, or with
   # no issue time, is refused. Decision record 0009.
   class RevokedSessionsInProcess
+    Log = ::Log.for(self)
+
     @@shared : RevokedSessionsInProcess?
     @@shared_mutex = Mutex.new
 
@@ -105,6 +107,10 @@ module Amber::Router::Session
           if @expiry_of_session_id.size >= @capacity
             # Every session listed, and this one, was issued at or before now.
             @revoked_before = now_unix
+            Log.warn do
+              "The revoked session list is full (#{@capacity} sign-outs within one session lifetime), " \
+              "so every cookie session issued until now is refused; raise session.max_memory_sessions or use a shared session adapter."
+            end
             @expiry_of_session_id.clear
             return
           end

@@ -711,8 +711,9 @@ Valid `store` values: `"signed_cookie"`, `"encrypted_cookie"`, `"adapter"`, `"re
 - A session issued more than 300 seconds ahead of the server's clock is read
   as empty; keep the clocks of servers that share a secret within that.
 - `session.destroy` (sign-out) also ends a cookie session for every copy of
-  its cookie: the session id is listed as revoked until the session would
-  have expired. With `adapter: memory` the list lives in each process and
+  its cookie when the session was signed in with `regenerate_session!`, so
+  call it at sign-in: the session id is listed as revoked until the session
+  would have expired. With `adapter: memory` the list lives in each process and
   holds up to `max_memory_sessions` ids; when a sign-out finds it full, every
   cookie session issued up to then is refused and those visitors sign in
   again. An app that runs more than one process uses a shared adapter for

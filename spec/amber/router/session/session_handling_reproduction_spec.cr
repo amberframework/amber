@@ -84,7 +84,10 @@ describe "session handling reproductions" do
   ["signed_cookie", "encrypted_cookie"].each do |store|
     it "refuses a copy of the sign-in cookie after sign-out (#{store})" do
       with_sessions_in(store) do
-        signed_in = serve { |context| context.session["user_id"] = "42" }
+        signed_in = serve do |context|
+          context.regenerate_session!
+          context.session["user_id"] = "42"
+        end
         copied_cookie = browser_headers_after(signed_in.response.headers)
 
         serve(copied_cookie, &.session.destroy)

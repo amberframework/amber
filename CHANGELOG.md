@@ -16,14 +16,17 @@
 - A session whose issue time is more than 300 seconds ahead of the server's
   clock (`SessionConfig::CLOCK_SKEW_SECONDS`, the clock difference allowed
   between servers) is read as empty, in every store.
-- Sign-out ends a cookie session for every copy of its cookie:
+- Sign-out ends a signed-in cookie session for every copy of its cookie:
   `session.destroy` lists the session id as revoked until the session would
-  have expired. With `session.adapter: memory` (the default) the list lives
+  have expired, when the session was signed in with
+  `regenerate_session!` (call it at sign-in; it also prevents session
+  fixation) or was first read in the beta.21 form. A session that never
+  signed in, such as one holding only a CSRF token, is not listed. With `session.adapter: memory` (the default) the list lives
   in each process, apart from the sessions, and holds up to
   `session.max_memory_sessions` (10,000) ids. When a sign-out finds it full
   of entries that have not ended, it refuses every cookie session issued up
   to that moment: those visitors sign in again, and no signed-out copy is
-  ever read again. An app that runs more than one process uses a shared
+  ever read again, and the server logs a warning. An app that runs more than one process uses a shared
   adapter (such as Redis), which must keep each entry for its time to live,
   for sign-outs to reach every process; the server logs a warning at startup
   otherwise.
@@ -53,6 +56,9 @@
   out (`session.destroy`) after the upgrade, its id stays revoked until the
   window closes, so a copy of the old cookie is never read again; a copy is
   also refused once the revoked list has been full.
+- Cookie sessions written by 2.0.0-beta.20 and earlier may hold no `id`
+  (beta.21 added one to every session that holds anything). Those sessions
+  are refused, so their visitors sign in again once at the upgrade.
 - A `previous_secrets` entry shorter than 32 bytes stops the server: remove
   it, or replace it with the full secret it stood for.
 - Encrypted files written with a key shorter than 32 bytes cannot be read
