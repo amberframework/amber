@@ -1,4 +1,4 @@
-# 0007. A socket joins at most 100 channel topics, a topic holds at most 10,000 sockets, and an invalid close code ends the connection with 1002
+# 0011. A socket joins at most 100 channel topics, a topic holds at most 10,000 sockets, and an invalid close code ends the connection with 1002
 
 Date: 2026-12-10. Pull request: #1855. Issue: none (internal review of the WebSocket server).
 
