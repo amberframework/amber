@@ -4,8 +4,10 @@ module Amber::Contract
   # Include it once, in the class, struct or module whose methods carry
   # `Amber::Contract::Range` or `Amber::Contract::Size` on their parameters.
   # Once the program is complete, every contracted method is wrapped:
-  # instance methods, class methods (`def self.x`) and `initialize`, in the
-  # type and, for a class, in each of its subclasses. The wrapper checks each bounded
+  # instance methods, class methods (`def self.x`, a hand-written
+  # `self.new` included) and `initialize`, in the type and in its
+  # descendants: a class's subclasses, or the classes and structs that
+  # include a module, and their subclasses. The wrapper checks each bounded
   # argument, raises `Amber::Contract::BoundaryError` for one outside its
   # bound, and otherwise runs the method as written (`previous_def`). The
   # type also answers `list_of_method_contracts`, its contracts as data,
@@ -22,8 +24,9 @@ module Amber::Contract
   # - a literal default value outside its parameter's bound;
   # - a contract on a method that takes a block, a splat or named-only
   #   parameters, or that uses `forall`;
-  # - a subclass method that overrides a contracted method without
-  #   restating its contract.
+  # - a method of a subclass, or of a class or struct that includes a
+  #   contracted module, that overrides a contracted method (same name,
+  #   number and types of parameters) without restating a contract.
   #
   # ```
   # class Compression
@@ -39,43 +42,66 @@ module Amber::Contract
     macro included
       macro finished
         ::Amber::Contract.enforce_contracts(\{{ @type.name(generic_args: false) }})
-        \{% list_of_signatures = [] of Nil %}
-        \{% for group in [{@type.methods, false}, {@type.class.methods, true}] %}
-          \{% for method in group[0] %}
-            \{% if method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
-              \{% list_of_signatures << {group[1], method.name, method.args.map(&.name.stringify)} %}
-            \{% end %}
-          \{% end %}
-        \{% end %}
-        \{% list_of_targets = [] of Nil %}
-        \{% if @type.class? %}
-          \{% list_of_targets = @type.all_subclasses %}
-        \{% elsif @type.module? %}
-          \{% for includer in @type.includers %}
-            \{% if includer.class? %}
-              \{% list_of_targets = list_of_targets + [includer] + includer.all_subclasses %}
-            \{% end %}
-          \{% end %}
-        \{% end %}
-        \{% for target in list_of_targets.uniq %}
-          \{% has_own_contract = false %}
-          \{% for group in [{target.methods, false}, {target.class.methods, true}] %}
-            \{% for method in group[0] %}
-              \{% is_contracted = method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
-              \{% has_own_contract = true if is_contracted %}
-              \{% if !is_contracted && list_of_signatures.includes?({group[1], method.name, method.args.map(&.name.stringify)}) %}
-                \{% method.raise "Amber::Contract: #{target}#{(group[1] ? "." : "#").id}#{method.name} overrides a contracted method of #{@type} without restating its contract" %}
-              \{% end %}
-            \{% end %}
-          \{% end %}
-          \{% if has_own_contract %}
-            class ::\{{ target.name }}
-              ::Amber::Contract.enforce_contracts(::\{{ target.name(generic_args: false) }})
-            end
-          \{% end %}
-        \{% end %}
+        ::Amber::Contract.enforce_contracts_in_descendants(\{{ @type.name(generic_args: false) }})
       end
     end
+  end
+
+  # :nodoc:
+  # Checks and wraps the contracts of *type*'s descendants: a class's
+  # subclasses, or the classes and structs that include a module and their
+  # subclasses. A descendant method that overrides a contracted method
+  # (same name, same number of parameters, same parameter types) without
+  # restating a contract does not compile.
+  macro enforce_contracts_in_descendants(type)
+    {% resolved = type.resolve %}
+    {% list_of_targets = [] of Nil %}
+    {% if resolved.module? %}
+      {% for includer in resolved.includers %}
+        {% if includer.class? || includer.struct? %}
+          {% list_of_targets = list_of_targets + [includer] + includer.all_subclasses %}
+        {% end %}
+      {% end %}
+    {% else %}
+      {% list_of_targets = resolved.all_subclasses %}
+    {% end %}
+    {% list_of_targets = list_of_targets.uniq %}
+    {% list_of_contract_holders = [resolved] + list_of_targets %}
+    {% for target in list_of_targets %}
+      {% has_own_contract = false %}
+      {% for group in [{target.methods, false}, {target.class.methods, true}] %}
+        {% is_class_method = group[1] %}
+        {% for method in group[0] %}
+          {% is_contracted = method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
+          {% has_own_contract = true if is_contracted || method.args.any? { |arg| arg.annotation(::Amber::Contract::Unbounded) } %}
+          {% is_generated_new = is_class_method && method.name == "new" && target.methods.any? { |other| other.name == "initialize" && other.line_number == method.line_number && other.filename == method.filename } %}
+          {% if !is_contracted && !is_generated_new %}
+            {% for ancestor in target.ancestors %}
+              {% if list_of_contract_holders.includes?(ancestor) %}
+                {% for parent_method in (is_class_method ? ancestor.class.methods : ancestor.methods) %}
+                  {% if parent_method.name == method.name && parent_method.args.size == method.args.size &&
+                          parent_method.args.map(&.restriction.stringify) == method.args.map(&.restriction.stringify) &&
+                          parent_method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
+                    {% method.raise "Amber::Contract: #{target}#{(is_class_method ? "." : "#").id}#{method.name} overrides a contracted method of #{ancestor} without restating its contract" %}
+                  {% end %}
+                {% end %}
+              {% end %}
+            {% end %}
+          {% end %}
+        {% end %}
+      {% end %}
+      {% if has_own_contract %}
+        {% if target.struct? %}
+          struct ::{{ target.name }}
+            ::Amber::Contract.enforce_contracts(::{{ target.name(generic_args: false) }})
+          end
+        {% else %}
+          class ::{{ target.name }}
+            ::Amber::Contract.enforce_contracts(::{{ target.name(generic_args: false) }})
+          end
+        {% end %}
+      {% end %}
+    {% end %}
   end
 
   # :nodoc:
@@ -92,13 +118,13 @@ module Amber::Contract
         # The `self.new` the compiler writes for each `initialize` takes the
         # same parameters and carries their annotations; the `initialize` is
         # the one wrapped, and it guards that `new` too.
-        {% if is_class_method && method.name == "new" && resolved.methods.any? { |other| other.name == "initialize" && other.args.map(&.name.stringify) == method.args.map(&.name.stringify) } %}
+        {% if is_class_method && method.name == "new" && resolved.methods.any? { |other| other.name == "initialize" && other.line_number == method.line_number && other.filename == method.filename } %}
           {% bounded = [] of Nil %}
         {% end %}
         {% for arg in method.args %}
           {% unbounded = arg.annotation(::Amber::Contract::Unbounded) %}
           {% if unbounded && !(unbounded[:reason] && unbounded.named_args.keys.includes?(:example.id)) %}
-            {% arg.raise "Amber::Contract: #{resolved}##{method.name} *#{arg.name}*: Unbounded needs reason and example" %}
+            {% arg.raise "Amber::Contract: #{resolved}#{(method.name == "initialize" ? ".new" : (is_class_method ? ".#{method.name}" : "##{method.name}")).id} *#{arg.name}*: Unbounded needs reason and example" %}
           {% end %}
         {% end %}
         {% unless bounded.empty? %}
@@ -120,7 +146,7 @@ module Amber::Contract
             {% restriction = arg.restriction.stringify %}
             {% nilable = restriction.ends_with?("?") || restriction.includes?("Nil") %}
             {% default = arg.default_value %}
-            {% base_type = restriction.gsub(/ \| ::Nil|::Nil \| | \| Nil|Nil \| |\?|^::/, "") %}
+            {% base_type = restriction.gsub(/ \| ::Nil|::Nil \| | \| Nil|Nil \| |\?/, "").gsub(/^::/, "") %}
             {% if range && !%w(Int8 Int16 Int32 Int64 Int128 UInt8 UInt16 UInt32 UInt64 UInt128).includes?(base_type) %}
               {% arg.raise "Amber::Contract: #{label.id} *#{arg.name}*: Range covers integer parameters; #{base_type.id} is not one" %}
             {% end %}

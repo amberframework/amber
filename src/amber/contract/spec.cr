@@ -45,7 +45,7 @@ module Amber::Contract
         # The `self.new` the compiler writes for each `initialize` carries its
         # annotations; `initialize` is the one that is wrapped.
         {% bounded = method.args.select { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
-        {% if is_class_method && method.name == "new" && resolved.methods.any? { |other| other.name == "initialize" && other.args.map(&.name.stringify) == method.args.map(&.name.stringify) } %}
+        {% if is_class_method && method.name == "new" && resolved.methods.any? { |other| other.name == "initialize" && other.line_number == method.line_number && other.filename == method.filename } %}
           {% bounded = [] of Nil %}
         {% end %}
         {% unless bounded.empty? %}
@@ -61,7 +61,7 @@ module Amber::Contract
             {% range = arg.annotation(::Amber::Contract::Range) %}
             {% size = arg.annotation(::Amber::Contract::Size) %}
             {% unbounded = arg.annotation(::Amber::Contract::Unbounded) %}
-            {% base_type = arg.restriction.stringify.gsub(/ \| ::Nil|::Nil \| | \| Nil|Nil \| |\?|^::/, "") %}
+            {% base_type = arg.restriction.stringify.gsub(/ \| ::Nil|::Nil \| | \| Nil|Nil \| |\?/, "").gsub(/^::/, "") %}
             {% if range %}
               {% examples[arg.name.stringify] = "#{base_type.id}.new(#{range[:min]})".id %}
             {% elsif size %}
@@ -91,7 +91,7 @@ module Amber::Contract
               {% range = arg.annotation(::Amber::Contract::Range) %}
               {% size = arg.annotation(::Amber::Contract::Size) %}
               {% restriction = arg.restriction.stringify %}
-              {% base_type = restriction.gsub(/ \| ::Nil|::Nil \| | \| Nil|Nil \| |\?|^::/, "") %}
+              {% base_type = restriction.gsub(/ \| ::Nil|::Nil \| | \| Nil|Nil \| |\?/, "").gsub(/^::/, "") %}
               {% nilable = restriction.ends_with?("?") || restriction.includes?("Nil") %}
               {% name = arg.name.stringify %}
 

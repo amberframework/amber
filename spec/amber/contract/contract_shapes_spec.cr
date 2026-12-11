@@ -40,6 +40,22 @@ class ContractShapesCounter
   end
 end
 
+# A hand-written `self.new` with the same parameter names as `initialize`.
+class ContractShapesSameNameCounter
+  include Amber::Contract::Enforced
+
+  getter count : UInt8
+
+  def initialize(@count : UInt8)
+  end
+
+  def self.new(@[Amber::Contract::Range(min: 1, max: 5)] count : UInt8) : ContractShapesSameNameCounter
+    instance = allocate
+    instance.initialize(count)
+    instance
+  end
+end
+
 class ContractShapesPager
   include Amber::Contract::Enforced
 
@@ -54,6 +70,13 @@ class ContractShapesShortPager < ContractShapesPager
   end
 end
 
+# A subclass overload with different parameter types is not an override.
+class ContractShapesTextPager < ContractShapesPager
+  def page(number : String) : UInt8
+    number.to_u8
+  end
+end
+
 class ContractShapesBox(T)
   include Amber::Contract::Enforced
 
@@ -64,6 +87,7 @@ end
 
 Amber::Contract.describe_boundaries(ContractShapesNames) { ContractShapesNames.new }
 Amber::Contract.describe_boundaries(ContractShapesCounter)
+Amber::Contract.describe_boundaries(ContractShapesSameNameCounter)
 Amber::Contract.describe_boundaries(ContractShapesPager) { ContractShapesPager.new }
 Amber::Contract.describe_boundaries(ContractShapesShortPager) { ContractShapesShortPager.new }
 Amber::Contract.describe_boundaries(ContractShapesBox) { ContractShapesBox(String).new }
@@ -78,6 +102,19 @@ describe "a byte-sized contract" do
     short_code = ContractShapesNames.list_of_method_contracts.find! { |entry| entry.method_label.ends_with?("#store") }.list_of_parameters.first
     schema = JSON.parse(JSON.build { |json| short_code.to_json_schema(json) })
     schema.should eq(JSON.parse(%({"type":"string","minLength":0,"maxLength":4,"x-minBytes":0,"x-maxBytes":4})))
+  end
+end
+
+describe "an elements contract" do
+  it "writes the array's item count into its JSON Schema" do
+    list_of_tags = ContractShapesNames.list_of_method_contracts.find! { |entry| entry.method_label.ends_with?("#tag") }.list_of_parameters.first
+    JSON.parse(JSON.build { |json| list_of_tags.to_json_schema(json) }).should eq(JSON.parse(%({"type":"array","minItems":1,"maxItems":3})))
+  end
+end
+
+describe "a subclass overload with other parameter types" do
+  it "compiles with no contract and is not guarded" do
+    ContractShapesTextPager.new.page("12").should eq(12_u8)
   end
 end
 

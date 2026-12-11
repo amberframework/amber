@@ -28,6 +28,9 @@ private LIST_OF_REFUSED_CONTRACTS = [
   {"class_method_override_without_contract", "Amber::Contract: ChildBuilder.build overrides a contracted method of ParentBuilder without restating its contract"},
   {"range_on_float_parameter", "Amber::Contract: RangeOnFloatParameter#scale *factor*: Range covers integer parameters; Float64 is not one"},
   {"elements_size_without_example_element", "Amber::Contract: ElementsSizeWithoutExampleElement#tag *list_of_tags*: an elements Size covers an Array parameter and needs example_element"},
+  {"override_with_renamed_parameter", "Amber::Contract: ChildPagerWithRenamedParameter#page overrides a contracted method of ParentPager without restating its contract"},
+  {"grandchild_override_without_contract", "Amber::Contract: LeafLimiter#limit overrides a contracted method of MiddleLimiter without restating its contract"},
+  {"struct_includer_override_without_contract", "Amber::Contract: StructPager#page overrides a contracted method of PagedModule without restating its contract"},
   {"lone_unbounded_without_example", "Amber::Contract: LoneUnboundedWithoutExample#label *text*: Unbounded needs reason and example"},
 ]
 
