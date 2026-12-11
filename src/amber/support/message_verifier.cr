@@ -11,6 +11,12 @@ module Amber::Support
   # accepted for cookies signed by Amber 1. Messages signed with any of
   # *previous_secrets* still verify, for key rotation; a blank one is ignored.
   # A blank *secret* raises `ArgumentError`: anyone could sign with it.
+  #
+  # `generate(value, purpose)` and `verified(signed_message, purpose)` bind a
+  # message to a purpose (Amber's cookie stores pass the cookie name): the
+  # tag covers the purpose as well as the message, so a message signed for
+  # one purpose is refused for any other. A message signed without a purpose
+  # verifies only through the methods that take none.
   class MessageVerifier
     Log = ::Log.for(self)
 
@@ -80,6 +86,46 @@ module Amber::Support
     def generate(value : String | Bytes)
       data = encode(value)
       "#{data}#{SEPARATOR}#{generate_digest(data)}"
+    end
+
+    # Returns *value* signed for *purpose*: `<base64 of the message>--<base64
+    # of its tag>`, where the tag covers *purpose* and the message, so only
+    # `verified(signed_message, purpose)` with the same *purpose* accepts it.
+    def generate(value : String | Bytes, purpose : String) : String
+      data = encode(value)
+      "#{data}#{SEPARATOR}#{encode(MessageAuthentication.authentication_tag(@digest, @secret, purposed_input(data, purpose)))}"
+    end
+
+    # Returns the message inside *signed_message* when it was signed for
+    # *purpose* under the secret or one of *previous_secrets*, and `nil`
+    # otherwise: for a message signed for another purpose, signed with no
+    # purpose, changed, or not in the signed shape.
+    def verified(signed_message : String, purpose : String) : String?
+      parts = data_and_digest(signed_message)
+      return unless parts
+
+      data, digest = parts
+      signed_input = purposed_input(data, purpose)
+      return String.new(decode(data)) if signed_under?(@secret, signed_input, digest)
+
+      @previous_secrets.each do |old_secret|
+        next if old_secret.blank?
+
+        if signed_under?(old_secret, signed_input, digest)
+          Log.info { "Message verified with rotated secret key" }
+          return String.new(decode(data))
+        end
+      end
+      nil
+    rescue Base64::Error
+      nil
+    end
+
+    # The bytes a purpose-bound tag covers. Base64 never holds `:`, so this
+    # input never equals the input of a message signed with no purpose, and
+    # the length in front keeps one purpose from running into the message.
+    private def purposed_input(data : String, purpose : String) : String
+      "amber.purpose:#{purpose.bytesize}:#{purpose}:#{data}"
     end
 
     # Splits a signed message into its data and its digest. A signed message

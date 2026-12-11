@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+### Session handling
+
+- Signed and encrypted cookie values are bound to their cookie name: what is
+  signed (or authenticated, for encrypted values) includes the name, so a
+  value set under one name is refused under any other. Decision record 0010.
+- Sessions expire after the configured lifetime, `session.max_age_seconds`,
+  default 1,209,600 (two weeks), counted from the session's first write or
+  from sign-in (`regenerate_session!`). It is checked when the session is
+  read, for cookie and adapter stores alike, and an adapter session's time to
+  live on the server never runs past it, also with `session.expires: 0`.
+  `AMBER_SESSION_MAX_AGE_SECONDS` sets it too. Decision record 0009.
+- A session whose issue time is more than 300 seconds ahead of the server's
+  clock (`SessionConfig::CLOCK_SKEW_SECONDS`, the clock difference allowed
+  between servers) is read as empty, in every store.
+- Sign-out ends a signed-in cookie session for every copy of its cookie:
+  `session.destroy` lists the session id as revoked until the session would
+  have expired, when the session was signed in with
+  `regenerate_session!` (call it at sign-in; it also prevents session
+  fixation). A session that never signed in, such as one holding only a
+  CSRF token, is not listed, in either cookie form. With a shared adapter
+  the entry also covers the 300 seconds of clock difference allowed between
+  servers, on both sides of the signing-out server's clock; an adapter that
+  reports its store's clock through the new `SessionAdapter#current_time`
+  (default `nil`; for example Redis `TIME`) can make the entry longer by up
+  to 300 more seconds, never shorter, and a store clock more than 300
+  seconds off is logged as a warning. With `session.adapter: memory` (the default) the list lives
+  in each process, apart from the sessions, and holds up to
+  `session.max_memory_sessions` (10,000) ids. When a sign-out finds it full
+  of entries that have not ended, it refuses every cookie session issued up
+  to that moment: those visitors sign in again, and no signed-out copy is
+  ever read again, and the server logs a warning. An app that runs more than one process uses a shared
+  adapter (such as Redis), which must keep each entry for its time to live,
+  for sign-outs to reach every process; the server logs a warning at startup
+  otherwise.
+- `server.secret_key_base` and every entry of `previous_secrets` must be at
+  least 32 bytes (counted in bytes, not characters), and `session.expires`
+  and `session.max_age_seconds` must be within 0 (1 for `max_age_seconds`)
+  to 34,560,000 seconds. The server refuses to start otherwise, with a
+  message naming the setting. `AMBER_ENCRYPTION_KEY` (or `.encryption_key`)
+  must be at least 32 bytes; a shorter key is refused when an encrypted
+  file is read or written.
+
 ### Changed
 
 - Each WebSocket joins at most `websockets.max_channels_per_socket` channel topics (default 100, range 1 to 10,000), and each topic holds at most `websockets.max_subscribers_per_channel` sockets per server process (default 10,000, range 1 to 1,000,000). A join past either limit is refused with `{"event":"join_refused","topic":"...","reason":"too_many_channels"}` or `"reason":"channel_full"`, and the socket stays open with the channels it has. Upgrade note: an app whose sockets join more than 100 topics each, or whose topics hold more than 10,000 sockets in one process, raises the setting.
@@ -44,6 +86,23 @@
   a client or link that separates parameters with `;` must use `&`; until
   it does, read the combined value and split it in the action. Browsers
   and `HTTP::Params.encode` already use `&`.
+
+### Upgrade notes
+
+- Existing sessions end at the upgrade, and users sign in again. Signed
+  and encrypted cookie values written by 2.0.0-beta.21 and earlier carry no
+  cookie name, and they are no longer read: such a session cookie reads as
+  no session (it adds nothing to the revoked session list), and any other
+  signed or encrypted cookie the app set before upgrading reads as missing
+  until the app sets it again. An app with `session.store: adapter` on a
+  persistent store (Redis) may clear its existing session keys at the
+  upgrade: no cookie reaches them anymore, and under beta.21 an entry
+  written with `session.expires: 0` had no time to live.
+- A `previous_secrets` entry shorter than 32 bytes stops the server: remove
+  it, or replace it with the full secret it stood for.
+- Encrypted files written with a key shorter than 32 bytes cannot be read
+  after the upgrade: before upgrading, decrypt them with the old key and
+  write them again with a key of 32 bytes or more (`openssl rand -hex 32`).
 
 ## 2.0.0-beta.21 (2026-12-08)
 

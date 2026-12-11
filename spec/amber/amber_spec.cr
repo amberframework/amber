@@ -66,7 +66,7 @@ describe Amber do
 
       it "retains environment.yml settings that haven't been overwritten" do
         Amber.env = :test
-        expected_session = {:key => "amber.session", :store => :signed_cookie, :expires => 0, :adapter => "memory"}
+        expected_session = {:key => "amber.session", :store => :signed_cookie, :expires => 0, :adapter => "memory", :max_age_seconds => 1_209_600}
         expected_secrets = {
           "description" => "Store your test secrets credentials and settings here.",
         }

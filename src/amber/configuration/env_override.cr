@@ -427,6 +427,9 @@ module Amber::Configuration
       if v = ENV["AMBER_SESSION_ADAPTER"]?
         config.adapter = v
       end
+      if v = ENV["AMBER_SESSION_MAX_AGE_SECONDS"]?
+        config.max_age_seconds = v.to_i
+      end
       if v = ENV["AMBER_SESSION_MAX_MEMORY_SESSIONS"]?
         config.max_memory_sessions = v.to_i
       end

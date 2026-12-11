@@ -9,6 +9,13 @@ module Amber::Router::Session
   # The session adapter handles the low-level storage operations while this class
   # provides the higher-level session management logic including session ID
   # generation, cookie handling, and expiration.
+  #
+  # The cookie carries the session id and the time the session was issued
+  # (set when it is created, and again by `regenerate_id` at sign-in). A
+  # session older than *max_age_seconds* is deleted from the server and the
+  # visitor starts a new one; the server copy also expires at that moment,
+  # whatever `expires` says. A cookie written before Amber 2.0.0-beta.22
+  # (no cookie name inside it) reads as no session.
   class AdapterSessionStore < AbstractStore
     @id : String?
     @is_changed : Bool = false
@@ -17,15 +24,24 @@ module Amber::Router::Session
     property key : String
     property session_id : String
     property cookies : Amber::Router::Cookies::Store
+    getter max_age_seconds : Int32
+
+    # When this session was issued, in Unix seconds.
+    getter issued_at : Int64
 
     def self.build(adapter : Amber::Adapters::SessionAdapter, cookies, session)
-      new(adapter, cookies, session[:key].to_s, session[:expires].to_i)
+      max_age_seconds = session[:max_age_seconds]?.try(&.to_i) || Amber::Configuration::SessionConfig::DEFAULT_MAX_AGE_SECONDS
+      new(adapter, cookies, session[:key].to_s, session[:expires].to_i, max_age_seconds: max_age_seconds)
     end
 
     @session_id_from_request : String?
 
-    def initialize(@adapter, @cookies, @key, @expires = 120)
-      @session_id_from_request = current_session
+    # *now* is the time the session is judged at; it defaults to the clock.
+    def initialize(@adapter, @cookies, @key, @expires = 120,
+                   @max_age_seconds : Int32 = Amber.settings.session[:max_age_seconds].to_i,
+                   now : Time = Time.utc)
+      @issued_at = now.to_unix
+      @session_id_from_request = read_session_id(now)
       @session_id = @session_id_from_request || "#{key}:#{id}"
     end
 
@@ -59,10 +75,12 @@ module Amber::Router::Session
       move_to_new_session_id
     end
 
-    # The one place a session takes a new id.
+    # The one place a session takes a new id. The new session's lifetime
+    # starts now.
     private def move_to_new_session_id : Nil
       @id = UUID.random.to_s
       @session_id = "#{key}:#{@id}"
+      @issued_at = Time.utc.to_unix
     end
 
     # Closes the WebSocket connections opened under this session's id; none
@@ -149,8 +167,7 @@ module Amber::Router::Session
       # Copy data to new session
       adapter.batch_set(@session_id, old_data) unless old_data.empty?
 
-      # Set expiration on new session if applicable
-      adapter.expire(@session_id, @expires) if @expires > 0
+      adapter.expire(@session_id, server_seconds_left)
 
       # Destroy old session
       adapter.destroy(old_session_id)
@@ -161,32 +178,81 @@ module Amber::Router::Session
       @session_id
     end
 
-    # Resets the session TTL for sliding expiration.
-    # Called on each request to extend the session lifetime when idle_timeout is configured.
+    # Resets the session's time to live on the server: `expires` seconds
+    # from now when it is set (sliding expiration), and never past the end
+    # of the session's lifetime (`max_age_seconds` from `issued_at`).
+    # With `expires: 0` the time to live set when the session was written
+    # (`set_session`, `regenerate_id`) stands, and nothing is sent.
     def touch
-      adapter.expire(session_id, @expires) if @expires > 0
+      adapter.expire(session_id, server_seconds_left) if @expires > 0
     end
 
     def set_session
       secure = !Amber.env.development? && !Amber.env.test?
       samesite = HTTP::Cookie::SameSite::Lax
 
-      cookies.encrypted.set(key, session_id,
+      cookies.encrypted.set(key, "#{@issued_at}#{ISSUED_AT_SEPARATOR}#{session_id}",
         expires: expires_at,
         http_only: true,
         secure: secure,
         samesite: samesite)
 
-      # Set expiration on the session
-      adapter.expire(session_id, @expires) if @expires > 0
+      adapter.expire(session_id, server_seconds_left)
+    end
+
+    # Seconds the server keeps the session from now: `expires` when it is
+    # set, and never past the end of its lifetime; at least 1.
+    private def server_seconds_left : Int32
+      lifetime_left = max_age_seconds - (Time.utc.to_unix - @issued_at)
+      seconds_left = @expires > 0 ? Math.min(lifetime_left, @expires.to_i64) : lifetime_left
+      seconds_left.clamp(1_i64, max_age_seconds.to_i64).to_i32
     end
 
     def expires_at
       (Time.utc + expires.seconds) if @expires > 0
     end
 
+    # The session id the request's cookie carries, or `nil`.
     def current_session
-      cookies.encrypted[key]
+      if cookie_value = cookies.encrypted[key]
+        split_cookie_value(cookie_value)[1]
+      end
+    end
+
+    # Separates the issue time from the session id in the cookie value.
+    ISSUED_AT_SEPARATOR = '|'
+
+    # Returns the session id the request's cookie carries when the session
+    # can be used at *now*, and `nil` otherwise. A session past its lifetime
+    # is deleted from the server; one issued more than
+    # `SessionConfig::CLOCK_SKEW_SECONDS` after *now* is refused, and so is
+    # a cookie with no issue time. Sets `@issued_at` from the cookie.
+    private def read_session_id(now : Time) : String?
+      cookie_value = cookies.encrypted[key]
+      return unless cookie_value
+
+      issued_at, session_id = split_cookie_value(cookie_value)
+      if issued_at.nil?
+        return
+      elsif issued_at > now.to_unix + Amber::Configuration::SessionConfig::CLOCK_SKEW_SECONDS
+        return
+      elsif now.to_unix - issued_at > max_age_seconds
+        adapter.destroy(session_id)
+        return
+      else
+        @issued_at = issued_at
+      end
+      session_id
+    end
+
+    # Splits a cookie value into its issue time (`nil` when it has none) and
+    # its session id.
+    private def split_cookie_value(cookie_value : String) : {Int64?, String}
+      issued_at_text, separator, session_id = cookie_value.partition(ISSUED_AT_SEPARATOR)
+      issued_at = issued_at_text.to_i64? unless separator.empty?
+      return {nil, cookie_value} if issued_at.nil?
+
+      {issued_at, session_id}
     end
   end
 end
