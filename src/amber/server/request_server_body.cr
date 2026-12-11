@@ -5,6 +5,7 @@
 {% end %}
 require "http/request"
 require "./chunked_content_trailer"
+require "./chunked_content_keeps_read_failure"
 
 # Reopens `HTTP::Request` with the body the HTTP server built for a request,
 # so Amber can put it back on every exit path. This lives in its own file,

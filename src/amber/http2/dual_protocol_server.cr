@@ -3,6 +3,7 @@ require "../server/connection_limit"
 require "../server/connection_reaper"
 require "../server/connection_timeouts"
 require "../server/request_processor_with_deadlines"
+require "../server/close_upgrade_after_failed_body"
 require "../server/tcp_socket_under"
 
 module Amber::HTTP2
@@ -103,9 +104,13 @@ module Amber::HTTP2
       else
         # Every HTTP/1.1 request gets a fresh response through Amber's own
         # loop (`Amber::Server::RequestLoop`); Crystal before 1.22 keeps
-        # stdlib's processor.
+        # stdlib's processor, with the app behind
+        # `Amber::Server::CloseUpgradeAfterFailedBody`, since that processor
+        # runs an upgrade handler without checking the request body.
         {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
           @processor = Amber::Server::RequestLoop.new(handler, @request_slot_pool, buffer_bytesize)
+        {% else %}
+          @processor = HTTP::Server::RequestProcessor.new(Amber::Server::CloseUpgradeAfterFailedBody.new(handler))
         {% end %}
       end
       @http2_handler = handler

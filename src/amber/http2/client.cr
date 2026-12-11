@@ -7,6 +7,9 @@ require "mica/deflate"
 require "mica/brotli"
 require "../exceptions/exceptions"
 require "../server/ssl"
+# The strict chunked reader of Crystal 1.22.3 for the compilers before it, so
+# an HTTP/1.1 response body is held to the same framing as a request body.
+require "../server/chunked_content_trailer"
 require "./request_line_method"
 
 module Amber::HTTP2
