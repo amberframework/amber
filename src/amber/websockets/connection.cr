@@ -38,10 +38,23 @@ module Amber
         @ws.send(payload, Protocol::Opcode::TEXT)
       end
 
+      # The close codes a peer may send (RFC 6455 section 7.4): the codes
+      # section 7.4.1 defines for an endpoint to send, the registered codes
+      # 1012 to 1014 (section 11.7), and the codes 3000 to 4999 left to
+      # libraries and applications (section 7.4.2). 1004 is reserved, and
+      # 1005, 1006 and 1015 must never appear in a close frame.
+      VALID_CLOSE_CODE_RANGES = {1000..1003, 1007..1014, 3000..4999}
+
+      # Whether *code*, read from a peer's close frame, is one a peer may send.
+      def self.valid_close_code?(code : UInt16) : Bool
+        VALID_CLOSE_CODE_RANGES.any?(&.includes?(code))
+      end
+
       # Reads messages until the connection closes, as `HTTP::WebSocket#run`
-      # does; text messages go to `#on_text_bytes` when it is set.
+      # does; text messages go to `#on_text_bytes` when it is set, and to
+      # `#on_message` as a String. A frame that breaks the protocol ends the
+      # connection with close code 1002, and `#on_close` is still called.
       def run : Nil
-        return super unless @on_text_bytes
         loop do
           break unless receive_and_dispatch
         end
@@ -71,7 +84,7 @@ module Amber
         case frame_info.opcode
         in .ping?, .pong?
           unless frame_info.final
-            close CloseCode::ProtocolError
+            close_for_protocol_error
             return false
           end
           control_message = String.new(@buffer[0, frame_info.size])
@@ -82,7 +95,7 @@ module Amber
           end
         in .text?, .binary?
           unless @fragmented_opcode.in?(nil, frame_info.opcode)
-            close CloseCode::ProtocolError
+            close_for_protocol_error
             return false
           end
           @current_message.write @buffer[0, frame_info.size]
@@ -105,16 +118,26 @@ module Amber
           # close that arrives between the fragments of a text message gives its
           # own code and reason, not the partial text.
           unless frame_info.final
-            close CloseCode::ProtocolError
+            close_for_protocol_error
             return false
           end
+          # A close body is empty, or a 2-byte code and an optional reason
+          # (RFC 6455 section 5.5.1); a 1-byte body or a code a peer may not
+          # send is a protocol error.
           close_payload = @buffer[0, frame_info.size]
-          if close_payload.size >= 2
-            code = CloseCode.new(IO::ByteFormat::NetworkEndian.decode(UInt16, close_payload).to_i)
-            close_message = String.new(close_payload + 2)
-          else
+          if close_payload.empty?
             code = CloseCode::NoStatusReceived
-            close_message = String.new(close_payload)
+            close_message = ""
+          else
+            received_code = close_payload.size >= 2 ? IO::ByteFormat::NetworkEndian.decode(UInt16, close_payload) : nil
+            unless received_code && Connection.valid_close_code?(received_code)
+              Log.debug { "WebSocket close frame with an invalid code #{received_code.inspect}; closing with 1002" }
+              close_for_protocol_error
+              @current_message.clear
+              return false
+            end
+            code = CloseCode.new(received_code.to_i)
+            close_message = String.new(close_payload + 2)
           end
           do_close(code, close_message)
           @current_message.clear
@@ -122,6 +145,20 @@ module Amber
         in .continuation?
         end
         true
+      end
+
+      # Ends the connection with close code 1002 (protocol error), then calls
+      # `#on_close` with that code, as a peer's close does, so the socket's
+      # disconnect cleanup runs at once. A wire that fails while the close
+      # frame is written does not stop it.
+      private def close_for_protocol_error : Nil
+        begin
+          close CloseCode::ProtocolError
+        rescue write_error : IO::Error
+          Log.debug(exception: write_error) { "WebSocket close frame could not be written" }
+          @closed = true
+        end
+        @on_close.try &.call(CloseCode::ProtocolError, "")
       end
     end
   end
