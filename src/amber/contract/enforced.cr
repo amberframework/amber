@@ -6,8 +6,9 @@ module Amber::Contract
   # Once the program is complete, every contracted method is wrapped:
   # instance methods, class methods (`def self.x`, a hand-written
   # `self.new` included) and `initialize`, in the type and in its
-  # descendants: a class's subclasses, or the classes and structs that
-  # include a module, and their subclasses. The wrapper checks each bounded
+  # descendants: a class's subclasses, or the modules, classes and structs
+  # that include a module (directly or through other modules), and their
+  # subclasses. The wrapper checks each bounded
   # argument, raises `Amber::Contract::BoundaryError` for one outside its
   # bound, and otherwise runs the method as written (`previous_def`). The
   # type also answers `list_of_method_contracts`, its contracts as data,
@@ -24,9 +25,10 @@ module Amber::Contract
   # - a literal default value outside its parameter's bound;
   # - a contract on a method that takes a block, a splat or named-only
   #   parameters, or that uses `forall`;
-  # - a method of a subclass, or of a class or struct that includes a
-  #   contracted module, that overrides a contracted method (same name,
-  #   number and types of parameters) without restating a contract.
+  # - a method of a descendant that overrides a contracted method without
+  #   restating a contract: same name and number of parameters, and at each
+  #   position the same type, a wider one, an alias of it, or no type, so
+  #   it would take the calls the contract guards.
   #
   # ```
   # class Compression
@@ -57,9 +59,27 @@ module Amber::Contract
     {% resolved = type.resolve %}
     {% list_of_targets = [] of Nil %}
     {% if resolved.module? %}
-      {% for includer in resolved.includers %}
-        {% if includer.class? || includer.struct? %}
-          {% list_of_targets = list_of_targets + [includer] + includer.all_subclasses %}
+      # Modules that include this one, at any depth (up to five levels).
+      {% list_of_modules = [resolved] %}
+      {% list_of_new_modules = [resolved] %}
+      {% for depth in 1..5 %}
+        {% list_of_found = [] of Nil %}
+        {% for container in list_of_new_modules %}
+          {% for includer in container.includers %}
+            {% if includer.module? && !list_of_modules.includes?(includer) && !list_of_found.includes?(includer) %}
+              {% list_of_found << includer %}
+            {% end %}
+          {% end %}
+        {% end %}
+        {% list_of_modules = list_of_modules + list_of_found %}
+        {% list_of_new_modules = list_of_found %}
+      {% end %}
+      {% list_of_targets = list_of_modules[1..] %}
+      {% for container in list_of_modules %}
+        {% for includer in container.includers %}
+          {% if includer.class? || includer.struct? %}
+            {% list_of_targets = list_of_targets + [includer] + includer.all_subclasses %}
+          {% end %}
         {% end %}
       {% end %}
     {% else %}
@@ -80,9 +100,20 @@ module Amber::Contract
               {% if list_of_contract_holders.includes?(ancestor) %}
                 {% for parent_method in (is_class_method ? ancestor.class.methods : ancestor.methods) %}
                   {% if parent_method.name == method.name && parent_method.args.size == method.args.size &&
-                          parent_method.args.map(&.restriction.stringify) == method.args.map(&.restriction.stringify) &&
                           parent_method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
-                    {% method.raise "Amber::Contract: #{target}#{(is_class_method ? "." : "#").id}#{method.name} overrides a contracted method of #{ancestor} without restating its contract" %}
+                    # The method takes every call the contracted one takes when, at
+                    # each position, its type is the same, wider, an alias of it,
+                    # or absent: then it overrides the contract for those calls.
+                    {% covers_every_call = true %}
+                    {% for parent_arg, index in parent_method.args %}
+                      {% own_restriction = method.args[index].restriction %}
+                      {% own_type = own_restriction.is_a?(Nop) ? nil : own_restriction.resolve? %}
+                      {% parent_type = parent_arg.restriction.is_a?(Nop) ? nil : parent_arg.restriction.resolve? %}
+                      {% covers_every_call = false unless own_type == nil || (parent_type != nil && parent_type <= own_type) %}
+                    {% end %}
+                    {% if covers_every_call %}
+                      {% method.raise "Amber::Contract: #{target}#{(is_class_method ? "." : "#").id}#{method.name} overrides a contracted method of #{ancestor} without restating its contract" %}
+                    {% end %}
                   {% end %}
                 {% end %}
               {% end %}
@@ -93,6 +124,10 @@ module Amber::Contract
       {% if has_own_contract %}
         {% if target.struct? %}
           struct ::{{ target.name }}
+            ::Amber::Contract.enforce_contracts(::{{ target.name(generic_args: false) }})
+          end
+        {% elsif target.module? %}
+          module ::{{ target.name }}
             ::Amber::Contract.enforce_contracts(::{{ target.name(generic_args: false) }})
           end
         {% else %}

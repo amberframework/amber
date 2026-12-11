@@ -31,6 +31,10 @@ private LIST_OF_REFUSED_CONTRACTS = [
   {"override_with_renamed_parameter", "Amber::Contract: ChildPagerWithRenamedParameter#page overrides a contracted method of ParentPager without restating its contract"},
   {"grandchild_override_without_contract", "Amber::Contract: LeafLimiter#limit overrides a contracted method of MiddleLimiter without restating its contract"},
   {"struct_includer_override_without_contract", "Amber::Contract: StructPager#page overrides a contracted method of PagedModule without restating its contract"},
+  {"override_with_untyped_parameter", "Amber::Contract: UntypedChildPager#page overrides a contracted method of UntypedParentPager without restating its contract"},
+  {"override_with_wider_type", "Amber::Contract: WideChildPager#page overrides a contracted method of WideParentPager without restating its contract"},
+  {"override_with_alias_type", "Amber::Contract: AliasChildPager#page overrides a contracted method of AliasParentPager without restating its contract"},
+  {"indirect_module_includer_override", "Amber::Contract: IndirectPager#page overrides a contracted method of InnerPagedModule without restating its contract"},
   {"lone_unbounded_without_example", "Amber::Contract: LoneUnboundedWithoutExample#label *text*: Unbounded needs reason and example"},
 ]
 
