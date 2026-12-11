@@ -25,10 +25,11 @@ module Amber::Contract
   # - a literal default value outside its parameter's bound;
   # - a contract on a method that takes a block, a splat or named-only
   #   parameters, or that uses `forall`;
-  # - a descendant method with the same name and number of parameters as a
-  #   contracted method whose parameters do not each carry a contract
-  #   (`Range`, `Size` or `Unbounded`). Whether it overrides the contracted
-  #   method or overloads it with other types, it states its own bounds;
+  # - a descendant method with the same name as a contracted method whose
+  #   parameters do not each carry a contract (`Range`, `Size` or
+  #   `Unbounded`). Whether it overrides the contracted method or overloads
+  #   it with other types or another number of parameters, it states its
+  #   own bounds;
   # - a module included through more than 32 levels of other modules.
   #
   # ```
@@ -54,8 +55,8 @@ module Amber::Contract
   # Checks and wraps the contracts of *type*'s descendants: a class's
   # subclasses, or the modules, classes and structs that include a module
   # (directly or through other modules), and their subclasses. A descendant
-  # method with the same name and number of parameters as a contracted
-  # method must carry a contract on each parameter, or it does not compile.
+  # method with the same name as a contracted method must carry a contract
+  # on each parameter, or it does not compile.
   macro enforce_contracts_in_descendants(type)
     {% resolved = type.resolve %}
     {% list_of_targets = [] of Nil %}
@@ -77,7 +78,7 @@ module Amber::Contract
         {% list_of_new_modules = list_of_found %}
       {% end %}
       {% for container in list_of_new_modules %}
-        {% if container.includers.any?(&.module?) %}
+        {% if container.includers.any? { |includer| includer.module? && !list_of_modules.includes?(includer) } %}
           {% container.raise "Amber::Contract: #{container} includes contracted module #{resolved} through more than 32 levels of modules" %}
         {% end %}
       {% end %}
@@ -111,9 +112,9 @@ module Amber::Contract
               # A module's `def self.x` is not inherited by its includers.
               {% if ancestor && !(is_class_method && ancestor.module?) %}
                 {% for parent_method in (is_class_method ? ancestor.class.methods : ancestor.methods) %}
-                  {% if parent_method.name == method.name && parent_method.args.size == method.args.size &&
+                  {% if parent_method.name == method.name &&
                           parent_method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
-                    {% method.raise "Amber::Contract: #{target}#{(is_class_method ? "." : "#").id}#{method.name} shares its name and parameter count with a contracted method of #{ancestor_instance}; state a contract (Range, Size or Unbounded) on each of its parameters" %}
+                    {% method.raise "Amber::Contract: #{target}#{(is_class_method ? "." : "#").id}#{method.name} shares its name with a contracted method of #{ancestor_instance}; state a contract (Range, Size or Unbounded) on each of its parameters" %}
                   {% end %}
                 {% end %}
               {% end %}

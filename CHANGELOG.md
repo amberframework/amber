@@ -24,6 +24,10 @@
   message reads `Amber::Pipe::Compression.new: level must be in -1..9, got
   10`. Upgrade note: a literal argument keeps compiling; a variable typed
   `Int32` is converted first (`level: setting.to_i8`).
+  A subclass of `Compression`, or a type that includes `TextHelpers`, that
+  defines its own `initialize` or `word_wrap` now states a contract
+  (`Range`, `Size` or `Unbounded`) on each of that method's parameters, or
+  it does not compile; the error names the method.
 
 ### Fixed
 
