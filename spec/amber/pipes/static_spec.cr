@@ -636,6 +636,15 @@ module Amber
             end
           end
 
+          it "accepts U+10FFFF, the largest code point, and looks it up" do
+            # No file is made: APFS refuses this name. With no such file the
+            # request goes on to the next handler.
+            response = Pipe.static_through_error_pipe("GET", "/%F4%8F%BF%BF")
+
+            response.status_code.should eq 200
+            response.body.should eq "dynamic"
+          end
+
           it "keeps a malformed escape such as /%zz as written and passes it on" do
             response = Pipe.static_through_error_pipe("GET", "/%zz")
 
