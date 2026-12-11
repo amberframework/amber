@@ -109,6 +109,8 @@ module Amber
         # HTTP::StaticFileHandler serves files to GET and HEAD only; any other
         # method gets 405 or goes to the next handler without asset headers.
         if serves_method?(context.request.method)
+          # `URI.decode` keeps a malformed escape such as `%zz` as written;
+          # it does not raise.
           decoded_path = URI.decode(context.request.path)
           unless names_a_file?(decoded_path)
             refuse_unreadable_path(context)

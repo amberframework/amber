@@ -547,12 +547,13 @@ end
 module Amber
   module Pipe
     # An application handler ahead of the static pipe that marks every
-    # response cacheable by shared caches.
+    # response cacheable by shared caches and sets a security header.
     class PublicResponses
       include HTTP::Handler
 
       def call(context : HTTP::Server::Context) : Nil
         context.response.headers["Cache-Control"] = "public, max-age=3600"
+        context.response.headers["X-Frame-Options"] = "DENY"
         call_next(context)
       end
     end
@@ -587,7 +588,7 @@ module Amber
     end
 
     describe Static do
-      describe "a request path that cannot name a file" do
+      describe "#call" do
         context "at the boundary: a path that decodes to a file name" do
           it "serves /app.js" do
             file = File.join(File.expand_path(TEST_PUBLIC_PATH), "app.js")
@@ -618,16 +619,40 @@ module Amber
             missing.status_code.should eq 200
             missing.body.should eq "dynamic"
           end
+
+          it "serves file names holding two-byte and four-byte UTF-8 characters" do
+            public_dir = File.expand_path(TEST_PUBLIC_PATH)
+            {"caf\u00E9.txt" => "/caf%C3%A9.txt", "app-\u{1F600}.txt" => "/app-%F0%9F%98%80.txt"}.each do |name, path|
+              file = File.join(public_dir, name)
+              File.write(file, "unicode")
+              begin
+                response = Pipe.static_through_error_pipe("GET", path)
+
+                response.status_code.should eq 200
+                response.body.should eq "unicode"
+              ensure
+                File.delete?(file)
+              end
+            end
+          end
+
+          it "keeps a malformed escape such as /%zz as written and passes it on" do
+            response = Pipe.static_through_error_pipe("GET", "/%zz")
+
+            response.status_code.should eq 200
+            response.body.should eq "dynamic"
+          end
         end
 
         context "just past the boundary: a decoded NUL byte" do
-          it "answers 400 with no-store for /app.js%00, /%00 and a bare NUL, never 500" do
-            ["/app.js%00", "/%00", "/app.js\0"].each do |path|
+          {"/app.js%00", "/%00", "/app.js\0"}.each do |path|
+            it "answers 400 with no-store to #{path.inspect}, never 500, and keeps earlier headers" do
               response = Pipe.static_through_error_pipe("GET", path)
 
               response.status_code.should eq 400
               response.body.should eq "400 Bad Request\n"
-              response.headers.get("Cache-Control").should eq ["no-store"]
+              response.headers.get?("Cache-Control").should eq ["no-store"]
+              response.headers["X-Frame-Options"].should eq "DENY"
             end
           end
 
@@ -641,11 +666,13 @@ module Amber
         end
 
         context "just past the boundary: a path that is not valid UTF-8 once decoded" do
-          it "answers 400 with no-store for the overlong NUL %C0%80" do
-            response = Pipe.static_through_error_pipe("GET", "/%C0%80")
+          {"/%C0%80" => "an overlong NUL", "/%F4%90%80%80" => "a code point past U+10FFFF"}.each do |path, what|
+            it "answers 400 with no-store to #{path}, #{what}" do
+              response = Pipe.static_through_error_pipe("GET", path)
 
-            response.status_code.should eq 400
-            response.headers.get("Cache-Control").should eq ["no-store"]
+              response.status_code.should eq 400
+              response.headers.get?("Cache-Control").should eq ["no-store"]
+            end
           end
         end
 
