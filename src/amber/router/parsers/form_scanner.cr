@@ -1,8 +1,10 @@
 module Amber::Router::Parsers
-  # Splits a URL-encoded stream into decoded key and value pairs, the way
-  # `URI::Params.parse` does (`&` and `;` separate pairs, `+` is a space),
-  # while enforcing the byte limits of `Amber::Configuration::ParamsConfig`
-  # as the bytes arrive.
+  # Splits a URL-encoded stream into decoded key and value pairs the way
+  # the WHATWG URL Standard's `application/x-www-form-urlencoded` parser
+  # does (section 5.1): only `&` separates pairs, so `;` stays part of a
+  # key or value, an empty pair is skipped, and `+` is a space. It
+  # enforces the byte limits of `Amber::Configuration::ParamsConfig` as
+  # the bytes arrive.
   #
   # The stream is read in blocks no larger than the remaining body
   # allowance, and a raw key or value is rejected once it is longer than
@@ -11,7 +13,6 @@ module Amber::Router::Parsers
   # bounds; `ParamBudget#admit!` then checks the exact decoded lengths.
   class FormScanner
     private AMPERSAND  = '&'.ord.to_u8
-    private SEMICOLON  = ';'.ord.to_u8
     private EQUALS     = '='.ord.to_u8
     private BLOCK_SIZE = 4_096
 
@@ -40,7 +41,7 @@ module Amber::Router::Parsers
         exceed!("max_form_body_bytes", @limits.max_form_body_bytes) if bytes_read > max_body
 
         block[0, count].each do |byte|
-          if byte == AMPERSAND || byte == SEMICOLON
+          if byte == AMPERSAND
             finish_pair { |key, value| yield key, value }
           elsif byte == EQUALS && !@in_value
             @in_value = true
@@ -58,7 +59,7 @@ module Amber::Router::Parsers
     end
 
     # A segment with no `=` is a key with an empty value; an empty segment
-    # is skipped, matching `URI::Params.parse`.
+    # (`a=1&&b=2`) is skipped, as the WHATWG parser skips an empty sequence.
     private def finish_pair(& : String, String ->) : Nil
       if @in_value || @raw_key.size > 0
         key = URI.decode_www_form(@raw_key.to_s)

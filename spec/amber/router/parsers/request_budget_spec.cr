@@ -157,9 +157,11 @@ module Amber::Router::Parsers
       end
     end
 
-    it "decodes like URI::Params, including ; separators and + as space" do
+    # Was compared with `HTTP::Params.parse`, which also splits on `;`; the
+    # WHATWG urlencoded parser (section 5.1) splits on `&` only.
+    it "decodes like the WHATWG urlencoded parser: & separates, ; stays, + is a space" do
       params = ParamBudget.new(Amber::Configuration::ParamsConfig.new).parse_form(IO::Memory.new("a=1+2;b=%41&flag&&c="))
-      params.to_s.should eq HTTP::Params.parse("a=1+2;b=%41&flag&&c=").to_s
+      params.to_a.should eq [{"a", "1 2;b=A"}, {"flag", ""}, {"c", ""}]
     end
   end
 
@@ -657,12 +659,27 @@ module Amber::Router::Parsers
   end
 
   describe FormScanner do
-    it "treats ; as a separator, so max_params applies to a body of a=1; pairs" do
-      body = "a=1;" * 2_000_000
+    # Was written with `a=1;` pairs while `;` separated pairs; `;` no longer
+    # does, so the `&` form keeps the max_params check and the next example
+    # covers the `;` body.
+    it "stops a body of 2,000,000 a=1& pairs at max_params" do
+      body = "a=1&" * 2_000_000
 
       allocated = bytes_allocated_by do
         expect_raises(Amber::Exceptions::ParameterLimitExceeded, /max_params/) do
           ParamBudget.new(Amber::Configuration::ParamsConfig.new).parse_form(IO::Memory.new(body))
+        end
+      end
+      allocated.should be < 1_048_576_u64
+    end
+
+    it "stops a body of 2,000,000 a=1; runs at max_value_bytes, as one long value" do
+      config = limits_with(&.max_value_bytes = 1_024)
+      body = "a=1;" * 2_000_000
+
+      allocated = bytes_allocated_by do
+        expect_raises(Amber::Exceptions::ParameterLimitExceeded, /max_value_bytes/) do
+          ParamBudget.new(config).parse_form(IO::Memory.new(body))
         end
       end
       allocated.should be < 1_048_576_u64
@@ -680,13 +697,26 @@ module Amber::Router::Parsers
       allocated.should be < 1_048_576_u64
     end
 
-    it "matches URI::Params.parse on edge cases" do
-      list_of_inputs = ["", "&", ";;", "a", "a=", "=b", "a==b", "a=1&a=2", "a+b=c+d", "%41%42=%7e", "%zz=%", "k=v;k2=v2&&k3"]
-      list_of_inputs.each do |input|
+    # Was compared with `URI::Params.parse`, which also splits on `;`; the
+    # expected pairs are now the WHATWG urlencoded parser's (section 5.1).
+    it "matches the WHATWG urlencoded parser on edge cases" do
+      list_of_cases = {
+        ""              => [] of Tuple(String, String),
+        "&"             => [] of Tuple(String, String),
+        ";;"            => [{";;", ""}],
+        "a"             => [{"a", ""}],
+        "a="            => [{"a", ""}],
+        "=b"            => [{"", "b"}],
+        "a==b"          => [{"a", "=b"}],
+        "a=1&a=2"       => [{"a", "1"}, {"a", "2"}],
+        "a+b=c+d"       => [{"a b", "c d"}],
+        "%41%42=%7e"    => [{"AB", "~"}],
+        "%zz=%"         => [{"%zz", "%"}],
+        "k=v;k2=v2&&k3" => [{"k", "v;k2=v2"}, {"k3", ""}],
+      }
+      list_of_cases.each do |input, expected|
         scanned = [] of Tuple(String, String)
         FormScanner.new(IO::Memory.new(input), Amber::Configuration::ParamsConfig.new).each_pair { |key, value| scanned << {key, value} }
-        expected = [] of Tuple(String, String)
-        URI::Params.parse(input) { |key, value| expected << {key, value} }
         scanned.should eq expected
       end
     end
