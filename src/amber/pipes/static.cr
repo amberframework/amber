@@ -81,11 +81,15 @@ module Amber
       )
         @public_dir = Path.new(public_dir).expand
         @headers = HTTP::Headers.new
+        # A setting key may be written with `_` for `-` (`cache_control`, as
+        # YAML keys and env overrides often are); it names the header with
+        # `-`. Header names themselves keep `_` and `-` apart (RFC 9110
+        # section 5.1), so the key is turned into the header name here.
         (headers || Amber.settings.static.headers).each do |name, value|
-          @headers[name] = value
+          @headers[name.tr("_", "-")] = value
         end
-        # `#cache_control` applies the configured Cache-Control. HTTP::Headers
-        # matches the name the way a response does (any case, `_` or `-`).
+        # `#cache_control` applies the configured Cache-Control, matched in
+        # any letter case.
         @configured_cache_control = @headers["Cache-Control"]?
         @headers.delete("Cache-Control")
 

@@ -19,13 +19,14 @@
 # Changes from the original: a fresh `SlotResponse` and `Context` for every
 # request, retired at the request's end; the request body wrapped in a
 # `RetirableRequestBody`; the connection ends after a request whose output
-# was quarantined or did not close cleanly; the original output's lease is
-# released on every path; a connection handed to an upgrade handler keeps no
-# response buffer.
+# was quarantined or did not close cleanly, or whose body read failed; the
+# original output's lease is released on every path; a connection handed to
+# an upgrade handler keeps no response buffer.
 
 require "http/server"
 require "./slot_response"
 require "./retirable_request_body"
+require "../http2/request_line_method"
 
 module Amber
   class Server
@@ -43,7 +44,7 @@ module Amber
       # When a request's output is released with writes still in flight, or
       # its close raises, the connection ends after that response instead of
       # reading another request or handing the connection to an upgrade
-      # handler (design S5a).
+      # handler (design S5a). So does a request whose body read failed.
       #
       # ```
       # loop = Amber::Server::RequestLoop.new(handler, request_slot_pool: pool)
@@ -86,7 +87,12 @@ module Amber
               # EOF
               break unless request
 
-              response = SlotResponse.new(io, source)
+              # RFC 9110 section 9.3.2: a response to HEAD carries no body.
+              # The method on the request line decides, not a `_method` or
+              # `X-HTTP-Method-Override` naming HEAD: such a request is a POST
+              # on the wire, and its client reads the body it is announced.
+              answers_head = request.is_a?(HTTP::Request) && request.request_line_method == "HEAD"
+              response = SlotResponse.new(io, source, discards_its_body: answers_head)
               request_body = nil
 
               begin
@@ -159,6 +165,11 @@ module Amber
                 # bytes after this response: no further request and no
                 # upgrade on this connection (design S5a).
                 return unless closed_cleanly && released_cleanly
+
+                # A body whose read failed may have stopped anywhere in its
+                # framing: no further request and no upgrade on this
+                # connection.
+                return if request_body.try(&.read_failed?)
 
                 # If there is an upgrade handler, hand over
                 # the connection to it and return

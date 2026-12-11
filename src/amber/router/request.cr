@@ -75,20 +75,34 @@ class HTTP::Request
     @param_budget = budget
   end
 
-  # Checks the raw query string pair by pair against `param_budget` before
-  # Crystal parses it. A rejected query raises on every access, so a caught
-  # error never exposes an unchecked parse. A request with no query string
-  # has no pairs to check, so it skips the scan and allocates nothing for it.
+  # Parses the query string pair by pair through `param_budget`, which
+  # checks each pair against the parameter limits as it is read. Pairs are
+  # split on `&` only, as the WHATWG URL Standard's
+  # `application/x-www-form-urlencoded` parser does (section 5.1), so
+  # `a=1;b=2` is one pair, `a` = `1;b=2`. A rejected query raises on every access, so a
+  # caught error never exposes an unchecked parse. A request with no query
+  # string has no pairs to check, so it skips the scan and allocates nothing
+  # for it.
   def query_params : URI::Params
     if parsed = @query_params
       return parsed
     end
 
     raw_query = raw_query_bytes
+    return previous_def if raw_query.empty?
+
+    parsed = URI::Params.new
     # Read-only, passed positionally: Crystal 1.20 names the parameter
     # `writeable` and 1.21 `writable`.
-    param_budget.each_form_pair(IO::Memory.new(raw_query, false)) { } unless raw_query.empty?
-    previous_def
+    param_budget.each_form_pair(IO::Memory.new(raw_query, false)) { |key, value| parsed.add(key, value) }
+    @query_params = parsed
+  end
+
+  # Crystal re-parses the query with `URI::Params.parse` (which also splits
+  # on `;`) after `query=`; forgetting the parse instead lets
+  # the next `#query_params` read it again the WHATWG way.
+  private def update_query_params
+    @query_params = nil
   end
 
   # Runs one read or parse of the request body. A body rejected with

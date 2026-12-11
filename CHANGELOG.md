@@ -28,9 +28,13 @@
   controller does), that defines its own `initialize` or `word_wrap` now
   states a contract (`Range`, `Size` or `Unbounded`) on each of that
   method's parameters, or it does not compile; the error names the method.
+- Each WebSocket joins at most `websockets.max_channels_per_socket` channel topics (default 100, range 1 to 10,000), and each topic holds at most `websockets.max_subscribers_per_channel` sockets per server process (default 10,000, range 1 to 1,000,000). A join past either limit is refused with `{"event":"join_refused","topic":"...","reason":"too_many_channels"}` or `"reason":"channel_full"`, and the socket stays open with the channels it has. Upgrade note: an app whose sockets join more than 100 topics each, or whose topics hold more than 10,000 sockets in one process, raises the setting.
+- A join now costs the same whatever the number of channels the socket already holds; checking whether a socket is subscribed to a topic no longer copies its list of topics.
 
 ### Fixed
 
+- A WebSocket close frame whose code a peer may not send (RFC 6455 section 7.4: anything outside 1000 to 1003, 1007 to 1014 and 3000 to 4999), or whose body is one byte, ends the connection with close code 1002, and the socket's disconnect cleanup runs at once. A code of 5000 or more used to raise out of the connection, so the socket stayed registered and joined until the next heartbeat.
+- A WebSocket frame that breaks the protocol (a fragmented ping, pong or close, or a data frame inside another message) now runs the socket's disconnect cleanup when the server closes the connection with 1002, rather than at the next heartbeat.
 - An `OPTIONS` request now answers from the router and never runs another
   method's action. The `OPTIONS` route that a `get`, `post`, `put`, `patch`
   or `delete` line draws beside its own answers `204 No Content` with an
@@ -43,6 +47,27 @@
   example CORS headers added in a controller `before_action`, now plugs
   `Amber::Pipe::CORS` into the valve, or draws an `options` route for the
   path before that line.
+
+### Changes
+
+- **A path with an empty or dot segment no longer matches a route without
+  one.** `//admin`, `/admin//`, `/./admin`, `/admin/x/..` and their
+  `%2E` spellings used to reach the `/admin` routes, and a glob captured
+  `a//b` as `a/b`. They now answer 404. A path ending in a response
+  extension gets the same rule once the extension is cut off, and
+  `/admin/.json` no longer answers as `/admin`. One trailing slash
+  (`/admin/`) still matches as before. Upgrade note:
+  a link or client that sends doubled slashes gets 404; fix the link, or
+  redirect those paths in a pipe placed before the router. Decision record:
+  `docs/decisions/0012-paths-with-empty-or-dot-segments-match-no-route.md`.
+
+- **Form bodies and query strings split pairs only on `&`** (WHATWG URL
+  Standard, `application/x-www-form-urlencoded`, section 5.1). `;` used to
+  separate pairs too, so `a=1;b=2` read as two parameters. It is now one pair,
+  `a` = `1;b=2`; an empty pair (`a=1&&b=2`) is still skipped. Upgrade note:
+  a client or link that separates parameters with `;` must use `&`; until
+  it does, read the combined value and split it in the action. Browsers
+  and `HTTP::Params.encode` already use `&`.
 
 ## 2.0.0-beta.21 (2026-12-08)
 
