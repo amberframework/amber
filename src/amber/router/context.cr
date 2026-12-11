@@ -153,6 +153,7 @@ class HTTP::Server::Context
     cookie_jar.write(response.headers) if cookie_jar.has_cookies_to_write?
   end
 
+  # collar: none, protected, called by Amber::Pipe::Pipeline#call for each routed request; head_response_spec.cr drives its HEAD branch through the pipeline
   protected def finalize_response!
     {% if flag?(:amber_bench_legacy_keep_alive_headers) %}
       response.headers["Connection"] = "Keep-Alive"
@@ -162,6 +163,9 @@ class HTTP::Server::Context
       response.headers[CONTENT_TYPE] = Amber::Support::MimeTypes.mime_type(format, "text/html")
     end
     write_cookies_still_waiting
-    response.print(@content) unless request.method == "HEAD"
+    # A response that drops its own body still takes the content, so a HEAD
+    # reports the Content-Length a GET would. The request line's method
+    # decides, as in the request loop: a POST overridden to HEAD gets its body.
+    response.print(@content) unless request.request_line_method == "HEAD" && !response.discards_its_body?
   end
 end

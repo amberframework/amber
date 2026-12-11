@@ -322,7 +322,7 @@ module Amber
       end
 
       protected def subscribed_to_topic?(topic)
-        @subscription_manager.subscriptions.keys.includes?(topic.to_s)
+        @subscription_manager.subscriptions.has_key?(topic.to_s)
       end
 
       # Closes the socket, then runs the disconnect cleanup. `close` marks the
