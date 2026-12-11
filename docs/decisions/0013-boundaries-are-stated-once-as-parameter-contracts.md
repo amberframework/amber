@@ -1,4 +1,4 @@
-# 0009. A method's boundaries are stated once, as contracts on its parameters
+# 0013. A method's boundaries are stated once, as contracts on its parameters
 
 Date: 2026-12-10. Pull request: (this pull request). Issue: None (the project lead's ruling of 2026-12-10).
 

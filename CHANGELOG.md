@@ -13,7 +13,7 @@
   which writes a type's boundary specs from its contracts, and
   `Amber::Contract.describe_schema_boundaries`, which writes an endpoint
   request schema's boundary specs from its field bounds. Decision record
-  0009.
+  0013.
 
 ### Session handling
 
