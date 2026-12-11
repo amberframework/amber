@@ -204,6 +204,21 @@ When `on_connect` returns `false` (or raises), the connection is closed with clo
 
 A channel authorizes a join in `handle_joined` by raising `Amber::WebSockets::JoinRefused` (any other error raised there refuses the join too; the value the method returns decides nothing). The socket is then not subscribed to the topic, the client is sent `{"event":"join_refused","topic":"..."}` with no reason in it, and the error goes to the channel's `on_error` and the socket's `handle_error` (with the context `"channel_join"`).
 
+### Join limits
+
+Each socket joins at most `websockets.max_channels_per_socket` channel topics (100 by default), and each topic holds at most `websockets.max_subscribers_per_channel` sockets in a server process (10,000 by default). A join past either limit is refused before the channel hears of it: the channel's `handle_joined` does not run, the socket keeps the channels it has and stays open, and the client is sent a reply that names the limit:
+
+```json
+{"event":"join_refused","topic":"chat:42","reason":"too_many_channels"}
+{"event":"join_refused","topic":"chat:lobby","reason":"channel_full"}
+```
+
+A client that gets `too_many_channels` leaves a channel before it joins another; `channel_full` frees up when another socket leaves the topic or disconnects.
+
+### Close codes
+
+A client's close frame carries no code, or one of the codes RFC 6455 section 7.4 lets a peer send: 1000 to 1003, 1007 to 1014, and 3000 to 4999. Any other code, or a close body of one byte, is a protocol error: the server ends the connection with close code 1002, and the socket's disconnect cleanup (`on_disconnect`, leaving every channel) runs at once, as it does for any close.
+
 ## Message Protocol
 
 Amber WebSockets use a JSON message protocol by default. Messages have this structure:
@@ -413,6 +428,8 @@ websockets:
 | `allowed_origins` | `[]` | Whole origins, as a browser sends them, that may connect besides the application's own. `"*"` allows every origin; use it only for sockets that trust no cookie |
 | `origin_required` | `false` | Refuse a handshake that has no `Origin` |
 | `heartbeat_interval_seconds` | `30` | Seconds between heartbeats (1 to 30). At each one the server pings the client and checks that the connection's session still exists |
+| `max_channels_per_socket` | `100` | The most channel topics one socket may be joined to at once (1 to 10,000). See "Join limits" |
+| `max_subscribers_per_channel` | `10000` | The most sockets one channel topic may hold at once in a server process (1 to 1,000,000). See "Join limits" |
 
 A handshake with no `Origin` is accepted by default. Every browser sends `Origin` on a WebSocket handshake, so a handshake without one comes from a program (a native application, another server, a command-line tool) that carries no visitor's cookies for another site to borrow. Set `origin_required: true` when browsers are your only clients.
 
