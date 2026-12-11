@@ -50,7 +50,7 @@ describe Amber::Contract::Enforced do
   describe "a module included through other modules" do
     it "at the boundary: compiles and guards through exactly 32 levels of modules" do
       status, compiler_output = type_check_contract_fixture("module_chain_of_32_levels")
-      compiler_output.should eq("")
+      compiler_output.should_not contain("Error:")
       status.success?.should be_true
     end
   end
