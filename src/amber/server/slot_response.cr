@@ -1,4 +1,5 @@
 require "./slot_output"
+require "./discarded_response_body"
 
 module Amber
   class Server
@@ -13,19 +14,28 @@ module Amber
       # connection (design S4a). `#upgrade` writes its headers as a counted
       # call on the output, so a `#retire` while it writes quarantines the
       # lease and `RequestLoop` ends the connection.
+      #
+      # A response made with `discards_its_body: true` (`RequestLoop` makes
+      # one for each HEAD request) writes its status line and headers, with
+      # the `Content-Length` a GET would report, and none of its body (see
+      # `DiscardedResponseBody`).
       # :nodoc:
       class SlotResponse < HTTP::Server::Response
         # Where the response's output takes its buffer.
         getter source : RequestSlotSource
 
-        def initialize(io : IO, @source : RequestSlotSource, version : String = "HTTP/1.1")
+        # Whether the response sends only its status line and headers.
+        getter? discards_its_body : Bool
+
+        def initialize(io : IO, @source : RequestSlotSource, version : String = "HTTP/1.1", *, @discards_its_body : Bool = false)
           check_stdlib_internals
           @io = io
           @version = version
           @headers = HTTP::Headers.new
           @status = HTTP::Status::OK
           @wrote_headers = false
-          slot_output = SlotOutput.new(io, source)
+          body_io = @discards_its_body ? DiscardedResponseBody.new(io) : io
+          slot_output = SlotOutput.new(body_io, source)
           @output = slot_output
           @original_output = slot_output
           slot_output.response = self

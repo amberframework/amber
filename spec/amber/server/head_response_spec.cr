@@ -1,0 +1,160 @@
+require "../../spec_helper"
+
+# RFC 9110 section 9.3.2: a response to HEAD carries the headers a GET would
+# and no content. Each case sends the request and then a GET on the same
+# connection, so a body byte left after the HEAD response would show up in
+# front of the second response.
+{% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+  class HeadResponseController < Amber::Controller::Base
+    def show
+      "Hello world"
+    end
+  end
+
+  private def head_response_pipeline : Amber::Pipe::Pipeline
+    Amber::Server.router.draw :head_response do
+      get "/head-response/hello", HeadResponseController, :show
+    end
+    pipeline = Amber::Pipe::Pipeline.new
+    pipeline.build(:head_response) { plug Amber::Pipe::Error.new }
+    pipeline.prepare_pipelines
+    pipeline
+  end
+
+  # Runs *raw* (with "\n" line ends) through Amber's request loop with
+  # *handler* and returns every byte written back.
+  private def exchange(raw : String, handler : HTTP::Handler | HTTP::Handler::HandlerProc) : String
+    output = IO::Memory.new
+    Amber::Server::RequestLoop.new(handler).process(IO::Memory.new(raw.gsub("\n", "\r\n")), output)
+    output.to_s
+  end
+
+  # The status line and headers of the first response in *bytes*, and what
+  # follows them.
+  private def split_after_head(bytes : String) : {String, String}
+    head_end = bytes.index("\r\n\r\n").should_not be_nil
+    {bytes[0, head_end + 4], bytes[(head_end + 4)..]}
+  end
+
+  private class PrintEverywhere
+    include HTTP::Handler
+
+    def initialize(@body : String)
+    end
+
+    def call(context : HTTP::Server::Context) : Nil
+      context.response.content_type = "text/plain"
+      context.response.print(@body)
+    end
+  end
+
+  private SECOND_REQUEST = "GET /head-response/hello HTTP/1.1\nHost: x\nConnection: close\n\n"
+
+  describe "Amber::Server::RequestLoop answering HEAD (RFC 9110 section 9.3.2)" do
+    context "at the boundary: GET, which carries its body" do
+      it "sends the body after the headers" do
+        bytes = exchange("GET /any HTTP/1.1\nHost: x\nConnection: close\n\n", PrintEverywhere.new("Hello world"))
+        bytes.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+      end
+    end
+
+    context "just past the boundary: HEAD" do
+      it "sends the headers of a handler that prints a body, without the body, and answers the next request" do
+        bytes = exchange("HEAD /any HTTP/1.1\nHost: x\n\n" + SECOND_REQUEST, PrintEverywhere.new("Hello world"))
+        first, rest = split_after_head(bytes)
+        first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\n"
+        rest.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+      end
+
+      it "sends a body too large for one buffer as headers only, chunked as a GET would be" do
+        large_body = "x" * (IO::DEFAULT_BUFFER_SIZE * 2)
+        bytes = exchange("HEAD /any HTTP/1.1\nHost: x\n\n" + SECOND_REQUEST, PrintEverywhere.new(large_body))
+        first, rest = split_after_head(bytes)
+        first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n"
+        rest.should start_with "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n"
+      end
+
+      it "sends a controller action's headers with the Content-Length its GET reports" do
+        pipeline = head_response_pipeline
+        get_bytes = exchange(SECOND_REQUEST, pipeline)
+        get_head, get_body = split_after_head(get_bytes)
+        get_body.should eq "Hello world"
+
+        bytes = exchange("HEAD /head-response/hello HTTP/1.1\nHost: x\n\n" + SECOND_REQUEST, pipeline)
+        first, rest = split_after_head(bytes)
+        first.should eq get_head.sub("HTTP/1.1 200 OK\r\n", "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n")
+        first.should contain "Content-Length: 11\r\n"
+        rest.should eq get_bytes
+      end
+
+      it "sends Amber's 404 error page as headers only, with the Content-Length its GET reports" do
+        pipeline = head_response_pipeline
+        get_bytes = exchange("GET /head-response/missing HTTP/1.1\nHost: x\nConnection: close\n\n", pipeline)
+        get_head, get_body = split_after_head(get_bytes)
+        get_head.should start_with "HTTP/1.1 404 Not Found\r\n"
+        get_body.should_not be_empty
+        get_head.should contain "Content-Length: #{get_body.bytesize}\r\n"
+
+        bytes = exchange("HEAD /head-response/missing HTTP/1.1\nHost: x\n\n" + SECOND_REQUEST, pipeline)
+        first, rest = split_after_head(bytes)
+        first.should start_with "HTTP/1.1 404 Not Found\r\n"
+        first.should eq get_head.sub("HTTP/1.1 404 Not Found\r\n", "HTTP/1.1 404 Not Found\r\nConnection: keep-alive\r\n")
+        first.should contain "Content-Length: #{get_body.bytesize}\r\n"
+        rest.should start_with "HTTP/1.1 200 OK\r\n"
+        rest.should end_with "\r\n\r\nHello world"
+      end
+
+      it "keeps the body of a lowercase head, which is another method (RFC 9110 section 9.1)" do
+        bytes = exchange("head /any HTTP/1.1\nHost: x\nConnection: close\n\n", PrintEverywhere.new("Hello world"))
+        bytes.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+      end
+
+      it "sends a status the server answers itself as headers only" do
+        status_handler = HTTP::Handler::HandlerProc.new do |context|
+          context.response.respond_with_status(:service_unavailable)
+        end
+        bytes = exchange("HEAD /any HTTP/1.1\nHost: x\n\nGET /any HTTP/1.1\nHost: x\nConnection: close\n\n", status_handler)
+        first, rest = split_after_head(bytes)
+        first.should contain "HTTP/1.1 503 Service Unavailable\r\n"
+        first.should contain "Content-Length: 24\r\n"
+        rest.should eq "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 24\r\n\r\n503 Service Unavailable\n"
+      end
+    end
+
+    # RFC 9110 section 9.3.2 follows the method on the request line. A POST
+    # whose `_method` or `X-HTTP-Method-Override` names HEAD is a POST on the
+    # wire, so the client reads the body its Content-Length announces.
+    context "just past the boundary: a POST whose method override names HEAD" do
+      it "sends the body of a POST with an X-HTTP-Method-Override: HEAD header, then answers the next request" do
+        bytes = exchange("POST /any HTTP/1.1\nHost: x\nX-HTTP-Method-Override: HEAD\nContent-Length: 0\n\n" + SECOND_REQUEST, PrintEverywhere.new("Hello world"))
+        first, rest = split_after_head(bytes)
+        first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\n"
+        rest.should eq "Hello worldHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+      end
+
+      it "sends the body of a POST with _method=HEAD in its query, then answers the next request" do
+        bytes = exchange("POST /any?_method=HEAD HTTP/1.1\nHost: x\nContent-Length: 0\n\n" + SECOND_REQUEST, PrintEverywhere.new("Hello world"))
+        first, rest = split_after_head(bytes)
+        first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\n"
+        rest.should eq "Hello worldHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+      end
+
+      it "sends a controller action's full body and Content-Length for a POST with _method=HEAD in its query" do
+        bytes = exchange("POST /head-response/hello?_method=HEAD HTTP/1.1\nHost: x\nContent-Length: 0\n\n" + SECOND_REQUEST, head_response_pipeline)
+        first, rest = split_after_head(bytes)
+        first.should start_with "HTTP/1.1 200 OK\r\n"
+        first.should contain "Content-Length: 11\r\n"
+        rest.should start_with "Hello worldHTTP/1.1 200 OK\r\n"
+        rest.should end_with "\r\n\r\nHello world"
+      end
+
+      it "sends a controller action's full body and Content-Length for a POST with _method=HEAD in its form body" do
+        bytes = exchange("POST /head-response/hello HTTP/1.1\nHost: x\nConnection: close\nContent-Type: application/x-www-form-urlencoded\nContent-Length: 12\n\n_method=HEAD", head_response_pipeline)
+        first, rest = split_after_head(bytes)
+        first.should start_with "HTTP/1.1 200 OK\r\n"
+        first.should contain "Content-Length: 11\r\n"
+        rest.should eq "Hello world"
+      end
+    end
+  end
+{% end %}
