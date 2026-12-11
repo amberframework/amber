@@ -77,6 +77,16 @@ class ContractShapesTextPager < ContractShapesPager
   end
 end
 
+# An interface module mixed in ahead of the contract declares the method
+# abstract; no call reaches it, so it needs no contract of its own.
+module ContractShapesPageable
+  abstract def page(number : UInt8) : UInt8
+end
+
+class ContractShapesInterfacePager < ContractShapesPager
+  include ContractShapesPageable
+end
+
 class ContractShapesBox(T)
   include Amber::Contract::Enforced
 
@@ -117,6 +127,14 @@ describe "a subclass overload with other parameter types" do
     ContractShapesTextPager.new.page("12").should eq(12_u8)
     expect_raises(Amber::Contract::BoundaryError, "ContractShapesTextPager#page: number must be 1 to 3 characters, got 4 characters") do
       ContractShapesTextPager.new.page("1234")
+    end
+  end
+end
+
+describe "an abstract method mixed in ahead of a contract" do
+  it "compiles, and the contract still guards the call" do
+    expect_raises(Amber::Contract::BoundaryError, "ContractShapesPager#page") do
+      ContractShapesInterfacePager.new.page(201_u8)
     end
   end
 end

@@ -44,6 +44,7 @@ private LIST_OF_REFUSED_CONTRACTS = [
   {"override_bounding_only_some_parameters", "Amber::Contract: PartialChildWindow#window shares its name with a contracted method of PartialParentWindow; state a contract (Range, Size or Unbounded) on each of its parameters"},
   {"override_with_double_splat", "Amber::Contract: DoubleSplatChildPager#page shares its name with a contracted method of DoubleSplatParentPager and takes a splat; give it plain parameters, each with a contract (Range, Size or Unbounded)"},
   {"plain_module_mixed_into_subclass", "Amber::Contract: UnguardedPageMixin#page shares its name with a contracted method of MixinParentPager; state a contract (Range, Size or Unbounded) on each of its parameters"},
+  {"plain_module_extended_by_subclass", "Amber::Contract: UnguardedBuildExtension#build (extended by ExtendChildBuilder) shares its name with a contracted class method of ExtendParentBuilder; state a contract (Range, Size or Unbounded) on each of its parameters"},
   {"lone_unbounded_without_example", "Amber::Contract: LoneUnboundedWithoutExample#label *text*: Unbounded needs reason and example"},
 ]
 

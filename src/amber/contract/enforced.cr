@@ -8,7 +8,8 @@ module Amber::Contract
   # `self.new` included) and `initialize`, in the type and in its
   # descendants: a class's subclasses, or the modules, classes and structs
   # that include a module (directly or through other modules), and their
-  # subclasses. (A type that `extend`s a contracted module is not covered.)
+  # subclasses, and the plain modules they mix in or `extend` ahead of the
+  # contract. (A type that `extend`s a contracted module is not covered.)
   # The wrapper checks each bounded
   # argument, raises `Amber::Contract::BoundaryError` for one outside its
   # bound, and otherwise runs the method as written (`previous_def`). The
@@ -119,6 +120,31 @@ module Amber::Contract
         # its contract holder is the generic type it instantiates.
         {% holder = list_of_contract_holders.find { |candidate| candidate.name(generic_args: false).stringify == ancestor_instance.name(generic_args: false).stringify } %}
         {% if holder %}
+          # A module the target `extend`s, ahead of the holder's class methods,
+          # takes their calls too: its methods follow the same rule.
+          {% unless target.module? || holder.module? %}
+            {% metaclass_holder_index = nil %}
+            {% for metaclass_ancestor, metaclass_index in target.class.ancestors %}
+              {% metaclass_holder_index = metaclass_index if metaclass_holder_index == nil && metaclass_ancestor.stringify == "#{ancestor_instance}.class" %}
+            {% end %}
+            {% if metaclass_holder_index && metaclass_holder_index > 0 %}
+              {% for extended_module in target.class.ancestors[0...metaclass_holder_index] %}
+                {% if extended_module.module? %}
+                  {% for method in extended_module.methods %}
+                    {% if !method.abstract? && holder.class.methods.any? { |parent_method| parent_method.name == method.name && parent_method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } } %}
+                      {% if method.splat_index || method.double_splat %}
+                        {% method.raise "Amber::Contract: #{extended_module}##{method.name} (extended by #{target}) shares its name with a contracted class method of #{ancestor_instance} and takes a splat; give it plain parameters, each with a contract (Range, Size or Unbounded)" %}
+                      {% end %}
+                      {% unless method.args.all? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) || arg.annotation(::Amber::Contract::Unbounded) } %}
+                        {% method.raise "Amber::Contract: #{extended_module}##{method.name} (extended by #{target}) shares its name with a contracted class method of #{ancestor_instance}; state a contract (Range, Size or Unbounded) on each of its parameters" %}
+                      {% end %}
+                      {% list_of_types_to_wrap << extended_module unless list_of_contract_holders.includes?(extended_module) %}
+                    {% end %}
+                  {% end %}
+                {% end %}
+              {% end %}
+            {% end %}
+          {% end %}
           {% list_of_shadowing_types = [target] + (holder_index > 0 ? target.ancestors[0...holder_index] : [] of Nil) %}
           {% for shadowing_type in list_of_shadowing_types %}
             # A module's `def self.x` is not inherited by its includers.
@@ -127,7 +153,7 @@ module Amber::Contract
             {% for group in list_of_groups %}
               {% is_class_method = group[2] %}
               {% for method in group[0] %}
-                {% is_generated_new = is_class_method && method.name == "new" && shadowing_type.methods.any? { |other| other.name == "initialize" && other.line_number == method.line_number && other.filename == method.filename } %}
+                {% is_generated_new = method.abstract? || is_class_method && method.name == "new" && shadowing_type.methods.any? { |other| other.name == "initialize" && other.line_number == method.line_number && other.filename == method.filename } %}
                 {% shadows_a_contract = !is_generated_new && group[1].any? { |parent_method| parent_method.name == method.name && parent_method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } } %}
                 {% if shadows_a_contract %}
                   {% label = "#{shadowing_type}#{(is_class_method ? "." : "#").id}#{method.name}" %}
