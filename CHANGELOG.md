@@ -11,6 +11,18 @@
 
 - A WebSocket close frame whose code a peer may not send (RFC 6455 section 7.4: anything outside 1000 to 1003, 1007 to 1014 and 3000 to 4999), or whose body is one byte, ends the connection with close code 1002, and the socket's disconnect cleanup runs at once. A code of 5000 or more used to raise out of the connection, so the socket stayed registered and joined until the next heartbeat.
 - A WebSocket frame that breaks the protocol (a fragmented ping, pong or close, or a data frame inside another message) now runs the socket's disconnect cleanup when the server closes the connection with 1002, rather than at the next heartbeat.
+- An `OPTIONS` request now answers from the router and never runs another
+  method's action. The `OPTIONS` route that a `get`, `post`, `put`, `patch`
+  or `delete` line draws beside its own answers `204 No Content` with an
+  `Allow` header listing every method drawn for the path; a CORS pipe in the
+  pipeline adds its headers as before. Before this change it ran the action
+  the line named, with that action's filters. A route drawn with `options`
+  still runs its own action. `Allow` leaves out a method whose routes on the
+  path sit in a `constraint` block that rejects the request. Upgrade note: an
+  app that answered `OPTIONS` through a `post` (or other verb) line, for
+  example CORS headers added in a controller `before_action`, now plugs
+  `Amber::Pipe::CORS` into the valve, or draws an `options` route for the
+  path before that line.
 
 ## 2.0.0-beta.21 (2026-12-08)
 

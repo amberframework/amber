@@ -6,11 +6,22 @@ name: Contributor process
 # decides the merge. Every step: .github/CONTRIBUTING.md, "How each step is
 # checked".
 #
+# Pull requests are judged in two steps, because GitHub blocks
+# pull_request_target in public repositories by default since 2026-12-02:
+# contributor-process-pull-request.yml judges each push read-only and
+# records the results; when it finishes, the workflow_run job here checks
+# that record and sets the statuses. Why: docs/decisions/0005-contributor-process-runs-in-two-steps.md.
+#
 # Safety, because these jobs react to text from people outside the project:
 # - Every job checks out v2-dev, never a pull request's code, and runs only
-#   the program built from it. pull_request_target and issue_comment take
-#   this workflow file from the default branch (v2-dev), so a pull request
-#   cannot change what judges it.
+#   the program built from it. workflow_run and issue_comment take this
+#   workflow file from the default branch (v2-dev), so a pull request cannot
+#   change what judges it.
+# - The record a pull request run uploads is untrusted data: the pull request
+#   can change the workflow that wrote it. It is downloaded as data, read at
+#   most 4 KiB of one file, checked field by field against an allowlist and
+#   against what GitHub reports about the run, and no status is copied from
+#   it: v2-dev's program judges the pull request again and sets its own.
 # - Titles, bodies and comments reach the program only inside the event file
 #   and API answers, as data. No `${{ }}` expression holding them appears in
 #   a `run:` line; `if:` conditions read them only to choose a job.
@@ -24,9 +35,9 @@ on:
     types: [opened]
   issue_comment:
     types: [created, edited]
-  pull_request_target:
-    types: [opened, edited, synchronize, reopened, ready_for_review]
-    branches: [v2-dev]
+  workflow_run:
+    workflows: ["Contributor process (pull request)"]
+    types: [completed]
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
@@ -42,26 +53,6 @@ jobs:
     permissions:
       contents: read
       issues: write
-    steps:
-      - name: Check out v2-dev
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: v2-dev
-          persist-credentials: false
-      - uses: ./.github/actions/build-contributor-process
-      - name: Greet
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: '"$RUNNER_TEMP/contributor_process" greet'
-
-  greet-pull-request:
-    name: Greet a first-time contributor's pull request
-    if: github.event_name == 'pull_request_target' && github.event.action == 'opened'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: write
     steps:
       - name: Check out v2-dev
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,14 +93,11 @@ jobs:
 
   check-gates:
     name: Set the contributor-process statuses
-    # Runs on every push, description edit and change of target branch (an
-    # edit of the title alone changes no answer, so it is skipped), and
-    # on a pull request comment that holds /recheck, a pre-review result or
-    # an approval, from the author, a member or a collaborator. Each run costs
-    # API requests, so nobody else's comment starts one.
+    # Runs on a pull request comment that holds /recheck, a pre-review result
+    # or an approval, from the author, a member or a collaborator. Each run
+    # costs API requests, so nobody else's comment starts one. Pushes and
+    # description edits reach set-statuses-from-pull-request-run instead.
     if: >-
-      (github.event_name == 'pull_request_target' &&
-       (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        github.event.comment.user.type != 'Bot' &&
        (github.event.comment.user.login == github.event.issue.user.login ||
@@ -119,7 +107,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-gates-${{ github.event.pull_request.number || github.event.issue.number }}
+      group: contributor-process-gates-${{ github.event.issue.number }}
       # A run always finishes: canceling would let a stream of events keep an
       # old status standing. GitHub keeps the newest waiting run.
       cancel-in-progress: false
@@ -139,6 +127,59 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" check-gates'
+
+  set-statuses-from-pull-request-run:
+    name: Set the contributor-process statuses from a pull request run
+    # Only a successful run of contributor-process-pull-request.yml, started
+    # by a pull_request event. Anything the run uploaded is checked by the
+    # program before a status is set.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/contributor-process-pull-request.yml'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: contributor-process-run-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Check out v2-dev
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v2-dev
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Download the recorded results as data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/recorded"
+          read -r count artifact_id size_in_bytes < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=contributor-process-results" \
+            --jq '[(.artifacts | length), (.artifacts[0].id // 0), (.artifacts[0].size_in_bytes // 0)] | @tsv')
+          if [ "$count" = "0" ]; then
+            echo "Run $RUN_ID uploaded no results."
+            exit 0
+          fi
+          [ "$count" = "1" ] || { echo "Run $RUN_ID uploaded $count results artifacts; expected one."; exit 1; }
+          [ "$size_in_bytes" -le 65536 ] || { echo "Run $RUN_ID's results artifact is $size_in_bytes bytes; at most 65536 are downloaded."; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$RUNNER_TEMP/recorded.zip"
+          # One named member, streamed and cut one byte past what the program
+          # reads, so no path inside the archive is written and the program
+          # sees an oversized record as oversized.
+          (set +o pipefail; unzip -p "$RUNNER_TEMP/recorded.zip" results.json | head -c 4097 > "$RUNNER_TEMP/recorded/results.json")
+      - name: Check the record and set the statuses
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" set-statuses-from-run --recorded "$RUNNER_TEMP/recorded/results.json"'
 
   sweep-claims:
     name: Ask quiet claim holders, release lapsed claims

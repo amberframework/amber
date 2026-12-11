@@ -1,4 +1,5 @@
 require "spec"
+require "../../../scripts/contributing/check_recorded_results_belong_to_run"
 
 # Holds the workflows to the safety rules the contributor process states:
 # actions pinned to a full commit SHA, no `${{ }}` expression inside a
@@ -8,6 +9,7 @@ module ContributorWorkflowsSpec
 
   LIST_OF_WORKFLOW_PATHS = [
     ".github/workflows/contributor-process.yml",
+    ".github/workflows/contributor-process-pull-request.yml",
     ".github/workflows/contributor-process-self-test.yml",
     ".github/actions/build-contributor-process/action.yml",
   ]
@@ -65,12 +67,57 @@ describe "contributor-process workflows" do
     end
   end
 
-  it "checks out v2-dev in every privileged job, never a pull request's code" do
+  it "checks out v2-dev in every privileged job and in step one, never a pull request's code" do
+    {".github/workflows/contributor-process.yml", ".github/workflows/contributor-process-pull-request.yml"}.each do |path|
+      text = ContributorWorkflowsSpec.read(path)
+      checkouts = text.lines.count(&.includes?("uses: actions/checkout@"))
+      checkouts.should be > 0
+      text.lines.count { |line| line.strip == "ref: v2-dev" }.should eq checkouts
+      text.should_not contain "github.event.pull_request.head"
+    end
+  end
+
+  it "uses no pull_request_target trigger, which GitHub blocks in public repositories by default" do
+    ContributorWorkflowsSpec::LIST_OF_WORKFLOW_PATHS.each do |path|
+      ContributorWorkflowsSpec.read(path).should_not contain "pull_request_target:"
+    end
+  end
+
+  it "records every judged pull request in step one, and fails the run when the record is missing" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml")
+    ContributorWorkflowsSpec.list_of_run_scripts(text).should eq [%('"$RUNNER_TEMP/contributor_process" check-gates --dry-run --record-to "$RUNNER_TEMP/results.json"')]
+    text.should contain "          if-no-files-found: error\n"
+  end
+
+  it "gives step one a token that can only read" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml")
+    text.should contain "\non:\n  pull_request:\n"
+    text.should contain "\npermissions:\n  contents: read\n"
+    text.should_not contain ": write"
+  end
+
+  it "sets statuses from step one only for a successful pull_request run of that very file" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
-    checkouts = text.lines.count(&.includes?("uses: actions/checkout@"))
-    checkouts.should be > 0
-    text.lines.count { |line| line.strip == "ref: v2-dev" }.should eq checkouts
-    text.should_not contain "github.event.pull_request.head"
+    text.should contain %(workflow_run:\n    workflows: ["Contributor process (pull request)"]\n    types: [completed]\n)
+    ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml").should start_with "name: Contributor process (pull request)\n"
+    condition = text.partition("  set-statuses-from-pull-request-run:\n")[2].partition("    runs-on:")[0].split.join(' ')
+    condition.should contain "github.event.workflow_run.event == 'pull_request' &&"
+    condition.should contain "github.event.workflow_run.conclusion == 'success' &&"
+    condition.should contain "github.event.workflow_run.path == '.github/workflows/contributor-process-pull-request.yml'"
+  end
+
+  it "asks for only what step two needs: read the artifact, write statuses and the greeting" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    permissions = text.partition("  set-statuses-from-pull-request-run:\n")[2].partition("    permissions:\n")[2].partition("    steps:")[0]
+    permissions.should eq "      actions: read\n      contents: read\n      issues: write\n      pull-requests: read\n      statuses: write\n"
+  end
+
+  it "downloads an artifact of at most 65,536 bytes and reads one named file from it, cut one byte past what the program reads" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    text.should contain %(unzip -p "$RUNNER_TEMP/recorded.zip" #{Contributing::RecordedGateResults::FILE_NAME} | head -c #{Contributing::CheckRecordedResultsBelongToRun::MAXIMUM_RECORDED_BYTES + 1} >)
+    text.should contain "artifacts?name=#{Contributing::RecordedGateResults::ARTIFACT_NAME}"
+    text.should contain %([ "$size_in_bytes" -le #{Contributing::CheckRecordedResultsBelongToRun::MAXIMUM_ARTIFACT_BYTES} ] ||)
+    ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml").should contain "name: #{Contributing::RecordedGateResults::ARTIFACT_NAME}\n"
   end
 
   it "gives the token no permission unless a job asks for it" do
@@ -88,12 +135,13 @@ describe "contributor-process workflows" do
   end
 
   it "skips an edit of the title alone, and runs for an edit of the description or the target branch" do
-    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
-    condition = text.partition("  check-gates:\n")[2].partition("    runs-on:")[0].split.join(' ')
-    condition.should contain "if: >- (github.event_name == 'pull_request_target' && (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)) ||"
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml")
+    condition = text.partition("  record-gates:\n")[2].partition("    runs-on:")[0]
+    condition.should contain "    if: github.event.action != 'edited' || github.event.changes.body || github.event.changes.base\n"
   end
 
   it "lets a running job finish, so later events cannot keep canceling the gates" do
     ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").should_not contain "cancel-in-progress: true"
+    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 4
   end
 end

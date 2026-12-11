@@ -117,8 +117,10 @@ module Amber
             refuse_and_close(context.response, HTTP::Status::BAD_REQUEST)
             return
           end
+          body_with_deadline = nil
           if body = context.request.body
-            context.request.body = RequestBodyWithDeadline.new(body, @deadline)
+            body_with_deadline = RequestBodyWithDeadline.new(body, @deadline)
+            context.request.body = body_with_deadline
           end
           client_stopped_reading = false
           begin
@@ -130,7 +132,8 @@ module Amber
             raise error
           ensure
             context.request.restore_server_body
-            hand_over_connection(context, client_stopped_reading)
+            body_read_failed = body_with_deadline.try(&.read_failed?) || false
+            hand_over_connection(context, client_stopped_reading || body_read_failed, body_read_failed)
           end
         end
 
@@ -167,22 +170,37 @@ module Amber
           response.print("#{status.code} #{status.description}\n")
         end
 
-        private def hand_over_connection(context : HTTP::Server::Context, client_stopped_reading : Bool) : Nil
+        # The upgrade handler that runs instead of the app's after a failed
+        # body read: it closes the connection.
+        private CLOSE_INSTEAD_OF_UPGRADE = ->(io : IO) : Nil { io.close }
+
+        # *upgrade_handler*, run once the connection's deadline has handed
+        # the connection off.
+        private def hand_off_before(upgrade_handler : IO ->) : IO ->
+          deadline = @deadline
+          ->(io : IO) do
+            deadline.hand_off
+            upgrade_handler.call(io)
+          end
+        end
+
+        private def hand_over_connection(context : HTTP::Server::Context, ends_the_connection : Bool, body_read_failed : Bool) : Nil
           response = context.response
           if upgrade_handler = response.upgrade_handler
-            deadline = @deadline
-            response.upgrade_handler = ->(io : IO) do
-              deadline.hand_off
-              upgrade_handler.call(io)
-            end
+            # A body whose read failed may have stopped anywhere in its
+            # framing, so the connection is closed instead of handed to the
+            # upgrade handler. On Crystal 1.22 and later `RequestLoop` already
+            # stops before the upgrade; the stdlib loop before 1.22 does not.
+            response.upgrade_handler = body_read_failed ? CLOSE_INSTEAD_OF_UPGRADE : hand_off_before(upgrade_handler)
           else
             @deadline.await_next_request
-            # A closing server, or a client that stopped reading, gets no
-            # further request served on this connection. Nor does one whose
-            # body the server inflated (Crystal before 1.21.1): its loop cannot
-            # tell whether such a body was read to its end. The loop reads this
-            # header after the handler, whatever the answer did to it before.
-            if client_stopped_reading || @processor.closing? || context.request.server_body_inflated?
+            # A closing server, a client that stopped reading, or a request
+            # whose body read failed gets no further request served on this
+            # connection. Nor does one whose body the server inflated (Crystal
+            # before 1.21.1): its loop cannot tell whether such a body was
+            # read to its end. The loop reads this header after the handler,
+            # whatever the answer did to it before.
+            if ends_the_connection || @processor.closing? || context.request.server_body_inflated?
               response.headers["Connection"] = "close"
             end
           end

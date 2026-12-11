@@ -10,6 +10,10 @@ module Amber
       # The only methods that pass without a token. HTTP method names are
       # case-sensitive (RFC 9110, section 9.1), so the match is exact and
       # every other method, known or not, must carry a valid token.
+      # An OPTIONS request runs no action of another method: the OPTIONS
+      # route a `post` or `delete` line draws beside its own answers from
+      # the route table (`Amber::Router::AnswerOptionsFromRoutes`), and only
+      # a route drawn with `options` runs an action, its own.
       UNCHECKED_METHODS = %w(GET HEAD OPTIONS TRACE CONNECT)
       HEADER_KEY        = "X-CSRF-TOKEN"
       PARAM_KEY         = "_csrf"

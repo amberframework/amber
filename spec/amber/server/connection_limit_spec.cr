@@ -974,11 +974,13 @@ describe Amber::Server::ConnectionReaper do
     body.peek.try(&.empty?).should_not be_false
 
     deadline.expire
+    # Each call on its own body: once one raises, that body stays failed and
+    # raises the same error again (see request_body_with_deadline_spec.cr).
     expect_raises(HTTP::Server::ClientError) { body.read(Bytes.new(4)) }
-    expect_raises(HTTP::Server::ClientError) { body.peek }
-    expect_raises(HTTP::Server::ClientError) { body.skip(1) }
+    expect_raises(HTTP::Server::ClientError) { Amber::Server::RequestBodyWithDeadline.new(IO::Memory.new, deadline).peek }
+    expect_raises(HTTP::Server::ClientError) { Amber::Server::RequestBodyWithDeadline.new(IO::Memory.new, deadline).skip(1) }
     # A read into an empty buffer asks for nothing and still returns 0.
-    body.read(Bytes.empty).should eq 0
+    Amber::Server::RequestBodyWithDeadline.new(IO::Memory.new, deadline).read(Bytes.empty).should eq 0
   end
 
   it "closes the connection when a body read starts after the body deadline, with no answer" do

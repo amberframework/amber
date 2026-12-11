@@ -512,3 +512,34 @@ module Amber
     end
   end
 end
+
+module Amber
+  module Pipe
+    describe Static do
+      describe ".new" do
+        it "sends a configured header under its own name" do
+          static = Static.new PUBLIC_PATH, headers: {"X-Served-By" => "amber"}
+          response = create_request_and_return_io(static, HTTP::Request.new("GET", "/index.html"))
+          response.headers["X-Served-By"].should eq "amber"
+        end
+
+        context "at the boundary: a setting key written with `_` for `-`" do
+          it "sends the header named with `-`" do
+            static = Static.new PUBLIC_PATH, headers: {"x_served_by" => "amber"}
+            response = create_request_and_return_io(static, HTTP::Request.new("GET", "/index.html"))
+            response.headers["X-Served-By"].should eq "amber"
+          end
+        end
+
+        context "just past the boundary: the header on the wire" do
+          it "never sends the underscored key as a header name (RFC 9110 section 5.1 keeps `_` and `-` apart)" do
+            static = Static.new PUBLIC_PATH, headers: {"x_served_by" => "amber"}
+            response = create_request_and_return_io(static, HTTP::Request.new("GET", "/index.html"))
+            response.headers["x_served_by"]?.should be_nil
+            response.headers.has_key?("x_served_by").should_not be_true
+          end
+        end
+      end
+    end
+  end
+end
