@@ -12,6 +12,10 @@ module Amber
     # hook runs only for a file this pipe serves. A `Cache-Control` that an
     # earlier handler already set on the response is kept as it is.
     #
+    # A GET or HEAD whose percent-decoded path holds a NUL byte or is not
+    # valid UTF-8 cannot name a file. It gets 400 with `Cache-Control:
+    # no-store`, in place of any policy set earlier, and goes no further.
+    #
     # ```
     # class AppStatic < Amber::Pipe::Static
     #   protected def cache_control(request_path : String) : String
@@ -26,6 +30,8 @@ module Amber
 
       IMMUTABLE_CACHE_CONTROL  = "public, max-age=31536000, immutable"
       REVALIDATE_CACHE_CONTROL = "no-cache"
+      # Sent with the 400 for a request path that cannot name a file.
+      NO_STORE_CACHE_CONTROL = "no-store"
 
       # MIME registrations Crystal cannot consistently discover from the host
       # operating system. Keeping them here makes static responses portable
@@ -97,13 +103,40 @@ module Amber
         super(public_dir, fallthrough: !!fallthrough, directory_listing: !!directory_listing)
       end
 
+      # Serves the file the request path names. A GET or HEAD whose decoded
+      # path cannot name a file gets 400 here and goes no further.
       def call(context : HTTP::Server::Context) : Nil
         # HTTP::StaticFileHandler serves files to GET and HEAD only; any other
         # method gets 405 or goes to the next handler without asset headers.
-        if serves_method?(context.request.method) && static_file?(context.request.path)
-          apply_asset_headers(context)
+        if serves_method?(context.request.method)
+          # `URI.decode` keeps a malformed escape such as `%zz` as written;
+          # it does not raise.
+          decoded_path = URI.decode(context.request.path)
+          unless names_a_file?(decoded_path)
+            refuse_unreadable_path(context)
+            return
+          end
+          apply_asset_headers(context) if static_file?(decoded_path)
         end
         super
+      end
+
+      # Returns `true` when *decoded_path* can name a file: it is valid UTF-8
+      # and holds no NUL byte. No file system accepts a NUL in a file name,
+      # and Crystal's `File` and `Path` raise `ArgumentError` on one.
+      private def names_a_file?(decoded_path : String) : Bool
+        decoded_path.valid_encoding? && !decoded_path.includes?('\0')
+      end
+
+      # Answers 400 for a path that cannot name a file. The answer depends
+      # only on the request, so no cache keeps it, whatever policy an earlier
+      # handler set. Headers that earlier handlers set otherwise stay.
+      private def refuse_unreadable_path(context : HTTP::Server::Context) : Nil
+        response = context.response
+        response.status = :bad_request
+        response.headers["Cache-Control"] = NO_STORE_CACHE_CONTROL
+        response.content_type = "text/plain"
+        response.print "400 Bad Request\n"
       end
 
       private def apply_asset_headers(context : HTTP::Server::Context) : Nil
@@ -125,17 +158,14 @@ module Amber
         method == "GET" || method == "HEAD"
       end
 
-      private def static_file?(request_path : String) : Bool
-        return false if request_path.includes?('\0')
-
-        decoded_path = URI.decode(request_path)
+      # *decoded_path* is the percent-decoded request path, already checked
+      # by `#names_a_file?`.
+      private def static_file?(decoded_path : String) : Bool
         path = Path.posix(decoded_path)
         expanded_path = path.expand("/")
         return false unless path == expanded_path
 
         File.file?(@public_dir.join(expanded_path.to_kind(Path::Kind.native)))
-      rescue URI::Error
-        false
       end
 
       # Returns the `Cache-Control` value for a static file at *request_path*.

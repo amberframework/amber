@@ -75,6 +75,13 @@
 
 ### Fixed
 
+- `Amber::Pipe::Static` answers `400 Bad Request` with
+  `Cache-Control: no-store` to a GET or HEAD whose percent-decoded path holds
+  a NUL byte or is not valid UTF-8 (`/app.js%00`, `/%C0%80`), in place of any
+  policy an earlier handler set. Before this change `%00` raised
+  `ArgumentError` from the pipe and the app answered 500, and `%C0%80` was
+  redirected. `/app.js%2500` is still looked up as the file `app.js%00`
+  (#1878).
 - A WebSocket close frame whose code a peer may not send (RFC 6455 section 7.4: anything outside 1000 to 1003, 1007 to 1014 and 3000 to 4999), or whose body is one byte, ends the connection with close code 1002, and the socket's disconnect cleanup runs at once. A code of 5000 or more used to raise out of the connection, so the socket stayed registered and joined until the next heartbeat.
 - A WebSocket frame that breaks the protocol (a fragmented ping, pong or close, or a data frame inside another message) now runs the socket's disconnect cleanup when the server closes the connection with 1002, rather than at the next heartbeat.
 - An `OPTIONS` request now answers from the router and never runs another

@@ -46,8 +46,14 @@ history_files: [CHANGELOG.md, "RELEASE_NOTES_V2_BETA*.md"]
 history_words: [since, before, until, added in, changed in, fixed in, new in]
 
 # Sentences, as {path, text}, whose numbers stay as written: what the Amber
-# CLI 2.0.24 and 2.0.25 templates pin (amber_cli src/amber_cli/templates/app/shard.yml.ecr).
+# CLI 2.0.24 and 2.0.25 templates pin (amber_cli src/amber_cli/templates/app/shard.yml.ecr),
+# and records of what 2.0.0-beta.21 and earlier wrote (decisions 0009 and 0010, the
+# configuration guide).
 allowed_text:
   - {path: docs/beta-installation.md, text: "(tag `v2.0.0-beta.21`) and Grant"}
   - {path: docs/getting-started.md, text: "(Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`)."}
   - {path: docs/migration-guide.md, text: "(Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`)."}
+  - {path: docs/decisions/0009-session-lifetime-and-sign-out-revocation.md, text: "A cookie in the 2.0.0-beta.21 form (no cookie name in its signature)"}
+  - {path: docs/decisions/0010-cookie-values-are-bound-to-their-name.md, text: "(written by 2.0.0-beta.21 and earlier, with no name)"}
+  - {path: docs/decisions/0010-cookie-values-are-bound-to-their-name.md, text: "\"a session cookie in the form written by 2.0.0-beta.21\""}
+  - {path: docs/guides/configuration.md, text: "written by 2.0.0-beta.21 and earlier"}
