@@ -543,3 +543,117 @@ module Amber
     end
   end
 end
+
+module Amber
+  module Pipe
+    # An application handler ahead of the static pipe that marks every
+    # response cacheable by shared caches.
+    class PublicResponses
+      include HTTP::Handler
+
+      def call(context : HTTP::Server::Context) : Nil
+        context.response.headers["Cache-Control"] = "public, max-age=3600"
+        call_next(context)
+      end
+    end
+
+    # Answers 500 for an exception a later handler raises, as HTTP::Server
+    # and Amber::Pipe::Error both do, so a spec sees the status a client
+    # would get.
+    class AnswerRaisedErrorWith500
+      include HTTP::Handler
+
+      def call(context : HTTP::Server::Context) : Nil
+        call_next(context)
+      rescue ArgumentError
+        context.response.respond_with_status(:internal_server_error)
+      end
+    end
+
+    # Sends *path* through a 500-on-error handler, an application handler
+    # that marks the response public, and the static pipe.
+    def self.static_through_error_pipe(method : String, path : String, fallthrough : Bool = false) : HTTP::Client::Response
+      static = Static.new(PUBLIC_PATH, fallthrough: fallthrough)
+      static.next = DynamicAnswer.new
+      public_responses = PublicResponses.new
+      public_responses.next = static
+      error = AnswerRaisedErrorWith500.new
+      error.next = public_responses
+      request = HTTP::Request.new(method, "/")
+      # Assigned after `new`, which refuses a bare NUL; an earlier handler
+      # that rewrites the path can still put one here.
+      request.path = path
+      create_request_and_return_io(error, request)
+    end
+
+    describe Static do
+      describe "a request path that cannot name a file" do
+        context "at the boundary: a path that decodes to a file name" do
+          it "serves /app.js" do
+            file = File.join(File.expand_path(TEST_PUBLIC_PATH), "app.js")
+            File.write(file, "export {}")
+            begin
+              response = Pipe.static_through_error_pipe("GET", "/app.js")
+
+              response.status_code.should eq 200
+              response.body.should eq "export {}"
+            ensure
+              File.delete?(file)
+            end
+          end
+
+          it "looks up /app.js%2500 as the file named app.js%00" do
+            file = File.join(File.expand_path(TEST_PUBLIC_PATH), "app.js%00")
+            File.write(file, "literal")
+            begin
+              found = Pipe.static_through_error_pipe("GET", "/app.js%2500")
+              found.status_code.should eq 200
+              found.body.should eq "literal"
+            ensure
+              File.delete?(file)
+            end
+
+            # With no such file, the request goes on to the next handler.
+            missing = Pipe.static_through_error_pipe("GET", "/app.js%2500")
+            missing.status_code.should eq 200
+            missing.body.should eq "dynamic"
+          end
+        end
+
+        context "just past the boundary: a decoded NUL byte" do
+          it "answers 400 with no-store for /app.js%00, /%00 and a bare NUL, never 500" do
+            ["/app.js%00", "/%00", "/app.js\0"].each do |path|
+              response = Pipe.static_through_error_pipe("GET", path)
+
+              response.status_code.should eq 400
+              response.body.should eq "400 Bad Request\n"
+              response.headers.get("Cache-Control").should eq ["no-store"]
+            end
+          end
+
+          it "answers 400 to HEAD and does not pass the request on when fallthrough is set" do
+            Pipe.static_through_error_pipe("HEAD", "/app.js%00").status_code.should eq 400
+
+            response = Pipe.static_through_error_pipe("GET", "/app.js%00", fallthrough: true)
+            response.status_code.should eq 400
+            response.body.should_not eq "dynamic"
+          end
+        end
+
+        context "just past the boundary: a path that is not valid UTF-8 once decoded" do
+          it "answers 400 with no-store for the overlong NUL %C0%80" do
+            response = Pipe.static_through_error_pipe("GET", "/%C0%80")
+
+            response.status_code.should eq 400
+            response.headers.get("Cache-Control").should eq ["no-store"]
+          end
+        end
+
+        it "leaves a method other than GET or HEAD to the standard handler" do
+          Pipe.static_through_error_pipe("POST", "/app.js%00").status_code.should eq 405
+          Pipe.static_through_error_pipe("POST", "/app.js%00", fallthrough: true).body.should eq "dynamic"
+        end
+      end
+    end
+  end
+end

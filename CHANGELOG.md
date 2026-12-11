@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- `Amber::Pipe::Static` answers `400 Bad Request` with
+  `Cache-Control: no-store` to a GET or HEAD whose percent-decoded path holds
+  a NUL byte or is not valid UTF-8 (`/app.js%00`, `/%C0%80`), in place of any
+  policy an earlier handler set. Before this change `%00` raised
+  `ArgumentError` from the pipe and the app answered 500, and `%C0%80` was
+  redirected. `/app.js%2500` is still looked up as the file `app.js%00`
+  (#1878).
 - An `OPTIONS` request now answers from the router and never runs another
   method's action. The `OPTIONS` route that a `get`, `post`, `put`, `patch`
   or `delete` line draws beside its own answers `204 No Content` with an
