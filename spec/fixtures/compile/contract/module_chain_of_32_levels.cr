@@ -1,5 +1,5 @@
 # Standalone program compiled by spec/amber/contract/contract_checks_spec.cr.
-# It must compile: a contracted module included through exactly 32 levels of modules.
+# It must compile and run: a contracted module included through exactly 32 levels of modules.
 require "../../../../src/amber/contract"
 
 module ModuleLevel0
@@ -145,5 +145,6 @@ end
 begin
   ChainedPager.new.page(10_u8)
   raise "page(10) was accepted"
-rescue Amber::Contract::BoundaryError
+rescue error : Amber::Contract::BoundaryError
+  puts "ChainedPager#page(10) refused: #{error.message}"
 end

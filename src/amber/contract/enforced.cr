@@ -8,7 +8,8 @@ module Amber::Contract
   # `self.new` included) and `initialize`, in the type and in its
   # descendants: a class's subclasses, or the modules, classes and structs
   # that include a module (directly or through other modules), and their
-  # subclasses. The wrapper checks each bounded
+  # subclasses. (A type that `extend`s a contracted module is not covered.)
+  # The wrapper checks each bounded
   # argument, raises `Amber::Contract::BoundaryError` for one outside its
   # bound, and otherwise runs the method as written (`previous_def`). The
   # type also answers `list_of_method_contracts`, its contracts as data,
@@ -25,8 +26,9 @@ module Amber::Contract
   # - a literal default value outside its parameter's bound;
   # - a contract on a method that takes a block, a splat or named-only
   #   parameters, or that uses `forall`;
-  # - a descendant method with the same name as a contracted method whose
-  #   parameters do not each carry a contract (`Range`, `Size` or
+  # - a method with the same name as a contracted method, in a descendant or
+  #   in a plain module mixed in ahead of the contract, that takes a splat or
+  #   whose parameters do not each carry a contract (`Range`, `Size` or
   #   `Unbounded`). Whether it overrides the contracted method or overloads
   #   it with other types or another number of parameters, it states its
   #   own bounds;
@@ -78,8 +80,10 @@ module Amber::Contract
         {% list_of_new_modules = list_of_found %}
       {% end %}
       {% for container in list_of_new_modules %}
-        {% if container.includers.any? { |includer| includer.module? && !list_of_modules.includes?(includer) } %}
-          {% container.raise "Amber::Contract: #{container} includes contracted module #{resolved} through more than 32 levels of modules" %}
+        {% for includer in container.includers %}
+          {% if includer.module? && !list_of_modules.includes?(includer) %}
+            {% includer.raise "Amber::Contract: #{includer} includes contracted module #{resolved} through more than 32 levels of modules" %}
+          {% end %}
         {% end %}
       {% end %}
       {% list_of_targets = list_of_modules[1..] %}
@@ -95,47 +99,65 @@ module Amber::Contract
     {% end %}
     {% list_of_targets = list_of_targets.uniq %}
     {% list_of_contract_holders = [resolved] + list_of_targets %}
+    {% list_of_types_to_wrap = [] of Nil %}
     {% for target in list_of_targets %}
       {% has_own_contract = false %}
-      {% for group in [{target.methods, false}, {target.class.methods, true}] %}
-        {% is_class_method = group[1] %}
-        {% for method in group[0] %}
-          {% is_contracted = method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
-          {% states_every_bound = method.args.all? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) || arg.annotation(::Amber::Contract::Unbounded) } %}
-          {% has_own_contract = true if is_contracted || method.args.any? { |arg| arg.annotation(::Amber::Contract::Unbounded) } %}
-          {% is_generated_new = is_class_method && method.name == "new" && target.methods.any? { |other| other.name == "initialize" && other.line_number == method.line_number && other.filename == method.filename } %}
-          {% if !states_every_bound && !is_generated_new %}
-            {% for ancestor_instance in target.ancestors %}
-              # A generic instance (`Box(Int32)`) lists no methods of its own:
-              # its contract holder is the generic type it instantiates.
-              {% ancestor = list_of_contract_holders.find { |holder| holder.name(generic_args: false).stringify == ancestor_instance.name(generic_args: false).stringify } %}
-              # A module's `def self.x` is not inherited by its includers.
-              {% if ancestor && !(is_class_method && ancestor.module?) %}
-                {% for parent_method in (is_class_method ? ancestor.class.methods : ancestor.methods) %}
-                  {% if parent_method.name == method.name &&
-                          parent_method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
-                    {% method.raise "Amber::Contract: #{target}#{(is_class_method ? "." : "#").id}#{method.name} shares its name with a contracted method of #{ancestor_instance}; state a contract (Range, Size or Unbounded) on each of its parameters" %}
+      {% for group in [target.methods, target.class.methods] %}
+        {% for method in group %}
+          {% has_own_contract = true if method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) || arg.annotation(::Amber::Contract::Unbounded) } %}
+        {% end %}
+      {% end %}
+      {% list_of_types_to_wrap << target if has_own_contract %}
+    {% end %}
+    # Every type a call reaches before a contract holder (the target itself,
+    # then the modules and superclasses ahead of the holder in its
+    # ancestors, plain mixins included) may define a method of the same name
+    # only with plain parameters that each carry a contract.
+    {% for target in list_of_targets %}
+      {% for ancestor_instance, holder_index in target.ancestors %}
+        # A generic instance (`Box(Int32)`) lists no methods of its own:
+        # its contract holder is the generic type it instantiates.
+        {% holder = list_of_contract_holders.find { |candidate| candidate.name(generic_args: false).stringify == ancestor_instance.name(generic_args: false).stringify } %}
+        {% if holder %}
+          {% list_of_shadowing_types = [target] + (holder_index > 0 ? target.ancestors[0...holder_index] : [] of Nil) %}
+          {% for shadowing_type in list_of_shadowing_types %}
+            # A module's `def self.x` is not inherited by its includers.
+            {% list_of_groups = [{shadowing_type.methods, holder.methods, false}] %}
+            {% list_of_groups << {shadowing_type.class.methods, holder.class.methods, true} unless shadowing_type.module? || holder.module? %}
+            {% for group in list_of_groups %}
+              {% is_class_method = group[2] %}
+              {% for method in group[0] %}
+                {% is_generated_new = is_class_method && method.name == "new" && shadowing_type.methods.any? { |other| other.name == "initialize" && other.line_number == method.line_number && other.filename == method.filename } %}
+                {% shadows_a_contract = !is_generated_new && group[1].any? { |parent_method| parent_method.name == method.name && parent_method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } } %}
+                {% if shadows_a_contract %}
+                  {% label = "#{shadowing_type}#{(is_class_method ? "." : "#").id}#{method.name}" %}
+                  {% if method.splat_index || method.double_splat %}
+                    {% method.raise "Amber::Contract: #{label.id} shares its name with a contracted method of #{ancestor_instance} and takes a splat; give it plain parameters, each with a contract (Range, Size or Unbounded)" %}
                   {% end %}
+                  {% unless method.args.all? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) || arg.annotation(::Amber::Contract::Unbounded) } %}
+                    {% method.raise "Amber::Contract: #{label.id} shares its name with a contracted method of #{ancestor_instance}; state a contract (Range, Size or Unbounded) on each of its parameters" %}
+                  {% end %}
+                  {% list_of_types_to_wrap << shadowing_type unless list_of_contract_holders.includes?(shadowing_type) %}
                 {% end %}
               {% end %}
             {% end %}
           {% end %}
         {% end %}
       {% end %}
-      {% if has_own_contract %}
-        {% if target.struct? %}
-          struct ::{{ target.name }}
-            ::Amber::Contract.enforce_contracts(::{{ target.name(generic_args: false) }})
-          end
-        {% elsif target.module? %}
-          module ::{{ target.name }}
-            ::Amber::Contract.enforce_contracts(::{{ target.name(generic_args: false) }})
-          end
-        {% else %}
-          class ::{{ target.name }}
-            ::Amber::Contract.enforce_contracts(::{{ target.name(generic_args: false) }})
-          end
-        {% end %}
+    {% end %}
+    {% for target in list_of_types_to_wrap.uniq %}
+      {% if target.struct? %}
+        struct ::{{ target.name }}
+          ::Amber::Contract.enforce_contracts(::{{ target.name(generic_args: false) }})
+        end
+      {% elsif target.module? %}
+        module ::{{ target.name }}
+          ::Amber::Contract.enforce_contracts(::{{ target.name(generic_args: false) }})
+        end
+      {% else %}
+        class ::{{ target.name }}
+          ::Amber::Contract.enforce_contracts(::{{ target.name(generic_args: false) }})
+        end
       {% end %}
     {% end %}
   end

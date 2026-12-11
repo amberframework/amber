@@ -42,16 +42,25 @@ private LIST_OF_REFUSED_CONTRACTS = [
   {"override_dropping_defaulted_parameter", "Amber::Contract: FewerParameterChildPager#page shares its name with a contracted method of FewerParameterParentPager; state a contract (Range, Size or Unbounded) on each of its parameters"},
   {"overload_with_other_types_without_contract", "Amber::Contract: TextOverloadChildPager#page shares its name with a contracted method of TextOverloadParentPager; state a contract (Range, Size or Unbounded) on each of its parameters"},
   {"override_bounding_only_some_parameters", "Amber::Contract: PartialChildWindow#window shares its name with a contracted method of PartialParentWindow; state a contract (Range, Size or Unbounded) on each of its parameters"},
-  {"module_chain_of_33_levels", "Amber::Contract: ModuleLevel32 includes contracted module ModuleLevel0 through more than 32 levels of modules"},
+  {"override_with_double_splat", "Amber::Contract: DoubleSplatChildPager#page shares its name with a contracted method of DoubleSplatParentPager and takes a splat; give it plain parameters, each with a contract (Range, Size or Unbounded)"},
+  {"plain_module_mixed_into_subclass", "Amber::Contract: UnguardedPageMixin#page shares its name with a contracted method of MixinParentPager; state a contract (Range, Size or Unbounded) on each of its parameters"},
   {"lone_unbounded_without_example", "Amber::Contract: LoneUnboundedWithoutExample#label *text*: Unbounded needs reason and example"},
 ]
 
 describe Amber::Contract::Enforced do
   describe "a module included through other modules" do
     it "at the boundary: compiles and guards through exactly 32 levels of modules" do
-      status, compiler_output = type_check_contract_fixture("module_chain_of_32_levels")
-      compiler_output.should_not contain("Error:")
+      fixture_path = File.expand_path("../../fixtures/compile/contract/module_chain_of_32_levels.cr", __DIR__)
+      program_output = IO::Memory.new
+      status = Process.run(FixtureCompiler.executable, ["run", "--no-color", fixture_path], output: program_output, error: program_output)
+      program_output.to_s.should contain("ChainedPager#page(10) refused: ModuleLevel0#page: number must be in 1..9, got 10")
       status.success?.should be_true
+    end
+
+    it "just past the boundary: refuses 33 levels of modules, naming the module past the limit" do
+      status, compiler_output = type_check_contract_fixture("module_chain_of_33_levels")
+      status.success?.should be_false
+      compiler_output.should contain("Error: Amber::Contract: ModuleLevel33 includes contracted module ModuleLevel0 through more than 32 levels of modules")
     end
   end
 
