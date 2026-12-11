@@ -37,8 +37,8 @@ amber watch
 Open <http://localhost:3000> for your first page, and `/pets` for the feature you just made.
 
 > [!IMPORTANT]
-> **Amber 2.0.0-beta.21 is a beta.** Use it to try Amber and for new projects that can take breaking changes. Wait for the final release before you run production on it.
-> A new app can start one beta behind: [get the newest one](docs/getting-started.md#create-the-application).
+> **Amber 2.0.0-beta.21 is the newest release. Every release before the final Amber 2.0 is a beta:** use a beta to try Amber and for new projects that can take breaking changes, and run production on a release that is not a beta.
+> A new app can start on an older release than the newest: [move it to the newest](docs/getting-started.md#create-the-application).
 
 [Installation guide](docs/beta-installation.md) · [First app, step by step](docs/getting-started.md) · [Coming from Amber 1.x](docs/migration-guide.md) · [Help build Amber](#help-build-amber)
 
@@ -147,6 +147,8 @@ People and agents follow the same steps. Start with [AGENTS.md](AGENTS.md) (nine
 | When you review a pull request | [code-review](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/code-review/SKILL.md), then [re-review](https://github.com/amberframework/amber/blob/v2-dev/.claude/skills/re-review/SKILL.md) after each push |
 
 Each skill is a plain Markdown file: a person reads it as a checklist, and an agent loads it as instructions. The full process is in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md).
+
+The version is typed once, as `version:` in `shard.yml`. At a release, change it there and run `ruby scripts/version_references.rb write`, which updates `Amber::VERSION`, this README, the install docs and the release scripts that name it. CI runs `ruby scripts/version_references.rb check` on every pull request and fails when any of them differs from `shard.yml`.
 
 <details>
 <summary><b>I have an Amber 1.x app</b></summary>

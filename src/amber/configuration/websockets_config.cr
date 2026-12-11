@@ -59,7 +59,7 @@ module Amber::Configuration
     # be joined to at once. A join past it is refused with
     # `{"event":"join_refused","topic":"...","reason":"too_many_channels"}`;
     # the socket stays open and keeps the channels it has. The default is
-    # docs/decisions/0007-websocket-join-limits-and-close-codes.md.
+    # docs/decisions/0011-websocket-join-limits-and-close-codes.md.
     property max_channels_per_socket : Int32 = 100
 
     MAX_CHANNELS_PER_SOCKET_RANGE = 1..10_000
@@ -68,7 +68,7 @@ module Amber::Configuration
     # server process. A join past it is refused with
     # `{"event":"join_refused","topic":"...","reason":"channel_full"}`;
     # the socket stays open and keeps the channels it has. The default is
-    # docs/decisions/0007-websocket-join-limits-and-close-codes.md.
+    # docs/decisions/0011-websocket-join-limits-and-close-codes.md.
     property max_subscribers_per_channel : Int32 = 10_000
 
     MAX_SUBSCRIBERS_PER_CHANNEL_RANGE = 1..1_000_000

@@ -141,6 +141,23 @@ module Amber
       end
     end
 
+    # :nodoc:
+    #
+    # Logs a warning when a sign-out reaches only the process that handled
+    # it: more than one process, sessions in the cookie, and the revoked
+    # session list in each process's own `memory` adapter.
+    def self.warn_about_per_process_sign_outs : Nil
+      settings = Amber.settings
+      return unless settings.process_count > 1
+      return unless {:signed_cookie, :encrypted_cookie}.includes?(settings.session[:store])
+      return unless settings.session[:adapter] == "memory"
+
+      Log.warn do
+        "This app runs #{settings.process_count} processes with cookie sessions and session.adapter memory, " \
+        "so a sign-out revokes the session only in the process that handled it; set session.adapter to a shared adapter such as Redis."
+      end
+    end
+
     def version
       "Amber #{Amber::VERSION}"
     end
@@ -261,7 +278,9 @@ module Amber
     # the environment file, `AMBER_*` variables and `config/settings.cr`.
     #
     # In production it raises the same error when no `secret_key_base` is
-    # configured, or only a blank one.
+    # configured, or only a blank one. In every environment it raises it for
+    # a secret or a session lifetime `Settings#check_session_and_secrets!`
+    # refuses.
     #
     # It also raises `Amber::Exceptions::TLSNotCompiledIn` when the settings
     # ask for TLS (`server.ssl`, or the `smtp` mailer with `use_tls` or
@@ -272,6 +291,7 @@ module Amber
       # Settings changed in config/settings.cr after they loaded are checked here.
       settings.server.check_connection_settings!
       self.class.check_secret_key_base!
+      settings.check_session_and_secrets!
       if unix_socket_path
         Amber::Configuration::ServerConfig.check_unix_socket!(settings.server_terminates_tls?, settings.process_count)
       end

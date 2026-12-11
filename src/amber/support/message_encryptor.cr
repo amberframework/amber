@@ -18,6 +18,10 @@ module Amber::Support
   # (info `"amber message encryptor v2"`). The four header bytes are
   # authenticated with the message, and the nonce is random for each one.
   #
+  # `encrypt(value, purpose)` writes the same format and also authenticates
+  # *purpose* (Amber's cookie stores pass the cookie name), so only
+  # `decrypt_for(value, purpose)` with the same purpose opens the message.
+  #
   # ## Format version 1 (still read)
   #
   #     ciphertext | initialization vector (16 bytes) | HMAC tag (32 bytes)
@@ -81,7 +85,7 @@ module Amber::Support
     # or 1, written under the current secret or a previous one. Raises when
     # no secret opens it.
     def verify_and_decrypt(value : Bytes) : Bytes
-      result = decrypt_version_2(value)
+      result = decrypt_version_2(value, VERSION_2_HEADER)
       return result if result
 
       # Try current derived keys first
@@ -127,7 +131,32 @@ module Amber::Support
     # Every version 2 message is authenticated, so *sign* no longer changes
     # the result; it stays for callers written against version 1.
     def encrypt(value, sign = false)
-      message = value.to_slice
+      seal_version_2(value.to_slice, VERSION_2_HEADER)
+    end
+
+    # Returns *value* encrypted and authenticated for *purpose*, in format
+    # version 2: the purpose is authenticated with the message, so a message
+    # sealed for one purpose does not open for another.
+    def encrypt(value : String | Bytes, purpose : String) : Bytes
+      seal_version_2(value.to_slice, purposed_associated_data(purpose))
+    end
+
+    # Returns the message inside a version 2 *value* sealed for *purpose*
+    # under the secret or one of *previous_secrets*, and `nil` otherwise: for
+    # a message sealed for another purpose, sealed with no purpose, in format
+    # version 1, or changed.
+    def decrypt_for(value : Bytes, purpose : String) : Bytes?
+      decrypt_version_2(value, purposed_associated_data(purpose))
+    end
+
+    # The data authenticated with a purpose-bound message: the header, then
+    # the purpose with its length in front. It is never the bare header that
+    # a message with no purpose is authenticated with.
+    private def purposed_associated_data(purpose : String) : Bytes
+      "#{String.new(VERSION_2_HEADER)}purpose:#{purpose.bytesize}:#{purpose}".to_slice
+    end
+
+    private def seal_version_2(message : Bytes, associated_data : Bytes) : Bytes
       cipher = ::Beryl::Crypto::V1::XChaCha20Poly1305.new(version_2_key(@secret))
       encrypted = Bytes.new(VERSION_2_HEADER.size + NONCE_BYTESIZE + message.size + TAG_BYTESIZE)
       VERSION_2_HEADER.copy_to(encrypted)
@@ -137,7 +166,7 @@ module Amber::Support
         message,
         into: encrypted[VERSION_2_HEADER.size + NONCE_BYTESIZE, message.size + TAG_BYTESIZE],
         nonce: nonce,
-        associated_data: VERSION_2_HEADER,
+        associated_data: associated_data,
       )
       encrypted
     end
@@ -146,24 +175,25 @@ module Amber::Support
     # current secret or a previous one, or a version 1 message that was
     # written without a signature (`encrypt(value)` before version 2).
     def decrypt(value : Bytes)
-      decrypt_version_2(value) || decrypt_with_key(value, @encryption_key)
+      decrypt_version_2(value, VERSION_2_HEADER) || decrypt_with_key(value, @encryption_key)
     end
 
-    # Returns the message inside a version 2 *value*, or nil when *value* is
-    # not version 2 or no secret opens it.
-    private def decrypt_version_2(value : Bytes) : Bytes?
+    # Returns the message inside a version 2 *value* authenticated with
+    # *associated_data*, or nil when *value* is not version 2 or no secret
+    # opens it.
+    private def decrypt_version_2(value : Bytes, associated_data : Bytes) : Bytes?
       return nil if value.size < VERSION_2_HEADER.size + NONCE_BYTESIZE + TAG_BYTESIZE
       return nil unless value[0, VERSION_2_HEADER.size] == VERSION_2_HEADER
 
       nonce = value[VERSION_2_HEADER.size, NONCE_BYTESIZE]
       sealed = value[VERSION_2_HEADER.size + NONCE_BYTESIZE, value.size - VERSION_2_HEADER.size - NONCE_BYTESIZE]
-      result = open_version_2(@secret, nonce, sealed)
+      result = open_version_2(@secret, nonce, sealed, associated_data)
       return result if result
 
       @previous_secrets.each do |old_secret|
         next if old_secret.blank?
 
-        result = open_version_2(old_secret, nonce, sealed)
+        result = open_version_2(old_secret, nonce, sealed, associated_data)
         if result
           Log.info { "Message decrypted with rotated secret key" }
           return result
@@ -172,9 +202,9 @@ module Amber::Support
       nil
     end
 
-    private def open_version_2(secret : String, nonce : Bytes, sealed : Bytes) : Bytes?
+    private def open_version_2(secret : String, nonce : Bytes, sealed : Bytes, associated_data : Bytes) : Bytes?
       cipher = ::Beryl::Crypto::V1::XChaCha20Poly1305.new(version_2_key(secret))
-      cipher.decrypt(sealed, nonce: nonce, associated_data: VERSION_2_HEADER)
+      cipher.decrypt(sealed, nonce: nonce, associated_data: associated_data)
     end
 
     private def version_2_key(secret : String) : Bytes

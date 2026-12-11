@@ -3,17 +3,22 @@ require "../../../spec_helper"
 # Cookie values built the way an attacker builds them: from Amber's published
 # formats and a guessed secret, without Amber's own signing classes.
 private module ForgedCookie
-  def self.signed(message : String, secret : String) : String
+  # Signed for the cookie name *purpose*, or with no name when it is `nil`.
+  def self.signed(message : String, secret : String, purpose : String? = nil) : String
     data = Base64.strict_encode(message)
-    "#{data}--#{Base64.strict_encode(Amber::Support::MessageAuthentication.authentication_tag(:sha256, secret, data))}"
+    signed_input = purpose ? "amber.purpose:#{purpose.bytesize}:#{purpose}:#{data}" : data
+    "#{data}--#{Base64.strict_encode(Amber::Support::MessageAuthentication.authentication_tag(:sha256, secret, signed_input))}"
   end
 
-  # Format version 2: XChaCha20-Poly1305 under an HKDF-SHA256 key.
-  def self.encrypted_version_2(message : String, secret : String) : Bytes
+  # Format version 2: XChaCha20-Poly1305 under an HKDF-SHA256 key, sealed for
+  # the cookie name *purpose*, or with no name when it is `nil`.
+  def self.encrypted_version_2(message : String, secret : String, purpose : String? = nil) : Bytes
     key = ::Beryl::Crypto::V1::HKDF(::Beryl::Crypto::V1::SHA256).derive_key(secret, info: Amber::Support::MessageEncryptor::VERSION_2_KEY_PURPOSE, bytesize: 32)
     nonce = Random::Secure.random_bytes(24)
-    sealed = ::Beryl::Crypto::V1::XChaCha20Poly1305.new(key).encrypt(message, nonce: nonce, associated_data: Amber::Support::MessageEncryptor::VERSION_2_HEADER)
-    join(Amber::Support::MessageEncryptor::VERSION_2_HEADER, nonce, sealed)
+    header = Amber::Support::MessageEncryptor::VERSION_2_HEADER
+    associated_data = purpose ? "#{String.new(header)}purpose:#{purpose.bytesize}:#{purpose}".to_slice : header
+    sealed = ::Beryl::Crypto::V1::XChaCha20Poly1305.new(key).encrypt(message, nonce: nonce, associated_data: associated_data)
+    join(header, nonce, sealed)
   end
 
   # Format version 1: AES-256-CBC and HMAC-SHA256 under two derived keys.
@@ -85,18 +90,16 @@ describe "A cookie forged with a blank secret" do
         it "is refused by the signed and encrypted cookie stores" do
           with_secrets(configured_secret, previous_secrets) do
             LIST_OF_BLANK_SECRETS.each do |blank_secret|
-              signed_cookie(ForgedCookie.signed("1", blank_secret)).should be_nil
-              encrypted_cookie(ForgedCookie.encrypted_version_2("1", blank_secret)).should be_nil
-              encrypted_cookie(ForgedCookie.encrypted_version_1("1", blank_secret)).should be_nil
+              signed_cookie(ForgedCookie.signed("1", blank_secret, purpose: "user_id")).should be_nil
+              encrypted_cookie(ForgedCookie.encrypted_version_2("1", blank_secret, purpose: "user_id")).should be_nil
             end
-            encrypted_cookie(ForgedCookie.encrypted_with_single_key("1", " " * 32)).should be_nil
           end
         end
 
         it "gives no session" do
           with_secrets(configured_secret, previous_secrets) do
             LIST_OF_BLANK_SECRETS.each do |blank_secret|
-              forged_session = ForgedCookie.signed({"user_id" => "1"}.to_json, blank_secret)
+              forged_session = ForgedCookie.signed({"user_id" => "1", "id" => "forged-session", "_issued_at" => Time.utc.to_unix.to_s}.to_json, blank_secret, purpose: "amber.session")
               context_with_cookie("amber.session", forged_session).session["user_id"].should be_nil
             end
           end
@@ -108,11 +111,12 @@ describe "A cookie forged with a blank secret" do
   it "differs only in its secret from a cookie that is accepted" do
     with_secrets(REAL_SECRET, ["", OLD_SECRET]) do
       [REAL_SECRET, OLD_SECRET].each do |secret|
-        signed_cookie(ForgedCookie.signed("1", secret)).should eq "1"
-        encrypted_cookie(ForgedCookie.encrypted_version_2("1", secret)).should eq "1"
-        encrypted_cookie(ForgedCookie.encrypted_version_1("1", secret)).should eq "1"
-        encrypted_cookie(ForgedCookie.encrypted_with_single_key("1", secret)).should eq "1"
-        context_with_cookie("amber.session", ForgedCookie.signed({"user_id" => "1"}.to_json, secret)).session["user_id"].should eq "1"
+        signed_cookie(ForgedCookie.signed("1", secret, purpose: "user_id")).should eq "1"
+        encrypted_cookie(ForgedCookie.encrypted_version_2("1", secret, purpose: "user_id")).should eq "1"
+        context_with_cookie("amber.session", ForgedCookie.signed({"user_id" => "1", "id" => "accepted-session", "_issued_at" => Time.utc.to_unix.to_s}.to_json, secret, purpose: "amber.session")).session["user_id"].should eq "1"
+        encryptor = Amber::Support::MessageEncryptor.new(REAL_SECRET, previous_secrets: ["", OLD_SECRET])
+        String.new(encryptor.verify_and_decrypt(ForgedCookie.encrypted_version_1("1", secret))).should eq "1"
+        String.new(encryptor.verify_and_decrypt(ForgedCookie.encrypted_with_single_key("1", secret))).should eq "1"
       end
     end
   end
@@ -130,7 +134,9 @@ describe "A cookie forged with a blank secret" do
       sealed = ForgedCookie.encrypted_version_2("1", blank_secret)
       expect_raises(Exception, "Decryption failed") { encryptor.verify_and_decrypt(sealed) }
       expect_raises(Exception, "Version 1 message does not decrypt") { encryptor.decrypt(sealed) }
+      expect_raises(Exception, "Decryption failed") { encryptor.verify_and_decrypt(ForgedCookie.encrypted_version_1("1", blank_secret)) }
     end
+    expect_raises(Exception, "Decryption failed") { encryptor.verify_and_decrypt(ForgedCookie.encrypted_with_single_key("1", " " * 32)) }
   end
 
   it "cannot be made with MessageVerifier or MessageEncryptor" do

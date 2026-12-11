@@ -256,11 +256,67 @@ module Amber::Environment
 
     def session
       {
-        :key     => @session_config["key"].to_s,
-        :store   => session_store,
-        :expires => @session_config["expires"].to_i,
-        :adapter => @session_config["adapter"]?.try(&.to_s) || "memory",
+        :key             => @session_config["key"].to_s,
+        :store           => session_store,
+        :expires         => @session_config["expires"].to_i,
+        :adapter         => @session_config["adapter"]?.try(&.to_s) || "memory",
+        :max_age_seconds => session_max_age_seconds,
       }
+    end
+
+    # The `session.max_age_seconds` these settings hold, or its default.
+    private def session_max_age_seconds : Int32
+      configured_max_age = @session_config["max_age_seconds"]?
+      return Amber::Configuration::SessionConfig::DEFAULT_MAX_AGE_SECONDS if configured_max_age.nil?
+
+      configured_max_age.to_i
+    end
+
+    # The shortest `secret_key_base`, and the shortest entry of
+    # `previous_secrets`, in bytes: the size of the keys they sign and
+    # encrypt with.
+    MINIMUM_SECRET_BYTESIZE = 32
+
+    # Raises `Amber::Exceptions::ConfigurationError` naming each setting that
+    # cannot protect a session: a configured `server.secret_key_base` or an
+    # entry of `previous_secrets` shorter than `MINIMUM_SECRET_BYTESIZE`
+    # bytes, or a `session` lifetime outside its range. `Amber::Server`
+    # calls it before it forks or binds, after `config/settings.cr` ran.
+    def check_session_and_secrets! : Nil
+      list_of_errors = [] of String
+      configured_secret = configured_secret_key_base
+      if !configured_secret.blank? && configured_secret.bytesize < MINIMUM_SECRET_BYTESIZE
+        list_of_errors << "server.secret_key_base must be at least #{MINIMUM_SECRET_BYTESIZE} bytes, got #{configured_secret.bytesize}"
+      end
+      previous_secrets.each_with_index do |previous_secret, index|
+        next if previous_secret.bytesize >= MINIMUM_SECRET_BYTESIZE
+
+        list_of_errors << "previous_secrets[#{index}] must be at least #{MINIMUM_SECRET_BYTESIZE} bytes, got #{previous_secret.bytesize}"
+      end
+      begin
+        session_config_from_settings.validate!
+      rescue error : Amber::Exceptions::ConfigurationError
+        list_of_errors.concat(error.list_of_errors)
+      end
+      return if list_of_errors.empty?
+      raise Amber::Exceptions::ConfigurationError.new(list_of_errors.first) if list_of_errors.size == 1
+
+      raise Amber::Exceptions::ConfigurationError.new(list_of_errors)
+    end
+
+    # The typed session configuration these settings hold now, built from
+    # the `session` mapping (which code may have replaced after loading).
+    private def session_config_from_settings : Amber::Configuration::SessionConfig
+      config = Amber::Configuration::SessionConfig.new
+      config.key = @session_config["key"].to_s
+      config.store = @session_config["store"].to_s
+      config.expires = @session_config["expires"].to_i
+      config.adapter = @session_config["adapter"]?.try(&.to_s) || "memory"
+      config.max_age_seconds = session_max_age_seconds
+      if max_memory_sessions = @session_config["max_memory_sessions"]?
+        config.max_memory_sessions = max_memory_sessions.to_i
+      end
+      config
     end
 
     def pubsub
@@ -419,13 +475,7 @@ module Amber::Environment
 
       config.database.url = @database_url
 
-      config.session.key = @session_config["key"].to_s
-      config.session.store = @session_config["store"].to_s
-      config.session.expires = @session_config["expires"].to_i
-      config.session.adapter = @session_config["adapter"]?.try(&.to_s) || "memory"
-      if max_memory_sessions = @session_config["max_memory_sessions"]?
-        config.session.max_memory_sessions = max_memory_sessions.to_i
-      end
+      config.session = session_config_from_settings
 
       config.pubsub.adapter = @pubsub_config["adapter"]?.try(&.to_s) || "memory"
 

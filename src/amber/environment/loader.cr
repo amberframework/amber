@@ -117,6 +117,9 @@ module Amber::Environment
       # Reject unusable parameter limits at boot rather than on the first request.
       app_config.params.validate!
 
+      # Reject a session lifetime outside its range at boot.
+      app_config.session.validate!
+
       # Reject a security header value with a line break while the settings
       # load, so a bad value fails the boot instead of every response.
       app_config.security_headers.validate!
@@ -178,6 +181,7 @@ module Amber::Environment
         "expires"             => app_config.session.expires,
         "adapter"             => app_config.session.adapter,
         "max_memory_sessions" => app_config.session.max_memory_sessions,
+        "max_age_seconds"     => app_config.session.max_age_seconds,
       }
 
       settings.pubsub = {
