@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- Boundary contracts. A parameter's range or size is stated once, as an
+  annotation (`Amber::Contract::Range`, `Amber::Contract::Size`,
+  `Amber::Contract::Unbounded`) on a method in a type that includes
+  `Amber::Contract::Enforced`; the method refuses an argument outside its
+  bound with `Amber::Contract::BoundaryError`, an `ArgumentError`.
+  `require "amber/contract/spec"` gives `Amber::Contract.describe_boundaries`,
+  which writes a type's boundary specs from its contracts, and
+  `Amber::Contract.describe_schema_boundaries`, which writes an endpoint
+  request schema's boundary specs from its field bounds. Decision record
+  0013.
+
 ### Session handling
 
 - Signed and encrypted cookie values are bound to their cookie name: what is
@@ -46,6 +59,17 @@
 
 ### Changed
 
+- `Amber::Pipe::Compression.new` takes `level : Int8` and
+  `brotli_quality : UInt8?`, and `TextHelpers#word_wrap` takes
+  `line_width : UInt16` (at most 65,535), the smallest types that hold their
+  ranges. A bound crossed raises `Amber::Contract::BoundaryError`, whose
+  message reads `Amber::Pipe::Compression.new: level must be in -1..9, got
+  10`. Upgrade note: a literal argument keeps compiling; a variable typed
+  `Int32` is converted first (`level: setting.to_i8`).
+  A subclass of `Compression`, or a type that includes `TextHelpers` (every
+  controller does), that defines its own `initialize` or `word_wrap` now
+  states a contract (`Range`, `Size` or `Unbounded`) on each of that
+  method's parameters, or it does not compile; the error names the method.
 - Each WebSocket joins at most `websockets.max_channels_per_socket` channel topics (default 100, range 1 to 10,000), and each topic holds at most `websockets.max_subscribers_per_channel` sockets per server process (default 10,000, range 1 to 1,000,000). A join past either limit is refused with `{"event":"join_refused","topic":"...","reason":"too_many_channels"}` or `"reason":"channel_full"`, and the socket stays open with the channels it has. Upgrade note: an app whose sockets join more than 100 topics each, or whose topics hold more than 10,000 sockets in one process, raises the setting.
 - A join now costs the same whatever the number of channels the socket already holds; checking whether a socket is subscribed to a topic no longer copies its list of topics.
 

@@ -33,32 +33,29 @@ module Amber
     # end
     # ```
     #
-    # *level* is the gzip and deflate level, from 0 (stored, no compression)
-    # through 1 (fastest) to 9 (smallest); -1 selects the default, 6.
-    # *brotli_quality* is the Brotli quality, 0 to 11 (default 5, the
-    # quality the Brotli authors suggest for dynamic responses), or nil to
-    # offer gzip and deflate only.
+    # *level* is the gzip and deflate level: 0 is stored (no compression),
+    # 1 the fastest and 9 the smallest; -1 selects the default, 6.
+    # *brotli_quality* is the Brotli quality (default 5, the quality the
+    # Brotli authors suggest for dynamic responses). Their bounds are the
+    # contracts on `.new`.
     class Compression < Base
+      include Amber::Contract::Enforced
+
       # The level -1 selects.
-      DEFAULT_LEVEL = 6
+      DEFAULT_LEVEL = 6_i8
       # The Brotli quality used unless another is given.
-      DEFAULT_BROTLI_QUALITY = 5
+      DEFAULT_BROTLI_QUALITY = 5_u8
 
-      # The level every gzip or deflate response is compressed at, 0 to 9.
-      getter level : Int32
-      # The quality every Brotli response is compressed at, 0 to 11, or nil
-      # when Brotli is not offered.
-      getter brotli_quality : Int32?
+      # The level every gzip or deflate response is compressed at.
+      getter level : Int8
+      # The quality every Brotli response is compressed at, or nil when
+      # Brotli is not offered.
+      getter brotli_quality : UInt8?
 
-      def initialize(level : Int32 = -1, brotli_quality : Int32? = DEFAULT_BROTLI_QUALITY)
-        unless -1 <= level <= 9
-          raise ArgumentError.new("Compression level must be in -1..9, got #{level}")
-        end
-        if quality = brotli_quality
-          unless 0 <= quality <= 11
-            raise ArgumentError.new("Brotli quality must be in 0..11, got #{quality}")
-          end
-        end
+      # Both bounds are the contracts below; a value outside one raises
+      # `Amber::Contract::BoundaryError`.
+      def initialize(@[Amber::Contract::Range(min: -1, max: 9)] level : Int8 = -1,
+                     @[Amber::Contract::Range(min: 0, max: 11, nil_means: "offer gzip and deflate only")] brotli_quality : UInt8? = DEFAULT_BROTLI_QUALITY)
         @level = level == -1 ? DEFAULT_LEVEL : level
         @brotli_quality = brotli_quality
       end
