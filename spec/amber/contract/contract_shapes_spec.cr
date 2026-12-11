@@ -70,9 +70,9 @@ class ContractShapesShortPager < ContractShapesPager
   end
 end
 
-# A subclass overload with different parameter types is not an override.
+# A subclass overload with other parameter types states its own bound.
 class ContractShapesTextPager < ContractShapesPager
-  def page(number : String) : UInt8
+  def page(@[Amber::Contract::Size(min: 1, max: 3, unit: "characters")] number : String) : UInt8
     number.to_u8
   end
 end
@@ -113,8 +113,11 @@ describe "an elements contract" do
 end
 
 describe "a subclass overload with other parameter types" do
-  it "compiles with no contract and is not guarded" do
+  it "runs under its own contract" do
     ContractShapesTextPager.new.page("12").should eq(12_u8)
+    expect_raises(Amber::Contract::BoundaryError, "ContractShapesTextPager#page: number must be 1 to 3 characters, got 4 characters") do
+      ContractShapesTextPager.new.page("1234")
+    end
   end
 end
 

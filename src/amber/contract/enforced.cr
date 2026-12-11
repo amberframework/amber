@@ -25,10 +25,11 @@ module Amber::Contract
   # - a literal default value outside its parameter's bound;
   # - a contract on a method that takes a block, a splat or named-only
   #   parameters, or that uses `forall`;
-  # - a method of a descendant that overrides a contracted method without
-  #   restating a contract: same name and number of parameters, and at each
-  #   position the same type, a wider one, an alias of it, or no type, so
-  #   it would take the calls the contract guards.
+  # - a descendant method with the same name and number of parameters as a
+  #   contracted method whose parameters do not each carry a contract
+  #   (`Range`, `Size` or `Unbounded`). Whether it overrides the contracted
+  #   method or overloads it with other types, it states its own bounds;
+  # - a module included through more than 32 levels of other modules.
   #
   # ```
   # class Compression
@@ -51,18 +52,19 @@ module Amber::Contract
 
   # :nodoc:
   # Checks and wraps the contracts of *type*'s descendants: a class's
-  # subclasses, or the classes and structs that include a module and their
-  # subclasses. A descendant method that overrides a contracted method
-  # (same name, same number of parameters, same parameter types) without
-  # restating a contract does not compile.
+  # subclasses, or the modules, classes and structs that include a module
+  # (directly or through other modules), and their subclasses. A descendant
+  # method with the same name and number of parameters as a contracted
+  # method must carry a contract on each parameter, or it does not compile.
   macro enforce_contracts_in_descendants(type)
     {% resolved = type.resolve %}
     {% list_of_targets = [] of Nil %}
     {% if resolved.module? %}
-      # Modules that include this one, at any depth (up to five levels).
+      # Modules that include this one, through any number of other modules
+      # up to 32 levels; a deeper chain does not compile.
       {% list_of_modules = [resolved] %}
       {% list_of_new_modules = [resolved] %}
-      {% for depth in 1..5 %}
+      {% for depth in 1..32 %}
         {% list_of_found = [] of Nil %}
         {% for container in list_of_new_modules %}
           {% for includer in container.includers %}
@@ -73,6 +75,11 @@ module Amber::Contract
         {% end %}
         {% list_of_modules = list_of_modules + list_of_found %}
         {% list_of_new_modules = list_of_found %}
+      {% end %}
+      {% for container in list_of_new_modules %}
+        {% if container.includers.any?(&.module?) %}
+          {% container.raise "Amber::Contract: #{container} includes contracted module #{resolved} through more than 32 levels of modules" %}
+        {% end %}
       {% end %}
       {% list_of_targets = list_of_modules[1..] %}
       {% for container in list_of_modules %}
@@ -93,27 +100,20 @@ module Amber::Contract
         {% is_class_method = group[1] %}
         {% for method in group[0] %}
           {% is_contracted = method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
+          {% states_every_bound = method.args.all? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) || arg.annotation(::Amber::Contract::Unbounded) } %}
           {% has_own_contract = true if is_contracted || method.args.any? { |arg| arg.annotation(::Amber::Contract::Unbounded) } %}
           {% is_generated_new = is_class_method && method.name == "new" && target.methods.any? { |other| other.name == "initialize" && other.line_number == method.line_number && other.filename == method.filename } %}
-          {% if !is_contracted && !is_generated_new %}
-            {% for ancestor in target.ancestors %}
-              {% if list_of_contract_holders.includes?(ancestor) %}
+          {% if !states_every_bound && !is_generated_new %}
+            {% for ancestor_instance in target.ancestors %}
+              # A generic instance (`Box(Int32)`) lists no methods of its own:
+              # its contract holder is the generic type it instantiates.
+              {% ancestor = list_of_contract_holders.find { |holder| holder.name(generic_args: false).stringify == ancestor_instance.name(generic_args: false).stringify } %}
+              # A module's `def self.x` is not inherited by its includers.
+              {% if ancestor && !(is_class_method && ancestor.module?) %}
                 {% for parent_method in (is_class_method ? ancestor.class.methods : ancestor.methods) %}
                   {% if parent_method.name == method.name && parent_method.args.size == method.args.size &&
                           parent_method.args.any? { |arg| arg.annotation(::Amber::Contract::Range) || arg.annotation(::Amber::Contract::Size) } %}
-                    # The method takes every call the contracted one takes when, at
-                    # each position, its type is the same, wider, an alias of it,
-                    # or absent: then it overrides the contract for those calls.
-                    {% covers_every_call = true %}
-                    {% for parent_arg, index in parent_method.args %}
-                      {% own_restriction = method.args[index].restriction %}
-                      {% own_type = own_restriction.is_a?(Nop) ? nil : own_restriction.resolve? %}
-                      {% parent_type = parent_arg.restriction.is_a?(Nop) ? nil : parent_arg.restriction.resolve? %}
-                      {% covers_every_call = false unless own_type == nil || (parent_type != nil && parent_type <= own_type) %}
-                    {% end %}
-                    {% if covers_every_call %}
-                      {% method.raise "Amber::Contract: #{target}#{(is_class_method ? "." : "#").id}#{method.name} overrides a contracted method of #{ancestor} without restating its contract" %}
-                    {% end %}
+                    {% method.raise "Amber::Contract: #{target}#{(is_class_method ? "." : "#").id}#{method.name} shares its name and parameter count with a contracted method of #{ancestor_instance}; state a contract (Range, Size or Unbounded) on each of its parameters" %}
                   {% end %}
                 {% end %}
               {% end %}
