@@ -97,6 +97,13 @@ module Amber
           installed_lease.free_the_buffer_unless_bound
         end
 
+        # Output#close has supplied the length by this point. A flush
+        # reaches here before close, while the length can still be absent.
+        private def ensure_headers_written : Nil
+          slot_response.prepare_connection_header
+          super
+        end
+
         private def bind_lease : {RequestSlotLease, UInt64}
           slot_response.source.bind(self)
         end

@@ -238,7 +238,7 @@ require "../../spec_helper"
         recorder = UpgradingAndRecordingLeases.new(nil)
         request_loop = Amber::Server::RequestLoop.new(nil, 4096) { |context| recorder.call(context) }
         output = IO::Memory.new
-        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
+        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
         recorder.lease_while_open.should_not be_nil
@@ -272,7 +272,7 @@ require "../../spec_helper"
           end
         end
         output = IO::Memory.new
-        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
+        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
         pool.slot_miss_count.should eq 1
@@ -288,7 +288,7 @@ require "../../spec_helper"
         recorder = UpgradingAndRecordingLeases.new(pool)
         request_loop = Amber::Server::RequestLoop.new(pool) { |context| recorder.call(context) }
         output = IO::Memory.new
-        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\n\r\n"), output)
+        request_loop.process(IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
         output.to_s.should start_with("HTTP/1.1 101 Switching Protocols\r\n")
         recorder.lease_while_open.should_not be_nil

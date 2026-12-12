@@ -567,7 +567,7 @@ require "../../support/slot_fuzz_records"
         end
       end
       output = IO::Memory.new
-      loop.process(IO::Memory.new("GET /a HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\n\r\n"), output)
+      loop.process(IO::Memory.new("GET /a HTTP/1.1\r\nHost: x\r\n\r\nGET /b HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
       results.receive.should eq ["refused", "refused", "refused", "refused", "refused"]
       wire = IO::Memory.new(output.to_s)
@@ -601,7 +601,7 @@ require "../../support/slot_fuzz_records"
           response.print "b"
         end
       end
-      connection = GatedConnection.new("GET /a HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\n\r\n")
+      connection = GatedConnection.new("GET /a HTTP/1.1\r\nHost: x\r\n\r\nGET /b HTTP/1.1\r\nHost: x\r\n\r\n")
       process_done = Channel(Nil).new(1)
       spawn do
         loop.process(connection)
@@ -643,7 +643,7 @@ require "../../support/slot_fuzz_records"
           end
           Fiber.yield
         end
-        connection = GatedConnection.new("GET /a HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\n\r\n")
+        connection = GatedConnection.new("GET /a HTTP/1.1\r\nHost: x\r\n\r\nGET /b HTTP/1.1\r\nHost: x\r\n\r\n")
         process_done = Channel(Nil).new(1)
         spawn do
           loop.process(connection)
@@ -669,7 +669,7 @@ require "../../support/slot_fuzz_records"
 
         fresh = IO::Memory.new
         Amber::Server::RequestLoop.new(pool) { |context| context.response.print "b" }
-          .process(IO::Memory.new("GET /b HTTP/1.1\r\n\r\n"), fresh)
+          .process(IO::Memory.new("GET /b HTTP/1.1\r\nHost: x\r\n\r\n"), fresh)
         fresh_response = read_framed_response(IO::Memory.new(fresh.to_s))
         fresh_response.body.should eq "b"
         fresh_response.raw.should_not contain("SUSPEND")
@@ -698,7 +698,7 @@ require "../../support/slot_fuzz_records"
       end
       output = IO::Memory.new
       loop.process(IO::Memory.new(
-        "POST /c HTTP/1.1\r\nContent-Length: 0\r\nExpect: 100-continue\r\n\r\nGET /d HTTP/1.1\r\n\r\n"), output)
+        "POST /c HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nExpect: 100-continue\r\n\r\nGET /d HTTP/1.1\r\nHost: x\r\n\r\n"), output)
 
       read_result.receive.should eq "refused"
       output.to_s.should_not contain("100 Continue")
@@ -716,7 +716,7 @@ require "../../support/slot_fuzz_records"
         context.response.output = RaisingCloseOutput.new(context.response.output)
         context.response.print "zzz"
       end
-      loop.process(IO::Memory.new("GET /a HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\n\r\n"), IO::Memory.new)
+      loop.process(IO::Memory.new("GET /a HTTP/1.1\r\nHost: x\r\n\r\nGET /b HTTP/1.1\r\nHost: x\r\n\r\n"), IO::Memory.new)
       list_of_served_paths.should eq ["/a"]
       pool.all_slots_free?.should be_true
     end

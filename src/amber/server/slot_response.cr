@@ -27,6 +27,30 @@ module Amber
         # Whether the response sends only its status line and headers.
         getter? discards_its_body : Bool
 
+        # Records the connection decision even if a handler resets the
+        # response headers or changes them after a flush.
+        getter? closes_connection = false
+
+        # Marks this response as the last one on the connection.
+        def close_after_response : Nil
+          @closes_connection = true
+        end
+
+        # Applies RFC 9112 §§6.3, 9.3 and 9.6 before Output emits headers.
+        # On a buffered close Output computes the length. On an earlier
+        # write, an HTTP/1.0 body without a declared length needs EOF.
+        def prepare_connection_header : Nil
+          return if headers_written? || @status.switching_protocols?
+          close_after_response if close_delimited?
+          @headers["Connection"] = "close" if closes_connection?
+        end
+
+        private def close_delimited? : Bool
+          return false unless @version == "HTTP/1.0"
+          return false if discards_its_body? || @status.informational? || @status.no_content? || @status.not_modified?
+          !@headers.has_key?("Content-Length")
+        end
+
         def initialize(io : IO, @source : RequestSlotSource, version : String = "HTTP/1.1", *, @discards_its_body : Bool = false)
           check_stdlib_internals
           @io = io
