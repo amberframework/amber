@@ -273,6 +273,7 @@ class CiChangesTest < Minitest::Test
     steps = JOBS.fetch("changes").fetch("steps")
     assert_equal 0, steps.first.dig("with", "fetch-depth")
     assert_equal false, steps.first.dig("with", "persist-credentials")
+    assert_equal 'git config --global --add safe.directory "$GITHUB_WORKSPACE"', steps.fetch(1)["run"]
     assert_equal "select", steps.last["id"]
     assert_equal 'ruby scripts/ci_changes.rb github-output >> "$GITHUB_OUTPUT"', steps.last["run"]
     assert_equal({"EVENT_NAME" => "${{ github.event_name }}", "BASE_REF" => "${{ github.base_ref }}",
