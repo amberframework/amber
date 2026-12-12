@@ -26,6 +26,7 @@
 require "http/server"
 require "./slot_response"
 require "./retirable_request_body"
+require "./request_head_io"
 require "../http2/request_line_method"
 require "../http2/replayed_io"
 
@@ -76,10 +77,16 @@ module Amber
 
         def process(io : IO) : Nil
           source = RequestSlotSource.new(@request_slot_pool, @buffer_bytesize)
+          {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
+            # Allocate the compatibility reader once per connection.
+            input = RequestHeadIO.new(io)
+          {% else %}
+            input = io
+          {% end %}
 
           begin
             until @wants_close
-              request, answers_head = read_request(io)
+              request, answers_head = read_request(input)
 
               # EOF
               break unless request
@@ -250,9 +257,19 @@ module Amber
 
         # Restrict the conversion to the parser so handler errors stay 500s.
         private def parse_request(io : IO) : HTTP::Request | HTTP::Status | Nil
-          HTTP::Request.from_io(io, max_request_line_size: max_request_line_size, max_headers_size: max_headers_size)
+          {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
+            # A split method adds a replay prefix outside the connection's reader.
+            reader = io.is_a?(RequestHeadIO) ? io : RequestHeadIO.new(io)
+            reader.parse { request_from(reader) }
+          {% else %}
+            request_from(io)
+          {% end %}
         rescue ArgumentError
           HTTP::Status::BAD_REQUEST
+        end
+
+        private def request_from(io : IO) : HTTP::Request | HTTP::Status | Nil
+          HTTP::Request.from_io(io, max_request_line_size: max_request_line_size, max_headers_size: max_headers_size)
         end
 
         # RFC 9112 §3.2 counts field lines before combining values. HTTP/1.0

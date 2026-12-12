@@ -201,10 +201,15 @@ module Amber
             # read to its end. A flush may have committed keep-alive before
             # shutdown. Mark the slot even when the wire headers are final.
             if ends_the_connection || @processor.closing? || context.request.server_body_inflated?
-              response.headers["Connection"] = "close"
               {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
-                response.close_after_response if response.is_a?(SlotResponse)
+                if response.is_a?(SlotResponse)
+                  # The slot merges close with the handler's field names
+                  # at commitment, or stops reuse after an earlier flush.
+                  response.close_after_response
+                  return
+                end
               {% end %}
+              response.headers["Connection"] = "close"
             end
           end
         end

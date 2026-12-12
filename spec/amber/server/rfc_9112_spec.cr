@@ -127,7 +127,7 @@ require "../../support/fragmented_request"
         end
       end
 
-      {"", "-1", "+1", "1 ", "1x", "1, 1", "1, 2", "1\r\nContent-Length: 2", "18446744073709551616"}.each do |length|
+      {"", "-1", "+1", "1 ", "1x", "\v1", "\f1", "\r1", "1, 1", "1, 2", "1\r\nContent-Length: 2", "18446744073709551616"}.each do |length|
         it "rejects #{length.inspect} with a final 400" do
           expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: #{length}\r\n\r\n")
         end
@@ -151,6 +151,12 @@ require "../../support/fragmented_request"
       it "accepts the last request line and header sizes on the peek path" do
         raw = "GET /#{"a" * 8177} HTTP/1.1\r\nHost: x\r\nX: #{"a" * 16370}\r\n\r\n"
         serve_request(raw) { }.should start_with "HTTP/1.1 200 OK\r\n"
+      end
+
+      # Preserve Crystal's size refusals when the same line also has a control byte.
+      it "keeps 414 and 431 at one byte over each limit despite invalid whitespace" do
+        expect_refusal("GET /\v#{"x" * 8177} HTTP/1.1\r\nHost: x\r\n\r\n", "414 URI Too Long")
+        expect_refusal("GET / HTTP/1.1\r\nHost:\v#{"x" * 16377}\r\n\r\n", "431 Request Header Fields Too Large")
       end
 
       it "signals close on malformed framing, oversized lines and headers, and unsupported codings" do
@@ -223,10 +229,56 @@ require "../../support/fragmented_request"
         end
       end
 
-      {" \t ", "x\ty", "x :0", "x:\t0", "x:6 5", "x\v", "x \r\nHost:\tx\t"}.each do |field|
+      {" \t ", "x\ty", "x :0", "x:\t0", "x:6 5", "x\v", "x \r\nHost:\tx\t",
+       "\x08x", "\vx", "\fx", "\rx", " \t\vx", "\t \fx"}.each do |field|
         it "refuses #{field.inspect} after excluding only outer SP and HTAB" do
           expect_refusal("GET / HTTP/1.1\r\nHost:#{field}\r\n\r\n")
         end
+      end
+
+      # The first fragment ends immediately before the value. The fallback
+      # reader must make the same decision as a peek of the whole line.
+      {false, true}.each do |can_peek|
+        {"x", "\tx", "\vx", "\fx", "\rx", ""}.each do |value|
+          it "checks split Host padding for #{value.inspect} with peek #{can_peek}" do
+            prefix = "GET / HTTP/1.1\r\nhOsT: \t"
+            raw = prefix + value + "\r\n\r\n"
+            input = FragmentedRequest.new(raw + NEXT_REQUEST, prefix.bytesize.to_u8, can_peek)
+            output = IO::Memory.new
+            calls = 0_u8
+            processor = Amber::Server::RequestLoop.new { calls += 1_u8 }
+            processor.process(input, output)
+            if value == "x" || value == "\tx"
+              calls.should eq 2
+              output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
+            else
+              calls.should eq 0
+              output.to_s.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n400 Bad Request\n"
+            end
+          end
+        end
+      end
+
+      it "checks padding again after the body without treating body bytes as fields" do
+        payload = "Host:\vx\r\n"
+        head = "POST / HTTP/1.1\r\nHost:\tx\r\nContent-Length: #{payload.bytesize}\r\n\r\n"
+        next_head = "GET / HTTP/1.1\r\nHost:\vx\r\n\r\n"
+        calls = 0_u8
+        saw_payload = false
+        received = ""
+        bytes = serve_request(head + payload + NEXT_REQUEST + next_head + NEXT_REQUEST) do |context|
+          calls += 1_u8
+          if body = context.request.body
+            saw_payload = body.peek == payload.to_slice
+            received = body.gets_to_end
+          end
+        end
+        saw_payload.should be_true
+        received.should eq payload
+        calls.should eq 2
+        success = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        refusal = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n400 Bad Request\n"
+        bytes.should eq success * 2 + refusal
       end
     end
 
@@ -386,6 +438,58 @@ require "../../support/fragmented_request"
   end
 
   describe Amber::Server::RequestProcessorWithDeadlines do
+    # RFC 9110 §7.6.1 applies to the final response as well as persistent ones.
+    {false, true}.each do |flushed|
+      it "keeps field nominations when shutdown follows a buffered write (flushed: #{flushed})" do
+        input = IO::Memory.new(NEXT_REQUEST * 2)
+        output = IO::Memory.new
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+        handler = HTTP::LogHandler.new
+        processor = Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper)
+        calls = 0_u8
+        buffered = false
+        registered_at_shutdown = false
+        next_request_unread = false
+        at_shutdown = ""
+        handler.next = ->(context : HTTP::Server::Context) : Nil do
+          calls += 1_u8
+          response = context.response
+          response.headers["Connection"] = "X-Hop, KeEp-AlIvE"
+          response.headers.add("Connection", "X-Tail")
+          response.headers["X-Hop"] = "one"
+          response.headers["X-Tail"] = "two"
+          response.content_length = 1
+          response.print "x"
+          buffered = output.size.zero?
+          response.flush if flushed
+          at_shutdown = output.to_s
+          processor.close
+          registered_at_shutdown = reaper.connection_count == 1
+          next_request_unread = input.pos == NEXT_REQUEST.bytesize
+        end
+
+        processor.closing?.should be_false
+        reaper.connection_count.should eq 0
+        input.pos.should eq 0
+        processor.process(input, output)
+        buffered.should be_true
+        registered_at_shutdown.should be_true
+        next_request_unread.should be_true
+        processor.closing?.should be_true
+        calls.should eq 1
+        input.pos.should eq NEXT_REQUEST.bytesize
+        reaper.connection_count.should eq 0
+        tail = "X-Hop: one\r\nX-Tail: two\r\nContent-Length: 1\r\n\r\nx"
+        if flushed
+          at_shutdown.should eq "HTTP/1.1 200 OK\r\nConnection: X-Hop, KeEp-AlIvE\r\nConnection: X-Tail\r\n" + tail
+          output.to_s.should eq at_shutdown
+        else
+          at_shutdown.should eq ""
+          output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: close, X-Hop, X-Tail\r\n" + tail
+        end
+      end
+    end
+
     {false, true}.each do |shutdown|
       it "serves the queued request only while running (shutdown after flush: #{shutdown})" do
         input = IO::Memory.new(NEXT_REQUEST * 2)

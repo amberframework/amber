@@ -594,7 +594,10 @@ require "log/spec"
       end
 
       it "sets local_address and remote_address" do
+        copied_endpoints = false
         processor = request_loop(slots) do |context|
+          copied_endpoints = context.request.local_address == context.local_address &&
+                             context.request.remote_address == context.remote_address
           context.response.print context.local_address
           context.response.print "\r\n"
           context.response.print context.remote_address
@@ -610,6 +613,7 @@ require "log/spec"
         io.local_address = Socket::IPAddress.new("0.0.0.0", 12345)
         io.remote_address = Socket::IPAddress.new("1.2.3.4", 5678)
         processor.process(io)
+        copied_endpoints.should be_true
         output.rewind
         output.gets_to_end.should eq(requestize(<<-HTTP
           HTTP/1.1 200 OK
