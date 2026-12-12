@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/fragmented_request"
 
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   private NEXT_REQUEST = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n"
@@ -11,8 +12,8 @@ require "../../spec_helper"
 
   # A well-formed next request makes accidental connection reuse observable.
   private def expect_refusal(raw : String, status : String = "400 Bad Request") : Nil
-    calls = 0
-    bytes = serve_request(raw + NEXT_REQUEST) { calls += 1 }
+    calls = 0_u8
+    bytes = serve_request(raw + NEXT_REQUEST) { calls += 1_u8 }
     calls.should eq 0
     bytes.should start_with "HTTP/1.1 #{status}\r\n"
     bytes.should contain "\r\nConnection: close\r\n"
@@ -36,7 +37,7 @@ require "../../spec_helper"
 
     context "RFC 9112 §3.2 Host" do
       it "accepts a single name, encoded name, address or bracketed literal and both port edges" do
-        {"x", "ex%61mple.org", "127.0.0.1:0", "[::1]:65535", "[v1.a:b]"}.each do |host|
+        {"x", "ex%61mple.org", "x%41", "x:00065535", "127.0.0.1:0", "[::1]:65535", "[v1.a:b]"}.each do |host|
           serve_request("GET / HTTP/1.1\r\nhOsT: #{host}\r\n\r\n") { }.should start_with "HTTP/1.1 200 OK\r\n"
         end
       end
@@ -48,20 +49,20 @@ require "../../spec_helper"
 
       # RFC 9110 §7.2: 'Host = uri-host [ ":" port ]'. The 0–65535 range is #1642 policy.
       {"", "x\r\nhost: x", "x\r\nHost: y", "a:-1", "a:65536", "a:+1", "a:", "a b",
-       "user@x", "x/path", "x%fe%", "[]", "[abc]", "[::1", "[::1]x", "::1", "[v.a]", "[::1%en0]", "x%gg"}.each do |host|
+       "user@x", "x/path", "x%fe%", "x%4", "x:655359", "[]", "[abc]", "[::1", "[::1]x", "::1", "[v.a]", "[::1%en0]", "x%gg"}.each do |host|
         it "rejects #{host.inspect}" do
           expect_refusal("GET / HTTP/1.1\r\nHost: #{host}\r\n\r\n")
         end
       end
     end
 
-    context "RFC 9112 §6.3 item 5 Content-Length" do
+    context "RFC 9112 §6.3 items 5 and 6 Content-Length" do
       it "accepts no length and zero bytes, and consumes identical repeated lengths once" do
-        calls = 0
+        calls = 0_u8
         raw = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n" \
               "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\nz"
         bytes = serve_request(raw + NEXT_REQUEST) do |context|
-          calls += 1
+          calls += 1_u8
           if body = context.request.body
             context.response.print body.gets_to_end
           end
@@ -70,15 +71,46 @@ require "../../spec_helper"
         bytes.should contain "\r\n\r\nzHTTP/1.1 200 OK\r\n"
       end
 
+      # RFC 9112 §6.3 item 6 says its "decimal value defines the expected message body length".
       it "accepts UInt64::MAX and stops after an unread body" do
-        calls = 0
+        calls = 0_u8
+        remaining = 0_u64
         raw = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 18446744073709551615\r\n\r\n"
         bytes = serve_request(raw + NEXT_REQUEST) do |context|
-          calls += 1
-          context.response.print "body" if context.request.body
+          calls += 1_u8
+          wrapper = context.request.body.should be_a(Amber::Server::RetirableRequestBody)
+          fixed = wrapper.wrapped_body.should be_a(HTTP::FixedLengthContent)
+          remaining = fixed.read_remaining
+          context.response.print "body"
         end
+        remaining.should eq UInt64::MAX
+        bytes.should start_with "HTTP/1.1 200 OK\r\n"
         bytes.should end_with "\r\n\r\nbody"
         calls.should eq 1
+      end
+
+      # RFC 9112 §9.3 requires reading the "entire request message body" for reuse.
+      it "ends the connection with exactly one unread byte and reuses it at zero" do
+        {false, true}.each do |read_last|
+          raw = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\nab"
+          calls = 0_u8
+          bytes = serve_request(raw + NEXT_REQUEST) do |context|
+            calls += 1_u8
+            if calls == 1
+              wrapper = context.request.body.should be_a(Amber::Server::RetirableRequestBody)
+              fixed = wrapper.wrapped_body.should be_a(HTTP::FixedLengthContent)
+              fixed.read_remaining.should eq 2_u64
+              wrapper.read_byte.should eq 'a'.ord.to_u8
+              fixed.read_remaining.should eq 1_u64
+              if read_last
+                wrapper.read_byte.should eq 'b'.ord.to_u8
+                fixed.read_remaining.should eq 0_u64
+              end
+            end
+          end
+          calls.should eq(read_last ? 2 : 1)
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * calls
+        end
       end
 
       {"", "-1", "+1", "1 ", "1x", "1, 1", "1, 2", "1\r\nContent-Length: 2", "18446744073709551616"}.each do |length|
@@ -91,9 +123,9 @@ require "../../spec_helper"
     context "RFC 9112 §9.6 final responses" do
       it "keeps a connection by default but honors a mixed-case close token even after a response reset" do
         raw = "GET / HTTP/1.1\r\nHost: x\r\nConnection: keep-alive, CLOSE\r\n\r\n"
-        calls = 0
+        calls = 0_u8
         bytes = serve_request(NEXT_REQUEST + raw + NEXT_REQUEST) do |context|
-          calls += 1
+          calls += 1_u8
           context.response.respond_with_status(:bad_request) if calls == 2
         end
         calls.should eq 2
@@ -109,6 +141,8 @@ require "../../spec_helper"
 
       it "signals close on malformed framing, oversized lines and headers, and unsupported codings" do
         expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n")
+        expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nContent-Length: 1\r\n\r\n")
+        expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nContent-Length: invalid\r\n\r\n")
         expect_refusal("GET /#{"a" * 8178} HTTP/1.1\r\nHost: x\r\n\r\n", "414 URI Too Long")
         expect_refusal("GET / HTTP/1.1\r\nHost: x\r\nX: #{"a" * 16371}\r\n\r\n", "431 Request Header Fields Too Large")
         expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip, chunked\r\n\r\n", "501 Not Implemented")
@@ -122,10 +156,10 @@ require "../../spec_helper"
       end
 
       it "closes after an early flush without a length" do
-        calls = 0
+        calls = 0_u8
         raw = "GET / HTTP/1.0\r\nConnection: Keep-Alive\r\n\r\n"
         bytes = serve_request(raw + NEXT_REQUEST) do |context|
-          calls += 1
+          calls += 1_u8
           context.response.print "x"
           context.response.flush
           # Header mutation after a flush cannot change the framing on the wire.
@@ -137,9 +171,9 @@ require "../../spec_helper"
 
       it "allows a framed flush, a buffered response and a bodyless response to persist" do
         raw = "GET / HTTP/1.0\r\nConnection: Keep-Alive\r\n\r\n"
-        calls = 0
+        calls = 0_u8
         bytes = serve_request(raw * 3 + NEXT_REQUEST) do |context|
-          calls += 1
+          calls += 1_u8
           case calls
           when 1
             context.response.content_length = 1
@@ -152,6 +186,7 @@ require "../../spec_helper"
           end
         end
         calls.should eq 4
+        bytes.should start_with "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 1\r\n\r\nx"
         bytes.should contain "\r\n\r\nxHTTP/1.0 200 OK\r\n"
         bytes.should contain "\r\n\r\nyHTTP/1.0 204 No Content\r\n"
         bytes.should end_with "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
@@ -167,8 +202,8 @@ require "../../spec_helper"
     context "RFC 9112 §5.1 Host optional whitespace" do
       {"x ", "\tx\t", " a:0\t ", "\t[::1]:65535 \t"}.each do |field|
         it "accepts outer SP and HTAB in #{field.inspect}" do
-          calls = 0
-          bytes = serve_request("GET / HTTP/1.1\r\nHost:#{field}\r\n\r\n") { calls += 1 }
+          calls = 0_u8
+          bytes = serve_request("GET / HTTP/1.1\r\nHost:#{field}\r\n\r\n") { calls += 1_u8 }
           calls.should eq 1
           bytes.should start_with "HTTP/1.1 200 OK\r\n"
         end
@@ -185,20 +220,21 @@ require "../../spec_helper"
     context "RFC 9112 §6.3 item 1 HEAD refusals" do
       {"Host: x\r\nContent-Length: -1", "Host: x\r\nContent-Length: abc", "Host: x\r\nContent-Length:", "Bad Header: x", "Host:"}.each do |fields|
         it "ends the 400 at the header boundary for #{fields.inspect}" do
-          calls = 0
+          calls = 0_u8
           raw = "HEAD / HTTP/1.1\r\n#{fields}\r\n\r\n"
-          bytes = serve_request(raw + NEXT_REQUEST) { calls += 1 }
+          bytes = serve_request(raw + NEXT_REQUEST) { calls += 1_u8 }
           calls.should eq 0
           bytes.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n"
         end
       end
 
       it "recognizes a split HEAD on a connection without peek" do
-        calls = 0
+        calls = 0_u8
         rest = "AD / HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\n\r\n"
-        input = Amber::HTTP2::ReplayedIO.new("HE".to_slice, IO::Memory.new(rest + NEXT_REQUEST))
+        input = FragmentedRequest.new("HE" + rest + NEXT_REQUEST, 2_u8, can_peek: false)
+        input.peek.should be_nil
         output = IO::Memory.new
-        processor = Amber::Server::RequestLoop.new { calls += 1 }
+        processor = Amber::Server::RequestLoop.new { calls += 1_u8 }
         processor.process(input, output)
         calls.should eq 0
         output.to_s.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n"
@@ -211,13 +247,104 @@ require "../../spec_helper"
       end
     end
 
+    # RFC 9112 §2.2 requires parsing "as a sequence of octets". RFC 9110
+    # §5.4 requires "an appropriate 4xx" for fields over the server's limit.
+    context "RFC 9112 §§2.2, 5 and 6.3 fragmented request heads" do
+      {1_u8, 2_u8, 3_u8, 4_u8, 5_u8}.each do |width|
+        it "accepts 16384 field bytes with an initial peek of #{width} and reuses the connection" do
+          raw = "HEAD / HTTP/1.1\r\nHost: x\r\nX: #{"a" * 16370}\r\n\r\n"
+          input = FragmentedRequest.new(raw + NEXT_REQUEST, width)
+          input.peek.should eq raw.to_slice[0, width]
+          output = IO::Memory.new
+          calls = 0_u8
+          processor = Amber::Server::RequestLoop.new do |context|
+            calls += 1_u8
+            context.response.print context.request.resource
+          end
+          processor.process(input, output)
+          calls.should eq 2
+          output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 1\r\n\r\n" \
+                                "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 5\r\n\r\n/next"
+        end
+
+        it "refuses 16385 field bytes with an initial peek of #{width} and closes after 431" do
+          raw = "HEAD / HTTP/1.1\r\nHost: x\r\nX: #{"a" * 16371}\r\n\r\n"
+          input = FragmentedRequest.new(raw + NEXT_REQUEST, width)
+          output = IO::Memory.new
+          calls = 0_u8
+          processor = Amber::Server::RequestLoop.new { calls += 1_u8 }
+          processor.process(input, output)
+          calls.should eq 0
+          output.to_s.should eq "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: text/plain\r\nContent-Length: 36\r\nConnection: close\r\n\r\n"
+        end
+
+        it "rejects a missing Host with an initial peek of #{width} and closes after 400" do
+          input = FragmentedRequest.new("HEAD / HTTP/1.1\r\n\r\n" + NEXT_REQUEST, width)
+          output = IO::Memory.new
+          calls = 0_u8
+          processor = Amber::Server::RequestLoop.new { calls += 1_u8 }
+          processor.process(input, output)
+          calls.should eq 0
+          output.to_s.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n"
+        end
+      end
+    end
+
+    # RFC 9110 §7.6.1 says the sender "MUST list the corresponding field name".
+    # RFC 9112 §9.6 requires the server to "initiate closure" after client close.
+    context "RFC 9110 §7.6.1 connection options when Amber forces close" do
+      {"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+       "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n"}.each do |raw|
+        it "preserves nominations across the first flush for #{raw.inspect}" do
+          output = IO::Memory.new
+          calls = 0_u8
+          buffered = false
+          committed = ""
+          processor = Amber::Server::RequestLoop.new do |context|
+            calls += 1_u8
+            response = context.response
+            response.headers["Connection"] = "X-Hop,\tKeEp-AlIvE, closex"
+            response.headers.add("Connection", "keep-alivex, X-Tail")
+            response.headers["X-Hop"] = "one"
+            response.headers["X-Tail"] = "two"
+            response.content_length = 1 if context.request.version == "HTTP/1.1"
+            response.print "x"
+            buffered = output.size.zero?
+            response.flush
+            committed = output.to_s
+            response.headers["Connection"] = "keep-alive"
+          end
+          processor.process(IO::Memory.new(raw + NEXT_REQUEST), output)
+          calls.should eq 1
+          buffered.should be_true
+          bytes = output.to_s
+          bytes.should eq committed
+          bytes.should contain "\r\nConnection: close, X-Hop, closex, keep-alivex, X-Tail\r\n"
+          bytes.should contain "\r\nX-Hop: one\r\n"
+          bytes.should contain "\r\nX-Tail: two\r\n"
+          bytes.should end_with "\r\n\r\nx"
+        end
+      end
+
+      it "collapses repeated close tokens, empty members and conflicting persistence at buffered close" do
+        raw = "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        calls = 0_u8
+        bytes = serve_request(raw + NEXT_REQUEST) do |context|
+          calls += 1_u8
+          context.response.headers["Connection"] = " , ClOsE, keep-alive,\t,close,"
+        end
+        calls.should eq 1
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+      end
+    end
+
     # RFC 9112 §9.6: the sender "MUST NOT process any further requests".
     context "RFC 9112 §9.6 handler close at header commit" do
       {"close", "keep-alive,\tClOsE", "CLOSE , keep-alive"}.each do |option|
         it "stops after sending #{option.inspect} despite mutation after flush" do
-          calls = 0
+          calls = 0_u8
           bytes = serve_request(NEXT_REQUEST * 2) do |context|
-            calls += 1
+            calls += 1_u8
             context.response.headers["Connection"] = option
             context.response.content_length = 1
             context.response.print "x"
@@ -231,9 +358,9 @@ require "../../spec_helper"
       end
 
       it "persists when close is replaced by a different token before flush" do
-        calls = 0
+        calls = 0_u8
         bytes = serve_request(NEXT_REQUEST * 2) do |context|
-          calls += 1
+          calls += 1_u8
           context.response.headers["Connection"] = "close"
           context.response.headers["Connection"] = "closex"
           context.response.flush
