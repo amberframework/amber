@@ -198,10 +198,13 @@ module Amber
             # whose body read failed gets no further request served on this
             # connection. Nor does one whose body the server inflated (Crystal
             # before 1.21.1): its loop cannot tell whether such a body was
-            # read to its end. The loop reads this header after the handler,
-            # whatever the answer did to it before.
+            # read to its end. A flush may have committed keep-alive before
+            # shutdown. Mark the slot even when the wire headers are final.
             if ends_the_connection || @processor.closing? || context.request.server_body_inflated?
               response.headers["Connection"] = "close"
+              {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+                response.close_after_response if response.is_a?(SlotResponse)
+              {% end %}
             end
           end
         end

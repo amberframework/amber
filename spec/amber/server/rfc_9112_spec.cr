@@ -47,6 +47,20 @@ require "../../support/fragmented_request"
         expect_refusal("GET http://x/ HTTP/1.1\r\n\r\n")
       end
 
+      # RFC 3986 §3.2.2 requires a hexadecimal version and a nonempty address.
+      it "dispatches the shortest IPvFuture literal [v1.a] once" do
+        calls = 0_u8
+        bytes = serve_request("GET / HTTP/1.1\r\nHost: [v1.a]\r\n\r\n") { calls += 1_u8 }
+        calls.should eq 1
+        bytes.should start_with "HTTP/1.1 200 OK\r\n"
+      end
+
+      {"[v1.]", "[v12.]", "[v.ab]", "[vg.a]"}.each do |host|
+        it "refuses IPvFuture #{host} with an empty component or invalid version" do
+          expect_refusal("GET / HTTP/1.1\r\nHost: #{host}\r\n\r\n")
+        end
+      end
+
       # RFC 9110 §7.2: 'Host = uri-host [ ":" port ]'. The 0–65535 range is #1642 policy.
       {"", "x\r\nhost: x", "x\r\nHost: y", "a:-1", "a:65536", "a:+1", "a:", "a b",
        "user@x", "x/path", "x%fe%", "x%4", "x:655359", "[]", "[abc]", "[::1", "[::1]x", "::1", "[v.a]", "[::1%en0]", "x%gg"}.each do |host|
@@ -367,6 +381,43 @@ require "../../support/fragmented_request"
         end
         calls.should eq 2
         bytes.should contain "\r\nConnection: closex\r\n"
+      end
+    end
+  end
+
+  describe Amber::Server::RequestProcessorWithDeadlines do
+    {false, true}.each do |shutdown|
+      it "serves the queued request only while running (shutdown after flush: #{shutdown})" do
+        input = IO::Memory.new(NEXT_REQUEST * 2)
+        output = IO::Memory.new
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+        handler = HTTP::LogHandler.new
+        processor = Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper)
+        calls = 0_u8
+        committed = ""
+        registered_at_flush = false
+        handler.next = ->(context : HTTP::Server::Context) do
+          calls += 1_u8
+          context.response.content_length = 1
+          context.response.print "x"
+          context.response.flush
+          if calls == 1
+            committed = output.to_s
+            registered_at_flush = reaper.connection_count == 1
+            processor.close if shutdown
+          end
+        end
+
+        processor.closing?.should be_false
+        reaper.connection_count.should eq 0
+        processor.process(input, output)
+        registered_at_flush.should be_true
+        committed.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 1\r\n\r\nx"
+        processor.closing?.should eq shutdown
+        calls.should eq(shutdown ? 1 : 2)
+        input.pos.should eq NEXT_REQUEST.bytesize * calls
+        output.to_s.should eq committed * calls
+        reaper.connection_count.should eq 0
       end
     end
   end

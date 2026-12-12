@@ -1,6 +1,38 @@
 require "../../spec_helper"
 require "../../support/fragmented_request"
 
+describe FragmentedRequest do
+  it "reads zero bytes at EOF and skips an empty first fragment" do
+    input = FragmentedRequest.new("x", 0_u8)
+    input.peek.should eq "x".to_slice
+    input.read_byte.should eq 'x'.ord.to_u8
+    input.peek.should eq "".to_slice
+    input.read(Bytes.new(1)).should eq 0
+  end
+
+  it "keeps the first 255 bytes separate from byte 256 through read_utf8" do
+    first = "a" * UInt8::MAX
+    input = FragmentedRequest.new(first + "b", UInt8::MAX)
+    input.peek.should eq first.to_slice
+    buffer = Bytes.new(256)
+    input.read_utf8(buffer).should eq UInt8::MAX
+    buffer[0, UInt8::MAX].should eq first.to_slice
+    input.peek.should eq "b".to_slice
+    input.read_byte.should eq 'b'.ord.to_u8
+    input.read_byte.should be_nil
+  end
+
+  it "refuses a first fragment one byte longer than the available input" do
+    FragmentedRequest.new("x", 1_u8).peek.should eq "x".to_slice
+    expect_raises(ArgumentError, "First fragment exceeds request size") do
+      FragmentedRequest.new("x", 2_u8)
+    end
+    expect_raises(ArgumentError, "First fragment exceeds request size") do
+      FragmentedRequest.new("", 1_u8)
+    end
+  end
+end
+
 describe Amber::HTTP2::ReplayedIO do
   # RFC 9112 §2.2 requires parsing "as a sequence of octets".
   describe "#peek" do
