@@ -101,8 +101,7 @@ module Amber
                 response.version = request.version
                 # RFC 9112 §§3.2 and 6.1. Refuse before the handler sees a
                 # malformed authority or an ambiguously framed request.
-                ambiguous_length = request.headers.has_key?("Content-Length") && request.headers.has_key?("Transfer-Encoding")
-                if ambiguous_length || !valid_host?(request)
+                unless valid_length?(request.headers) && valid_host?(request)
                   response.close_after_response
                   response.respond_with_status(HTTP::Status::BAD_REQUEST)
                   return
@@ -253,10 +252,11 @@ module Amber
         # RFC 9112 §3.2 counts field lines before combining values. HTTP/1.0
         # permits an omitted Host, but a supplied one must still be valid.
         private def valid_host?(request : HTTP::Request) : Bool
-          fields = request.headers.get?("Host")
-          return request.version == "HTTP/1.0" unless fields
-          return false unless fields.size == 1
-          field = fields.first
+          field = request.headers["Host"]?
+          return request.version == "HTTP/1.0" unless field
+          # Headers joins multiple lines with a comma. Only a comma can
+          # require a line count, so a single ordinary Host needs no array.
+          return false if field.includes?(',') && request.headers.get("Host").size != 1
           bytes = field.to_slice
           if field.starts_with?('[')
             last = bytes.index(']'.ord.to_u8) || return false
@@ -316,6 +316,24 @@ module Amber
           end
           bytes[(dot + 1)..].each do |byte|
             return false unless URI.unreserved?(byte) || URI.sub_delim?(byte) || byte == ':'.ord
+          end
+          true
+        end
+
+        # Crystal 1.22.1 accepts a leading plus and trailing whitespace.
+        # Check the original spelling even when the parser built a body.
+        # RFC 9112 §§6.1 and 6.3 permit only one effective length.
+        private def valid_length?(headers : HTTP::Headers) : Bool
+          fields = headers.get?("Content-Length")
+          return true unless fields
+          return false if headers.has_key?("Transfer-Encoding")
+          length = fields.first
+          return false if length.empty?
+          length.each_byte do |byte|
+            return false unless byte.unsafe_chr.ascii_number?
+          end
+          fields.each do |field|
+            return false unless field == length
           end
           true
         end
