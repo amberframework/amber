@@ -4,11 +4,12 @@ Date: 2026-12-12. Pull request: (this pull request). Issue: None (maintainer CI 
 
 ## What was chosen
 
-Only ordinary pull requests targeting `v2-dev` can skip work in `ci.yml`.
-Pushes, tags, dispatches, release branches, other targets and uncertain inputs
-run every check. Workflow concurrency groups use the workflow name and PR
-number. Each other run gets its own run ID. The contributor status exchange
-keeps its existing event handling.
+Only same-repository pull requests targeting `v2-dev` can skip work in `ci.yml`.
+Forks, missing repository identities, pushes, tags, dispatches, release
+branches, other targets and uncertain inputs run every check.
+Workflow concurrency groups use the workflow name and PR number. Each other
+run gets its own run ID. The contributor status exchange keeps its existing
+event handling.
 
 ## Why
 

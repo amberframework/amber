@@ -72,6 +72,8 @@ class CiChanges
   def self.select_for_event(env, root)
     all = GROUPS.to_h { |group| [group, true] }
     return all unless env["EVENT_NAME"] == "pull_request" && env["BASE_REF"] == "v2-dev"
+    return all if env["BASE_REPO"].to_s.strip.empty? || env["HEAD_REPO"] != env["BASE_REPO"]
+
     head = env["HEAD_REF"].to_s
     return all if head.strip.empty? || head.start_with?("release/", "release-") ||
                   %w[release main master v2-dev].include?(head)

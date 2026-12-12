@@ -75,7 +75,8 @@ class CiChangesTest < Minitest::Test
     refuses("changed path count 10001 exceeds maximum 10000") { enabled(*Array.new(10_001, "docs/a.md")) }
   end
 
-  def test_invalid_paths_cannot_be_docs_only
+  def test_repository_relative_path_boundaries
+    assert_equal GROUPS.keys, enabled("a")
     refuses("changed path must be a String, got NilClass") { enabled(nil) }
     refuses("changed path must not be empty") { enabled("") }
     refuses("changed path must not contain NUL bytes") { enabled("docs/a\0.md") }
@@ -140,6 +141,7 @@ class CiChangesTest < Minitest::Test
 
   def event(base, head, merge)
     {"EVENT_NAME" => "pull_request", "BASE_REF" => "v2-dev", "HEAD_REF" => "topic",
+     "BASE_REPO" => "amberframework/amber", "HEAD_REPO" => "amberframework/amber",
      "BASE_SHA" => base, "HEAD_SHA" => head, "MERGE_SHA" => merge}
   end
 
@@ -195,6 +197,11 @@ class CiChangesTest < Minitest::Test
       tip = commit
       good = event(base, tip, tip)
       assert_equal [], cli(good)
+      %w[BASE_REPO HEAD_REPO].each do |field|
+        [nil, "", "fork/amber"].each do |repo|
+          assert_equal GROUPS.keys, cli(good.merge(field => repo)), "#{field}=#{repo.inspect}"
+        end
+      end
       %w[BASE_SHA HEAD_SHA MERGE_SHA].each do |field|
         [nil, "", "0" * 39, "f" * 41, "A" * 40, "z" * 40, "0" * 40, "f" * 40].each do |sha|
           assert_equal GROUPS.keys, cli(good.merge(field => sha)), "#{field}=#{sha.inspect}"
@@ -269,6 +276,8 @@ class CiChangesTest < Minitest::Test
     assert_equal "select", steps.last["id"]
     assert_equal 'ruby scripts/ci_changes.rb github-output >> "$GITHUB_OUTPUT"', steps.last["run"]
     assert_equal({"EVENT_NAME" => "${{ github.event_name }}", "BASE_REF" => "${{ github.base_ref }}",
+                  "BASE_REPO" => "${{ github.repository }}",
+                  "HEAD_REPO" => "${{ github.event.pull_request.head.repo.full_name }}",
                   "HEAD_REF" => "${{ github.head_ref }}", "BASE_SHA" => "${{ github.event.pull_request.base.sha }}",
                   "HEAD_SHA" => "${{ github.event.pull_request.head.sha }}", "MERGE_SHA" => "${{ github.sha }}"},
                  steps.last["env"])
