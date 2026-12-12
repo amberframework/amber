@@ -12,6 +12,10 @@ on:
       - master
       - v2-dev
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.number > 0 }}
+
 permissions:
   contents: read
 
@@ -23,40 +27,67 @@ permissions:
 # version and both tarball hashes together.
 
 jobs:
-  test:
-    name: Crystal ${{ matrix.crystal_version }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            crystal_version: 1.22.1
-            crystal_tarball: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
-            crystal_sha256: 8fe554e47ca8c669694956ad8b0fe5847a3304f154e7b52cbd49f5a9deac794d
-          - os: macos-15
-            crystal_version: 1.22.1
-            crystal_tarball: crystal-1.22.1-1-darwin-universal.tar.gz
-            crystal_sha256: 8f2dc1ba8219bb2606a2390b11f903f70be346cfeae869557b7c927f37ed9023
-          # The lowest Crystal that shard.yml declares (`crystal: ">= 1.20.0"`).
-          # Keep this entry equal to that bound, so the declared range is
-          # compiled and tested rather than assumed.
-          - os: ubuntu-24.04
-            crystal_version: 1.20.0
-            crystal_tarball: crystal-1.20.0-1-linux-x86_64-bundled.tar.gz
-            crystal_sha256: 9f6fb0dd6b38daa22b6fba07342ff72390efe533639d181360793a218ca164c9
-
+  changes:
+    name: Select checks for changed paths
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      # Publish one skip list only after validating every field (decision 0014).
+      skip: >-
+        ${{ steps.select.outputs.complete == 'true' &&
+            (steps.select.outputs.spec == 'true' || steps.select.outputs.spec == 'false') &&
+            (steps.select.outputs.linkage == 'true' || steps.select.outputs.linkage == 'false') &&
+            (steps.select.outputs.regex == 'true' || steps.select.outputs.regex == 'false') &&
+            (steps.select.outputs.lock == 'true' || steps.select.outputs.lock == 'false') &&
+            format('{0}{1}{2}{3}',
+              steps.select.outputs.spec == 'false' && '|spec|' || '',
+              steps.select.outputs.linkage == 'false' && '|linkage|' || '',
+              steps.select.outputs.regex == 'false' && '|regex|' || '',
+              steps.select.outputs.lock == 'false' && '|lock|' || '') || '' }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          # git ls-files and both diffs still cover the full index.
+          sparse-checkout: |
+            .github/workflows
+            scripts
+            spec/amber
+      - name: Test workflow concurrency
+        run: ruby scripts/ci_concurrency_test.rb
+      - name: Test path selection
+        run: ruby scripts/ci_changes_test.rb
+      - name: Select checks
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_SHA: ${{ github.sha }}
+        run: ruby scripts/ci_changes.rb github-output >> "$GITHUB_OUTPUT"
+
+  # Keep the original check names even on skipped jobs. GitHub evaluates a
+  # matrix job's condition before expanding its cells.
+  test:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
+    name: Crystal 1.22.1 on ubuntu-24.04
+    runs-on: ubuntu-24.04
+    env:
+      CRYSTAL_VERSION: 1.22.1
+      CRYSTAL_TARBALL: crystal-1.22.1-1-linux-x86_64-bundled.tar.gz
+      CRYSTAL_SHA256: 8fe554e47ca8c669694956ad8b0fe5847a3304f154e7b52cbd49f5a9deac794d
+    steps: &test-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install Crystal ${{ matrix.crystal_version }} (sha256-verified)
-        env:
-          CRYSTAL_TARBALL: ${{ matrix.crystal_tarball }}
-          CRYSTAL_SHA256: ${{ matrix.crystal_sha256 }}
-          CRYSTAL_VERSION: ${{ matrix.crystal_version }}
+      - name: Install Crystal ${{ env.CRYSTAL_VERSION }} (sha256-verified)
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/$CRYSTAL_TARBALL"
@@ -73,8 +104,6 @@ jobs:
           echo "$root/bin" >> "$GITHUB_PATH"
 
       - name: Confirm compiler and shards versions
-        env:
-          CRYSTAL_VERSION: ${{ matrix.crystal_version }}
         run: |
           set -euo pipefail
           test "$(command -v crystal)" = "$RUNNER_TEMP/crystal-$CRYSTAL_VERSION-1/bin/crystal"
@@ -106,38 +135,50 @@ jobs:
       - name: Check formatting
         run: crystal tool format --check
 
-  linkage:
-    # A minimal JSON API on stock Crystal links no regex engine. The stock
-    # tarballs link PCRE2 statically, so the check reads symbols as well as
-    # libraries, and a control program that uses Regex must show them. The
-    # same app built with -Dwithout_openssl links no libssl or libcrypto, and
-    # built with -Dwithout_zlib it links no libz and still gzips its responses.
-    name: No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal ${{ matrix.crystal_version }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            crystal_version: 1.22.2
-            crystal_tarball: crystal-1.22.2-1-linux-x86_64-bundled.tar.gz
-            crystal_sha256: 0dc5c3ff1b5710c3981e207a6241fc06cc28fadb6622d5fdb21999adf1ca2309
-          - os: macos-15
-            crystal_version: 1.22.2
-            crystal_tarball: crystal-1.22.2-1-darwin-universal.tar.gz
-            crystal_sha256: 9c73ddd00aa8c9bf9f8fdc5aebdde99a92a63c2e2539b8ad5f9b8a27813ddc6f
+  test-macos:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
+    name: Crystal 1.22.1 on macos-15
+    runs-on: macos-15
+    env:
+      CRYSTAL_VERSION: 1.22.1
+      CRYSTAL_TARBALL: crystal-1.22.1-1-darwin-universal.tar.gz
+      CRYSTAL_SHA256: 8f2dc1ba8219bb2606a2390b11f903f70be346cfeae869557b7c927f37ed9023
+    steps: *test-steps
 
-    steps:
+  # Keep this cell at the minimum version declared by shard.yml.
+  test-floor:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
+    name: Crystal 1.20.0 on ubuntu-24.04
+    runs-on: ubuntu-24.04
+    env:
+      CRYSTAL_VERSION: 1.20.0
+      CRYSTAL_TARBALL: crystal-1.20.0-1-linux-x86_64-bundled.tar.gz
+      CRYSTAL_SHA256: 9f6fb0dd6b38daa22b6fba07342ff72390efe533639d181360793a218ca164c9
+    steps: *test-steps
+
+  # A minimal JSON API on stock Crystal links no regex engine. The stock
+  # tarballs link PCRE2 statically, so the check reads symbols as well as
+  # libraries, and a control program that uses Regex must show them. The
+  # same app built with -Dwithout_openssl links no libssl or libcrypto, and
+  # built with -Dwithout_zlib it links no libz and still gzips its responses.
+  linkage:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|linkage|')) }}
+    name: No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal 1.22.2 on ubuntu-24.04
+    runs-on: ubuntu-24.04
+    env:
+      CRYSTAL_VERSION: 1.22.2
+      CRYSTAL_TARBALL: crystal-1.22.2-1-linux-x86_64-bundled.tar.gz
+      CRYSTAL_SHA256: 0dc5c3ff1b5710c3981e207a6241fc06cc28fadb6622d5fdb21999adf1ca2309
+    steps: &linkage-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install Crystal ${{ matrix.crystal_version }} (sha256-verified)
-        env:
-          CRYSTAL_TARBALL: ${{ matrix.crystal_tarball }}
-          CRYSTAL_SHA256: ${{ matrix.crystal_sha256 }}
-          CRYSTAL_VERSION: ${{ matrix.crystal_version }}
+      - name: Install Crystal ${{ env.CRYSTAL_VERSION }} (sha256-verified)
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/$CRYSTAL_TARBALL"
@@ -162,7 +203,20 @@ jobs:
       - name: Check what the minimal JSON app links
         run: scripts/check_linkage.sh "$RUNNER_TEMP/linkage"
 
+  linkage-macos:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|linkage|')) }}
+    name: No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal 1.22.2 on macos-15
+    runs-on: macos-15
+    env:
+      CRYSTAL_VERSION: 1.22.2
+      CRYSTAL_TARBALL: crystal-1.22.2-1-darwin-universal.tar.gz
+      CRYSTAL_SHA256: 9c73ddd00aa8c9bf9f8fdc5aebdde99a92a63c2e2539b8ad5f9b8a27813ddc6f
+    steps: *linkage-steps
+
   regex-on-mica:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|regex|')) }}
     # crystal-alpha's default Regex engine is Mica, which leaves out
     # lookaround, backreferences, atomic groups and possessive quantifiers; a
     # literal that uses one stops the build of every app that reaches it. This
@@ -197,6 +251,8 @@ jobs:
         run: scripts/check_regex_on_mica.sh
 
   lock-checksums:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|lock|')) }}
     # Stock shards installs from shard.lock by commit and ignores its
     # `checksum:` lines. This job installs with Minecart (shards-alpha),
     # built from a pinned commit and Git tree, which verifies every
@@ -257,6 +313,8 @@ jobs:
           echo "ok: minecart refused the changed checksum"
 
   crystal-alpha:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || !contains(needs.changes.outputs.skip, '|spec|')) }}
     # The same suite on crystal-alpha, the crimson-knight/crystal fork. The
     # fork publishes no prebuilt compiler, so this job builds it from an exact
     # commit (git verifies every object against that SHA, and the tree hash is
