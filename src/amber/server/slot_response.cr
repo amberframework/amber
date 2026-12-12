@@ -38,7 +38,7 @@ module Amber
 
         # Applies the client's persistence options before the handler runs.
         def apply_request_connection(request : HTTP::Request) : Nil
-          if keeps_alive?(request)
+          if keeps_alive?(request.version, request.headers)
             @headers["Connection"] = "keep-alive"
           else
             close_after_response
@@ -52,15 +52,32 @@ module Amber
           return if headers_written? || @status.switching_protocols?
           close_after_response if close_delimited?
           if closes_connection?
-            @headers["Connection"] = "close"
-          elsif !keeps_alive?(self)
+            @headers["Connection"] = final_connection_options
+          elsif !keeps_alive?(@version, @headers)
             # Remember the options about to go on the wire, including a
             # handler's close token. Preserve the other options it supplied.
             close_after_response
           end
         end
 
-        # Whether *message* keeps its connection open, read as stdlib 1.22.3
+        # RFC 9110 §7.6.1 requires retaining the handler's field nominations
+        # even when the client or EOF framing makes this the last response.
+        private def final_connection_options : String
+          value = @headers["Connection"]?
+          return "close" unless value
+          return "close" if value == "keep-alive" || value == "close"
+
+          String.build do |options|
+            options << "close"
+            each_connection_option(value) do |token|
+              next if token_is?(token, "keep-alive") || token_is?(token, "close")
+              options << ", "
+              options.write(token)
+            end
+          end
+        end
+
+        # Whether the message keeps its connection open, read as stdlib 1.22.3
         # reads it: HTTP/1.1 unless a `Connection` token is `close` or
         # `upgrade`, HTTP/1.0 only with a `keep-alive` token. Each
         # comma-separated token counts, so `Connection: close, keep-alive`
@@ -68,36 +85,42 @@ module Amber
         # instead, and kept such a connection open for another request. The
         # tokens are compared in place, so a request allocates nothing here.
         # collar: none, shared by request and response framing; the close-token and keep-alive cases of request_loop_spec.cr drive it on every 1.22 release
-        private def keeps_alive?(message : HTTP::Request | HTTP::Server::Response) : Bool
-          keeps_alive = message.version != "HTTP/1.0"
-          value = message.headers["Connection"]?
+        private def keeps_alive?(version : String, headers : HTTP::Headers) : Bool
+          keeps_alive = version != "HTTP/1.0"
+          value = headers["Connection"]?
           return keeps_alive unless value
-          bytes = value.to_slice
-          start = 0
-          while start <= bytes.size
-            stop = bytes.index(','.ord.to_u8, start) || bytes.size
-            first = start
-            last = stop
-            while first < last && (bytes[first] == ' '.ord || bytes[first] == '\t'.ord)
-              first += 1
-            end
-            while last > first && (bytes[last - 1] == ' '.ord || bytes[last - 1] == '\t'.ord)
-              last -= 1
-            end
-            token = bytes[first, last - first]
+          each_connection_option(value) do |token|
             return false if token_is?(token, "close") || token_is?(token, "upgrade")
             keeps_alive = true if token_is?(token, "keep-alive")
-            start = stop + 1
           end
           keeps_alive
         end
 
+        # Yields nonempty options as views into the header, excluding SP and HTAB.
+        private def each_connection_option(value : String, & : Bytes ->) : Nil
+          bytes = value.to_slice
+          start = 0_u32
+          while start < bytes.size
+            stop = (bytes.index(','.ord.to_u8, start) || bytes.size).to_u32
+            first = start
+            last = stop
+            while first < last && (bytes[first] == ' '.ord || bytes[first] == '\t'.ord)
+              first += 1_u32
+            end
+            while last > first && (bytes[last - 1_u32] == ' '.ord || bytes[last - 1_u32] == '\t'.ord)
+              last -= 1_u32
+            end
+            yield bytes[first, last - first] if first < last
+            start = stop + 1_u32
+          end
+        end
+
         # Whether *token* is *word* (lowercase ASCII) in any letter case.
-        # collar: none, private to #keeps_alive?; the close-token and keep-alive cases of request_loop_spec.cr drive it
+        # collar: none, shared by persistence and forced close on every 1.22 release
         private def token_is?(token : Bytes, word : String) : Bool
           return false unless token.size == word.bytesize
           token.each_with_index do |byte, index|
-            lowered = 'A'.ord <= byte <= 'Z'.ord ? byte + 32 : byte
+            lowered = 'A'.ord <= byte <= 'Z'.ord ? byte + 32_u8 : byte
             return false unless lowered == word.to_unsafe[index]
           end
           true

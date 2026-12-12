@@ -267,28 +267,29 @@ module Amber
           field = field.strip(" \t")
           bytes = field.to_slice
           if field.starts_with?('[')
-            last = bytes.index(']'.ord.to_u8) || return false
-            literal = field.byte_slice(1, last - 1)
+            last = (bytes.index(']'.ord.to_u8) || return false).to_u32
+            literal = field.byte_slice(1, last - 1_u32)
             # Socket addresses allow a local zone identifier. URI literals do not.
             return false if literal.includes?('%')
             return false unless Socket::IPAddress.valid_v6?(literal) || ipv_future?(literal.to_slice)
-            port_start = last + 1
+            port_start = last + 1_u32
           else
-            port_start = bytes.index(':'.ord.to_u8) || bytes.size
+            port_start = (bytes.index(':'.ord.to_u8) || bytes.size).to_u32
             return false unless registered_name?(bytes[0, port_start])
           end
           return true if port_start == bytes.size
           return false unless bytes[port_start] == ':'.ord
-          valid_port?(bytes[(port_start + 1)..])
+          valid_port?(bytes[(port_start + 1_u32)..])
         end
 
         private def valid_port?(port : Bytes) : Bool
           return false if port.empty?
-          number = 0
+          # The final multiply and add can reach 655359 before rejection.
+          number = 0_u32
           port.each do |digit|
             return false unless digit.unsafe_chr.ascii_number?
-            number = number * 10 + (digit - '0'.ord)
-            return false if number > 65_535
+            number = number * 10_u32 + (digit - '0'.ord.to_u8).to_u32
+            return false if number > UInt16::MAX
           end
           true
         end
@@ -297,16 +298,16 @@ module Amber
         # authority or allocating a normalized copy of the name.
         private def registered_name?(bytes : Bytes) : Bool
           return false if bytes.empty?
-          index = 0
+          index = 0_u32
           while index < bytes.size
             byte = bytes[index]
             if byte == '%'.ord
-              return false if index + 2 >= bytes.size
-              return false unless bytes[index + 1].unsafe_chr.ascii_number?(16) && bytes[index + 2].unsafe_chr.ascii_number?(16)
-              index += 3
+              return false if index + 2_u32 >= bytes.size
+              return false unless bytes[index + 1_u32].unsafe_chr.ascii_number?(16) && bytes[index + 2_u32].unsafe_chr.ascii_number?(16)
+              index += 3_u32
             else
               return false unless URI.unreserved?(byte) || URI.sub_delim?(byte)
-              index += 1
+              index += 1_u32
             end
           end
           true
@@ -317,12 +318,12 @@ module Amber
         private def ipv_future?(bytes : Bytes) : Bool
           return false if bytes.size < 4
           return false unless bytes[0] == 'v'.ord || bytes[0] == 'V'.ord
-          dot = bytes.index('.'.ord.to_u8) || return false
+          dot = (bytes.index('.'.ord.to_u8) || return false).to_u32
           return false if dot < 2 || dot == bytes.size - 1
-          bytes[1...dot].each do |byte|
+          bytes[1_u32...dot].each do |byte|
             return false unless byte.unsafe_chr.ascii_number?(16)
           end
-          bytes[(dot + 1)..].each do |byte|
+          bytes[(dot + 1_u32)..].each do |byte|
             return false unless URI.unreserved?(byte) || URI.sub_delim?(byte) || byte == ':'.ord
           end
           true
