@@ -27,6 +27,7 @@ require "http/server"
 require "./slot_response"
 require "./retirable_request_body"
 require "../http2/request_line_method"
+require "../http2/replayed_io"
 
 module Amber
   class Server
@@ -78,16 +79,11 @@ module Amber
 
           begin
             until @wants_close
-              request = read_request(io)
+              request, answers_head = read_request(io)
 
               # EOF
               break unless request
 
-              # RFC 9110 section 9.3.2: a response to HEAD carries no body.
-              # The method on the request line decides, not a `_method` or
-              # `X-HTTP-Method-Override` naming HEAD: such a request is a POST
-              # on the wire, and its client reads the body it is announced.
-              answers_head = request.is_a?(HTTP::Request) && request.request_line_method == "HEAD"
               response = SlotResponse.new(io, source, discards_its_body: answers_head)
               request_body = nil
 
@@ -113,12 +109,7 @@ module Amber
                   request.body = request_body
                 end
 
-                request_keeps_alive = keeps_alive?(request)
-                if request_keeps_alive
-                  response.headers["Connection"] = "keep-alive"
-                else
-                  response.close_after_response
-                end
+                response.apply_request_connection(request)
                 if io.responds_to?(:remote_address)
                   remote_address = io.remote_address
                 end
@@ -207,9 +198,6 @@ module Amber
 
                 break if response.closes_connection?
 
-                # Don't continue if the handler set `Connection` header to `close`
-                break unless keeps_alive?(response)
-
                 # The request body is either FixedLengthContent or ChunkedContent.
                 # In case it has not entirely been consumed by the handler, the connection is
                 # closed even if keep alive was requested.
@@ -241,9 +229,27 @@ module Amber
           end
         end
 
-        # Crystal raises for invalid tokens, targets and Content-Length.
+        # RFC 9112 §6.3 item 1 applies even when Crystal returns a status
+        # or raises before a Request exists. Match the exact wire method,
+        # including its separator, before the parser consumes the line.
+        private def read_request(io : IO) : {HTTP::Request | HTTP::Status | Nil, Bool}
+          prefix = "HEAD ".to_slice
+          if bytes = io.peek
+            return {nil, false} if bytes.empty?
+            if bytes.size >= prefix.size
+              answers_head = bytes[0, prefix.size] == prefix
+              return {parse_request(io), answers_head}
+            end
+          end
+
+          # No peek or a split method. Replay at most five bytes through
+          # the same parser, preserving its line limit and the next request.
+          start = io.gets(prefix.size) || return {nil, false}
+          {parse_request(HTTP2::ReplayedIO.new(start.to_slice, io)), start == "HEAD "}
+        end
+
         # Restrict the conversion to the parser so handler errors stay 500s.
-        private def read_request(io : IO) : HTTP::Request | HTTP::Status | Nil
+        private def parse_request(io : IO) : HTTP::Request | HTTP::Status | Nil
           HTTP::Request.from_io(io, max_request_line_size: max_request_line_size, max_headers_size: max_headers_size)
         rescue ArgumentError
           HTTP::Status::BAD_REQUEST
@@ -257,6 +263,8 @@ module Amber
           # Headers joins multiple lines with a comma. Only a comma can
           # require a line count, so a single ordinary Host needs no array.
           return false if field.includes?(',') && request.headers.get("Host").size != 1
+          # RFC 9112 §5.1 excludes only outer SP and HTAB from the value.
+          field = field.strip(" \t")
           bytes = field.to_slice
           if field.starts_with?('[')
             last = bytes.index(']'.ord.to_u8) || return false
@@ -334,49 +342,6 @@ module Amber
           end
           fields.each do |field|
             return false unless field == length
-          end
-          true
-        end
-
-        # Whether *message* keeps its connection open, read as stdlib 1.22.3
-        # reads it: HTTP/1.1 unless a `Connection` token is `close` or
-        # `upgrade`, HTTP/1.0 only with a `keep-alive` token. Each
-        # comma-separated token counts, so `Connection: close, keep-alive`
-        # closes. Stdlib 1.22.0 to 1.22.2 compare the whole header value
-        # instead, and kept such a connection open for another request. The
-        # tokens are compared in place, so a request allocates nothing here.
-        # collar: none, private to #process; the close-token and keep-alive cases of request_loop_spec.cr drive it on every 1.22 release
-        private def keeps_alive?(message : HTTP::Request | HTTP::Server::Response) : Bool
-          keeps_alive = message.version != "HTTP/1.0"
-          value = message.headers["Connection"]?
-          return keeps_alive unless value
-          bytes = value.to_slice
-          start = 0
-          while start <= bytes.size
-            stop = bytes.index(','.ord.to_u8, start) || bytes.size
-            first = start
-            last = stop
-            while first < last && (bytes[first] == ' '.ord || bytes[first] == '\t'.ord)
-              first += 1
-            end
-            while last > first && (bytes[last - 1] == ' '.ord || bytes[last - 1] == '\t'.ord)
-              last -= 1
-            end
-            token = bytes[first, last - first]
-            return false if token_is?(token, "close") || token_is?(token, "upgrade")
-            keeps_alive = true if token_is?(token, "keep-alive")
-            start = stop + 1
-          end
-          keeps_alive
-        end
-
-        # Whether *token* is *word* (lowercase ASCII) in any letter case.
-        # collar: none, private to #keeps_alive?; the close-token and keep-alive cases of request_loop_spec.cr drive it
-        private def token_is?(token : Bytes, word : String) : Bool
-          return false unless token.size == word.bytesize
-          token.each_with_index do |byte, index|
-            lowered = 'A'.ord <= byte <= 'Z'.ord ? byte + 32 : byte
-            return false unless lowered == word.to_unsafe[index]
           end
           true
         end
