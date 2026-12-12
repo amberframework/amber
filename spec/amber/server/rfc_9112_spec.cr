@@ -26,7 +26,7 @@ require "../../spec_helper"
         serve_request("M-SEARCH /!~ HTTP/1.1\r\nHost: x\r\n\r\n") { }.should start_with "HTTP/1.1 200 OK\r\n"
       end
 
-      {"GET /", "GET / HTTP/0.9", "GET / HTTP/2.0", "G(T / HTTP/1.1",
+      {"GET /", " / HTTP/1.1", "GET  HTTP/1.1", "GET / HTTP/0.9", "GET / HTTP/2.0", "G(T / HTTP/1.1",
        "GET /a\0b HTTP/1.1", "GET /a\x1Fb HTTP/1.1", "GET /a\x7Fb HTTP/1.1"}.each do |line|
         it "refuses #{line.inspect} before dispatch" do
           expect_refusal("#{line}\r\nHost: x\r\n\r\n")
@@ -46,7 +46,8 @@ require "../../spec_helper"
         expect_refusal("GET http://x/ HTTP/1.1\r\n\r\n")
       end
 
-      {"", "x\r\nhost: x", "x\r\nHost: y", "a:65536", "a:+1", "a:", "a b",
+      # RFC 9110 §7.2: 'Host = uri-host [ ":" port ]'. The 0–65535 range is #1642 policy.
+      {"", "x\r\nhost: x", "x\r\nHost: y", "a:-1", "a:65536", "a:+1", "a:", "a b",
        "user@x", "x/path", "x%fe%", "[]", "[abc]", "[::1", "[::1]x", "::1", "[v.a]", "[::1%en0]", "x%gg"}.each do |host|
         it "rejects #{host.inspect}" do
           expect_refusal("GET / HTTP/1.1\r\nHost: #{host}\r\n\r\n")
@@ -80,7 +81,7 @@ require "../../spec_helper"
         calls.should eq 1
       end
 
-      {"", "-1", "+1", "1 ", "1, 1", "1, 2", "1\r\nContent-Length: 2", "18446744073709551616"}.each do |length|
+      {"", "-1", "+1", "1 ", "1x", "1, 1", "1, 2", "1\r\nContent-Length: 2", "18446744073709551616"}.each do |length|
         it "rejects #{length.inspect} with a final 400" do
           expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: #{length}\r\n\r\n")
         end
@@ -154,6 +155,91 @@ require "../../spec_helper"
         bytes.should contain "\r\n\r\nxHTTP/1.0 200 OK\r\n"
         bytes.should contain "\r\n\r\nyHTTP/1.0 204 No Content\r\n"
         bytes.should end_with "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+      end
+
+      it "requires an exact keep-alive token even for a framed response" do
+        raw = "GET / HTTP/1.0\r\nConnection: keep-alivex\r\n\r\n"
+        serve_request(raw + NEXT_REQUEST) { }.should eq "HTTP/1.0 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+      end
+    end
+
+    # RFC 9112 §5.1: the value "does not include that leading or trailing whitespace".
+    context "RFC 9112 §5.1 Host optional whitespace" do
+      {"x ", "\tx\t", " a:0\t ", "\t[::1]:65535 \t"}.each do |field|
+        it "accepts outer SP and HTAB in #{field.inspect}" do
+          calls = 0
+          bytes = serve_request("GET / HTTP/1.1\r\nHost:#{field}\r\n\r\n") { calls += 1 }
+          calls.should eq 1
+          bytes.should start_with "HTTP/1.1 200 OK\r\n"
+        end
+      end
+
+      {" \t ", "x\ty", "x :0", "x:\t0", "x:6 5", "x\v", "x \r\nHost:\tx\t"}.each do |field|
+        it "refuses #{field.inspect} after excluding only outer SP and HTAB" do
+          expect_refusal("GET / HTTP/1.1\r\nHost:#{field}\r\n\r\n")
+        end
+      end
+    end
+
+    # RFC 9112 §6.3 item 1: a HEAD response "cannot contain a message body".
+    context "RFC 9112 §6.3 item 1 HEAD refusals" do
+      {"Host: x\r\nContent-Length: -1", "Host: x\r\nContent-Length: abc", "Host: x\r\nContent-Length:", "Bad Header: x", "Host:"}.each do |fields|
+        it "ends the 400 at the header boundary for #{fields.inspect}" do
+          calls = 0
+          raw = "HEAD / HTTP/1.1\r\n#{fields}\r\n\r\n"
+          bytes = serve_request(raw + NEXT_REQUEST) { calls += 1 }
+          calls.should eq 0
+          bytes.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n"
+        end
+      end
+
+      it "recognizes a split HEAD on a connection without peek" do
+        calls = 0
+        rest = "AD / HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\n\r\n"
+        input = Amber::HTTP2::ReplayedIO.new("HE".to_slice, IO::Memory.new(rest + NEXT_REQUEST))
+        output = IO::Memory.new
+        processor = Amber::Server::RequestLoop.new { calls += 1 }
+        processor.process(input, output)
+        calls.should eq 0
+        output.to_s.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n"
+      end
+
+      it "keeps the error body for a longer token or a different case" do
+        {"HEADX", "head"}.each do |method|
+          expect_refusal("#{method} / HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\n\r\n")
+        end
+      end
+    end
+
+    # RFC 9112 §9.6: the sender "MUST NOT process any further requests".
+    context "RFC 9112 §9.6 handler close at header commit" do
+      {"close", "keep-alive,\tClOsE", "CLOSE , keep-alive"}.each do |option|
+        it "stops after sending #{option.inspect} despite mutation after flush" do
+          calls = 0
+          bytes = serve_request(NEXT_REQUEST * 2) do |context|
+            calls += 1
+            context.response.headers["Connection"] = option
+            context.response.content_length = 1
+            context.response.print "x"
+            context.response.flush
+            context.response.headers["Connection"] = "keep-alive"
+          end
+          calls.should eq 1
+          bytes.should contain "\r\nConnection: #{option}\r\n"
+          bytes.should end_with "\r\n\r\nx"
+        end
+      end
+
+      it "persists when close is replaced by a different token before flush" do
+        calls = 0
+        bytes = serve_request(NEXT_REQUEST * 2) do |context|
+          calls += 1
+          context.response.headers["Connection"] = "close"
+          context.response.headers["Connection"] = "closex"
+          context.response.flush
+        end
+        calls.should eq 2
+        bytes.should contain "\r\nConnection: closex\r\n"
       end
     end
   end
