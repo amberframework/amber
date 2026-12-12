@@ -1,0 +1,79 @@
+# frozen_string_literal: true
+
+# Cite examples by a unique title prefix in the table below. Keep the two
+# dedicated spec files fully covered, including examples added later.
+abort "Usage: ruby scripts/rfc_9112_boundaries.rb check|write" unless [%w[check], %w[write]].include?(ARGV)
+Dir.chdir(File.expand_path("..", __dir__))
+dedicated = %w[spec/amber/server/rfc_9112_spec.cr spec/amber/http2/replayed_io_spec.cr]
+neighbors = %w[spec/amber/server/request_loop_spec.cr spec/amber/server/head_response_spec.cr
+               spec/amber/server/upgraded_connection_buffer_spec.cr spec/amber/server/connection_limit_spec.cr]
+examples = {}
+(dedicated + neighbors).each do |path|
+  File.foreach(path).with_index(1) do |line, number|
+    next unless line.match?(/^\s*it\b/)
+
+    title = line[/^\s*it "(.+)" do\s*$/, 1]
+    next if !title && neighbors.include?(path)
+    abort "Expected a named example at #{path}:#{number}" unless title
+    examples[[path, number]] = title
+  end
+end
+
+cited = {}
+template = DATA.read
+template.lines.drop(2).each do |row|
+  cells = row.strip.split("|").drop(1)
+  unless cells.size == 6 && cells.last(3).all? { |cell| cell.match?(/\[\[.+?\]\]/) }
+    abort "Each boundary cell needs a spec reference in #{row}"
+  end
+end
+table = template.gsub(/\[\[(.+?)\]\]/) do
+  prefix = Regexp.last_match(1)
+  matches = examples.select { |_, title| title.start_with?(prefix) }
+  abort "Expected one spec for #{prefix.inspect}, found #{matches.size}" unless matches.size == 1
+  (path, number), title = matches.first
+  cited[[path, number]] = true
+  "[#{path}:#{number}](../#{path}#L#{number} \"#{title}\")"
+end
+missing = examples.reject { |key, _| cited[key] || neighbors.include?(key.first) }
+abort "Missing RFC 9112 boundary rows for #{missing.values.join(', ')}" unless missing.empty?
+
+path = "docs/rfc-map.md"
+original = File.read(path)
+region = /^<!-- BEGIN RFC 9112 boundaries -->\n.*?^<!-- END RFC 9112 boundaries -->$/m
+abort "Expected one RFC 9112 boundary table" unless original.scan(region).size == 1
+updated = original.sub(region) { "<!-- BEGIN RFC 9112 boundaries -->\n#{table}<!-- END RFC 9112 boundaries -->" }
+if ARGV.first == "write"
+  File.write(path, updated)
+elsif original != updated
+  abort "Stale RFC 9112 boundaries. Run ruby scripts/rfc_9112_boundaries.rb write"
+end
+puts "#{table.lines.size - 2} RFC 9112 rows, #{cited.size} distinct spec references"
+
+__END__
+| Input | Valid range | Source of the limit | Smallest valid | Largest valid | One step outside each, and the exact error asserted |
+|---|---|---|---|---|---|
+| Method and version | Token with HTTP/1.0 or 1.1 | RFC 9112 §§2.3, 3, 3.1 | GET on 1.0 [[accepts HTTP/1.0]] | M-SEARCH on 1.1 [[accepts HTTP/1.0]] | Missing method or version, G(T, 0.9 and 2.0 give 400 Bad Request and close [[refuses #{line.inspect}]] |
+| Target bytes | Visible ASCII | RFC 9112 §3.2 | ! (0x21) [[accepts HTTP/1.0]] | ~ (0x7E) [[accepts HTTP/1.0]] | Empty target, NUL, 0x1F and DEL give 400 Bad Request and close [[refuses #{line.inspect}]] |
+| Host count | One on 1.1, optional on 1.0 | RFC 9112 §3.2 | Omitted on 1.0 [[accepts HTTP/1.0]] | One mixed-case field [[accepts a single name]] | Missing even with an absolute target [[requires Host]] or repeated with equal or different values [[rejects #{host.inspect}]] gives 400 Bad Request and close |
+| Host name and IPv6 | Registered name, IPv4 or bracketed IPv6 | RFC 3986 §3.2.2 | x [[accepts a single name]] | No separate length bound. Encoded names, IPv4 and [::1] fit the field limit [[accepts a single name]] | Empty, bad escapes, user info, path, bad brackets, bare IPv6 or zone ID give 400 Bad Request and close [[rejects #{host.inspect}]] |
+| IPvFuture | Hexadecimal version, dot and nonempty address | RFC 3986 §3.2.2 | [v1.a] dispatches once [[dispatches the shortest]] | No separate upper bound. [v1.a:b] passes [[accepts a single name]] | [v1.], [v12.], [v.ab], [vg.a] [[refuses IPvFuture]] and [v.a] [[rejects #{host.inspect}]] give 400 Bad Request, close and zero calls |
+| Host whitespace | Outer SP and HTAB | RFC 9112 §5.1 | None [[accepts a single name]] | Outer padding within the field limit [[accepts outer SP]] | Blank, internal SP or HTAB, vertical tab and padded duplicates give 400 Bad Request and close [[refuses #{field.inspect}]] |
+| Explicit port | Decimal 0–65535 | #1642 | 0 [[accepts a single name]] | 65535, including leading zeros [[accepts a single name]] | Empty after colon, -1, +1, 65536 and 655359 give 400 Bad Request and close [[rejects #{host.inspect}]] |
+| Content-Length | Unsigned decimal, identical field lines allowed | RFC 9112 §§6.2, 6.3 and #1643 | Omitted, zero or two lines for one byte [[accepts no length]] | 18446744073709551615 remaining before reading [[accepts UInt64]] | Empty, -1, +1, trailing space, suffix, comma lists, conflicts and 18446744073709551616 give 400 Bad Request and close [[rejects #{length.inspect}]] |
+| Framing fields | At most one framing scheme | RFC 9112 §§6.1, 6.3 | Neither [[accepts no length]] | Chunked alone [[consumes chunked request]] | Both orders, including malformed length after chunked, give 400 Bad Request. gzip, chunked gives 501 Not Implemented. Both close [[signals close]] |
+| Request line with peek | Through 8191 bytes before CRLF | RFC 9112 §3 and Crystal MAX_REQUEST_LINE_SIZE | GET / HTTP/1.0 [[accepts HTTP/1.0]] | 8191 [[accepts the last request]] | Missing version gives 400 Bad Request [[refuses #{line.inspect}]]. 8192 gives 414 URI Too Long and close [[signals close]] |
+| Complete field lines with peek | Through 16384 bytes counting CRLF | RFC 9112 §5 and Crystal MAX_HEADERS_SIZE | No fields on 1.0 [[accepts HTTP/1.0]] | 16384 [[accepts the last request]] | Missing Host on 1.1 gives 400 Bad Request [[requires Host]]. 16385 gives 431 Request Header Fields Too Large and close [[signals close]] |
+| Initial method peek | Replay below five bytes, direct at five | RFC 9112 §§2.2, 5, 6.3 | No peek, split HEAD [[recognizes a split]] | Widths 1–5 accept 16384 and reuse [[accepts 16384]] | At each width, 16385 gives header-only 431 Request Header Fields Too Large [[refuses 16385]]. Missing Host gives header-only 400 Bad Request [[rejects a missing Host]]. Both close with zero calls |
+| Replay prefix | Unread prefix before transport | ReplayedIO#peek | Empty prefix and transport give EOF [[reports EOF]] | Last prefix byte leaves transport at position zero [[exposes the remaining]] | Next byte comes from the transport [[exposes the remaining]]. A transport without peek returns nil, then reads E and EOF [[returns to a non-peekable]] |
+| First fragment | UInt8 width within supplied bytes | FragmentedRequest and ChainedReader | Zero skips to the remaining data, EOF reads zero [[reads zero bytes]] | 255 bytes through read_utf8 [[keeps the first 255]] | Byte 256 stays in the next fragment [[keeps the first 255]]. A byte beyond the supplied input, including empty input, raises ArgumentError, “First fragment exceeds request size” [[refuses a first fragment]] |
+| HEAD refusals | Exact uppercase HEAD followed by SP | RFC 9112 §6.3 item 1 | Contiguous HEAD [[ends the 400]] | Split HEAD [[recognizes a split]] | Bad length, field name or empty Host gives header-only 400 Bad Request and close [[ends the 400]]. HEADX and head keep the error body [[keeps the error body]] |
+| HEAD responses | Wire method controls body suppression | RFC 9110 §9.3.2 | Buffered HEAD then GET [[sends the headers of a handler]] | Chunked HEAD [[sends a body too large]] and 503 [[sends a status the server]] | Lowercase head [[keeps the body of a lowercase]] and POST overrides by header [[sends the body of a POST with an X-HTTP]] or query [[sends the body of a POST with _method]] send bodies |
+| Unread body | Reuse only at zero remaining | RFC 9112 §9.3 | Absent [[accepts no length]] | Last byte consumed [[ends the connection with exactly]] | One unread byte [[ends the connection with exactly]] or the unread maximum [[accepts UInt64]] stops reuse |
+| Client persistence | HTTP/1.1 default, close takes precedence | RFC 9112 §§9.3, 9.6 | No options [[keeps a connection by default]] | Mixed-case close after keep-alive survives reset [[keeps a connection by default]] | Close before keep-alive also stops dispatch after one request [[does not process another]] |
+| HTTP/1.0 framing | Keep-alive plus self-delimited response | RFC 9112 §§6.3, 9.3 | Buffered or 204 [[allows a framed]] | One-byte fixed-length flush [[allows a framed]] | Omitted [[ends HTTP/1.0]] or misspelled keep-alive [[requires an exact]] and an early flush without length [[closes after an early]] send close and end reuse |
+| Handler options | Whole tokens at commitment | RFC 9110 §7.6.1 and RFC 9112 §9.6 | One close [[stops after sending]] | Mixed-case lists in either order [[stops after sending]] | Replacing close with closex before flush allows reuse [[persists when close]]. Replacing a sent close after flush leaves one dispatch [[stops after sending]] |
+| Forced close | One close plus field nominations | RFC 9110 §7.6.1 and RFC 9112 §9.6 | Empty members and repeated close collapse to one [[collapses repeated]] | Repeated lines preserve X-Hop, X-Tail, closex and keep-alivex [[preserves nominations]] | Client close and HTTP/1.0 EOF framing remove keep-alive and stop reuse despite post-flush edits [[preserves nominations]] |
+| Handler exception | Error response until headers commit | SlotResponse and RFC 9112 §9.6 | Before flush [[catches raised error]] | Headers sent [[doesn't respond with error]] | Before commitment, 500 Internal Server Error and close [[catches raised error]]. After flush, the sent 200 OK stands [[doesn't respond with error]] |
+| Protocol upgrade | 101 hands off the connection, WebSocket opening body must be empty | RFC 9110 §7.8 and RFC 6455 §4.2 | Zero declared bytes reach the app [[hands it to the app]] | 101 releases the connection lease [[counts the 101 on the connection]] or pool slot [[counts the 101 on a pool]] | One declared byte in the WebSocket request gives 400 Bad Request with zero calls [[answers 400 and never calls]] |
+| Shutdown with deadlines | Reuse while the processor is running | RequestProcessorWithDeadlines | Two queued requests while running [[serves the queued request]] | First flushed 200 OK stays unchanged [[serves the queued request]] | Shutdown after flush leaves request two unread, one dispatch and zero registered connections [[serves the queued request]] |
