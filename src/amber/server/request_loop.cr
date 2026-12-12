@@ -27,13 +27,14 @@ require "http/server"
 require "./slot_response"
 require "./retirable_request_body"
 require "../http2/request_line_method"
+require "../http2/replayed_io"
 
 module Amber
   class Server
     {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
       # Amber's HTTP/1.1 request loop, one `#process` call per connection
-      # (design AC12, section 3.2). It is stdlib 1.22's loop with one change:
-      # every request gets a fresh `SlotResponse` and `Context`, retired when
+      # (design AC12, section 3.2). It validates the request before dispatch and gives
+      # every request a fresh `SlotResponse` and `Context`, retired when
       # the request ends, so a handler or fiber that keeps request A's
       # response can neither write into request B's response nor read B's
       # headers. With a `RequestSlotPool` each response's buffer is a pool
@@ -78,26 +79,27 @@ module Amber
 
           begin
             until @wants_close
-              request = HTTP::Request.from_io(
-                io,
-                max_request_line_size: max_request_line_size,
-                max_headers_size: max_headers_size,
-              )
+              request, answers_head = read_request(io)
 
               # EOF
               break unless request
 
-              # RFC 9110 section 9.3.2: a response to HEAD carries no body.
-              # The method on the request line decides, not a `_method` or
-              # `X-HTTP-Method-Override` naming HEAD: such a request is a POST
-              # on the wire, and its client reads the body it is announced.
-              answers_head = request.is_a?(HTTP::Request) && request.request_line_method == "HEAD"
               response = SlotResponse.new(io, source, discards_its_body: answers_head)
               request_body = nil
 
               begin
                 if request.is_a?(HTTP::Status)
+                  response.close_after_response
                   response.respond_with_status(request)
+                  return
+                end
+
+                response.version = request.version
+                # RFC 9112 §§3.2 and 6.1. Refuse before the handler sees a
+                # malformed authority or an ambiguously framed request.
+                unless valid_length?(request.headers) && valid_host?(request)
+                  response.close_after_response
+                  response.respond_with_status(HTTP::Status::BAD_REQUEST)
                   return
                 end
 
@@ -107,16 +109,7 @@ module Amber
                   request.body = request_body
                 end
 
-                # RFC 9112, Section 6.1: reject & close on ambiguous body content to
-                # prevent request smuggling
-                if request.headers.has_key?("Content-Length") && request.headers.has_key?("Transfer-Encoding")
-                  response.respond_with_status(HTTP::Status::BAD_REQUEST)
-                  return
-                end
-
-                response.version = request.version
-                request_keeps_alive = keeps_alive?(request)
-                response.headers["Connection"] = "keep-alive" if request_keeps_alive
+                response.apply_request_connection(request)
                 if io.responds_to?(:remote_address)
                   remote_address = io.remote_address
                 end
@@ -139,6 +132,7 @@ module Amber
                   response.slot_output.try_synchronize_calls do
                     unless response.closed?
                       unless response.headers_written?
+                        response.close_after_response
                         response.respond_with_status(:internal_server_error)
                       end
                     end
@@ -202,10 +196,7 @@ module Amber
                   return
                 end
 
-                break unless request_keeps_alive
-
-                # Don't continue if the handler set `Connection` header to `close`
-                break unless keeps_alive?(response)
+                break if response.closes_connection?
 
                 # The request body is either FixedLengthContent or ChunkedContent.
                 # In case it has not entirely been consumed by the handler, the connection is
@@ -238,45 +229,119 @@ module Amber
           end
         end
 
-        # Whether *message* keeps its connection open, read as stdlib 1.22.3
-        # reads it: HTTP/1.1 unless a `Connection` token is `close` or
-        # `upgrade`, HTTP/1.0 only with a `keep-alive` token. Each
-        # comma-separated token counts, so `Connection: close, keep-alive`
-        # closes. Stdlib 1.22.0 to 1.22.2 compare the whole header value
-        # instead, and kept such a connection open for another request. The
-        # tokens are compared in place, so a request allocates nothing here.
-        # collar: none, private to #process; the close-token and keep-alive cases of request_loop_spec.cr drive it on every 1.22 release
-        private def keeps_alive?(message : HTTP::Request | HTTP::Server::Response) : Bool
-          keeps_alive = message.version != "HTTP/1.0"
-          value = message.headers["Connection"]?
-          return keeps_alive unless value
-          bytes = value.to_slice
-          start = 0
-          while start <= bytes.size
-            stop = bytes.index(','.ord.to_u8, start) || bytes.size
-            first = start
-            last = stop
-            while first < last && (bytes[first] == ' '.ord || bytes[first] == '\t'.ord)
-              first += 1
+        # RFC 9112 §6.3 item 1 applies even when Crystal returns a status
+        # or raises before a Request exists. Match the exact wire method,
+        # including its separator, before the parser consumes the line.
+        private def read_request(io : IO) : {HTTP::Request | HTTP::Status | Nil, Bool}
+          prefix = "HEAD ".to_slice
+          if bytes = io.peek
+            return {nil, false} if bytes.empty?
+            if bytes.size >= prefix.size
+              answers_head = bytes[0, prefix.size] == prefix
+              return {parse_request(io), answers_head}
             end
-            while last > first && (bytes[last - 1] == ' '.ord || bytes[last - 1] == '\t'.ord)
-              last -= 1
-            end
-            token = bytes[first, last - first]
-            return false if token_is?(token, "close") || token_is?(token, "upgrade")
-            keeps_alive = true if token_is?(token, "keep-alive")
-            start = stop + 1
           end
-          keeps_alive
+
+          # No peek or a split method. Replay at most five bytes through
+          # the same parser, preserving its line limit and the next request.
+          start = io.gets(prefix.size) || return {nil, false}
+          {parse_request(HTTP2::ReplayedIO.new(start.to_slice, io)), start == "HEAD "}
         end
 
-        # Whether *token* is *word* (lowercase ASCII) in any letter case.
-        # collar: none, private to #keeps_alive?; the close-token and keep-alive cases of request_loop_spec.cr drive it
-        private def token_is?(token : Bytes, word : String) : Bool
-          return false unless token.size == word.bytesize
-          token.each_with_index do |byte, index|
-            lowered = 'A'.ord <= byte <= 'Z'.ord ? byte + 32 : byte
-            return false unless lowered == word.to_unsafe[index]
+        # Restrict the conversion to the parser so handler errors stay 500s.
+        private def parse_request(io : IO) : HTTP::Request | HTTP::Status | Nil
+          HTTP::Request.from_io(io, max_request_line_size: max_request_line_size, max_headers_size: max_headers_size)
+        rescue ArgumentError
+          HTTP::Status::BAD_REQUEST
+        end
+
+        # RFC 9112 §3.2 counts field lines before combining values. HTTP/1.0
+        # permits an omitted Host, but a supplied one must still be valid.
+        private def valid_host?(request : HTTP::Request) : Bool
+          field = request.headers["Host"]?
+          return request.version == "HTTP/1.0" unless field
+          # Headers joins multiple lines with a comma. Only a comma can
+          # require a line count, so a single ordinary Host needs no array.
+          return false if field.includes?(',') && request.headers.get("Host").size != 1
+          # RFC 9112 §5.1 excludes only outer SP and HTAB from the value.
+          field = field.strip(" \t")
+          bytes = field.to_slice
+          if field.starts_with?('[')
+            last = bytes.index(']'.ord.to_u8) || return false
+            literal = field.byte_slice(1, last - 1)
+            # Socket addresses allow a local zone identifier. URI literals do not.
+            return false if literal.includes?('%')
+            return false unless Socket::IPAddress.valid_v6?(literal) || ipv_future?(literal.to_slice)
+            port_start = last + 1
+          else
+            port_start = bytes.index(':'.ord.to_u8) || bytes.size
+            return false unless registered_name?(bytes[0, port_start])
+          end
+          return true if port_start == bytes.size
+          return false unless bytes[port_start] == ':'.ord
+          valid_port?(bytes[(port_start + 1)..])
+        end
+
+        private def valid_port?(port : Bytes) : Bool
+          return false if port.empty?
+          number = 0
+          port.each do |digit|
+            return false unless digit.unsafe_chr.ascii_number?
+            number = number * 10 + (digit - '0'.ord)
+            return false if number > 65_535
+          end
+          true
+        end
+
+        # RFC 3986 §3.2.2. Check percent triplets without decoding the
+        # authority or allocating a normalized copy of the name.
+        private def registered_name?(bytes : Bytes) : Bool
+          return false if bytes.empty?
+          index = 0
+          while index < bytes.size
+            byte = bytes[index]
+            if byte == '%'.ord
+              return false if index + 2 >= bytes.size
+              return false unless bytes[index + 1].unsafe_chr.ascii_number?(16) && bytes[index + 2].unsafe_chr.ascii_number?(16)
+              index += 3
+            else
+              return false unless URI.unreserved?(byte) || URI.sub_delim?(byte)
+              index += 1
+            end
+          end
+          true
+        end
+
+        # An IPvFuture literal has a hexadecimal version and a nonempty
+        # address. Percent encoding is confined to registered names.
+        private def ipv_future?(bytes : Bytes) : Bool
+          return false if bytes.size < 4
+          return false unless bytes[0] == 'v'.ord || bytes[0] == 'V'.ord
+          dot = bytes.index('.'.ord.to_u8) || return false
+          return false if dot < 2 || dot == bytes.size - 1
+          bytes[1...dot].each do |byte|
+            return false unless byte.unsafe_chr.ascii_number?(16)
+          end
+          bytes[(dot + 1)..].each do |byte|
+            return false unless URI.unreserved?(byte) || URI.sub_delim?(byte) || byte == ':'.ord
+          end
+          true
+        end
+
+        # Crystal 1.22.1 accepts a leading plus and trailing whitespace.
+        # Check the original spelling even when the parser built a body.
+        # RFC 9112 §§6.1 and 6.3 permit only one effective length.
+        private def valid_length?(headers : HTTP::Headers) : Bool
+          fields = headers.get?("Content-Length")
+          return true unless fields
+          return false if headers.has_key?("Transfer-Encoding")
+          length = fields.first
+          return false if length.empty?
+          length.each_byte do |byte|
+            return false unless byte.unsafe_chr.ascii_number?
+          end
+          fields.each do |field|
+            return false unless field == length
           end
           true
         end

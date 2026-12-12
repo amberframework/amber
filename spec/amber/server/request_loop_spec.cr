@@ -4,8 +4,8 @@
 #
 # Copied from spec/std/http/server/request_processor_spec.cr (and
 # `RaiseIOError` from spec/support/io.cr) at crystal-lang/crystal tag
-# 1.22.3, commit 3462c0774d5353a76c5f95cf51cea597ba7b8f29. The only change
-# to the cases is the processor they build.
+# 1.22.3, commit 3462c0774d5353a76c5f95cf51cea597ba7b8f29. The fixtures include
+# Host on HTTP/1.1 and expect a close option on final refusals.
 #
 # Copyright 2012-2026 Manas Technology Solutions.
 #
@@ -105,7 +105,7 @@ require "log/spec"
           context.response.print "Hello world"
         end
 
-        input = IO::Memory.new("GET / HTTP/1.1\r\n\r\n")
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n")
         output = IO::Memory.new
         processor.process(input, output)
         output.rewind
@@ -130,10 +130,12 @@ require "log/spec"
 
           input = IO::Memory.new(requestize(<<-HTTP
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
@@ -168,8 +170,10 @@ require "log/spec"
 
           input = IO::Memory.new(requestize(<<-HTTP
             POST / HTTP/1.1
+            Host: x
 
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
@@ -204,9 +208,11 @@ require "log/spec"
 
           input = IO::Memory.new(requestize(<<-HTTP
             POST / HTTP/1.1
+            Host: x
 
             hello
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
@@ -225,6 +231,7 @@ require "log/spec"
             HTTP/1.1 400 Bad Request
             Content-Type: text/plain
             Content-Length: 16
+            Connection: close
 
             400 Bad Request\\n
             HTTP
@@ -236,7 +243,7 @@ require "log/spec"
           processor = request_loop(slots) do |context|
             requests += 1
           end
-          input = IO::Memory.new("GET / HTTP/1.1\r\nConnection: close, keep-alive\r\n\r\nGET / HTTP/1.1\r\n\r\n")
+          input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\nConnection: close, keep-alive\r\n\r\nGET / HTTP/1.1\r\nHost: x\r\n\r\n")
           processor.process(input, IO::Memory.new)
           requests.should eq 1
         end
@@ -248,10 +255,12 @@ require "log/spec"
 
           input = IO::Memory.new(requestize(<<-HTTP
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
@@ -276,10 +285,12 @@ require "log/spec"
 
           input = IO::Memory.new(requestize(<<-HTTP
             POST / HTTP/1.1
+            Host: x
             Content-Length: 4
 
             1
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
@@ -306,10 +317,12 @@ require "log/spec"
 
           input = IO::Memory.new(requestize(<<-HTTP
             POST / HTTP/1.1
+            Host: x
             Content-Length: 16387
 
             #{"0" * 16_384}1
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
@@ -340,10 +353,12 @@ require "log/spec"
 
           input = IO::Memory.new(requestize(<<-HTTP
             POST / HTTP/1.1
+            Host: x
             Content-Length: 16387
 
             #{"0" * 16_384}1
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
@@ -373,10 +388,12 @@ require "log/spec"
 
           input = IO::Memory.new(requestize(<<-HTTP
             POST / HTTP/1.1
+            Host: x
             Content-Length: 16387
 
             #{"0" * 16_384}1
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
@@ -401,8 +418,10 @@ require "log/spec"
 
           input = IO::Memory.new(<<-HTTP
             POST / HTTP/1.1
+            Host: x
 
             POST / HTTP/1.1
+            Host: x
             Content-Length: 7
 
             hello
@@ -430,6 +449,7 @@ require "log/spec"
 
           input = IO::Memory.new(<<-HTTP
             POST / HTTP/1.1
+            Host: x
 
             hello
             HTTP
@@ -445,6 +465,7 @@ require "log/spec"
             HTTP/1.1 400 Bad Request\r
             Content-Type: text/plain\r
             Content-Length: 16\r
+            Connection: close\r
             \r
             400 Bad Request
 
@@ -467,7 +488,7 @@ require "log/spec"
           context.response.print "Hello world"
           context.response.flush
         end
-        input = IO::Memory.new("GET / HTTP/1.1\r\n\r\n")
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n")
         output = RaiseIOError.new(true)
         logs = Log.capture("http.server") do
           processor.process(input, output)
@@ -480,7 +501,7 @@ require "log/spec"
         processor = request_loop(slots) do |context|
           context.response.flush
         end
-        input = IO::Memory.new("GET / HTTP/1.1\r\n\r\n")
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n")
         output = RaiseIOError.new(false)
         logs = Log.capture("http.server") do
           processor.process(input, output)
@@ -492,7 +513,7 @@ require "log/spec"
       it "catches raised error on handler and retains context from handler" do
         exception = Exception.new "OH NO"
         processor = request_loop(slots) { Log.context.set foo: "bar"; raise exception }
-        input = IO::Memory.new("GET / HTTP/1.1\r\n\r\n")
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n")
         output = IO::Memory.new
         logs = Log.capture("http.server") do
           processor.process(input, output)
@@ -500,6 +521,7 @@ require "log/spec"
 
         client_response = HTTP::Client::Response.from_io(output.rewind)
         client_response.status_code.should eq(500)
+        client_response.headers["Connection"].should eq "close"
         client_response.status_message.should eq("Internal Server Error")
         client_response.headers["content-type"].should eq("text/plain")
         client_response.headers.has_key?("content-length").should be_true
@@ -517,7 +539,7 @@ require "log/spec"
           context.response.flush
           raise "OH NO"
         end
-        input = IO::Memory.new("GET / HTTP/1.1\r\n\r\n")
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n")
         output = IO::Memory.new
         processor.process(input, output)
 
@@ -534,7 +556,7 @@ require "log/spec"
           context.response.print "world"
           raise "OH NO"
         end
-        input = IO::Memory.new("GET / HTTP/1.1\r\n\r\n")
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n")
         output = IO::Memory.new
         processor.process(input, output)
 
@@ -555,7 +577,7 @@ require "log/spec"
 
         logs = Log.capture do
           processor.process(
-            IO::Memory.new("GET / HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\n\r\n"),
+            IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET / HTTP/1.1\r\nHost: x\r\n\r\n"),
             IO::Memory.new,
           )
         end
@@ -581,7 +603,7 @@ require "log/spec"
         output = IO::Memory.new
         io = IOWithAddresses.new(
           IO::Stapled.new(
-            IO::Memory.new("GET / HTTP/1.1\r\n\r\n"),
+            IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n"),
             output,
           )
         )
@@ -610,7 +632,7 @@ require "log/spec"
           context.response.upgrade_handler = upgrade_handler
         end
 
-        input = IO::Memory.new("GET / HTTP/1.1\r\n\r\nfoobar")
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nfoobar")
         output = IO::Memory.new
         processor.process(input, output)
         output.to_s.should eq <<-HTTP
@@ -637,6 +659,7 @@ require "log/spec"
           String.build do |io|
             stapled = IO::Stapled.new(IO::Memory.new(<<-HTTP), io)
               GET / HTTP/1.1\r
+              Host: x\r
               Content-Length: 13\r
               \r
               message body
@@ -664,6 +687,7 @@ require "log/spec"
           String.build do |io|
             stapled = IO::Stapled.new(IO::Memory.new(<<-HTTP), io)
               GET / HTTP/1.1\r
+              Host: x\r
               Transfer-Encoding: chunked\r
               \r
               c\r\nmessage body\r

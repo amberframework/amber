@@ -54,7 +54,7 @@ require "../../spec_helper"
     context "at the boundary: GET, which carries its body" do
       it "sends the body after the headers" do
         bytes = exchange("GET /any HTTP/1.1\nHost: x\nConnection: close\n\n", PrintEverywhere.new("Hello world"))
-        bytes.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+        bytes.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\nConnection: close\r\n\r\nHello world"
       end
     end
 
@@ -63,7 +63,7 @@ require "../../spec_helper"
         bytes = exchange("HEAD /any HTTP/1.1\nHost: x\n\n" + SECOND_REQUEST, PrintEverywhere.new("Hello world"))
         first, rest = split_after_head(bytes)
         first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\n"
-        rest.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+        rest.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\nConnection: close\r\n\r\nHello world"
       end
 
       it "sends a body too large for one buffer as headers only, chunked as a GET would be" do
@@ -71,7 +71,7 @@ require "../../spec_helper"
         bytes = exchange("HEAD /any HTTP/1.1\nHost: x\n\n" + SECOND_REQUEST, PrintEverywhere.new(large_body))
         first, rest = split_after_head(bytes)
         first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n"
-        rest.should start_with "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n"
+        rest.should start_with "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
       end
 
       it "sends a controller action's headers with the Content-Length its GET reports" do
@@ -82,7 +82,8 @@ require "../../spec_helper"
 
         bytes = exchange("HEAD /head-response/hello HTTP/1.1\nHost: x\n\n" + SECOND_REQUEST, pipeline)
         first, rest = split_after_head(bytes)
-        first.should eq get_head.sub("HTTP/1.1 200 OK\r\n", "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n")
+        get_head.should contain "\r\nConnection: close\r\n"
+        first.should eq get_head.sub("Connection: close\r\n", "").sub("HTTP/1.1 200 OK\r\n", "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n")
         first.should contain "Content-Length: 11\r\n"
         rest.should eq get_bytes
       end
@@ -98,7 +99,8 @@ require "../../spec_helper"
         bytes = exchange("HEAD /head-response/missing HTTP/1.1\nHost: x\n\n" + SECOND_REQUEST, pipeline)
         first, rest = split_after_head(bytes)
         first.should start_with "HTTP/1.1 404 Not Found\r\n"
-        first.should eq get_head.sub("HTTP/1.1 404 Not Found\r\n", "HTTP/1.1 404 Not Found\r\nConnection: keep-alive\r\n")
+        get_head.should contain "\r\nConnection: close\r\n"
+        first.should eq get_head.sub("Connection: close\r\n", "").sub("HTTP/1.1 404 Not Found\r\n", "HTTP/1.1 404 Not Found\r\nConnection: keep-alive\r\n")
         first.should contain "Content-Length: #{get_body.bytesize}\r\n"
         rest.should start_with "HTTP/1.1 200 OK\r\n"
         rest.should end_with "\r\n\r\nHello world"
@@ -106,7 +108,7 @@ require "../../spec_helper"
 
       it "keeps the body of a lowercase head, which is another method (RFC 9110 section 9.1)" do
         bytes = exchange("head /any HTTP/1.1\nHost: x\nConnection: close\n\n", PrintEverywhere.new("Hello world"))
-        bytes.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+        bytes.should eq "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\nConnection: close\r\n\r\nHello world"
       end
 
       it "sends a status the server answers itself as headers only" do
@@ -117,7 +119,7 @@ require "../../spec_helper"
         first, rest = split_after_head(bytes)
         first.should contain "HTTP/1.1 503 Service Unavailable\r\n"
         first.should contain "Content-Length: 24\r\n"
-        rest.should eq "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 24\r\n\r\n503 Service Unavailable\n"
+        rest.should eq "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: 24\r\nConnection: close\r\n\r\n503 Service Unavailable\n"
       end
     end
 
@@ -129,14 +131,14 @@ require "../../spec_helper"
         bytes = exchange("POST /any HTTP/1.1\nHost: x\nX-HTTP-Method-Override: HEAD\nContent-Length: 0\n\n" + SECOND_REQUEST, PrintEverywhere.new("Hello world"))
         first, rest = split_after_head(bytes)
         first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\n"
-        rest.should eq "Hello worldHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+        rest.should eq "Hello worldHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\nConnection: close\r\n\r\nHello world"
       end
 
       it "sends the body of a POST with _method=HEAD in its query, then answers the next request" do
         bytes = exchange("POST /any?_method=HEAD HTTP/1.1\nHost: x\nContent-Length: 0\n\n" + SECOND_REQUEST, PrintEverywhere.new("Hello world"))
         first, rest = split_after_head(bytes)
         first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\n"
-        rest.should eq "Hello worldHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\n\r\nHello world"
+        rest.should eq "Hello worldHTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 11\r\nConnection: close\r\n\r\nHello world"
       end
 
       it "sends a controller action's full body and Content-Length for a POST with _method=HEAD in its query" do

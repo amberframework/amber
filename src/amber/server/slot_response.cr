@@ -27,6 +27,88 @@ module Amber
         # Whether the response sends only its status line and headers.
         getter? discards_its_body : Bool
 
+        # Records the connection decision even if a handler resets the
+        # response headers or changes them after a flush.
+        getter? closes_connection = false
+
+        # Marks this response as the last one on the connection.
+        def close_after_response : Nil
+          @closes_connection = true
+        end
+
+        # Applies the client's persistence options before the handler runs.
+        def apply_request_connection(request : HTTP::Request) : Nil
+          if keeps_alive?(request)
+            @headers["Connection"] = "keep-alive"
+          else
+            close_after_response
+          end
+        end
+
+        # Applies RFC 9112 §§6.3, 9.3 and 9.6 before Output emits headers.
+        # On a buffered close Output computes the length. On an earlier
+        # write, an HTTP/1.0 body without a declared length needs EOF.
+        def prepare_connection_header : Nil
+          return if headers_written? || @status.switching_protocols?
+          close_after_response if close_delimited?
+          if closes_connection?
+            @headers["Connection"] = "close"
+          elsif !keeps_alive?(self)
+            # Remember the options about to go on the wire, including a
+            # handler's close token. Preserve the other options it supplied.
+            close_after_response
+          end
+        end
+
+        # Whether *message* keeps its connection open, read as stdlib 1.22.3
+        # reads it: HTTP/1.1 unless a `Connection` token is `close` or
+        # `upgrade`, HTTP/1.0 only with a `keep-alive` token. Each
+        # comma-separated token counts, so `Connection: close, keep-alive`
+        # closes. Stdlib 1.22.0 to 1.22.2 compare the whole header value
+        # instead, and kept such a connection open for another request. The
+        # tokens are compared in place, so a request allocates nothing here.
+        # collar: none, shared by request and response framing; the close-token and keep-alive cases of request_loop_spec.cr drive it on every 1.22 release
+        private def keeps_alive?(message : HTTP::Request | HTTP::Server::Response) : Bool
+          keeps_alive = message.version != "HTTP/1.0"
+          value = message.headers["Connection"]?
+          return keeps_alive unless value
+          bytes = value.to_slice
+          start = 0
+          while start <= bytes.size
+            stop = bytes.index(','.ord.to_u8, start) || bytes.size
+            first = start
+            last = stop
+            while first < last && (bytes[first] == ' '.ord || bytes[first] == '\t'.ord)
+              first += 1
+            end
+            while last > first && (bytes[last - 1] == ' '.ord || bytes[last - 1] == '\t'.ord)
+              last -= 1
+            end
+            token = bytes[first, last - first]
+            return false if token_is?(token, "close") || token_is?(token, "upgrade")
+            keeps_alive = true if token_is?(token, "keep-alive")
+            start = stop + 1
+          end
+          keeps_alive
+        end
+
+        # Whether *token* is *word* (lowercase ASCII) in any letter case.
+        # collar: none, private to #keeps_alive?; the close-token and keep-alive cases of request_loop_spec.cr drive it
+        private def token_is?(token : Bytes, word : String) : Bool
+          return false unless token.size == word.bytesize
+          token.each_with_index do |byte, index|
+            lowered = 'A'.ord <= byte <= 'Z'.ord ? byte + 32 : byte
+            return false unless lowered == word.to_unsafe[index]
+          end
+          true
+        end
+
+        private def close_delimited? : Bool
+          return false unless @version == "HTTP/1.0"
+          return false if discards_its_body? || @status.informational? || @status.no_content? || @status.not_modified?
+          !@headers.has_key?("Content-Length")
+        end
+
         def initialize(io : IO, @source : RequestSlotSource, version : String = "HTTP/1.1", *, @discards_its_body : Bool = false)
           check_stdlib_internals
           @io = io
