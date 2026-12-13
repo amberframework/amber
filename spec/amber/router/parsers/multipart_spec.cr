@@ -15,7 +15,61 @@ private def restore_limited(request : HTTP::Request, limit : Int64) : HTTP::Requ
   request
 end
 
+private def disposition_request(disposition : String) : HTTP::Request
+  headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=field"}
+  body = "--field\r\nContent-Disposition: #{disposition}\r\n\r\npayload\r\n--field--\r\n"
+  HTTP::Request.new("POST", "/", headers, body)
+end
+
 module Amber::Router::Parsers
+  describe "multipart disposition (RFC 7578 section 4.2 and RFC 9110 section 5.6.4)" do
+    it "retains the case and semicolon in a field name" do
+      request = disposition_request(%q(Form-Data; NAME="A;B"))
+      request.params.multipart_form_params["A;B"]?.should eq "payload"
+    end
+
+    context "at the boundary: a filename selects a file part" do
+      it "keeps an uppercase filename parameter out of text fields" do
+        request = disposition_request(%q(form-data; name=doc; FILENAME="report.txt"))
+        begin
+          request.params.multipart_form_params["doc"]?.should be_nil
+          upload = request.params.files["doc"]
+          upload.filename.should eq "report.txt"
+          ::File.read(upload.path).should eq "payload"
+        ensure
+          request.params.delete_uploaded_files
+        end
+      end
+
+      it "preserves a quoted semicolon and an escaped quote in the filename" do
+        request = disposition_request(%q(form-data; name=doc; filename="a\";b.txt"))
+        begin
+          upload = request.params.files["doc"]
+          upload.filename.should eq %q(a";b.txt)
+          ::File.read(upload.path).should eq "payload"
+        ensure
+          request.params.delete_uploaded_files
+        end
+      end
+    end
+
+    context "just past the boundary: missing or malformed parameters" do
+      it "reports HTTP 400 when the name is missing" do
+        request = disposition_request("form-data; filename=a")
+        error = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
+        error.status_code.should eq 400
+        error.message.should eq "The multipart body is malformed: Invalid Content-Disposition: no name field"
+      end
+
+      it "reports HTTP 400 when a quoted value is incomplete" do
+        request = disposition_request(%q(form-data; name="a))
+        error = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
+        error.status_code.should eq 400
+        error.message.should eq "The multipart body is malformed: Invalid Content-Disposition: malformed parameter"
+      end
+    end
+  end
+
   describe Multipart do
     describe ".parse" do
       it "leaves the request body readable when it is within the restore limit" do
