@@ -91,6 +91,24 @@ describe Amber::WebSockets::Decoders::BinaryDecoder do
       end
     end
 
+    context "at the boundary: the smallest complete one-field record" do
+      it "decodes a field count and two empty length-prefixed strings in 12 bytes" do
+        decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 12)
+        encoded = Base64.strict_encode(Bytes[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+        decoder.decode(encoded).to_json.should eq %({"":""})
+      end
+    end
+
+    context "just past the boundary: one field exceeds the 12-byte limit" do
+      it "rejects a 13-byte record with a one-byte value" do
+        decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 12)
+        encoded = Base64.strict_encode(Bytes[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 97])
+        expect_raises(Amber::WebSockets::Decoders::FrameTooLargeError, "Failed to decode binary message: frame exceeds 12 bytes") do
+          decoder.decode(encoded)
+        end
+      end
+    end
+
     context "just past the boundary: an empty budget or a nine-byte payload" do
       it "rejects zero and distinguishes oversize data from invalid structure" do
         expect_raises(ArgumentError, "max_frame_bytes must be positive, got 0") do

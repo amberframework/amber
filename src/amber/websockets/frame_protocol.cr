@@ -3,7 +3,7 @@ require "http/web_socket"
 module Amber::WebSockets
   # Checks the wire header once per frame. Crystal resolves a continuation
   # to the original data opcode and splits large frames into several reads.
-  # At the packet layer a new text frame and another read look identical.
+  # A new text frame and another read look identical at the packet layer.
   class FrameProtocol < ::HTTP::WebSocket::Protocol
     # A peer broke the frame grammar before any payload was dispatched.
     class FrameError < Exception
