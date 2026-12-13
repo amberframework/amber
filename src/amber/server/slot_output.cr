@@ -1,4 +1,5 @@
 require "http/server"
+require "./http1_shutdown"
 require "./request_slot_pool"
 require "./request_slot_counted_output"
 require "./output_call_lock"
@@ -19,8 +20,16 @@ module Amber
       # `OutputCallLock`).
       getter call_lock = OutputCallLock.new
 
-      def initialize(@pool : RequestSlotPool?, buffer_bytesize : Int32)
+      # Sets up one connection's buffer source and its optional HTTP/1 shutdown signal.
+      def initialize(@pool : RequestSlotPool?, buffer_bytesize : Int32, *, @http1_shutdown : HTTP1Shutdown? = nil)
         @buffer_bytesize = (pool = @pool) ? pool.buffer_bytesize : buffer_bytesize
+      end
+
+      # Checks the HTTP/1 processor at header commitment. HTTP/2 also uses
+      # this buffer source and manages its own shutdown through GOAWAY.
+      def http1_closing? : Bool
+        shutdown = @http1_shutdown
+        shutdown ? shutdown.requested? : false
       end
 
       # Binds a lease for *owner*, which is counted on it as its first

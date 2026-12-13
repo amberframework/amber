@@ -5,7 +5,8 @@
 # Copied from spec/std/http/server/request_processor_spec.cr (and
 # `RaiseIOError` from spec/support/io.cr) at crystal-lang/crystal tag
 # 1.22.3, commit 3462c0774d5353a76c5f95cf51cea597ba7b8f29. The fixtures include
-# Host on HTTP/1.1 and expect a close option on final refusals.
+# Host on HTTP/1.1 and expect close on refusals and buffered responses to
+# unread bodies. A seven-byte final "hello" body includes its trailing CRLF.
 #
 # Copyright 2012-2026 Manas Technology Solutions.
 #
@@ -139,6 +140,7 @@ require "log/spec"
             Content-Length: 7
 
             hello
+
             HTTP
           ))
           output = IO::Memory.new
@@ -190,7 +192,7 @@ require "log/spec"
 
             Hello world
             HTTP/1.1 200 OK
-            Connection: keep-alive
+            Connection: close
             Content-Type: text/plain
             Content-Length: 13
 
@@ -301,7 +303,7 @@ require "log/spec"
           output.rewind
           output.gets_to_end.should eq(requestize(<<-HTTP
             HTTP/1.1 200 OK
-            Connection: keep-alive
+            Connection: close
             Content-Length: 0
 
 
@@ -326,6 +328,7 @@ require "log/spec"
             Content-Length: 7
 
             hello
+
             HTTP
           ))
           output = IO::Memory.new
@@ -362,6 +365,7 @@ require "log/spec"
             Content-Length: 7
 
             hello
+
             HTTP
           ))
           output = IO::Memory.new
@@ -404,7 +408,7 @@ require "log/spec"
           output.rewind
           output.gets_to_end.should eq(requestize(<<-HTTP
             HTTP/1.1 200 OK
-            Connection: keep-alive
+            Connection: close
             Content-Length: 0
 
 
@@ -436,7 +440,7 @@ require "log/spec"
             Content-Length: 0
 
             HTTP/1.1 200 OK
-            Connection: keep-alive
+            Connection: close
             Content-Length: 0
 
 

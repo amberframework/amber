@@ -61,22 +61,30 @@ module Amber
         # Each response buffer's size.
         getter buffer_bytesize : Int32
 
+        # Uses the server's shutdown signal when a deadline processor owns this loop.
         def initialize(handler : HTTP::Handler | HTTP::Handler::HandlerProc,
                        @request_slot_pool : RequestSlotPool? = nil,
-                       buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
+                       buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE,
+                       *, @shutdown : HTTP1Shutdown = HTTP1Shutdown.new)
           super(handler)
           @buffer_bytesize = (pool = @request_slot_pool) ? pool.buffer_bytesize : buffer_bytesize
         end
 
-        def initialize(@request_slot_pool : RequestSlotPool? = nil,
+        # Creates a standalone request loop for the given handler block.
+        def initialize(request_slot_pool : RequestSlotPool? = nil,
                        buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE,
                        &handler : HTTP::Handler::HandlerProc)
-          super(handler)
-          @buffer_bytesize = (pool = @request_slot_pool) ? pool.buffer_bytesize : buffer_bytesize
+          initialize(handler, request_slot_pool, buffer_bytesize)
+        end
+
+        # Signals every active writer, including one inside a handler's flush.
+        def close : Nil
+          @shutdown.request
+          super
         end
 
         def process(io : IO) : Nil
-          source = RequestSlotSource.new(@request_slot_pool, @buffer_bytesize)
+          source = RequestSlotSource.new(@request_slot_pool, @buffer_bytesize, http1_shutdown: @shutdown)
           {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
             # Allocate the compatibility reader once per connection.
             input = RequestHeadIO.new(io)
@@ -85,7 +93,7 @@ module Amber
           {% end %}
 
           begin
-            until @wants_close
+            until @shutdown.requested?
               request, answers_head = read_request(input)
 
               # EOF
@@ -146,11 +154,11 @@ module Amber
                   end
                   return
                 ensure
-                  closed_cleanly = close_output(response)
+                  closed_cleanly = close_output(response, request_body)
                 end
 
-                # Read once, before the response retires: a handler set after
-                # this read (by a fiber kept from the request) is never used,
+                # Capture the handler before the response retires. A handler
+                # set after this read by a fiber kept from the request is never used,
                 # and once the response retires the setter raises (review 1,
                 # finding M2).
                 upgrade_handler = response.upgrade_handler
@@ -203,27 +211,9 @@ module Amber
                   return
                 end
 
-                break if response.closes_connection?
-
-                # The request body is either FixedLengthContent or ChunkedContent.
-                # In case it has not entirely been consumed by the handler, the connection is
-                # closed even if keep alive was requested.
-                case original_body
-                when HTTP::FixedLengthContent
-                  if original_body.read_remaining > 0
-                    # Close the connection if there are bytes remaining
-                    break
-                  end
-                when HTTP::ChunkedContent
-                  # Close the connection if the IO has still bytes to read.
-                  break unless original_body.closed?
-                when Nil
-                  # No request body
-                  next
-                else
-                  # Unexpected request body type
-                  break
-                end
+                # A handler may have flushed before it finished reading.
+                # Recheck the original body even when the headers are final.
+                break if response.closes_connection? || unread_body?(original_body)
               ensure
                 # Every path, early returns included, ends the request's
                 # response and body.
@@ -370,8 +360,15 @@ module Amber
         # output: the loop does not wait behind it (it may be stuck on a slow
         # connection), and the caller retires the output, which quarantines
         # that call's lease, and ends the connection.
-        private def close_output(response : SlotResponse) : Bool
-          closed = response.slot_output.try_synchronize_calls { response.output.close }
+        private def close_output(response : SlotResponse, body : RetirableRequestBody?) : Bool
+          closed = response.slot_output.try_synchronize_calls do
+            # The handler has returned. A buffered ordinary response can
+            # still announce closure before Output writes the final headers.
+            if body && !response.headers_written? && !response.upgrade_handler
+              response.close_after_response if body.read_failed? || unread_body?(body.wrapped_body)
+            end
+            response.output.close
+          end
           Log.debug { "Response output still busy at the end of its request" } unless closed
           closed
         rescue error : IO::Error | HTTP::Server::ClientError
@@ -380,6 +377,17 @@ module Amber
         rescue error
           Log.error(exception: error) { "Response output raised while closing" }
           false
+        end
+
+        # RFC 9112 §9.3 permits reuse only after the parser's original body
+        # is complete, even when a handler has replaced request.body.
+        private def unread_body?(body : IO?) : Bool
+          case body
+          when Nil                       then false
+          when HTTP::FixedLengthContent then body.read_remaining > 0
+          when HTTP::ChunkedContent     then !body.closed?
+          else                               true
+          end
         end
 
         # `IO#skip_to_end` reads into a 32 KiB buffer on the stack. Kept out

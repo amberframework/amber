@@ -22,15 +22,23 @@ module Amber
     # are overridden, because Crystal 1.20 and 1.21 call
     # `process(input, output)` and Crystal 1.22 calls `process(io)`.
     class RequestProcessorWithDeadlines < HTTP::Server::RequestProcessor
+      @shutdown = HTTP1Shutdown.new
+
       def initialize(@app_handler : HTTP::Handler, @reaper : ConnectionReaper,
                      @request_slot_pool : RequestSlotPool? = nil,
                      @buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE)
         super(@app_handler)
       end
 
+      # Signals the live connections before the server stops its processor.
+      def close : Nil
+        @shutdown.request
+        super
+      end
+
       # Whether the server has asked its processor to stop (`HTTP::Server#close`).
       def closing? : Bool
-        @wants_close
+        @shutdown.requested?
       end
 
       # Crystal 1.22 and later.
@@ -78,7 +86,7 @@ module Amber
       # Amber's loop for one connection; stdlib's processor before Crystal 1.22.
       private def request_loop_for(handler : HTTP::Handler) : HTTP::Server::RequestProcessor
         {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
-          RequestLoop.new(handler, @request_slot_pool, @buffer_bytesize)
+          RequestLoop.new(handler, @request_slot_pool, @buffer_bytesize, shutdown: @shutdown)
         {% else %}
           HTTP::Server::RequestProcessor.new(handler)
         {% end %}

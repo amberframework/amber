@@ -50,8 +50,11 @@ module Amber
         # write, an HTTP/1.0 body without a declared length needs EOF.
         def prepare_connection_header : Nil
           return if headers_written? || @status.switching_protocols?
-          close_after_response if close_delimited?
+          close_after_response if @source.http1_closing? || close_delimited?
           if closes_connection?
+            # Removing the keep-alive option also removes the field it names
+            # (RFC 9110 §7.6.1), including any repeated parameter lines.
+            @headers.delete("Keep-Alive")
             @headers["Connection"] = final_connection_options
           elsif !keeps_alive?(@version, @headers)
             # Remember the options about to go on the wire, including a
@@ -83,7 +86,8 @@ module Amber
         # comma-separated token counts, so `Connection: close, keep-alive`
         # closes. Stdlib 1.22.0 to 1.22.2 compare the whole header value
         # instead, and kept such a connection open for another request. The
-        # tokens are compared in place, so a request allocates nothing here.
+        # tokens are compared in place. A single field needs no joined
+        # string. For repeated lines, HTTP::Headers joins the values first.
         # collar: none, shared by request and response framing; the close-token and keep-alive cases of request_loop_spec.cr drive it on every 1.22 release
         private def keeps_alive?(version : String, headers : HTTP::Headers) : Bool
           keeps_alive = version != "HTTP/1.0"

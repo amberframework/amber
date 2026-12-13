@@ -1,17 +1,25 @@
-# 0014. Decide HTTP/1.0 connection reuse when the response headers are written
+# 0014. Decide HTTP/1 connection reuse when the response headers are written
 
-Date: 2026-12-12. Pull request: (this pull request). Issue: #1696.
+Date: 2026-12-12. Pull request: #1883. Issue: #1696.
 
 ## What was chosen
-SlotOutput checks the framing immediately before Crystal writes the response headers. SlotResponse remembers a final response independently of the mutable headers. A body-bearing HTTP/1.0 response without a length sends a `close` option and ends the loop. When closure is required, Amber removes `keep-alive` and keeps the other field names the handler listed in `Connection` (RFC 9110 §7.6.1).
+SlotOutput checks framing and shutdown immediately before Crystal writes the response headers. SlotResponse remembers a final response independently of the mutable headers. An HTTP/1.0 body without a length needs EOF, so Amber sends `close`. When Amber forces closure, it removes the `keep-alive` option and its `Keep-Alive` fields while preserving the other field names the handler listed in `Connection` ([RFC 9110 §7.6.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.6.1)).
 
 ## Why
 A buffered response can acquire a length when the output closes. A flush can commit the same headers earlier, when only EOF can delimit the body. Crystal also resets the headers in `respond_with_status`. Remembering the decision lets the loop honor a client close across that reset and prevents a later header change from reopening a close-delimited connection.
 
+The handler may still consume the body after flushing. When the handler returns, the loop checks the original body before closing buffered output and again before reuse. An unread body ends reuse under [RFC 9112 §9.3](https://www.rfc-editor.org/rfc/rfc9112.html#section-9.3). Headers already sent remain intact.
+
+Shutdown can start inside a handler before it flushes. The server and each connection share a single atomic flag so the writer can observe that decision at the first header write, as recommended by [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112.html#section-9.6). A retained response holds the flag without retaining the server's handler or the connection through it.
+
 ## Evidence
+The shutdown examples in `spec/amber/server/rfc_9112_spec.cr` check before processing, inside the handler on either side of a flush, and on return with the body still buffered. They compare exact bytes, count dispatches, verify the input cursor and check deadline registration. The unread-body examples cover fixed lengths, incomplete EOF, the terminating chunk and an earlier flush.
+
 The HTTP/1.1 handler examples in `spec/amber/server/rfc_9112_spec.cr` change a close token before or after flush. Only a transmitted close prevents a second dispatch in those cases. The HTTP/1.0 examples in `spec/amber/server/rfc_9112_spec.cr` put a second request after a flushed response. They check the response bytes and handler calls for a missing length, a declared length, a buffered body and a bodyless status. The forced-close cases check both nominated fields and their options before and after the handler changes the committed headers. See RFC 9112 sections 6.3, 9.3 and 9.6.
 
 ## Rejected
+Waiting until the deadline handler returns would miss an explicit flush inside that handler. Storing a reference to the processor in a response would keep the handler reachable after retirement.
+
 Closing every HTTP/1.0 connection would discard valid keep-alive requests. Deciding after the handler returns would allow an earlier flush to advertise keep-alive on a response that requires EOF.
 
 ## What would change it

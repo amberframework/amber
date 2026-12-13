@@ -36,6 +36,27 @@ require "../../support/fragmented_request"
     end
 
     context "RFC 9112 §3.2 Host" do
+      {"", "Host: x\r\n"}.each do |fields|
+        it "allows zero or one Host field on HTTP/1.0 (#{fields.inspect})" do
+          calls = 0_u8
+          raw = "GET / HTTP/1.0\r\n#{fields}\r\n"
+          bytes = serve_request(raw + NEXT_REQUEST) { calls += 1_u8 }
+          calls.should eq 1
+          bytes.should eq "HTTP/1.0 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        end
+      end
+
+      {"Host: x\r\nhOsT: x", "Host: x\r\nHost: y", "Host: a b", "Host:"}.each do |fields|
+        it "refuses repeated or invalid Host on HTTP/1.0 (#{fields.inspect})" do
+          calls = 0_u8
+          raw = "GET / HTTP/1.0\r\n#{fields}\r\n\r\n"
+          bytes = serve_request(raw + NEXT_REQUEST) { calls += 1_u8 }
+          calls.should eq 0
+          bytes.should eq "HTTP/1.0 400 Bad Request\r\nContent-Type: text/plain\r\n" \
+                          "Content-Length: 16\r\nConnection: close\r\n\r\n400 Bad Request\n"
+        end
+      end
+
       it "accepts a single name, encoded name, address or bracketed literal and both port edges" do
         {"x", "ex%61mple.org", "x%41", "x:00065535", "127.0.0.1:0", "[::1]:65535", "[v1.a:b]"}.each do |host|
           serve_request("GET / HTTP/1.1\r\nhOsT: #{host}\r\n\r\n") { }.should start_with "HTTP/1.1 200 OK\r\n"
@@ -98,8 +119,7 @@ require "../../support/fragmented_request"
           context.response.print "body"
         end
         remaining.should eq UInt64::MAX
-        bytes.should start_with "HTTP/1.1 200 OK\r\n"
-        bytes.should end_with "\r\n\r\nbody"
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 4\r\n\r\nbody"
         calls.should eq 1
       end
 
@@ -123,8 +143,67 @@ require "../../support/fragmented_request"
             end
           end
           calls.should eq(read_last ? 2 : 1)
-          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * calls
+          option = read_last ? "keep-alive" : "close"
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: #{option}\r\nContent-Length: 0\r\n\r\n" * calls
         end
+      end
+
+      {6_u8, 7_u8}.each do |declared|
+        it "signals close after EOF leaves #{declared} declared bytes only partly read" do
+          raw = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: #{declared}\r\n\r\nhello"
+          calls = 0_u8
+          bytes = serve_request(raw) do |context|
+            calls += 1_u8
+            body = context.request.body.should be_a(Amber::Server::RetirableRequestBody)
+            fixed = body.wrapped_body.should be_a(HTTP::FixedLengthContent)
+            fixed.read_remaining.should eq declared
+            body.gets_to_end.should eq "hello"
+            fixed.read_remaining.should eq(declared - 5_u8)
+          end
+          calls.should eq 1
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      {false, true}.each do |read_final_chunk|
+        it "announces closure until the final chunk is consumed (complete: #{read_final_chunk})" do
+          raw = "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n0\r\n\r\n"
+          calls = 0_u8
+          bytes = serve_request(raw + NEXT_REQUEST) do |context|
+            calls += 1_u8
+            if calls == 1
+              body = context.request.body.should be_a(Amber::Server::RetirableRequestBody)
+              body.closed?.should be_false
+              body.read_byte.should eq 'a'.ord.to_u8
+              body.closed?.should be_false
+              body.read_byte.should be_nil if read_final_chunk
+              body.closed?.should eq read_final_chunk
+            end
+          end
+          calls.should eq(read_final_chunk ? 2 : 1)
+          option = read_final_chunk ? "keep-alive" : "close"
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: #{option}\r\nContent-Length: 0\r\n\r\n" * calls
+        end
+      end
+
+      it "preserves an earlier flush but stops at the first unread byte after the handler returns" do
+        head = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\n\r\n"
+        input = IO::Memory.new(head + "a" + NEXT_REQUEST)
+        output = IO::Memory.new
+        committed = ""
+        calls = 0_u8
+        processor = Amber::Server::RequestLoop.new do |context|
+          calls += 1_u8
+          context.response.content_length = 1
+          context.response.print "x"
+          context.response.flush
+          committed = output.to_s
+        end
+        processor.process(input, output)
+        calls.should eq 1
+        committed.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 1\r\n\r\nx"
+        output.to_s.should eq committed
+        input.pos.should eq head.bytesize
       end
 
       {"", "-1", "+1", "1 ", "1x", "\v1", "\f1", "\r1", "1, 1", "1, 2", "1\r\nContent-Length: 2", "18446744073709551616"}.each do |length|
@@ -371,6 +450,8 @@ require "../../support/fragmented_request"
             response = context.response
             response.headers["Connection"] = "X-Hop,\tKeEp-AlIvE, closex"
             response.headers.add("Connection", "keep-alivex, X-Tail")
+            response.headers["Keep-Alive"] = "timeout=5"
+            response.headers.add("Keep-Alive", "max=2")
             response.headers["X-Hop"] = "one"
             response.headers["X-Tail"] = "two"
             response.content_length = 1 if context.request.version == "HTTP/1.1"
@@ -386,6 +467,7 @@ require "../../support/fragmented_request"
           bytes = output.to_s
           bytes.should eq committed
           bytes.should contain "\r\nConnection: close, X-Hop, closex, keep-alivex, X-Tail\r\n"
+          bytes.should_not contain "\r\nKeep-Alive:"
           bytes.should contain "\r\nX-Hop: one\r\n"
           bytes.should contain "\r\nX-Tail: two\r\n"
           bytes.should end_with "\r\n\r\nx"
@@ -437,6 +519,68 @@ require "../../support/fragmented_request"
     end
   end
 
+  describe "RFC 9112 §9.6 shutdown at the first header write" do
+    {false, true}.each do |deadlines|
+      it "sends close when the handler flushes after shutdown (deadlines: #{deadlines})" do
+        input = IO::Memory.new(NEXT_REQUEST * 2)
+        output = IO::Memory.new
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+        handler = HTTP::LogHandler.new
+        processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper) : Amber::Server::RequestLoop.new(handler)
+        calls = 0_u8
+        buffered = false
+        registered_at_flush = false
+        queued_at_flush = false
+        committed = ""
+        handler.next = ->(context : HTTP::Server::Context) : Nil do
+          calls += 1_u8
+          response = context.response
+          response.headers["Connection"] = "X-Hop, Keep-Alive"
+          response.headers.add("Connection", "X-Tail")
+          response.headers["Keep-Alive"] = "timeout=5"
+          response.headers["X-Hop"] = "one"
+          response.headers["X-Tail"] = "two"
+          response.content_length = 1
+          response.print "x"
+          processor.close
+          buffered = output.size.zero?
+          response.flush
+          committed = output.to_s
+          registered_at_flush = reaper.connection_count == 1
+          queued_at_flush = input.pos == NEXT_REQUEST.bytesize
+        end
+        reaper.connection_count.should eq 0
+        input.pos.should eq 0
+        processor.process(input, output)
+        buffered.should be_true
+        registered_at_flush.should eq deadlines
+        queued_at_flush.should be_true
+        calls.should eq 1
+        committed.should eq "HTTP/1.1 200 OK\r\nConnection: close, X-Hop, X-Tail\r\n" \
+                            "X-Hop: one\r\nX-Tail: two\r\nContent-Length: 1\r\n\r\nx"
+        output.to_s.should eq committed
+        input.pos.should eq NEXT_REQUEST.bytesize
+        reaper.connection_count.should eq 0
+      end
+
+      it "leaves the first request unread when shutdown precedes processing (deadlines: #{deadlines})" do
+        input = IO::Memory.new(NEXT_REQUEST)
+        output = IO::Memory.new
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+        handler = HTTP::LogHandler.new
+        processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper) : Amber::Server::RequestLoop.new(handler)
+        calls = 0_u8
+        handler.next = ->(_context : HTTP::Server::Context) : Nil { calls += 1_u8 }
+        processor.close
+        processor.process(input, output)
+        calls.should eq 0
+        input.pos.should eq 0
+        output.to_s.should eq ""
+        reaper.connection_count.should eq 0
+      end
+    end
+  end
+
   describe Amber::Server::RequestProcessorWithDeadlines do
     # RFC 9110 §7.6.1 applies to the final response as well as persistent ones.
     {false, true}.each do |flushed|
@@ -456,6 +600,7 @@ require "../../support/fragmented_request"
           response = context.response
           response.headers["Connection"] = "X-Hop, KeEp-AlIvE"
           response.headers.add("Connection", "X-Tail")
+          response.headers["Keep-Alive"] = "timeout=5"
           response.headers["X-Hop"] = "one"
           response.headers["X-Tail"] = "two"
           response.content_length = 1
@@ -481,7 +626,7 @@ require "../../support/fragmented_request"
         reaper.connection_count.should eq 0
         tail = "X-Hop: one\r\nX-Tail: two\r\nContent-Length: 1\r\n\r\nx"
         if flushed
-          at_shutdown.should eq "HTTP/1.1 200 OK\r\nConnection: X-Hop, KeEp-AlIvE\r\nConnection: X-Tail\r\n" + tail
+          at_shutdown.should eq "HTTP/1.1 200 OK\r\nConnection: X-Hop, KeEp-AlIvE\r\nConnection: X-Tail\r\nKeep-Alive: timeout=5\r\n" + tail
           output.to_s.should eq at_shutdown
         else
           at_shutdown.should eq ""

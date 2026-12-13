@@ -24,12 +24,14 @@ describe FragmentedRequest do
 
   it "refuses a first fragment one byte longer than the available input" do
     FragmentedRequest.new("x", 1_u8).peek.should eq "x".to_slice
-    expect_raises(ArgumentError, "First fragment exceeds request size") do
+    past_end = expect_raises(ArgumentError) do
       FragmentedRequest.new("x", 2_u8)
     end
-    expect_raises(ArgumentError, "First fragment exceeds request size") do
+    past_end.message.should eq "First fragment exceeds request size"
+    empty = expect_raises(ArgumentError) do
       FragmentedRequest.new("", 1_u8)
     end
+    empty.message.should eq "First fragment exceeds request size"
   end
 end
 
