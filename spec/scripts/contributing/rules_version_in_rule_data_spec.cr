@@ -4,8 +4,8 @@ require "../../../scripts/contributing/rules_version_in_rule_data"
 
 describe Contributing::RulesVersionInRuleData do
   it "reads the top-level rules_version, not a rule's indented one" do
-    data = "pack: amber/review\nrules_version: 7 # bumped\nrules:\n  - id: x\n    rules_version: 3\n"
-    Contributing::RulesVersionInRuleData.new(data).rules_version.should eq 7
+    rule_text = "pack: amber/review\nrules_version: 7 # bumped\nrules:\n  - id: x\n    rules_version: 3\n"
+    Contributing::RulesVersionInRuleData.new(rule_text).rules_version.should eq 7
   end
 
   it "accepts version zero in both sources and rejects its negative predecessor" do

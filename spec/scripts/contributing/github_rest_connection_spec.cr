@@ -39,3 +39,10 @@ describe Contributing::GithubRestConnection do
     end
   end
 end
+
+describe Contributing::Github::AssigneeRequest do
+  it "encodes the GitHub assignees array for assignment and removal" do
+    request = Contributing::Github::AssigneeRequest.new("caller-lead")
+    request.to_json.should eq %({"assignees":["caller-lead"]})
+  end
+end

@@ -2,6 +2,7 @@ require "http/client"
 require "json"
 require "uri"
 require "./github_connection"
+require "./github/assignee_request"
 require "./github_request_failed"
 
 module Contributing
@@ -76,13 +77,13 @@ module Contributing
     end
 
     def add_assignee(number : UInt32, login : String) : Bool
-      response_body = request("POST", "#{repository_path}/issues/#{number}/assignees", {assignees: [login]}.to_json).body
+      response_body = request("POST", "#{repository_path}/issues/#{number}/assignees", Github::AssigneeRequest.new(login).to_json).body
       Github::Issue.from_json(response_body).assigned_to?(login)
     end
 
     # Uses the deletion response as the source of truth for label cleanup.
     def remove_assignee(number : UInt32, login : String) : Array(String)
-      response = request("DELETE", "#{repository_path}/issues/#{number}/assignees", {assignees: [login]}.to_json)
+      response = request("DELETE", "#{repository_path}/issues/#{number}/assignees", Github::AssigneeRequest.new(login).to_json)
       Github::Issue.from_json(response.body).list_of_assignee_logins
     end
 

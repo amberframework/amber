@@ -235,3 +235,88 @@ describe "caller stale claims" do
     connection.issue(12).has_label?("in progress").should be_false
   end
 end
+
+private def run_scheduled_handoff(connection : ContributingSpec::FakeGithubConnection, expected_output : String, fails : Bool = false) : Nil
+  output = IO::Memory.new
+  policy = Contributing::RepositoryPolicy.new("main", "claimed", "none")
+  sweep = Contributing::RemindOrReleaseStaleClaims.new(connection, now, output, policy)
+  File.tempfile("contributor-output") do |file|
+    if fails
+      expect_raises(Contributing::CheckError, "Could not review the claims on #12") do
+        sweep.perform_and_record(file.path)
+      end
+      connection.failing_status_codes_by_issue_number.delete(12_u32)
+    else
+      sweep.perform_and_record(file.path)
+    end
+    recorded = File.read(file.path)
+    recorded.should eq "released_issues=#{expected_output}\n"
+    numbers = Contributing::RefreshLinkedPullRequests.issue_numbers_from_output(recorded.chomp.lchop("released_issues="))
+    Contributing::RefreshLinkedPullRequests.new(policy, __DIR__, numbers, "example/caller", connection, "https://example.org", output).perform
+  ensure
+    file.delete
+  end
+end
+
+private def add_scheduled_request(connection : ContributingSpec::FakeGithubConnection, number : UInt32) : Nil
+  connection.pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
+    number: number, user: Contributing::Github::User.new("holder"), body: "Closes ##{number}",
+    head: Contributing::Github::CommitRef.new("work", "head-#{number}"), base: Contributing::Github::CommitRef.new("main", "base"),
+  )
+end
+
+private def check_scheduled_writes(connection : ContributingSpec::FakeGithubConnection, numbers : Array(UInt32)) : Nil
+  expected = [] of {String, String, Contributing::GateState}
+  numbers.each do |number|
+    head = "head-#{number}"
+    expected << {head, "contributor-process/issue-linked", Contributing::GateState::Pending}
+    expected << {head, "contributor-process/issue-claimed", Contributing::GateState::Pending}
+    expected << {head, "contributor-process/issue-linked", Contributing::GateState::Success}
+    expected << {head, "contributor-process/issue-claimed", Contributing::GateState::Failure}
+  end
+  connection.list_of_statuses.map { |entry| {entry[0], entry[1].context, entry[1].state} }.should eq expected
+end
+
+describe "scheduled release handoff" do
+  it "writes and consumes two releases through the actual output file" do
+    connection = connection_with_claim(14)
+    connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["holder"], list_of_label_names: ["claimed"])
+    [12_u32, 13_u32].each do |number|
+      connection.timeline_events_by_number[number] << question_event(7)
+      add_scheduled_request(connection, number)
+    end
+    run_scheduled_handoff(connection, "12,13")
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(13).list_of_assignee_logins.should be_empty
+    connection.list_of_branches_read.should eq ["main"]
+    check_scheduled_writes(connection, [12_u32, 13_u32])
+  end
+
+  it "writes an uncertain release despite the exception and rechecks it after API recovery" do
+    connection = connection_with_claim(14)
+    connection.timeline_events_by_number[12_u32] << question_event(7)
+    connection.lose_removal_response = true
+    connection.failing_status_codes_by_issue_number[12_u32] = 502
+    add_scheduled_request(connection, 12)
+    run_scheduled_handoff(connection, "12", fails: true)
+    check_scheduled_writes(connection, [12_u32])
+    connection.issue(12).has_label?("claimed").should be_true
+  end
+
+  it "writes an empty value for no releases and leaves all heads alone" do
+    connection = connection_with_claim(1)
+    add_scheduled_request(connection, 12)
+    run_scheduled_handoff(connection, "")
+    connection.list_of_branches_read.should be_empty
+    connection.list_of_statuses.should be_empty
+  end
+
+  it "accepts the two positive edges once and rejects bad entries before refreshing" do
+    Contributing::RefreshLinkedPullRequests.issue_numbers_from_output("1,4294967295,1").should eq [1_u32, 4_294_967_295_u32]
+    ["0", "-1", "4294967296", "1,", "1,,2", "invalid"].each do |released|
+      expect_raises(Contributing::CheckError, "Expected released issue numbers from 1 to 4294967295.") do
+        Contributing::RefreshLinkedPullRequests.issue_numbers_from_output(released)
+      end
+    end
+  end
+end

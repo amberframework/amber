@@ -138,19 +138,16 @@ when "set-statuses-from-run"
   write_summary(summary)
 when "sweep-claims"
   sweep = Contributing::RemindOrReleaseStaleClaims.new(connection, Time.utc, STDOUT, policy)
-  begin
+  if output_path = ENV["GITHUB_OUTPUT"]?
+    sweep.perform_and_record(output_path)
+  else
     sweep.perform
-  ensure
-    if output_path = ENV["GITHUB_OUTPUT"]?
-      affected = sweep.list_of_issues_to_refresh.join(',')
-      File.write(output_path, "released_issues=#{affected}\n", mode: "a") unless dry_run
-    end
   end
 when "refresh-claims"
   list_of_issue_numbers = if issue = event.issue
                             [issue.number]
                           elsif released = ENV["RELEASED_ISSUES"]?
-                            released.split(',', remove_empty: true).map(&.to_u32)
+                            Contributing::RefreshLinkedPullRequests.issue_numbers_from_output(released)
                           else
                             abort "refresh-claims needs an issue event or released issue numbers"
                           end

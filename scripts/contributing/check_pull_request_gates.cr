@@ -109,15 +109,23 @@ module Contributing
       evaluate_head(pull_request, @connection.list_of_open_pull_requests_to(@policy.branch))
     end
 
-    # A batch owns its initial list only while the selected request stays
-    # open on the same head. Return false before writing anything on drift.
+    # Reread each sibling whose verdict counts. Four live requests already
+    # establish the shared-head refusal. On drift, regroup before any writes.
     def refresh_current_head?(list_of_siblings : Array(Github::PullRequest)) : Bool
       expected = @pull_request_in_event
       return false unless expected
       current = @connection.pull_request(@pull_request_number)
       return false unless judges?(current) && expected.head.sha == current.head.sha
+      list_of_live_siblings = [] of Github::PullRequest
+      list_of_siblings.each do |sibling|
+        next if sibling.number == current.number
+        live = @connection.pull_request(sibling.number)
+        return false unless judges?(live) && live.head.sha == current.head.sha
+        list_of_live_siblings << live
+        break if list_of_live_siblings.size == MAXIMUM_PULL_REQUESTS_ON_ONE_HEAD
+      end
       mark_every_status_pending(current.head.sha)
-      evaluate_head(current, list_of_siblings)
+      evaluate_head(current, list_of_live_siblings)
       true
     end
 

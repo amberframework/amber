@@ -225,7 +225,7 @@ describe Contributing::RefreshLinkedPullRequests do
     connection.list_of_branches_read.should be_empty
     refresh_caller(connection, [12_u32, 12_u32])
     connection.list_of_branches_read.should eq ["main"]
-    connection.list_of_pull_requests_read.should eq [2_u32, 5_u32]
+    connection.list_of_pull_requests_read.should eq [2_u32, 1_u32, 3_u32, 5_u32]
     connection.list_of_statuses.map(&.[0]).should eq ["shared", "shared", "shared", "shared", "second", "second", "second", "second"]
     connection.list_of_statuses[3][1].state.should eq Contributing::GateState::Failure
     connection.list_of_statuses[3][1].summary.should contain "#1 has the same head"
@@ -259,12 +259,12 @@ describe Contributing::RefreshLinkedPullRequests do
     connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
     add_caller_request(connection, 1, 12, "pair")
     add_caller_request(connection, 2, 12, "pair")
-    connection.remaining_requests = 34_u32
+    connection.remaining_requests = 35_u32
     expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2. Comment /recheck on each after recovery.") do
       refresh_caller(connection, [12_u32])
     end
     connection.list_of_statuses.should be_empty
-    connection.remaining_requests = 35_u32
+    connection.remaining_requests = 36_u32
     connection.failing_status_codes_by_issue_number[12_u32] = 502
     connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
     add_caller_request(connection, 3, 13, "other")
@@ -273,6 +273,26 @@ describe Contributing::RefreshLinkedPullRequests do
     end
     connection.list_of_statuses.last[0].should eq "other"
     connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+  end
+
+  it "accounts for the third live read and refuses four live requests before looking up their issues" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
+    [1_u32, 2_u32, 3_u32].each { |number| add_caller_request(connection, number, 12, "shared") }
+    connection.remaining_requests = 36_u32
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2, 3. Comment /recheck on each after recovery.") do
+      refresh_caller(connection, [12_u32])
+    end
+    connection.list_of_pull_requests_read.should be_empty
+    connection.remaining_requests = 37_u32
+    refresh_caller(connection, [12_u32])
+    connection.list_of_pull_requests_read.should eq [1_u32, 2_u32, 3_u32]
+    connection.list_of_issue_numbers_read.size.should eq 3
+    add_caller_request(connection, 4, 12, "shared")
+    refresh_caller(connection, [12_u32])
+    connection.list_of_pull_requests_read.last(4).should eq [1_u32, 2_u32, 3_u32, 4_u32]
+    connection.list_of_statuses.last[1].summary.should contain "More than 3 open pull requests"
+    connection.list_of_issue_numbers_read.size.should eq 3
   end
 
   it "starts at 35 remaining requests, refuses 34 or a missing allowance, and resumes when replenished" do

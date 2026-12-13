@@ -6,7 +6,7 @@ require "../../../scripts/contributing/refresh_linked_pull_requests"
 class ContributingSpec::CallerWithMovingHead < ContributingSpec::FakeGithubConnection
   property? fail_second_listing : Bool = false
 
-  def initialize(@next_head : String, @next_state : String = "open", @next_branch : String = "main")
+  def initialize(@next_head : String, @next_state : String = "open", @next_branch : String = "main", @moving_number : UInt32 = 1_u32)
   end
 
   def list_of_open_pull_requests_to(branch_name : String) : Array(Contributing::Github::PullRequest)
@@ -29,7 +29,7 @@ class ContributingSpec::CallerWithMovingHead < ContributingSpec::FakeGithubConne
 
   def pull_request(number : UInt32) : Contributing::Github::PullRequest
     self.remaining_requests -= 1_u32
-    if number == 1
+    if number == @moving_number
       pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
         number: number,
         user: Contributing::Github::User.new("alice"),
@@ -137,6 +137,30 @@ describe "refresh during a change of head" do
     connection.list_of_statuses[3][1].state.should eq Contributing::GateState::Failure
     connection.list_of_statuses.last[0].should eq "original"
     connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+  end
+
+  it "rechecks the first holder when its nonrepresentative sibling moves, closes or retargets" do
+    [
+      ContributingSpec::CallerWithMovingHead.new("moved", moving_number: 2),
+      ContributingSpec::CallerWithMovingHead.new("original", "closed", moving_number: 2),
+      ContributingSpec::CallerWithMovingHead.new("original", "open", "other", 2),
+    ].each do |connection|
+      prepare_shared_head(connection)
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"])
+      connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13)
+      refresh_moving_head(connection)
+      connection.list_of_branches_read.should eq ["main", "main"]
+      connection.list_of_pull_requests_read.first(2).should eq [1_u32, 2_u32]
+      connection.list_of_statuses[3][0].should eq "original"
+      connection.list_of_statuses[3][1].state.should eq Contributing::GateState::Success
+      if connection.pull_requests_by_number[2_u32].head.sha == "moved"
+        connection.list_of_statuses.size.should eq 8
+        connection.list_of_statuses.last[0].should eq "moved"
+        connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+      else
+        connection.list_of_statuses.size.should eq 4
+      end
+    end
   end
 
   it "finishes the original sibling when the selected request closes or changes target" do

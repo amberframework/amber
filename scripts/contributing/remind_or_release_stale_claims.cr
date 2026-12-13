@@ -28,6 +28,13 @@ module Contributing
     def initialize(@connection : GithubConnection, @now : Time, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
+    # Publishes the handoff even when a later read failed after a release.
+    def perform_and_record(output_path : String) : Nil
+      perform
+    ensure
+      File.write(output_path, "released_issues=#{list_of_issues_to_refresh.join(',')}\n", mode: "a")
+    end
+
     # Reviews every claim, then raises `CheckError` naming the issues GitHub
     # gave no usable answer for, so one bad answer neither stops the rest nor
     # goes unseen.

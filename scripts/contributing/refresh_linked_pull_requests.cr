@@ -3,9 +3,20 @@ require "./check_pull_request_gates"
 module Contributing
   # Rechecks only issues affected by a claim command, assignment or sweep.
   class RefreshLinkedPullRequests
-    # One live PR read, two pending and two final writes, and up to ten
-    # issue reads for each of three PRs sharing the head.
+    # Budget for four status writes, thirty issue reads and the first PR.
+    # Two or three PRs add live reads. Four live PRs refuse before issue reads.
     REQUESTS_PER_HEAD = 35_u8
+
+    # Decodes the scheduled sweep's comma-separated output. An empty sweep
+    # needs no PR listing. Invalid or truncated entries stop the batch.
+    def self.issue_numbers_from_output(released : String) : Array(UInt32)
+      return [] of UInt32 if released.empty?
+      released.split(',').map do |entry|
+        number = entry.to_u32?
+        raise CheckError.new("Expected released issue numbers from 1 to 4294967295.") unless number && number > 0
+        number
+      end.uniq!
+    end
 
     # Takes the same trusted policy and connection as the recorded-run writer.
     def initialize(@policy : RepositoryPolicy, @directory : String, @list_of_issue_numbers : Array(UInt32), @repository : String, @connection : GithubConnection, @run_url : String, @output : IO)
@@ -52,8 +63,13 @@ module Contributing
       list_of_open_requests.group_by(&.head.sha).each_value do |requests|
         request = requests.find { |candidate| affected.call(candidate) }
         next unless request
-        if @connection.remaining_requests < REQUESTS_PER_HEAD
-          @output.puts "##{request.number}: fewer than #{REQUESTS_PER_HEAD} API requests remain."
+        needed = case requests.size
+                 when 2 then 36_u8
+                 when 3 then 37_u8
+                 else        REQUESTS_PER_HEAD
+                 end
+        if @connection.remaining_requests < needed
+          @output.puts "##{request.number}: fewer than #{needed} API requests remain."
           requests.each { |sibling| list_of_failures << sibling.number }
           next
         end
