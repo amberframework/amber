@@ -8,6 +8,7 @@ module Amber::Support
   module AcceptHeader
     # Adds Accept to Vary for representation and route selection (RFC 9110
     # section 12.5.5). Preserves any existing fields, spelling and wildcard.
+    # collar: none, Internal module called from Pipeline and Responders. accept_spec.cr drives this method directly and pipeline_spec.cr checks its HTTP output.
     def self.vary_by_accept(headers : HTTP::Headers) : Nil
       if vary = headers["Vary"]?
         vary.split(',') do |field|

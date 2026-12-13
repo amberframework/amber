@@ -16,6 +16,19 @@ end
 
 module Amber::Controller
   describe Helpers::Responders::Content do
+    it "selects the single declaration when Accept is missing" do
+      content = Helpers::Responders::Content.new(nil)
+      content.html("x")
+      content.type.should eq "text/html"
+      content.body.should eq "x"
+    end
+
+    it "rejects a response with zero formats" do
+      empty = Helpers::Responders::Content.new(nil)
+      failure = expect_raises(Exception, "You must define at least one response_type.") { empty.body }
+      failure.message.should eq "You must define at least one response_type."
+    end
+
     it "preserves first declaration order when a response type is overwritten" do
       content = Helpers::Responders::Content.new("*/*")
       content.json("first")

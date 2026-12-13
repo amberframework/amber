@@ -258,6 +258,7 @@ module Amber
 
       # Evaluates preconditions in RFC 9110 section 13.2.2 order before
       # opening a representation. The inherited handler emits a weak ETag.
+      # collar: none, HTTP::StaticFileHandler dispatches this override from #call. static_spec.cr exercises the inherited path.
       private def serve_file_with_cache(context : HTTP::Server::Context, file_info : ::File::Info, file_path : Path) : Nil
         modified = file_info.modification_time
         response = context.response
@@ -272,6 +273,7 @@ module Amber
         end
       end
 
+      # collar: none, Called by the inherited file dispatch. The If-Match and date cases in static_spec.cr drive both outcomes through #call.
       private def precondition_failed?(request : HTTP::Request, tag : String, modified : Time) : Bool
         if tags = request.if_match
           return !tags.any? { |candidate| candidate == "*" || (candidate == tag && !tag.starts_with?("W/")) }
@@ -281,6 +283,7 @@ module Amber
         modified.to_unix > date.to_unix
       end
 
+      # collar: none, Called by the inherited file dispatch. static_spec.cr exercises 304 and 200 through #call.
       private def not_modified?(request : HTTP::Request, tag : String, modified : Time) : Bool
         if tags = request.if_none_match
           opaque = tag.lchop("W/")
@@ -296,6 +299,7 @@ module Amber
 
       # Pass only satisfiable ranges to the standard library. Keep its 400
       # for malformed byte syntax and 416 for a fully unsatisfiable set.
+      # collar: none, Called during inherited static serving. static_spec.cr drives #call for full, partial and unsatisfiable responses.
       private def serve_file(context : HTTP::Server::Context, file_info : ::File::Info, file_path : Path, original_file_path : Path, last_modified : Time) : Nil
         headers = context.request.headers
         original = headers["Range"]?
@@ -314,6 +318,7 @@ module Amber
       end
 
       # RFC 9110 section 13.1.5 requires an exact date or a strong tag.
+      # collar: none, Reached through the inherited handler. static_spec.cr drives matching and stale If-Range cases through #call.
       private def matches_range_validator?(context : HTTP::Server::Context, modified : Time) : Bool
         return true unless value = context.request.headers["If-Range"]?
         return false if value.starts_with?("W/")
@@ -322,6 +327,7 @@ module Amber
         modified.to_unix == date.to_unix
       end
 
+      # collar: none, Reached through the inherited handler. static_spec.cr exercises mixed and wholly unsatisfiable sets through #call.
       private def applicable_range(context : HTTP::Server::Context, original : String, file_info : ::File::Info, modified : Time) : String?
         return nil unless context.request.request_line_method == "GET"
         return nil unless matches_range_validator?(context, modified)

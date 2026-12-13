@@ -387,6 +387,11 @@ describe "request parameter limits, at the limit and one unit past it" do
   end
 
   describe "max_form_body_bytes" do
+    it "accepts a zero-byte form without creating parameters" do
+      limits = limits_with(&.max_form_body_bytes = 16)
+      form_request("", limits).params.form_params.should be_empty
+    end
+
     config = limits_with(&.max_form_body_bytes = 16)
     at_limit = "a=" + "x" * 14
     one_past = "a=" + "x" * 15
@@ -491,6 +496,17 @@ describe "request parameter limits, at the limit and one unit past it" do
     config = limits_with(&.max_document_body_bytes = 16)
     json_at_limit = %({"a":"12345678"})
     json_one_past = %({"a":"123456789"})
+
+    it "applies the exact document limit without Content-Length (RFC 9110 section 15.5.14)" do
+      accepted = json_request(json_at_limit, config)
+      accepted.headers.delete("Content-Length")
+      accepted.params["a"]?.should eq "12345678"
+      refused = json_request(json_one_past, config)
+      refused.headers.delete("Content-Length")
+      error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { refused.params["a"]? }
+      error.status_code.should eq 400
+      error.message.should eq "Request parameters exceed the max_document_body_bytes limit of 16."
+    end
 
     it "accepts a 16-byte JSON body and rejects a 17-byte one through ParserRegistry.parse_request" do
       json_at_limit.bytesize.should eq 16

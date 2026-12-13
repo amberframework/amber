@@ -277,6 +277,7 @@ module Amber::Controller::Helpers
       accept unless accept.nil? || accept.empty?
     end
 
+    # collar: none, Protected helper called from controller actions. respond_with_spec.cr drives the HTML-first and 406 cases through ResponsesController.
     protected def respond_with(status_code = 200, &block)
       extension = extension_request_type
       Amber::Support::AcceptHeader.vary_by_accept(context.response.headers) unless extension

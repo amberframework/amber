@@ -34,6 +34,29 @@ private def method_case_pipeline : Amber::Pipe::Pipeline
 end
 
 module Amber::Pipe
+  describe "routable method boundaries (RFC 9110 section 9.1)" do
+    it "matches the first and last uppercase ASCII letters" do
+      router = Amber::Router::Router.new
+      handler = ->(_context : HTTP::Server::Context) { }
+      router.add(Amber::Route.new("a", "/m", handler))
+      router.add(Amber::Route.new("z", "/m", handler))
+      ["A", "Z"].each do |method|
+        router.match_by_request(HTTP::Request.new(method, "/m")).found?.should be_true
+      end
+    end
+
+    it "answers 404 for an empty override and the characters outside A through Z" do
+      pipeline = method_case_pipeline
+      ["", "@", "["].each do |method|
+        headers = HTTP::Headers{"X-HTTP-Method-Override" => method}
+        request = HTTP::Request.new("POST", "/method_case/account", headers)
+        response = create_request_and_return_io(pipeline, request)
+        response.status_code.should eq 404
+        response.headers["Allow"]?.should be_nil
+      end
+    end
+  end
+
   describe "request method case" do
     %w(delete Delete dELETE post Post put Put patch Patch).each do |method|
       it "does not run a mutating action for the method `#{method}` sent without a CSRF token" do

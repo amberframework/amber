@@ -6,7 +6,7 @@ module Amber::Router::Constraints
       context "at the boundary: positive weights (RFC 9110 section 12.4.2)" do
         it "allows 0.001 and 1" do
           constraint = Accept.new("application/json")
-          ["0.001", "1"].each do |weight|
+          ["0.001", "1", "1.001"].each do |weight|
             request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/json;q=#{weight}"})
             constraint.matches?(request).should be_true
           end

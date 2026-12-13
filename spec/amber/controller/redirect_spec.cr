@@ -32,6 +32,17 @@ module Amber::Controller::Helpers
         end
       end
 
+      it "keeps a long location intact and rejects an embedded line break" do
+        controller = build_controller
+        path = "/" + "a" * 4_096
+        Redirector.new(path).redirect(controller)
+        assert_expected_response?(controller, path, 302)
+        failure = expect_raises(ArgumentError) do
+          Redirector.new("/first\r\nsecond").redirect(build_controller)
+        end
+        failure.message.should eq "Header content contains invalid character '\\r'"
+      end
+
       it "redirects to location" do
         controller = build_controller
         redirector = Redirector.new("/some_path")

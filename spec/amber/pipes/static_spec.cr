@@ -353,6 +353,37 @@ module Amber
         end
       end
 
+      describe "#call" do
+        it "serves the selected file through the inherited dispatch" do
+          request = HTTP::Request.new("GET", "/index.html")
+          response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+          response.status_code.should eq 200
+          response.headers["ETag"]?.should_not be_nil
+        end
+
+        context "at the boundary: a matching precondition" do
+          it "serves the first byte" do
+            headers = HTTP::Headers{"If-Match" => "*", "Range" => "bytes=0-0"}
+            request = HTTP::Request.new("GET", "/index.html", headers)
+            response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            response.status_code.should eq 206
+            response.body.bytesize.should eq 1
+            request.headers["Range"].should eq "bytes=0-0"
+          end
+        end
+
+        context "just past the boundary: a stale precondition" do
+          it "refuses the request before applying Range" do
+            headers = HTTP::Headers{"If-Match" => %("other"), "Range" => "bytes=0-0"}
+            request = HTTP::Request.new("GET", "/index.html", headers)
+            response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            response.status_code.should eq 412
+            response.headers["Content-Range"]?.should be_nil
+            response.body.should eq ""
+          end
+        end
+      end
+
       describe "static preconditions and validators" do
         fetch = ->(headers : HTTP::Headers) do
           filename = "rfc-9110-validators.txt"
