@@ -174,7 +174,7 @@ on:
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@5ebfce9b5883a502ca5f573d479e92987e853504
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@901a6159b7431f5579f4ee37ca2841236256d8f8
     with: {default_branch: main}
 ```
 
@@ -191,7 +191,7 @@ on:
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@5ebfce9b5883a502ca5f573d479e92987e853504
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@901a6159b7431f5579f4ee37ca2841236256d8f8
     with: {default_branch: main}
 ```
 
@@ -209,9 +209,15 @@ Set these inputs identically on both jobs.
 
 The description check uses `.github/pull_request_template.md` and `docs/contributing/review_rules.yml`. The author check uses the rules, `SECURITY.md`, and `MAINTAINERS.md`. Approval uses the latter two files. Supply the same sections and tables as Amber for each enabled check. Missing required files stop the run. Without a maintainer list only holders can release their claims.
 
-For project updates, set `project_number` on **apply** to a quoted integer from `1` through `2147483647` and add `secrets: {project_token: "${{ secrets.CONTRIBUTOR_PROJECT_TOKEN }}"}` to that job. The token needs read access to issues and pull requests and write access to the owner's project. With the default `none`, the job makes zero project requests. Configure project membership with the project's auto-add rules. An open issue becomes Claimed when assigned or marked with the configured claim label. A label without an assignee reserves the issue until a maintainer resolves it. A matching ready PR by a holder moves the card to In review. Closing the issue moves it to Done. A draft or unmerged close returns the card to Claimed while assigned. Reopening an issue recalculates its status. Blocked and archived cards stay as they are. The daily run repairs missed updates.
+For project updates, set `project_number` on **apply** to a quoted integer from `1` through `2147483647` and add `secrets: {project_token: "${{ secrets.CONTRIBUTOR_PROJECT_TOKEN }}"}` to that job. The token needs read access to issues and pull requests and write access to the owner's project. With the default `none`, the job makes zero project requests. Configure project membership with the project's auto-add rules.
 
-After installation, verify the writer on a fresh PR. Check that an unclaimed link fails and that claiming and rechecking makes it pass. Require both `contributor-process/issue-linked` and `contributor-process/issue-claimed` in the target branch rules alongside existing checks. Requiring only the recorder checks the upload. The writer starts handling runs once its file is on the default branch.
+Create a single-select field called `Status` with the exact options `Ready`, `Claimed`, `In review`, and `Done`. An optional `Blocked` status preserves manual holds. The workflow replaces other custom statuses on active issue cards with the calculated status. It preserves archived cards. It reads 50 cards per page and checks each required nested list for completeness before writing. More than 100 assignees or linked PRs on an assigned open issue, or more than 100 labels on an unassigned open issue, stops reconciliation with an error.
+
+An open issue becomes Claimed when assigned or marked with the configured claim label. A label without an assignee reserves the issue until a maintainer resolves it. A matching ready PR by a holder moves the card to In review. Closing the issue moves it to Done. A draft or unmerged close returns the card to Claimed while assigned. Reopening an issue recalculates its status. Blocked and archived cards stay as they are. The daily run repairs missed updates.
+
+Once the writer is on the default branch, verify both `contributor-process/issue-linked` and `contributor-process/issue-claimed` on a fresh PR. Link an unassigned issue, claim it, release it, and reassign it. Confirm ownership fails, passes, fails and then reflects the new holder without a new push. The writer refreshes affected PRs after claim commands, manual assignments, closure and reopening. The daily sweep rechecks linked heads. Use `/recheck` for immediate recovery.
+
+The recorder reports upload success. The writer publishes the issue checks separately. Review both on every PR. The two files leave branch rules unchanged. Before making statuses mandatory, meet [decision 0001's requirements](../docs/decisions/0001-contributor-process-statuses-are-set-from-v2-dev.md) for the expected source, comparison and API budget. Keep existing branch checks in place.
 
 ## Decisions
 
