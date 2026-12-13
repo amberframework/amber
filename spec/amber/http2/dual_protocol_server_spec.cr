@@ -1131,3 +1131,209 @@ describe Amber::HTTP2::DualProtocolServer do
     end
   end
 end
+
+describe "HTTP/2 server limits from RFC 9113" do
+  it "answers a POST with no body and one with the largest default DATA frame (§4.2)" do
+    serving_http2(HTTP2SpecHandler.new) do |_server, port|
+      client = h2c_client(port)
+      begin
+        {0, 16_384}.each do |size|
+          body = "x" * size
+          stream_id = client.send_request_with_body_at_once("POST", "/echo", [{"content-length", size.to_s}], body.to_slice)
+          response = client.response(stream_id)
+          response.status.should eq 200
+          response.body_text.should eq "POST #{body}"
+        end
+      ensure
+        client.close
+      end
+    end
+  end
+
+  context "at the boundary: a complete request (§§8.1.1, 8.2.1, 8.2.2)" do
+    it "accepts empty and visible fields, trailers and the exact declared length" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        begin
+          empty = client.send_request("GET", "/hello", [{"content-length", "0"}, {"a", ""}])
+          client.response(empty).status.should eq 200
+          fields = [{"content-length", "10"}, {"te", "trailers"}]
+          request = client.send_request_with_body_at_once("POST", "/echo", fields, "0123456789".to_slice)
+          result = client.response(request)
+          result.status.should eq 200
+          result.body_text.should eq "POST 0123456789"
+          stream_id = client.send_request("GET", "/request_fields", [{"a", "! inner\t~"}])
+          client.response(stream_id).body_text.should contain "! inner\t~"
+        ensure
+          client.close
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: an invalid request is a stream error" do
+    it "refuses a missing or excess DATA byte with PROTOCOL_ERROR (§8.1.1)" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        begin
+          {9, 11}.each do |size|
+            stream_id = client.send_request_with_body_at_once("POST", "/echo", [{"content-length", "10"}], Bytes.new(size, 0x61_u8))
+            result = client.response(stream_id)
+            result.reset_code.should eq Mica::HTTP2::ErrorCode::ProtocolError.value
+            result.header(":status").should be_nil
+          end
+          client.response(client.send_request("GET", "/hello")).status.should eq 200
+        ensure
+          client.close
+        end
+      end
+    end
+
+    # RFC 9113 §§8.2.1, 8.2.2 and 8.3.1.
+    { {"A", "a"}, {"a", "trailing "}, {"a", "line\nfeed"}, {"te", "gzip"}, {"connection", "close"},
+     {"keep-alive", "timeout=1"}, {"proxy-connection", "close"}, {"transfer-encoding", "chunked"},
+     {"upgrade", "h2c"}, {":path", "/again"}, {"host", "other.test"} }.each do |field|
+      it "refuses #{field.inspect} with PROTOCOL_ERROR and keeps serving" do
+        serving_http2(HTTP2SpecHandler.new) do |_server, port|
+          client = h2c_client(port)
+          begin
+            result = client.response(client.send_request("GET", "/hello", [field]))
+            result.header(":status").should be_nil
+            result.reset_code.should eq Mica::HTTP2::ErrorCode::ProtocolError.value
+            client.response(client.send_request("GET", "/hello")).status.should eq 200
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+
+    it "refuses a 16,385-byte frame at its header (§4.2)" do
+      serving_http2(HTTP2SpecHandler.new) do |_server, port|
+        client = h2c_client(port)
+        begin
+          client.settings_received.receive
+          client.write_bytes(Bytes[0x00, 0x40, 0x01, 0x00, 0x01, 0, 0, 0, 1])
+          client.wait_until_closed(5.seconds).should be_true
+          client.list_of_goaways.last.error_code.should eq Mica::HTTP2::ErrorCode::FrameSizeError
+        ensure
+          client.close
+        end
+      end
+    end
+  end
+
+  context "at the boundary: SETTINGS and flow control (§§5.1.2, 6.5.2 and 6.9.1)" do
+    it "advertises the largest configured values" do
+      config = http2_config do |settings|
+        settings.max_concurrent_streams = 1_000_000
+        settings.initial_window_size = Int32::MAX
+        settings.connection_window_size = Int32::MAX
+      end
+      config.validate!
+      serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+        client = h2c_client(port)
+        begin
+          client.settings_received.receive
+          settings = client.list_of_peer_settings
+          settings.find { |field| field.id == Mica::HTTP2::SettingId::InitialWindowSize }.try(&.value).should eq 2_147_483_647_u32
+          settings.find { |field| field.id == Mica::HTTP2::SettingId::MaxConcurrentStreams }.try(&.value).should eq 1_000_000_u32
+          eventually { client.count_of_window_updates_received.get == 1 }.should be_true
+          client.@window_lock.synchronize { client.@connection_send_window }.should eq 2_147_483_647
+        ensure
+          client.close
+        end
+      end
+    end
+
+    it "reads ten bytes through a one-byte stream window with no initial connection update" do
+      config = http2_config do |settings|
+        settings.initial_window_size = 1
+        settings.connection_window_size = 65_535
+      end
+      serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+        client = h2c_client(port)
+        begin
+          client.settings_received.receive
+          client.list_of_peer_settings.find { |field| field.id == Mica::HTTP2::SettingId::InitialWindowSize }.try(&.value).should eq 1_u32
+          client.count_of_window_updates_received.get.should eq 0
+          result = client.response(client.send_request("POST", "/echo", body: "0123456789".to_slice))
+          result.status.should eq 200
+          result.body_text.should eq "POST 0123456789"
+        ensure
+          client.close
+        end
+      end
+    end
+  end
+
+  it "refuses max_concurrent_streams at 0 before binding" do
+    config = http2_config { |settings| settings.max_concurrent_streams = 0 }
+    message = "Configuration errors:\n  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0"
+    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+  end
+
+  it "refuses max_concurrent_streams at 1000001 before binding" do
+    config = http2_config { |settings| settings.max_concurrent_streams = 1000001 }
+    message = "Configuration errors:\n  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 1000001"
+    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+  end
+
+  it "refuses initial_window_size at 0 before binding" do
+    config = http2_config { |settings| settings.initial_window_size = 0 }
+    message = "Configuration errors:\n  - server.http2.initial_window_size must be between 1 and 2147483647, got 0"
+    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+  end
+
+  it "refuses connection_window_size at 65534 before binding" do
+    config = http2_config { |settings| settings.connection_window_size = 65534 }
+    message = "Configuration errors:\n  - server.http2.connection_window_size must be between 65535 and 2147483647, got 65534"
+    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+  end
+
+  it "refuses max_streams_per_connection at 0 before binding" do
+    config = http2_config { |settings| settings.max_streams_per_connection = 0 }
+    message = "Configuration errors:\n  - server.http2.max_streams_per_connection must be positive, got 0"
+    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+  end
+
+  it "refuses preface_timeout_seconds at 0.0 before binding" do
+    config = http2_config { |settings| settings.preface_timeout_seconds = 0.0 }
+    message = "Configuration errors:\n  - server.http2.preface_timeout_seconds must be positive, got 0.0"
+    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+  end
+
+  it "refuses idle_timeout_seconds at 0.0 before binding" do
+    config = http2_config { |settings| settings.idle_timeout_seconds = 0.0 }
+    message = "Configuration errors:\n  - server.http2.idle_timeout_seconds must be positive, got 0.0"
+    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+  end
+
+  it "refuses ping_timeout_seconds at 0.0 before binding" do
+    config = http2_config { |settings| settings.ping_timeout_seconds = 0.0 }
+    message = "Configuration errors:\n  - server.http2.ping_timeout_seconds must be positive, got 0.0"
+    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+  end
+
+  it "refuses drain_timeout_seconds at 0.0 before binding" do
+    config = http2_config { |settings| settings.drain_timeout_seconds = 0.0 }
+    message = "Configuration errors:\n  - server.http2.drain_timeout_seconds must be positive, got 0.0"
+    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+  end
+
+  it "accepts one millisecond for each server deadline" do
+    config = http2_config do |settings|
+      settings.preface_timeout_seconds = 0.001
+      settings.ping_timeout_seconds = 0.001
+      settings.idle_timeout_seconds = 0.001
+      settings.drain_timeout_seconds = 0.001
+    end
+    config.validate!
+    policy = Amber::HTTP2::ConnectionPolicy.new(config)
+    policy.preface_timeout.should eq 1.millisecond
+    policy.ping_timeout.should eq 1.millisecond
+    policy.write_timeout.should eq 1.millisecond
+    policy.idle_timeout.should eq 1.millisecond
+    policy.drain_timeout.should eq 1.millisecond
+  end
+end

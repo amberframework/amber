@@ -150,7 +150,14 @@ module Amber::HTTP2
     # of its body. `response_head_timeout` and `body_read_timeout`, when
     # set, take the place of this bound for the head and for the body. Set
     # before the first request.
-    property read_timeout : Time::Span
+    getter read_timeout : Time::Span = DEFAULT_READ_TIMEOUT
+
+    # Sets a positive timeout for each read before the first request.
+    def read_timeout=(value : Time::Span) : Nil
+      raise ArgumentError.new("read_timeout must be positive") unless value > Time::Span.zero
+      @read_timeout = value
+    end
+
     # How long the wait for a response's head may take, counted from when
     # the request was sent, for the whole head: the HTTP/2 header block, or
     # the HTTP/1.1 status line and header fields however many reads they
@@ -176,13 +183,38 @@ module Amber::HTTP2
     # before the open requests fail with `TimeoutError`. Set before the
     # first request.
     property ping_timeout : Time::Span
+
     # How many times a refused request is sent again before
     # `StreamRefusedError` is raised. Set before the first request.
-    property max_retries : Int32
+    def max_retries : Int32
+      @max_retries.to_i32
+    end
+
+    @max_retries = 0_u32
+
+    # Sets the retry count. The signed API accepts zero and rejects
+    # negative input before changing the stored limit.
+    def max_retries=(value : Int32) : Nil
+      raise ArgumentError.new("max_retries must be nonnegative") if value < 0
+      @max_retries = value.to_u32
+    end
+
     # The largest response body, after decoding, that `exec` and the verbs
     # without a block read into memory; a larger one raises
     # `ResponseTooLargeError`. Set before the first request.
-    property max_response_body_bytesize : Int64
+    def max_response_body_bytesize : Int64
+      @max_response_body_bytesize.to_i64
+    end
+
+    @max_response_body_bytesize = 0_u64
+
+    # Sets the response body limit in bytes. The signed API accepts zero and rejects
+    # negative input before changing the stored limit.
+    def max_response_body_bytesize=(value : Int64) : Nil
+      raise ArgumentError.new("max_response_body_bytesize must be nonnegative") if value < 0
+      @max_response_body_bytesize = value.to_u64
+    end
+
     # How many HTTP/1.1 connections, busy and idle, the client keeps at
     # once. A request that finds them all busy waits for one, as long as its
     # clock allows (`read_timeout`, and `request_timeout` when set). Set
@@ -231,18 +263,21 @@ module Amber::HTTP2
     # store (both need `require "amber/tls"`).
     def initialize(@host : String, port : Int32? = nil, tls : Bool = false, *, h2c : Bool = false,
                    @limits : H2::ConnectionLimits = H2::ConnectionLimits::CLIENT,
-                   @connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT, @read_timeout : Time::Span = DEFAULT_READ_TIMEOUT,
+                   @connect_timeout : Time::Span = DEFAULT_CONNECT_TIMEOUT, read_timeout : Time::Span = DEFAULT_READ_TIMEOUT,
                    @request_timeout : Time::Span? = nil,
                    @response_head_timeout : Time::Span? = nil, @body_read_timeout : Time::Span? = nil,
                    @idle_timeout : Time::Span = DEFAULT_IDLE_TIMEOUT, @ping_timeout : Time::Span = DEFAULT_PING_TIMEOUT,
-                   @max_retries : Int32 = DEFAULT_MAX_RETRIES,
-                   @max_response_body_bytesize : Int64 = DEFAULT_MAX_RESPONSE_BODY_BYTESIZE,
+                   max_retries : Int32 = DEFAULT_MAX_RETRIES,
+                   max_response_body_bytesize : Int64 = DEFAULT_MAX_RESPONSE_BODY_BYTESIZE,
                    @max_http1_connections : Int32 = DEFAULT_MAX_HTTP1_CONNECTIONS,
                    @deflate_decode_limits : DeflateLimits = DeflateLimits::HTTP_CLIENT_RESPONSE,
                    @brotli_decode_limits : BrotliLimits = BrotliLimits::HTTP_CLIENT_RESPONSE)
       @uses_tls = tls
       @uses_h2c = h2c
       @port = port || (tls ? 443 : 80)
+      self.read_timeout = read_timeout
+      self.max_retries = max_retries
+      self.max_response_body_bytesize = max_response_body_bytesize
     end
 
     # Creates a client for the origin of *uri*: TLS for `https`, plaintext
@@ -431,7 +466,7 @@ module Amber::HTTP2
         SettingsSnapshot.new(limits: @limits, connect_timeout: @connect_timeout, read_timeout: @read_timeout,
           request_timeout: @request_timeout, response_head_timeout: @response_head_timeout,
           body_read_timeout: @body_read_timeout, idle_timeout: @idle_timeout, ping_timeout: @ping_timeout,
-          max_retries: @max_retries, decompresses: @decompress, max_response_body_bytesize: @max_response_body_bytesize,
+          max_retries: max_retries, decompresses: @decompress, max_response_body_bytesize: max_response_body_bytesize,
           deflate_decode_limits: @deflate_decode_limits, brotli_decode_limits: @brotli_decode_limits,
           max_http1_connections: @max_http1_connections, http1_idle_timeout: @http1_idle_timeout,
           replays_rewindable_bodies: @should_replay_rewindable_bodies_after_stale_reuse,

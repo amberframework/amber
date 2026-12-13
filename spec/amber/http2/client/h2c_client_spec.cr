@@ -314,6 +314,22 @@ describe Amber::HTTP2::Client do
   end
 
   describe ".new" do
+    context "at the boundary: the largest values of the public signed options" do
+      it "preserves both limits without truncating either" do
+        client = Amber::HTTP2::Client.new("localhost", max_retries: Int32::MAX, max_response_body_bytesize: Int64::MAX)
+        client.max_retries.should eq Int32::MAX
+        client.max_response_body_bytesize.should eq Int64::MAX
+      end
+    end
+
+    context "just past the boundary: a negative read deadline" do
+      it "refuses a negative span before connecting" do
+        expect_raises(ArgumentError, "read_timeout must be positive") do
+          Amber::HTTP2::Client.new("localhost", read_timeout: -1.nanosecond)
+        end
+      end
+    end
+
     it "takes an http URI" do
       client = Amber::HTTP2::Client.new(URI.parse("http://example.com:8080/x"))
       client.host.should eq "example.com"
@@ -327,6 +343,124 @@ describe Amber::HTTP2::Client do
       server.close
       client = h2c_client(port)
       expect_raises(Amber::HTTP2::Client::ConnectionFailedError) { client.get("/") }
+    end
+  end
+end
+
+describe Amber::HTTP2::Client do
+  # RFC 9113 §8.7. The local limit is checked before opening a socket.
+  describe "#max_retries=" do
+    it "accepts a valid max_retries before opening a connection" do
+      client = Amber::HTTP2::Client.new("localhost", max_retries: 3)
+      client.max_retries.should eq 3
+      client.protocol.should be_nil
+    end
+
+    context "at the boundary: 0" do
+      it "accepts the lowest usable max_retries" do
+        client = Amber::HTTP2::Client.new("localhost")
+        client.max_retries = 0
+        client.max_retries.should eq 0
+      end
+    end
+
+    context "just past the boundary: -1" do
+      it "rejects an invalid initial max_retries" do
+        expect_raises(ArgumentError, "max_retries must be nonnegative") do
+          Amber::HTTP2::Client.new("localhost", max_retries: -1)
+        end
+      end
+
+      it "preserves the previous max_retries when assignment fails" do
+        client = Amber::HTTP2::Client.new("localhost", max_retries: 3)
+        expect_raises(ArgumentError, "max_retries must be nonnegative") { client.max_retries = -1 }
+        client.max_retries.should eq 3
+      end
+    end
+  end
+
+  # RFC 9113 §10.5. The local limit is checked before opening a socket.
+  describe "#max_response_body_bytesize=" do
+    it "accepts a valid max_response_body_bytesize before opening a connection" do
+      client = Amber::HTTP2::Client.new("localhost", max_response_body_bytesize: 1_000_i64)
+      client.max_response_body_bytesize.should eq 1_000_i64
+      client.protocol.should be_nil
+    end
+
+    context "at the boundary: 0_i64" do
+      it "accepts the lowest usable max_response_body_bytesize" do
+        client = Amber::HTTP2::Client.new("localhost")
+        client.max_response_body_bytesize = 0_i64
+        client.max_response_body_bytesize.should eq 0_i64
+      end
+    end
+
+    context "just past the boundary: -1_i64" do
+      it "rejects an invalid initial max_response_body_bytesize" do
+        expect_raises(ArgumentError, "max_response_body_bytesize must be nonnegative") do
+          Amber::HTTP2::Client.new("localhost", max_response_body_bytesize: -1_i64)
+        end
+      end
+
+      it "preserves the previous max_response_body_bytesize when assignment fails" do
+        client = Amber::HTTP2::Client.new("localhost", max_response_body_bytesize: 1_000_i64)
+        expect_raises(ArgumentError, "max_response_body_bytesize must be nonnegative") { client.max_response_body_bytesize = -1_i64 }
+        client.max_response_body_bytesize.should eq 1_000_i64
+      end
+    end
+  end
+
+  # RFC 9113 §6.7. The local limit is checked before opening a socket.
+  describe "#read_timeout=" do
+    it "accepts a valid read_timeout before opening a connection" do
+      client = Amber::HTTP2::Client.new("localhost", read_timeout: 500.milliseconds)
+      client.read_timeout.should eq 500.milliseconds
+      client.protocol.should be_nil
+    end
+
+    context "at the boundary: 1.nanosecond" do
+      it "accepts the lowest usable read_timeout" do
+        client = Amber::HTTP2::Client.new("localhost")
+        client.read_timeout = 1.nanosecond
+        client.read_timeout.should eq 1.nanosecond
+      end
+    end
+
+    context "just past the boundary: 0.seconds" do
+      it "rejects an invalid initial read_timeout" do
+        expect_raises(ArgumentError, "read_timeout must be positive") do
+          Amber::HTTP2::Client.new("localhost", read_timeout: 0.seconds)
+        end
+      end
+
+      it "preserves the previous read_timeout when assignment fails" do
+        client = Amber::HTTP2::Client.new("localhost", read_timeout: 500.milliseconds)
+        expect_raises(ArgumentError, "read_timeout must be positive") { client.read_timeout = 0.seconds }
+        client.read_timeout.should eq 500.milliseconds
+      end
+    end
+  end
+
+  it "rejects a negative read timeout" do
+    client = Amber::HTTP2::Client.new("localhost")
+    expect_raises(ArgumentError, "read_timeout must be positive") { client.read_timeout = -1.nanosecond }
+  end
+
+  it "buffers an empty response at zero and exactly a thousand bytes at the cap" do
+    serving_client_spec(ClientSpecHandler.new) do |port|
+      client = h2c_client(port)
+      begin
+        client.max_response_body_bytesize = 0_i64
+        client.get("/empty").body.should eq ""
+        client.max_response_body_bytesize = 1_000_i64
+        client.get("/large?bytesize=1000").body.to_slice.should eq large_body(1_000)
+        expect_raises(Amber::HTTP2::Client::ResponseTooLargeError, "The response body is larger than max_response_body_bytesize (1000 bytes)") do
+          client.get("/large?bytesize=1001")
+        end
+        client.get("/hello").body.should eq "hello"
+      ensure
+        client.close
+      end
     end
   end
 end

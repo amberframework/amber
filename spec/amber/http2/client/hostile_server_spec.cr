@@ -220,3 +220,105 @@ describe "Amber::HTTP2::Client against a hostile server" do
     server.close
   end
 end
+
+describe "HTTP/2 client retry and PING boundaries" do
+  # RFC 9113 §8.7. The initial request is separate from the retry budget.
+  it "returns the fourth response after three refusals" do
+    count = Atomic(UInt8).new(0_u8)
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      while request = peer.next_request
+        if count.add(1_u8) < 3
+          peer.reset(request.stream_id, H2::ErrorCode::RefusedStream)
+        else
+          peer.respond(request.stream_id, body: "accepted")
+        end
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      client.max_retries = 3
+      response = client.get("/retry")
+      response.was_retried?.should be_true
+      response.body.should eq "accepted"
+      count.get.should eq 4
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  {0, 3}.each do |retries|
+    it "ends after #{retries + 1} refusals with #{retries} retries" do
+      count = Atomic(UInt8).new(0_u8)
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        while request = peer.next_request
+          count.add(1_u8)
+          peer.reset(request.stream_id, H2::ErrorCode::RefusedStream)
+        end
+      end
+      client = h2c_client(server.port)
+      begin
+        client.max_retries = retries
+        message = "HTTP/2 stream #{1 + 2 * retries} was reset with RefusedStream"
+        error = expect_raises(Amber::HTTP2::Client::StreamRefusedError, message) { client.get("/retry") }
+        error.error_code.should eq H2::ErrorCode::RefusedStream
+        count.get.should eq retries + 1
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+
+  # RFC 9113 §6.7. The client checks liveness after half a second of silence.
+  it "allows a 300 ms wait inside the read and PING deadlines" do
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      if request = peer.next_request
+        sleep 300.milliseconds
+        peer.respond(request.stream_id, body: "first")
+      end
+      if request = peer.next_request
+        while frame = peer.next_frame
+          if frame.is_a?(H2::PingFrame)
+            sleep 300.milliseconds
+            peer.write_frame(H2::PingFrame.new(frame.opaque_data, ack: true))
+            peer.respond(request.stream_id, body: "after ACK")
+            break
+          end
+        end
+      end
+      answer_every_request(peer)
+    end
+    client = h2c_client(server.port)
+    begin
+      client.ping_timeout = 500.milliseconds
+      client.read_timeout = 500.milliseconds
+      client.get("/first").body.should eq "first"
+      client.read_timeout = 2.seconds
+      client.get("/second").body.should eq "after ACK"
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "times out after a missing PING acknowledgment" do
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      while peer.next_frame
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      client.ping_timeout = 500.milliseconds
+      message = "The server did not acknowledge a PING within #{client.ping_timeout}"
+      expect_raises(Amber::HTTP2::Client::TimeoutError, message) { client.get("/silent") }
+    ensure
+      client.close
+      server.close
+    end
+  end
+end
