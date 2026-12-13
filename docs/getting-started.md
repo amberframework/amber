@@ -28,7 +28,7 @@ are added. The generated application uses:
   names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
   When that release is older than 2.0.0-beta.22, replace the `commit:` line with
   `version: 2.0.0-beta.22`, as shown under "Manual framework installation",
-  and move `grant` and `asset_pipeline` to the commit and version given in the
+  and move `grant` and `asset_pipeline` to the commits given in the
   upgrade steps of the release notes that the release's entry in
   [CHANGELOG.md](../CHANGELOG.md) names. Then run
   `minecart update amber grant asset_pipeline`, and check that `shard.lock` lists

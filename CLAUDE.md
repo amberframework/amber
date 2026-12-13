@@ -120,7 +120,7 @@ An action bound to a request schema answers an `application/xml`, `text/xml` or 
 
    ```yaml
        version: 0.10.4
-       checksum: sha256-v2:ef02311320ba955b07f7f4bde4c606fe32ad48f66f3349fe5bed4c265bf32a79
+       checksum: sha256-v2:a922131864a4d31cd6f53b95ece069729b8eef804b93838a55859c7911222409
    ```
 
    Later installs run `minecart install --frozen`.

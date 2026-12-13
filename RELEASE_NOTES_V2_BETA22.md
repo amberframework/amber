@@ -72,7 +72,7 @@ Read the entries marked "Upgrade note" before you upgrade.
   must be at least 32 bytes; a shorter key is refused when an encrypted
   file is read or written.
 
-## Changed
+## Changed signatures and limits
 
 - `Amber::Pipe::Compression.new` takes `level : Int8` and
   `brotli_quality : UInt8?`, and `TextHelpers#word_wrap` takes
@@ -133,7 +133,7 @@ Read the entries marked "Upgrade note" before you upgrade.
   `Amber::Pipe::CORS` into the valve, or draws an `options` route for the
   path before that line.
 
-## Changes
+## Changes in behavior and dependencies
 
 - **Mica 0.10.4, Grant 0.31.3 and asset_pipeline 0.44.1.** Mica 0.10.4 lets
   `crystal docs` build again for every program that requires `mica/hpack`
@@ -165,7 +165,7 @@ Read the entries marked "Upgrade note" before you upgrade.
   it does, read the combined value and split it in the action. Browsers
   and `HTTP::Params.encode` already use `&`.
 
-## Upgrade notes in detail
+## Upgrade notes
 
 - Existing sessions end at the upgrade, and users sign in again. Signed
   and encrypted cookie values written by 2.0.0-beta.21 and earlier carry no
