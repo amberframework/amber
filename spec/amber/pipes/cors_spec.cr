@@ -3,6 +3,30 @@ require "../../spec_helper"
 module Amber::Pipe
   describe CORS do
     describe "#max_age=" do
+      it "round trips the public age through construction and reassignment" do
+        pipe = CORS.new(max_age: nil)
+        pipe.max_age.should be_nil
+        CORS.new(max_age: pipe.max_age).max_age.should be_nil
+        pipe.max_age = 0_u32
+        pipe.max_age.should eq 0_u32
+        copy = CORS.new(max_age: pipe.max_age)
+        copy.max_age.should eq 0_u32
+        pipe.max_age = 86_400_u32
+        copy.max_age = pipe.max_age
+        copy.max_age.should eq 86_400_u32
+        CORS.new(max_age: copy.max_age).max_age.should eq 86_400_u32
+        [86_401_u32, UInt32::MAX].each do |seconds|
+          failure = expect_raises(ArgumentError) { copy.max_age = seconds }
+          failure.message.should eq "max_age must be in 0..86400, got #{seconds}"
+          copy.max_age.should eq 86_400_u32
+          failure = expect_raises(ArgumentError) { CORS.new(max_age: seconds) }
+          failure.message.should eq "max_age must be in 0..86400, got #{seconds}"
+        end
+        pipe.max_age = nil
+        copy.max_age = pipe.max_age
+        copy.max_age.should be_nil
+      end
+
       it "sets a custom lifetime on the next preflight" do
         pipe = CORS.new
         pipe.max_age = 1
@@ -72,7 +96,7 @@ module Amber::Pipe
     it "matches regex :origin settings" do
       context = cors_context("GET", "Origin": "http://192.168.0.1:3000")
       origins = CORS::OriginType.new
-      origins << %r(http://192\.168\.0\.1:\d+)
+      origins << %r{http://192\.168\.0\.1:\d+}
       cors_add_next(CORS.new(origins: origins)).call(context)
       assert_cors_success(context)
     end
@@ -84,14 +108,14 @@ module Amber::Pipe
     end
 
     it "supports expose header configuration" do
-      expose_header = %w(X-Expose)
+      expose_header = %w[X-Expose]
       context = cors_context("GET", "Origin": "http://localhost:3000")
       cors_add_next(CORS.new(expose_headers: expose_header)).call(context)
       context.response.headers[Amber::Pipe::Headers::ALLOW_EXPOSE].should eq expose_header.join(",")
     end
 
     it "supports expose multiple header configuration" do
-      expose_header = %w(X-Example X-Another)
+      expose_header = %w[X-Example X-Another]
       context = cors_context("GET", "Origin": "http://localhost:3000")
       cors_add_next(CORS.new(expose_headers: expose_header)).call(context)
       context.response.headers[Amber::Pipe::Headers::ALLOW_EXPOSE].should eq expose_header.join(",")

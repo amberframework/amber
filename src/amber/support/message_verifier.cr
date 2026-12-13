@@ -6,6 +6,7 @@ module Amber::Support
   # Signs a message so that it can travel through a cookie and come back
   # unchanged: `generate` returns `<base64 of the message>--<base64 of its
   # HMAC tag>`, and `verify` returns the message only when the tag matches.
+  # An empty message uses a single period (`.`) in place of Base64 data.
   #
   # *digest* is `:sha256` (the default), `:sha384` or `:sha512`; `:sha1` is
   # accepted for cookies signed by Amber 1. Messages signed with any of
@@ -54,10 +55,10 @@ module Amber::Support
       end
     rescue Base64::Error
       nil
-    rescue argument_error : ArgumentError
-      message = argument_error.message
+    rescue error : ArgumentError
+      message = error.message
       return if message && message.includes?("invalid base64")
-      raise argument_error
+      raise error
     end
 
     def verify(signed_message) : String
@@ -97,6 +98,7 @@ module Amber::Support
     # Returns *value* signed for *purpose*: `<base64 of the message>--<base64
     # of its tag>`, where the tag covers *purpose* and the message, so only
     # `verified(signed_message, purpose)` with the same *purpose* accepts it.
+    # The empty message uses the same period marker as the ordinary overload.
     def generate(value : String | Bytes, purpose : String) : String
       encoded_message = value.empty? ? EMPTY_MESSAGE : encode(value)
       "#{encoded_message}#{SEPARATOR}#{encode(MessageAuthentication.authentication_tag(@digest, @secret, purposed_input(encoded_message, purpose)))}"

@@ -34,8 +34,9 @@ module Amber::Router
       it "walks the trusted hops exactly up to the byte limit" do
         prefix = "Host: x\r\nX-Forwarded-For: 192.0.2.7"
         hop = ", 127.0.0.1"
-        room = HTTP::MAX_HEADERS_SIZE - prefix.bytesize - 2
-        fields = prefix + hop * (room // hop.bytesize) + " " * (room % hop.bytesize)
+        room = HTTP::MAX_HEADERS_SIZE.to_u16 - prefix.bytesize.to_u16 - 2_u16
+        hop_bytes = hop.bytesize.to_u16
+        fields = prefix + hop * (room // hop_bytes).to_i32 + " " * (room % hop_bytes).to_i32
         fields.bytesize.should eq HTTP::MAX_HEADERS_SIZE - 2
         start = "GET / HTTP/1.1\r\n"
         parsed = HTTP::Request.from_io(IO::Memory.new(start + fields + "\r\n\r\n"))

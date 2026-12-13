@@ -64,8 +64,8 @@ module Amber
       alias OriginType = Array(String | Regex)
       ANY_ORIGIN    = "*"
       FORBIDDEN     = "Forbidden for invalid origins, methods or headers"
-      ALLOW_METHODS = %w(POST PUT PATCH DELETE)
-      ALLOW_HEADERS = %w(Accept Content-Type)
+      ALLOW_METHODS = %w[POST PUT PATCH DELETE]
+      ALLOW_HEADERS = %w[Accept Content-Type]
 
       # The origin a browser sends for a document with no origin of its own
       # (a sandboxed frame, a `data:` page, some redirects).
@@ -85,19 +85,21 @@ module Amber
       getter origins : OriginList
       property headers : Array(String)
       property methods : Array(String)
-      getter credentials : Bool
+      # Keeps the existing reader paired with the credentials= setter.
+      @credentials : Bool
+      getter credentials
       # Seconds a browser may cache a preflight result. A nil value omits
       # Access-Control-Max-Age. The maximum is one day.
       getter max_age : UInt32?
 
-      # Validates a signed configuration input before updating the policy.
+      # Accepts signed configuration values and the unsigned age returned by the getter.
       # Raises ArgumentError for a negative duration or more than one day.
-      def max_age=(seconds : Int32?) : UInt32?
+      def max_age=(seconds : (Int32 | UInt32)?) : UInt32?
         @max_age = checked_max_age(seconds)
       end
 
-      private def checked_max_age(seconds : Int32?) : UInt32?
-        return nil unless seconds
+      private def checked_max_age(seconds : (Int32 | UInt32)?) : UInt32?
+        return unless seconds
         unless 0 <= seconds <= 86_400
           raise ArgumentError.new("max_age must be in 0..86400, got #{seconds}")
         end
@@ -112,7 +114,7 @@ module Amber
         methods : Array(String) = ALLOW_METHODS,
         headers : Array(String) = ALLOW_HEADERS,
         credentials : Bool = false,
-        max_age : Int32? = 0,
+        max_age : (Int32 | UInt32)? = 0,
         expose_headers : Array(String)? = nil,
         vary : String? = nil,
       ) : self
@@ -133,7 +135,7 @@ module Amber
         allowed_methods @methods : Array(String),
         allowed_headers @headers : Array(String),
         allows_credentials @credentials : Bool,
-        preflight_max_age : Int32?,
+        preflight_max_age : (Int32 | UInt32)?,
         exposed_headers @expose_headers : Array(String)?,
         also_varies_on @vary : String?,
       )

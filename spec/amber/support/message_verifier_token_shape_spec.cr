@@ -23,7 +23,8 @@ module Amber::Support
         it "refuses a tag without the empty-message marker" do
           verifier = MessageVerifier.new(secret)
           _, _, tag = verifier.generate("").partition("--")
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify("--#{tag}") }
+          failure = expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify("--#{tag}") }
+          failure.message.should be_nil
         end
       end
     end
@@ -65,7 +66,8 @@ module Amber::Support
       context "just past the boundary: a missing signature" do
         it "raises the verification error" do
           verifier = MessageVerifier.new(secret)
-          expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(".--") }
+          failure = expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(".--") }
+          failure.message.should be_nil
         end
       end
     end
