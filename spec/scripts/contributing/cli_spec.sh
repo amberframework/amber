@@ -78,3 +78,20 @@ for previous in '> pre-review result' 'Someone approved that.' 'How do I /rechec
   grep -Fxq 'No actionable pull request command or review marker.' "$scratch/out"
 done
 echo "Edited and deleted review routing passed"
+
+# The missing policy file is the first step after target validation.
+printf '%s\n' '{"pull_request":{"number":17,"head":{"ref":"topic","sha":"abc"},"base":{"ref":"main","sha":"def"}}}' > "$GITHUB_EVENT_PATH"
+for target in 16 18; do
+  if "$program" check-gates --dry-run --pull-request "$target" --record-to "$scratch/record" > "$scratch/out" 2>&1; then exit 1; fi
+  grep -Fxq 'The selected pull request must match the pull_request event.' "$scratch/out"
+  if grep -Fq 'Checking pull request' "$scratch/out"; then exit 1; fi
+  test ! -e "$scratch/record"
+done
+if "$program" check-gates --dry-run --pull-request 17 --record-to "$scratch/record" > "$scratch/out" 2>&1; then exit 1; fi
+grep -Fxq 'Checking pull request #17.' "$scratch/out"
+grep -Fq 'Missing contributor policy file: .github/pull_request_template.md' "$scratch/out"
+printf '%s\n' '{}' > "$GITHUB_EVENT_PATH"
+if "$program" check-gates --dry-run --pull-request 17 --record-to "$scratch/record" > "$scratch/out" 2>&1; then exit 1; fi
+grep -Fxq -- '--record-to needs a pull_request event' "$scratch/out"
+test ! -e "$scratch/record"
+echo "CLI target consistency passed"

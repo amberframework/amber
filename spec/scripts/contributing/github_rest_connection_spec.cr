@@ -1,4 +1,5 @@
 require "spec"
+require "../../support/contributing/fake_github_connection"
 require "../../support/contributing/assignment_connection"
 require "../../../scripts/contributing/respond_to_issue_comment"
 require "../../../scripts/contributing/github_rest_connection"
@@ -88,7 +89,7 @@ describe "assignment response confirmation" do
 
   it "preserves the label and the recovery signal when deletion and confirmation omit assignments" do
     connection = ContributingSpec::AssignmentConnection.new([held_issue_response, "{}", "{}"])
-    comment = Contributing::Github::Comment.new(1_i64, Contributing::Github::User.new("holder"), Time.utc, "/release")
+    comment = ContributingSpec.build_comment("/release", author_login: "holder")
     dispatcher = Contributing::RespondToIssueComment.new(12, false, comment, Contributing::ListedMaintainers.new(""), connection, IO::Memory.new)
     File.tempfile("confirmation-output") do |file|
       expect_raises(JSON::SerializableError, "Missing JSON attribute: assignees") { dispatcher.perform_and_record(file.path) }
@@ -124,7 +125,7 @@ private def available_issue_response : String
 end
 
 private def claim_dispatcher(connection : ContributingSpec::AssignmentConnection) : Contributing::RespondToIssueComment
-  comment = Contributing::Github::Comment.new(1_i64, Contributing::Github::User.new("holder"), Time.utc, "/claim")
+  comment = ContributingSpec.build_comment("/claim", author_login: "holder")
   Contributing::RespondToIssueComment.new(12, false, comment, Contributing::ListedMaintainers.new(""), connection, IO::Memory.new)
 end
 

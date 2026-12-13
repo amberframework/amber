@@ -117,6 +117,11 @@ when "check-gates"
   pull_request_number = pull_request_number_option
   pull_request_number = event.pull_request.try(&.number) || event.issue.try(&.number) || 0_u32 if pull_request_number == 0
   abort "check-gates needs a pull request event or --pull-request N" if pull_request_number == 0
+  if event_request = event.pull_request
+    abort "The selected pull request must match the pull_request event." unless pull_request_number == event_request.number
+  elsif !record_to_path.empty?
+    abort "--record-to needs a pull_request event"
+  end
   STDOUT.puts "Checking pull request ##{pull_request_number}." if dry_run
   summary = IO::Memory.new
   gates = Contributing::CheckPullRequestGates.from_policy(policy, directory, pull_request_number, event.pull_request, repository, connection, run_url, summary)

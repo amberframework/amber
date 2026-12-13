@@ -290,3 +290,31 @@ describe "ordered continuations of quoted examples" do
     Contributing::CommandsInComment.new("Try `a\n2. Example\n/release\nend`").list_of_commands.should be_empty
   end
 end
+
+describe "escaped code delimiters in commands" do
+  it "pairs only unescaped openers and keeps backslashes literal inside a span" do
+    tick = "`"
+    slash = "\\"
+    [
+      "A literal #{slash}#{tick} then #{tick}first",
+      "A literal #{slash * 3}#{tick} then #{tick}first",
+      "An even pair #{slash * 2}#{tick}first",
+      "An escaped run #{slash}#{tick}#{tick}first",
+    ].each do |opening|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      example = "#{opening}\n/release\n/recheck\npre-review result\nApproved: #{"a" * 40}\nlast#{slash}#{tick}"
+      check_claim_handoff(connection, example, false)
+      connection.list_of_issue_numbers_read.should be_empty
+      connection.list_of_writes.should be_empty
+      connection.list_of_statuses.should be_empty
+      connection.issue(12).assigned_to?("contributor").should be_true
+      connection.issue(12).has_label?("claimed").should be_true
+      Contributing::CommandsInComment.new(example).requests_status_check?.should be_false
+      Contributing::CommandsInComment.new("#{example}\n/recheck").requests_status_check?.should be_true
+      check_claim_handoff(connection, "#{example}\n/release", true)
+      connection.issue(12).list_of_assignee_logins.should be_empty
+      connection.issue(12).has_label?("claimed").should be_false
+    end
+  end
+end

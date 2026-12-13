@@ -7,7 +7,9 @@ module Contributing
     # Keep HTML examples opaque to the same readers as Markdown examples.
     # Quoted attributes may contain a greater-than sign. A tag name must
     # end at whitespace or the closing bracket, so <prefix> stays prose.
-    private INLINE_TOKEN = /\x60+|<!--|<\/?(?:pre|code|blockquote|q|kbd|samp|textarea|script|style|xmp|listing)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/i
+    # Consume escaped backslashes in pairs before testing for an escaped
+    # opening delimiter. Inside a span, backslashes are literal (GFM 6.1).
+    private INLINE_TOKEN = /\\[\\\x60<]|\x60+|<!--|<\/?(?:pre|code|blockquote|q|kbd|samp|textarea|script|style|xmp|listing)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/i
 
     @list_of_example_tags = [] of String
     @inside_comment = false
@@ -241,7 +243,10 @@ module Contributing
           visible << before
           prose << before
         end
-        if token == "<!--"
+        if token.starts_with?('\\')
+          visible << token
+          prose << token
+        elsif token == "<!--"
           @inside_comment = true
         elsif token.starts_with?('<')
           track_example_tag(token)

@@ -619,7 +619,7 @@ describe "verified refresh representative" do
     gates = Contributing::CheckPullRequestGates.from_policy(caller_policy, __DIR__, 1, nil, "example/caller", connection, "https://example.org", IO::Memory.new)
     connection.list_of_statuses.should be_empty
     gates.refresh_verified_head([refresh_request])
-    connection.list_of_statuses.map { |entry| entry[1].state }.should eq [
+    connection.list_of_statuses.map(&.[1].state).should eq [
       Contributing::GateState::Pending, Contributing::GateState::Pending,
       Contributing::GateState::Success, Contributing::GateState::Success,
     ]
@@ -639,5 +639,40 @@ describe "verified refresh representative" do
       connection.list_of_statuses.should be_empty
       connection.list_of_issue_numbers_read.should be_empty
     end
+  end
+end
+
+describe "escaped code delimiters in descriptions" do
+  it "ignores example links and exemptions and reads only the genuine link after the span" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
+    example = "Literal \\` then `sample\nCloses #12\nNo issue: fix a typo\nend`"
+    caller_gates(connection, example).list_of_results.map(&.passed?).should eq [false, false]
+    connection.list_of_issue_numbers_read.should be_empty
+    caller_gates(connection, "#{example}\nCloses #13").list_of_results.map(&.passed?).should eq [true, true]
+    connection.list_of_issue_numbers_read.should eq [13_u32]
+  end
+end
+
+describe "claim label capitalization" do
+  it "protects mixed-case reservations and preserves other labels during release and reassignment" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_label_names: ["In Progress", "In Progress!"])
+    issue = connection.issue(12)
+    issue.has_label?("IN PROGRESS").should be_true
+    issue.has_label?("In Progres").should be_false
+    issue.has_label?("in progress ").should be_false
+    output = IO::Memory.new
+    Contributing::ClaimIssueForCommenter.new(12, "alice", connection, output, caller_policy).perform
+    connection.list_of_writes.should eq ["comment #12"]
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.list_of_open_issues_labeled("in progress").size.should eq 1
+    Contributing::ReleaseIssueForCommenter.new(12, "lead", true, connection, output, caller_policy).perform
+    connection.issue(12).has_label?("In Progress").should be_false
+    connection.issue(12).has_label?("In Progress!").should be_true
+    connection.list_of_open_issues_labeled("in progress").should be_empty
+    Contributing::ClaimIssueForCommenter.new(12, "bob", connection, output, caller_policy).perform
+    connection.issue(12).list_of_assignee_logins.should eq ["bob"]
+    connection.issue(12).has_label?("In Progress").should be_true
   end
 end

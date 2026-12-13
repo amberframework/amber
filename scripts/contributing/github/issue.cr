@@ -62,7 +62,7 @@ module Contributing
 
       # Returns true when the issue carries the label named *label_name*.
       def has_label?(label_name : String) : Bool
-        list_of_labels.any? { |label| label.name == label_name }
+        list_of_labels.any? { |label| label.name.downcase(:ascii) == label_name.downcase(:ascii) }
       end
 
       # Returns true when *login* is one of the issue's assignees.

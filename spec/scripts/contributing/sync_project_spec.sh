@@ -92,6 +92,10 @@ for change in Blocked archived 'In review'; do
   test "$(grep -Fxc RECHECK "$RUNNER_TEMP/calls")" = 1
 done
 check Ready OPEN '' none C 6 'in progress'
+check Ready OPEN '' none C 6 'In Progress'
+check Claimed OPEN '' none unchanged 6 'IN PROGRESS'
+check Claimed OPEN '' none R 6 'In Progress!'
+check Claimed OPEN '' none R 6 ''
 check Claimed OPEN '' ready unchanged 6 'in progress'
 check Claimed OPEN '' none R 6 claimed
 check Claimed OPEN '' none R 6

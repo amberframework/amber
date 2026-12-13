@@ -115,7 +115,7 @@ module ContributingSpec
 
     def remove_label(number : UInt32, label_name : String) : Nil
       list_of_writes << "unlabel ##{number} #{label_name}"
-      change_issue(number) { |issue| with_labels(issue, issue.list_of_labels.reject { |label| label.name == label_name }) }
+      change_issue(number) { |issue| with_labels(issue, issue.list_of_labels.reject { |label| label.name.downcase(:ascii) == label_name.downcase(:ascii) }) }
     end
 
     def set_status(sha : String, result : Contributing::GateResult, target_url : String) : Nil
