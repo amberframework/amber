@@ -112,3 +112,21 @@ module Amber
     end
   end
 end
+
+describe Amber::Exceptions::Validator::ValidationFailed do
+  it "traces the public response across a failed rule and bounds its allocation independently of the input" do
+    trace = [] of String
+    trace << validate_code("?code=A", "application/json").body
+    trace << validate_code("?code=AB", "application/json").body
+    trace << validate_code("?code=A", "application/json").body
+    trace.should eq ["Accepted", %({"error":"Validation failed. code: Invalid code"}), "Accepted"]
+
+    errors = [Amber::Validators::Error.new("code", "x" * 65_536, "Invalid code")]
+    failure = Amber::Exceptions::Validator::ValidationFailed.new(errors)
+    failure.status_code.should eq 400
+    failure.message.should eq "Validation failed. code: Invalid code"
+    expect_allocation_under(4_096_u64, "build one validation error with a 64 KiB submitted value") do
+      Amber::Exceptions::Validator::ValidationFailed.new(errors)
+    end
+  end
+end
