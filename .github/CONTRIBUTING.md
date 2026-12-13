@@ -175,7 +175,7 @@ cache-mode: none
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@67e9c137a8ee65a10bbd3aa6d889757afe14534f
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@c9e5d87000939eaae402271cd5b51928511d031f
     with: {default_branch: main}
 ```
 
@@ -193,7 +193,7 @@ cache-mode: none
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@67e9c137a8ee65a10bbd3aa6d889757afe14534f
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@c9e5d87000939eaae402271cd5b51928511d031f
     with: {default_branch: main}
 ```
 
@@ -222,7 +222,7 @@ Keep `claimed` on an existing installation unless you need a new label. If you c
 
 The description check uses `.github/pull_request_template.md` and `docs/contributing/review_rules.yml`. The author check uses the rules, `SECURITY.md`, and `MAINTAINERS.md`. Approval uses the latter two files. Supply the same sections and tables as Amber for each enabled check. Missing required files stop the run. Without a maintainer list only holders can release their claims.
 
-For existing CLI users, omit `--pull-request` to select the PR in the event. An explicit number must be between 1 and 4294967295. Zero and negative values are rejected. The contributor scripts now use `UInt32` for issue numbers, PR numbers and rule versions. Custom `GithubConnection` implementations must supply `remaining_requests : UInt32` from the most recent response (zero if unavailable) and return the confirmed remaining logins as `Array(String)` from `remove_assignee`. The writer reports every PR that shares a failed head so each can be rechecked.
+For existing CLI users, omit `--pull-request` to select the PR in the event. An explicit number must be between 1 and 4294967295. Zero and negative values are rejected. The contributor scripts now use `UInt32` for issue numbers, PR numbers and rule versions. Custom `GithubConnection` implementations must supply `remaining_requests : UInt32` from the most recent response (zero if unavailable) and return the confirmed remaining logins as `Array(String)` from `remove_assignee`. Use an explicit empty array to confirm that nobody remains. If the assignee list is missing or null, the writer requires a readback and preserves the reservation when confirmation is unavailable. The writer reports every PR that shares a failed head so each can be rechecked.
 
 For project updates, set `project_number` on **apply** to a quoted integer from `1` through `2147483647` and add `secrets: {project_token: "${{ secrets.CONTRIBUTOR_PROJECT_TOKEN }}"}` to that job. The token needs read access to issues and pull requests and write access to the owner's project. With the default `none`, the job makes zero project requests. Configure project membership with the project's auto-add rules.
 
