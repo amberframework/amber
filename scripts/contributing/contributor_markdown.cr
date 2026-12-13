@@ -26,11 +26,11 @@ module Contributing
         end
         if inside_fence?(line)
           # Delimiters and their contents stay visible but are never commands.
-        elsif @inside_comment
+        elsif single_line_block?(line)
           read_prose(line)
           next
-        elsif line.matches?(/\A {0,3}>/)
-          quoted_paragraph = !line.lstrip.lchop('>').blank?
+        elsif quote = line.match(/\A(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)* {0,3}>(.*)\z/)
+          quoted_paragraph = !quote[1].blank?
         elsif quoted_paragraph || line.blank? || line.matches?(/\A(?: {4}| {0,3}\t)/)
           # These blocks are literal, including a lazy quoted continuation.
         elsif opening = line.match(/\A((?: {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*) {0,3}(`{3,}|~{3,})(.*)\z/)
@@ -76,8 +76,14 @@ module Contributing
       @list_of_prose.join('\n')
     end
 
+    # Headings end their own block, so indentation on the next line can
+    # start a code block. The same holds for Setext underlines and breaks.
+    private def single_line_block?(line : String) : Bool
+      @inside_comment || line.matches?(/\A {0,3}(?:[#]{1,6}(?:[ \t]|\z)|(?:=+|-+|[*]{3,}|_{3,})[ \t]*\z)/)
+    end
+
     private def starts_new_block?(line : String) : Bool
-      line.blank? || line.matches?(/\A(?: {4}| {0,3}(?:[>\t]|`{3,}|~{3,}|[#]{1,6}[ \t]|(?:[-+*]|[0-9]{1,9}[.)])[ \t]+))/)
+      line.blank? || single_line_block?(line) || line.matches?(/\A(?: {4}| {0,3}(?:[>\t]|`{3,}|~{3,}|(?:[-+*]|[0-9]{1,9}[.)])[ \t]+))/)
     end
 
     # Indented content only starts a code block outside a paragraph (GFM 4.4).

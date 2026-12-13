@@ -60,11 +60,11 @@ module Contributing
     private def refresh_groups(list_of_failures : Array(UInt32), list_of_moves : Array(Github::PullRequest), &affected : Github::PullRequest -> Bool) : Nil
       by_head = @connection.list_of_open_pull_requests_to(@policy.branch).group_by(&.head.sha)
       list_of_ready_groups = [] of Array(Github::PullRequest)
-      earlier_failures = list_of_failures.size
+      list_of_membership_failures = [] of UInt32
       by_head.each_value do |requests|
         request = requests.find { |candidate| affected.call(candidate) }
         next unless request
-        verified = verify_group(request, requests, list_of_moves, list_of_failures)
+        verified = verify_group(request, requests, list_of_moves, list_of_membership_failures)
         list_of_ready_groups << verified unless verified.empty?
       end
 
@@ -78,7 +78,8 @@ module Contributing
       end
       # If any membership read was skipped or failed, its PR could have
       # joined any other group. Defer those writes and report every number.
-      if list_of_failures.size != earlier_failures
+      unless list_of_membership_failures.empty?
+        list_of_failures.concat(list_of_membership_failures)
         list_of_ready_groups.each { |group| group.each { |member| list_of_failures << member.number } }
         list_of_moves.each { |member| list_of_failures << member.number }
         list_of_moves.clear

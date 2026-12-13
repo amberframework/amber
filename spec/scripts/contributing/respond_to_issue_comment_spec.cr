@@ -178,3 +178,20 @@ describe "indented lines inside a quoted paragraph" do
     connection.issue(12).has_label?("claimed").should be_false
   end
 end
+
+describe "quotations in list items" do
+  it "keeps the holder through bullet, numbered and nested quoted examples with lazy continuations" do
+    ["- > Example command\n  /release", "1. > Example\n   /release", "* - > Example\n  /release", "2) > Example\n/release"].each do |quoted|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      check_claim_handoff(connection, quoted, false)
+      connection.list_of_writes.should be_empty
+      connection.issue(12).list_of_assignee_logins.should eq ["contributor"]
+      connection.issue(12).has_label?("claimed").should be_true
+      Contributing::CommandsInComment.new("#{quoted}\n/recheck").requests_status_check?.should be_false
+      check_claim_handoff(connection, "#{quoted}\n\n/release", true)
+      connection.issue(12).list_of_assignee_logins.should be_empty
+      connection.issue(12).has_label?("claimed").should be_false
+    end
+  end
+end

@@ -448,3 +448,34 @@ describe "allowance between verifying and publishing a group" do
     end
   end
 end
+
+describe "indented examples at block boundaries" do
+  it "skips quoted links in lists and indented code after headings without losing later prose" do
+    [
+      "- > Closes #12\n  No issue: explain a command",
+      "1. > Example\n   Closes #12",
+      "## Issue\n    Closes #12",
+      "### Example\n\tCloses #12",
+      "Issue\n=====\n    Closes #12",
+      "## Issue\n    No issue: explain the syntax",
+    ].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      [12_u32, 13_u32].each do |number|
+        connection.issues_by_number[number] = ContributingSpec.build_issue(number, list_of_assignee_logins: ["alice"])
+      end
+      caller_gates(connection, example).list_of_results.map(&.passed?).should eq [false, false]
+      connection.list_of_issue_numbers_read.should be_empty
+      caller_gates(connection, "#{example}\n\nCloses #13").list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [13_u32]
+    end
+  end
+
+  it "accepts up to three spaces after a heading and keeps an ordinary paragraph's indented continuation" do
+    ["## Issue\n   Closes #12", "Work on this item\n    Closes #12"].each do |prose|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"])
+      caller_gates(connection, prose).list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [12_u32]
+    end
+  end
+end
