@@ -479,3 +479,46 @@ describe "indented examples at block boundaries" do
     end
   end
 end
+
+describe "fences on a list continuation line" do
+  it "avoids issue reads for code and resumes on the first genuine reference outside the list" do
+    [
+      "- Example:\n    ~~~text\n  /release\n    Closes #12\n    ~~~",
+      "1. Example:\n     ```\n   Closes #12\n   No issue: correct a typo\n     ```",
+      "- Outer\n  - Nested\n      ~~~\n    Closes #12\n      ~~~",
+    ].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
+      caller_gates(connection, example).list_of_results.map(&.passed?).should eq [false, false]
+      connection.list_of_issue_numbers_read.should be_empty
+      caller_gates(connection, "#{example}\n\nCloses #13").list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [13_u32]
+    end
+  end
+end
+
+describe "claim label cutover" do
+  it "reconciles a release after backfill without discarding an intentional reservation" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    output = IO::Memory.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"], list_of_label_names: ["claimed"])
+    connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_label_names: ["claimed"])
+    # The maintainer inventories 13 as a reservation before applying either replacement.
+    connection.add_label(12, caller_policy.claim_label)
+    connection.add_label(13, caller_policy.claim_label)
+    Contributing::ReleaseIssueForCommenter.new(12, "alice", false, connection, output).perform
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("claimed").should be_false
+    connection.issue(12).has_label?(caller_policy.claim_label).should be_true
+    # Reconcile the completed release with the inventory while the writer is drained.
+    connection.remove_label(12, caller_policy.claim_label)
+    connection.remove_label(13, "claimed")
+    Contributing::ClaimIssueForCommenter.new(12, "bob", connection, output, caller_policy).perform
+    connection.issue(12).list_of_assignee_logins.should eq ["bob"]
+    connection.issue(12).has_label?(caller_policy.claim_label).should be_true
+    Contributing::ClaimIssueForCommenter.new(13, "bob", connection, output, caller_policy).perform
+    connection.posted_comments_by_number[13_u32].last.should contain "label with no assignee"
+    connection.issue(13).list_of_assignee_logins.should be_empty
+    connection.issue(13).has_label?(caller_policy.claim_label).should be_true
+  end
+end

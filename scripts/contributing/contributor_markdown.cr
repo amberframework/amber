@@ -7,6 +7,7 @@ module Contributing
     @inside_comment = false
     @fence = ""
     @indentation = ""
+    @list_of_item_indents = [] of String
 
     # Code is literal, including apparent HTML delimiters. An HTML comment
     # outside code can span multiple lines and contains no commands.
@@ -14,40 +15,69 @@ module Contributing
       quoted_paragraph = false
       paragraph = [] of String
       text.each_line(chomp: true) do |line|
-        # GFM 5.1 and 6.1: a quoted paragraph can continue without another
-        # marker, and a code span can include line endings in its paragraph.
-        if paragraph_continues_with_indent?(line, paragraph)
+        if inside_fence?(line)
+          keep_example(line)
+          next
+        end
+        # GFM 5.2: a continuation fence is relative to the list item's
+        # content column. Keep the original line for section and token rules.
+        indentation = enclosing_indent(line)
+        relative = line.lchop(indentation)
+        remember_list_items(relative, indentation) unless @inside_comment
+        if paragraph_continues_with_indent?(relative, paragraph)
           paragraph << line
           next
         end
-        if starts_new_block?(line)
+        if starts_new_block?(relative)
           flush_paragraph(paragraph)
-          quoted_paragraph = continues_quote?(line, quoted_paragraph)
+          quoted_paragraph = continues_quote?(relative, quoted_paragraph)
         end
-        if inside_fence?(line)
-          # Delimiters and their contents stay visible but are never commands.
-        elsif single_line_block?(line)
+        if single_line_block?(relative)
           read_prose(line)
-          next
-        elsif quote = line.match(/\A(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)* {0,3}>(.*)\z/)
+        elsif quote = relative.match(/\A(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)* {0,3}>(.*)\z/)
           quoted_paragraph = !quote[1].blank?
-        elsif quoted_paragraph || line.blank? || line.matches?(/\A(?: {4}| {0,3}\t)/)
-          # These blocks are literal, including a lazy quoted continuation.
-        elsif opening = line.match(/\A((?: {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*) {0,3}(`{3,}|~{3,})(.*)\z/)
-          marker = opening[2]
-          unless marker.starts_with?('`') && opening[3].includes?('`')
-            @fence = marker
-            @indentation = opening[1].gsub(/[^ \t]/, " ")
-          end
+          keep_example(line)
+        elsif literal_block?(relative, indentation, quoted_paragraph)
+          keep_example(line)
         else
           paragraph << line
-          next
         end
-        @list_of_lines << {line, false}
-        # A block separates prose even when the closing matcher accepts newlines.
-        @list_of_prose << "[block]"
       end
       flush_paragraph(paragraph)
+    end
+
+    private def enclosing_indent(line : String) : String
+      until @list_of_item_indents.empty?
+        indentation = @list_of_item_indents.last
+        return indentation if line.blank? || line.starts_with?(indentation)
+        @list_of_item_indents.pop
+      end
+      ""
+    end
+
+    private def remember_list_items(line : String, indentation : String) : Nil
+      while item = line.match(/\A( {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)(.*)\z/)
+        indentation += item[1].gsub(/[^ \t]/, " ")
+        @list_of_item_indents << indentation
+        line = item[2]
+      end
+    end
+
+    private def literal_block?(line : String, indentation : String, quoted_paragraph : Bool) : Bool
+      return true if quoted_paragraph || line.blank? || line.matches?(/\A(?: {4}| {0,3}\t)/)
+      return false unless opening = line.match(/\A((?: {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*) {0,3}(`{3,}|~{3,})(.*)\z/)
+      marker = opening[2]
+      unless marker.starts_with?('`') && opening[3].includes?('`')
+        @fence = marker
+        @indentation = indentation + opening[1].gsub(/[^ \t]/, " ")
+      end
+      true
+    end
+
+    private def keep_example(line : String) : Nil
+      @list_of_lines << {line, false}
+      # Preserve the break between a closing keyword and a later number.
+      @list_of_prose << "[block]"
     end
 
     # A closer uses the same character and at least the opening length.

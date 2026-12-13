@@ -195,3 +195,25 @@ describe "quotations in list items" do
     end
   end
 end
+
+describe "continuation fences relative to the enclosing list item" do
+  it "keeps all commands inert between the opening and closing lines, including across blank lines" do
+    [
+      "- Example:\n    ~~~text\n  /release\n    Closes #12\n    ~~~",
+      "1. Example:\n     ```text\n   /release\n     ```",
+      "- Example:\n\n    ````\n  ```\n  /release\n    ````",
+      "- Outer\n  - Inner\n      ~~~\n    /release\n      ~~~",
+    ].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      check_claim_handoff(connection, example, false)
+      connection.list_of_issue_numbers_read.should be_empty
+      connection.issue(12).list_of_assignee_logins.should eq ["contributor"]
+      connection.issue(12).has_label?("claimed").should be_true
+      connection.list_of_writes.should be_empty
+      check_claim_handoff(connection, "#{example}\n\n/release", true)
+      connection.issue(12).list_of_assignee_logins.should be_empty
+      connection.issue(12).has_label?("claimed").should be_false
+    end
+  end
+end
