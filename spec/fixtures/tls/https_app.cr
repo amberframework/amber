@@ -17,6 +17,7 @@ require "../../../src/amber/tls"
 require "../../../src/amber/server/http_server_with_connection_limits"
 require "../../../src/amber/mailer"
 require "http/client/response"
+require "../../support/http_server_that_records_listener"
 require "../../support/listen_backlog_reader"
 
 private alias BerylTLS = ::Beryl::TLS
@@ -32,12 +33,15 @@ STDOUT.puts "context=#{Amber::SSL.new(key_file, chain_file).generate_tls.class}"
 
 # The HTTPS listener, reached by a client that verifies the chain to the spec
 # root and the name localhost.
-server = HTTP::Server.new do |context|
-  context.response.print "served over TLS"
-end
+server = HTTPServerThatRecordsListener.new(&.response.print("served over TLS"))
 address = Amber::TLS::Backend.bind_listener(server, "127.0.0.1", 0, key_file, chain_file, false, listen_backlog: 77)
 spawn(name: "tls probe server") { server.listen }
-STDOUT.puts "listen_backlog=#{ListenBacklogReader.backlog_of_port(address.port) || "unreported"}"
+tls_listener = server.listener
+raise "Expected the bound TLS listener" unless tls_listener.is_a?(BerylTLS::Server)
+tcp_listener = tls_listener.wrapped
+raise "Expected TLS over TCP" unless tcp_listener.is_a?(TCPServer)
+raise "TLS listener port changed" unless tcp_listener.local_address.port == address.port
+STDOUT.puts "listen_backlog=#{ListenBacklogReader.backlog_of(tcp_listener) || "unreported"}"
 
 # The server context's TLS settings: the defaults, and `server.ssl` values.
 default_context = Amber::TLS::Backend.server_context(key_file, chain_file)
