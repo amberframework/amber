@@ -78,7 +78,7 @@ Every pull request is reviewed the same way, whoever wrote it.
 - Work that can get stuck with no recovery: a job, fiber or connection that can stop without reaching success or a visible failure.
 - A claim in the description that the diff contradicts (a file in "Files in reading order" the diff does not change, "no behavior change" with changed behavior).
 - A change to a public method, setting or default with no upgrade note (a sentence stating the old behavior and the new one, in the description, the CHANGELOG, or a guide the change updates). Advisory for now: see the next section.
-- A change to a path SECURITY.md lists without a maintainer's recorded approval. Such a change merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](../MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is a listed maintainer who wrote the change by hand, or an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head. A maintainer's own hand-written change is approved the same way as their agent's. A maintainer may have their own agent, working under the maintainer's account, post the `Approved: <full head SHA>` comment after a fresh independent review of that head finds no MAJOR; the comment says an agent posted it on the maintainer's instruction. The `contributor-process/maintainer-review` status looks for both forms of approval and shows what it found; for the comment it reads a line that starts with `Approved` and names the full 40-character head SHA. The reviewer and the maintainer check the approval themselves, and whether the review beside the comment is independent.
+- A change to a path SECURITY.md lists without a maintainer's recorded approval. Such a change merges only with the recorded approval of a maintainer of the framework, as listed in [MAINTAINERS.md](../MAINTAINERS.md). The approval is an approving GitHub review of the head from a listed maintainer. When the author is a listed maintainer who wrote the change by hand, or an agent working under a maintainer's account, that maintainer records the approval as a comment on the pull request that names the reviewed head SHA, alongside an independent review of that head. A maintainer's own hand-written change is approved the same way as their agent's. A maintainer may have their own agent, working under the maintainer's account, post the `Approved: <full head SHA>` comment after a fresh independent review of that head finds no MAJOR; the comment says an agent posted it on the maintainer's instruction. The `contributor-process/maintainer-review` status looks for both forms of approval and shows what it found; for the comment use a plain standalone line `Approved: <full 40-character head SHA>`. Older approval lines containing extra punctuation or explanation should be reposted in this format. The reviewer and the maintainer check the approval themselves, and whether the review beside the comment is independent.
 
 **MINOR** (fix it in this pull request or file an issue for it):
 
@@ -151,7 +151,7 @@ Reviews and a maintainer's approval decide a merge, and a person makes that deci
 | Review verdict, MAJOR and MINOR | **Judgment:** a reviewer applies [`review_rules.yml`](../docs/contributing/review_rules.yml); the rules with a pattern also run in the pre-review scan | the review |
 | One concern per pull request | **Judgment:** what counts as one concern depends on the change | the review |
 
-The statuses run again on every push and every edit of the description; an edit of the title alone starts no run. Each push runs in two steps: the **Contributor process (pull request)** check judges the pull request with a read-only token, then a run from `v2-dev` checks its record and sets the statuses, usually a few minutes later. For your first pull request from a fork, GitHub waits for a maintainer to approve that check before it runs, so the statuses appear after the approval. GitHub runs no pull request check while the pull request has a merge conflict: resolve it, or comment `/recheck` ([decision record 0005](../docs/decisions/0005-contributor-process-runs-in-two-steps.md)). A pre-review result posted by the author or a maintainer reruns them too. After anything else (a claim, an approving review, a later request for changes), comment `/recheck` on the pull request; it works for the author, members and collaborators. How the statuses are set, and what must be true before they could become required: [decision record 0001](../docs/decisions/0001-contributor-process-statuses-are-set-from-v2-dev.md).
+The statuses run again on every push and every edit of the description; an edit of the title alone starts no run. Each push runs in two steps: the **Contributor process (pull request)** check judges the pull request with a read-only token, then a run from `v2-dev` checks its record and sets the statuses, usually a few minutes later. For your first pull request from a fork, GitHub waits for a maintainer to approve that check before it runs, so the statuses appear after the approval. GitHub runs no pull request check while the pull request has a merge conflict: resolve it, or comment `/recheck` ([decision record 0005](../docs/decisions/0005-contributor-process-runs-in-two-steps.md)). A pre-review result posted by the author or a maintainer reruns them too. Use a plain report or wrap the entire report in one matching backtick or tilde fence with an optional `text` tag. Quoted examples do not count. Editing or deleting a report or approval refreshes the current evidence. Repost an older embedded report as a standalone report, then use `/recheck` if needed. After anything else (a claim, an approving review, a later request for changes), comment `/recheck` on the pull request; it works for the author, members and collaborators. How the statuses are set, and what must be true before they could become required: [decision record 0001](../docs/decisions/0001-contributor-process-statuses-are-set-from-v2-dev.md).
 
 Cases with their own rule:
 
@@ -175,7 +175,7 @@ cache-mode: none
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@1e6ff7e0b4f5a7dd19b7697839be24a50a8b3a36
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@4dbeef28afaaefc8325612c78a75310fbd3533c8
     with: {default_branch: main}
 ```
 
@@ -185,7 +185,7 @@ jobs:
 name: Contributor process
 on:
   issues: {types: [opened, reopened, closed, assigned, unassigned, labeled, unlabeled]}
-  issue_comment: {types: [created, edited]}
+  issue_comment: {types: [created, edited, deleted]}
   workflow_run: {workflows: ["Contributor process (pull request)"], types: [completed]}
   schedule: [{cron: "17 9 * * *"}]
   workflow_dispatch:
@@ -193,11 +193,11 @@ cache-mode: none
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@1e6ff7e0b4f5a7dd19b7697839be24a50a8b3a36
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@4dbeef28afaaefc8325612c78a75310fbd3533c8
     with: {default_branch: main}
 ```
 
-Create the `claimed` label and enable issues and Actions. Comment `/claim` on an open issue. Put `Closes #N` under `## Issue` in your draft PR. Use `/release` on the issue to give it back. After changing a claim, comment `/recheck` on the PR. For a change that needs no issue, give a reason of at least three words on a `No issue:` line. Each closing reference must use a number from 1 through 4294967295. Zero or overflow fails both issue checks even alongside a valid link or exemption. Write commands as the first word of a plain line. Plain mentions, quotes, fenced examples, duplicate claims and rejected releases leave PR statuses and the board alone. A complete pre-review report can be posted as prose or wrapped in a single text fence. Use a separate plain line with `Approved: <full head SHA>` for maintainer approval.
+Create the `claimed` label and enable issues and Actions. Comment `/claim` on an open issue. Put `Closes #N` under `## Issue` in your draft PR. Use `/release` on the issue to give it back. After changing a claim, comment `/recheck` on the PR. For a change that needs no issue, give a reason of at least three words on a `No issue:` line. Each closing reference must use a number from 1 through 4294967295. Zero or overflow fails both issue checks even alongside a valid link or exemption. Write commands as the first word of a plain line. Plain mentions, quotes, fenced examples, duplicate claims and rejected releases leave PR statuses and the board alone. A complete pre-review report can be posted as prose or wrapped in a single text fence. Editing or deleting a review marker rechecks the remaining evidence. Use a separate plain line with `Approved: <full head SHA>` for maintainer approval.
 
 The reader uploads a record with a read-only token. The writer runs from the caller's default branch and checks the current PR again. Both build the Amber revision named by the caller using [GitHub.com's workflow identity](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#example-usage-of-job-context-workflow-identity). Update both pins in one reviewed change.
 
