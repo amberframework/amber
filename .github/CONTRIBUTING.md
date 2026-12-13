@@ -175,7 +175,7 @@ cache-mode: none
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@92eac82fb8756a18f16833a397f40218393717fc
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@6e1b9c9bd677713e011f81f73b1935d635339499
     with: {default_branch: main}
 ```
 
@@ -193,7 +193,7 @@ cache-mode: none
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@92eac82fb8756a18f16833a397f40218393717fc
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@6e1b9c9bd677713e011f81f73b1935d635339499
     with: {default_branch: main}
 ```
 
@@ -234,7 +234,7 @@ An open issue becomes Claimed when assigned or marked with the configured claim 
 
 Once the writer is on the default branch, verify both `contributor-process/issue-linked` and `contributor-process/issue-claimed` on a fresh PR. Link an unassigned issue, claim it, release it, and reassign it. Confirm ownership fails, passes, fails and then reflects the new holder without a new push. The writer refreshes affected PRs after claim commands, manual assignments, closure and reopening. The daily sweep passes confirmed releases and uncertain assignments to the writer. If GitHub loses a removal response and the confirmation read also fails, the sweep reports the failure and requests a fresh ownership check. An issue with the claim label alone stays reserved and is rechecked until a maintainer resolves it. The writer groups one listing of open PRs by head and refreshes the affected heads. Before publishing, the writer confirms affected groups against a fresh branch listing, including PRs that recently joined from unrelated commits. Each verification batch shares one confirmation listing across its groups. If a PR moves, closes, or changes target, the writer defers both the original and destination groups for one retry with its own membership confirmation. If the writer cannot verify every membership, it defers the batch and lists the PRs to recheck. Before writing, it rereads each PR whose result counts. It checks for 35 remaining API requests for a single PR, 36 for two and 38 for three, including the first confirmation page. It checks the actual remaining allowance again after pagination. It checks again before publishing for up to ten issue reads per PR plus four status writes. Four live PRs on one head trigger the existing refusal with only four writes. The writer reports skipped or failed PR numbers. Use `/recheck` on those PRs once API access returns.
 
-Claim commands queue per issue. The three status writers share a repository queue so each reads live ownership after the previous writer finishes. GitHub accepts up to 100 pending jobs per queue. If GitHub cancels a command, post it again after the queue drains. To lint these examples and the provider, use the [actionlint 1.17.1 release](https://github.com/kjanat/actionlint/releases/tag/v1.17.1) pinned by checksum in the self-test. It validates the queue and cache settings.
+Claim and release commands share a repository queue with the daily sweep. Before expiring a claim, the sweep rereads the issue and timeline. A fresh assignment or recent holder activity preserves the claim. The three status writers share a repository queue so each reads live ownership after the previous writer finishes. GitHub accepts up to 100 pending jobs per queue. If GitHub cancels a command, post it again after the queue drains. To lint these examples and the provider, use the [actionlint 1.17.1 release](https://github.com/kjanat/actionlint/releases/tag/v1.17.1) pinned by checksum in the self-test. It validates the queue and cache settings.
 
 The recorder reports upload success. The writer publishes the issue checks separately. Review both on every PR. The two files leave branch rules unchanged. Before making statuses mandatory, meet [decision 0001's requirements](../docs/decisions/0001-contributor-process-statuses-are-set-from-v2-dev.md) for the expected source, comparison and API budget. Keep existing branch checks in place.
 
