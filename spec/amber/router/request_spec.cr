@@ -8,6 +8,11 @@ private struct NestedExample
   end
 end
 
+private struct DatedDocument
+  include JSON::Serializable
+  getter sent_at : Time
+end
+
 private struct SubmittedDocument
   include JSON::Serializable
   getter ids : Array(UInt8) = [] of UInt8
@@ -28,6 +33,32 @@ end
 
 module Amber::Router
   describe Params do
+    describe "#override_in_form_body?" do
+      it "leaves JSON for the typed reader while checking for a form override" do
+        request = document_request(%({"ids":[1]}))
+        request.params.override_in_form_body?("_method").should be_nil
+        request.params.json_as(SubmittedDocument).ids.should eq [1_u8]
+      end
+
+      context "at the boundary: an empty JSON object" do
+        it "keeps the empty object intact" do
+          request = document_request("{}")
+          request.params.override_in_form_body?("_method").should be_nil
+          request.read_document_body.should eq "{}"
+        end
+      end
+
+      context "just past the boundary: an empty JSON body" do
+        it "leaves refusal to the JSON reader" do
+          request = document_request("")
+          request.params.override_in_form_body?("_method").should be_nil
+          failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(SubmittedDocument) }
+          failure.message.should eq "The JSON request body is empty."
+          failure.status_code.should eq 400
+        end
+      end
+    end
+
     describe "#json_as" do
       it "decodes the original nested document after a field read" do
         request = document_request(%({"ids":[1,2,3],"example_object":{"another_object":"test"}}))
@@ -35,6 +66,45 @@ module Amber::Router
         document = request.params.json_as(SubmittedDocument)
         document.ids.should eq [1_u8, 2_u8, 3_u8]
         document.example_object.another_object.should eq "test"
+      end
+
+      it "reads a valid typed timestamp and remembers malformed timestamps as HTTP 400" do
+        valid = document_request(%({"sent_at":"2026-12-13T00:00:00Z"}))
+        valid.params.json_as(DatedDocument).sent_at.should eq Time.utc(2026, 12, 13)
+
+        request = document_request(%({"sent_at":"yesterday"}))
+        failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDocument) }
+        failure.status_code.should eq 400
+        failure.message.should eq "Invalid JSON request document."
+        expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDocument) }.should be(failure)
+        expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+      end
+
+      it "recognizes the same JSON media type in both read orders (RFC 9110 section 8.3.1)" do
+        ["Application/JSON", "application/json; charset=utf-8", "Application/JSON; charset=utf-8"].each do |media_type|
+          body = %({"ids":[1]})
+          fields_first = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => media_type}, body)
+          fields_first.params["ids"]?.should eq "[1]"
+          fields_first.params.json_as(SubmittedDocument).ids.should eq [1_u8]
+          typed_first = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => media_type}, body)
+          typed_first.params.json_as(SubmittedDocument).ids.should eq [1_u8]
+          typed_first.params["ids"]?.should eq "[1]"
+        end
+      end
+
+      it "leaves a valid body untouched for a missing or neighboring media type" do
+        [HTTP::Headers.new, HTTP::Headers{"Content-Type" => "application/jsonx"}].each do |headers|
+          [true, false].each do |fields_first|
+            body = %({"ids":[1]})
+            request = HTTP::Request.new("POST", "/", headers, body)
+            request.params["ids"]?.should be_nil if fields_first
+            failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(SubmittedDocument) }
+            failure.status_code.should eq 400
+            failure.message.should eq "Expected an application/json request body."
+            request.params["ids"]?.should be_nil
+            request.read_document_body.should eq body
+          end
+        end
       end
 
       context "at the boundary: empty collections and the largest byte ID" do
@@ -175,7 +245,7 @@ module Amber::Router
           request = HTTP::Request.new("GET", "/?test=test&test=test2")
           request.params["test"].should eq "test"
           request.params.fetch_all("test").size.should eq 2
-          request.params.fetch_all("test").should eq %w(test test2)
+          request.params.fetch_all("test").should eq %w[test test2]
         end
       end
 
@@ -223,7 +293,7 @@ module Amber::Router
             headers["Content-Type"] = "application/json"
             body = %(["test", "test2"])
             request = HTTP::Request.new("POST", "/", headers, body)
-            request.params.json("_json").should eq %w(test test2)
+            request.params.json("_json").should eq %w[test test2]
           end
         end
 
@@ -241,7 +311,7 @@ module Amber::Router
     end
 
     describe "#method" do
-      %w(PUT PATCH DELETE).each do |method|
+      %w[PUT PATCH DELETE].each do |method|
         it "overrides form POST method to PUT, PATCH, DELETE" do
           headers[HTTP::Request::OVERRIDE_HEADER] = method
           request = HTTP::Request.new("POST", "/?test=test", headers)
@@ -284,7 +354,7 @@ module Amber::Router
       end
     end
 
-    %w(PUT PATCH DELETE).each do |method|
+    %w[PUT PATCH DELETE].each do |method|
       it "overrides form POST method to PUT, PATCH, DELETE" do
         headers["content-type"] = "application/x-www-form-urlencoded"
         request = HTTP::Request.new("POST", "/?test=test", headers, "_method=#{method}")

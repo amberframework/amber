@@ -117,7 +117,7 @@ module Amber::Router
       {% unless T <= ::JSON::Serializable %}
         {% raise "The document type must include JSON::Serializable" %}
       {% end %}
-      unless Params.media_type?(@request.headers["Content-Type"]?, APPLICATION_JSON)
+      unless content_type?(APPLICATION_JSON)
         raise Amber::Exceptions::BadRequest.new("Expected an application/json request body.")
       end
 
@@ -127,7 +127,7 @@ module Amber::Router
 
         begin
           type.from_json(body)
-        rescue ::JSON::ParseException
+        rescue ::JSON::ParseException | ::Time::Format::Error
           raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
         end
       end
@@ -152,6 +152,7 @@ module Amber::Router
     # Returns nil, reading nothing, when the body's length is unknown or past
     # what Amber copies. Also returns nil for a body the parse rejects; the
     # request remembers the rejection, and routing and `params` raise it.
+    # collar: none, HTTP::Request checks this before routing. request_spec.cr exercises the override probe and subsequent JSON reads.
     def override_in_form_body?(key : String) : String?
       is_multipart = content_type?(MULTIPART_FORM)
       return unless is_multipart || url_encoded_form?
@@ -165,6 +166,13 @@ module Amber::Router
       return unless body_length && body_length <= longest_copy
 
       copy_streaming_body(is_multipart, body_length)
+      read_form_override(key, is_multipart)
+    end
+
+    # Reads only a rewindable form. A JSON body stays available to both
+    # readers even when the router checks for a method override first.
+    # collar: none, Called by the HTTP::Request override probe. request_method_case_spec.cr and request_spec.cr exercise actual form and JSON bodies.
+    private def read_form_override(key : String, is_multipart : Bool) : String?
       body = @request.body
       # Longer than it declared: the copy and the rest stay unread.
       return if body && !HTTP::Request.rewindable_body?(body)
@@ -297,12 +305,6 @@ module Amber::Router
 
     private def content_type?(header_type : String) : Bool
       content_type = @request.headers["Content-Type"]?
-      if header_type == APPLICATION_JSON
-        # JSON keeps its prefix match, as before this change.
-        return false unless content_type
-        return content_type.starts_with?(header_type)
-      end
-
       self.class.media_type?(content_type, header_type)
     end
   end
