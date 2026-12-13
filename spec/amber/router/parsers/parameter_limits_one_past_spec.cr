@@ -520,6 +520,15 @@ describe "request parameter limits, at the limit and one unit past it" do
       end
     end
 
+    it "distinguishes the one-byte empty map from a missing CBOR body" do
+      Amber::Schema::CBOR.decode_object(Bytes[0xa0], 1).should be_empty
+      error = expect_raises(Amber::Schema::CBOR::DecodeError) do
+        Amber::Schema::CBOR.decode_object(Bytes.empty, 1)
+      end
+      error.message.should eq("Invalid CBOR: unexpected end of input")
+      error.http_status.should eq(400)
+    end
+
     it "accepts a 16-byte CBOR body and rejects a 17-byte one in the decoder, with the limit's name" do
       cbor_at_limit = Amber::Schema::CBOR.encode({"t" => JSON::Any.new("c" * 12)})
       cbor_one_past = Amber::Schema::CBOR.encode({"t" => JSON::Any.new("c" * 13)})
