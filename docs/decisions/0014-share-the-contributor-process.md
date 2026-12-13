@@ -1,6 +1,6 @@
 # 0014. Share the contributor program and keep policy in the calling repository
 
-Date: 2026-12-12. Pull request: pending. Issue: #1885.
+Date: 2026-12-12. Pull request: #1888. Issue: #1885.
 
 ## What was chosen
 

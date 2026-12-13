@@ -106,3 +106,24 @@ describe Contributing::RemindOrReleaseStaleClaims do
     connection.list_of_writes.should eq ["comment #11"]
   end
 end
+
+describe "caller stale claims" do
+  it "asks at seven quiet days and releases exactly seven days later using the caller label" do
+    connection = connection_with_claim(14)
+    policy = Contributing::RepositoryPolicy.new("alpha", "in progress", "none")
+    connection.remove_label(12, "claimed")
+    connection.add_label(12, "in progress")
+    output = IO::Memory.new
+    Contributing::RemindOrReleaseStaleClaims.new(connection, now - 7.days - 1.second, output, policy).perform
+    connection.posted_comments_by_number[12].should be_empty
+    Contributing::RemindOrReleaseStaleClaims.new(connection, now - 7.days, output, policy).perform
+    connection.posted_comments_by_number[12].first.should contain Contributing::ClaimRules.question_marker("holder")
+    connection.timeline_events_by_number[12] << question_event(7)
+    Contributing::RemindOrReleaseStaleClaims.new(connection, now - 1.second, output, policy).perform
+    connection.issue(12).assigned_to?("holder").should be_true
+    connection.issue(12).has_label?("in progress").should be_true
+    Contributing::RemindOrReleaseStaleClaims.new(connection, now, output, policy).perform
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("in progress").should be_false
+  end
+end

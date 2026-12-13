@@ -1,3 +1,4 @@
+require "./repository_policy"
 require "./claim_rules"
 require "./github_connection"
 
@@ -7,7 +8,7 @@ module Contributing
   # `claimed` label, and replies that the issue is open to anyone. Anyone
   # else gets a reply naming who may release it.
   class ReleaseIssueForCommenter
-    def initialize(@issue_number : Int32, @commenter_login : String, @commenter_is_a_maintainer : Bool, @connection : GithubConnection, @output : IO)
+    def initialize(@issue_number : Int32, @commenter_login : String, @commenter_is_a_maintainer : Bool, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     def perform : Nil
@@ -15,7 +16,7 @@ module Contributing
       commenter = "@#{@commenter_login}"
       list_of_holders = issue.list_of_assignee_logins
 
-      if list_of_holders.empty? && !issue.has_label?(ClaimRules::LABEL_NAME)
+      if list_of_holders.empty? && !issue.has_label?(@policy.claim_label)
         reply("#{commenter}, nobody holds this issue, so there is nothing to release. Comment `/claim` to take it.")
         return
       end
@@ -33,7 +34,7 @@ module Contributing
 
       list_of_released_logins.each { |login| @connection.remove_assignee(@issue_number, login) }
       if (list_of_holders - list_of_released_logins).empty?
-        @connection.remove_label(@issue_number, ClaimRules::LABEL_NAME)
+        @connection.remove_label(@issue_number, @policy.claim_label)
       end
       released = list_of_released_logins.map { |login| "@#{login}" }.join(", ")
       released = "the claim" if released.empty?

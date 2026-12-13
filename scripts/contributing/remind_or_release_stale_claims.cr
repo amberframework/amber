@@ -1,3 +1,4 @@
+require "./repository_policy"
 require "json"
 require "./check_error"
 require "./claim_rules"
@@ -5,14 +6,14 @@ require "./github_connection"
 require "./github_request_failed"
 
 module Contributing
-  # Once a day, for every open issue labeled `claimed`: asks each holder who
+  # Once a day, for every open issue labeled `#{@policy.claim_label}`: asks each holder who
   # has been quiet for DAYS_BEFORE_THE_QUESTION days whether they are still
   # working on it, and releases a holder who has not answered
   # DAYS_AFTER_THE_QUESTION days after that question. Activity is a comment
   # from the holder on the issue, or an update to a pull request of theirs
   # that links the issue; the claim itself starts the clock.
   class RemindOrReleaseStaleClaims
-    def initialize(@connection : GithubConnection, @now : Time, @output : IO)
+    def initialize(@connection : GithubConnection, @now : Time, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     # Reviews every claim, then raises `CheckError` naming the issues GitHub
@@ -20,7 +21,7 @@ module Contributing
     # goes unseen.
     def perform : Nil
       list_of_failed_issue_numbers = [] of Int32
-      @connection.list_of_open_issues_labeled(ClaimRules::LABEL_NAME).each do |issue|
+      @connection.list_of_open_issues_labeled(@policy.claim_label).each do |issue|
         review_claims_on(issue)
       rescue error : GithubRequestFailed | JSON::ParseException
         list_of_failed_issue_numbers << issue.number
@@ -32,7 +33,7 @@ module Contributing
 
     private def review_claims_on(issue : Github::Issue) : Nil
       if issue.list_of_assignees.empty?
-        @output.puts "##{issue.number}: labeled `claimed` with no assignee; a maintainer decides who holds it."
+        @output.puts "##{issue.number}: labeled `#{@policy.claim_label}` with no assignee; a maintainer decides who holds it."
         return
       end
       list_of_events = @connection.list_of_timeline_events(issue.number)
@@ -40,7 +41,7 @@ module Contributing
         review_claim(issue, holder_login, list_of_events)
       end
       if !list_of_released_logins.empty? && (issue.list_of_assignee_logins - list_of_released_logins).empty?
-        @connection.remove_label(issue.number, ClaimRules::LABEL_NAME)
+        @connection.remove_label(issue.number, @policy.claim_label)
       end
     end
 

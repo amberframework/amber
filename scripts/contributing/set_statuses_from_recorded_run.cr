@@ -1,3 +1,4 @@
+require "./repository_policy"
 require "./check_pull_request_gates"
 require "./check_recorded_results_belong_to_run"
 require "./greet_first_time_pull_request"
@@ -24,6 +25,7 @@ module Contributing
       @connection : GithubConnection,
       @build_gates : Proc(Int32, Github::PullRequest, CheckPullRequestGates),
       @output : IO,
+      @policy : RepositoryPolicy = RepositoryPolicy.new,
     )
     end
 
@@ -50,11 +52,11 @@ module Contributing
     # is an open pull request to v2-dev, whatever its head is now.
     private def greet_if_just_opened(recorded : RecordedGateResults, pull_request : Github::PullRequest) : Nil
       return unless recorded.event_action == "opened"
-      unless pull_request.state == "open" && pull_request.base.ref == CheckPullRequestGates::GATED_BRANCH
-        @output.puts "##{pull_request.number} is #{pull_request.state} and targets #{pull_request.base.ref}; the greeting is for open pull requests to #{CheckPullRequestGates::GATED_BRANCH}."
+      unless pull_request.state == "open" && pull_request.base.ref == @policy.branch
+        @output.puts "##{pull_request.number} is #{pull_request.state} and targets #{pull_request.base.ref}; the greeting is for open pull requests to #{@policy.branch}."
         return
       end
-      GreetFirstTimePullRequest.new(pull_request.number, @repository, @connection, @output).perform
+      GreetFirstTimePullRequest.new(pull_request.number, @repository, @connection, @output, @policy).perform
     end
 
     # Names each status the pull request run recorded differently from
@@ -65,7 +67,7 @@ module Contributing
         recorded_status = recorded.statuses.find { |status| status.context == result.context }
         next if recorded_status && recorded_status.state == result.state.to_api_state
         recorded_state = recorded_status ? recorded_status.state : "nothing"
-        @output.puts "Note: the pull request run recorded #{recorded_state} for #{result.context}; v2-dev's code set #{result.state.to_api_state}."
+        @output.puts "Note: the pull request run recorded #{recorded_state} for #{result.context}; #{@policy.branch}'s code set #{result.state.to_api_state}."
       end
     end
   end

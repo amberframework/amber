@@ -63,15 +63,16 @@ at_exit { STDOUT.puts "::#{stop_commands_token}::" }
 
 # Returns the five checks for *pull_request_number*, judged with this
 # checkout's template, rule data, security policy and maintainers list.
-def build_gates(pull_request_number : Int32, pull_request_in_event : Contributing::Github::PullRequest?, repository : String, connection : Contributing::GithubConnection, run_url : String, summary : IO) : Contributing::CheckPullRequestGates
+def build_gates(policy : Contributing::RepositoryPolicy, directory : String, pull_request_number : Int32, pull_request_in_event : Contributing::Github::PullRequest?, repository : String, connection : Contributing::GithubConnection, run_url : String, summary : IO) : Contributing::CheckPullRequestGates
   Contributing::CheckPullRequestGates.new(
     pull_request_number: pull_request_number,
     repository: repository,
     connection: connection,
-    template_text: File.read(".github/pull_request_template.md"),
-    rule_data_text: File.read("docs/contributing/review_rules.yml"),
-    security_policy_text: File.read("SECURITY.md"),
-    maintainers_text: File.read("MAINTAINERS.md"),
+    policy: policy,
+    template_text: policy.read(directory, ".github/pull_request_template.md", policy.description?),
+    rule_data_text: policy.read(directory, "docs/contributing/review_rules.yml", policy.description? || policy.author_gate?),
+    security_policy_text: policy.read(directory, "SECURITY.md", policy.approval? || policy.author_gate?),
+    maintainers_text: policy.read(directory, "MAINTAINERS.md", policy.approval? || policy.author_gate?),
     run_url: run_url,
     sets_statuses: true,
     output: summary,
@@ -90,12 +91,19 @@ end
 connection : Contributing::GithubConnection = Contributing::GithubRestConnection.new(repository, token)
 connection = Contributing::DryRunGithubConnection.new(connection, STDOUT) if dry_run
 
+policy = Contributing::RepositoryPolicy.new(
+  ENV["CONTRIBUTOR_BRANCH"]? || "v2-dev",
+  ENV["CONTRIBUTOR_CLAIM_LABEL"]? || "claimed",
+  ENV["CONTRIBUTOR_REVIEW_GATES"]? || "all",
+)
+directory = ENV["CONTRIBUTOR_POLICY"]? || "."
+
 case command
 when "greet"
   if pull_request = event.pull_request
-    Contributing::GreetFirstTimePullRequest.new(pull_request.number, repository, connection, STDOUT).perform
+    Contributing::GreetFirstTimePullRequest.new(pull_request.number, repository, connection, STDOUT, policy).perform
   elsif issue = event.issue
-    Contributing::GreetNewIssue.new(issue.number, repository, connection, STDOUT).perform
+    Contributing::GreetNewIssue.new(issue.number, repository, connection, STDOUT, policy).perform
   else
     abort "greet needs an issues or pull request event"
   end
@@ -103,14 +111,14 @@ when "respond-to-comment"
   issue = event.issue
   comment = event.comment
   abort "respond-to-comment needs an issue_comment event" unless issue && comment
-  listed_maintainers = Contributing::ListedMaintainers.new(File.read("MAINTAINERS.md"))
-  Contributing::RespondToIssueComment.new(issue.number, issue.thread_of_a_pull_request?, comment, listed_maintainers, connection, STDOUT).perform
+  listed_maintainers = Contributing::ListedMaintainers.new(policy.read(directory, "MAINTAINERS.md", false))
+  Contributing::RespondToIssueComment.new(issue.number, issue.thread_of_a_pull_request?, comment, listed_maintainers, connection, STDOUT, policy).perform
 when "check-gates"
   pull_request_number = pull_request_number_option
   pull_request_number = event.pull_request.try(&.number) || event.issue.try(&.number) || 0 if pull_request_number == 0
   abort "check-gates needs a pull request event or --pull-request N" if pull_request_number == 0
   summary = IO::Memory.new
-  gates = build_gates(pull_request_number, event.pull_request, repository, connection, run_url, summary)
+  gates = build_gates(policy, directory, pull_request_number, event.pull_request, repository, connection, run_url, summary)
   gates.perform
   unless record_to_path.empty?
     pull_request_in_event = event.pull_request
@@ -128,17 +136,17 @@ when "set-statuses-from-run"
   recorded_text = File.exists?(recorded_path) ? File.read(recorded_path) : nil
   summary = IO::Memory.new
   build_gates_for_run = ->(number : Int32, pull_request : Contributing::Github::PullRequest) do
-    build_gates(number, pull_request, repository, connection, run_url, summary)
+    build_gates(policy, directory, number, pull_request, repository, connection, run_url, summary)
   end
   begin
-    Contributing::SetStatusesFromRecordedRun.new(recorded_text, workflow_run, repository, connection, build_gates_for_run, summary).perform
+    Contributing::SetStatusesFromRecordedRun.new(recorded_text, workflow_run, repository, connection, build_gates_for_run, summary, policy).perform
   rescue refused : Contributing::RecordedResultsRefused
     write_summary(summary)
     abort refused.message
   end
   write_summary(summary)
 when "sweep-claims"
-  Contributing::RemindOrReleaseStaleClaims.new(connection, Time.utc, STDOUT).perform
+  Contributing::RemindOrReleaseStaleClaims.new(connection, Time.utc, STDOUT, policy).perform
 else
   abort USAGE
 end

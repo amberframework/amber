@@ -10,13 +10,36 @@ name: Contributor process (pull request)
 #
 # Safety: a `pull_request` run uses the pull request's own copy of this
 # file, so step two treats the artifact as untrusted data and copies no
-# status from it. This job checks out v2-dev, never the pull request's code,
+# status from it. This job checks out v2-dev or the caller’s pinned Amber commit
 # and runs only the program built from it.
 
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
     branches: [v2-dev]
+  workflow_call:
+    inputs:
+      default_branch:
+        description: Trusted branch for policy and pull requests
+        required: true
+        type: string
+      review_gates:
+        description: Comma-separated description, author-gate and approval, or all or none
+        type: string
+        default: none
+      claim_label:
+        description: Label used for active claims
+        type: string
+        default: claimed
+
+# GitHub.com exposes job.workflow_sha. Round-trip job for older expression schemas.
+# An absent workflow identity fails checkout instead of selecting a floating ref.
+# Native events retain Amber's policy. A workflow_call gets its own defaults.
+env:
+  CONTRIBUTOR_BRANCH: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || inputs.default_branch }}
+  CONTRIBUTOR_REVIEW_GATES: ${{ github.repository == 'amberframework/amber' && 'all' || inputs.review_gates }}
+  CONTRIBUTOR_CLAIM_LABEL: ${{ github.repository == 'amberframework/amber' && 'claimed' || inputs.claim_label }}
+  CONTRIBUTOR_POLICY: ${{ github.repository == 'amberframework/amber' && '.' || '.caller-policy' }}
 
 permissions:
   contents: read
@@ -26,7 +49,10 @@ jobs:
     name: Judge the contributor-process statuses (read-only)
     # Runs on every push, description edit and change of target branch; an
     # edit of the title alone changes no answer, so it is skipped.
-    if: github.event.action != 'edited' || github.event.changes.body || github.event.changes.base
+    if: >-
+      github.event_name == 'pull_request' && github.event.action != 'closed' &&
+      github.event.action != 'converted_to_draft' &&
+      (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -34,10 +60,11 @@ jobs:
       issues: read
       pull-requests: read
     steps:
-      - name: Check out v2-dev
+      - name: Check out the trusted contributor program
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: v2-dev
+          repository: amberframework/amber
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Judge the pull request and record the results (nothing is set)

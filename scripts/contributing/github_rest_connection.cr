@@ -57,7 +57,7 @@ module Contributing
 
     # The first page lists the files; `per_page=1` trims only the commits.
     def comparison_with_branch(branch_name : String, head_sha : String) : Github::CommitComparison
-      Github::CommitComparison.from_json(request("GET", "#{repository_path}/compare/#{branch_name}...#{head_sha}?per_page=1").body)
+      Github::CommitComparison.from_json(request("GET", "#{repository_path}/compare/#{URI.encode_path_segment(branch_name)}...#{head_sha}?per_page=1").body)
     end
 
     def list_of_reviews(number : Int32) : Array(Github::Review)

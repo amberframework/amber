@@ -1,3 +1,4 @@
+require "./repository_policy"
 require "./always_reviewed_paths"
 require "./check_always_reviewed_paths_are_approved"
 require "./check_author_gate_is_ready_for_head"
@@ -14,8 +15,7 @@ require "./pull_request_description"
 require "./rules_version_in_rule_data"
 
 module Contributing
-  # Runs the five contributor-process checks on one pull request to
-  # GATED_BRANCH and sets each as a commit status on its head. The statuses
+  # Runs the enabled contributor checks for the configured branch and sets each as a commit status on its head. The statuses
   # tell a contributor what is still missing; a person decides the merge.
   # Every status is set to pending first, so a run that stops part way shows
   # "Checking..." rather than an old answer: before any read when
@@ -26,7 +26,7 @@ module Contributing
   # open pull requests share the head commit, a status passes only when it
   # passes for each of them.
   #
-  # The template, rule data, security policy and maintainers list are GATED_BRANCH's own
+  # The template, rule data, security policy and maintainers list are the calling repository's own
   # files, read from the workflow's checkout of that branch; nothing the
   # pull request changes decides how it is judged. Why statuses, and why
   # v2-dev's code: docs/decisions/0001-contributor-process-statuses-are-set-from-v2-dev.md.
@@ -73,6 +73,7 @@ module Contributing
       @sets_statuses : Bool,
       @output : IO,
       @pull_request_in_event : Github::PullRequest? = nil,
+      @policy : RepositoryPolicy = RepositoryPolicy.new,
     )
     end
 
@@ -80,22 +81,30 @@ module Contributing
       head_sha_marked_pending = mark_head_in_event_pending
       pull_request = @connection.pull_request(@pull_request_number)
       unless judges?(pull_request)
-        @output.puts "Pull request ##{@pull_request_number} is #{pull_request.state} and targets #{pull_request.base.ref}; the checks judge open pull requests to #{GATED_BRANCH} only."
+        @output.puts "Pull request ##{@pull_request_number} is #{pull_request.state} and targets #{pull_request.base.ref}; the checks judge open pull requests to #{@policy.branch} only."
         return
       end
       head_sha = pull_request.head.sha
       mark_every_status_pending(head_sha) unless head_sha == head_sha_marked_pending
 
-      rules_version = RulesVersionInRuleData.new(@rule_data_text).rules_version
-      raise CheckError.new("docs/contributing/review_rules.yml has no top-level rules_version line") unless rules_version
-      list_of_others_on_this_head = @connection.list_of_open_pull_requests_to(GATED_BRANCH).select do |other|
+      rules_version = 0
+      if @policy.description? || @policy.author_gate?
+        version = RulesVersionInRuleData.new(@rule_data_text).rules_version
+        raise CheckError.new("docs/contributing/review_rules.yml has no top-level rules_version line") unless version
+        rules_version = version
+      end
+      list_of_others_on_this_head = @connection.list_of_open_pull_requests_to(@policy.branch).select do |other|
         other.number != pull_request.number && other.head.sha == head_sha
       end
 
       if list_of_others_on_this_head.size >= MAXIMUM_PULL_REQUESTS_ON_ONE_HEAD
         @list_of_results = results_for_too_many_pull_requests
       else
-        comparison = @connection.comparison_with_branch(GATED_BRANCH, head_sha)
+        comparison = if @policy.author_gate? || @policy.approval?
+                       @connection.comparison_with_branch(@policy.branch, head_sha)
+                     else
+                       Github::CommitComparison.new([] of Github::ChangedFile)
+                     end
         @list_of_results = judge(pull_request, comparison, rules_version)
         list_of_others_on_this_head.each do |other|
           list_of_other_results = judge(other, comparison, rules_version)
@@ -108,30 +117,55 @@ module Contributing
       print_results(pull_request, head_sha)
     end
 
-    # Returns the five results for *pull_request*, in LIST_OF_CONTEXTS order.
+    # Lists the exact record schema for this repository, in evaluation order.
+    def self.list_of_contexts(policy : RepositoryPolicy) : Array(String)
+      LIST_OF_CONTEXTS.select do |context|
+        case context
+        when CheckDescriptionHasEverySection::CONTEXT
+          policy.description?
+        when CheckAuthorGateIsReadyForHead::CONTEXT
+          policy.author_gate?
+        when CheckAlwaysReviewedPathsAreApproved::CONTEXT
+          policy.approval?
+        else
+          true
+        end
+      end.to_a
+    end
+
+    # Returns the enabled results for *pull_request*, in LIST_OF_CONTEXTS order.
     private def judge(pull_request : Github::PullRequest, comparison : Github::CommitComparison, rules_version : Int32) : Array(GateResult)
       author_login = pull_request.user.login
       head_sha = pull_request.head.sha
       description = PullRequestDescription.new(pull_request.description)
       linked_issues = LinkedIssuesInDescription.new(description, @repository)
       issues_by_number = read_linked_issues(linked_issues)
-      list_of_comments = @connection.list_of_comments(pull_request.number)
+      list_of_comments = if @policy.author_gate? || @policy.approval?
+                           @connection.list_of_comments(pull_request.number)
+                         else
+                           [] of Github::Comment
+                         end
       always_reviewed_paths = AlwaysReviewedPaths.new(@security_policy_text)
       listed_maintainers = ListedMaintainers.new(@maintainers_text)
 
-      list_of_gate_results = [
-        CheckDescriptionHasEverySection.new(description, PullRequestDescription.new(@template_text), rules_version).perform,
-        CheckIssueIsLinked.new(linked_issues, issues_by_number).perform,
-        CheckIssueIsClaimedByAuthor.new(linked_issues, issues_by_number, author_login).perform,
-        CheckAuthorGateIsReadyForHead.new(
+      list_of_gate_results = [] of GateResult
+      if @policy.description?
+        list_of_gate_results << CheckDescriptionHasEverySection.new(description, PullRequestDescription.new(@template_text), rules_version).perform
+      end
+      list_of_gate_results << CheckIssueIsLinked.new(linked_issues, issues_by_number).perform
+      list_of_gate_results << CheckIssueIsClaimedByAuthor.new(linked_issues, issues_by_number, author_login).perform
+      if @policy.author_gate?
+        list_of_gate_results << CheckAuthorGateIsReadyForHead.new(
           list_of_comments,
           author_login,
           head_sha,
           rules_version,
           listed_maintainers,
           changes_only_documentation?(comparison, always_reviewed_paths),
-        ).perform,
-        CheckAlwaysReviewedPathsAreApproved.new(
+        ).perform
+      end
+      if @policy.approval?
+        list_of_gate_results << CheckAlwaysReviewedPathsAreApproved.new(
           comparison,
           always_reviewed_paths,
           listed_maintainers,
@@ -139,8 +173,9 @@ module Contributing
           list_of_comments,
           author_login,
           head_sha,
-        ).perform,
-      ]
+        ).perform
+      end
+      return list_of_gate_results unless @repository == "amberframework/amber"
       return list_of_gate_results if pull_request.number > NEWEST_NUMBER_BEFORE_THE_PROCESS
       list_of_gate_results.map do |result|
         next result unless LIST_OF_CONTEXTS_EARLIER_WORK_PASSES.includes?(result.context)
@@ -164,13 +199,13 @@ module Contributing
     end
 
     private def results_for_too_many_pull_requests : Array(GateResult)
-      LIST_OF_CONTEXTS.map do |context|
+      self.class.list_of_contexts(@policy).map do |context|
         GateResult.new(context, GateState::Failure, "More than #{MAXIMUM_PULL_REQUESTS_ON_ONE_HEAD} open pull requests share this head commit. Close the copies, then `/recheck`.")
       end.to_a
     end
 
     private def judges?(pull_request : Github::PullRequest) : Bool
-      pull_request.base.ref == GATED_BRANCH && pull_request.state == "open"
+      pull_request.base.ref == @policy.branch && pull_request.state == "open"
     end
 
     # Marks the head the event names pending, before any read. Returns that
@@ -184,7 +219,7 @@ module Contributing
 
     private def mark_every_status_pending(head_sha : String) : Nil
       return unless @sets_statuses
-      LIST_OF_CONTEXTS.each do |context|
+      self.class.list_of_contexts(@policy).each do |context|
         @connection.set_status(head_sha, GateResult.new(context, GateState::Pending, TEXT_WHILE_CHECKING), @run_url)
       end
     end

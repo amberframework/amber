@@ -1,0 +1,135 @@
+require "spec"
+require "./support/fake_github_connection"
+require "../../../scripts/contributing/check_pull_request_gates"
+require "../../../scripts/contributing/respond_to_issue_comment"
+require "../../../scripts/contributing/remind_or_release_stale_claims"
+
+private def caller_policy : Contributing::RepositoryPolicy
+  Contributing::RepositoryPolicy.new("main", "in progress", "none")
+end
+
+describe Contributing::RepositoryPolicy do
+  describe "#initialize" do
+    it "at the boundary: accepts a one-letter branch and label and one extra check" do
+      policy = Contributing::RepositoryPolicy.new("a", "a", "description")
+      policy.description?.should be_true
+      policy.author_gate?.should be_false
+      policy.approval?.should be_false
+    end
+
+    it "at the boundary: accepts 255 branch characters, 50 label characters and all three gates" do
+      policy = Contributing::RepositoryPolicy.new("a" * 255, "x" * 50, "approval,author-gate,description")
+      policy.branch.size.should eq 255
+      policy.claim_label.size.should eq 50
+      Contributing::CheckPullRequestGates.list_of_contexts(policy).should eq Contributing::CheckPullRequestGates::LIST_OF_CONTEXTS.to_a
+    end
+
+    it "just past the boundary: refuses an empty branch, an extra character or an ambiguous component" do
+      ["", "a" * 256, "a..b", "a//b", "a/", ".a", "a.lock", "HEAD", "a?b", "a\n"].each do |branch|
+        expect_raises(Contributing::CheckError, "Expected a branch of 1 to 255 ASCII characters with valid path components.") do
+          Contributing::RepositoryPolicy.new(branch: branch)
+        end
+      end
+    end
+
+    it "just past the boundary: refuses a missing label, character 51 and unsafe separators" do
+      ["", "x" * 51, "a,b", "a\nb", "a "].each do |label|
+        expect_raises(Contributing::CheckError, "Expected a claim label of 1 to 50 characters starting with a letter or digit.") do
+          Contributing::RepositoryPolicy.new(claim_label: label)
+        end
+      end
+    end
+
+    it "just past the boundary: rejects missing, unknown, repeated or conflicting gate names" do
+      ["", "typo", "description,", "approval,approval", "none,approval", "all,description", "description,author-gate,approval,approval"].each do |gates|
+        expect_raises(Contributing::CheckError, "Expected all, none or a unique list of description,author-gate,approval.") do
+          Contributing::RepositoryPolicy.new(review_gates: gates)
+        end
+      end
+    end
+  end
+
+  describe "#read" do
+    it "allows a repository without the optional template or maintainer list and refuses missing required policy" do
+      directory = File.join(__DIR__, "support")
+      [".github/pull_request_template.md", "docs/contributing/review_rules.yml", "SECURITY.md", "MAINTAINERS.md"].each do |path|
+        caller_policy.read(directory, path, false).should eq ""
+        expect_raises(Contributing::CheckError, "Missing contributor policy file: #{path}") do
+          caller_policy.read(directory, path, true)
+        end
+      end
+    end
+  end
+end
+
+private def caller_gates(connection : ContributingSpec::FakeGithubConnection, body : String, policy : Contributing::RepositoryPolicy = caller_policy) : Contributing::CheckPullRequestGates
+  pull_request = Contributing::Github::PullRequest.new(
+    number: 1, user: Contributing::Github::User.new("alice"),
+    head: Contributing::Github::CommitRef.new("work", "a" * 40),
+    base: Contributing::Github::CommitRef.new("main", "b" * 40), body: body,
+  )
+  connection.pull_requests_by_number[1] = pull_request
+  gates = Contributing::CheckPullRequestGates.new(
+    1, "example/caller", connection, "## Issue\n\n## Why\n", "rules_version: 8\n", "", "", "https://example.org", true, IO::Memory.new, pull_request, policy,
+  )
+  gates.perform
+  gates
+end
+
+describe "caller issue gates" do
+  it "follows the holder, a repeated claim, a competitor, a refused release, a release and a new holder" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12] = ContributingSpec.build_issue(12)
+    output = IO::Memory.new
+    body = "## Issue\nCloses #12"
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    caller_gates(connection, body).list_of_results.map(&.passed?).should eq [true, false]
+    connection.list_of_statuses.map { |entry| entry[1].state }.should eq [
+      Contributing::GateState::Pending, Contributing::GateState::Pending,
+      Contributing::GateState::Success, Contributing::GateState::Failure,
+    ]
+
+    Contributing::ClaimIssueForCommenter.new(12, "alice", connection, output, caller_policy).perform
+    connection.issue(12).list_of_assignee_logins.should eq ["alice"]
+    connection.issue(12).has_label?("in progress").should be_true
+    connection.posted_comments_by_number[12].last.should contain "against `main`"
+    caller_gates(connection, body).list_of_results.map(&.passed?).should eq [true, true]
+
+    connection.remove_label(12, "in progress")
+    connection.issue(12).has_label?("in progress").should be_false
+    Contributing::ClaimIssueForCommenter.new(12, "alice", connection, output, caller_policy).perform
+    connection.issue(12).has_label?("in progress").should be_true
+    connection.posted_comments_by_number[12].last.should contain "already hold"
+    Contributing::ClaimIssueForCommenter.new(12, "bob", connection, output, caller_policy).perform
+    connection.posted_comments_by_number[12].last.should contain "already claimed by @alice"
+    connection.issue(12).list_of_assignee_logins.should eq ["alice"]
+    Contributing::ReleaseIssueForCommenter.new(12, "bob", false, connection, output, caller_policy).perform
+    connection.posted_comments_by_number[12].last.should contain "only the holder (@alice)"
+    connection.issue(12).list_of_assignee_logins.should eq ["alice"]
+    connection.issue(12).has_label?("in progress").should be_true
+
+    Contributing::ReleaseIssueForCommenter.new(12, "alice", false, connection, output, caller_policy).perform
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("in progress").should be_false
+    caller_gates(connection, body).list_of_results.map(&.passed?).should eq [true, false]
+    Contributing::ClaimIssueForCommenter.new(12, "bob", connection, output, caller_policy).perform
+    connection.issue(12).list_of_assignee_logins.should eq ["bob"]
+    caller_gates(connection, body).list_of_results.map(&.passed?).should eq [true, false]
+  end
+
+  it "refuses a missing issue, hidden heading or short reason, and accepts exactly three words" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    caller_gates(connection, "## Issue\nCloses #404").list_of_results.first.summary.should contain "does not exist"
+    ["", "No issue:", "No issue: two words"].each do |reason|
+      caller_gates(connection, "## Issue\n#{reason}").list_of_results.first.passed?.should be_false
+    end
+    caller_gates(connection, "<!--\n## Issue\nNo issue: correct a typo\n-->").list_of_results.first.passed?.should be_false
+    caller_gates(connection, "## Issue\nNo issue: correct a typo").list_of_results.map(&.passed?).should eq [true, true]
+  end
+
+  it "applies the selected description gate to caller PR 1 and skips the other review gates" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    policy = Contributing::RepositoryPolicy.new("main", "claimed", "description")
+    caller_gates(connection, "## Issue\nNo issue: correct a typo", policy).list_of_results.map(&.passed?).should eq [false, true, true]
+  end
+end

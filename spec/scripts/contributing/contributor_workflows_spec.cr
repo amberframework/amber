@@ -67,12 +67,18 @@ describe "contributor-process workflows" do
     end
   end
 
-  it "checks out v2-dev in every privileged job and in step one, never a pull request's code" do
+  it "checks out trusted Amber code at v2-dev or the reusable workflow revision for every job" do
     {".github/workflows/contributor-process.yml", ".github/workflows/contributor-process-pull-request.yml"}.each do |path|
       text = ContributorWorkflowsSpec.read(path)
       checkouts = text.lines.count(&.includes?("uses: actions/checkout@"))
       checkouts.should be > 0
-      text.lines.count { |line| line.strip == "ref: v2-dev" }.should eq checkouts
+      text.lines.count { |line| line.strip == "repository: amberframework/amber" }.should eq checkouts
+      revision = "ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}"
+      text.lines.count { |line| line.strip == revision }.should eq checkouts
+      text.should contain "  workflow_call:\n    inputs:"
+      text.should contain "      default_branch:"
+      text.should contain "      review_gates:"
+      text.should contain "      claim_label:"
       text.should_not contain "github.event.pull_request.head"
     end
   end
@@ -137,11 +143,12 @@ describe "contributor-process workflows" do
   it "skips an edit of the title alone, and runs for an edit of the description or the target branch" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml")
     condition = text.partition("  record-gates:\n")[2].partition("    runs-on:")[0]
-    condition.should contain "    if: github.event.action != 'edited' || github.event.changes.body || github.event.changes.base\n"
+    condition.should contain "(github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)"
+    condition.should contain "github.event_name == 'pull_request' &&"
   end
 
   it "lets a running job finish, so later events cannot keep canceling the gates" do
     ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").should_not contain "cancel-in-progress: true"
-    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 4
+    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 5
   end
 end

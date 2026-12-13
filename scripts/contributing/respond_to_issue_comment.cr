@@ -1,3 +1,4 @@
+require "./repository_policy"
 require "./claim_issue_for_commenter"
 require "./commands_in_comment"
 require "./github/comment"
@@ -17,6 +18,7 @@ module Contributing
       @listed_maintainers : ListedMaintainers,
       @connection : GithubConnection,
       @output : IO,
+      @policy : RepositoryPolicy = RepositoryPolicy.new,
     )
     end
 
@@ -27,9 +29,9 @@ module Contributing
       end
       commands = CommandsInComment.new(@comment.body)
       if commands.asks_to_claim?
-        ClaimIssueForCommenter.new(@issue_number, @comment.user.login, @connection, @output).perform
+        ClaimIssueForCommenter.new(@issue_number, @comment.user.login, @connection, @output, @policy).perform
       elsif commands.asks_to_release?
-        ReleaseIssueForCommenter.new(@issue_number, @comment.user.login, @listed_maintainers.includes?(@comment.user.login), @connection, @output).perform
+        ReleaseIssueForCommenter.new(@issue_number, @comment.user.login, @listed_maintainers.includes?(@comment.user.login), @connection, @output, @policy).perform
       else
         @output.puts "Comment #{@comment.id} holds no /claim or /release line."
       end
