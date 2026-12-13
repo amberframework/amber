@@ -193,3 +193,15 @@ describe "claim assignment confirmation" do
     ]
   end
 end
+
+describe "inconclusive reservation release" do
+  it "keeps the reservation without any write when confirmation omits assignees" do
+    reserved = %({"number":12,"created_at":"2026-12-08T00:00:00Z","updated_at":"2026-12-08T00:00:00Z","assignees":[],"labels":[{"name":"in progress"}]})
+    connection = ContributingSpec::AssignmentConnection.new([reserved, "{}"])
+    policy = Contributing::RepositoryPolicy.new("main", "in progress", "none")
+    action = Contributing::ReleaseIssueForCommenter.new(12, "lead", true, connection, IO::Memory.new, policy)
+    expect_raises(JSON::SerializableError, "Missing JSON attribute: assignees") { action.perform }
+    action.change_attempted?.should be_false
+    connection.list_of_requests.should eq ["GET /repos/example/caller/issues/12", "GET /repos/example/caller/issues/12"]
+  end
+end

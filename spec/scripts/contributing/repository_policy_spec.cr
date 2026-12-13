@@ -564,3 +564,80 @@ describe "HTML example references" do
     end
   end
 end
+
+describe "ordered continuations in issue examples" do
+  it "resumes issue reads only when the quotation or code span ends" do
+    ["> Example\n2. Next\nCloses #12", "Example `first\n2) Next\nCloses #12\nlast`"].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
+      caller_gates(connection, example).list_of_results.map(&.passed?).should eq [false, false]
+      connection.list_of_issue_numbers_read.should be_empty
+      caller_gates(connection, "#{example}\n\nCloses #13").list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [13_u32]
+    end
+  end
+end
+
+describe "confirmed reservation release" do
+  it "removes only the caller's label, hands off the change and permits a new claim" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_label_names: ["in progress", "triage"])
+    connection.issues_by_number[12_u32].list_of_assignee_logins.should be_empty
+    connection.issues_by_number[12_u32].has_label?("in progress").should be_true
+    comment = ContributingSpec.build_comment("/release", author_login: "lead")
+    release = Contributing::RespondToIssueComment.new(12, false, comment, Contributing::ListedMaintainers.new("| @lead |"), connection, IO::Memory.new, caller_policy)
+    File.tempfile("reservation") do |file|
+      release.perform_and_record(file.path)
+      File.read(file.path).should eq "claim_changed=true\n"
+    ensure
+      file.delete
+    end
+    connection.list_of_issue_numbers_read.should eq [12_u32, 12_u32]
+    connection.list_of_writes.should eq ["unlabel #12 in progress", "comment #12"]
+    connection.issue(12).has_label?("in progress").should be_false
+    connection.issue(12).has_label?("triage").should be_true
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    Contributing::ClaimIssueForCommenter.new(12, "alice", connection, IO::Memory.new, caller_policy).perform
+    connection.issue(12).list_of_assignee_logins.should eq ["alice"]
+    connection.issue(12).has_label?("in progress").should be_true
+    connection.issue(12).has_label?("triage").should be_true
+  end
+end
+
+private def refresh_request(number : UInt32 = 1_u32, state : String = "open", branch : String = "main") : Contributing::Github::PullRequest
+  Contributing::Github::PullRequest.new(
+    number: number, state: state, user: Contributing::Github::User.new("alice"),
+    head: Contributing::Github::CommitRef.new("work", "a" * 40),
+    base: Contributing::Github::CommitRef.new(branch, "b" * 40), body: "Closes #12",
+  )
+end
+
+describe "verified refresh representative" do
+  it "at the boundary: publishes pending then success for a single current request" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"])
+    gates = Contributing::CheckPullRequestGates.from_policy(caller_policy, __DIR__, 1, nil, "example/caller", connection, "https://example.org", IO::Memory.new)
+    connection.list_of_statuses.should be_empty
+    gates.refresh_verified_head([refresh_request])
+    connection.list_of_statuses.map { |entry| entry[1].state }.should eq [
+      Contributing::GateState::Pending, Contributing::GateState::Pending,
+      Contributing::GateState::Success, Contributing::GateState::Success,
+    ]
+    connection.list_of_issue_numbers_read.should eq [12_u32]
+  end
+
+  it "just past the boundary: refuses absent, mismatched, closed and retargeted representatives before writing" do
+    [
+      [] of Contributing::Github::PullRequest,
+      [refresh_request(number: 2_u32)],
+      [refresh_request(state: "closed")],
+      [refresh_request(branch: "other")],
+    ].each do |requests|
+      connection = ContributingSpec::FakeGithubConnection.new
+      gates = Contributing::CheckPullRequestGates.from_policy(caller_policy, __DIR__, 1, nil, "example/caller", connection, "https://example.org", IO::Memory.new)
+      expect_raises(Contributing::CheckError, "Expected a current open pull request for the refresh.") { gates.refresh_verified_head(requests) }
+      connection.list_of_statuses.should be_empty
+      connection.list_of_issue_numbers_read.should be_empty
+    end
+  end
+end

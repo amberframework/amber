@@ -264,3 +264,29 @@ describe "HTML example commands" do
     end
   end
 end
+
+describe "ordered continuations of quoted examples" do
+  it "keeps a lazy continuation quoted until a blank line, then permits a release" do
+    ["0. Zero", "2. Give it back with", "2) Return it", "000000002. Example", "999999999. Last", "1.", "1)   ", "2.     Example"].each do |marker|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      example = "> The instructions say\n#{marker}\n/release\n/recheck"
+      check_claim_handoff(connection, example, false)
+      Contributing::CommandsInComment.new(example).requests_status_check?.should be_false
+      connection.list_of_issue_numbers_read.should be_empty
+      connection.list_of_writes.should be_empty
+      connection.issue(12).assigned_to?("contributor").should be_true
+      connection.issue(12).has_label?("claimed").should be_true
+      check_claim_handoff(connection, "#{example}\n\n/release", true)
+      connection.issue(12).list_of_assignee_logins.should be_empty
+      connection.issue(12).has_label?("claimed").should be_false
+    end
+  end
+
+  it "recognizes a nonempty item numbered one and a fresh list after a blank line" do
+    ["1. First", "01) First", "000000001. First", "\n2. New list"].each do |marker|
+      Contributing::CommandsInComment.new("> quoted\n#{marker}\n/release").list_of_commands.should eq ["/release"]
+    end
+    Contributing::CommandsInComment.new("Try `a\n2. Example\n/release\nend`").list_of_commands.should be_empty
+  end
+end

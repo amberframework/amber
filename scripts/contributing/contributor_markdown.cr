@@ -22,18 +22,13 @@ module Contributing
       paragraph = [] of String
       text.each_line(chomp: true) do |source_line|
         line = expand_tabs(source_line)
-        unless @list_of_example_tags.empty?
-          read_prose(line)
-          next
-        end
-        if inside_fence?(line)
-          keep_example(line)
-          next
-        end
+        next if consumes_example_line?(line)
         # GFM 5.2: a continuation fence is relative to the list item's
         # content column. Keep the original line for section and token rules.
+        in_list = !@list_of_item_indents.empty?
         indentation = enclosing_indent(line, !paragraph.empty? || quoted_paragraph)
         relative = line.lchop(indentation)
+        next if continues_ordered_text?(relative, line, paragraph, quoted_paragraph, in_list)
         if !@inside_comment && list_item_starts_with_code?(relative, indentation)
           flush_paragraph(paragraph)
           quoted_paragraph = false
@@ -60,6 +55,28 @@ module Contributing
         end
       end
       flush_paragraph(paragraph)
+    end
+
+    private def consumes_example_line?(line : String) : Bool
+      if !@list_of_example_tags.empty?
+        read_prose(line)
+      elsif inside_fence?(line)
+        keep_example(line)
+      else
+        return false
+      end
+      true
+    end
+
+    private def continues_ordered_text?(relative : String, line : String, paragraph : Array(String), quoted : Bool, in_list : Bool) : Bool
+      return false if !quoted && (in_list || paragraph.empty?)
+      return false unless ordered_continuation?(relative)
+      if quoted
+        keep_example(line)
+      else
+        paragraph << line
+      end
+      true
     end
 
     # GFM 2.2 measures indent in columns, with tab stops every four columns.
@@ -157,6 +174,14 @@ module Contributing
     # start a code block. The same holds for Setext underlines and breaks.
     private def single_line_block?(line : String) : Bool
       @inside_comment || line.matches?(/\A {0,3}(?:[#]{1,6}(?:[ \t]|\z)|(?:=+|-+|[*]{3,}|_{3,})[ \t]*\z)/)
+    end
+
+    # GFM 5.2 allows only a nonempty item numbered one to interrupt
+    # prose. A new list or another item in an existing list may start at
+    # any number, including zero. Leading zeros still represent one.
+    private def ordered_continuation?(line : String) : Bool
+      line.matches?(/\A {0,3}[0-9]{1,9}[.)](?: |\z)/) &&
+        !line.matches?(/\A {0,3}0{0,8}1[.)] +\S/)
     end
 
     private def starts_new_block?(line : String) : Bool
