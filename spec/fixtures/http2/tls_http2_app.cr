@@ -1,10 +1,10 @@
 # Compiled and run by spec/amber/http2/tls_http2_spec.cr. It serves a
 # handler with `Amber::HTTP2::DualProtocolServer` on Amber's TLS 1.3
-# listener (Beryl), offering `h2` and `http/1.1` in ALPN, then reaches it as
-# three clients: one that picks h2 and sends a GET and a POST as HTTP/2
+# listener (Beryl), offering `h2` and `http/1.1` in ALPN, then tests ALPN selection with
+# several clients: one that picks h2 and sends a GET and a POST as HTTP/2
 # frames, one that offers only http/1.1, and one that offers no ALPN.
-# A fourth picks h2, asks for a large body and stops reading; the time the
-# server takes to close that connection is printed. A fifth reads a 1 MiB
+# Another picks h2, asks for a large body and stops reading; the time the
+# server takes to close that connection is printed. One reads a 1 MiB
 # body slowly during a drain while it keeps sending PINGs; what it received
 # is printed.
 #
@@ -102,7 +102,12 @@ def tls_client(port : Int32, ca_file : String, list_of_alpn_protocols : Array(St
   context.alpn_protocols = list_of_alpn_protocols unless list_of_alpn_protocols.empty?
   tcp_socket = TCPSocket.new("127.0.0.1", port)
   tcp_socket.recv_buffer_size = recv_buffer_size if recv_buffer_size
-  ::Beryl::TLS::Socket::Client.new(tcp_socket, context, sync_close: true, hostname: "localhost")
+  begin
+    ::Beryl::TLS::Socket::Client.new(tcp_socket, context, sync_close: true, hostname: "localhost")
+  rescue error : BerylTLS::PeerAlert
+    tcp_socket.close
+    raise error
+  end
 end
 
 # HTTP/2 chosen through ALPN.
@@ -126,6 +131,29 @@ list_of_late_parts.each_with_index do |part, index|
 end
 STDOUT.puts "h2_late_body=#{client.response(late_stream_id).body_text}"
 client.close
+
+# RFC 7301 §3.2. Only opposite preference orders distinguish which
+# endpoint chooses. The first client above exercises the agreed order.
+before_handshake = GC.stats.total_bytes
+reversed_socket = tls_client(address.port, ca_file, ["http/1.1", "h2"])
+handshake_bytes = GC.stats.total_bytes - before_handshake
+STDOUT.puts "reversed_handshake_bytes=#{handshake_bytes}"
+STDOUT.puts "reversed_alpn=#{reversed_socket.alpn_protocol}"
+reversed_socket.close
+
+# Read the alert received by the client. An unrelated handshake failure
+# must fail the fixture, as must a successful handshake followed by EOF.
+before_refusal = GC.stats.total_bytes
+begin
+  unsupported_socket = tls_client(address.port, ca_file, ["h3"])
+  STDOUT.puts "unsupported_alpn=#{unsupported_socket.alpn_protocol}"
+  unsupported_socket.close
+rescue error : BerylTLS::PeerAlert
+  refusal_bytes = GC.stats.total_bytes - before_refusal
+  STDOUT.puts "unsupported_handshake_bytes=#{refusal_bytes}"
+  STDOUT.puts "unsupported_alert=#{error.alert_description.value}"
+  STDOUT.puts "unsupported_message=#{error.message}"
+end
 
 # HTTP/1.1 on the same listener, chosen through ALPN, then with no ALPN.
 {"http1" => ["http/1.1"], "no_alpn" => [] of String}.each do |label, list_of_protocols|
@@ -171,7 +199,11 @@ end
 STDOUT.puts "stalled_connection_count=#{stalled_server.http2_connection_count}"
 STDOUT.puts "stalled_closed_after_ms=#{(Time.instant - stalled_since).total_milliseconds.to_i}"
 stalled_server.close
-stalled_socket.close rescue IO::Error
+begin
+  stalled_socket.close
+rescue IO::Error
+  # The timeout under test already closed the connection.
+end
 
 # A client that reads a 1 MiB body at about 320 KB/s while the server
 # drains, sending a PING every 20 ms as browsers send WINDOW_UPDATEs: the
@@ -270,8 +302,16 @@ when drain_reader_done.receive
 when timeout(30.seconds)
   drain_read_error = "the client did not see the connection end within 30 s"
 end
-drain_pinger_stop.send(nil) rescue Channel::ClosedError
-drain_socket.close rescue IO::Error
+begin
+  drain_pinger_stop.send(nil)
+rescue Channel::ClosedError
+  # The peer or the background fiber can finish first.
+end
+begin
+  drain_socket.close
+rescue IO::Error
+  # The peer or the background fiber can finish first.
+end
 STDOUT.puts "tls_drain_received=#{drain_received_bytesize}"
 STDOUT.puts "tls_drain_ended=#{drain_has_ended}"
 STDOUT.puts "tls_drain_read_error=#{drain_read_error}"
