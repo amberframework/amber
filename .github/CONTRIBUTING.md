@@ -175,7 +175,7 @@ cache-mode: none
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@6e1b9c9bd677713e011f81f73b1935d635339499
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@aba596ee6f06a1d406ed485dcd2d43f6dfde6fac
     with: {default_branch: main}
 ```
 
@@ -193,7 +193,7 @@ cache-mode: none
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@6e1b9c9bd677713e011f81f73b1935d635339499
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@aba596ee6f06a1d406ed485dcd2d43f6dfde6fac
     with: {default_branch: main}
 ```
 
@@ -218,7 +218,7 @@ Keep `claimed` on an existing installation unless you need a new label. If you c
 1. Record the current holders and the issues intentionally reserved by label alone. Announce the pause, disable the writer workflow, and let all running or queued claim, release, sweep and project jobs finish. Record comments that arrive during the pause.
 2. Read the assignments and labels again. Compare the issue history with the inventory for new claims, manual changes, releases and expirations. If you already applied both labels, remove the replacement from issues released or expired since backfill. Have a maintainer confirm any uncertain reservation before proceeding.
 3. Apply the replacement to every current claim and confirmed label-only reservation. Verify the complete set against the refreshed inventory, then switch both caller inputs in one reviewed change. Keep the old label until the new setup is verified.
-4. Re-enable the writer and process commands received during the pause in order. Verify assignment, release, the daily sweep, reserved issues and status refreshes. Recheck affected PRs with `/recheck`. Reconcile the inventory once more, including releases and expirations, before removing the old label.
+4. Re-enable the writer. A maintainer should ask each original commenter, in order, to repost their command. Wait for the workflow reply before moving to the next comment. Verify assignment, release, the daily sweep, reserved issues and status refreshes. Recheck affected PRs with `/recheck`. Reconcile the inventory once more, including releases and expirations, before removing the old label.
 
 ### Review and project settings
 

@@ -48,7 +48,7 @@ module Contributing
       end
     end
 
-    # Writes the dispatcher outcome for the status and project jobs. The
+    # Writes the dispatcher outcome for the project job. The
     # ensure preserves recovery if only part of a claim operation completed.
     def perform_and_record(output_path : String) : Nil
       perform
