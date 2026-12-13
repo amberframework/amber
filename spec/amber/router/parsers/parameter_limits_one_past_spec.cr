@@ -169,6 +169,54 @@ private def close_code(reply : Bytes) : Int32?
   nil
 end
 
+describe Amber::Router::Parsers::FormData do
+  describe ".parse" do
+    it "decodes valid Shift_JIS, replaces an invalid byte and keeps the next pair" do
+      headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+      body = "a=".to_slice + Bytes[0x82, 0xA0, 0xFF] + "&b=ok".to_slice
+      request = HTTP::Request.new("POST", "/", headers, body)
+      params = Amber::Router::Parsers::FormData.parse(request)
+      params["a"]?.should eq "あ�"
+      params["b"]?.should eq "ok"
+      request.param_budget.param_count.should eq 2
+    end
+
+    # WHATWG Encoding §4.2. The wire budget applies before transcoding.
+    context "at the boundary: raw UTF-16LE form bytes" do
+      it "accepts an empty body and a complete 64-byte body" do
+        config = limits_with(&.max_form_body_bytes = 64)
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=UTF-16LE"}
+        empty = HTTP::Request.new("POST", "/", headers, "")
+        Amber::Router::Parsers::FormData.parse(empty, budget_for(config)).should be_empty
+        body = "a=#{"x" * 30}".encode("UTF-16LE")
+        body.size.should eq 64
+        request = HTTP::Request.new("POST", "/", headers, body)
+        Amber::Router::Parsers::FormData.parse(request, budget_for(config))["a"]?.should eq "x" * 30
+      end
+    end
+
+    context "just past the boundary: raw UTF-16LE form bytes" do
+      it "rejects the 65th byte and one additional complete code unit before admitting a pair" do
+        config = limits_with(&.max_form_body_bytes = 64)
+        body = "a=#{"x" * 31}".encode("UTF-16LE")
+        body.size.should eq 66
+        [body[0, 65], body].each do |raw|
+          headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=UTF-16LE"}
+          request = HTTP::Request.new("POST", "/", headers, raw)
+          budget = budget_for(config)
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+            Amber::Router::Parsers::FormData.parse(request, budget)
+          end
+          error.limit_name.should eq "max_form_body_bytes"
+          error.status_code.should eq 400
+          error.message.should eq "Request parameters exceed the max_form_body_bytes limit of 64."
+          budget.param_count.should eq 0
+        end
+      end
+    end
+  end
+end
+
 describe "request parameter limits, at the limit and one unit past it" do
   describe "max_params" do
     config = limits_with(&.max_params = 3)

@@ -54,29 +54,18 @@ private def whatwg_labels_by_name : Hash(String, Array(String))
   end
 end
 
-# Records every converter the program opens, as a spy on the encoding engine
-# the compiler built in: Mica on crystal-alpha (`Crystal::MicaEncoding`, defined
-# only when Mica is the engine), iconv on upstream Crystal. Both record the name
-# Amber passed to `IO#set_encoding`.
+# Records the canonical codec selected when Amber opens a form decoder.
 module FormCharsetSpy
   class_getter list_of_opened_converters = [] of String
 end
 
-{% if Crystal.has_constant?(:MicaEncoding) %}
-  module Crystal::MicaEncoding
-    def self.codec(name : String, from : String, to : String) : Codec
-      FormCharsetSpy.list_of_opened_converters << name
-      previous_def
-    end
+enum Mica::Encoding::Codec
+  # Records a form decoder before delegating to the real codec.
+  def decoder(error_mode : Mica::Encoding::ErrorMode = Mica::Encoding::ErrorMode::Replacement, strip_bom : Bool = false) : Mica::Encoding::Decoder
+    FormCharsetSpy.list_of_opened_converters << name
+    previous_def
   end
-{% else %}
-  struct Crystal::Iconv
-    def initialize(from : String, to : String, invalid : Symbol? = nil)
-      FormCharsetSpy.list_of_opened_converters << from
-      previous_def
-    end
-  end
-{% end %}
+end
 
 class FormCharsetController < Amber::Controller::Base
   class_property action_calls = 0
@@ -113,6 +102,19 @@ private LIST_OF_REFUSED_CHARSETS = {
 }
 
 describe Amber::Router::Parsers::EncodingLabel do
+  context "at the boundary: WHATWG Encoding §4.2 label bytes" do
+    it "resolves the short alias and counts padding before trimming" do
+      short = Amber::Router::Parsers::EncodingLabel.resolve?("l1")
+      padded = Amber::Router::Parsers::EncodingLabel.resolve?("utf-8" + " " * 59)
+      short.should_not be_nil
+      padded.should_not be_nil
+      short.name.should eq "windows-1252" if short
+      padded.name.should eq "UTF-8" if padded
+      Amber::Router::Parsers::EncodingLabel.resolve?("").should be_nil
+      Amber::Router::Parsers::EncodingLabel.resolve?("utf-8" + " " * 60).should be_nil
+    end
+  end
+
   it "resolves every label of the standard to its encoding" do
     labels_by_name = whatwg_labels_by_name
     labels_by_name.size.should eq 40
@@ -176,6 +178,26 @@ describe "a form's declared charset" do
     pipeline.prepare_pipelines
   end
 
+  context "just past the boundary: declared charset length" do
+    it "returns 415 for empty and 65-byte labels, then accepts 64 bytes" do
+      ["", "utf-8" + " " * 60].each do |label|
+        error = expect_raises(Amber::Exceptions::UnsupportedCharset) do
+          form_request(label).form_params
+        end
+        error.status_code.should eq 415
+        error.message.should eq "The request body's declared charset is not supported"
+        create_request_and_return_io(pipeline, form_request(label)).status_code.should eq 415
+        FormCharsetController.action_calls.should eq 0
+        FormCharsetSpy.list_of_opened_converters.should be_empty
+      end
+      response = create_request_and_return_io(pipeline, form_request("utf-8" + " " * 59))
+      response.status_code.should eq 200
+      response.body.should eq "x"
+      FormCharsetController.action_calls.should eq 1
+      FormCharsetSpy.list_of_opened_converters.should be_empty
+    end
+  end
+
   LIST_OF_REFUSED_CHARSETS.each do |description, charset|
     it "answers 415 for #{description} without opening a converter" do
       error = expect_raises(Amber::Exceptions::UnsupportedCharset) do
@@ -228,6 +250,6 @@ describe "a form's declared charset" do
     response = create_request_and_return_io(pipeline, form_request("Latin1", body))
     response.status_code.should eq 200
     response.body.should eq "café"
-    FormCharsetSpy.list_of_opened_converters.should eq ["CP1252"]
+    FormCharsetSpy.list_of_opened_converters.should eq ["windows-1252"]
   end
 end

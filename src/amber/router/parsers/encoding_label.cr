@@ -10,10 +10,8 @@ module Amber::Router::Parsers
   # and `windows-1258`, whose glibc decoders hold back the last letter of the
   # input to combine it with a mark that may follow.
   module EncodingLabel
-    # An encoding of the standard: its *name* there and the *decoder_name*
-    # handed to `IO#set_encoding`. The decoder is the one whose table matches
-    # the standard's, which is why `Shift_JIS` decodes as `CP932` and `GBK`
-    # as `GB18030`.
+    # Provides the canonical WHATWG name for Mica and the corresponding
+    # platform decoder name for callers using `IO#set_encoding`.
     record Encoding, name : String, decoder_name : String do
       def utf8? : Bool
         name == "UTF-8"

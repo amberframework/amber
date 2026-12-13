@@ -429,10 +429,36 @@ module Amber::Router::Parsers
       expect_raises(Amber::Exceptions::UnsupportedCharset, /not supported/) { request.form_params }
     end
 
-    it "answers bytes its declared charset cannot decode with a bad request" do
+    # WHATWG Encoding §6 uses replacement mode for decoding.
+    it "replaces each invalid Shift_JIS byte and caches the exact decoded form" do
       request = HTTP::Request.new("PUT", "/", HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}, "title=".to_slice + Bytes[0xFD, 0xFF])
-      error = expect_raises(Amber::Exceptions::BadRequest, /could not be decoded/) { request.form_params }
-      error.status_code.should eq 400
+      request.param_budget.param_count.should eq 0
+      request.form_params["title"]?.should eq "��"
+      request.param_budget.param_count.should eq 1
+      request.form_params["title"]?.should eq "��"
+      request.param_budget.param_count.should eq 1
+    end
+
+    it "keeps a Shift_JIS lead byte across a refill and flushes a final incomplete sequence" do
+      headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+      prefix = "x" * 4_093
+      body = "a=#{prefix}".to_slice + Bytes[0x82, 0xA0] + "&b=ok&c=".to_slice + Bytes[0x82]
+      request = HTTP::Request.new("POST", "/", headers, body)
+      request.form_params["a"]?.should eq "#{prefix}あ"
+      request.form_params["b"]?.should eq "ok"
+      request.form_params["c"]?.should eq "�"
+      request.param_budget.param_count.should eq 3
+    end
+
+    it "bounds allocation for replacement and continues with the next field" do
+      headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+      body = "a=".to_slice + Bytes[0x82] + "&b=ok".to_slice
+      request = HTTP::Request.new("POST", "/", headers, body)
+      request.form_params["a"]?.should eq "�"
+      request.form_params["b"]?.should eq "ok"
+      expect_allocation_under(32_768_u64, "Shift_JIS replacement form") do
+        HTTP::Request.new("POST", "/", headers, body).form_params
+      end
     end
   end
 
