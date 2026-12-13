@@ -209,7 +209,7 @@ module Amber::Schema::Parser
                    "--#{boundary}--\r\n"
         req = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=#{boundary}"}, req_body)
         req_result = JSONParser.parse_multipart(req)
-        req_result["a"].as_i64.should eq(1_i64)
+        req_result["a"].as_s.should eq("1")
         req_result["tags"].as_a.map(&.as_s).should eq(["ruby", "crystal"])
       end
 

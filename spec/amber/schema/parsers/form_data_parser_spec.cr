@@ -1,6 +1,71 @@
 require "../../../spec_helper"
 
+private class SubmittedAmountSchema < Amber::Schema::Definition
+  field :price, String, required: true
+  field :reference, String
+  field :change, Int32
+  field :ratio, Float64
+end
+
 describe Amber::Schema::Parser::QueryParser do
+  describe ".parse_value" do
+    it "leaves numeric text intact until a field requests a number" do
+      data = Amber::Schema::Parser::QueryParser.parse_query_string("price=12.30&reference=12345678901234567890.12&change=-5&ratio=3.140")
+      schema = SubmittedAmountSchema.new(data)
+      schema.validate.success?.should be_true
+      schema.price.should eq "12.30"
+      schema.reference.should eq "12345678901234567890.12"
+      schema.change.should eq -5
+      schema.ratio.should eq 3.14
+    end
+
+    it "preserves leading zeroes and a URL-encoded plus sign in a form" do
+      headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}
+      request = HTTP::Request.new("POST", "/", headers, "price=%2B0.00&reference=00123")
+      schema = SubmittedAmountSchema.new(Amber::Schema::Parser::ParserRegistry.parse_request(request))
+      schema.validate.success?.should be_true
+      schema.price.should eq "+0.00"
+      schema.reference.should eq "00123"
+    end
+
+    it "preserves decimal places in a multipart text part (RFC 7578 section 4.2)" do
+      body = "--price-part\r\nContent-Disposition: form-data; name=\"price\"\r\n\r\n12.30\r\n--price-part--\r\n"
+      headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=price-part"}
+      request = HTTP::Request.new("POST", "/", headers, body)
+      schema = SubmittedAmountSchema.new(Amber::Schema::Parser::ParserRegistry.parse_request(request))
+      schema.validate.success?.should be_true
+      schema.price.should eq "12.30"
+    end
+
+    context "at the boundary: a one-digit value and a full five-byte budget" do
+      it "preserves the exact input at both ends" do
+        limits = Amber::Configuration::ParamsConfig.new
+        limits.max_value_bytes = 5
+        Amber::Schema::Parser::QueryParser.parse_query_string("price=0", limits)["price"].as_s.should eq "0"
+        Amber::Schema::Parser::QueryParser.parse_query_string("price=12.30", limits)["price"].as_s.should eq "12.30"
+      end
+    end
+
+    context "just past the boundary: missing or excessive price" do
+      it "reports a missing required string" do
+        result = SubmittedAmountSchema.new(Amber::Schema::Parser::QueryParser.parse_query_string("")).validate
+        result.success?.should be_false
+        result.errors.first.should be_a(Amber::Schema::RequiredFieldError)
+        result.errors.first.message.should eq "Field 'price' is required"
+      end
+
+      it "raises the exact HTTP 400 parameter error for six bytes" do
+        limits = Amber::Configuration::ParamsConfig.new
+        limits.max_value_bytes = 5
+        failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          Amber::Schema::Parser::QueryParser.parse_query_string("price=12.300", limits)
+        end
+        failure.status_code.should eq 400
+        failure.message.should eq "Request parameters exceed the max_value_bytes limit of 5."
+      end
+    end
+  end
+
   describe "enhanced form parsing" do
     it "handles application/x-www-form-urlencoded content via ParserRegistry" do
       body = "name=John&age=30&tags[]=ruby&tags[]=crystal&user[profile][city]=NYC"
@@ -11,7 +76,7 @@ describe Amber::Schema::Parser::QueryParser do
       result = Amber::Schema::Parser::ParserRegistry.parse_request(request)
 
       result["name"].as_s.should eq "John"
-      result["age"].as_i64.should eq 30
+      result["age"].as_s.should eq "30"
       result["tags"].as_a.size.should eq 2
       result["tags"].as_a[0].as_s.should eq "ruby"
       result["tags"].as_a[1].as_s.should eq "crystal"
@@ -52,7 +117,7 @@ describe Amber::Schema::Parser::QueryParser do
       result = Amber::Schema::Parser::QueryParser.parse_params_to_nested(params)
 
       result["name"].as_s.should eq "John"
-      result["age"].as_i64.should eq 30
+      result["age"].as_s.should eq "30"
       result["active"].as_bool.should eq true
     end
 
@@ -81,7 +146,7 @@ describe Amber::Schema::Parser::QueryParser do
       result = Amber::Schema::Parser::QueryParser.parse_params_to_nested(params)
 
       result["user"].as_h["name"].as_s.should eq "John"
-      result["user"].as_h["profile"].as_h["age"].as_i64.should eq 30
+      result["user"].as_h["profile"].as_h["age"].as_s.should eq "30"
       result["user"].as_h["profile"].as_h["city"].as_s.should eq "NYC"
     end
 
@@ -90,7 +155,7 @@ describe Amber::Schema::Parser::QueryParser do
       result = Amber::Schema::Parser::QueryParser.parse_params_to_nested(params)
 
       result["user"].as_h["name"].as_s.should eq "John"
-      result["user"].as_h["profile"].as_h["age"].as_i64.should eq 30
+      result["user"].as_h["profile"].as_h["age"].as_s.should eq "30"
     end
 
     it "handles mixed notation" do
@@ -100,7 +165,7 @@ describe Amber::Schema::Parser::QueryParser do
       result["user"].as_h["name"].as_s.should eq "John"
       result["tags"].as_a[0].as_s.should eq "ruby"
       result["settings"].as_h["theme"].as_s.should eq "dark"
-      result["count"].as_i64.should eq 5
+      result["count"].as_s.should eq "5"
     end
 
     it "handles URL encoding" do
@@ -117,17 +182,23 @@ describe Amber::Schema::Parser::QueryParser do
 
       result["active"].as_bool.should eq true
       result["disabled"].as_bool.should eq false
-      result["enabled"].as_i64.should eq 1
-      result["hidden"].as_i64.should eq 0
+      result["enabled"].as_s.should eq "1"
+      result["hidden"].as_s.should eq "0"
     end
 
-    it "parses numeric values" do
+    it "keeps numeric fields as text for the schema" do
       params = HTTP::Params.parse("int_val=42&float_val=3.14&negative=-5")
       result = Amber::Schema::Parser::QueryParser.parse_params_to_nested(params)
 
-      result["int_val"].as_i64.should eq 42
-      result["float_val"].as_f.should eq 3.14
-      result["negative"].as_i64.should eq -5
+      result["int_val"].as_s.should eq "42"
+      result["float_val"].as_s.should eq "3.14"
+      result["negative"].as_s.should eq "-5"
+
+      typed = SubmittedAmountSchema.new(Amber::Schema::Parser::QueryParser.parse_query_string("price=42&change=-5&ratio=3.14"))
+      typed.validate.success?.should be_true
+      typed.price.should eq "42"
+      typed.change.should eq -5
+      typed.ratio.should eq 3.14
     end
 
     it "handles empty values" do
