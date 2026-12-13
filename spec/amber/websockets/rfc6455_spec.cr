@@ -1,0 +1,207 @@
+require "../../spec_helper"
+
+private alias FrameOpcode = HTTP::WebSocket::Protocol::Opcode
+private alias FrameFlags = HTTP::WebSocket::Protocol::Flags
+
+# Sends real masked frames to Amber's server-side connection.
+private def receive_wire_frames(frames : Bytes) : Tuple(Array(String), Bytes)
+  reply = IO::Memory.new
+  wire = IO::Stapled.new(IO::Memory.new(frames), reply)
+  connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(wire, 65_536, sync_close: false))
+  list_of_messages = [] of String
+  connection.on_text_bytes { |bytes| list_of_messages << String.new(bytes) }
+  connection.run
+  {list_of_messages, reply.to_slice}
+end
+
+private def expect_frame_failure(frames : Bytes, code : UInt16) : Nil
+  messages, reply = receive_wire_frames(frames)
+  messages.should be_empty
+  reply[0].should eq 0x88
+  IO::ByteFormat::NetworkEndian.decode(UInt16, reply + 2).should eq code
+end
+
+describe "RFC 6455 sections 5.2, 5.4 and 8.1" do
+  context "at the boundary: fragments carry one complete message" do
+    it "joins a split UTF-8 character around a ping" do
+      frames = Bytes[0x01, 0x81, 0, 0, 0, 0, 0xc3, 0x89, 0x80, 0, 0, 0, 0, 0x80, 0x81, 0, 0, 0, 0, 0xa9]
+      messages, reply = receive_wire_frames(frames)
+      messages.should eq ["é"]
+      reply.should eq Bytes[0x8a, 0]
+    end
+
+    it "reads an entire 64-bit-length frame across the 4 KiB read buffer" do
+      wire = IO::Memory.new
+      text = "x" * 65_536
+      HTTP::WebSocket::Protocol.new(wire, masked: true).send(text)
+      messages, reply = receive_wire_frames(wire.to_slice)
+      messages.should eq [text]
+      reply.should be_empty
+    end
+
+    it "applies the message limit to the largest 63-bit length before reading data" do
+      expect_frame_failure(Bytes[0x82, 0xff, 0x7f, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0], 1009_u16)
+    end
+  end
+
+  context "just past the boundary: invalid frame or fragment order" do
+    it "rejects bit 63 before applying the message cap" do
+      expect_frame_failure(Bytes[0x82, 0xff, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 1002_u16)
+    end
+
+    {0xc1_u8, 0xa1_u8, 0x91_u8, 0x80_u8}.each do |first|
+      it "rejects an unnegotiated reserved bit or orphan continuation (#{first})" do
+        expect_frame_failure(Bytes[first, 0x80, 0, 0, 0, 0], 1002_u16)
+      end
+    end
+
+    {0x81_u8, 0x82_u8}.each do |second|
+      it "rejects a second data opcode #{second} before the final continuation" do
+        expect_frame_failure(Bytes[0x01, 0x81, 0, 0, 0, 0, 97, second, 0x80, 0, 0, 0, 0], 1002_u16)
+      end
+    end
+
+    it "forgets the old opcode immediately after a complete message" do
+      messages, reply = receive_wire_frames(Bytes[0x81, 0x81, 0, 0, 0, 0, 97, 0x80, 0x80, 0, 0, 0, 0])
+      messages.should eq ["a"]
+      reply.should eq Bytes[0x88, 2, 3, 234]
+    end
+
+    it "rejects an incomplete character in text and invalid close reason bytes" do
+      expect_frame_failure(Bytes[0x81, 0x81, 0, 0, 0, 0, 0xc3], 1007_u16)
+      expect_frame_failure(Bytes[0x88, 0x83, 0, 0, 0, 0, 3, 232, 0xff], 1007_u16)
+      messages, reply = receive_wire_frames(Bytes[0x82, 0x81, 0, 0, 0, 0, 0xff])
+      messages.should be_empty
+      reply.should be_empty
+    end
+  end
+end
+
+describe "RFC 6455 section 5.5 control frames" do
+  context "at the boundary: unfragmented controls up to 125 bytes" do
+    {0_u8, 125_u8}.each do |size|
+      it "echoes exactly #{size} ping bytes" do
+        wire = IO::Memory.new
+        payload = "p" * size
+        HTTP::WebSocket::Protocol.new(wire, masked: true).ping(payload)
+        messages, reply = receive_wire_frames(wire.to_slice)
+        messages.should be_empty
+        reply[0, 2].should eq Bytes[0x8a, size]
+        (reply + 2).should eq payload.to_slice
+      end
+    end
+
+    {0_u8, 123_u8}.each do |size|
+      it "writes a close code followed by #{size} reason bytes" do
+        wire = IO::Memory.new
+        protocol = Amber::WebSockets::BoundedProtocol.new(wire, 125, sync_close: false)
+        protocol.close(HTTP::WebSocket::CloseCode::NormalClosure, "x" * size)
+        wire.to_slice[0, 4].should eq Bytes[0x88, size + 2, 3, 232]
+        (wire.to_slice + 4).should eq ("x" * size).to_slice
+      end
+    end
+  end
+
+  context "just past the boundary: fragmented controls and oversized payloads" do
+    {FrameOpcode::PING, FrameOpcode::PONG, FrameOpcode::CLOSE}.each do |opcode|
+      it "ends the connection on a fragmented or oversized #{opcode}" do
+        wire = IO::Memory.new
+        client = HTTP::WebSocket::Protocol.new(wire, masked: true)
+        client.send(Bytes.new(0), opcode, FrameFlags::None)
+        expect_frame_failure(wire.to_slice, 1002_u16)
+        wire.clear
+        client.send(Bytes.new(126), opcode)
+        expect_frame_failure(wire.to_slice, 1002_u16)
+      end
+
+      it "checks outbound #{opcode} before writing any bytes" do
+        wire = IO::Memory.new
+        protocol = Amber::WebSockets::BoundedProtocol.new(wire, 125, sync_close: false)
+        expect_raises(ArgumentError, "WebSocket control frames must be final and at most 125 bytes") do
+          protocol.send(Bytes.new(126), opcode)
+        end
+        wire.to_slice.should be_empty
+        expect_raises(ArgumentError, "WebSocket control frames must be final and at most 125 bytes") do
+          protocol.send(Bytes.new(0), opcode, FrameFlags::None)
+        end
+        wire.to_slice.should be_empty
+        protocol.send(Bytes.new(0), opcode)
+        wire.to_slice.should eq Bytes[0x80_u8 | opcode.value, 0]
+      end
+    end
+
+    it "refuses a 124-byte reason, including a multibyte character at the edge" do
+      {"a" * 124, "a" * 122 + "é"}.each do |reason|
+        wire = IO::Memory.new
+        protocol = Amber::WebSockets::BoundedProtocol.new(wire, 125, sync_close: false)
+        expect_raises(ArgumentError, "WebSocket control frames must be final and at most 125 bytes") do
+          protocol.close(HTTP::WebSocket::CloseCode::NormalClosure, reason)
+        end
+        wire.to_slice.should be_empty
+      end
+    end
+
+    it "requires a complete two-byte code when a close has a payload" do
+      expect_frame_failure(Bytes[0x88, 0x81, 0, 0, 0, 0, 3], 1002_u16)
+      expect_frame_failure(Bytes[0x88, 0x82, 0, 0, 0, 0, 3, 237], 1002_u16)
+    end
+  end
+end
+
+describe Amber::WebSockets::BoundedProtocol do
+  describe "#send" do
+    it "writes the entire control frame" do
+      wire = IO::Memory.new
+      Amber::WebSockets::BoundedProtocol.new(wire, 125).send(Bytes[97], FrameOpcode::PONG)
+      wire.to_slice.should eq Bytes[0x8a, 1, 97]
+    end
+
+    context "at the boundary: 125 control bytes" do
+      it "writes the last valid pong byte" do
+        wire = IO::Memory.new
+        Amber::WebSockets::BoundedProtocol.new(wire, 125).send(Bytes.new(125, 97_u8), FrameOpcode::PONG)
+        wire.to_slice[0, 2].should eq Bytes[0x8a, 125]
+        (wire.to_slice + 2).should eq Bytes.new(125, 97_u8)
+      end
+    end
+
+    context "just past the boundary: an oversized control frame" do
+      it "rejects 126 bytes before writing the header" do
+        wire = IO::Memory.new
+        protocol = Amber::WebSockets::BoundedProtocol.new(wire, 125)
+        expect_raises(ArgumentError, "WebSocket control frames must be final and at most 125 bytes") do
+          protocol.send(Bytes.new(126), FrameOpcode::PING)
+        end
+        wire.to_slice.should be_empty
+      end
+    end
+  end
+
+  describe "#close" do
+    it "writes the normal status" do
+      wire = IO::Memory.new
+      Amber::WebSockets::BoundedProtocol.new(wire, 125, sync_close: false).close(HTTP::WebSocket::CloseCode::NormalClosure)
+      wire.to_slice.should eq Bytes[0x88, 2, 3, 232]
+    end
+
+    context "at the boundary: a multibyte reason fits exactly" do
+      it "preserves the last complete character" do
+        wire = IO::Memory.new
+        reason = "x" * 121 + "é"
+        Amber::WebSockets::BoundedProtocol.new(wire, 125, sync_close: false).close(HTTP::WebSocket::CloseCode::NormalClosure, reason)
+        (wire.to_slice + 4).should eq reason.to_slice
+      end
+    end
+
+    context "just past the boundary: the final character crosses the limit" do
+      it "writes no partial character" do
+        wire = IO::Memory.new
+        protocol = Amber::WebSockets::BoundedProtocol.new(wire, 125, sync_close: false)
+        expect_raises(ArgumentError, "WebSocket control frames must be final and at most 125 bytes") do
+          protocol.close(HTTP::WebSocket::CloseCode::NormalClosure, "x" * 122 + "é")
+        end
+        wire.to_slice.should be_empty
+      end
+    end
+  end
+end

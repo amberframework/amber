@@ -64,6 +64,7 @@ private def upgrade_request(path : String) : HTTP::Request
     "Upgrade"               => "websocket",
     "Connection"            => "Upgrade",
     "Sec-WebSocket-Version" => HTTP::WebSocket::Protocol::VERSION,
+    "Host"                  => "localhost",
     "Sec-WebSocket-Key"     => "dGhlIHNhbXBsZSBub25jZQ==",
   })
 end
@@ -110,6 +111,7 @@ module Amber::WebSockets
         "Upgrade"               => "websocket",
         "Connection"            => "Upgrade",
         "Sec-WebSocket-Version" => HTTP::WebSocket::Protocol::VERSION,
+        "Host"                  => "localhost",
         "Sec-WebSocket-Key"     => "dGhlIHNhbXBsZSBub25jZQ==",
       })
       context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))

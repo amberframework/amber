@@ -5,6 +5,7 @@ require "../../spec_helper"
 # example that tests the method guard passes another *method* to send the
 # same otherwise-valid handshake with the wrong verb.
 private def websocket_handshake_request(resource : String, headers : HTTP::Headers = HTTP::Headers.new, method : String = "GET") : HTTP::Request
+  headers["Host"] = "localhost"
   headers["Upgrade"] = "websocket"
   headers["Connection"] = "Upgrade"
   headers["Sec-WebSocket-Version"] = HTTP::WebSocket::Protocol::VERSION
@@ -110,6 +111,126 @@ describe Amber::WebSockets::Server do
 
       response.status_code.should eq 400
       response.upgrade_handler.should be_nil
+    end
+  end
+end
+
+describe HTTP::Server::Context do
+  describe "#websocket?" do
+    it "recognizes the opening handshake" do
+      create_context(websocket_handshake_request("/ws")).websocket?.should be_true
+    end
+
+    context "at the boundary: the last Upgrade token selects the socket" do
+      it "matches a complete token after a comma" do
+        request = websocket_handshake_request("/ws")
+        request.headers["Upgrade"] = "h2c, WebSocket"
+        create_context(request).websocket?.should be_true
+      end
+    end
+
+    context "just past the boundary: a partial token" do
+      it "requires a whole protocol name" do
+        request = websocket_handshake_request("/ws")
+        request.headers["Upgrade"] = "websocket2"
+        create_context(request).websocket?.should be_false
+      end
+    end
+  end
+end
+
+describe Amber::WebSockets::Server::Handler do
+  describe "#call" do
+    it "selects the websocket protocol for an RFC 6455 section 4.2.1 handshake" do
+      handler = Amber::WebSockets::Server.create_endpoint("/ws/golden", UserSocket)
+      response = response_for_handshake(handler, websocket_handshake_request("/ws/golden"))
+      response.status_code.should eq 101
+      response.headers["Upgrade"]?.should eq "websocket"
+    end
+    context "at the boundary: HTTP/1.1, a Host, version 13 and a 16-byte nonce" do
+      {"websocket", "WebSocket, h2c", "h2c,\tWEBSOCKET"}.each do |upgrade|
+        it "routes #{upgrade} and returns the published challenge response" do
+          handler = Amber::WebSockets::Server.create_endpoint("/ws/challenge", UserSocket)
+          request = websocket_handshake_request("/ws/challenge")
+          request.headers["Upgrade"] = upgrade
+          create_context(request).websocket?.should be_true
+          response = response_for_handshake(handler, request)
+          response.status_code.should eq 101
+          response.headers["Sec-WebSocket-Accept"]?.should eq "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+          response.upgrade_handler.should_not be_nil
+        end
+      end
+    end
+
+    context "just past the boundary: an invalid opening field" do
+      {"websocket2", "x-websocket", "h2c", ""}.each do |value|
+        it "keeps #{value.inspect} off the socket route" do
+          request = websocket_handshake_request("/ws/token")
+          request.headers["Upgrade"] = value
+          create_context(request).websocket?.should be_false
+        end
+      end
+
+      it "keeps a missing Upgrade field off the socket route" do
+        request = websocket_handshake_request("/ws/token")
+        request.headers.delete("Upgrade")
+        create_context(request).websocket?.should be_false
+      end
+
+      it "refuses HTTP/1.0 with 400" do
+        handler = Amber::WebSockets::Server.create_endpoint("/ws/protocol", UserSocket)
+        request = HTTP::Request.new("GET", "/ws/protocol", websocket_handshake_request("/ws/protocol").headers, version: "HTTP/1.0")
+        response = response_for_handshake(handler, request)
+        response.status_code.should eq 400
+        response.upgrade_handler.should be_nil
+      end
+
+      {"", " \t", nil}.each do |host|
+        it "refuses Host #{host.inspect} with 400" do
+          handler = Amber::WebSockets::Server.create_endpoint("/ws/authority", UserSocket)
+          request = websocket_handshake_request("/ws/authority")
+          if host
+            request.headers["Host"] = host
+          else
+            request.headers.delete("Host")
+          end
+          response = response_for_handshake(handler, request)
+          response.status_code.should eq 400
+          response.upgrade_handler.should be_nil
+        end
+      end
+
+      {"AAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAAA=", "!!!!!!!!!!!!!!!!!!!!!!==", "", nil}.each do |key|
+        it "refuses a 15-byte, 17-byte, malformed or absent nonce (#{key.inspect}) with 400" do
+          handler = Amber::WebSockets::Server.create_endpoint("/ws/nonce", UserSocket)
+          request = websocket_handshake_request("/ws/nonce")
+          if key
+            request.headers["Sec-WebSocket-Key"] = key
+          else
+            request.headers.delete("Sec-WebSocket-Key")
+          end
+          response = response_for_handshake(handler, request)
+          response.status_code.should eq 400
+          response.headers["Sec-WebSocket-Accept"]?.should be_nil
+          response.upgrade_handler.should be_nil
+        end
+      end
+
+      {"12", "14", "", nil}.each do |version|
+        it "answers version #{version.inspect} with 426 and advertises 13" do
+          handler = Amber::WebSockets::Server.create_endpoint("/ws/version", UserSocket)
+          request = websocket_handshake_request("/ws/version")
+          if version
+            request.headers["Sec-WebSocket-Version"] = version
+          else
+            request.headers.delete("Sec-WebSocket-Version")
+          end
+          response = response_for_handshake(handler, request)
+          response.status_code.should eq 426
+          response.headers["Sec-WebSocket-Version"]?.should eq "13"
+          response.upgrade_handler.should be_nil
+        end
+      end
     end
   end
 end

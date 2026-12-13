@@ -73,6 +73,10 @@ module Amber
       private def receive_and_dispatch : Bool
         begin
           frame_info = @ws.receive(@buffer)
+        rescue error : FrameProtocol::FrameError
+          Log.debug(exception: error) { "Invalid WebSocket frame" }
+          close_for_protocol_error
+          return false
         rescue read_error
           # As `HTTP::WebSocket#receive?`: a failed read ends the connection.
           Log.debug(exception: read_error) { "WebSocket read failed; closing the connection" }
@@ -104,6 +108,12 @@ module Amber
             return true
           end
           if frame_info.opcode.text?
+            # A code point may span frames. Validate the assembled bytes once
+            # before either text callback sees them (RFC 6455 section 8.1).
+            unless Unicode.valid?(@current_message.to_slice)
+              close_for_protocol_error(CloseCode::InvalidFramePayloadData)
+              return false
+            end
             @on_text_bytes.try &.call(@current_message.to_slice)
             # A handler set with `#on_message` still gets its String.
             @on_message.try &.call(String.new(@current_message.to_slice))
@@ -138,6 +148,10 @@ module Amber
             end
             code = CloseCode.new(received_code.to_i)
             close_message = String.new(close_payload + 2)
+            unless close_message.valid_encoding?
+              close_for_protocol_error(CloseCode::InvalidFramePayloadData)
+              return false
+            end
           end
           do_close(code, close_message)
           @current_message.clear
@@ -147,18 +161,18 @@ module Amber
         true
       end
 
-      # Ends the connection with close code 1002 (protocol error), then calls
+      # Ends the connection with 1002 for framing or 1007 for UTF-8, then calls
       # `#on_close` with that code, as a peer's close does, so the socket's
       # disconnect cleanup runs at once. A wire that fails while the close
       # frame is written does not stop it.
-      private def close_for_protocol_error : Nil
+      private def close_for_protocol_error(code : CloseCode = CloseCode::ProtocolError) : Nil
         begin
-          close CloseCode::ProtocolError
+          close code
         rescue write_error : IO::Error
           Log.debug(exception: write_error) { "WebSocket close frame could not be written" }
           @closed = true
         end
-        @on_close.try &.call(CloseCode::ProtocolError, "")
+        @on_close.try &.call(code, "")
       end
     end
   end

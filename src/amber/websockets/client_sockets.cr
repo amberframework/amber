@@ -127,19 +127,25 @@ module Amber
         return nil if recovery_identity.nil?
 
         @@disconnected_mutex.synchronize do
-          return nil if ended_digest?(session_digest(recovery_identity))
-
-          entry = @@disconnected_connections[connection_id]?
-          return nil unless entry
-          if Time.utc - entry.disconnected_at >= @@reconnect_window
-            @@disconnected_connections.delete(connection_id)
-            return nil
-          end
-          return nil unless entry.recovery_identity == recovery_identity
-
-          @@disconnected_connections.delete(connection_id)
-          entry
+          take_recoverable_connection(connection_id, recovery_identity, Time.utc)
         end
+      end
+
+      # Both the owner check and the removal run under the disconnected
+      # registry lock. An entry expires exactly at the end of its window.
+      private def take_recoverable_connection(connection_id : String, recovery_identity : String, now : Time) : DisconnectedConnection?
+        return nil if ended_digest?(session_digest(recovery_identity))
+
+        entry = @@disconnected_connections[connection_id]?
+        return nil unless entry
+        if now - entry.disconnected_at >= @@reconnect_window
+          @@disconnected_connections.delete(connection_id)
+          return nil
+        end
+        return nil unless entry.recovery_identity == recovery_identity
+
+        @@disconnected_connections.delete(connection_id)
+        entry
       end
 
       # Ends the WebSocket connections of the session *session_id* names.
@@ -246,8 +252,11 @@ module Amber
       end
 
       # Configures the maximum message buffer size for disconnected connections.
-      def max_message_buffer_size=(size : Int32)
-        @@max_message_buffer_size = size
+      def max_message_buffer_size=(size : Int32) : Int32
+        if size < 0
+          raise ArgumentError.new("WebSocket message buffer size must be nonnegative, got #{size}")
+        end
+        @@disconnected_mutex.synchronize { @@max_message_buffer_size = size }
       end
 
       # Clears all disconnected connection state. Useful for testing.

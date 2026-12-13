@@ -1,3 +1,5 @@
+require "../../websockets/frame_protocol"
+
 module Amber::HTTP2
   class Client
     # One WebSocket carried by a stream of an HTTP/2 connection (RFC 8441),
@@ -60,7 +62,7 @@ module Amber::HTTP2
       def initialize(@tunnel : StreamTunnel, @response_headers : ::HTTP::Headers, @max_message_bytesize : Int64)
         # Closing the protocol (after the close frame) closes the tunnel,
         # which ends the client's side of the stream.
-        @protocol = ::HTTP::WebSocket::Protocol.new(@tunnel, masked: true, sync_close: true)
+        @protocol = ::Amber::WebSockets::FrameProtocol.new(@tunnel, masked: true, sync_close: true)
       end
 
       # The id of the HTTP/2 stream this session runs on.
@@ -129,7 +131,7 @@ module Amber::HTTP2
             # Stdlib raises a plain `Exception` for a masked frame (after
             # sending close 1002 itself) and for a reserved opcode; any
             # other error is not the server's.
-            raise error unless error.class == Exception
+            raise error unless error.class == Exception || error.is_a?(::Amber::WebSockets::FrameProtocol::FrameError)
             close_for_protocol_error
             raise WebSocketProtocolError.new("The server broke the WebSocket protocol on stream #{stream_id}: #{error.message}")
           end
@@ -214,6 +216,10 @@ module Amber::HTTP2
         elsif payload.size >= 2
           code_value = IO::ByteFormat::NetworkEndian.decode(UInt16, payload).to_i
           code = sendable_close_code?(code_value) ? CloseCode.new(code_value) : CloseCode::ProtocolError
+          if sendable_close_code?(code_value) && !Unicode.valid?(payload + 2)
+            close_for_protocol_error(CloseCode::InvalidFramePayloadData)
+            raise WebSocketProtocolError.new("Invalid UTF-8 in WebSocket close reason on stream #{stream_id}")
+          end
         end
         @close_payload.clear
         begin
@@ -259,6 +265,10 @@ module Amber::HTTP2
         opcode = @message_opcode
         @message_opcode = nil
         bytes = @message.to_slice
+        if opcode && opcode.text? && !Unicode.valid?(bytes)
+          close_for_protocol_error(CloseCode::InvalidFramePayloadData)
+          raise WebSocketProtocolError.new("Invalid UTF-8 in WebSocket text on stream #{stream_id}")
+        end
         message = opcode && opcode.binary? ? bytes.dup : String.new(bytes)
         @message.clear
         message

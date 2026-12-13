@@ -27,8 +27,10 @@ private def register_h2ws_echo_socket : Nil
         sleep 2.seconds
         socket.send("awake")
       elsif message == "big-close"
-        # A close frame far over a control frame's 125 bytes.
-        socket.close(HTTP::WebSocket::CloseCode::NormalClosure, "y" * 1_000_000)
+        # Send a deliberately malformed frame directly on the tunnel.
+        # The production writer now refuses this payload before writing.
+        raw = HTTP::WebSocket::Protocol.new(socket.@ws.@io, sync_close: false)
+        raw.close(HTTP::WebSocket::CloseCode::NormalClosure, "y" * 1_000_000)
       else
         socket.send("#{context.request.method} #{message}")
       end
@@ -1744,6 +1746,162 @@ module Amber::HTTP2
           session.close
           client.close
         end
+      end
+    end
+  end
+end
+
+private class H2WSPingProbe
+  include HTTP::Handler
+  getter pong = Channel(String).new(1)
+
+  def initialize(@payload : String)
+  end
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.status = :ok
+    context.response.upgrade do |io|
+      protocol = HTTP::WebSocket::Protocol.new(io, sync_close: false)
+      protocol.ping(@payload)
+      buffer = Bytes.new(125)
+      packet = protocol.receive(buffer)
+      if packet.opcode.pong? && packet.final
+        pong.send(String.new(buffer[0, packet.size]))
+        protocol.send("open")
+      end
+    end
+  end
+end
+
+describe Amber::HTTP2::Client::WebSocketSession do
+  describe "#receive?" do
+    it "delivers one text message and releases the stream at EOF" do
+      handler = H2WSRawFramesHandler.new([Bytes[0x81, 1, 97]], ends_after_frames: true)
+      serving_h2ws(handler: handler) do |_server, port|
+        client = h2c_websocket_client(port)
+        begin
+          session = client.open_websocket("/h2ws/raw")
+          session.receive?.should eq "a"
+          session.receive?.should be_nil
+          settled_stream_count(client).should eq 0
+        ensure
+          client.close
+        end
+      end
+    end
+    context "at the boundary: a complete message" do
+      {0_u16, 1000_u16}.each do |size|
+        it "accepts #{size} text bytes within the 1000-byte cap" do
+          text = "x" * size
+          wire = IO::Memory.new
+          HTTP::WebSocket::Protocol.new(wire).send(text)
+          handler = H2WSRawFramesHandler.new([wire.to_slice], ends_after_frames: true)
+          serving_h2ws(handler: handler) do |_server, port|
+            client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 10.seconds, max_response_body_bytesize: 1000_i64)
+            begin
+              session = client.open_websocket("/h2ws/raw")
+              session.receive?.should eq text
+              session.receive?.should be_nil
+              settled_stream_count(client).should eq 0
+            ensure
+              client.close
+            end
+          end
+        end
+      end
+
+      it "assembles 1000 bytes with a split UTF-8 character" do
+        wire = IO::Memory.new
+        writer = HTTP::WebSocket::Protocol.new(wire)
+        writer.send(("x" * 998 + "\xc3").to_slice, HTTP::WebSocket::Protocol::Opcode::TEXT, HTTP::WebSocket::Protocol::Flags::None)
+        writer.send(Bytes[0xa9], HTTP::WebSocket::Protocol::Opcode::CONTINUATION)
+        handler = H2WSRawFramesHandler.new([wire.to_slice], ends_after_frames: true)
+        serving_h2ws(handler: handler) do |_server, port|
+          client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 10.seconds, max_response_body_bytesize: 1000_i64)
+          begin
+            session = client.open_websocket("/h2ws/raw")
+            session.receive?.should eq("x" * 998 + "é")
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0
+          ensure
+            client.close
+          end
+        end
+      end
+
+      it "answers empty and two-byte close frames with 1000" do
+        answered_close_code([Bytes[0x88, 0]]).should eq 1000
+        answered_close_code([Bytes[0x88, 2, 3, 232]]).should eq 1000
+      end
+
+      {0_u8, 125_u8}.each do |size|
+        it "echoes every byte of a #{size}-byte control ping before closing" do
+          payload = "p" * size
+          handler = H2WSPingProbe.new(payload)
+          serving_h2ws(handler: handler) do |_server, port|
+            client = h2c_websocket_client(port)
+            begin
+              session = client.open_websocket("/h2ws/ping-probe")
+              session.receive?.should eq "open"
+              handler.pong.receive.should eq payload
+              session.receive?.should be_nil
+              settled_stream_count(client).should eq 0
+            ensure
+              client.close
+            end
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: the client ends an invalid stream" do
+      it "reports the exact stream and the invalid UTF-8 failure" do
+        handler = H2WSRawFramesHandler.new([Bytes[0x81, 1, 255]])
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            session = client.open_websocket("/h2ws/raw")
+            expect_raises(Amber::HTTP2::Client::WebSocketProtocolError, "Invalid UTF-8 in WebSocket text on stream #{session.stream_id}") do
+              session.receive?
+            end
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0
+          ensure
+            client.close
+          end
+        end
+      end
+
+      it "rejects a one-byte close body and a 126-byte ping with 1002" do
+        answered_close_code([Bytes[0x88, 1, 3]]).should eq 1002
+        wire = IO::Memory.new
+        HTTP::WebSocket::Protocol.new(wire).ping("x" * 126)
+        close_code_after_protocol_error([wire.to_slice]).should eq 1002
+      end
+
+      it "refuses 1001 bytes as one frame or two fragments" do
+        wire = IO::Memory.new
+        writer = HTTP::WebSocket::Protocol.new(wire)
+        writer.send("x" * 1001)
+        close_code_after_protocol_error([wire.to_slice], 1000_i64).should eq 1009
+        wire.clear
+        writer.send(("x" * 1000).to_slice, HTTP::WebSocket::Protocol::Opcode::TEXT, HTTP::WebSocket::Protocol::Flags::None)
+        writer.send("x".to_slice, HTTP::WebSocket::Protocol::Opcode::CONTINUATION)
+        close_code_after_protocol_error([wire.to_slice], 1000_i64).should eq 1009
+      end
+
+      it "refuses reserved bits, nested messages and a stray continuation" do
+        {0xc1_u8, 0xa1_u8, 0x91_u8, 0x80_u8}.each do |first|
+          close_code_after_protocol_error([Bytes[first, 0]]).should eq 1002
+        end
+        {0x81_u8, 0x82_u8}.each do |second|
+          close_code_after_protocol_error([Bytes[1, 1, 97, second, 0]]).should eq 1002
+        end
+      end
+
+      it "ends invalid text and close reasons with 1007" do
+        close_code_after_protocol_error([Bytes[0x81, 1, 255]]).should eq 1007
+        close_code_after_protocol_error([Bytes[0x88, 3, 3, 232, 255]]).should eq 1007
       end
     end
   end

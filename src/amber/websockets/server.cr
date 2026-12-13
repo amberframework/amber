@@ -108,7 +108,7 @@ module Amber
         def call(context) : Nil
           request = context.request
           is_over_http2 = request.opens_websocket_over_http2?
-          return call_next(context) unless is_over_http2 || websocket_upgrade_request?(request)
+          return call_next(context) unless is_over_http2 || Amber::Support::ConnectionHeader.upgrades_to_websocket?(request.headers)
 
           response = context.response
           # Before anything is switched: a page of another site may not open
@@ -127,7 +127,7 @@ module Amber
           end
 
           key = request.headers["Sec-WebSocket-Key"]?
-          unless key || is_over_http2
+          unless is_over_http2 || valid_handshake_key?(key)
             response.respond_with_status(:bad_request)
             return
           end
@@ -144,7 +144,8 @@ module Amber
           # extended CONNECT — and the body travels in DATA frames, so no bytes
           # are left on the connection to misread; neither check applies there.)
           unless is_over_http2
-            unless request.method == "GET"
+            host = request.headers["Host"]?
+            unless request.method == "GET" && request.version == "HTTP/1.1" && host && !host.strip.empty?
               response.respond_with_status(:bad_request)
               return
             end
@@ -195,13 +196,15 @@ module Amber
           end
         end
 
-        # The test `Context#websocket?` makes, in place of the one in
-        # `HTTP::WebSocketHandler`: see `Amber::Support::ConnectionHeader`.
-        private def websocket_upgrade_request?(request)
-          upgrade = request.headers["Upgrade"]?
-          return false unless upgrade && upgrade.compare("websocket", case_insensitive: true) == 0
+        # RFC 6455 section 4.2.1 requires a Base64 nonce of exactly 16
+        # bytes. Check the encoded size before allocating the decoded bytes.
+        private def valid_handshake_key?(key : String?) : Bool
+          return false unless key && key.bytesize == 24 && key.ends_with?("==")
 
-          Amber::Support::ConnectionHeader.lists?(request.headers, "upgrade")
+          nonce = Base64.decode(key)
+          nonce.size == 16 && Base64.strict_encode(nonce) == key
+        rescue Base64::Error
+          false
         end
       end
     end
