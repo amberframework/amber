@@ -106,7 +106,7 @@ module Amber::Configuration
     end
 
     describe "#strict_transport_security=" do
-      it "enables a max-age policy" do
+      it "sends the zero-age header that clears the policy" do
         config = SecurityHeadersConfig.new
         config.strict_transport_security = "max-age=0"
         config.sends_strict_transport_security?.should be_true
@@ -127,6 +127,20 @@ module Amber::Configuration
       end
 
       context "just past the boundary: missing, negative or malformed max-age" do
+        it "refuses malformed UTF-8 in a quoted extension before replacing the policy" do
+          config = SecurityHeadersConfig.new
+          config.strict_transport_security = "max-age=60"
+          policy = "max-age=1; example=\"a\xFFb\""
+          policy.valid_encoding?.should be_false
+          failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+            config.strict_transport_security = policy
+          end
+          failure.message.should eq "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
+          config.strict_transport_security.should eq "max-age=60"
+          config.strict_transport_security = "max-age=1"
+          config.strict_transport_security.should eq "max-age=1"
+        end
+
         it "keeps the last valid setting after each refusal" do
           config = SecurityHeadersConfig.new
           config.strict_transport_security = "max-age=0"
