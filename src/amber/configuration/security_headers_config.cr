@@ -1,4 +1,5 @@
 require "yaml"
+require "set"
 require "http/headers"
 
 module Amber::Configuration
@@ -68,7 +69,10 @@ module Amber::Configuration
     # The default pins this host for two years and leaves sibling
     # subdomains alone; add `includeSubDomains` once every subdomain of the
     # domain is served over HTTPS (RFC 6797, section 11.4).
+    # Requires one decimal max-age when enabled (RFC 6797 section 6.1).
     getter strict_transport_security : String = "max-age=63072000"
+
+    private HSTS_ERROR = "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
 
     {% for key in %w(content_type_options frame_options content_security_policy referrer_policy permissions_policy cross_origin_opener_policy strict_transport_security) %}
       # Sets the `{{key.id}}` value. Raises
@@ -76,6 +80,11 @@ module Amber::Configuration
       # HTTP headers do not allow.
       def {{key.id}}=(value : String) : String
         self.class.check_header_value!({{key}}, value)
+        {% if key == "strict_transport_security" %}
+          unless valid_transport_policy?(value)
+            raise Amber::Exceptions::ConfigurationError.new(HSTS_ERROR)
+          end
+        {% end %}
         @{{key.id}} = value
       end
     {% end %}
@@ -84,7 +93,7 @@ module Amber::Configuration
     end
 
     # Rejects a bad value read from YAML while the settings load.
-    def after_initialize
+    def after_initialize : Nil
       validate!
     end
 
@@ -135,9 +144,68 @@ module Amber::Configuration
         list_of_errors << self.class.invalid_value_message(key) unless self.class.valid_header_value?(value)
       end
 
+      if self.class.valid_header_value?(strict_transport_security) && !valid_transport_policy?(strict_transport_security)
+        list_of_errors << HSTS_ERROR
+      end
+
       unless list_of_errors.empty?
         raise Amber::Exceptions::ConfigurationError.new(list_of_errors)
       end
+    end
+
+    # RFC 6797 section 6.1 permits empty segments and quoted extension
+    # values. Only a semicolon outside a quoted string ends a directive.
+    private def valid_transport_policy?(policy : String) : Bool
+      return true if policy.empty?
+      return false unless policy.valid_encoding?
+
+      seen = Set(String).new
+      segment = IO::Memory.new
+      quoted = false
+      escaped = false
+      policy.each_char do |char|
+        if escaped
+          escaped = false
+        elsif quoted && char == '\\'
+          escaped = true
+        elsif char == '"'
+          quoted = !quoted
+        elsif !quoted && char == ';'
+          return false unless accept_directive?(segment.to_s, seen)
+          segment.clear
+          next
+        end
+        segment << char
+      end
+      return false if quoted
+      accept_directive?(segment.to_s, seen) && seen.includes?("max-age")
+    end
+
+    private def accept_directive?(segment : String, seen : Set(String)) : Bool
+      directive = segment.strip(" \t")
+      return true if directive.empty?
+
+      key, separator, raw_value = directive.partition('=')
+      key = key.strip(" \t")
+      return false unless directive_token?(key)
+      normalized = key.downcase
+      return false unless seen.add?(normalized)
+
+      value = raw_value.strip(" \t")
+      case normalized
+      when "max-age"
+        # Match digits instead of converting to an integer. RFC 6797
+        # section 6.1.1 puts no ceiling on the decimal spelling.
+        value.matches?(/\A(?:[0-9]+|"(?:\\?[0-9])+")\z/)
+      when "includesubdomains"
+        separator.empty?
+      else
+        separator.empty? || directive_token?(value) || value.matches?(/\A"(?:[^"\\]|\\[\x00-\x7f])*"\z/)
+      end
+    end
+
+    private def directive_token?(value : String) : Bool
+      value.matches?(/\A[!#$%&'*+.^_\x60|~0-9A-Za-z-]+\z/)
     end
 
     # :nodoc:

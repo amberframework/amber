@@ -105,6 +105,46 @@ module Amber::Configuration
       end
     end
 
+    describe "#strict_transport_security=" do
+      it "enables a max-age policy" do
+        config = SecurityHeadersConfig.new
+        config.strict_transport_security = "max-age=0"
+        config.sends_strict_transport_security?.should be_true
+      end
+
+      context "at the boundary: RFC 6797 sections 6.1 and 6.1.1" do
+        it "accepts zero, an unbounded decimal and the optional directives" do
+          config = SecurityHeadersConfig.new
+          ["max-age=0", "max-age=63072000; includeSubDomains; preload",
+           "MAX-AGE = \"0\"", "max-age=#{"9" * 80}", "example=\"a;b\"; max-age=1"].each do |value|
+            config.strict_transport_security = value
+            config.strict_transport_security.should eq value
+            config.sends_strict_transport_security?.should be_true
+          end
+          config.strict_transport_security = ""
+          config.sends_strict_transport_security?.should be_false
+        end
+      end
+
+      context "just past the boundary: missing, negative or malformed max-age" do
+        it "keeps the last valid setting after each refusal" do
+          config = SecurityHeadersConfig.new
+          config.strict_transport_security = "max-age=0"
+          ["includeSubDomains", "max-age=-1", "max-age=", "max-age=+1", "max-age=1.0",
+           "max-age=1,2", "max-age", "max-age=1; MAX-AGE=2", "max-age=1; includeSubDomains=yes",
+           "max-age=1; preload; PRELOAD", "max-age=1; invalid name", "max-age=\"1"].each do |value|
+            failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+              config.strict_transport_security = value
+            end
+            failure.message.should eq "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
+            config.strict_transport_security.should eq "max-age=0"
+          end
+          config.strict_transport_security = "max-age=1"
+          config.strict_transport_security.should eq "max-age=1"
+        end
+      end
+    end
+
     describe "#sends_strict_transport_security?" do
       it "is true by default and false when the value is empty" do
         config = SecurityHeadersConfig.new
@@ -115,6 +155,25 @@ module Amber::Configuration
     end
 
     describe "#validate!" do
+      context "at the boundary: strict_transport_security" do
+        it "allows zero in YAML" do
+          config = SecurityHeadersConfig.from_yaml(%(strict_transport_security: "max-age=0"))
+          config.validate!
+          config.strict_transport_security.should eq "max-age=0"
+        end
+      end
+
+      context "just past the boundary: invalid strict_transport_security" do
+        it "names the setting when YAML omits max-age or sets it below zero" do
+          ["includeSubDomains", "max-age=-1"].each do |value|
+            failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+              SecurityHeadersConfig.from_yaml(%(strict_transport_security: "#{value}"))
+            end
+            failure.message.should eq "Configuration errors:\n  - security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
+          end
+        end
+      end
+
       it "passes for the defaults" do
         SecurityHeadersConfig.new.validate!
       end
