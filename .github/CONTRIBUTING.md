@@ -174,7 +174,7 @@ on:
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@f29663c05f7d721ef3a3e8126e44271183f24afb
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@5ebfce9b5883a502ca5f573d479e92987e853504
     with: {default_branch: main}
 ```
 
@@ -191,7 +191,7 @@ on:
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@f29663c05f7d721ef3a3e8126e44271183f24afb
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@5ebfce9b5883a502ca5f573d479e92987e853504
     with: {default_branch: main}
 ```
 
@@ -209,7 +209,7 @@ Set these inputs identically on both jobs.
 
 The description check uses `.github/pull_request_template.md` and `docs/contributing/review_rules.yml`. The author check uses the rules, `SECURITY.md`, and `MAINTAINERS.md`. Approval uses the latter two files. Supply the same sections and tables as Amber for each enabled check. Missing required files stop the run. Without a maintainer list only holders can release their claims.
 
-For project updates, set `project_number` on **apply** to a quoted integer from `1` through `2147483647` and add `secrets: {project_token: "${{ secrets.CONTRIBUTOR_PROJECT_TOKEN }}"}` to that job. The token needs read access to issues and pull requests and write access to the owner's project. With the default `none`, the job makes zero project requests. Configure project membership with the project's auto-add rules. Existing active issue cards move from Ready to Claimed on assignment, to In review when a holder has a matching open, ready PR, and to Done on close. A draft or unmerged close returns the card to Claimed while assigned. Reopening an issue recalculates its status. Blocked and archived cards stay as they are. The daily run repairs missed updates.
+For project updates, set `project_number` on **apply** to a quoted integer from `1` through `2147483647` and add `secrets: {project_token: "${{ secrets.CONTRIBUTOR_PROJECT_TOKEN }}"}` to that job. The token needs read access to issues and pull requests and write access to the owner's project. With the default `none`, the job makes zero project requests. Configure project membership with the project's auto-add rules. An open issue becomes Claimed when assigned or marked with the configured claim label. A label without an assignee reserves the issue until a maintainer resolves it. A matching ready PR by a holder moves the card to In review. Closing the issue moves it to Done. A draft or unmerged close returns the card to Claimed while assigned. Reopening an issue recalculates its status. Blocked and archived cards stay as they are. The daily run repairs missed updates.
 
 After installation, verify the writer on a fresh PR. Check that an unclaimed link fails and that claiming and rechecking makes it pass. Require both `contributor-process/issue-linked` and `contributor-process/issue-claimed` in the target branch rules alongside existing checks. Requiring only the recorder checks the upload. The writer starts handling runs once its file is on the default branch.
 
