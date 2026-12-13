@@ -2,6 +2,32 @@ require "../../spec_helper"
 
 describe Amber::Mailer::MimeBuilder do
   describe ".build" do
+    context "at the boundary: RFC 2045 section 6.8 Base64 line widths" do
+      it "emits zero, one or two body lines before the closing delimiter" do
+        {
+          ""       => "",
+          "x"      => "eA==\r\n",
+          "x" * 57 => Base64.strict_encode("x" * 57) + "\r\n",
+          "x" * 58 => Base64.strict_encode("x" * 57) + "\r\neA==\r\n",
+        }.each do |plain, expected|
+          attachment = Amber::Mailer::Attachment.new("a", plain.to_slice, "a/b")
+          email = Amber::Mailer::Email.new(to: ["a@b"], from: "c@d", text_body: "ok", attachments: [attachment])
+          tail = email.to_mime.split("Content-Disposition: attachment; filename=\"a\"\r\n\r\n", 2).last
+          tail.should start_with("#{expected}------=_Amber_")
+          tail.should end_with("--\r\n")
+        end
+      end
+    end
+
+    context "just past the boundary: a malformed attachment type" do
+      it "refuses an invalid media type before encoding the body" do
+        attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "a/")
+        email = Amber::Mailer::Email.new(to: ["a@b"], from: "c@d", attachments: [attachment])
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::MimeBuilder.build(email) }
+        error.message.should eq("Attachment media type \"a/\" is not a valid media type")
+      end
+    end
+
     it "generates headers for a basic email" do
       email = Amber::Mailer::Email.new(
         to: ["alice@example.com"],

@@ -55,3 +55,45 @@ describe Amber::Mailer::QuotedPrintable do
     decode_quoted_printable(Amber::Mailer::QuotedPrintable.encode(text)).should eq(text)
   end
 end
+
+describe Amber::Mailer::QuotedPrintable do
+  describe ".encode" do
+    it "writes the shortest text and a missing line without padding" do
+      Amber::Mailer::QuotedPrintable.encode("").should eq("")
+      Amber::Mailer::QuotedPrintable.encode("x").should eq("x")
+    end
+
+    context "at the boundary: RFC 2045 section 6.7 permits 76 columns" do
+      it "fills column 76 with a literal or the last octet of a character" do
+        Amber::Mailer::QuotedPrintable.encode("x" * 76).should eq("x" * 76)
+        Amber::Mailer::QuotedPrintable.encode("x" * 70 + "é").should eq("x" * 70 + "=C3=A9")
+      end
+    end
+
+    context "just past the boundary: a soft break needs the final column" do
+      it "keeps the triggering UTF-8 character intact and resumes at column one" do
+        {
+          "x" * 77        => "x" * 75 + "=\r\nxx",
+          "x" * 71 + "é"  => "x" * 71 + "=\r\n=C3=A9",
+          "x" * 72 + "éx" => "x" * 72 + "=\r\n=C3=A9x",
+          "x" * 68 + "€"  => "x" * 68 + "=\r\n=E2=82=AC",
+          "x" * 65 + "😀"  => "x" * 65 + "=\r\n=F0=9F=98=80",
+        }.each do |plain, wire|
+          encoded = Amber::Mailer::QuotedPrintable.encode(plain)
+          encoded.should eq(wire)
+          encoded.bytesize.should be <= 82
+          decode_quoted_printable(encoded).should eq(plain)
+        end
+      end
+
+      it "refuses invalid UTF-8 before writing any bytes" do
+        io = IO::Memory.new
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          Amber::Mailer::QuotedPrintable.encode("valid prefix\xFF", io)
+        end
+        error.message.should eq("Quoted-printable text must be valid UTF-8")
+        io.to_s.should eq("")
+      end
+    end
+  end
+end

@@ -211,3 +211,48 @@ describe "Amber::Mailer header lines" do
     Amber::Mailer::SMTPError.new("x").should be_a(Amber::Mailer::Error)
   end
 end
+
+describe Amber::Mailer::MimeBuilder do
+  describe ".check_headers" do
+    it "accepts the shortest type and subtype in the attachment field" do
+      attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "a/b")
+      email = email_with(attachments: [attachment])
+      Amber::Mailer::MimeBuilder.check_headers(email)
+      email.to_mime.should contain("Content-Type: a/b; name=\"a\"\r\n")
+    end
+
+    context "at the boundary: RFC 2045 section 5.1 with the complete 998-byte field" do
+      it "accounts for the file name when measuring the media type" do
+        media_type = "a/" + "b" * 972
+        field = "Content-Type: #{media_type}; name=\"a\""
+        field.bytesize.should eq(998)
+        attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, media_type)
+        email = email_with(attachments: [attachment])
+        Amber::Mailer::MimeBuilder.check_headers(email)
+        email.to_mime.should contain("#{field}\r\n")
+      end
+    end
+
+    context "just past the boundary: an absent subtype or one extra byte" do
+      it "names a missing or invalid type during preflight" do
+        {"", "a/", "a/ b"}.each do |value|
+          attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, value)
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            Amber::Mailer::MimeBuilder.check_headers(email_with(attachments: [attachment]))
+          end
+          error.message.should eq("Attachment media type \"#{value}\" is not a valid media type")
+        end
+      end
+
+      it "refuses an overlong field during preflight and serialization" do
+        attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "a/" + "b" * 973)
+        email = email_with(attachments: [attachment])
+        expected = "Attachment media type and name exceed the 998-character Content-Type line limit"
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::MimeBuilder.check_headers(email) }
+        error.message.should eq(expected)
+        error = expect_raises(Amber::Mailer::InvalidEmailError) { email.to_mime }
+        error.message.should eq(expected)
+      end
+    end
+  end
+end
