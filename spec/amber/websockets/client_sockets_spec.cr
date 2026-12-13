@@ -1,8 +1,104 @@
 require "../../spec_helper"
 
+module Amber::WebSockets
+  # Records attempts before the normal session check and the actual wire write.
+  struct HeartbeatTimingSocket < ClientSocket
+    getter list_of_events = [] of String
+
+    # Records the disconnect that removes this socket from the registry.
+    def on_disconnect : Nil
+      list_of_events << "disconnected"
+    end
+
+    protected def heartbeat : Nil
+      list_of_events << "heartbeat"
+      super
+    end
+  end
+end
+
+private def heartbeat_timing_socket(wire : IO::Memory) : Amber::WebSockets::HeartbeatTimingSocket
+  web_socket = HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(wire, 1024, sync_close: false))
+  Amber::WebSockets::HeartbeatTimingSocket.new(web_socket, create_context(HTTP::Request.new("GET", "/")))
+end
+
 module Amber
-  describe WebSockets::ClientSockets do
+  describe Amber::WebSockets::ClientSockets do
     describe "#add_client_socket" do
+      it "stops before the first tick when a registered socket closes immediately" do
+        socket = heartbeat_timing_socket(IO::Memory.new)
+        job = WebSockets::ClientSockets.add_client_socket(socket)
+        socket.disconnect!
+        Fiber.yield
+        job.dead?.should be_true
+        socket.list_of_events.should eq ["disconnected"]
+        WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should be_false
+      end
+
+      context "at the boundary: the peer disconnects during the heartbeat sleep" do
+        it "ends the sleeping fiber without another heartbeat and keeps the other peer alive" do
+          interval = Amber.settings.websockets.heartbeat_interval_seconds
+          Amber.settings.websockets.heartbeat_interval_seconds = 1
+          wire = IO::Memory.new
+          peer_wire = IO::Memory.new
+          socket = heartbeat_timing_socket(wire)
+          peer = heartbeat_timing_socket(peer_wire)
+          begin
+            job = Amber::WebSockets::ClientSockets.add_client_socket(socket)
+            Amber::WebSockets::ClientSockets.add_client_socket(peer)
+            Fiber.yield
+            job.dead?.should be_false
+            socket.list_of_events.should be_empty
+            Amber::WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should be_true
+            socket.disconnect!
+            socket.list_of_events.should eq ["disconnected"]
+            size_after_close = wire.size
+            500.times do
+              break if job.dead? && !peer.list_of_events.empty?
+              sleep 10.milliseconds
+            end
+            job.dead?.should be_true
+            socket.list_of_events.should eq ["disconnected"]
+            wire.size.should eq size_after_close
+            Amber::WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should be_false
+            peer.list_of_events.first.should eq "heartbeat"
+            peer_wire.size.should be > 0
+            Amber::WebSockets::ClientSockets.client_sockets.has_key?(peer.id).should be_true
+          ensure
+            Amber.settings.websockets.heartbeat_interval_seconds = interval
+            socket.disconnect! unless socket.socket.closed?
+            peer.disconnect! unless peer.socket.closed?
+          end
+        end
+      end
+
+      context "just past the boundary: the wire closes before the socket observes it" do
+        it "finishes the failed ping and close with one disconnect" do
+          interval = Amber.settings.websockets.heartbeat_interval_seconds
+          Amber.settings.websockets.heartbeat_interval_seconds = 1
+          wire = IO::Memory.new
+          socket = heartbeat_timing_socket(wire)
+          begin
+            job = Amber::WebSockets::ClientSockets.add_client_socket(socket)
+            Fiber.yield
+            wire.close
+            socket.socket.closed?.should be_false
+            500.times do
+              break if job.dead?
+              sleep 10.milliseconds
+            end
+            job.dead?.should be_true
+            socket.list_of_events.should eq ["heartbeat", "disconnected"]
+            socket.socket.closed?.should be_true
+            wire.closed?.should be_true
+            Amber::WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should be_false
+          ensure
+            Amber.settings.websockets.heartbeat_interval_seconds = interval
+            Amber::WebSockets::ClientSockets.remove_client_socket(socket)
+          end
+        end
+      end
+
       it "should add the client socket to the list" do
         _, client_socket = create_user_socket
         WebSockets::ClientSockets.add_client_socket(client_socket)
