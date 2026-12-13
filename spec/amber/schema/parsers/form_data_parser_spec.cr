@@ -4,6 +4,7 @@ private class SubmittedAmountSchema < Amber::Schema::Definition
   field :price, String, required: true
   field :reference, String
   field :change, Int32
+  field :large_change, Int64
   field :ratio, Float64
 end
 
@@ -17,6 +18,49 @@ describe Amber::Schema::Parser::QueryParser do
       schema.reference.should eq "12345678901234567890.12"
       schema.change.should eq -5
       schema.ratio.should eq 3.14
+    end
+
+    it "converts integral decimal and exponent text only for declared integer fields" do
+      ["42.0", "4.2e1", "420e-1", "0042.0000", "42e0"].each do |value|
+        data = Amber::Schema::Parser::QueryParser.parse_query_string("price=#{value}&change=#{value}&large_change=#{value}")
+        schema = SubmittedAmountSchema.new(data)
+        schema.validate.success?.should be_true
+        schema.price.should eq value
+        schema.change.should eq 42
+        schema.large_change.should eq 42_i64
+      end
+    end
+
+    context "at the boundary: signed integer limits and finite Float64" do
+      it "preserves both endpoints without rounding through floating point" do
+        [{Int32::MIN, Int64::MIN, "-1.7976931348623157e308", -Float64::MAX},
+         {Int32::MAX, Int64::MAX, "1.7976931348623157e308", Float64::MAX}].each do |small, large, ratio, expected|
+          data = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&change=#{small}.0&large_change=#{large}.0&ratio=#{ratio}")
+          schema = SubmittedAmountSchema.new(data)
+          schema.validate.success?.should be_true
+          schema.change.should eq small
+          schema.large_change.should eq large
+          schema.ratio.should eq expected
+        end
+      end
+    end
+
+    context "just past the boundary: fractions and numeric overflow" do
+      it "reports the declared field type for each invalid input" do
+        [
+          {"change", "Int32", ["-2147483649", "2147483648", "42.01", "1e-1", "42e", "1e2147483648"]},
+          {"large_change", "Int64", ["-9223372036854775809.0", "9223372036854775808.0", "9007199254740993.1", "1e19"]},
+          {"ratio", "Float64", ["1.7976931348623159e308", "-1.7976931348623159e308"]},
+        ].each do |field, type, inputs|
+          inputs.each do |value|
+            data = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&#{field}=#{value}")
+            result = SubmittedAmountSchema.new(data).validate
+            result.success?.should be_false
+            result.errors.first.should be_a(Amber::Schema::TypeMismatchError)
+            result.errors.first.message.should eq "Field '#{field}' must be of type #{type}, got String"
+          end
+        end
+      end
     end
 
     it "preserves leading zeroes and a URL-encoded plus sign in a form" do
@@ -118,7 +162,7 @@ describe Amber::Schema::Parser::QueryParser do
 
       result["name"].as_s.should eq "John"
       result["age"].as_s.should eq "30"
-      result["active"].as_bool.should eq true
+      result["active"].as_bool.should be_true
     end
 
     it "parses array notation with indices" do
@@ -180,8 +224,8 @@ describe Amber::Schema::Parser::QueryParser do
       params = HTTP::Params.parse("active=true&disabled=false&enabled=1&hidden=0")
       result = Amber::Schema::Parser::QueryParser.parse_params_to_nested(params)
 
-      result["active"].as_bool.should eq true
-      result["disabled"].as_bool.should eq false
+      result["active"].as_bool.should be_true
+      result["disabled"].as_bool.should be_false
       result["enabled"].as_s.should eq "1"
       result["hidden"].as_s.should eq "0"
     end

@@ -32,18 +32,23 @@ module Amber::Schema
       "%d/%m/%Y",                # European date with slashes
     ]
 
-    # Main coercion method
+    # Converts a field according to its declared type. Decimal text is
+    # converted to an integer only when its exact value is integral.
     def self.coerce(value : JSON::Any, target_type : String) : JSON::Any?
       # Return nil if value is null
-      return nil if value.raw.nil?
+      return if value.raw.nil?
 
       # Check for custom coercion first
       if custom_func = @@custom_coercions[target_type]?
         return custom_func.call(value)
       end
 
-      # Handle built-in types, normalizing optional root `::` qualifiers.
-      normalized_type = target_type.lchop("::")
+      coerce_builtin(value, target_type.lchop("::"))
+    rescue ArgumentError | OverflowError | TypeCastError | Time::Error | Time::Format::Error | JSON::ParseException
+      nil
+    end
+
+    private def self.coerce_builtin(value : JSON::Any, normalized_type : String) : JSON::Any?
       case normalized_type
       when "String"
         coerce_to_string(value)
@@ -64,18 +69,16 @@ module Amber::Schema
       when "JSON::Any"
         value
       else
-        if element_type = TypeNames.array_element_type(normalized_type)
-          coerce_to_array(value, element_type)
-        elsif value_type = TypeNames.string_hash_value_type(normalized_type.starts_with?("Hash(::String, ") ? "Hash(String, #{normalized_type[15..]}" : normalized_type)
-          coerce_to_hash(value, value_type)
-        else
-          # Unknown types require an explicitly registered coercion. Silently
-          # accepting them would make a declared schema appear stricter than it is.
-          nil
-        end
+        coerce_collection(value, normalized_type)
       end
-    rescue
-      nil
+    end
+
+    private def self.coerce_collection(value : JSON::Any, normalized_type : String) : JSON::Any?
+      if element_type = TypeNames.array_element_type(normalized_type)
+        coerce_to_array(value, element_type)
+      elsif value_type = TypeNames.string_hash_value_type(normalized_type.starts_with?("Hash(::String, ") ? "Hash(String, #{normalized_type[15..]}" : normalized_type)
+        coerce_to_hash(value, value_type)
+      end
     end
 
     # Register a custom coercion function for a type
@@ -98,9 +101,48 @@ module Amber::Schema
         JSON::Any.new(raw.to_s)
       when Bool
         JSON::Any.new(raw.to_s)
-      else
-        nil
       end
+    end
+
+    # Parses decimal and exponent notation exactly, so a fractional tail
+    # cannot disappear through Float64 rounding. Only the final 19 digits
+    # can reach Int64 conversion, even with an enormous positive exponent.
+    private def self.parse_integral_text(text : String) : Int64?
+      if integer = text.to_i64?
+        return integer
+      end
+      mantissa, marker, power = text.downcase.partition('e')
+      exponent = 0_i64
+      unless marker.empty?
+        parsed = power.to_i32?
+        return unless parsed
+        exponent = parsed.to_i64
+      end
+
+      scale_mantissa(mantissa, exponent)
+    end
+
+    private def self.scale_mantissa(mantissa : String, exponent : Int64) : Int64?
+      negative = mantissa.starts_with?('-')
+      if negative || mantissa.starts_with?('+')
+        mantissa = mantissa.byte_slice(1, mantissa.bytesize - 1)
+      end
+      whole, _, fraction = mantissa.partition('.')
+      return if whole.empty? && fraction.empty?
+      digits = whole + fraction
+      digits.each_byte do |byte|
+        return unless 48_u8 <= byte <= 57_u8
+      end
+
+      significant = digits.lstrip('0')
+      return 0_i64 if significant.empty?
+      coefficient = significant.rstrip('0')
+      trailing = significant.bytesize.to_u32 - coefficient.bytesize.to_u32
+      shift = exponent - fraction.bytesize.to_i64 + trailing.to_i64
+      return if shift < 0 || coefficient.bytesize.to_i64 + shift > 19
+
+      magnitude = coefficient + "0" * shift.to_i32
+      (negative ? "-#{magnitude}" : magnitude).to_i64?
     end
 
     private def self.coerce_to_int32(value : JSON::Any) : JSON::Any?
@@ -110,28 +152,17 @@ module Amber::Schema
       when Int64
         if raw >= Int32::MIN && raw <= Int32::MAX
           JSON::Any.new(raw.to_i32)
-        else
-          nil
         end
       when Float32, Float64
         int_value = whole_int64(raw)
         if int_value && Int32::MIN <= int_value <= Int32::MAX
           JSON::Any.new(int_value.to_i32)
-        else
-          nil
         end
       when String
-        # Handle empty string
-        return nil if raw.empty?
-
-        # Try to parse
-        if int_value = raw.to_i32?
-          JSON::Any.new(int_value)
-        else
-          nil
+        if int_value = parse_integral_text(raw)
+          return unless Int32::MIN <= int_value <= Int32::MAX
+          JSON::Any.new(int_value.to_i32)
         end
-      else
-        nil
       end
     end
 
@@ -144,21 +175,11 @@ module Amber::Schema
       when Float32, Float64
         if int_value = whole_int64(raw)
           JSON::Any.new(int_value)
-        else
-          nil
         end
       when String
-        # Handle empty string
-        return nil if raw.empty?
-
-        # Try to parse
-        if int_value = raw.to_i64?
+        if int_value = parse_integral_text(raw)
           JSON::Any.new(int_value)
-        else
-          nil
         end
-      else
-        nil
       end
     end
 
@@ -186,16 +207,12 @@ module Amber::Schema
         converted.finite? ? JSON::Any.new(converted) : nil
       when String
         # Handle empty string
-        return nil if raw.empty?
+        return if raw.empty?
 
         # Try to parse
         if float_value = raw.to_f32?
           float_value.finite? ? JSON::Any.new(float_value) : nil
-        else
-          nil
         end
-      else
-        nil
       end
     end
 
@@ -209,16 +226,12 @@ module Amber::Schema
         JSON::Any.new(raw.to_f64)
       when String
         # Handle empty string
-        return nil if raw.empty?
+        return if raw.empty?
 
         # Try to parse
         if float_value = raw.to_f64?
           float_value.finite? ? JSON::Any.new(float_value) : nil
-        else
-          nil
         end
-      else
-        nil
       end
     end
 
@@ -233,8 +246,6 @@ module Amber::Schema
           JSON::Any.new(true)
         elsif FALSE_VALUES.includes?(normalized)
           JSON::Any.new(false)
-        else
-          nil
         end
       when Int32, Int64
         case raw
@@ -242,8 +253,6 @@ module Amber::Schema
           JSON::Any.new(false)
         when 1
           JSON::Any.new(true)
-        else
-          nil
         end
       when Float32, Float64
         case raw
@@ -251,11 +260,7 @@ module Amber::Schema
           JSON::Any.new(false)
         when 1.0
           JSON::Any.new(true)
-        else
-          nil
         end
-      else
-        nil
       end
     end
 
@@ -263,39 +268,17 @@ module Amber::Schema
       case raw = value.raw
       when String
         # Handle empty string
-        return nil if raw.empty?
+        return if raw.empty?
 
         zoned_raw = with_utc_zone(raw)
         if Amber::Support::TextFormats.iso8601_datetime?(zoned_raw, allow_space_separator: true)
           if time = parse_strict_iso8601(zoned_raw)
             return JSON::Any.new(format_rfc3339(time)) if time.year >= 1000 && time.year <= 9999
           end
-          return nil
+          return
         end
 
-        # Try parsing with each non-ISO format, verifying full-string consumption
-        # so trailing garbage or invalid timestamps are never truncated.
-        # One-digit fields such as `1/5/2026` are padded for that check, since
-        # every format writes at least two digits.
-        padded_raw = pad_single_digits(raw)
-        has_iso_t = raw.includes?('T')
-        TIME_FORMATS.each do |format|
-          next if !has_iso_t && format.includes?('T')
-          begin
-            time = Time.parse(raw, format, Time::Location::UTC)
-            # Reject out-of-range offsets such as +2400 accepted by POSIX TZ.
-            next unless time.offset.abs < 86_400
-            # Validate the parsed time makes sense (year should be reasonable)
-            # and consumed the entire string without ignoring trailing text.
-            if time.year >= 1000 && time.year <= 9999 && time.to_s(format) == padded_raw
-              return JSON::Any.new(format_rfc3339(time))
-            end
-          rescue Time::Format::Error | Time::Error | ArgumentError
-            # Continue to next format
-          end
-        end
-
-        nil
+        parse_form_time(raw)
       when Int32, Int64
         # Treat as Unix timestamp
         begin
@@ -305,9 +288,33 @@ module Amber::Schema
           # Outside the years 1 to 9999, or past Int64 once the epoch is added.
           nil
         end
-      else
-        nil
       end
+    end
+
+    private def self.parse_form_time(raw : String) : JSON::Any?
+      # Try parsing with each non-ISO format, verifying full-string consumption
+      # so trailing garbage or invalid timestamps are never truncated.
+      # One-digit fields such as `1/5/2026` are padded for that check, since
+      # every format writes at least two digits.
+      padded_raw = pad_single_digits(raw)
+      has_iso_t = raw.includes?('T')
+      TIME_FORMATS.each do |format|
+        next if !has_iso_t && format.includes?('T')
+        begin
+          time = Time.parse(raw, format, Time::Location::UTC)
+          # Reject out-of-range offsets such as +2400 accepted by POSIX TZ.
+          next unless time.offset.abs < 86_400
+          # Validate the parsed time makes sense (year should be reasonable)
+          # and consumed the entire string without ignoring trailing text.
+          if time.year >= 1000 && time.year <= 9999 && time.to_s(format) == padded_raw
+            return JSON::Any.new(format_rfc3339(time))
+          end
+        rescue Time::Format::Error | Time::Error | ArgumentError
+          # Continue to next format
+        end
+      end
+
+      nil
     end
 
     # Returns *text* with the UTC zone added when it is a date and time with no
@@ -367,7 +374,7 @@ module Amber::Schema
       case raw = value.raw
       when String
         # Handle empty string
-        return nil if raw.empty?
+        return if raw.empty?
 
         # Validate UUID format
         begin
@@ -376,8 +383,6 @@ module Amber::Schema
         rescue
           nil
         end
-      else
-        nil
       end
     end
 
@@ -390,11 +395,7 @@ module Amber::Schema
         # Validate that it has the expected file upload structure
         if hash_value.has_key?("filename") && hash_value.has_key?("content")
           value # Return the file data as-is
-        else
-          nil
         end
-      else
-        nil
       end
     end
 
@@ -409,7 +410,7 @@ module Amber::Schema
           if coerced = coerce(element, element_type)
             coerced_elements << coerced
           else
-            return nil
+            return
           end
         end
 
@@ -418,14 +419,12 @@ module Amber::Schema
         # Try to parse as JSON array
         begin
           parsed = JSON.parse(raw)
-          if parsed_array = parsed.as_a?
+          if parsed.as_a?
             coerce_to_array(parsed, element_type)
           else
             # Parsed as JSON but not an array, wrap it
             if coerced = coerce(parsed, element_type)
               JSON::Any.new([coerced])
-            else
-              nil
             end
           end
         rescue
@@ -438,16 +437,12 @@ module Amber::Schema
               if coerced = coerce(JSON::Any.new(elem), element_type)
                 coerced_elements << coerced
               else
-                return nil
+                return
               end
             end
             JSON::Any.new(coerced_elements)
-          else
-            nil
           end
         end
-      else
-        nil
       end
     end
 
@@ -465,7 +460,7 @@ module Amber::Schema
           elsif coerced = coerce(val, value_type)
             coerced_hash[key_str] = coerced
           else
-            return nil
+            return
           end
         end
 
@@ -474,16 +469,12 @@ module Amber::Schema
         # Try to parse as JSON object
         begin
           parsed = JSON.parse(raw)
-          if parsed_hash = parsed.as_h?
+          if parsed.as_h?
             coerce_to_hash(parsed, value_type)
-          else
-            nil
           end
         rescue
           nil
         end
-      else
-        nil
       end
     end
 
