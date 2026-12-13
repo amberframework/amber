@@ -14,6 +14,7 @@ private class RecordingSMTPServer
   property mail_reply = "250 OK\r\n"
   property rcpt_reply = "250 OK\r\n"
   property data_reply = "354 Go\r\n"
+  property acceptance_delay = 0.milliseconds
   property accepted_reply = "250 OK queued\r\n"
   # `nil` closes the connection in place of answering QUIT.
   property quit_reply : String? = "221 Bye\r\n"
@@ -70,6 +71,7 @@ private class RecordingSMTPServer
       if is_reading_message
         next unless line == ".\r\n"
         is_reading_message = false
+        sleep(acceptance_delay) unless acceptance_delay.zero?
         client << accepted_reply
       elsif line.starts_with?("EHLO")
         client << ehlo_reply
@@ -343,6 +345,115 @@ describe "Amber::Mailer::SMTPAdapter and server replies" do
       server.quit_reply = nil
 
       adapter_for(server).deliver(plain_email).is_successful.should be_true
+    end
+  end
+end
+
+describe Amber::Mailer::SMTPAdapter do
+  describe "#deliver" do
+    it "traces the shortest sender and EHLO command" do
+      with_recording_server do |server|
+        adapter_for(server, helo_domain: "a").deliver(plain_email(from: "a@b")).is_successful.should be_true
+        server.list_of_commands.first.should eq("EHLO a")
+        server.list_of_commands.should contain("MAIL FROM:<a@b>")
+      end
+    end
+
+    context "at the boundary: RFC 5321 sections 4.2 and 4.5.3" do
+      it "sends the longest domain and recipient in complete commands" do
+        label = "x" * 63
+        domain = "#{label}.#{label}.#{label}.#{label}"
+        address = "#{"a" * 64}@#{label}.#{label}.#{"b" * 61}"
+        with_recording_server do |server|
+          result = adapter_for(server, helo_domain: domain).deliver(plain_email(to: [address]))
+          result.is_successful.should be_true
+          server.list_of_commands.first.should eq("EHLO #{domain}")
+          command = "RCPT TO:<#{address}>\r\n"
+          command.bytesize.should eq(266)
+          server.received.to_s.should contain(command)
+        end
+      end
+
+      it "accepts 200 and 559 as valid codes before checking the expected reply" do
+        with_recording_server do |server|
+          server.greeting = "200 ok\r\n"
+          adapter_for(server).deliver(plain_email).error.should eq("Expected SMTP response 220, got: 200 ok")
+        end
+        with_recording_server do |server|
+          server.rcpt_reply = "559 no\r\n"
+          adapter_for(server).deliver(plain_email).error.should eq("Expected SMTP response 250, got: 559 no")
+        end
+      end
+
+      it "accepts the final allowed line and byte of a reply" do
+        {"250\n", "250 " + "x" * 4091 + "\n", "250-more\r\n" * 255 + "250 OK\r\n"}.each do |reply|
+          with_recording_server do |server|
+            server.ehlo_reply = reply
+            adapter_for(server).deliver(plain_email).is_successful.should be_true
+            server.list_of_commands.should contain("MAIL FROM:<app@example.com>")
+          end
+        end
+      end
+
+      it "waits for DATA acceptance inside a 200 millisecond timeout" do
+        with_recording_server do |server|
+          server.acceptance_delay = 150.milliseconds
+          adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email).is_successful.should be_true
+          server.received.to_s.should end_with(".\r\nQUIT\r\n")
+        end
+      end
+    end
+
+    context "just past the boundary: malformed or oversized replies and commands" do
+      it "rejects the domain or credential before opening a socket" do
+        label = "x" * 63
+        {"", label + "a", "#{label}.#{label}.#{label}.#{"a" * 62}.b"}.each do |domain|
+          with_recording_server do |server|
+            result = adapter_for(server, helo_domain: domain).deliver(plain_email)
+            result.error.should eq("Email was not sent: HELO domain #{domain.inspect} is not a domain name or an address literal")
+            server.connection_count.should eq(0)
+            server.received.to_s.should eq("")
+          end
+        end
+        with_recording_server do |server|
+          result = adapter_for(server, username: "u", password: "p" * 9214).deliver(plain_email)
+          result.error.should eq("Email was not sent: SMTP password exceeds the 12286-byte encoded line limit")
+          server.connection_count.should eq(0)
+        end
+      end
+
+      it "stops at EHLO on the first invalid reply, even if the final code is 250" do
+        {
+          "25\n"                          => "SMTP reply line is malformed: \"25\"",
+          "199 x\n"                       => "SMTP reply line is malformed: \"199 x\"",
+          "260 x\n"                       => "SMTP reply line is malformed: \"260 x\"",
+          "600 x\n"                       => "SMTP reply line is malformed: \"600 x\"",
+          "250-a\n550 b\n"                => "SMTP multiline reply changed code from 250 to 550",
+          "550-a\n250 b\n"                => "SMTP multiline reply changed code from 550 to 250",
+          "250-more\n" * 256 + "250 OK\n" => "SMTP reply has more than 256 lines",
+          "250 " + "x" * 4092 + "\n"      => "SMTP reply line is longer than 4096 bytes",
+        }.each do |reply, expected|
+          with_recording_server do |server|
+            server.ehlo_reply = reply
+            result = adapter_for(server).deliver(plain_email)
+            result.error.should eq(expected)
+            server.list_of_commands.should eq(["EHLO localhost"])
+          end
+        end
+      end
+
+      it "stops after the DATA terminator if the acknowledgement misses the deadline" do
+        with_recording_server do |server|
+          server.acceptance_delay = 300.milliseconds
+          elapsed = Time.measure do
+            result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
+            result.is_successful.should be_false
+            result.error.should eq("SMTP connection error: Read timed out")
+          end
+          elapsed.should be < 1.5.seconds
+          server.received.to_s.should end_with("\r\n.\r\n")
+        end
+      end
     end
   end
 end

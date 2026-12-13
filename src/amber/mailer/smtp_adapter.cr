@@ -102,6 +102,8 @@ module Amber::Mailer
       end
       begin
         helo_domain = HeaderField.require_helo_domain(@helo_domain)
+        check_auth_line_size(@username, "username")
+        check_auth_line_size(@password, "password")
         envelope = email.envelope
         mime_message = with_crlf_line_endings(email.to_mime)
       rescue ex : InvalidEmailError
@@ -224,6 +226,13 @@ module Amber::Mailer
       {% end %}
     end
 
+    # RFC 4954 section 4. The 12,288-byte buffer includes CRLF. Base64
+    # uses complete four-byte groups, leaving room for 9,213 input bytes.
+    private def check_auth_line_size(value : String?, field : String) : Nil
+      return unless value && value.bytesize > 9213_u16
+      raise InvalidEmailError.new("SMTP #{field} exceeds the 12286-byte encoded line limit")
+    end
+
     # Sends a command to the SMTP server and reads the response.
     #
     # Raises `SMTPError` if the response code does not match the expected code.
@@ -246,9 +255,9 @@ module Amber::Mailer
     # replies with a code other than *expected_code*. A server that stops
     # answering raises `IO::TimeoutError` after `read_timeout`.
     private def read_response(io : IO, expected_code : Int32) : String
-      response_code : Int32? = nil
+      response_code : UInt16? = nil
       response = String.build do |buffer|
-        line_count = 0
+        line_count = 0_u16
         loop do
           raw_line = io.gets(REPLY_LINE_MAX_BYTES, chomp: false)
           raise SMTPError.new("SMTP server closed connection unexpectedly") if raw_line.nil?
@@ -258,16 +267,21 @@ module Amber::Mailer
             raise SMTPError.new("SMTP reply line is longer than #{REPLY_LINE_MAX_BYTES} bytes")
           end
           line = raw_line.chomp
-          line_count += 1
+          line_count += 1_u16
           raise SMTPError.new("SMTP reply has more than #{REPLY_MAX_LINES} lines") if line_count > REPLY_MAX_LINES
           buffer << line << "\n"
 
           separator = line[3]?
-          code = line.size >= 3 ? line[0, 3].to_i?(strict: true) : nil
-          unless code && code >= 100 && (separator.nil? || separator == ' ' || separator == '-')
+          code = line.size >= 3 ? line[0, 3].to_u16?(strict: true) : nil
+          # RFC 5321 section 4.2 restricts the first two digits separately.
+          unless code && code >= 200_u16 && code <= 559_u16 && code % 100_u16 < 60_u16 &&
+                 (separator.nil? || separator == ' ' || separator == '-')
             raise SMTPError.new("SMTP reply line is malformed: #{line[0, 80].inspect}")
           end
 
+          if response_code && response_code != code
+            raise SMTPError.new("SMTP multiline reply changed code from #{response_code} to #{code}")
+          end
           response_code = code
           break unless separator == '-'
         end

@@ -211,3 +211,30 @@ describe "Amber::Mailer header lines" do
     Amber::Mailer::SMTPError.new("x").should be_a(Amber::Mailer::Error)
   end
 end
+
+describe Amber::Mailer::HeaderField do
+  describe ".require_helo_domain" do
+    it "preserves an address literal" do
+      Amber::Mailer::HeaderField.require_helo_domain("[127.0.0.1]").should eq("[127.0.0.1]")
+    end
+
+    context "at the boundary: RFC 5321 section 4.5.3.1.2" do
+      it "allows four full labels" do
+        label = "a" * 63
+        domain = "#{label}.#{label}.#{label}.#{label}"
+        domain.bytesize.should eq(255)
+        Amber::Mailer::HeaderField.require_helo_domain(domain).should eq(domain)
+      end
+    end
+
+    context "just past the boundary: an empty domain, 64-byte label or 256-byte domain" do
+      it "identifies the exact refused domain" do
+        label = "x" * 63
+        {"", label + "x", "#{label}.#{label}.#{label}.#{"a" * 62}.b"}.each do |domain|
+          error = expect_raises(Amber::Mailer::InvalidEmailError) { Amber::Mailer::HeaderField.require_helo_domain(domain) }
+          error.message.should eq("HELO domain #{domain.inspect} is not a domain name or an address literal")
+        end
+      end
+    end
+  end
+end
