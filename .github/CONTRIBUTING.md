@@ -175,7 +175,7 @@ cache-mode: none
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@a793889a1903b6f7935c4bee25e7a171ae96bcd3
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@464c3d89c6ddc1e9e0d9cbb61e75ec2c159ef572
     with: {default_branch: main}
 ```
 
@@ -193,7 +193,7 @@ cache-mode: none
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@a793889a1903b6f7935c4bee25e7a171ae96bcd3
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@464c3d89c6ddc1e9e0d9cbb61e75ec2c159ef572
     with: {default_branch: main}
 ```
 
@@ -208,6 +208,8 @@ Set these inputs identically on both jobs.
 | `default_branch` | Required target and policy branch. Use 1–255 ASCII letters, digits, underscores, dots, slashes or hyphens. Start with a letter, digit or underscore. Use valid Git branch components. |
 | `claim_label` | Defaults to `claimed`. Use 1–50 ASCII letters, digits, spaces or `._:-`, starting with a letter or digit and ending with a nonspace. |
 | `review_gates` | Defaults to `none`. Use `all` or a comma-separated subset of `description,author-gate,approval` with each name once. Link and ownership always apply. |
+
+For an existing installation, keep `claimed` unless you plan to migrate every outstanding claim. Before switching, create the replacement label and apply it to every issue carrying the old label, including reservations without assignees. Update both workflow inputs together, verify assignment, release and the daily sweep, then remove the old label from the migrated issues. Check for claims made during the transition before retiring it.
 
 The description check uses `.github/pull_request_template.md` and `docs/contributing/review_rules.yml`. The author check uses the rules, `SECURITY.md`, and `MAINTAINERS.md`. Approval uses the latter two files. Supply the same sections and tables as Amber for each enabled check. Missing required files stop the run. Without a maintainer list only holders can release their claims.
 
