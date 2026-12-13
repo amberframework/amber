@@ -41,6 +41,9 @@ module Contributing
         list_of_moves.any? { |moved| candidate.number == moved.number || candidate.head.sha == moved.head.sha }
       end
       list_of_second_moves.each { |request| list_of_failures << request.number }
+    rescue error : CheckError | JSON::ParseException | IO::Error
+      @output.puts "Could not reload open pull requests: #{error.message}"
+      list_of_moves.each { |request| list_of_failures << request.number }
     end
 
     private def refresh_groups(list_of_failures : Array(UInt32), list_of_moves : Array(Github::PullRequest), &affected : Github::PullRequest -> Bool) : Nil

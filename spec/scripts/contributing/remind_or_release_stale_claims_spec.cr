@@ -1,4 +1,6 @@
 require "spec"
+require "../../../scripts/contributing/dry_run_github_connection"
+require "../../../scripts/contributing/refresh_linked_pull_requests"
 require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/remind_or_release_stale_claims"
 
@@ -124,6 +126,56 @@ describe Contributing::RemindOrReleaseStaleClaims do
     connection.issue(12).list_of_assignee_logins.should be_empty
     connection.issue(12).has_label?("claimed").should be_false
     connection.posted_comments_by_number[12_u32].last.should contain "open to anyone"
+  end
+
+  it "passes an uncertain removal to the writer, then rechecks the reservation on a later sweep" do
+    connection = connection_with_claim(14)
+    connection.timeline_events_by_number[12_u32] << question_event(7)
+    connection.lose_removal_response = true
+    connection.failing_status_codes_by_issue_number[12_u32] = 502
+    output = IO::Memory.new
+    run = Contributing::RemindOrReleaseStaleClaims.new(connection, now, output)
+    expect_raises(Contributing::CheckError, "Could not review the claims on #12") { run.perform }
+    run.list_of_released_issue_numbers.should be_empty
+    run.list_of_unconfirmed_issue_numbers.should eq [12_u32]
+    run.list_of_issues_to_refresh.should eq [12_u32]
+    connection.posted_comments_by_number[12_u32].should be_empty
+    connection.failing_status_codes_by_issue_number.delete(12_u32)
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("claimed").should be_true
+    retry_sweep = Contributing::RemindOrReleaseStaleClaims.new(connection, now, output)
+    retry_sweep.perform
+    retry_sweep.list_of_issues_to_refresh.should eq [12_u32]
+    connection.pull_requests_by_number[22_u32] = Contributing::Github::PullRequest.new(
+      number: 22, user: Contributing::Github::User.new("holder"), body: "Closes #12",
+      head: Contributing::Github::CommitRef.new("work", "abc"), base: Contributing::Github::CommitRef.new("main", "base"),
+    )
+    policy = Contributing::RepositoryPolicy.new("main", "claimed", "none")
+    Contributing::RefreshLinkedPullRequests.new(policy, __DIR__, retry_sweep.list_of_issues_to_refresh, "example/caller", connection, "https://example.org", output).perform
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
+    connection.list_of_statuses.last[1].summary.should contain "#12 is not claimed"
+    connection.issue(12).has_label?("claimed").should be_true
+  end
+
+  it "previews expiry of both holders and one final label removal without changing the repository" do
+    connection = connection_with_claim(14)
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["holder", "helper"], list_of_label_names: ["claimed"])
+    connection.timeline_events_by_number[12_u32] << question_event(7)
+    connection.timeline_events_by_number[12_u32] << Contributing::Github::TimelineEvent.new(
+      "commented", created_at: now - 7.days, user: Contributing::Github::User.new("github-actions[bot]", "Bot"),
+      body: Contributing::ClaimRules.question_marker("helper"),
+    )
+    output = IO::Memory.new
+    preview = Contributing::DryRunGithubConnection.new(connection, output)
+    run = Contributing::RemindOrReleaseStaleClaims.new(preview, now, output)
+    run.perform
+    run.list_of_issues_to_refresh.should eq [12_u32]
+    output.to_s.should contain "This issue remains claimed by @helper."
+    output.to_s.should contain "would remove the label `claimed` from #12"
+    output.to_s.should contain "This issue is open to anyone"
+    connection.issue(12).list_of_assignee_logins.should eq ["holder", "helper"]
+    connection.issue(12).has_label?("claimed").should be_true
+    connection.list_of_writes.should be_empty
   end
 
   it "keeps the claim when the holder answered the question" do

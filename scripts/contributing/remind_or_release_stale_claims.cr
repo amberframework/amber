@@ -16,6 +16,15 @@ module Contributing
     # Lists actual assignment changes even when a later comment or label fails.
     getter list_of_released_issue_numbers = [] of UInt32
 
+    # A lost removal and confirmation leave the assignment uncertain. Treat
+    # unassigned reservations as uncertain on later sweeps until resolved.
+    getter list_of_unconfirmed_issue_numbers = [] of UInt32
+
+    # Returns every affected issue, even when the sweep raised after a write.
+    def list_of_issues_to_refresh : Array(UInt32)
+      (list_of_released_issue_numbers + list_of_unconfirmed_issue_numbers).uniq!
+    end
+
     def initialize(@connection : GithubConnection, @now : Time, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
@@ -36,6 +45,7 @@ module Contributing
 
     private def review_claims_on(issue : Github::Issue) : Nil
       if issue.list_of_assignees.empty?
+        @list_of_unconfirmed_issue_numbers << issue.number
         @output.puts "##{issue.number}: labeled `#{@policy.claim_label}` with no assignee; a maintainer decides who holds it."
         return
       end
@@ -101,7 +111,12 @@ module Contributing
     end
 
     private def release(issue_number : UInt32, holder_login : String) : Nil
-      list_of_remaining_holders = @connection.release_assignee(issue_number, holder_login)
+      list_of_remaining_holders = begin
+        @connection.release_assignee(issue_number, holder_login)
+      rescue error : GithubRequestFailed | JSON::ParseException | IO::Error
+        @list_of_unconfirmed_issue_numbers << issue_number
+        raise error
+      end
       @list_of_released_issue_numbers << issue_number
       unless list_of_remaining_holders.empty?
         remaining = list_of_remaining_holders.map { |login| "@#{login}" }.join(", ")

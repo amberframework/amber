@@ -5,6 +5,10 @@ module Contributing
   # making it, so a run can be tried against real data without changing
   # anything on GitHub.
   class DryRunGithubConnection < GithubConnection
+    # Commands may remove multiple holders from one issue in a single run.
+    # Track the preview locally so a later removal cannot restore an earlier one.
+    @projected_holders = {} of UInt32 => Array(String)
+
     # Uses the allowance reported by the real reads.
     def remaining_requests : UInt32
       @reading_connection.remaining_requests
@@ -52,13 +56,21 @@ module Contributing
 
     def add_assignee(number : UInt32, login : String) : Bool
       @output.puts "dry run: would assign @#{login} to ##{number}"
+      holders = projected_holders(number)
+      holders << login unless holders.includes?(login)
       true
     end
 
     # Reports the projected assignees while keeping GitHub unchanged.
     def remove_assignee(number : UInt32, login : String) : Array(String)
       @output.puts "dry run: would unassign @#{login} from ##{number}"
-      @reading_connection.issue(number).list_of_assignee_logins - [login]
+      holders = projected_holders(number)
+      holders.delete(login)
+      holders.dup
+    end
+
+    private def projected_holders(number : UInt32) : Array(String)
+      @projected_holders[number] ||= @reading_connection.issue(number).list_of_assignee_logins
     end
 
     def add_label(number : UInt32, label_name : String) : Nil

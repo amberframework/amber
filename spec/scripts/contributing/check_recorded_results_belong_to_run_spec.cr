@@ -150,7 +150,10 @@ describe Contributing::CheckRecordedResultsBelongToRun do
     connection.pull_requests_by_number[maximum] = connection.pull_requests_by_number[PULL_REQUEST]
     record = recorded_text(pull_request_number: maximum)
     check(record, connection: connection).perform.pull_request_number.should eq maximum
-    refusal_of(record.sub("4294967295", "4294967296")).should start_with "Refused the recorded results of run 7: the recorded results are not the expected JSON:"
+    connection.list_of_pull_requests_read.should eq [maximum]
+    connection.list_of_pull_requests_read.clear
+    refusal_of(record.sub("4294967295", "4294967296"), connection: connection).should eq "Refused the recorded results of run 7: pull_request_number must be an unsigned integer from 1 to 4294967295."
+    connection.list_of_pull_requests_read.should be_empty
   end
 
   it "refuses a head that is not a full lowercase commit SHA" do

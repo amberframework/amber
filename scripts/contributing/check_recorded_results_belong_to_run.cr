@@ -45,7 +45,10 @@ module Contributing
 
     private def parse : RecordedGateResults
       RecordedGateResults.from_json(@recorded_text)
-    rescue error : JSON::ParseException | JSON::SerializableError
+    rescue error : JSON::ParseException
+      if error.is_a?(JSON::SerializableError) && error.attribute == "pull_request_number"
+        refuse "pull_request_number must be an unsigned integer from 1 to 4294967295"
+      end
       refuse "the recorded results are not the expected JSON: #{error.message}"
     end
 

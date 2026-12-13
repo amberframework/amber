@@ -1,4 +1,5 @@
 require "spec"
+require "../../../scripts/contributing/dry_run_github_connection"
 require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/release_issue_for_commenter"
 
@@ -13,6 +14,27 @@ private def claimed_connection : ContributingSpec::FakeGithubConnection
 end
 
 describe Contributing::ReleaseIssueForCommenter do
+  it "previews consecutive holder removals, reassignment and separate issues without writing to GitHub" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["one", "two"], list_of_label_names: ["claimed"])
+    connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["one"])
+    preview = Contributing::DryRunGithubConnection.new(connection, IO::Memory.new)
+    preview.release_assignee(12, "one").should eq ["two"]
+    preview.release_assignee(13, "one").should be_empty
+    preview.release_assignee(12, "two").should be_empty
+    preview.add_assignee(12, "one").should be_true
+    preview.add_assignee(12, "three").should be_true
+    preview.release_assignee(12, "one").should eq ["three"]
+    output = IO::Memory.new
+    fresh_preview = Contributing::DryRunGithubConnection.new(connection, output)
+    Contributing::ReleaseIssueForCommenter.new(12, "maintainer", true, fresh_preview, output).perform
+    output.to_s.should contain "would remove the label `claimed` from #12"
+    output.to_s.should contain "Released @one, @two. This issue is open to anyone"
+    connection.issue(12).list_of_assignee_logins.should eq ["one", "two"]
+    connection.issue(12).has_label?("claimed").should be_true
+    connection.list_of_writes.should be_empty
+  end
+
   it "lets the holder release: unassigns them, removes the label and says the issue is open" do
     connection = claimed_connection
     release(connection, "holder")

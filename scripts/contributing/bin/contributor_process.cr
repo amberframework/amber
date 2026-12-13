@@ -142,8 +142,8 @@ when "sweep-claims"
     sweep.perform
   ensure
     if output_path = ENV["GITHUB_OUTPUT"]?
-      released = sweep.list_of_released_issue_numbers.uniq.join(',')
-      File.write(output_path, "released_issues=#{released}\n", mode: "a") unless dry_run
+      affected = sweep.list_of_issues_to_refresh.join(',')
+      File.write(output_path, "released_issues=#{affected}\n", mode: "a") unless dry_run
     end
   end
 when "refresh-claims"

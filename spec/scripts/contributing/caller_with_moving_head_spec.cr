@@ -4,11 +4,16 @@ require "../../../scripts/contributing/refresh_linked_pull_requests"
 
 # A push lands between the first listing and the live read of its representative.
 class ContributingSpec::CallerWithMovingHead < ContributingSpec::FakeGithubConnection
+  property? fail_second_listing : Bool = false
+
   def initialize(@next_head : String, @next_state : String = "open", @next_branch : String = "main")
   end
 
   def list_of_open_pull_requests_to(branch_name : String) : Array(Contributing::Github::PullRequest)
     self.remaining_requests -= 1_u32
+    if fail_second_listing? && list_of_branches_read.size == 1
+      raise Contributing::GithubRequestFailed.new(502, "Second listing failed")
+    end
     super
   end
 
@@ -58,6 +63,42 @@ private def refresh_moving_head(connection : ContributingSpec::CallerWithMovingH
 end
 
 describe "refresh during a change of head" do
+  it "retains both recovery numbers when the replacement listing fails" do
+    connection = ContributingSpec::CallerWithMovingHead.new("moved")
+    prepare_shared_head(connection)
+    connection.fail_second_listing = true
+    output = IO::Memory.new
+    policy = Contributing::RepositoryPolicy.new("main", "claimed", "none")
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2. Comment /recheck on each after recovery.") do
+      Contributing::RefreshLinkedPullRequests.new(policy, __DIR__, [12_u32], "example/caller", connection, "https://example.org", output).perform
+    end
+    output.to_s.should contain "Could not reload open pull requests: Second listing failed"
+    connection.list_of_statuses.should be_empty
+    connection.fail_second_listing = false
+    Contributing::RefreshLinkedPullRequests.new(policy, __DIR__, [12_u32, 13_u32], "example/caller", connection, "https://example.org", IO::Memory.new).perform
+    connection.list_of_statuses.size.should eq 8
+    connection.list_of_statuses[3][1].state.should eq Contributing::GateState::Failure
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+  end
+
+  it "keeps an earlier failed group's number when the replacement listing fails" do
+    connection = ContributingSpec::CallerWithMovingHead.new("moved")
+    prepare_shared_head(connection)
+    connection.pull_requests_by_number[3_u32] = Contributing::Github::PullRequest.new(
+      number: 3, user: Contributing::Github::User.new("alice"),
+      head: Contributing::Github::CommitRef.new("other", "separate"),
+      base: Contributing::Github::CommitRef.new("main", "base"), body: "Closes #12",
+    )
+    connection.fail_second_listing = true
+    connection.failing_status_codes_by_issue_number[12_u32] = 502
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 3, 1, 2. Comment /recheck on each after recovery.") do
+      refresh_moving_head(connection)
+    end
+    connection.list_of_statuses.size.should eq 2
+    connection.list_of_statuses.last[0].should eq "separate"
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Pending
+  end
+
   it "reports both original requests when the live read leaves no allowance for a replacement listing" do
     connection = ContributingSpec::CallerWithMovingHead.new("moved")
     prepare_shared_head(connection)
