@@ -1,3 +1,4 @@
+require "./github_request_failed"
 require "./gate_result"
 require "./github/comment"
 require "./github/commit_comparison"
@@ -47,7 +48,19 @@ module Contributing
     abstract def add_assignee(number : UInt32, login : String) : Bool
 
     # Removes *login* from the assignees of issue *number*.
-    abstract def remove_assignee(number : UInt32, login : String) : Nil
+    abstract def remove_assignee(number : UInt32, login : String) : Array(String)
+
+    # Returns GitHub's confirmed remaining holders. On a lost response, read
+    # back the issue rather than repeating a potentially completed removal.
+    def release_assignee(number : UInt32, login : String) : Array(String)
+      remaining = begin
+        remove_assignee(number, login)
+      rescue GithubRequestFailed | JSON::ParseException | IO::Error
+        issue(number).list_of_assignee_logins
+      end
+      raise CheckError.new("GitHub still lists @#{login} on ##{number}.") if remaining.includes?(login)
+      remaining
+    end
 
     # Adds the label *label_name* to issue *number*.
     abstract def add_label(number : UInt32, label_name : String) : Nil

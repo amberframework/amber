@@ -32,8 +32,10 @@ module Contributing
           return
         end
 
-      list_of_released_logins.each { |login| @connection.remove_assignee(@issue_number, login) }
-      list_of_remaining_holders = list_of_holders - list_of_released_logins
+      list_of_remaining_holders = list_of_holders
+      list_of_released_logins.each do |login|
+        list_of_remaining_holders = @connection.release_assignee(@issue_number, login)
+      end
       released = list_of_released_logins.map { |login| "@#{login}" }.join(", ")
       unless list_of_remaining_holders.empty?
         remaining = list_of_remaining_holders.map { |login| "@#{login}" }.join(", ")

@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/check_issue_is_claimed_by_author"
 
 private def check(body : String, issues : Array(Contributing::Github::Issue), author_login : String = "contributor") : Contributing::GateResult

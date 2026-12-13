@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/respond_to_issue_comment"
 
 private def respond(connection : ContributingSpec::FakeGithubConnection, comment : Contributing::Github::Comment, on_a_pull_request : Bool = false) : Nil

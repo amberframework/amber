@@ -1,5 +1,5 @@
-require "../../../../scripts/contributing/github_connection"
-require "../../../../scripts/contributing/github_request_failed"
+require "../../../scripts/contributing/github_connection"
+require "../../../scripts/contributing/github_request_failed"
 
 # Shared builders and the in-memory repository for the contributor-process specs.
 module ContributingSpec
@@ -88,9 +88,20 @@ module ContributingSpec
       true
     end
 
-    def remove_assignee(number : UInt32, login : String) : Nil
+    property? ignore_removal : Bool = false
+    property? lose_removal_response : Bool = false
+    property new_holder_during_removal : String? = nil
+
+    def remove_assignee(number : UInt32, login : String) : Array(String)
       list_of_writes << "unassign ##{number} @#{login}"
-      change_issue(number) { |issue| with_assignees(issue, issue.list_of_assignees.reject { |user| user.login == login }) }
+      unless ignore_removal?
+        change_issue(number) { |issue| with_assignees(issue, issue.list_of_assignees.reject { |user| user.login == login }) }
+      end
+      if new_holder = new_holder_during_removal
+        add_assignee(number, new_holder)
+      end
+      raise Contributing::GithubRequestFailed.new(502, "Lost removal response") if lose_removal_response?
+      issues_by_number[number].list_of_assignee_logins
     end
 
     def add_label(number : UInt32, label_name : String) : Nil

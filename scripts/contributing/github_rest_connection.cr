@@ -80,8 +80,16 @@ module Contributing
       Github::Issue.from_json(response_body).assigned_to?(login)
     end
 
-    def remove_assignee(number : UInt32, login : String) : Nil
-      request("DELETE", "#{repository_path}/issues/#{number}/assignees", {assignees: [login]}.to_json)
+    # Uses the deletion response as the source of truth for label cleanup.
+    def remove_assignee(number : UInt32, login : String) : Array(String)
+      response = request("DELETE", "#{repository_path}/issues/#{number}/assignees", {assignees: [login]}.to_json)
+      Github::Issue.from_json(response.body).list_of_assignee_logins
+    end
+
+    # Replaces the previous allowance on every response, including errors.
+    def record_allowance(headers : HTTP::Headers) : Nil
+      allowance = headers["X-RateLimit-Remaining"]?
+      @remaining_requests = allowance && allowance.to_u32? || 0_u32
     end
 
     def add_label(number : UInt32, label_name : String) : Nil
@@ -146,8 +154,7 @@ module Contributing
       ensure
         client.close
       end
-      allowance = response.headers["X-RateLimit-Remaining"]?
-      @remaining_requests = allowance && allowance.to_u32? || 0_u32
+      record_allowance(response.headers)
       return response if response.success?
       raise GithubRequestFailed.new(response.status_code, "#{method} #{path} answered #{response.status_code}: #{response.body[0, 300]}")
     end

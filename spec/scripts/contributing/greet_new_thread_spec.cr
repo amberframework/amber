@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/greet_first_time_pull_request"
 require "../../../scripts/contributing/greet_new_issue"
 

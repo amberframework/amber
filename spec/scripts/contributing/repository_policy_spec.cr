@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/check_pull_request_gates"
 require "../../../scripts/contributing/respond_to_issue_comment"
 require "../../../scripts/contributing/remind_or_release_stale_claims"
@@ -72,7 +72,7 @@ describe Contributing::RepositoryPolicy do
     context "at the boundary: a supplied required file or an absent optional file" do
       it "reads the supplied file and treats missing optional policies as empty" do
         directory = File.join(__DIR__, "support")
-        caller_policy.read(directory, "fake_github_connection.cr", true).should contain "class FakeGithubConnection"
+        caller_policy.read(directory, "caller/MAINTAINERS.md", true).should contain "@caller-lead"
         [".github/pull_request_template.md", "docs/contributing/review_rules.yml", "SECURITY.md", "MAINTAINERS.md"].each do |path|
           caller_policy.read(directory, path, false).should eq ""
         end
@@ -237,7 +237,7 @@ describe Contributing::RefreshLinkedPullRequests do
     connection.list_of_statuses[11][1].state.should eq Contributing::GateState::Success
   end
 
-  it "lists the branch once for 125 heads spanning two pages and skips unaffected heads" do
+  it "lists the branch once for 125 in-memory heads and skips unaffected heads" do
     connection = ContributingSpec::FakeGithubConnection.new
     connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
     (1_u32..125_u32).each do |number|
@@ -252,6 +252,27 @@ describe Contributing::RefreshLinkedPullRequests do
     connection.list_of_issue_numbers_read.size.should eq 125
     connection.list_of_statuses.size.should eq 500
     connection.list_of_statuses.last[0].should eq "head-125"
+  end
+
+  it "names every sibling on a low allowance or issue failure and continues with other heads" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
+    add_caller_request(connection, 1, 12, "pair")
+    add_caller_request(connection, 2, 12, "pair")
+    connection.remaining_requests = 34_u32
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2. Comment /recheck on each after recovery.") do
+      refresh_caller(connection, [12_u32])
+    end
+    connection.list_of_statuses.should be_empty
+    connection.remaining_requests = 35_u32
+    connection.failing_status_codes_by_issue_number[12_u32] = 502
+    connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
+    add_caller_request(connection, 3, 13, "other")
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2. Comment /recheck on each after recovery.") do
+      refresh_caller(connection, [12_u32, 13_u32])
+    end
+    connection.list_of_statuses.last[0].should eq "other"
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
   end
 
   it "starts at 35 remaining requests, refuses 34 or a missing allowance, and resumes when replenished" do

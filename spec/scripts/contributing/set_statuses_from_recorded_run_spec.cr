@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/set_statuses_from_recorded_run"
 
 private RUN_HEAD = "a" * 40

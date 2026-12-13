@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/remind_or_release_stale_claims"
 
 private def now : Time
@@ -85,6 +85,45 @@ describe Contributing::RemindOrReleaseStaleClaims do
     connection.issue(12).list_of_assignee_logins.should eq ["helper"]
     connection.issue(12).has_label?("claimed").should be_true
     connection.posted_comments_by_number[12_u32].last.should eq "Released @holder's claim. This issue remains claimed by @helper."
+  end
+
+  it "preserves a new assignment made during unassignment and reports the actual remaining holder" do
+    connection = connection_with_claim(14)
+    connection.timeline_events_by_number[12_u32] << question_event(7)
+    connection.new_holder_during_removal = "newcomer"
+    connection.issue(12).list_of_assignee_logins.should eq ["holder"]
+    sweep(connection)
+    connection.issue(12).list_of_assignee_logins.should eq ["newcomer"]
+    connection.issue(12).has_label?("claimed").should be_true
+    connection.posted_comments_by_number[12_u32].last.should eq "Released @holder's claim. This issue remains claimed by @newcomer."
+  end
+
+  it "reports an ignored removal and retains the active claim for retry" do
+    connection = connection_with_claim(14)
+    connection.timeline_events_by_number[12_u32] << question_event(7)
+    connection.ignore_removal = true
+    output = IO::Memory.new
+    run = Contributing::RemindOrReleaseStaleClaims.new(connection, now, output)
+    expect_raises(Contributing::CheckError, "Could not review the claims on #12") { run.perform }
+    output.to_s.should contain "GitHub still lists @holder on #12."
+    run.list_of_released_issue_numbers.should be_empty
+    connection.posted_comments_by_number[12_u32].should be_empty
+    connection.issue(12).assigned_to?("holder").should be_true
+    connection.issue(12).has_label?("claimed").should be_true
+    connection.ignore_removal = false
+    sweep(connection)
+    connection.issue(12).has_label?("claimed").should be_false
+  end
+
+  it "recovers a completed removal after losing its response and clears the label before replying" do
+    connection = connection_with_claim(14)
+    connection.timeline_events_by_number[12_u32] << question_event(7)
+    connection.lose_removal_response = true
+    sweep(connection)
+    connection.list_of_writes.should eq ["unassign #12 @holder", "unlabel #12 claimed", "comment #12"]
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("claimed").should be_false
+    connection.posted_comments_by_number[12_u32].last.should contain "open to anyone"
   end
 
   it "keeps the claim when the holder answered the question" do

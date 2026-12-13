@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/release_issue_for_commenter"
 
 private def release(connection : ContributingSpec::FakeGithubConnection, login : String, maintainer : Bool = false) : Nil

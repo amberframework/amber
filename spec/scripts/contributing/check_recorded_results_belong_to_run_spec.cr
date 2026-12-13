@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/check_recorded_results_belong_to_run"
 
 # The run GitHub reports, and the pull request it ran for: #1852 from the

@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/refresh_linked_pull_requests"
 
 # A push lands between the first listing and the live read of its representative.

@@ -26,7 +26,7 @@ module Contributing
       list_of_failed_issue_numbers = [] of UInt32
       @connection.list_of_open_issues_labeled(@policy.claim_label).each do |issue|
         review_claims_on(issue)
-      rescue error : GithubRequestFailed | JSON::ParseException
+      rescue error : CheckError | JSON::ParseException | IO::Error
         list_of_failed_issue_numbers << issue.number
         @output.puts "##{issue.number}: #{error.message}"
       end
@@ -40,23 +40,19 @@ module Contributing
         return
       end
       list_of_events = @connection.list_of_timeline_events(issue.number)
-      list_of_released_logins = issue.list_of_assignee_logins.select do |holder_login|
+      issue.list_of_assignee_logins.each do |holder_login|
         review_claim(issue, holder_login, list_of_events)
-      end
-      if !list_of_released_logins.empty? && (issue.list_of_assignee_logins - list_of_released_logins).empty?
-        @connection.remove_label(issue.number, @policy.claim_label)
       end
     end
 
-    # Asks or releases as the rules say; returns true when it released.
-    private def review_claim(issue : Github::Issue, holder_login : String, list_of_events : Array(Github::TimelineEvent)) : Bool
+    private def review_claim(issue : Github::Issue, holder_login : String, list_of_events : Array(Github::TimelineEvent)) : Nil
       last_activity = last_activity_of(holder_login, issue, list_of_events)
       question_time = last_question_time(holder_login, list_of_events)
 
       if question_time && question_time > last_activity
         if @now - question_time >= ClaimRules::DAYS_AFTER_THE_QUESTION.days
           release(issue.number, holder_login)
-          return true
+          return
         end
         @output.puts "##{issue.number}: asked @#{holder_login} on #{question_time.to_s("%F")}; waiting."
       elsif @now - last_activity >= ClaimRules::DAYS_BEFORE_THE_QUESTION.days
@@ -64,7 +60,6 @@ module Contributing
       else
         @output.puts "##{issue.number}: @#{holder_login} was active on #{last_activity.to_s("%F")}."
       end
-      false
     end
 
     private def last_activity_of(holder_login : String, issue : Github::Issue, list_of_events : Array(Github::TimelineEvent)) : Time
@@ -106,15 +101,15 @@ module Contributing
     end
 
     private def release(issue_number : UInt32, holder_login : String) : Nil
-      @connection.remove_assignee(issue_number, holder_login)
+      list_of_remaining_holders = @connection.release_assignee(issue_number, holder_login)
       @list_of_released_issue_numbers << issue_number
-      list_of_remaining_holders = @connection.issue(issue_number).list_of_assignee_logins - [holder_login]
       unless list_of_remaining_holders.empty?
         remaining = list_of_remaining_holders.map { |login| "@#{login}" }.join(", ")
         @connection.add_comment(issue_number, "Released @#{holder_login}'s claim. This issue remains claimed by #{remaining}.")
         @output.puts "##{issue_number}: released @#{holder_login}."
         return
       end
+      @connection.remove_label(issue_number, @policy.claim_label)
       @connection.add_comment(issue_number, "Released @#{holder_login}'s claim: no answer #{ClaimRules::DAYS_AFTER_THE_QUESTION} days after the question above. This issue is open to anyone: comment `/claim` on a line of its own to take it. Any branch already pushed stays, and the next person may build on it with credit.")
       @output.puts "##{issue_number}: released @#{holder_login}."
     end

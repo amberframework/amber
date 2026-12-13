@@ -55,8 +55,10 @@ module Contributing
       true
     end
 
-    def remove_assignee(number : UInt32, login : String) : Nil
+    # Reports the projected assignees while keeping GitHub unchanged.
+    def remove_assignee(number : UInt32, login : String) : Array(String)
       @output.puts "dry run: would unassign @#{login} from ##{number}"
+      @reading_connection.issue(number).list_of_assignee_logins - [login]
     end
 
     def add_label(number : UInt32, label_name : String) : Nil

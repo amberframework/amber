@@ -1,5 +1,5 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/check_pull_request_gates"
 
 private def template_text : String
@@ -105,7 +105,7 @@ describe Contributing::CheckPullRequestGates do
   it "sets every status to pending before judging, so a run that stops shows no old answer" do
     connection = connection_with_pull_request("")
     run_gates(connection)
-    connection.list_of_statuses.first(5).map { |status| status[1].state }.uniq.should eq [Contributing::GateState::Pending]
+    connection.list_of_statuses.first(5).map(&.[1].state).uniq!.should eq [Contributing::GateState::Pending]
   end
 
   it "sets the event's head to pending before the first read, so a failed read leaves no old answer" do
@@ -122,7 +122,7 @@ describe Contributing::CheckPullRequestGates do
     connection = connection_with_pull_request(complete_description)
     pull_request_in_event = connection.pull_requests_by_number[first_number_of_the_process]
     run_gates(connection, pull_request_in_event: pull_request_in_event)
-    connection.list_of_statuses.count { |status| status[1].state.pending? }.should eq 5
+    connection.list_of_statuses.count(&.[1].state.pending?).should eq 5
 
     connection = connection_with_pull_request(complete_description)
     older_pull_request_in_event = Contributing::Github::PullRequest.new(
@@ -132,7 +132,7 @@ describe Contributing::CheckPullRequestGates do
       base: pull_request_in_event.base,
     )
     run_gates(connection, pull_request_in_event: older_pull_request_in_event)
-    list_of_pending_shas = connection.list_of_statuses.select { |status| status[1].state.pending? }.map { |status| status[0] }
+    list_of_pending_shas = connection.list_of_statuses.select(&.[1].state.pending?).map(&.[0])
     list_of_pending_shas.should eq ["b" * 40] * 5 + [head_sha] * 5
   end
 

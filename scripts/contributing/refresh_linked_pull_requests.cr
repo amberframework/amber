@@ -28,7 +28,7 @@ module Contributing
         retry_moves(list_of_moves, list_of_failures)
       end
       return if list_of_failures.empty?
-      raise CheckError.new("Refresh failed for pull requests #{list_of_failures.join(", ")}. Comment /recheck on each after recovery.")
+      raise CheckError.new("Refresh failed for pull requests #{list_of_failures.uniq.join(", ")}. Comment /recheck on each after recovery.")
     end
 
     private def retry_moves(list_of_moves : Array(Github::PullRequest), list_of_failures : Array(UInt32)) : Nil
@@ -51,7 +51,7 @@ module Contributing
         next unless request
         if @connection.remaining_requests < REQUESTS_PER_HEAD
           @output.puts "##{request.number}: fewer than #{REQUESTS_PER_HEAD} API requests remain."
-          list_of_failures << request.number
+          requests.each { |sibling| list_of_failures << sibling.number }
           next
         end
         begin
@@ -59,7 +59,7 @@ module Contributing
           list_of_moves.concat(requests) unless gates.refresh_current_head?(requests)
         rescue error : CheckError | JSON::ParseException | IO::Error
           @output.puts "##{request.number}: #{error.message}"
-          list_of_failures << request.number
+          requests.each { |sibling| list_of_failures << sibling.number }
         end
       end
     end
