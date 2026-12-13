@@ -211,3 +211,58 @@ describe "Amber::Mailer header lines" do
     Amber::Mailer::SMTPError.new("x").should be_a(Amber::Mailer::Error)
   end
 end
+
+describe Amber::Mailer::HeaderField do
+  describe ".file_name_parameter" do
+    it "writes the smallest attachment name in both MIME fields" do
+      attachment = Amber::Mailer::Attachment.new("a", "x".to_slice, "text/plain")
+      mime = email_with(attachments: [attachment]).to_mime
+      mime.should contain("Content-Type: text/plain; name=\"a\"\r\n")
+      mime.should contain("Content-Disposition: attachment; filename=\"a\"\r\n")
+    end
+
+    context "at the boundary: 998 bytes after quoting or RFC 2231 encoding" do
+      it "counts every escape and the entire Content-Disposition prefix" do
+        {
+          "a" * 954        => "filename=\"#{"a" * 954}\"",
+          "a" * 952 + "\"" => "filename=\"#{"a" * 952}\\\"\"",
+          "a" * 942 + "é"  => "filename*=UTF-8''#{"a" * 942}%C3%A9",
+        }.each do |file_name, expected|
+          parameter = Amber::Mailer::HeaderField.file_name_parameter("filename", file_name)
+          parameter.should eq(expected)
+          field = "Content-Disposition: attachment; #{parameter}"
+          field.bytesize.should eq(998)
+          attachment = Amber::Mailer::Attachment.new(file_name, "x".to_slice, "text/plain")
+          email_with(attachments: [attachment]).to_mime.should contain("#{field}\r\n")
+        end
+      end
+    end
+
+    context "just past the boundary: missing, malformed or 999 bytes on the wire" do
+      it "refuses an empty file name" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          Amber::Mailer::HeaderField.file_name_parameter("filename", "")
+        end
+        error.message.should eq("Attachment file name must not be empty")
+      end
+
+      it "rejects a line break before checking the encoded size" do
+        error = expect_raises(Amber::Mailer::InvalidEmailError) do
+          Amber::Mailer::HeaderField.file_name_parameter("filename", "a" * 999 + "\n")
+        end
+        error.message.should eq("Attachment file name holds a line break or a NUL character")
+      end
+
+      it "refuses one extra byte and leaves the next attachment unchanged" do
+        {"a" * 955, "a" * 953 + "\"", "a" * 943 + "é", "a" * 999}.each do |file_name|
+          attachment = Amber::Mailer::Attachment.new(file_name, "x".to_slice, "text/plain")
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            email_with(attachments: [attachment]).to_mime
+          end
+          error.message.should eq("Attachment file name exceeds the 998-character Content-Disposition line limit")
+          Amber::Mailer::HeaderField.file_name_parameter("filename", "a").should eq("filename=\"a\"")
+        end
+      end
+    end
+  end
+end

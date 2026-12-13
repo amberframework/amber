@@ -106,16 +106,29 @@ module Amber::Mailer
       %("#{display_name.gsub('\\', "\\\\").gsub('"', "\\\"")}")
     end
 
-    # A file name as the value of a `name` or `filename` parameter:
-    # `name="report.pdf"` for ASCII, and the RFC 2231 form
-    # `name*=UTF-8''r%C3%A9sum%C3%A9.pdf` otherwise.
+    private DISPOSITION_PREFIX = "Content-Disposition: attachment; "
+    private FILE_NAME_TOO_LONG = "Attachment file name exceeds the 998-character Content-Disposition line limit"
+
+    # Formats *file_name* as a quoted parameter or an RFC 2231 UTF-8 value.
+    # Raises `InvalidEmailError` for an empty name or one that needs parameter
+    # continuations to fit the RFC 5322 section 2.1.1 line limit.
     def self.file_name_parameter(parameter : String, file_name : String) : String
       require_single_line(file_name, "Attachment file name")
-      if file_name.ascii_only? && file_name.each_char.none?(&.control?)
-        escaped = file_name.gsub('\\', "\\\\").gsub('"', "\\\"")
-        return %(#{parameter}="#{escaped}")
+      raise InvalidEmailError.new("Attachment file name must not be empty") if file_name.empty?
+
+      # Bound the input before escaping can expand it. Count the final wire
+      # representation because a quote or a UTF-8 byte can take several bytes.
+      raise InvalidEmailError.new(FILE_NAME_TOO_LONG) if file_name.bytesize > LINE_MAX_LENGTH
+      formatted = if file_name.ascii_only? && file_name.each_char.none?(&.control?)
+                    escaped = file_name.gsub('\\', "\\\\").gsub('"', "\\\"")
+                    %(#{parameter}="#{escaped}")
+                  else
+                    "#{parameter}*=UTF-8''#{URI.encode_path_segment(file_name)}"
+                  end
+      if parameter == "filename" && formatted.bytesize > LINE_MAX_LENGTH - DISPOSITION_PREFIX.bytesize
+        raise InvalidEmailError.new(FILE_NAME_TOO_LONG)
       end
-      "#{parameter}*=UTF-8''#{URI.encode_path_segment(file_name)}"
+      formatted
     end
 
     # `Name: part<separator>part...` with a line break and a space put in
