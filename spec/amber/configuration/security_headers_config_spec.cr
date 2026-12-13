@@ -36,6 +36,28 @@ module Amber::Configuration
           config.frame_options.should eq "DENY"
         end
       end
+
+      it "traces X-Frame-Options across omission, acceptance, refusal and replacement within the allocation budget" do
+        config = Amber::Configuration::SecurityHeadersConfig.new
+        trace = [] of Tuple(String, String)?
+        config.frame_options = ""
+        trace << config.list_of_headers.find { |entry| entry.first == "X-Frame-Options" }
+        config.frame_options = "DENY"
+        trace << config.list_of_headers.find { |entry| entry.first == "X-Frame-Options" }
+        error = expect_raises(Amber::Exceptions::ConfigurationError) do
+          config.frame_options = "ALLOWALL"
+        end
+        error.message.should eq "security_headers.frame_options must be DENY, SAMEORIGIN or empty"
+        trace << config.list_of_headers.find { |entry| entry.first == "X-Frame-Options" }
+        config.frame_options = "SAMEORIGIN"
+        trace << config.list_of_headers.find { |entry| entry.first == "X-Frame-Options" }
+        trace.should eq [nil, {"X-Frame-Options", "DENY"}, {"X-Frame-Options", "DENY"}, {"X-Frame-Options", "SAMEORIGIN"}]
+
+        expect_allocation_under(1_024_u64, "replace X-Frame-Options twice") do
+          config.frame_options = "DENY"
+          config.frame_options = "SAMEORIGIN"
+        end
+      end
     end
 
     describe "defaults" do
