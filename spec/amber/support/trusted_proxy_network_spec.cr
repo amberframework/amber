@@ -4,9 +4,55 @@ private def ip(address : String) : Socket::IPAddress
   Socket::IPAddress.new(address, 0)
 end
 
+private def expect_invalid_ipv4(entry : String) : Nil
+  Amber::Support::TrustedProxyNetwork.parse?(entry).should be_nil
+  error = expect_raises(Amber::Exceptions::ConfigurationError) do
+    Amber::Support::TrustedProxyNetwork.parse(entry)
+  end
+  error.message.should eq "server.trusted_proxies entry #{entry.inspect} is not an IP address or CIDR block"
+end
+
 module Amber::Support
   describe TrustedProxyNetwork do
     describe ".parse?" do
+      # RFC 4291 §2.2 represents IPv4 as four decimal octets.
+      context "at the boundary: IPv4 octets" do
+        it "keeps the zero network and the all-ones host distinct" do
+          zero = TrustedProxyNetwork.parse("0.0.0.0/8")
+          zero.includes?(ip("0.255.255.255")).should be_true
+          zero.includes?(ip("1.0.0.0")).should be_false
+
+          host = TrustedProxyNetwork.parse("255.255.255.255")
+          host.includes?(ip("255.255.255.255")).should be_true
+          host.includes?(ip("255.255.255.254")).should be_false
+          host.includes?(ip("::ffff:255.255.255.255")).should be_true
+          zero.includes?(ip("255.255.255.255")).should be_false
+        end
+
+        it "bounds allocations for a four-octet host" do
+          expect_allocation_under(512_u64, "IPv4 host parse") do
+            TrustedProxyNetwork.parse("255.255.255.255")
+          end
+        end
+      end
+
+      context "just past the boundary: IPv4 octets" do
+        it "reports the exact entry for a missing, signed, padded or overflowing octet" do
+          prior = TrustedProxyNetwork.parse("192.0.2.1")
+          ["", "0.0.0", "0.0.0.0.0", "0.0.0.x", "0.0.0.999999999999999999999999"].each do |entry|
+            expect_invalid_ipv4(entry)
+          end
+          ["", "-1", "+1", "256", "010"].each do |octet|
+            expect_invalid_ipv4("#{octet}.0.0.1")
+            expect_invalid_ipv4("1.#{octet}.0.1")
+            expect_invalid_ipv4("1.0.#{octet}.1")
+            expect_invalid_ipv4("1.0.0.#{octet}")
+          end
+          prior.includes?(ip("192.0.2.1")).should be_true
+          TrustedProxyNetwork.parse("192.0.2.2").includes?(ip("192.0.2.1")).should be_false
+        end
+      end
+
       it "accepts single IPv4 and IPv6 addresses" do
         TrustedProxyNetwork.parse?("127.0.0.1").should_not be_nil
         TrustedProxyNetwork.parse?("::1").should_not be_nil
