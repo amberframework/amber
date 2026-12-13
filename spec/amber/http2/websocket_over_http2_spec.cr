@@ -917,11 +917,17 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         forget_close_events
         session = client.open_websocket("/h2ws/echo")
         message = Bytes.new(1_048_576) { |index| (index % 251).to_u8 }
+        session.closed?.should be_false
+        session.closed?.should be_false
         session.send(message)
         session.receive.should eq message
+        session.closed?.should be_false
         session.close
         session.receive?.should be_nil
         next_close_event.should eq "NormalClosure"
+        session.closed?.should be_true
+        settled_stream_count(client).should eq 0
+        client.get("/h2ws/hello/3").body.should eq "hello 3"
         client.close
       end
     end
@@ -1394,8 +1400,11 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         client = h2c_websocket_client(port)
         forget_close_events
         session = client.open_websocket("/h2ws/echo")
+        session.closed?.should be_false
         session.send("big-close")
-        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+        message = "The server sent a control frame over 125 bytes or fragmented on stream #{session.stream_id}"
+        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError, message) { session.receive? }
+        session.closed?.should be_true
         session.receive?.should be_nil
         next_close_event.should eq "ProtocolError"
         settled_stream_count(client).should eq 0

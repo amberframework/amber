@@ -139,6 +139,15 @@ jobs:
           # (spec/support/fixture_compiler.cr).
           CRYSTAL: crystal
 
+      - name: Exercise HTTP/2 on four workers with execution contexts
+        # The HTTP/2 suite uses Parallel and Isolated execution contexts.
+        # Keep these flags on the pinned 1.22 runner.
+        timeout-minutes: 14
+        env:
+          CRYSTAL: crystal
+          CRYSTAL_WORKERS: "4"
+        run: crystal spec -Dpreview_mt -Dexecution_context spec/amber/http2
+
       - name: Check formatting
         run: crystal tool format --check
 
