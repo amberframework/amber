@@ -918,8 +918,8 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         session = client.open_websocket("/h2ws/echo")
         message = Bytes.new(1_048_576) { |index| (index % 251).to_u8 }
         session.closed?.should be_false
-        session.closed?.should be_false
         session.send(message)
+        session.closed?.should be_false
         session.receive.should eq message
         session.closed?.should be_false
         session.close
