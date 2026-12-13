@@ -7,6 +7,11 @@ require "socket"
   lib LibAmberTestListener
     fun read = amber_test_listen_backlog(fd : LibC::Int, backlog : Int16*) : Bool
   end
+{% elsif flag?(:linux) %}
+  @[Link(ldflags: %("#{__DIR__}/linux_listen_state.c"))]
+  lib LibAmberTestListener
+    fun listening = amber_test_is_listening(fd : LibC::Int) : Bool
+  end
 {% end %}
 
 # Reads what the kernel applied to a live test listener, including any cap.
@@ -20,9 +25,13 @@ module ListenBacklogReader
         darwin_backlog(backlog)
       end
     {% elsif flag?(:linux) %}
+      # A bound SO_REUSEPORT socket and a listening one can share the
+      # endpoint while only the latter has a row in ss.
+      return unless LibAmberTestListener.listening(listener.fd)
       address = listener.local_address
       port = address.port.to_u16
       output = run(Process.find_executable("ss") || "/usr/bin/ss", ["-H", "-ltn", "sport = :#{port}"])
+      return if listener.closed?
       linux_backlog(output, address)
     {% else %}
       nil

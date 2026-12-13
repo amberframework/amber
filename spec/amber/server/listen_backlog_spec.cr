@@ -2,6 +2,13 @@ require "../../spec_helper"
 require "../../support/http_server_that_records_listener"
 require "../../support/listen_backlog_reader"
 
+# Models the width of the reported value independently of either reader.
+# XNU stores the effective queue in a signed short after applying its cap.
+private def expected_observation(effective_limit : UInt16, *, signed : Bool) : UInt16?
+  return if signed && effective_limit > Int16::MAX
+  effective_limit
+end
+
 describe "server.listen_backlog" do
   it "is the backlog of the plain-HTTP listener" do
     server = HTTPServerThatRecordsListener.new(&.response.print("ok"))
@@ -47,6 +54,8 @@ describe ListenBacklogReader do
 
     context "at the boundary: the nonnegative part of a signed short" do
       it "reports zero and 32767 without relying on the host cap" do
+        expected_observation(0_u16, signed: true).should eq(0_u16)
+        expected_observation(32_767_u16, signed: true).should eq(32_767_u16)
         ListenBacklogReader.darwin_backlog(0_i16).should eq(0_u16)
         ListenBacklogReader.darwin_backlog(Int16::MAX).should eq(32_767_u16)
       end
@@ -54,6 +63,8 @@ describe ListenBacklogReader do
 
     context "just past the boundary: a negative kernel limit" do
       it "refuses minus one and the signed representation of 32768" do
+        expected_observation(32_768_u16, signed: true).should be_nil
+        expected_observation(UInt16::MAX, signed: true).should be_nil
         overflow = Int16::MAX &+ 1_i16
         overflow.should eq(Int16::MIN)
         ListenBacklogReader.darwin_backlog(overflow).should be_nil
@@ -74,6 +85,9 @@ describe ListenBacklogReader do
 
     context "at the boundary: the full unsigned Send-Q range" do
       it "reads zero and 65535 directly from the matching row" do
+        expected_observation(0_u16, signed: false).should eq(0_u16)
+        expected_observation(32_768_u16, signed: false).should eq(32_768_u16)
+        expected_observation(UInt16::MAX, signed: false).should eq(65_535_u16)
         first = Socket::IPAddress.new("127.0.0.1", 1)
         last = Socket::IPAddress.new("127.0.0.1", 65_535)
         rows = "LISTEN 0 0 127.0.0.1:1 0.0.0.0:*\nLISTEN 0 65535 127.0.0.1:65535 0.0.0.0:*"
@@ -120,6 +134,30 @@ describe ListenBacklogReader do
     end
 
     {% if flag?(:linux) %}
+      it "rejects a bound-only descriptor and ambiguous listeners on one shared endpoint" do
+        listener = TCPServer.new
+        begin
+          listener.reuse_address = true
+          listener.reuse_port = true
+          listener.bind(Socket::IPAddress.new("127.0.0.1", 0))
+          descriptor = listener.fd
+          TCPServer.open("127.0.0.1", listener.local_address.port, backlog: 73, reuse_port: true) do |other|
+            other.local_address.should eq listener.local_address
+            ListenBacklogReader.backlog_of(other).should eq(73_u16)
+            ListenBacklogReader.backlog_of(listener).should be_nil
+            listener.listen(77)
+            listener.fd.should eq descriptor
+            ListenBacklogReader.backlog_of(other).should be_nil
+            ListenBacklogReader.backlog_of(listener).should be_nil
+          end
+          listener.fd.should eq descriptor
+          ListenBacklogReader.backlog_of(listener).should eq(77_u16)
+        ensure
+          listener.close
+        end
+        ListenBacklogReader.backlog_of(listener).should be_nil
+      end
+
       it "distinguishes two real loopback addresses sharing one port before and after listen" do
         listener = TCPServer.new
         begin
@@ -164,15 +202,21 @@ describe ListenBacklogReader do
     context "at the boundary: the largest configured backlog" do
       it "reports the kernel limit when the maximum request exceeds it" do
         somaxconn = ListenBacklogReader.somaxconn
-        fail "somaxconn could not be read" unless somaxconn
+        fail "somaxconn could not be read" unless somaxconn && somaxconn >= 0
+        effective = {65_535, somaxconn}.min.to_u16
+        expected = expected_observation(effective, signed: {{ flag?(:darwin) }})
         TCPServer.open("127.0.0.1", 0, backlog: 65_535) do |listener|
-          ListenBacklogReader.backlog_of(listener).should eq({65_535, somaxconn}.min)
+          ListenBacklogReader.backlog_of(listener).should eq(expected)
           # A larger cap is outside the range Amber accepts for this setting.
           if 0 < somaxconn < 65_535
             listener.listen(somaxconn)
-            ListenBacklogReader.backlog_of(listener).should eq(somaxconn)
+            ListenBacklogReader.backlog_of(listener).should eq(expected)
             listener.listen(somaxconn + 1)
-            ListenBacklogReader.backlog_of(listener).should eq(somaxconn)
+            ListenBacklogReader.backlog_of(listener).should eq(expected)
+          end
+          if somaxconn > 0
+            listener.listen(1)
+            ListenBacklogReader.backlog_of(listener).should eq(1_u16)
           end
         end
       end
