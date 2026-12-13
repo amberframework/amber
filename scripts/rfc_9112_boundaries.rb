@@ -39,13 +39,45 @@ end
 missing = examples.reject { |key, _| cited[key] || neighbors.include?(key.first) }
 abort "Missing RFC 9112 boundary rows for #{missing.values.join(', ')}" unless missing.empty?
 
+# Count only the seven-column feature tables. The generated edge cases
+# have a different header and do not add any features to the map.
+def coverage_summary(document)
+  counts = {"yes" => 0, "partial" => 0, "no" => 0, "n/a" => 0}
+  in_features = false
+  document.each_line.with_index(1) do |line, number|
+    if line.start_with?("| Feature |")
+      in_features = true
+    elsif !line.start_with?("|")
+      in_features = false
+    elsif in_features && !line.start_with?("|---")
+      # An escaped pipe inside a code sample belongs to the cell.
+      cells = line.chomp.split(/(?<!\\)\|/, -1)
+      status = cells[6].to_s.strip[/\A(?:yes|partial|no|n\/a)(?=\z|[ :,(])/]
+      abort "Invalid Boundary-tested value on line #{number}" unless cells.size == 9 && status
+
+      counts[status] += 1
+    end
+  end
+
+  total = counts.values.sum
+  listed = document.scan(/^- \[.+\]\(#[^ ]+\) \((\d+) rows?\)$/).sum { |match| match.first.to_i }
+  abort "RFC map feature total disagrees with Contents" unless total.positive? && total == listed
+
+  "#{total} rows: " + counts.map { |key, count| "#{count} #{key}" }.join(", ") + "."
+end
+
 path = "docs/rfc-map.md"
 original = File.read(path)
 region = /^<!-- BEGIN RFC 9112 boundaries -->\n.*?^<!-- END RFC 9112 boundaries -->$/m
 abort "Expected one RFC 9112 boundary table" unless original.scan(region).size == 1
 updated = original.sub(region) { "<!-- BEGIN RFC 9112 boundaries -->\n#{table}<!-- END RFC 9112 boundaries -->" }
+summary = /^\d+ rows: \d+ yes, \d+ partial, \d+ no, \d+ n\/a\.$/
+abort "Expected one RFC map counts line" unless updated.scan(summary).size == 1
+counted = updated.sub(summary, coverage_summary(updated))
 if ARGV.first == "write"
-  File.write(path, updated)
+  File.write(path, counted)
+elsif counted != updated
+  abort "Stale RFC map counts. Run ruby scripts/rfc_9112_boundaries.rb write"
 elsif original != updated
   abort "Stale RFC 9112 boundaries. Run ruby scripts/rfc_9112_boundaries.rb write"
 end
@@ -63,7 +95,7 @@ __END__
 | Split field value | Validate through the last field line, then deliver the body unchanged | RFC 9112 §§2.2, 5.1, 6.3 | Name followed by SP and HTAB, then x [[checks split Host]] | A second HTAB before x works with or without peek [[checks split Host]] | Missing value or a leading vertical tab, form feed or bare CR gives 400 Bad Request and close [[checks split Host]]. Body bytes resembling that field survive a peek and read. The next valid request runs and the next malformed one gets a final 400 [[checks padding again]] |
 | Explicit port | Decimal 0–65535 | #1642 | 0 [[accepts a single name]] | 65535, including leading zeros [[accepts a single name]] | Empty after colon, -1, +1, 65536 and 655359 give 400 Bad Request and close [[rejects #{host.inspect}]] |
 | Content-Length | Unsigned decimal, identical field lines allowed | RFC 9112 §§6.2 and 6.3, RFC 9110 §8.6, Crystal UInt64 ceiling | Omitted, zero or two lines for one byte [[accepts no length]] | 18446744073709551615 remaining before reading [[accepts UInt64]] | Empty, -1, +1, leading vertical tab, form feed or bare CR, suffix, conflicting values and 18446744073709551616 give 400 Bad Request and close [[rejects #{length.inspect}]] |
-| Content-Length compatibility | Amber's stricter #1643 cases | #1643 requires refusal. RFC 9112 §5.1 and RFC 9110 §5.5 exclude trailing OWS from the value. This conformance gap remains open in #1731. | Zero [[accepts no length]] | Separate identical lines for one byte [[accepts no length]] | A trailing space after 1 or the comma list 1, 1 currently gives 400 Bad Request and close [[rejects #{length.inspect}]]. RFC 9112 §6.3 permits recovery for an identical list. |
+| Content-Length padding | Only outer SP and HTAB, removed before decimal conversion | RFC 9112 §5.1 and RFC 9110 §5.5 take precedence over the old trailing-space example in #1643 | Zero with padding [[charges the original]] | One with padding or repeated equivalent lines [[accepts outer padding on a decimal]]. Split lines preserve the body [[counts the padding]]. | Empty, interior padding, vertical tab or form feed yields 400 Bad Request and close [[rejects #{length.inspect}]]. The raw header limit is 16,384 bytes. One more yields 431 Request Header Fields Too Large [[charges the original]]. |
 | Framing fields | At most one framing scheme | RFC 9112 §§6.1, 6.3 | Neither [[accepts no length]] | Chunked alone [[consumes chunked request]] | Both orders, including malformed length after chunked, give 400 Bad Request. gzip, chunked gives 501 Not Implemented. Both close [[signals close on malformed]] |
 | Request line with peek | Through 8191 bytes before CRLF | RFC 9112 §3 and Crystal MAX_REQUEST_LINE_SIZE | GET / HTTP/1.0 [[accepts HTTP/1.0]] | 8191 [[accepts the last request]] | Missing version gives 400 Bad Request [[refuses #{line.inspect}]]. 8192 gives 414 URI Too Long and close [[signals close on malformed]], including an invalid target byte [[keeps 414]] |
 | Complete field lines with peek | Through 16384 bytes counting CRLF | RFC 9112 §5 and Crystal MAX_HEADERS_SIZE | No fields on 1.0 [[accepts HTTP/1.0]] | 16384 [[accepts the last request]] | Missing Host on 1.1 gives 400 Bad Request [[requires Host]]. 16385 gives 431 Request Header Fields Too Large and close [[signals close on malformed]], including invalid Host whitespace [[keeps 414]] |
@@ -81,3 +113,5 @@ __END__
 | Protocol upgrade | 101 hands off the connection, WebSocket opening body must be empty | RFC 9110 §7.8 and RFC 6455 §4.2 | Zero declared bytes reach the app [[hands it to the app]] | 101 releases the connection lease [[counts the 101 on the connection]] or pool slot [[counts the 101 on a pool]] | One declared byte in the WebSocket request gives 400 Bad Request with zero calls [[answers 400 and never calls]] |
 | Processor shutdown | Reuse while the processor is running | RFC 9110 §7.6.1 and RFC 9112 §9.6 | Before processing, no bytes read or written [[leaves the first request unread]] | Two queued requests while running [[serves the queued request]] | Shutdown before an explicit flush with or without deadlines [[sends close when the handler]] or buffered close [[keeps field nominations]] sends close with X-Hop and X-Tail and removes Keep-Alive. Shutdown after flush preserves the committed bytes. Both orders leave request two unread and zero connections registered [[serves the queued request]] [[keeps field nominations]]. |
 | HTTP/1 shutdown ownership | One signal per processor | HTTP1Shutdown and RequestSlotSource | False until the first close [[keeps shutdown requested]] | A repeated close stays true [[keeps shutdown requested]]. Existing and later sources see the same signal [[reaches both active sources]]. | A different processor and a source without an HTTP/1 owner remain unaffected [[keeps another processor]]. |
+| Shutdown during request handling | Existing handlers finish, pending reads end | RFC 9112 §9.6, HTTP1RequestReaders and RequestHeadIO | An active handler can finish reading [[keeps the active handler]] | The first response completes before the next read blocks [[finishes an idle read]] | With or without deadlines, closing in the next read finishes within the test timeout, skips a buffered second request and leaves zero reaper registrations [[finishes an idle read]]. |
+| Reader registration | One entry for the connection until return or upgrade | HTTP1RequestReaders | Empty before dispatch [[registers through dispatch]] | Registered during the handler and released at EOF [[registers through dispatch]] or before upgrade [[releases the reader before]] | A 400 response releases its entry. A closed processor leaves the next input untouched and the registry empty [[releases a refused head]]. |

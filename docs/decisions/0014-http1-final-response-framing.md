@@ -12,12 +12,18 @@ The handler may still consume the body after flushing. When the handler returns,
 
 Shutdown can start inside a handler before it flushes. The server and each connection share a single atomic flag so the writer can observe that decision at the first header write, as recommended by [RFC 9112 §9.6](https://www.rfc-editor.org/rfc/rfc9112.html#section-9.6). A retained response holds the flag without retaining the server's handler or the connection through it.
 
+Each processor tracks its head readers once per connection. The reader marks the wait before testing the shutdown flag. Shutdown can then interrupt a pending read without closing an active handler's input. The loop checks the flag again after a read because the socket may already have buffered the next request. It releases the registration before passing ownership to an upgrade handler and on every exit. Only the small shutdown flag reaches a response.
+
 ## Evidence
+The loopback examples in `spec/amber/server/http1_shutdown_spec.cr` hold the second peek at two points. One waits for new bytes and the other already has a complete request. With deadlines both enabled and disabled, the processor must return within two seconds after shutdown, leave just one dispatch and release the registration. Another example reads a body inside the active handler after shutdown begins.
+
 The shutdown examples in `spec/amber/server/rfc_9112_spec.cr` check before processing, inside the handler on either side of a flush, and on return with the body still buffered. They compare exact bytes, count dispatches, verify the input cursor and check deadline registration. The unread-body examples cover fixed lengths, incomplete EOF, the terminating chunk and an earlier flush.
 
 The HTTP/1.1 handler examples in `spec/amber/server/rfc_9112_spec.cr` change a close token before or after flush. Only a transmitted close prevents a second dispatch in those cases. The HTTP/1.0 examples in `spec/amber/server/rfc_9112_spec.cr` put a second request after a flushed response. They check the response bytes and handler calls for a missing length, a declared length, a buffered body and a bodyless status. The forced-close cases check both nominated fields and their options before and after the handler changes the committed headers. See RFC 9112 sections 6.3, 9.3 and 9.6.
 
 ## Rejected
+Checking the flag only before starting a read leaves an idle reader blocked once the reaper stops. Closing every connection at once would interrupt active handlers. A registry lock around every request would serialize readers on otherwise independent connections.
+
 Waiting until the deadline handler returns would miss an explicit flush inside that handler. Storing a reference to the processor in a response would keep the handler reachable after retirement.
 
 Closing every HTTP/1.0 connection would discard valid keep-alive requests. Deciding after the handler returns would allow an earlier flush to advertise keep-alive on a response that requires EOF.

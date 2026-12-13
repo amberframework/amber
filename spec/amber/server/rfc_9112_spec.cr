@@ -206,7 +206,59 @@ require "../../support/fragmented_request"
         input.pos.should eq head.bytesize
       end
 
-      {"", "-1", "+1", "1 ", "1x", "\v1", "\f1", "\r1", "1, 1", "1, 2", "1\r\nContent-Length: 2", "18446744073709551616"}.each do |length|
+      # RFC 9112 §5.1 excludes outer SP and HTAB before interpreting the value.
+      {"1 ", "1\t", "\t 1 \t ", " 1\t\r\nContent-Length: 1 "}.each do |value|
+        it "accepts outer padding on a decimal length (#{value.inspect})" do
+          raw = "POST / HTTP/1.1\r\nHost: x\r\ncOnTeNt-LeNgTh:#{value}\r\n\r\nx"
+          calls = 0_u8
+          bytes = serve_request(raw + NEXT_REQUEST) do |context|
+            calls += 1_u8
+            if calls == 1
+              context.request.headers.get("Content-Length").each { |length| length.should eq "1" }
+              body = context.request.body.should_not be_nil
+              body.gets_to_end.should eq "x"
+            end
+          end
+          calls.should eq 2
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
+        end
+      end
+
+      {false, true}.each do |can_peek|
+        it "counts the padding of a split length and leaves body bytes intact (peek: #{can_peek})" do
+          prefix = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1"
+          raw = prefix + "\t \r\n\r\nx" + NEXT_REQUEST
+          original = raw.to_slice.dup
+          input = FragmentedRequest.new(raw, prefix.bytesize.to_u8, can_peek: can_peek)
+          output = IO::Memory.new
+          calls = 0_u8
+          processor = Amber::Server::RequestLoop.new do |context|
+            calls += 1_u8
+            if calls == 1
+              context.request.headers["Content-Length"].should eq "1"
+              context.request.body.should_not(be_nil).gets_to_end.should eq "x"
+            end
+          end
+          processor.process(input, output)
+          calls.should eq 2
+          raw.to_slice.should eq original
+          output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
+        end
+      end
+
+      it "charges the original field bytes before trimming a padded zero length" do
+        # Host is 9 bytes. Content-Length is 19 with CRLF, before padding.
+        head = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 0" + " " * 16_356_u16
+        bytes = serve_request(head + "\r\n\r\n" + NEXT_REQUEST) do |context|
+          if context.request.path == "/"
+            context.request.headers["Content-Length"].should eq "0"
+          end
+        end
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
+        expect_refusal(head + "\t\r\n\r\n", "431 Request Header Fields Too Large")
+      end
+
+      {"", " \t ", "-1", "+1", "1 0", "1\t0", "1\v", "1\f", "1x", "\v1", "\f1", "\r1", "1, 1", "1, 2", "1\r\nContent-Length: 2", "18446744073709551616"}.each do |length|
         it "rejects #{length.inspect} with a final 400" do
           expect_refusal("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: #{length}\r\n\r\n")
         end

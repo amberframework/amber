@@ -22,7 +22,9 @@ module Amber
     # are overridden, because Crystal 1.20 and 1.21 call
     # `process(input, output)` and Crystal 1.22 calls `process(io)`.
     class RequestProcessorWithDeadlines < HTTP::Server::RequestProcessor
-      @shutdown = HTTP1Shutdown.new
+      {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+        @readers = HTTP1RequestReaders.new
+      {% end %}
 
       def initialize(@app_handler : HTTP::Handler, @reaper : ConnectionReaper,
                      @request_slot_pool : RequestSlotPool? = nil,
@@ -32,26 +34,32 @@ module Amber
 
       # Signals the live connections before the server stops its processor.
       def close : Nil
-        @shutdown.request
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          @readers.close
+        {% end %}
         super
       end
 
       # Whether the server has asked its processor to stop (`HTTP::Server#close`).
       def closing? : Bool
-        @shutdown.requested?
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          @readers.shutdown.requested?
+        {% else %}
+          @wants_close
+        {% end %}
       end
 
       # Crystal 1.22 and later.
       def process(io : IO) : Nil
-        serve_with_deadlines(io)
+        serve_with_deadlines(io, io)
       end
 
       # Crystal 1.20 and 1.21 (`handle_client` calls `process(io, io)`).
       def process(input : IO, output : IO) : Nil
         if input.same?(output)
-          serve_with_deadlines(input)
+          serve_with_deadlines(input, input)
         else
-          serve_with_deadlines(IO::Stapled.new(input, output))
+          serve_with_deadlines(IO::Stapled.new(input, output), input)
         end
       end
 
@@ -59,12 +67,12 @@ module Amber
       # after accept, or a separate input and output) is registered here for
       # its lifetime. Once the reaper has shut a connection down, the errors
       # its reads and writes raise end it quietly: the reaper has logged it.
-      private def serve_with_deadlines(io : IO) : Nil
+      private def serve_with_deadlines(io : IO, read_side : IO) : Nil
         registered_deadline = nil
         deadline = @reaper.deadline_for(accepted_io(io)) || (registered_deadline = @reaper.register(io, io))
         begin
           peer_presence = PeerPresence.new(TCPSocketUnder.find(accepted_io(io)))
-          process_with(deadline, ConnectionWithDeadlines.new(io, deadline), peer_presence)
+          process_with(deadline, ConnectionWithDeadlines.new(io, deadline), peer_presence, read_side)
         rescue error : HTTP::Server::ClientError | IO::Error
           raise error unless deadline.expired?
         ensure
@@ -72,23 +80,22 @@ module Amber
         end
       end
 
-      private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines, peer_presence : PeerPresence) : Nil
-        processor = request_loop_for(ApplyConnectionDeadlines.new(@app_handler, deadline, self, peer_presence))
+      private def process_with(deadline : ConnectionDeadline, connection : ConnectionWithDeadlines,
+                               peer_presence : PeerPresence, read_side : IO) : Nil
+        handler = ApplyConnectionDeadlines.new(@app_handler, deadline, self, peer_presence)
+        processor = {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+                      RequestLoop.new(handler, @request_slot_pool, @buffer_bytesize, readers: @readers)
+                    {% else %}
+                      HTTP::Server::RequestProcessor.new(handler)
+                    {% end %}
         processor.max_request_line_size = max_request_line_size
         processor.max_headers_size = max_headers_size
-        {% if HTTP::Server::RequestProcessor.methods.any? { |method| method.name == "process" && method.args.size == 1 } %}
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          processor.process_connection(connection, read_side)
+        {% elsif HTTP::Server::RequestProcessor.methods.any? { |method| method.name == "process" && method.args.size == 1 } %}
           processor.process(connection)
         {% else %}
           processor.process(connection, connection)
-        {% end %}
-      end
-
-      # Amber's loop for one connection; stdlib's processor before Crystal 1.22.
-      private def request_loop_for(handler : HTTP::Handler) : HTTP::Server::RequestProcessor
-        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
-          RequestLoop.new(handler, @request_slot_pool, @buffer_bytesize, shutdown: @shutdown)
-        {% else %}
-          HTTP::Server::RequestProcessor.new(handler)
         {% end %}
       end
 

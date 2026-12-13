@@ -22,5 +22,7 @@ jobs:
         run: ruby scripts/version_references.rb check
       - name: Test the check
         run: ruby scripts/version_references_test.rb
+      - name: Test the RFC map checker
+        run: ruby scripts/rfc_9112_boundaries_test.rb
       - name: Check RFC 9112 boundary examples
         run: ruby scripts/rfc_9112_boundaries.rb check

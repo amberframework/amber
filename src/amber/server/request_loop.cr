@@ -26,7 +26,8 @@
 require "http/server"
 require "./slot_response"
 require "./retirable_request_body"
-require "./request_head_io"
+require "./http1_request_readers"
+require "./tcp_socket_under"
 require "../http2/request_line_method"
 require "../http2/replayed_io"
 
@@ -61,11 +62,11 @@ module Amber
         # Each response buffer's size.
         getter buffer_bytesize : Int32
 
-        # Uses the server's shutdown signal when a deadline processor owns this loop.
+        # Shares *readers* with the server when a deadline processor owns this loop.
         def initialize(handler : HTTP::Handler | HTTP::Handler::HandlerProc,
                        @request_slot_pool : RequestSlotPool? = nil,
                        buffer_bytesize : Int32 = IO::DEFAULT_BUFFER_SIZE,
-                       *, @shutdown : HTTP1Shutdown = HTTP1Shutdown.new)
+                       *, @readers : HTTP1RequestReaders = HTTP1RequestReaders.new)
           super(handler)
           @buffer_bytesize = (pool = @request_slot_pool) ? pool.buffer_bytesize : buffer_bytesize
         end
@@ -77,26 +78,37 @@ module Amber
           initialize(handler, request_slot_pool, buffer_bytesize)
         end
 
-        # Signals every active writer, including one inside a handler's flush.
+        # Wakes pending head reads and lets active handlers send a final response.
         def close : Nil
-          @shutdown.request
+          @readers.close
           super
         end
 
+        # Serves requests on one bidirectional connection.
         def process(io : IO) : Nil
-          source = RequestSlotSource.new(@request_slot_pool, @buffer_bytesize, http1_shutdown: @shutdown)
-          {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
-            # Allocate the compatibility reader once per connection.
-            input = RequestHeadIO.new(io)
-          {% else %}
-            input = io
-          {% end %}
+          process_connection(io, io)
+        end
+
+        # Keeps the read side available to wake a split transport on shutdown.
+        def process(input : IO, output : IO) : Nil
+          process_connection(IO::Stapled.new(input, output), input)
+        end
+
+        # Uses *io* for all traffic and *read_side* only to interrupt a
+        # blocked head read. The latter may be under a deadline wrapper.
+        # :nodoc:
+        def process_connection(io : IO, read_side : IO) : Nil
+          transport = read_side.is_a?(HTTP2::ReplayedIO) ? read_side.io : read_side
+          shutdown = @readers.shutdown
+          source = RequestSlotSource.new(@request_slot_pool, @buffer_bytesize, http1_shutdown: shutdown)
+          input = RequestHeadIO.new(io, field_limit, TCPSocketUnder.find(transport))
+          return unless @readers.register(input)
 
           begin
-            until @shutdown.requested?
-              request, answers_head = read_request(input)
-
-              # EOF
+            loop do
+              request, answers_head = input.await_head(shutdown) { read_request(input) }
+              # A read can return buffered bytes even after close_read.
+              break if shutdown.requested?
               break unless request
 
               response = SlotResponse.new(io, source, discards_its_body: answers_head)
@@ -207,6 +219,7 @@ module Amber
                   # retired output the handler keeps still points to.
                   source.stop_holding_the_connection_lease
                   response.slot_output.free_its_heap_buffer
+                  @readers.unregister(input)
                   upgrade_handler.call(io)
                   return
                 end
@@ -223,7 +236,15 @@ module Amber
             end
           rescue IO::Error
             # IO-related error, nothing to do
+          ensure
+            @readers.unregister(input)
           end
+        end
+
+        # A nonpositive signed parser limit leaves no room for adjusted fields.
+        private def field_limit : UInt32
+          limit = max_headers_size
+          limit.positive? ? limit.to_u32 : 0_u32
         end
 
         # RFC 9112 §6.3 item 1 applies even when Crystal returns a status
@@ -247,13 +268,9 @@ module Amber
 
         # Restrict the conversion to the parser so handler errors stay 500s.
         private def parse_request(io : IO) : HTTP::Request | HTTP::Status | Nil
-          {% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
-            # A split method adds a replay prefix outside the connection's reader.
-            reader = io.is_a?(RequestHeadIO) ? io : RequestHeadIO.new(io)
-            reader.parse { request_from(reader) }
-          {% else %}
-            request_from(io)
-          {% end %}
+          # A split method adds a replay prefix outside the connection's reader.
+          reader = io.is_a?(RequestHeadIO) ? io : RequestHeadIO.new(io, field_limit, io)
+          reader.parse { request_from(reader) }
         rescue ArgumentError
           HTTP::Status::BAD_REQUEST
         end
@@ -336,9 +353,8 @@ module Amber
           true
         end
 
-        # Crystal 1.22.1 accepts a leading plus and trailing whitespace.
-        # Check the original spelling even when the parser built a body.
-        # RFC 9112 §§6.1 and 6.3 permit only one effective length.
+        # RequestHeadIO handles outer SP and HTAB before numeric conversion.
+        # RFC 9112 §§6.1 and 6.3 permit only one effective decimal length.
         private def valid_length?(headers : HTTP::Headers) : Bool
           fields = headers.get?("Content-Length")
           return true unless fields
@@ -383,7 +399,7 @@ module Amber
         # is complete, even when a handler has replaced request.body.
         private def unread_body?(body : IO?) : Bool
           case body
-          when Nil                       then false
+          when Nil                      then false
           when HTTP::FixedLengthContent then body.read_remaining > 0
           when HTTP::ChunkedContent     then !body.closed?
           else                               true
