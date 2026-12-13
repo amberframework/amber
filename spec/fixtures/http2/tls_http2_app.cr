@@ -212,12 +212,12 @@ end
       when timeout(3.seconds)
         raise "TLS reader did not start its second head"
       end
-      before = reaper.connection_count
+      before = reaper.connection_count.to_u8
       processor.close
       select
       when done.receive?
         STDOUT.puts "idle_tls_#{deadlines}=#{peer.tls_version} #{peer.alpn_protocol} #{reply.status_code} #{reply.body} #{reply.headers["Connection"]}"
-        STDOUT.puts "idle_state_#{deadlines}=#{calls} #{before} #{reaper.connection_count} #{client_tcp.closed?} #{server_tcp.closed?}"
+        STDOUT.puts "idle_state_#{deadlines}=#{calls} #{before} #{reaper.connection_count.to_u8} #{client_tcp.closed?} #{server_tcp.closed?}"
       when timeout(2.seconds)
         STDOUT.puts "idle_state_#{deadlines}=blocked"
       end

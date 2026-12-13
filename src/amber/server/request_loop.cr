@@ -307,7 +307,9 @@ module Amber
             return false if field.includes?(',') && request.headers.get("Host").size != 1
             # RFC 9112 §5.1. The parser already charged the original bytes.
             authority = field.strip(" \t")
-            return false unless authority.empty? || valid_authority?(authority)
+            unless authority.empty?
+              authority = normalized_authority(authority) || return false
+            end
           end
 
           target = request.resource
@@ -335,10 +337,8 @@ module Amber
             while stop < bytes.size && bytes[stop] != '/'.ord && bytes[stop] != '?'.ord
               stop += 1_u32
             end
-            # An empty URI port has the same meaning as an omitted port.
-            stop -= 1_u32 if stop > 2_u32 && bytes[stop - 1_u32] == ':'.ord
-            authority = rest.byte_slice(2_u32, stop - 2_u32)
-            return false if empty_host || !valid_authority?(authority)
+            return false if empty_host
+            authority = normalized_authority(rest.byte_slice(2_u32, stop - 2_u32)) || return false
           end
           parsed = URI.parse(target)
           scheme = parsed.scheme || return false
@@ -357,6 +357,13 @@ module Amber
           true
         rescue URI::Error
           false
+        end
+
+        # RFC 3986 §3.2.3 allows an empty port. Remove one delimiter for
+        # both Host and absolute-form so a second delimiter still fails.
+        private def normalized_authority(field : String) : String?
+          authority = field.rchop(':')
+          authority if valid_authority?(authority)
         end
 
         private def valid_authority?(field : String) : Bool

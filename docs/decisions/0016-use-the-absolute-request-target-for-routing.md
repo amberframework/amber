@@ -4,7 +4,7 @@ Date: 2026-12-13. Pull request: #1883. Issue: #1696.
 
 ## What was chosen
 
-Check the wire Host count and syntax, then use the absolute request-target for the effective authority, path and query. Keep the target's escaped authority spelling and validate its explicit port in the range 0 through 65,535 before converting the URI. An omitted or empty URI port contributes no explicit port.
+Check the wire Host count and syntax, then use the absolute request-target for the effective authority, path and query. Keep the target's escaped authority spelling and validate its explicit port in the range 0 through 65,535 before converting the URI. An omitted or empty port contributes no explicit port in either the target or the Host field. [RFC 3986 §3.2.3](https://www.rfc-editor.org/rfc/rfc3986.html#section-3.2.3) permits zero digits. [RFC 9110 §7.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.2) uses that port grammar for Host. Exact host constraints compare the hostname, so the colons in an IPv6 literal stay part of the address.
 
 ## Why
 

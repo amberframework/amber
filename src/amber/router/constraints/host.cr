@@ -8,14 +8,9 @@ module Amber::Router::Constraints
     def initialize(@host : String)
     end
 
+    # Compares the hostname without the port or IPv6 brackets.
     def matches?(request : HTTP::Request) : Bool
-      if host_header = request.headers["Host"]?
-        # Strip port if present for comparison
-        actual_host = host_header.split(':').first
-        actual_host == @host
-      else
-        false
-      end
+      request.hostname == @host
     end
   end
 end

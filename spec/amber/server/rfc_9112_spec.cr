@@ -82,8 +82,61 @@ require "../../support/fragmented_request"
         end
       end
 
+      # RFC 9110 §7.2 uses the zero-or-more-digit port of RFC 3986 §3.2.3.
+      # A bare colon after the host means the explicit port is absent.
+      {"example.test", "[::1]"}.each do |host|
+        {"", ":"}.each do |suffix|
+          {"/items", "http://#{host}#{suffix}/items"}.each do |target|
+            it "normalizes an omitted or empty port for #{host}#{suffix} on #{target}" do
+              hostname = host == "[::1]" ? "::1" : host
+              router = Amber::Router::Router.new
+              handler = ->(_context : HTTP::Server::Context) { }
+              rule = Amber::Router::Constraints::Host.new(hostname)
+              router.add(Amber::Route.new("GET", "/items", handler, request_constraint: rule))
+              raw = "GET #{target} HTTP/1.1\r\nHost: \t#{host}#{suffix} \t\r\n\r\n"
+              calls = 0_u8
+              bytes = serve_request(raw) do |context|
+                calls += 1_u8
+                request = context.request
+                request.headers["Host"].should eq host
+                request.hostname.should eq hostname
+                request.port.should be_nil
+                router.match_by_request(request).found?.should be_true
+              end
+              calls.should eq 1_u8
+              bytes.should start_with "HTTP/1.1 200 OK\r\n"
+            end
+          end
+        end
+      end
+
+      {"/items", "http://[::1]:65535/items"}.each do |target|
+        it "routes an IPv6 literal at port 65535 on #{target}" do
+          raw = "GET #{target} HTTP/1.1\r\nHost: \t[::1]:65535\t\r\n\r\n"
+          calls = 0_u8
+          bytes = serve_request(raw) do |context|
+            calls += 1_u8
+            request = context.request
+            request.hostname.should eq "::1"
+            request.port.should eq 65_535
+            Amber::Router::Constraints::Host.new("::1").matches?(request).should be_true
+            Amber::Router::Constraints::Host.new("::2").matches?(request).should be_false
+            Amber::Router::Constraints::Host.new("[").matches?(request).should be_false
+          end
+          calls.should eq 1_u8
+          bytes.should start_with "HTTP/1.1 200 OK\r\n"
+        end
+      end
+
+      {"example.test::", "[::1]::", "[::1]:65536", ":"}.each do |authority|
+        it "rejects a second delimiter, absent host or excessive port in #{authority}" do
+          expect_refusal("GET / HTTP/1.1\r\nHost: #{authority}\r\n\r\n")
+          expect_refusal("GET http://#{authority}/ HTTP/1.1\r\nHost: x\r\n\r\n")
+        end
+      end
+
       # RFC 9110 §7.2: 'Host = uri-host [ ":" port ]'. The 0–65535 range is #1642 policy.
-      {"", "x\r\nhost: x", "x\r\nHost: y", "a:-1", "a:65536", "a:+1", "a:", "a b",
+      {"", "x\r\nhost: x", "x\r\nHost: y", "a:-1", "a:65536", "a:+1", "a::", "a b",
        "user@x", "x/path", "x%fe%", "x%4", "x:655359", "[]", "[abc]", "[::1", "[::1]x", "::1", "[v.a]", "[::1%en0]", "x%gg"}.each do |host|
         it "rejects #{host.inspect}" do
           expect_refusal("GET / HTTP/1.1\r\nHost: #{host}\r\n\r\n")

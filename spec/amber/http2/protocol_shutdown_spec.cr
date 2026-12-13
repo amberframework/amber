@@ -1,5 +1,32 @@
 require "../../spec_helper"
 
+# Observes the real preface loop on a TCP connection. The second read
+# requests exactly the 23 bytes left after the initial P was consumed.
+private class ObservedPrefaceSocket < TCPSocket
+  getter waiting : Channel(Nil) = Channel(Nil).new(1)
+  @read_first_byte = false
+
+  # Signals entry into the read for the remainder of the preface.
+  def read(slice : Bytes) : Int32
+    if @read_first_byte && slice.size == 23
+      @waiting.send(nil)
+    end
+    count = super
+    @read_first_byte = count == 1 && slice[0] == 'P'.ord
+    count
+  end
+end
+
+# Admits an instrumented TCP socket through the server's normal dispatch.
+private class ServerWithObservedPreface < Amber::HTTP2::DualProtocolServer
+  # Takes the slot normally reserved by ListenerWithConnectionLimit.
+  def accept_observed(socket : ObservedPrefaceSocket) : Nil
+    limit = connection_limit || raise "Expected a connection limit"
+    raise "Expected a free connection slot" unless limit.take_slot
+    dispatch(socket)
+  end
+end
+
 # A listener can reserve a slot before a client connects. Count only
 # accepted connections, plus the reaper's own registrations when enabled.
 private def await_protocol_clients(server : Amber::HTTP2::DualProtocolServer,
@@ -122,6 +149,48 @@ describe "HTTP/1 and HTTP/2 protocol selection during shutdown" do
           peer.close
           server.close unless server.closed?
         end
+      end
+    end
+
+    it "stops the second preface read after consuming P (deadlines: #{deadlines})" do
+      limit = Amber::Server::ConnectionLimit.new(1)
+      calls = 0_u8
+      handler = HTTP::LogHandler.new
+      handler.next = ->(_context : HTTP::Server::Context) : Nil { calls += 1_u8 }
+      server = ServerWithObservedPreface.new(handler, Amber::Configuration::HTTP2Config.new,
+        connection_limit: limit, timeouts: timeouts)
+      pending = server.@pending_protocol_reads
+      listener = TCPServer.new("127.0.0.1", 0)
+      input = ObservedPrefaceSocket.new("127.0.0.1", listener.local_address.port)
+      peer = listener.accept
+      begin
+        await_protocol_clients(server, limit, 0_u8)
+        pending.size.should eq 0_u32
+        server.accept_observed(input)
+        peer << "P"
+        peer.flush
+        select
+        when input.waiting.receive
+        when timeout(3.seconds)
+          fail "Expected the read for the 23 remaining preface bytes"
+        end
+        pending.size.should eq 1_u32
+        await_protocol_clients(server, limit, 1_u8)
+        input.closed?.should be_false
+        server.http2_connection_count.should eq 0
+        calls.should eq 0_u8
+        server.close
+        await_protocol_clients(server, limit, 0_u8)
+        pending.size.should eq 0_u32
+        input.closed?.should be_true
+        peer.closed?.should be_false
+        server.http2_connection_count.should eq 0
+        calls.should eq 0_u8
+      ensure
+        server.close unless server.closed?
+        input.close
+        peer.close
+        listener.close
       end
     end
 
