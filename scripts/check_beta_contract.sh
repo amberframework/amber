@@ -12,11 +12,36 @@ test "$source_version" = "$shard_version"
 files=(README.md docs/README.md docs/getting-started.md docs/beta-installation.md docs/migration-guide.md RELEASE_NOTES_V2_BETA8.md)
 grep -F 'brew install amberframework/amber_cli/amber_cli' docs/beta-installation.md
 # Homebrew 7 loads formulae from non-official taps only after they are trusted,
-# so every install block taps both taps and trusts the three formulae first.
+# so every install block taps both taps and trusts the three formulae before
+# installing. Each line must appear whole and in this order.
+require_ordered_lines() {
+  local doc="$1"
+  shift
+  local missing
+  # The lines must form one unbroken run in the file. Leading indentation is
+  # ignored, so a continued command inside a code block still counts.
+  missing="$(printf '%s\n' "$@" | awk '
+    NR == FNR { wanted[++count] = $0; next }
+    found == count { next }
+    {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      if (line == wanted[found + 1]) found++
+      else if (line == wanted[1]) found = 1
+      else found = 0
+    }
+    END { if (found < count) print wanted[found + 1] }' - "$doc")"
+  if [ -n "$missing" ]; then
+    echo "$doc does not have the Homebrew install lines as one unbroken, ordered run; expected next: $missing" >&2
+    exit 1
+  fi
+}
 for doc in README.md docs/beta-installation.md docs/migration-guide.md; do
-  grep -F 'brew tap crimson-knight/agent-crystal' "$doc"
-  grep -F 'brew tap amberframework/amber_cli' "$doc"
-  grep -F 'brew trust --formula crimson-knight/agent-crystal/agent-crystal amberframework/amber_cli/minecart amberframework/amber_cli/amber_cli' "$doc"
+  require_ordered_lines "$doc" \
+    'brew tap crimson-knight/agent-crystal' \
+    'brew tap amberframework/amber_cli' \
+    'brew trust --formula crimson-knight/agent-crystal/agent-crystal amberframework/amber_cli/minecart amberframework/amber_cli/amber_cli' \
+    'brew install amberframework/amber_cli/amber_cli'
 done
 grep -F "version: ${shard_version}" docs/getting-started.md
 grep -F 'version=v2.0.22' docs/beta-installation.md
