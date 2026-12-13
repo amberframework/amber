@@ -86,13 +86,11 @@ module Amber::Router::Cookies
       name = URI.encode_www_form(name)
       value = URI.encode_www_form(value)
 
-      if @cookies[name]? != value || expires
-        @cookies[name] = value
-        cookie = HTTP::Cookie.new(name, value, path, expires, domain, secure, http_only, extension)
-        cookie.samesite = samesite
-        @set_cookies[name] = cookie
-        @delete_cookies.delete(name) if @delete_cookies.has_key?(name)
-      end
+      # Validate even when this value was already present on the request.
+      cookie = HTTP::Cookie.new(name, value, path, expires, domain, secure, http_only,
+        samesite: samesite, extension: extension)
+      validate_response_cookie(cookie)
+      queue_cookie(name, cookie) if @cookies[name]? != value || expires
     end
 
     def delete(name : String, path = "/", domain : String? = nil)
@@ -112,7 +110,33 @@ module Amber::Router::Cookies
       set(name, value)
     end
 
-    def []=(name, cookie : HTTP::Cookie)
+    # Queues a fully encoded cookie after checking the same limits as #set.
+    def []=(name : String, cookie : HTTP::Cookie) : Nil
+      validate_response_cookie(cookie)
+      queue_cookie(name, cookie)
+    end
+
+    # RFC 6265 section 6.1 describes browser capacity. Amber measures the
+    # value as it will be sent, including any encoding or signature.
+    private def validate_response_cookie(cookie : HTTP::Cookie) : Nil
+      raise Exceptions::CookieOverflow.new if cookie.value.bytesize > MAX_COOKIE_SIZE
+
+      # draft-ietf-httpbis-rfc6265bis-22 sections 5.6 and 5.7.
+      if cookie.samesite == HTTP::Cookie::SameSite::None && !cookie.secure
+        raise ArgumentError.new("SameSite=None requires Secure")
+      end
+      validate_attribute("Path", cookie.path)
+      validate_attribute("Domain", cookie.domain)
+      validate_attribute("Extension", cookie.extension)
+    end
+
+    private def validate_attribute(attribute : String, value : String?) : Nil
+      if value && value.bytesize > 1024_u16
+        raise ArgumentError.new("#{attribute} exceeds 1024 bytes")
+      end
+    end
+
+    private def queue_cookie(name : String, cookie : HTTP::Cookie) : Nil
       @cookies[name] = cookie.value
       @set_cookies[name] = cookie
       @delete_cookies.delete(name)
@@ -135,6 +159,8 @@ module Amber::Router::Cookies
     # expired, once: a cookie written here is no longer waiting, so a second
     # call adds nothing for it.
     def write(headers)
+      return unless has_cookies_to_write?
+
       cookies = [] of String
       @set_cookies.each { |_, cookie| cookies << cookie.to_set_cookie_header if write_cookie?(cookie) }
       @delete_cookies.each { |_, cookie| cookies << cookie.to_set_cookie_header }
