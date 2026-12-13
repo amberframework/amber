@@ -19,6 +19,7 @@ class HTTP::Request
   @effective_method : String?
   @params : Amber::Router::Params?
   @param_budget : Amber::Router::Parsers::ParamBudget?
+  @document_body : String?
   @body_rejection : (Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError)?
   @schema_request_data : Hash(String, JSON::Any)?
 
@@ -145,9 +146,11 @@ class HTTP::Request
   end
 
   # Reads a JSON or other document body through `guard_body_read`,
-  # bounded by `max_document_body_bytes`.
+  # bounded by `max_document_body_bytes`. Shares the original bytes between
+  # typed and string field readers. A later rejection still wins over the
+  # cache because every read enters the same guard.
   def read_document_body : String
-    guard_body_read { param_budget.read_document(body) }
+    guard_body_read { @document_body ||= param_budget.read_document(body) }
   end
 
   # :nodoc:

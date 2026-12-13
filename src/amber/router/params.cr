@@ -106,6 +106,33 @@ module Amber::Router
       end
     end
 
+    # Decodes the entire application/json body as a `JSON::Serializable`
+    # type, keeping arrays and nested objects intact (RFC 8259 sections 4
+    # and 5). Uses the same bounded body as string field reads.
+    #
+    # ```
+    # document = request.params.json_as(OrderDocument)
+    # ```
+    def json_as(type : T.class) : T forall T
+      {% unless T <= ::JSON::Serializable %}
+        {% raise "The document type must include JSON::Serializable" %}
+      {% end %}
+      unless Params.media_type?(@request.headers["Content-Type"]?, APPLICATION_JSON)
+        raise Amber::Exceptions::BadRequest.new("Expected an application/json request body.")
+      end
+
+      @request.guard_body_read do
+        body = @request.read_document_body
+        raise Amber::Exceptions::BadRequest.new("The JSON request body is empty.") if body.empty?
+
+        begin
+          type.from_json(body)
+        rescue ::JSON::ParseException
+          raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
+        end
+      end
+    end
+
     def json(key : Types::Key)
       JSON.parse(self[key]?.to_s)
     rescue JSON::ParseException

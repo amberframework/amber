@@ -1,7 +1,139 @@
 require "../../spec_helper"
 
+private struct NestedExample
+  include JSON::Serializable
+  getter another_object : String = ""
+
+  def initialize
+  end
+end
+
+private struct SubmittedDocument
+  include JSON::Serializable
+  getter ids : Array(UInt8) = [] of UInt8
+  getter example_object : NestedExample = NestedExample.new
+end
+
+private def document_request(body : String) : HTTP::Request
+  HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, body)
+end
+
+private def limited_document_request(body : String) : HTTP::Request
+  config = Amber::Configuration::ParamsConfig.new
+  config.max_document_body_bytes = 16
+  request = document_request(body)
+  request.param_budget = Amber::Router::Parsers::ParamBudget.new(config)
+  request
+end
+
 module Amber::Router
+  describe Params do
+    describe "#json_as" do
+      it "decodes the original nested document after a field read" do
+        request = document_request(%({"ids":[1,2,3],"example_object":{"another_object":"test"}}))
+        request.params["ids"].should eq "[1,2,3]"
+        document = request.params.json_as(SubmittedDocument)
+        document.ids.should eq [1_u8, 2_u8, 3_u8]
+        document.example_object.another_object.should eq "test"
+      end
+
+      context "at the boundary: empty collections and the largest byte ID" do
+        it "preserves a typed empty object and both ID limits" do
+          document_request("{}").params.json_as(SubmittedDocument).ids.should eq [] of UInt8
+          request = document_request(%({"ids":[0,255]}))
+          request.params.json_as(SubmittedDocument).ids.should eq [0_u8, 255_u8]
+          request.params["ids"].should eq "[0,255]"
+        end
+      end
+
+      context "just past the boundary: missing or malformed documents" do
+        it "refuses absent content and a missing media type with HTTP 400" do
+          failure = expect_raises(Amber::Exceptions::BadRequest, "The JSON request body is empty.") do
+            document_request("").params.json_as(SubmittedDocument)
+          end
+          failure.status_code.should eq 400
+          missing = expect_raises(Amber::Exceptions::BadRequest, "Expected an application/json request body.") do
+            HTTP::Request.new("POST", "/").params.json_as(SubmittedDocument)
+          end
+          missing.status_code.should eq 400
+        end
+
+        it "remembers a parse failure across later reads" do
+          ["{", %({"ids":[-1]}), %({"ids":[256]}), %({"ids":"invalid"})].each do |body|
+            request = document_request(body)
+            failure = expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") do
+              request.params.json_as(SubmittedDocument)
+            end
+            failure.status_code.should eq 400
+            expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") do
+              request.read_document_body
+            end
+          end
+        end
+
+        it "refuses two JSON values in one body" do
+          failure = expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request document.") do
+            document_request("{} {}").params.json_as(SubmittedDocument)
+          end
+          failure.message.should eq "Invalid JSON request document."
+          failure.status_code.should eq 400
+        end
+      end
+    end
+  end
+
   describe HTTP::Request do
+    describe "#read_document_body" do
+      it "can return a document after string field access" do
+        request = document_request(%({"ids":[1]}))
+        request.params["ids"].should eq "[1]"
+        request.read_document_body.should eq %({"ids":[1]})
+      end
+
+      context "at the boundary: two readers share one document (RFC 8259 sections 4 and 5)" do
+        it "preserves the JSON document after reading a string field" do
+          body = %({"ids":[1,2,3],"example_object":{"another_object":"test"}})
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, body)
+          request.params["ids"].should eq "[1,2,3]"
+          request.read_document_body.should eq body
+          request.read_document_body.should eq body
+        end
+
+        it "preserves a string field after reading the JSON document" do
+          body = %({"ids":[1,2,3]})
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, body)
+          request.read_document_body.should eq body
+          request.params["ids"]?.should eq "[1,2,3]"
+        end
+      end
+
+      context "at the boundary: the body uses the whole document budget" do
+        it "allows exactly sixteen bytes in both readers" do
+          body = %({"ids":[1,2,3]} )
+          body.bytesize.should eq 16
+          request = limited_document_request(body)
+          request.params.json_as(SubmittedDocument).ids.should eq [1_u8, 2_u8, 3_u8]
+          request.read_document_body.should eq body
+        end
+      end
+
+      context "just past the boundary: the document exceeds its byte limit" do
+        it "returns HTTP 400 and repeats the same limit rejection" do
+          body = %({"ids":[1,2,3]}  )
+          body.bytesize.should eq 17
+          request = limited_document_request(body)
+          message = "Request parameters exceed the max_document_body_bytes limit of 16."
+          failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded, message) do
+            request.params.json_as(SubmittedDocument)
+          end
+          failure.status_code.should eq 400
+          expect_raises(Amber::Exceptions::ParameterLimitExceeded, message) do
+            request.read_document_body
+          end
+        end
+      end
+    end
+
     headers = HTTP::Headers.new
 
     describe "#https?" do
