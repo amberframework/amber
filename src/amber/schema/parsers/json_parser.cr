@@ -36,7 +36,7 @@ module Amber::Schema::Parser
     def self.parse_request_body(body : String) : Hash(String, JSON::Any)
       return {} of String => JSON::Any if body.empty?
 
-      extract_fields(Amber::Router::JSONRequestObject.read(body))
+      Amber::Router::JSONRequestObject.read(body).schema_fields
     rescue JSON::ParseException
       raise RequestParseError.new("Invalid JSON request body")
     end

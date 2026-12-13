@@ -1,26 +1,49 @@
 require "json"
 
-# RFC 8259 section 9 permits an implementation-defined nesting limit.
-# Field names belong to the application, so retain them through Unmapped
-# until the router or schema applies its existing field contract.
+# Converts a JSON request into router params or schema fields.
+# RFC 8259 section 9 permits a limit on each application's field.
 class Amber::Router::JSONRequestObject
-  include ::JSON::Serializable
-  include ::JSON::Serializable::Unmapped
+  # Application-defined keys exist only at the schema conversion boundary.
+  private class Envelope
+    include ::JSON::Serializable
+    include ::JSON::Serializable::Unmapped
+  end
 
   private MAX_FIELD_DEPTH = 512_u16
 
-  # Reads one document. Only a root object supplies the field envelope.
-  def self.read(body : String) : ::JSON::Any
+  private def initialize(@body : String, @fields : Hash(String, ::JSON::Any), @object_root : Bool)
+  end
+
+  # Reads exactly one document. Only an object supplies a field envelope.
+  def self.read(body : String) : self
     pull = ::JSON::PullParser.new(body)
-    if pull.kind.begin_object?
+    object_root = pull.kind.begin_object?
+    if object_root
       pull.max_nesting = MAX_FIELD_DEPTH.to_i + 1
-      document = ::JSON::Any.new(new(pull).json_unmapped)
+      fields = Envelope.new(pull).json_unmapped
     else
       pull.max_nesting = MAX_FIELD_DEPTH.to_i
-      document = ::JSON::Any.new(pull)
+      key = pull.kind.begin_array? ? "data" : "value"
+      fields = {key => ::JSON::Any.new(pull)}
     end
     pull.raise("Expected the end of the JSON body") unless pull.kind.eof?
-    document
+    new(body, fields, object_root)
+  end
+
+  # Returns the request fields in the schema parser's existing representation.
+  def schema_fields : Hash(String, ::JSON::Any)
+    @fields
+  end
+
+  # Keeps the original document and exposes only object members as params.
+  def to_params : Amber::Router::Types::Params
+    params = Amber::Router::Types::Params.new
+    return params if @body == "{}" || @body == "[]"
+    params["_json"] = @body
+    if @object_root
+      @fields.each { |key, field| params[key] = JSONRequestObject.param_value(field) }
+    end
+    params
   end
 
   # Converts a field to the params string representation. Crystal's default
