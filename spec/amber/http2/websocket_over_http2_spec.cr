@@ -258,7 +258,8 @@ end
 
 # What the flood socket's 200 KB send did: "sent", or "raised" and the
 # error's class.
-private H2WS_FLOOD_EVENTS = Channel(String).new(8)
+private H2WS_FLOOD_EVENTS  = Channel(String).new(8)
+private H2WS_FLOOD_STARTED = Channel(Time::Instant).new(1)
 
 # Registers the socket route whose handler sends 200 KB from another fiber,
 # as a broadcast does.
@@ -267,7 +268,14 @@ private def register_h2ws_flood_socket : Nil
   Amber::WebSockets::Server::Handler.new("/h2ws/flood") do |socket, _context|
     spawn(name: "h2ws flood sender") do
       begin
-        socket.send(Bytes.new(200_000))
+        payload = Bytes.new(200_000)
+        # Timestamp the sender before it yields to the reader. A late read of
+        # the first window must not start a second, independent delay.
+        select
+        when H2WS_FLOOD_STARTED.send(Time.instant)
+        else
+        end
+        socket.send(payload)
         H2WS_FLOOD_EVENTS.send("sent")
       rescue error
         H2WS_FLOOD_EVENTS.send("raised #{error.class}")
@@ -522,10 +530,21 @@ private def settled_stream_count(client : Amber::HTTP2::Client) : Int32
   connection.spec_open_stream_count
 end
 
+# Bounds the wait for the time the sender started its write.
+private def next_flood_start : Time::Instant
+  select
+  when started_at = H2WS_FLOOD_STARTED.receive
+    started_at
+  when timeout(5.seconds)
+    raise "Timed out waiting for the HTTP/2 flood sender"
+  end
+end
+
 # Drops flood events an earlier spec left behind.
 private def forget_flood_events : Nil
   loop do
     select
+    when H2WS_FLOOD_STARTED.receive
     when H2WS_FLOOD_EVENTS.receive
     else
       break
@@ -726,12 +745,16 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
             client = stalled_h2c_client(port)
             begin
               stream_id = client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
+              started_at = next_flood_start
               eventually { client.received_data_bytesize.get == 65_535 }.should be_true
-              sleep delay.milliseconds
+              remaining = delay.milliseconds - (Time.instant - started_at)
+              sleep remaining if remaining.positive?
+              client.received_data_bytesize.get.should eq 65_535
               client.stream(stream_id).reset_code.should be_nil
               client.send_window_update(stream_id, 200_000)
               next_flood_event.should eq "sent"
-              eventually { client.received_data_bytesize.get >= 200_000 }.should be_true
+              # One unmasked binary frame has a 10-byte header at this size.
+              eventually { client.received_data_bytesize.get == 200_010 }.should be_true
               client.stream(stream_id).reset_code.should be_nil
             ensure
               client.close
