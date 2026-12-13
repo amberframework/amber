@@ -305,7 +305,6 @@ module Amber
         {% begin %}
           {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
           begin
-            @socket.send("ping")
             @socket.ping
             @pings.push(Time.utc)
             @pings.delete_at(0) if @pings.size > 3

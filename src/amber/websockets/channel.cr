@@ -47,6 +47,11 @@ module Amber
       @@adapter : Amber::Adapters::PubSubAdapter?
       @@legacy_adapter : WebSockets::Adapters::MemoryAdapter?
 
+      # One subscription per declared channel path, shared by all sockets.
+      # The path comes from the socket class's bindings, never a room ID.
+      @@subscribed_paths = Set(String).new
+      @@subscription_lock = Mutex.new
+
       @topic_path : String
 
       # The topic a socket joined through this instance (`"chat:lobby"`) and
@@ -144,8 +149,31 @@ module Amber
           # Create a temporary channel instance to handle the message
           channel = new(topic_path)
           channel.remember_received_message(message)
-          channel.handle_message(client_socket, message)
+          # Delivery runs after dispatch returns. Keep the original application
+          # error for both hooks, including when the channel hook raises.
+          begin
+            channel.deliver_message(client_socket, message)
+          rescue failure : DeliveryFailed
+            error = failure.cause || raise failure
+            begin
+              channel.on_error(error, client_socket)
+            ensure
+              client_socket.handle_error(error, "channel_message")
+            end
+          end
         end
+      end
+
+      # Distinguishes a failure in application code from adapter failures.
+      private class DeliveryFailed < Exception
+      end
+
+      # Only the application callback participates in the error hooks.
+      # collar: none, called only by Channel.on_message, whose boundary specs exercise both hooks (reliability_spec.cr)
+      protected def deliver_message(client_socket : ClientSocket, message : JSON::Any) : Nil
+        handle_message(client_socket, message)
+      rescue error : Exception
+        raise DeliveryFailed.new("Channel message handler failed", cause: error)
       end
 
       # Broadcasts a message to all subscribers of the given topic from outside
@@ -214,14 +242,20 @@ module Amber
         Presence.reset
       end
 
-      # Helper method for retrieving the adapter not nillable
-      protected def adapter
-        if pubsub_adapter = @@adapter
-          pubsub_adapter
-        elsif legacy_adapter = @@legacy_adapter
-          legacy_adapter
-        else
-          setup_pubsub_adapter
+      # Registers each path once. A failed registration remains retryable.
+      # collar: none, only #dispatch selects this adapter through ClientSocket#on_text_bytes (reliability_spec.cr)
+      protected def adapter : Amber::Adapters::PubSubAdapter | WebSockets::Adapters::MemoryAdapter
+        @@subscription_lock.synchronize do
+          if @@subscribed_paths.includes?(@topic_path)
+            if current = @@adapter
+              return current
+            elsif legacy = @@legacy_adapter
+              return legacy
+            end
+          end
+          registered = setup_pubsub_adapter
+          @@subscribed_paths << @topic_path
+          registered
         end
       end
 
@@ -311,15 +345,14 @@ module Amber
         end
       end
 
-      # Sends *message* to the pubsub service
-      protected def dispatch(client_socket, message)
-        if adapter = @@adapter
-          adapter.publish(@topic_path, client_socket.id, message)
-        elsif legacy_adapter = @@legacy_adapter
-          legacy_adapter.publish(@topic_path, client_socket, message)
+      # Selects the publisher after subscribing this binding.
+      # collar: none, called only by SubscriptionManager after a successful join through ClientSocket#on_text_bytes (reliability_spec.cr)
+      protected def dispatch(client_socket : ClientSocket, message : JSON::Any) : Nil
+        publisher = adapter
+        if publisher.is_a?(Amber::Adapters::PubSubAdapter)
+          publisher.publish(@topic_path, client_socket.id, message)
         else
-          setup_pubsub_adapter
-          dispatch(client_socket, message)
+          publisher.publish(@topic_path, client_socket, message)
         end
       end
 
