@@ -16,7 +16,7 @@ require "http/web_socket"
   UPGRADE_STRESS_WEB_SOCKETS_PER_ROUND =  20
   UPGRADE_STRESS_TRAFFIC_FIBERS        =   4
   UPGRADE_STRESS_KEPT_WRITES           = 200
-  UPGRADE_STRESS_ALL_KEPT_WRITES       = UPGRADE_STRESS_ROUNDS * UPGRADE_STRESS_WEB_SOCKETS_PER_ROUND * UPGRADE_STRESS_KEPT_WRITES
+  UPGRADE_STRESS_ALL_KEPT_WRITES       = (UPGRADE_STRESS_ROUNDS * UPGRADE_STRESS_WEB_SOCKETS_PER_ROUND * UPGRADE_STRESS_KEPT_WRITES).to_u16
   # How long the spec waits, once the traffic and the WebSockets are done,
   # for the kept fibers to make their last writes. Each makes 200 writes and
   # four full collections, so the last upgrades' fibers are still writing
@@ -29,12 +29,38 @@ require "http/web_socket"
   private class UpgradeStressApp
     include HTTP::Handler
 
-    getter kept_writes_refused_count = Atomic(Int32).new(0)
-    getter kept_writes_accepted_count = Atomic(Int32).new(0)
+    @progress_lock = Mutex.new
+    @latest_completion : Time::Instant?
+    getter kept_writes_refused_count = 0_u16
+    getter kept_writes_accepted_count = 0_u16
 
-    # How many kept writes have ended, landed or refused.
-    def kept_writes_ended_count : Int32
-      @kept_writes_refused_count.get + @kept_writes_accepted_count.get
+    # Publishes the count and the writer's timestamp together. Writers can
+    # take the lock in a different order from the one in which they finished.
+    def record_kept_write(*, refused : Bool, completed_at : Time::Instant = Time.instant) : Nil
+      @progress_lock.synchronize do
+        if ended_count == UPGRADE_STRESS_ALL_KEPT_WRITES
+          raise ArgumentError.new("more than #{UPGRADE_STRESS_ALL_KEPT_WRITES} kept writes")
+        end
+        if refused
+          @kept_writes_refused_count += 1_u16
+        else
+          @kept_writes_accepted_count += 1_u16
+        end
+        latest = @latest_completion
+        @latest_completion = completed_at if !latest || completed_at > latest
+      end
+    end
+
+    private def ended_count : UInt16
+      @kept_writes_refused_count + @kept_writes_accepted_count
+    end
+
+    # Reports a completion time only once all writers have finished.
+    def kept_write_progress : Tuple(UInt16, Time::Instant?)
+      @progress_lock.synchronize do
+        ended = ended_count
+        {ended, ended == UPGRADE_STRESS_ALL_KEPT_WRITES ? @latest_completion : nil}
+      end
     end
 
     def initialize
@@ -59,9 +85,9 @@ require "http/web_socket"
           begin
             response.print("KEPT-WRITE-#{index}-" * 200)
             response.flush
-            @kept_writes_accepted_count.add(1)
+            record_kept_write(refused: false)
           rescue IO::Error
-            @kept_writes_refused_count.add(1)
+            record_kept_write(refused: true)
           end
           Fiber.yield
           GC.collect if index % 50 == 0
@@ -124,14 +150,32 @@ require "http/web_socket"
     list_of_open_web_sockets.each { |web_socket| close_quietly(web_socket) }
   end
 
-  # Check completion first so a final write observed at the deadline counts.
+  # The observer may wake after the deadline for an on-time write.
   private def wait_for_every_kept_write(app : UpgradeStressApp, deadline : Time::Instant = Time.instant + UPGRADE_STRESS_KEPT_WRITES_DEADLINE) : Nil
-    while (ended = app.kept_writes_ended_count) < UPGRADE_STRESS_ALL_KEPT_WRITES
-      if Time.instant >= deadline
+    loop do
+      now = Time.instant
+      ended, completed_at = app.kept_write_progress
+      if completed_at
+        if completed_at > deadline
+          fail "30-second wait for kept writes expired (#{ended} of #{UPGRADE_STRESS_ALL_KEPT_WRITES} finished, final write late)"
+        end
+        return
+      end
+      if now >= deadline
         fail "30-second wait for kept writes expired (#{ended} of #{UPGRADE_STRESS_ALL_KEPT_WRITES} finished)"
       end
-      sleep 10.milliseconds
+      sleep 10_u8.milliseconds
     end
+  end
+
+  private def app_waiting_for_last_write(deadline : Time::Instant) : UpgradeStressApp
+    app = UpgradeStressApp.new
+    app.kept_write_progress.should eq({0_u16, nil})
+    (UPGRADE_STRESS_ALL_KEPT_WRITES - 1_u16).times do
+      app.record_kept_write(refused: true, completed_at: deadline - 1_u8.nanoseconds)
+    end
+    app.kept_write_progress.should eq({59_999_u16, nil})
+    app
   end
 
   private def close_quietly(web_socket : HTTP::WebSocket) : Nil
@@ -142,21 +186,35 @@ require "http/web_socket"
   describe "HTTP/1.1 upgrades freeing their response buffers under load" do
     context "at the boundary: the last kept write ends at the deadline" do
       it "accepts all 60,000 completed writes" do
-        app = UpgradeStressApp.new
-        app.kept_writes_refused_count.add(UPGRADE_STRESS_ALL_KEPT_WRITES - 1)
-        app.kept_writes_ended_count.should eq 59_999
-        app.kept_writes_refused_count.add(1)
-        wait_for_every_kept_write(app, Time.instant)
-        app.kept_writes_ended_count.should eq 60_000
+        deadline = Time.instant
+        app = app_waiting_for_last_write(deadline)
+        app.record_kept_write(refused: true, completed_at: deadline)
+        wait_for_every_kept_write(app, deadline)
+        app.kept_write_progress.should eq({60_000_u16, deadline})
+        expect_raises(ArgumentError, "more than 60000 kept writes") do
+          app.record_kept_write(refused: true)
+        end
+        app.kept_write_progress.should eq({60_000_u16, deadline})
       end
     end
 
-    context "just past the boundary: the wait expires with writes still outstanding" do
+    context "just past the boundary: the wait expires" do
+      it "rejects a final write one nanosecond late even when the observer sees all writes" do
+        deadline = Time.instant
+        app = app_waiting_for_last_write(deadline)
+        late = deadline + 1_u8.nanoseconds
+        app.record_kept_write(refused: false, completed_at: late)
+        app.kept_write_progress.should eq({60_000_u16, late})
+        expect_raises(Spec::AssertionFailed, "30-second wait for kept writes expired (60000 of 60000 finished, final write late)") do
+          wait_for_every_kept_write(app, deadline)
+        end
+      end
+
       it "names the deadline and the missing last write" do
-        app = UpgradeStressApp.new
-        app.kept_writes_refused_count.add(UPGRADE_STRESS_ALL_KEPT_WRITES - 1)
+        deadline = Time.instant
+        app = app_waiting_for_last_write(deadline)
         expect_raises(Spec::AssertionFailed, "30-second wait for kept writes expired (59999 of 60000 finished)") do
-          wait_for_every_kept_write(app, Time.instant)
+          wait_for_every_kept_write(app, deadline)
         end
       end
 
@@ -202,23 +260,22 @@ require "http/web_socket"
           end
           (UPGRADE_STRESS_TRAFFIC_FIBERS + 1).times { finished.receive }
           begin
+            # The producers have finished. A failed upgrade can leave a
+            # writer missing, so report its cause before waiting for writes.
+            list_of_failures.close
+            collected_failures = [] of String
+            while failure = list_of_failures.receive?
+              collected_failures << failure
+            end
+            collected_failures.first(20_u8).should be_empty
             wait_for_every_kept_write(app)
             GC.collect
           ensure
             server.close
           end
 
-          collected_failures = [] of String
-          while failure = (select
-                when message = list_of_failures.receive then message
-                else
-                  nil
-                end)
-            collected_failures << failure
-          end
-          collected_failures.first(20).should be_empty
-          app.kept_writes_accepted_count.get.should eq 0
-          app.kept_writes_refused_count.get.should eq UPGRADE_STRESS_ALL_KEPT_WRITES
+          app.kept_writes_accepted_count.should eq 0_u16
+          app.kept_writes_refused_count.should eq UPGRADE_STRESS_ALL_KEPT_WRITES
           if pool = server.request_slot_pool
             list_of_taken_slots.size.should eq pool.list_of_slots.size
             pool.slot_miss_count.should be > 0
