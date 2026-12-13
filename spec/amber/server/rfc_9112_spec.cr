@@ -135,6 +135,19 @@ require "../../support/fragmented_request"
         end
       end
 
+      # RFC 9110 §7.2 and RFC 3986 §3.2.3 permit a single optional port.
+      {"example.test", "[::1]"}.each do |host|
+        {"0", "80", "65535"}.each do |digits|
+          authority = "#{host}:#{digits}:"
+          {"GET / HTTP/1.1\r\nHost: #{authority}\r\n\r\n",
+           "GET http://#{authority}/ HTTP/1.1\r\nHost: x\r\n\r\n"}.each do |raw|
+            it "refuses a colon after the numeric port in #{raw.inspect}" do
+              expect_refusal(raw)
+            end
+          end
+        end
+      end
+
       # RFC 9110 §7.2: 'Host = uri-host [ ":" port ]'. The 0–65535 range is #1642 policy.
       {"", "x\r\nhost: x", "x\r\nHost: y", "a:-1", "a:65536", "a:+1", "a::", "a b",
        "user@x", "x/path", "x%fe%", "x%4", "x:655359", "[]", "[abc]", "[::1", "[::1]x", "::1", "[v.a]", "[::1%en0]", "x%gg"}.each do |host|

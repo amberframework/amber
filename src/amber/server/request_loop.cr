@@ -359,11 +359,10 @@ module Amber
           false
         end
 
-        # RFC 3986 §3.2.3 allows an empty port. Remove one delimiter for
-        # both Host and absolute-form so a second delimiter still fails.
+        # RFC 3986 §3.2.3 permits an empty port. Validate the original
+        # authority first so a trailing colon cannot hide a second port.
         private def normalized_authority(field : String) : String?
-          authority = field.rchop(':')
-          authority if valid_authority?(authority)
+          field.rchop(':') if valid_authority?(field)
         end
 
         private def valid_authority?(field : String) : Bool
@@ -385,7 +384,7 @@ module Amber
         end
 
         private def valid_port?(port : Bytes) : Bool
-          return false if port.empty?
+          # An empty port is valid and contributes no explicit number.
           # The final multiply and add can reach 655359 before rejection.
           number = 0_u32
           port.each do |digit|

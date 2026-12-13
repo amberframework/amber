@@ -155,15 +155,15 @@ end
     initial_peer = tls_client(endpoint.port, ca_file, ["http/1.1"])
     begin
       protocol = initial_peer.alpn_protocol
-      initial_count = admission.open_connection_count.to_u32
+      initial_count = admission.open_connection_count.to_u8
       watch = initial_server.reaper
-      tracked_before = watch ? watch.connection_count.to_u32 : 0_u32
+      tracked_before = watch ? watch.connection_count.to_u8 : 0_u8
       initial_server.close
       200_u8.times do
         break if admission.open_connection_count == 0
         sleep 10.milliseconds
       end
-      tracked_after = watch ? watch.connection_count.to_u32 : 0_u32
+      tracked_after = watch ? watch.connection_count.to_u8 : 0_u8
       STDOUT.puts "initial_tls_#{deadlines}=#{protocol} #{initial_count} #{admission.open_connection_count} #{tracked_before} #{tracked_after} #{initial_peer.closed?}"
     ensure
       initial_server.close unless initial_server.closed?
