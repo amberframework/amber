@@ -31,7 +31,7 @@ module Contributing
         "(?:#|#{escaped_repository}#|https://github\\.com/#{escaped_repository}/issues/)(\\d+)\\b",
         Regex::Options::IGNORE_CASE
       )
-      text = description.text_without_comments
+      text = description.actionable_text
       text.scan(closing_reference) do |match|
         break if links_too_many_issues?
         issue_number = match[1].to_u32?

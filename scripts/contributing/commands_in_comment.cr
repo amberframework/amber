@@ -1,3 +1,5 @@
+require "./contributor_markdown"
+
 module Contributing
   # The contributor-process commands in a comment: `/claim`, `/release` and
   # `/recheck`, each the first word of a line of its own. Lines inside code
@@ -9,20 +11,20 @@ module Contributing
     # The commands found, in the order they first appear, each once.
     getter list_of_commands : Array(String) = [] of String
 
-    def initialize(body : String)
-      inside_a_code_fence = false
-      body.each_line(chomp: true) do |line|
-        stripped_line = line.strip
-        if stripped_line.starts_with?("```")
-          inside_a_code_fence = !inside_a_code_fence
-          next
-        end
-        next if inside_a_code_fence || stripped_line.starts_with?('>')
+    # True only for an actionable PR command or standalone review marker.
+    getter? requests_status_check : Bool = false
 
+    def initialize(body : String)
+      ContributorMarkdown.new(body).actionable_text.each_line(chomp: true) do |line|
+        stripped_line = line.strip
+        if stripped_line.downcase == "pre-review result" || stripped_line.matches?(/\Aapproved:?\s+[0-9a-f]{40}\z/i)
+          @requests_status_check = true
+        end
         first_word = stripped_line.split.first?
         next unless first_word
         command = first_word.downcase
         next unless LIST_OF_KNOWN_COMMANDS.includes?(command)
+        @requests_status_check = true if command == "/recheck"
         @list_of_commands << command unless @list_of_commands.includes?(command)
       end
     end

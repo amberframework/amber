@@ -109,6 +109,13 @@ when "respond-to-comment"
     response.perform
   end
 when "check-gates"
+  # An explicit CLI target is independent of any ambient comment event.
+  if pull_request_number_option == 0 && (comment = event.comment)
+    unless Contributing::CommandsInComment.new(comment.body).requests_status_check?
+      STDOUT.puts "No actionable pull request command or review marker."
+      exit 0
+    end
+  end
   pull_request_number = pull_request_number_option
   pull_request_number = event.pull_request.try(&.number) || event.issue.try(&.number) || 0_u32 if pull_request_number == 0
   abort "check-gates needs a pull request event or --pull-request N" if pull_request_number == 0
@@ -116,6 +123,11 @@ when "check-gates"
   summary = IO::Memory.new
   gates = Contributing::CheckPullRequestGates.from_policy(policy, directory, pull_request_number, event.pull_request, repository, connection, run_url, summary)
   gates.perform
+  if event.comment && !gates.list_of_results.empty?
+    if output_path = ENV["GITHUB_OUTPUT"]?
+      File.write(output_path, "statuses_checked=true\n", mode: "a")
+    end
+  end
   unless record_to_path.empty?
     pull_request_in_event = event.pull_request
     abort "--record-to needs a pull_request event" unless pull_request_in_event

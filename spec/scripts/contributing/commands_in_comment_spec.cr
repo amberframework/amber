@@ -36,3 +36,29 @@ describe Contributing::CommandsInComment do
     Contributing::CommandsInComment.new("").list_of_commands.should be_empty
   end
 end
+
+describe "Markdown command boundaries" do
+  it "keeps short and mismatched fence runs inside the original fence" do
+    ["~~~", "```"].each do |marker|
+      other = marker == "~~~" ? "```" : "~~~"
+      long = marker + marker
+      Contributing::CommandsInComment.new("#{marker}text\n/release\n#{marker}").list_of_commands.should be_empty
+      Contributing::CommandsInComment.new("#{long}\n#{marker}\n/release\n#{other}\n/claim").list_of_commands.should be_empty
+      Contributing::CommandsInComment.new("   #{marker}\n/release\n#{marker}text\n/claim\n  #{long}\n/recheck").list_of_commands.should eq ["/recheck"]
+      Contributing::CommandsInComment.new("#{marker}\n/recheck\n#{marker}\n/release").list_of_commands.should eq ["/release"]
+    end
+  end
+
+  it "recognizes only actionable rechecks and standalone review markers" do
+    approval = "Approved: #{"a" * 40}"
+    ["/recheck", "  /RECHECK ", "pre-review result", approval].each do |marker|
+      Contributing::CommandsInComment.new(marker).requests_status_check?.should be_true
+      ["> #{marker}", "How does #{marker} work?", "~~~\n#{marker}\n~~~", "````\n```\n#{marker}\n````", "<!--\n#{marker}\n-->", "    #{marker}"].each do |example|
+        Contributing::CommandsInComment.new(example).requests_status_check?.should be_false
+      end
+    end
+    ["", "approved", "Approved: #{"a" * 39}", "Approved: #{"a" * 41}", "/rechecking"].each do |invalid|
+      Contributing::CommandsInComment.new(invalid).requests_status_check?.should be_false
+    end
+  end
+end

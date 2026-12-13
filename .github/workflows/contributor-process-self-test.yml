@@ -131,3 +131,7 @@ jobs:
             comment:{id:1,body:"/claim",user:.pull_request.user,created_at:.pull_request.created_at}}' \
             "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/comment.json"
           GITHUB_EVENT_PATH="$RUNNER_TEMP/comment.json" "$program" respond-to-comment --dry-run
+          jq '.comment.body = "/recheck"' "$RUNNER_TEMP/comment.json" > "$RUNNER_TEMP/recheck.json"
+          GITHUB_EVENT_PATH="$RUNNER_TEMP/recheck.json" GITHUB_OUTPUT="$RUNNER_TEMP/recheck-output" \
+            "$program" check-gates --dry-run
+          grep -Fxq 'statuses_checked=true' "$RUNNER_TEMP/recheck-output"

@@ -23,3 +23,27 @@ for number in 0 -1 4294967296 '' typo; do
     { cat "$scratch/out"; exit 1; }
 done
 echo "CLI number and fallback checks passed"
+
+# Keep the policy directory empty. Any invocation of the writer on a quoted
+# command would reach the missing-template refusal instead of this no-op.
+cp "$GITHUB_EVENT_PATH" "$scratch/source"
+for example in '> /recheck' 'How do I /recheck this?' $'~~~\n/recheck\n~~~' $'````\n```\n/recheck\n````' 'approved' '> pre-review result'; do
+  jq --arg body "$example" '.issue.pull_request = {} |
+    .comment = {id:1,body:$body,user:{login:"alice"},created_at:.issue.created_at}' "$scratch/source" > "$GITHUB_EVENT_PATH"
+  : > "$scratch/output"
+  GITHUB_OUTPUT="$scratch/output" "$program" check-gates > "$scratch/out" 2>&1
+  grep -Fxq 'No actionable pull request command or review marker.' "$scratch/out"
+  test ! -s "$scratch/output"
+  if "$program" check-gates --dry-run --pull-request 1 > "$scratch/out" 2>&1; then exit 1; fi
+  grep -Fxq 'Checking pull request #1.' "$scratch/out"
+  grep -Fq 'Missing contributor policy file: .github/pull_request_template.md' "$scratch/out"
+done
+for command in '/recheck' 'pre-review result' 'Approved: 0123456789abcdef0123456789abcdef01234567'; do
+  jq --arg body "$command" '.issue.pull_request = {} |
+    .comment = {id:1,body:$body,user:{login:"alice"},created_at:.issue.created_at}' "$scratch/source" > "$GITHUB_EVENT_PATH"
+  if GITHUB_OUTPUT="$scratch/output" "$program" check-gates --dry-run > "$scratch/out" 2>&1; then exit 1; fi
+  grep -Fxq 'Checking pull request #17.' "$scratch/out"
+  grep -Fq 'Missing contributor policy file: .github/pull_request_template.md' "$scratch/out"
+  test ! -s "$scratch/output"
+done
+echo "PR comment routing passed"

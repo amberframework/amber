@@ -95,3 +95,19 @@ describe "claim job output" do
     check_claim_handoff(connection, "/release", false)
   end
 end
+
+describe "fenced release examples" do
+  it "keeps the holder and label through fences, then permits a real release after the matching closer" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+    ["~~~text\n/release\n~~~", "````\n```\n/release\n````", "~~~\n```\n/release", "> /release", "<!--\n/release\n-->"].each do |example|
+      check_claim_handoff(connection, example, false)
+      connection.issue(12).assigned_to?("contributor").should be_true
+      connection.issue(12).has_label?("claimed").should be_true
+      connection.list_of_writes.should be_empty
+    end
+    check_claim_handoff(connection, "~~~\n/release\n~~~~\n/release", true)
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("claimed").should be_false
+  end
+end

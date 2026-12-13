@@ -132,6 +132,8 @@ jobs:
   # A comment, a recorded run and an ownership change can all write to the
   # same head. Serialize the live reads and writes in one repository queue.
   check-gates:
+    outputs:
+      statuses_checked: ${{ steps.judge.outputs.statuses_checked }}
     name: Set the contributor-process statuses
     # Runs on a pull request comment that holds /recheck, a pre-review result
     # or an approval, from the author, a member or a collaborator. Each run
@@ -164,6 +166,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Set the statuses
+        id: judge
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" check-gates'
@@ -290,7 +293,7 @@ jobs:
     if: >-
       always() && !cancelled() && github.repository != 'amberframework/amber' && inputs.project_number != 'none' &&
       (github.event_name == 'issues' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-       needs.claim-or-release.outputs.claim_changed == 'true' || needs.check-gates.result == 'success' ||
+       needs.claim-or-release.outputs.claim_changed == 'true' || needs.check-gates.outputs.statuses_checked == 'true' ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
         github.event.workflow_run.path == '.github/workflows/contributor-process-pull-request.yml'))
     runs-on: ubuntu-24.04

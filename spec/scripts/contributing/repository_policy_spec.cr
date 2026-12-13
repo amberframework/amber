@@ -353,3 +353,19 @@ describe Contributing::RefreshLinkedPullRequests do
     connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
   end
 end
+
+describe "caller issue examples" do
+  it "ignores example links and exemptions without hiding genuine zero or overflow" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[1_u32] = ContributingSpec.build_issue(1, list_of_assignee_logins: ["alice"])
+    ["0", "4294967296"].each do |number|
+      example = "Closes ##{number}\nNo issue: correct a typo"
+      ["~~~text\n#{example}\n~~~", "````\n```\n#{example}\n````", "> Closes ##{number}\n> No issue: correct a typo", "`Closes ##{number}`"].each do |quoted|
+        caller_gates(connection, "## Issue\n#{quoted}").list_of_results.map(&.passed?).should eq [false, false]
+        caller_gates(connection, "## Issue\n#{quoted}\nCloses #1").list_of_results.map(&.passed?).should eq [true, true]
+        caller_gates(connection, "## Issue\nNo issue: document closing references\n#{quoted}").list_of_results.map(&.passed?).should eq [true, true]
+        caller_gates(connection, "## Issue\n#{quoted}\n#{example}").list_of_results.map(&.passed?).should eq [false, false]
+      end
+    end
+  end
+end

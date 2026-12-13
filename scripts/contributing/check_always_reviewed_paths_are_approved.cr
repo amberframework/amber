@@ -1,3 +1,4 @@
+require "./contributor_markdown"
 require "./always_reviewed_paths"
 require "./gate_result"
 require "./github/comment"
@@ -90,7 +91,7 @@ module Contributing
     # Returns true when a line of *body* starts with "Approved" and names the
     # full head SHA.
     private def records_approval_of_head?(body : String) : Bool
-      body.each_line(chomp: true).any? do |line|
+      ContributorMarkdown.new(body).actionable_text.each_line(chomp: true).any? do |line|
         stripped_line = line.strip
         stripped_line.downcase.starts_with?("approved") && stripped_line.split(/[\s:;,.()`]+/).includes?(@head_sha)
       end

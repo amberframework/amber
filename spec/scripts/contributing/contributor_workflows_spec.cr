@@ -171,6 +171,9 @@ describe "contributor-process workflows" do
     text.should contain "id: respond"
     text.should_not contain "needs.claim-or-release.result"
     project = text.partition("  sync-project:\n")[2]
+    text.should contain "statuses_checked: ${{ steps.judge.outputs.statuses_checked }}"
+    project.should contain "needs.check-gates.outputs.statuses_checked == 'true'"
+    project.should_not contain "needs.check-gates.result"
     project.should contain "needs.claim-or-release.outputs.claim_changed == 'true'"
     text.should contain "released_issues: ${{ steps.sweep.outputs.released_issues }}"
     job.should contain "RELEASED_ISSUES: ${{ needs.sweep-claims.outputs.released_issues }}"
