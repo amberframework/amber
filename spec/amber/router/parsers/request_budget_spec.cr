@@ -980,3 +980,79 @@ describe Amber::Schema::Parser::MultipartParser do
     end
   end
 end
+
+# RFC 7578 section 4.3. Each file occupies one slot even under a repeated name.
+describe Amber::Schema::Parser::MultipartParser do
+  it "retains both literal bracket-key uploads on both schema paths" do
+    {"[]", "[][]"}.each do |key|
+      body = multipart_body("AmberBudgetBoundary", [{key, "a", "1"}, {key, "b", "2"}])
+      parser = Amber::Schema::Parser::MultipartParser
+      request = multipart_post(body)
+      begin
+        direct = parser.parse_multipart_request(multipart_post(body))
+        cached = parser.parse_router_params(request.params.multipart_params, request.params.files)
+        {direct, cached}.each do |parsed|
+          parts = parsed[key].as_a
+          parts.map { |part| part["filename"].as_s }.should eq ["a", "b"]
+          parts.map { |part| part["content"].as_s }.should eq ["1", "2"]
+        end
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+  end
+
+  context "at the boundary: two files at depth two" do
+    it "admits exactly two parts through direct and cached conversion" do
+      config = limits_with(&.max_params = 2)
+      config.max_nesting_depth = 2
+      parser = Amber::Schema::Parser::MultipartParser
+      body = multipart_body("AmberBudgetBoundary", [{"doc", "a", "1"}, {"doc", "b", "2"}])
+      request = multipart_post(body)
+      begin
+        direct = parser.parse_multipart_request(multipart_post(body), Amber::Router::Parsers::ParamBudget.new(config))
+        files = request.params.files
+        before = GC.stats.total_bytes
+        cached = parser.parse_router_params(request.params.multipart_params, files, config)
+        (GC.stats.total_bytes - before).should be < 1_048_576_u32
+        {direct, cached}.each do |parsed|
+          parsed["doc"].as_a.map { |part| part["content"].as_s }.should eq ["1", "2"]
+        end
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+  end
+
+  context "just past the boundary: a third part or promotion above depth one" do
+    it "reports each configured limit on both schema paths" do
+      parser = Amber::Schema::Parser::MultipartParser
+      {"max_params", "max_nesting_depth"}.each do |limit|
+        config = limits_with(&.max_params = 2)
+        parts = [{"doc", "a", "1"}, {"doc", "b", "2"}] of Tuple(String, String?, String)
+        if limit == "max_params"
+          parts << {"doc", "c", "3"}
+        else
+          config.max_nesting_depth = 1
+        end
+        body = multipart_body("AmberBudgetBoundary", parts)
+        request = multipart_post(body)
+        begin
+          error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+            parser.parse_multipart_request(multipart_post(body), Amber::Router::Parsers::ParamBudget.new(config))
+          end
+          cached_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+            parser.parse_router_params(request.params.multipart_params, request.params.files, config)
+          end
+          {error, cached_error}.each do |failure|
+            failure.status_code.should eq 400
+            failure.limit_name.should eq limit
+            failure.message.should eq(limit == "max_params" ? "Request parameters exceed the max_params limit of 2." : "Request parameters exceed the max_nesting_depth limit of 1.")
+          end
+        ensure
+          request.params.delete_uploaded_files
+        end
+      end
+    end
+  end
+end

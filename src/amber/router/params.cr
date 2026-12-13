@@ -49,13 +49,12 @@ module Amber::Router
     # removed and the request's own error, if any, is kept.
     def delete_uploaded_files : Nil
       if uploaded_files = @files
-        uploaded_files.each_part do |_, uploaded_file|
+        uploaded_files.release_files do |uploaded_file|
           uploaded_file.delete_tempfile
         rescue ex : IO::Error
           Amber::Router::File::Log.warn(exception: ex) { "Could not delete the upload tempfile #{uploaded_file.path}; retrying later" }
           uploaded_file.defer_deletion
         end
-        uploaded_files.clear
       end
 
       if body_copy = @body_copy

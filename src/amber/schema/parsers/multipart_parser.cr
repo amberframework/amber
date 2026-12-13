@@ -173,7 +173,9 @@ module Amber::Schema::Parser
     private def self.put_part(result : Hash(String, JSON::Any), groups : Hash(String, Array(JSON::Any)),
                               field : String, budget : Amber::Router::Parsers::ParamBudget,
                               file_part : Bool, & : -> JSON::Any) : Bool
-      unless file_part && !field.ends_with?("[]")
+      # Match QueryParser's literal treatment of keys made only of brackets.
+      append_key = field.ends_with?("[]") && !FormKey.segments(field).empty?
+      if !file_part || append_key
         return QueryParser.set_nested_value(result, field, budget) { yield }
       end
       if parts = groups[field]?

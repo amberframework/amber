@@ -1,9 +1,9 @@
 require "../../spec_helper"
 
-private def with_uploads(& : Amber::Router::UploadedFiles ->) : Nil
+private def with_uploads(single : Bool = false, & : Amber::Router::UploadedFiles ->) : Nil
   headers = HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=X"}
   body = String.build do |io|
-    {"a", "b", "c"}.each do |filename|
+    (single ? ["a"] : ["a", "b", "c"]).each do |filename|
       io << "--X\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"" << filename << "\"\r\n\r\n" << filename << "\r\n"
     end
     io << "--X--\r\n"
@@ -35,13 +35,16 @@ describe Amber::Router::UploadedFiles do
 
     context "at the boundary: one file" do
       it "uses the last file for single-file callers" do
-        with_uploads { |files| files["doc"].filename.should eq "c" }
+        with_uploads(single: true) do |files|
+          files["doc"].filename.should eq "a"
+          files.get_all("doc").should eq [files["doc"]]
+        end
       end
     end
 
     context "just past the boundary: an absent field" do
       it "preserves a missing key error on direct access" do
-        with_uploads { |files| expect_raises(KeyError) { files["missing"] } }
+        with_uploads { |files| expect_raises(KeyError, %(Missing hash key: "missing")) { files["missing"] } }
       end
     end
   end
@@ -91,7 +94,117 @@ describe Amber::Router::UploadedFiles do
         with_uploads { |received| files.add_part("doc", received["doc"]) }
         files.clear
         files.get_all("doc").should be_empty
-        expect_raises(KeyError) { files["doc"] }
+        expect_raises(KeyError, %(Missing hash key: "doc")) { files["doc"] }
+      end
+    end
+  end
+end
+
+describe Amber::Router::UploadedFiles do
+  it "synchronizes assignment, append, replacement and deletion in both views" do
+    with_uploads do |received|
+      parts = received.get_all("doc")
+      files = Amber::Router::UploadedFiles.new
+      files["doc"] = parts.first
+      files["doc"].should eq parts.first
+      files.get_all("doc").should eq [parts.first]
+      files.add_part("doc", parts[1])
+      files["doc"].should eq parts[1]
+      files.get_all("doc").should eq [parts.first, parts[1]]
+      files["other"] = parts.last
+      files.get_all("other").should eq [parts.last]
+      files["doc"] = parts.last
+      files["doc"].should eq parts.last
+      files.get_all("doc").should eq [parts.last]
+      files.delete("doc").should eq parts.last
+      files["doc"]?.should be_nil
+      files.get_all("doc").should be_empty
+      files.delete("doc").should be_nil
+      names = [] of String
+      files.each_part { |field, part| names << "#{field}=#{part.filename}" }
+      names.should eq ["other=c"]
+    end
+  end
+
+  it "retains request cleanup ownership after replacement, deletion and clear" do
+    paths = [] of String
+    with_uploads do |files|
+      paths = files.get_all("doc").map(&.path)
+      files["doc"] = files["doc"]
+      files.delete("doc")
+      files.clear
+      paths.each { |path| ::File.exists?(path).should be_true }
+    end
+    paths.size.should eq 3
+    paths.each { |path| ::File.exists?(path).should be_false }
+  end
+end
+
+describe Amber::Router::UploadedFiles do
+  describe "#delete" do
+    it "returns the last part and removes the complete visible field" do
+      with_uploads do |files|
+        files.delete("doc").try(&.filename).should eq "c"
+        files.get_all("doc").should be_empty
+        files["doc"]?.should be_nil
+      end
+    end
+
+    context "at the boundary: one part" do
+      it "removes the last visible key" do
+        with_uploads(single: true) do |files|
+          files.delete("doc").try(&.filename).should eq "a"
+          files.should be_empty
+        end
+      end
+    end
+
+    context "just past the boundary: a missing field" do
+      it "leaves other fields intact" do
+        with_uploads do |files|
+          files.delete("other").should be_nil
+          files.get_all("doc").size.should eq 3
+        end
+      end
+    end
+  end
+
+  describe "#release_files" do
+    it "visits every original path once even when fields have been replaced" do
+      with_uploads do |files|
+        expected = files.get_all("doc").map(&.path)
+        files["copy"] = files["doc"]
+        files.delete("doc")
+        released = [] of String
+        files.release_files do |part|
+          released << part.path
+          part.delete_tempfile
+        end
+        released.should eq expected
+        files.should be_empty
+        released.each { |path| ::File.exists?(path).should be_false }
+      end
+    end
+
+    context "at the boundary: one cleared file" do
+      it "retains the path until release" do
+        with_uploads(single: true) do |files|
+          path = files["doc"].path
+          files.clear
+          ::File.exists?(path).should be_true
+          files.release_files { |part| part.delete_tempfile }
+          ::File.exists?(path).should be_false
+        end
+      end
+    end
+
+    context "just past the boundary: an already released collection" do
+      it "calls the block zero times" do
+        with_uploads do |files|
+          files.release_files { |part| part.delete_tempfile }
+          files.release_files { |_| fail "unexpected second release" }
+          files.should be_empty
+        end
       end
     end
   end
