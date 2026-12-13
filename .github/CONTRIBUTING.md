@@ -175,7 +175,7 @@ cache-mode: none
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@464c3d89c6ddc1e9e0d9cbb61e75ec2c159ef572
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@67e9c137a8ee65a10bbd3aa6d889757afe14534f
     with: {default_branch: main}
 ```
 
@@ -193,7 +193,7 @@ cache-mode: none
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@464c3d89c6ddc1e9e0d9cbb61e75ec2c159ef572
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@67e9c137a8ee65a10bbd3aa6d889757afe14534f
     with: {default_branch: main}
 ```
 
@@ -209,7 +209,16 @@ Set these inputs identically on both jobs.
 | `claim_label` | Defaults to `claimed`. Use 1–50 ASCII letters, digits, spaces or `._:-`, starting with a letter or digit and ending with a nonspace. |
 | `review_gates` | Defaults to `none`. Use `all` or a comma-separated subset of `description,author-gate,approval` with each name once. Link and ownership always apply. |
 
-For an existing installation, keep `claimed` unless you plan to migrate every outstanding claim. Before switching, create the replacement label and apply it to every issue carrying the old label, including reservations without assignees. Update both workflow inputs together, verify assignment, release and the daily sweep, then remove the old label from the migrated issues. Check for claims made during the transition before retiring it.
+### Changing the claim label
+
+Keep `claimed` on an existing installation unless you need a new label. If you change it, use a short maintenance window.
+
+1. Record the current holders and the issues intentionally reserved by label alone. Announce the pause, disable the writer workflow, and let all running or queued claim, release, sweep and project jobs finish. Record comments that arrive during the pause.
+2. Read the assignments and labels again. Compare the issue history with the inventory for new claims, manual changes, releases and expirations. If you already applied both labels, remove the replacement from issues released or expired since backfill. Have a maintainer confirm any uncertain reservation before proceeding.
+3. Apply the replacement to every current claim and confirmed label-only reservation. Verify the complete set against the refreshed inventory, then switch both caller inputs in one reviewed change. Keep the old label until the new setup is verified.
+4. Re-enable the writer and process commands received during the pause in order. Verify assignment, release, the daily sweep, reserved issues and status refreshes. Recheck affected PRs with `/recheck`. Reconcile the inventory once more, including releases and expirations, before removing the old label.
+
+### Review and project settings
 
 The description check uses `.github/pull_request_template.md` and `docs/contributing/review_rules.yml`. The author check uses the rules, `SECURITY.md`, and `MAINTAINERS.md`. Approval uses the latter two files. Supply the same sections and tables as Amber for each enabled check. Missing required files stop the run. Without a maintainer list only holders can release their claims.
 
