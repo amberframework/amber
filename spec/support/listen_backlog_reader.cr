@@ -5,7 +5,7 @@ require "socket"
   # runner. Query the open descriptor in this process through the SDK instead.
   @[Link(ldflags: %("#{__DIR__}/darwin_listen_backlog.c"))]
   lib LibAmberTestListener
-    fun read = amber_test_listen_backlog(fd : LibC::Int, backlog : UInt16*) : Bool
+    fun read = amber_test_listen_backlog(fd : LibC::Int, backlog : Int16*) : Bool
   end
 {% end %}
 
@@ -17,20 +17,42 @@ module ListenBacklogReader
 
     {% if flag?(:darwin) %}
       if LibAmberTestListener.read(listener.fd, out backlog)
-        backlog
+        darwin_backlog(backlog)
       end
     {% elsif flag?(:linux) %}
-      port = listener.local_address.port
+      address = listener.local_address
+      port = address.port.to_u16
       output = run(Process.find_executable("ss") || "/usr/bin/ss", ["-H", "-ltn", "sport = :#{port}"])
-      output.each_line do |line|
-        list_of_columns = line.split
-        # State, Recv-Q, Send-Q (the backlog of a listening socket), local address.
-        return list_of_columns[2].to_u16? if list_of_columns.size >= 4 && list_of_columns[3].ends_with?(":#{port}")
-      end
-      nil
+      linux_backlog(output, address)
     {% else %}
       nil
     {% end %}
+  end
+
+  # Rejects negative values of the SDK's signed soi_qlimit before converting
+  # the nonnegative range to the queue type shared by both readers.
+  def self.darwin_backlog(limit : Int16) : UInt16?
+    limit.to_u16 if limit >= 0_i16
+  end
+
+  # Returns Send-Q for a single matching LISTEN row. The sport filter can
+  # match other interfaces or several sockets sharing the same endpoint.
+  def self.linux_backlog(output : String, address : Socket::IPAddress) : UInt16?
+    endpoint = address.to_s
+    backlog = nil
+    output.each_line do |line|
+      list_of_columns = line.split
+      # State, Recv-Q, Send-Q, local endpoint, peer endpoint.
+      next if list_of_columns.size < 5
+      next unless list_of_columns[0] == "LISTEN" && list_of_columns[3] == endpoint
+      return if backlog
+      queue = list_of_columns[2]
+      queue.each_byte do |byte|
+        return unless byte.unsafe_chr.ascii_number?
+      end
+      backlog = queue.to_u16? || return
+    end
+    backlog
   end
 
   # The kernel's cap on a listen backlog: `kern.ipc.somaxconn` on macOS,
