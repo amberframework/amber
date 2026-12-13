@@ -127,3 +127,30 @@ describe "list-contained examples" do
     end
   end
 end
+
+describe "commands across Markdown lines" do
+  it "keeps a holder through lazy quotes and multiline spans, and releases after the example ends" do
+    [
+      "> To give this issue back, type\n/release",
+      "Example `first\n/release\nlast`",
+      "Example ``one\n`\n/release\nlast``",
+    ].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      check_claim_handoff(connection, example, false)
+      connection.issue(12).list_of_assignee_logins.should eq ["contributor"]
+      connection.issue(12).has_label?("claimed").should be_true
+      connection.list_of_writes.should be_empty
+      check_claim_handoff(connection, "#{example}\n\n/release", true)
+      connection.issue(12).list_of_assignee_logins.should be_empty
+      connection.issue(12).has_label?("claimed").should be_false
+    end
+  end
+
+  it "leaves an unmatched backtick literal and accepts a real claim on the next line" do
+    connection = open_issue_connection
+    check_claim_handoff(connection, "One unmatched ` marker\n/claim", true)
+    connection.issue(12).list_of_assignee_logins.should eq ["contributor"]
+    connection.issue(12).has_label?("claimed").should be_true
+  end
+end

@@ -5,41 +5,46 @@ module Contributing
     @list_of_lines = [] of {String, Bool}
     @list_of_prose = [] of String
     @inside_comment = false
+    @fence = ""
+    @indentation = ""
 
     # Code is literal, including apparent HTML delimiters. An HTML comment
     # outside code can span multiple lines and contains no commands.
     def initialize(text : String)
-      fence = ""
-      indentation = ""
+      quoted_paragraph = false
+      paragraph = [] of String
       text.each_line(chomp: true) do |line|
-        if !fence.empty? && !indentation.empty? && !line.blank? && !line.starts_with?(indentation)
-          # Dedenting out of a list ends its fenced block.
-          fence = ""
-          indentation = ""
+        # GFM 5.1 and 6.1: a quoted paragraph can continue without another
+        # marker, and a code span can include line endings in its paragraph.
+        boundary = line.blank? || line.matches?(/\A(?: {4}| {0,3}(?:[>\t]|`{3,}|~{3,}|[#]{1,6}[ \t]|(?:[-+*]|[0-9]{1,9}[.)])[ \t]+))/)
+        if boundary
+          flush_paragraph(paragraph)
+          quoted_paragraph = false
         end
-        if !fence.empty?
-          if self.class.closes_fence?(line.lchop(indentation), fence)
-            fence = ""
-            indentation = ""
-          end
+        if inside_fence?(line)
+          # Delimiters and their contents stay visible but are never commands.
         elsif @inside_comment
           read_prose(line)
           next
-        elsif line.matches?(/\A(?: {4}| {0,3}[>\t])/)
-          # An indented example or quotation cannot start a fence in prose.
+        elsif line.matches?(/\A {0,3}>/)
+          quoted_paragraph = !line.lstrip.lchop('>').blank?
+        elsif quoted_paragraph || line.blank? || line.matches?(/\A(?: {4}| {0,3}\t)/)
+          # These blocks are literal, including a lazy quoted continuation.
         elsif opening = line.match(/\A((?: {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*) {0,3}(`{3,}|~{3,})(.*)\z/)
           marker = opening[2]
           unless marker.starts_with?('`') && opening[3].includes?('`')
-            fence = marker
-            indentation = opening[1].gsub(/[^ \t]/, " ")
+            @fence = marker
+            @indentation = opening[1].gsub(/[^ \t]/, " ")
           end
         else
-          read_prose(line)
+          paragraph << line
           next
         end
         @list_of_lines << {line, false}
-        @list_of_prose << ""
+        # A block separates prose even when the closing matcher accepts newlines.
+        @list_of_prose << "[block]"
       end
+      flush_paragraph(paragraph)
     end
 
     # A closer uses the same character and at least the opening length.
@@ -68,6 +73,23 @@ module Contributing
       @list_of_prose.join('\n')
     end
 
+    private def inside_fence?(line : String) : Bool
+      return false if @fence.empty?
+      # Dedenting out of a list ends its fenced block before this line.
+      dedented = !@indentation.empty? && !line.blank? && !line.starts_with?(@indentation)
+      if dedented || self.class.closes_fence?(line.lchop(@indentation), @fence)
+        @fence = ""
+        @indentation = ""
+      end
+      !dedented
+    end
+
+    private def flush_paragraph(paragraph : Array(String)) : Nil
+      return if paragraph.empty?
+      read_prose(paragraph.join('\n'))
+      paragraph.clear
+    end
+
     private def read_prose(line : String) : Nil
       visible = IO::Memory.new
       prose = IO::Memory.new
@@ -86,7 +108,7 @@ module Contributing
         elsif !token.empty?
           visible << token
           if tail = after_code_span(remaining, token)
-            visible << remaining[0, remaining.size - tail.size]
+            visible << remaining[0, remaining.size - tail.size].gsub('\n', ' ')
             # Keep literal spans between prose tokens so a closing keyword
             # cannot join a number on the other side of an example.
             prose << "[code]"
@@ -96,7 +118,7 @@ module Contributing
           end
         end
       end
-      @list_of_lines << {visible.to_s, true}
+      visible.to_s.split('\n').each { |part| @list_of_lines << {part, true} }
       @list_of_prose << prose.to_s
     end
 

@@ -362,9 +362,15 @@ describe "caller issue examples" do
       example = "Closes ##{number}\nNo issue: correct a typo"
       ["~~~text\n#{example}\n~~~", "````\n```\n#{example}\n````", "> Closes ##{number}\n> No issue: correct a typo", "`Closes ##{number}`"].each do |quoted|
         caller_gates(connection, "## Issue\n#{quoted}").list_of_results.map(&.passed?).should eq [false, false]
-        caller_gates(connection, "## Issue\n#{quoted}\nCloses #1").list_of_results.map(&.passed?).should eq [true, true]
+        # An unprefixed line continues a quoted paragraph until a blank line.
+        if quoted.starts_with?('>')
+          caller_gates(connection, "## Issue\n#{quoted}\nCloses #1").list_of_results.map(&.passed?).should eq [false, false]
+        else
+          caller_gates(connection, "## Issue\n#{quoted}\nCloses #1").list_of_results.map(&.passed?).should eq [true, true]
+        end
+        caller_gates(connection, "## Issue\n#{quoted}\n\nCloses #1").list_of_results.map(&.passed?).should eq [true, true]
         caller_gates(connection, "## Issue\nNo issue: document closing references\n#{quoted}").list_of_results.map(&.passed?).should eq [true, true]
-        caller_gates(connection, "## Issue\n#{quoted}\n#{example}").list_of_results.map(&.passed?).should eq [false, false]
+        caller_gates(connection, "## Issue\n#{quoted}\n\n#{example}").list_of_results.map(&.passed?).should eq [false, false]
       end
     end
   end
@@ -377,5 +383,35 @@ describe "example boundaries in mandatory checks" do
     caller_gates(connection, body).list_of_results.map(&.passed?).should eq [false, false]
     caller_gates(connection, "#{body}\nNo issue: Correct `README.md` spelling").list_of_results.map(&.passed?).should eq [true, true]
     connection.list_of_issue_numbers_read.should be_empty
+  end
+end
+
+describe "prose boundaries across physical lines" do
+  it "never joins a closing verb across a block or uses a reference inside a multiline example" do
+    [
+      "The dialog closes\n~~~text\nExample output\n~~~\n#12 describes a related problem.",
+      "The dialog closes\n```\nExample\n```\n#12.",
+      "The dialog closes\n> Example\n#12.",
+      "Example `first line\nCloses #12\nNo issue: correct a typo\nlast line`.",
+      "Example ``first\n`\nCloses #12\nlast``",
+      "> An example\nCloses #12\nNo issue: correct a typo",
+    ].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
+      description = Contributing::PullRequestDescription.new(example)
+      Contributing::LinkedIssuesInDescription.new(description, "example/caller").list_of_issue_numbers.should be_empty
+      caller_gates(connection, example).list_of_results.map(&.passed?).should eq [false, false]
+      connection.list_of_issue_numbers_read.should be_empty
+      body = "#{example}\n\nCloses #13"
+      caller_gates(connection, body).list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [13_u32]
+    end
+  end
+
+  it "keeps contiguous references and real links after unmatched openers" do
+    ["Closes #12", "An unmatched ` marker\nCloses #12", "An unmatched `\n\nCloses #12\n`"].each do |body|
+      description = Contributing::PullRequestDescription.new(body)
+      Contributing::LinkedIssuesInDescription.new(description, "example/caller").list_of_issue_numbers.should eq [12_u32]
+    end
   end
 end
