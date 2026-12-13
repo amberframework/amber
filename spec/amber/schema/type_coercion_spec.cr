@@ -191,6 +191,56 @@ module Amber::Schema
         end
       end
 
+      context "at the boundary: RFC 3339 section 5.6 time fields and Amber year limits" do
+        it "normalizes the minimum and maximum clock values to a 20-byte UTC timestamp" do
+          {
+            "1000-01-01T00:00:00Z"      => "1000-01-01T00:00:00Z",
+            "1000-01-01T00:00:00+00:00" => "1000-01-01T00:00:00Z",
+            "9999-12-31T23:59:59Z"      => "9999-12-31T23:59:59Z",
+            "2026-06-15T00:00:00+23:59" => "2026-06-14T00:01:00Z",
+            "2026-06-15T00:00:00-23:59" => "2026-06-15T23:59:00Z",
+          }.each do |input, normalized|
+            result = TypeCoercion.coerce(JSON::Any.new(input), "Time")
+            result.should eq(JSON::Any.new(normalized))
+            if result
+              result.as_s.bytesize.should eq(20)
+            end
+          end
+        end
+
+        it "accepts the space-separated extension at both year and offset extremes" do
+          {"1000-01-01 00:00:00 -2359", "9999-12-31 23:59:59 +2359"}.each do |input|
+            result = TypeCoercion.coerce(JSON::Any.new(input), "Time")
+            result.should_not be_nil
+            if result
+              result.as_s.bytesize.should be <= 25
+            end
+          end
+        end
+      end
+
+      context "just past the boundary: unsupported years, clock fields and numeric offsets" do
+        it "rejects malformed and missing fields before accepting the next valid timestamp" do
+          valid = JSON::Any.new("2026-01-15T23:59:59Z")
+          TypeCoercion.coerce(valid, "Time").should eq(valid)
+          {
+            "", "2026-01-15T23:59:Z", "2026-01-15T23:59:59+",
+            "0999-12-31T23:59:59Z", "10000-01-01T00:00:00Z",
+            "2026-01-15T24:00:00Z", "2026-01-15T23:60:00Z",
+            # Amber currently accepts whole seconds through 59.
+            "2026-01-15T23:59:60Z",
+            "2026-01-15T23:59:59+24:00", "2026-01-15T23:59:59-24:00",
+            "2026-01-15T23:59:59+23:60", "2026-01-15T23:59:59-23:60",
+            "0999-12-31 23:59:59", "10000-01-01 00:00:00",
+            "2026-01-15 23:59:59 +2400", "2026-01-15 23:59:59 -2400",
+            "2026-01-15 23:59:59 +2360", "2026-01-15 23:59:59 -2360",
+          }.each do |input|
+            TypeCoercion.coerce(JSON::Any.new(input), "Time").should be_nil
+          end
+          TypeCoercion.coerce(valid, "Time").should eq(valid)
+        end
+      end
+
       context "at the boundary: exact RFC 3339 subsecond and calendar date boundaries" do
         it "coerces 9-digit nanoseconds and exact date-only strings" do
           nano = TypeCoercion.coerce(JSON::Any.new("2026-01-15T10:30:00.123456789Z"), "Time")
