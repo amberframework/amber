@@ -149,10 +149,10 @@ module Amber
           # Create a temporary channel instance to handle the message
           channel = new(topic_path)
           channel.remember_received_message(message)
-          # Delivery runs after dispatch returns. Keep the original application
-          # error for both hooks, including when the channel hook raises.
+          # Only the application callback belongs to these hooks. Both
+          # receive its original exception, even when on_error raises.
           begin
-            channel.deliver_message(client_socket, message)
+            channel.deliver_message { channel.handle_message(client_socket, message) }
           rescue failure : DeliveryFailed
             error = failure.cause || raise failure
             begin
@@ -164,14 +164,14 @@ module Amber
         end
       end
 
-      # Distinguishes a failure in application code from adapter failures.
+      # Distinguishes a handler failure from an adapter failure.
       private class DeliveryFailed < Exception
       end
 
-      # Only the application callback participates in the error hooks.
-      # collar: none, called only by Channel.on_message, whose boundary specs exercise both hooks (reliability_spec.cr)
-      protected def deliver_message(client_socket : ClientSocket, message : JSON::Any) : Nil
-        handle_message(client_socket, message)
+      # Keeps the compatibility payload at the application callback boundary.
+      # collar: none, only Channel.on_message invokes this block (reliability_spec.cr)
+      protected def deliver_message(& : ->) : Nil
+        yield
       rescue error : Exception
         raise DeliveryFailed.new("Channel message handler failed", cause: error)
       end
@@ -345,14 +345,15 @@ module Amber
         end
       end
 
-      # Selects the publisher after subscribing this binding.
-      # collar: none, called only by SubscriptionManager after a successful join through ClientSocket#on_text_bytes (reliability_spec.cr)
-      protected def dispatch(client_socket : ClientSocket, message : JSON::Any) : Nil
+      # Publishes through the registered binding. The adapter consumes the
+      # original application payload directly from the decoder boundary.
+      # collar: none, called by SubscriptionManager for a joined topic (reliability_spec.cr)
+      protected def dispatch(delivery : ChannelDelivery, &) : Nil
         publisher = adapter
         if publisher.is_a?(Amber::Adapters::PubSubAdapter)
-          publisher.publish(@topic_path, client_socket.id, message)
+          publisher.publish(@topic_path, delivery.sender.id, yield)
         else
-          publisher.publish(@topic_path, client_socket, message)
+          publisher.publish(@topic_path, delivery.sender, yield)
         end
       end
 

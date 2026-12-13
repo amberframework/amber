@@ -34,6 +34,21 @@ class ClosedTLSWire < IO
   end
 end
 
+# Feeds a masked PING with FIN clear, then fails the protocol close flush.
+class ProtocolCloseWire < ClosedTLSWire
+  @input = IO::Memory.new(Bytes[0x09, 0x80, 0, 0, 0, 0])
+  getter flush_count = 0_u8
+
+  def read(slice : Bytes) : Int32
+    @input.read(slice)
+  end
+
+  def flush : Nil
+    @flush_count += 1_u8
+    super
+  end
+end
+
 class HeartbeatProbeChannel < Amber::WebSockets::Channel
   def handle_message(client_socket, msg); end
 end
@@ -51,6 +66,14 @@ struct HeartbeatProbeSocket < Amber::WebSockets::ClientSocket
 
   def on_disconnect
     list_of_disconnects.push(id)
+  end
+
+  # Installs the same disconnect callback as Server.create_endpoint.
+  def track_protocol_close : Nil
+    @socket.on_close do |code, reason|
+      STDOUT.puts "protocol_code=#{code.value}"
+      clean_up_after_disconnect
+    end
   end
 
   def beat_once
@@ -91,3 +114,27 @@ STDOUT.puts "wire_closed=#{wire.closed?}"
 STDOUT.puts "disconnects=#{client_socket.list_of_disconnects.size}"
 STDOUT.puts "present_after=#{client_socket.present?}"
 STDOUT.puts "reconnection_entry=#{Amber::WebSockets::ClientSockets.has_disconnected_connection?(client_socket.connection_id)}"
+
+protocol_wire = ProtocolCloseWire.new
+connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(protocol_wire, 1024_u16, sync_close: false))
+protocol_context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/"), HTTP::Server::Response.new(IO::Memory.new))
+probe = HeartbeatProbeSocket.new(connection, protocol_context)
+Amber::WebSockets::ClientSockets.add_client_socket(probe)
+probe.join("probe_room:lobby")
+probe.track_protocol_close
+STDOUT.puts "protocol_registered_before=#{probe.registered?}"
+STDOUT.puts "protocol_present_before=#{probe.present?}"
+STDOUT.puts "protocol_disconnects_before=#{probe.list_of_disconnects.size}"
+STDOUT.puts "protocol_flushes_before=#{protocol_wire.flush_count}"
+begin
+  connection.run
+  STDOUT.puts "protocol_escaped=none"
+rescue error : ::Beryl::TLS::Error
+  STDOUT.puts "protocol_escaped=#{error.class}: #{error.message}"
+end
+STDOUT.puts "protocol_flushes_after=#{protocol_wire.flush_count}"
+STDOUT.puts "protocol_registered_after=#{probe.registered?}"
+STDOUT.puts "protocol_present_after=#{probe.present?}"
+STDOUT.puts "protocol_closed=#{connection.closed?}"
+STDOUT.puts "protocol_wire_closed=#{protocol_wire.closed?}"
+STDOUT.puts "protocol_disconnects_after=#{probe.list_of_disconnects.size}"

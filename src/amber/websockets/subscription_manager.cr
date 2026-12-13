@@ -1,3 +1,5 @@
+require "./channel_delivery"
+
 module Amber
   module WebSockets
     # `SubscriptionManager` manages the list of channel subscriptions for the socket connection.
@@ -139,8 +141,11 @@ module Amber
       end
 
       private def message(client_socket, message)
-        if channel = subscriptions[message["topic"].as_s]?
-          channel.dispatch(client_socket, message)
+        # The envelope carries the routing fields. Keep the original
+        # decoded value at the adapter boundary for custom decoder payloads.
+        delivery = ChannelDelivery.new(client_socket, message["topic"].as_s)
+        if channel = subscriptions[delivery.topic]?
+          channel.dispatch(delivery) { message }
         end
       rescue ex : Exception
         topic = message["topic"]?.try(&.as_s) || "unknown"

@@ -152,13 +152,17 @@ module Amber
       # disconnect cleanup runs at once. A wire that fails while the close
       # frame is written does not stop it.
       private def close_for_protocol_error : Nil
-        begin
-          close CloseCode::ProtocolError
-        rescue write_error : IO::Error
-          Log.debug(exception: write_error) { "WebSocket close frame could not be written" }
-          @closed = true
-        end
-        @on_close.try &.call(CloseCode::ProtocolError, "")
+        {% begin %}
+          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
+          begin
+            close CloseCode::ProtocolError
+          rescue write_error : {{wire_errors}}
+            Log.debug(exception: write_error) { "WebSocket close frame could not be written" }
+          ensure
+            @closed = true
+            @on_close.try &.call(CloseCode::ProtocolError, "")
+          end
+        {% end %}
       end
     end
   end

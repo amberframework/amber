@@ -22,7 +22,32 @@ module Amber::WebSockets
     end
   end
 
+  # Fails before installing the first listener on the controlled path.
+  class RetryAdapter < Amber::Adapters::MemoryPubSubAdapter
+    getter attempts = 0_u8
+
+    # Matches the pub/sub adapter callback contract.
+    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+      if topic == "ws_retry"
+        @attempts += 1_u8
+        raise IO::Error.new("listener registration failed") if @attempts == 1_u8
+      end
+      super(topic, &block)
+    end
+  end
+
+  # Keeps the controlled adapter's registration separate from other bindings.
+  class RetryChannel < ReliabilityChannel
+    # Records the whole application message at the callback boundary.
+    def handle_message(client_socket, msg) : Nil
+      if client_socket.is_a?(ReliabilitySocket)
+        client_socket.list_of_events << msg.to_json
+      end
+    end
+  end
+
   struct ReliabilitySocket < ClientSocket
+    channel "ws_retry:*", RetryChannel
     channel "ws_errors:*", ReliabilityChannel
     channel "ws_chat:*", ReliabilityChannel
     channel "ws_dm:*", ReliabilityChannel
@@ -121,6 +146,56 @@ module Amber
             socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_dm"]
           ensure
             socket.disconnect!
+          end
+        end
+      end
+
+      context "just past the boundary: the first listener registration fails" do
+        it "retries on dispatch and shares one listener between two joined sockets" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          adapter = Amber::WebSockets::RetryAdapter.new
+          first = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          second = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          Amber::WebSockets::ClientSockets.add_client_socket(first)
+          Amber::WebSockets::ClientSockets.add_client_socket(second)
+          begin
+            server.adapter_based_pubsub = adapter
+            join = %({"event":"join","topic":"ws_retry:1"})
+            message = %({"event":"message","topic":"ws_retry:1","payload":{"text":"first"},"ref":"a"})
+            next_message = %({"event":"message","topic":"ws_retry:1","payload":[1,true,null],"ref":"b"})
+            first.on_text_bytes(join.to_slice)
+            second.on_text_bytes(join.to_slice)
+            adapter.attempts.should eq 0_u8
+            adapter.subscriber_count("ws_retry").should eq 0_u8
+
+            first.on_text_bytes(message.to_slice)
+            adapter.attempts.should eq 1_u8
+            adapter.subscriber_count("ws_retry").should eq 0_u8
+            first.list_of_events.should eq ["channel IO::Error listener registration failed", "channel_message IO::Error listener registration failed"]
+            first.subscribed_to_topic?("ws_retry:1").should be_true
+            second.list_of_events.should be_empty
+
+            first.on_text_bytes(message.to_slice)
+            adapter.attempts.should eq 2_u8
+            adapter.subscriber_count("ws_retry").should eq 1_u8
+            wait_until { first.list_of_events.size >= 3_u8 }
+            first.list_of_events.should eq ["channel IO::Error listener registration failed", "channel_message IO::Error listener registration failed", message]
+            second.list_of_events.should be_empty
+
+            second.on_text_bytes(next_message.to_slice)
+            wait_until { !second.list_of_events.empty? }
+            second.list_of_events.should eq [next_message]
+            first.on_text_bytes(next_message.to_slice)
+            wait_until { first.list_of_events.size >= 4_u8 }
+            first.list_of_events.should eq ["channel IO::Error listener registration failed", "channel_message IO::Error listener registration failed", message, next_message]
+            second.list_of_events.should eq [next_message]
+            adapter.attempts.should eq 2_u8
+            adapter.subscriber_count("ws_retry").should eq 1_u8
+          ensure
+            server.adapter_based_pubsub = previous
+            first.disconnect!
+            second.disconnect!
           end
         end
       end
