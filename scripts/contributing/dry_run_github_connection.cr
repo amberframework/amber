@@ -9,11 +9,6 @@ module Contributing
     # Track the preview locally so a later removal cannot restore an earlier one.
     @projected_holders = {} of UInt32 => Array(String)
 
-    # Uses the allowance reported by the real reads.
-    def remaining_requests : UInt32
-      @reading_connection.remaining_requests
-    end
-
     def initialize(@reading_connection : GithubConnection, @output : IO)
     end
 

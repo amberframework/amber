@@ -31,7 +31,7 @@ module Contributing
         "(?:#|#{escaped_repository}#|https://github\\.com/#{escaped_repository}/issues/)(\\d+)\\b",
         Regex::Options::IGNORE_CASE
       )
-      text = description.actionable_text
+      text = description.text_without_comments
       text.scan(closing_reference) do |match|
         break if links_too_many_issues?
         issue_number = match[1].to_u32?
@@ -41,7 +41,7 @@ module Contributing
         end
         @list_of_issue_numbers << issue_number unless @list_of_issue_numbers.includes?(issue_number)
       end
-      description.reason_lines.each_line(chomp: true) do |line|
+      text.each_line(chomp: true) do |line|
         stripped_line = line.strip.lchop('-').strip
         next unless stripped_line.downcase.starts_with?("no issue:")
         @reason_for_no_issue = stripped_line["no issue:".size..].strip

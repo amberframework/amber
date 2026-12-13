@@ -10,9 +10,6 @@ module Contributing
   # Reads and writes one repository through the GitHub REST API, with the
   # workflow's token.
   class GithubRestConnection < GithubConnection
-    # A missing or malformed allowance prevents another refresh from starting.
-    getter remaining_requests : UInt32 = 0_u32
-
     API_HOST    = "api.github.com"
     API_VERSION = "2022-11-28"
     PAGE_SIZE   = 100
@@ -99,12 +96,6 @@ module Contributing
       Github::AssignmentResponse.from_json(response.body).list_of_logins
     end
 
-    # Replaces the previous allowance on every response, including errors.
-    def record_allowance(headers : HTTP::Headers) : Nil
-      allowance = headers["X-RateLimit-Remaining"]?
-      @remaining_requests = allowance && allowance.to_u32? || 0_u32
-    end
-
     def add_label(number : UInt32, label_name : String) : Nil
       request("POST", "#{repository_path}/issues/#{number}/labels", {labels: [label_name]}.to_json)
     end
@@ -168,7 +159,6 @@ module Contributing
       ensure
         client.close
       end
-      record_allowance(response.headers)
       return response if response.success?
       raise GithubRequestFailed.new(response.status_code, "#{method} #{path} answered #{response.status_code}: #{response.body[0, 300]}")
     end

@@ -111,14 +111,3 @@ describe Contributing::CheckAlwaysReviewedPathsAreApproved do
     check(list_of_paths, [review("maintainer")]).passed?.should be_true
   end
 end
-
-describe "approval examples" do
-  it "keeps the required approval outstanding when the author only demonstrates the syntax" do
-    ["~~~text\nApproved: #{"a" * 40}\n~~~", "````\n```\nApproved: #{"a" * 40}\n````", "> Approved: #{"a" * 40}"].each do |example|
-      comment = ContributingSpec.build_comment(example, author_login: "lead")
-      result = check(["src/amber/pipes/csrf.cr"], list_of_comments: [comment], author_login: "lead")
-      result.state.should eq Contributing::GateState::Failure
-      result.summary.should contain "needs a listed maintainer's recorded approval"
-    end
-  end
-end

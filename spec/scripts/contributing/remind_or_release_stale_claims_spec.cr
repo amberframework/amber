@@ -1,7 +1,6 @@
 require "spec"
 require "../../../scripts/contributing/unconfirmed_assignment"
 require "../../../scripts/contributing/dry_run_github_connection"
-require "../../../scripts/contributing/refresh_linked_pull_requests"
 require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/remind_or_release_stale_claims"
 
@@ -129,7 +128,7 @@ describe Contributing::RemindOrReleaseStaleClaims do
     connection.posted_comments_by_number[12_u32].last.should contain "open to anyone"
   end
 
-  it "passes an uncertain removal to the writer, then rechecks the reservation on a later sweep" do
+  it "records an uncertain removal, then rechecks the reservation on a later sweep" do
     connection = connection_with_claim(14)
     connection.timeline_events_by_number[12_u32] << question_event(7)
     connection.lose_removal_response = true
@@ -139,22 +138,13 @@ describe Contributing::RemindOrReleaseStaleClaims do
     expect_raises(Contributing::CheckError, "Could not review the claims on #12") { run.perform }
     run.list_of_released_issue_numbers.should be_empty
     run.list_of_unconfirmed_issue_numbers.should eq [12_u32]
-    run.list_of_issues_to_refresh.should eq [12_u32]
     connection.posted_comments_by_number[12_u32].should be_empty
     connection.failing_status_codes_by_issue_number.delete(12_u32)
     connection.issue(12).list_of_assignee_logins.should be_empty
     connection.issue(12).has_label?("claimed").should be_true
     retry_sweep = Contributing::RemindOrReleaseStaleClaims.new(connection, now, output)
     retry_sweep.perform
-    retry_sweep.list_of_issues_to_refresh.should eq [12_u32]
-    connection.pull_requests_by_number[22_u32] = Contributing::Github::PullRequest.new(
-      number: 22, user: Contributing::Github::User.new("holder"), body: "Closes #12",
-      head: Contributing::Github::CommitRef.new("work", "abc"), base: Contributing::Github::CommitRef.new("main", "base"),
-    )
-    policy = Contributing::RepositoryPolicy.new("main", "claimed", "none")
-    Contributing::RefreshLinkedPullRequests.new(policy, __DIR__, retry_sweep.list_of_issues_to_refresh, "example/caller", connection, "https://example.org", output).perform
-    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
-    connection.list_of_statuses.last[1].summary.should contain "#12 is not claimed"
+    retry_sweep.list_of_unconfirmed_issue_numbers.should eq [12_u32]
     connection.issue(12).has_label?("claimed").should be_true
   end
 
@@ -170,7 +160,7 @@ describe Contributing::RemindOrReleaseStaleClaims do
     preview = Contributing::DryRunGithubConnection.new(connection, output)
     run = Contributing::RemindOrReleaseStaleClaims.new(preview, now, output)
     run.perform
-    run.list_of_issues_to_refresh.should eq [12_u32]
+    run.list_of_released_issue_numbers.should eq [12_u32, 12_u32]
     output.to_s.should contain "This issue remains claimed by @helper."
     output.to_s.should contain "would remove the label `claimed` from #12"
     output.to_s.should contain "This issue is open to anyone"
@@ -237,91 +227,6 @@ describe "caller stale claims" do
   end
 end
 
-private def run_scheduled_handoff(connection : ContributingSpec::FakeGithubConnection, expected_output : String, fails : Bool = false) : Nil
-  output = IO::Memory.new
-  policy = Contributing::RepositoryPolicy.new("main", "claimed", "none")
-  sweep = Contributing::RemindOrReleaseStaleClaims.new(connection, now, output, policy)
-  File.tempfile("contributor-output") do |file|
-    if fails
-      expect_raises(Contributing::CheckError, "Could not review the claims on #12") do
-        sweep.perform_and_record(file.path)
-      end
-      connection.failing_status_codes_by_issue_number.delete(12_u32)
-    else
-      sweep.perform_and_record(file.path)
-    end
-    recorded = File.read(file.path)
-    recorded.should eq "released_issues=#{expected_output}\n"
-    numbers = Contributing::RefreshLinkedPullRequests.issue_numbers_from_output(recorded.chomp.lchop("released_issues="))
-    Contributing::RefreshLinkedPullRequests.new(policy, __DIR__, numbers, "example/caller", connection, "https://example.org", output).perform
-  ensure
-    file.delete
-  end
-end
-
-private def add_scheduled_request(connection : ContributingSpec::FakeGithubConnection, number : UInt32) : Nil
-  connection.pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
-    number: number, user: Contributing::Github::User.new("holder"), body: "Closes ##{number}",
-    head: Contributing::Github::CommitRef.new("work", "head-#{number}"), base: Contributing::Github::CommitRef.new("main", "base"),
-  )
-end
-
-private def check_scheduled_writes(connection : ContributingSpec::FakeGithubConnection, numbers : Array(UInt32)) : Nil
-  expected = [] of {String, String, Contributing::GateState}
-  numbers.each do |number|
-    head = "head-#{number}"
-    expected << {head, "contributor-process/issue-linked", Contributing::GateState::Pending}
-    expected << {head, "contributor-process/issue-claimed", Contributing::GateState::Pending}
-    expected << {head, "contributor-process/issue-linked", Contributing::GateState::Success}
-    expected << {head, "contributor-process/issue-claimed", Contributing::GateState::Failure}
-  end
-  connection.list_of_statuses.map { |entry| {entry[0], entry[1].context, entry[1].state} }.should eq expected
-end
-
-describe "scheduled release handoff" do
-  it "writes and consumes two releases through the actual output file" do
-    connection = connection_with_claim(14)
-    connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["holder"], list_of_label_names: ["claimed"])
-    [12_u32, 13_u32].each do |number|
-      connection.timeline_events_by_number[number] << question_event(7)
-      add_scheduled_request(connection, number)
-    end
-    run_scheduled_handoff(connection, "12,13")
-    connection.issue(12).list_of_assignee_logins.should be_empty
-    connection.issue(13).list_of_assignee_logins.should be_empty
-    connection.list_of_branches_read.should eq ["main", "main"]
-    check_scheduled_writes(connection, [12_u32, 13_u32])
-  end
-
-  it "writes an uncertain release despite the exception and rechecks it after API recovery" do
-    connection = connection_with_claim(14)
-    connection.timeline_events_by_number[12_u32] << question_event(7)
-    connection.lose_removal_response = true
-    connection.fail_confirmation_after_removal = true
-    add_scheduled_request(connection, 12)
-    run_scheduled_handoff(connection, "12", fails: true)
-    check_scheduled_writes(connection, [12_u32])
-    connection.issue(12).has_label?("claimed").should be_true
-  end
-
-  it "writes an empty value for no releases and leaves all heads alone" do
-    connection = connection_with_claim(1)
-    add_scheduled_request(connection, 12)
-    run_scheduled_handoff(connection, "")
-    connection.list_of_branches_read.should be_empty
-    connection.list_of_statuses.should be_empty
-  end
-
-  it "accepts the two positive edges once and rejects bad entries before refreshing" do
-    Contributing::RefreshLinkedPullRequests.issue_numbers_from_output("1,4294967295,1").should eq [1_u32, 4_294_967_295_u32]
-    ["0", "-1", "4294967296", "1,", "1,,2", "invalid"].each do |released|
-      expect_raises(Contributing::CheckError, "Expected released issue numbers from 1 to 4294967295.") do
-        Contributing::RefreshLinkedPullRequests.issue_numbers_from_output(released)
-      end
-    end
-  end
-end
-
 # The repository applied the DELETE. Its first readback identifies the issue
 # but omits the assignees. Subsequent reads reflect the actual removal.
 class ContributingSpec::MissingRemovalConfirmation < ContributingSpec::FakeGithubConnection
@@ -348,31 +253,32 @@ describe "missing assignment data after a lost removal" do
     connection.list_of_writes.should be_empty
   end
 
-  it "hands off the uncertain issue and refreshes its ownership after the read recovers" do
+  it "records an uncertain removal and retains the reservation when confirmation omits assignees" do
     connection = ContributingSpec::MissingRemovalConfirmation.new
     original = connection_with_claim(14)
     connection.issues_by_number[12_u32] = original.issues_by_number[12_u32]
     connection.timeline_events_by_number[12_u32] << original.timeline_events_by_number[12_u32].first
     connection.timeline_events_by_number[12_u32] << question_event(7)
     connection.lose_removal_response = true
-    add_scheduled_request(connection, 12)
     connection.issue(12).assigned_to?("holder").should be_true
     connection.omitted_assignment?.should be_false
-    run_scheduled_handoff(connection, "12", fails: true)
+    run = Contributing::RemindOrReleaseStaleClaims.new(connection, now, IO::Memory.new)
+    expect_raises(Contributing::CheckError, "Could not review the claims on #12") { run.perform }
+    run.list_of_unconfirmed_issue_numbers.should eq [12_u32]
     connection.omitted_assignment?.should be_true
     connection.issue(12).list_of_assignee_logins.should be_empty
     connection.issue(12).has_label?("claimed").should be_true
     connection.list_of_writes.should eq ["unassign #12 @holder"]
-    check_scheduled_writes(connection, [12_u32])
   end
 
-  it "leaves a confirmed refusal out of the uncertain handoff" do
+  it "distinguishes a confirmed refusal from an uncertain removal" do
     connection = connection_with_claim(14)
     connection.timeline_events_by_number[12_u32] << question_event(7)
     connection.ignore_removal = true
     connection.lose_removal_response = true
-    add_scheduled_request(connection, 12)
-    run_scheduled_handoff(connection, "", fails: true)
+    run = Contributing::RemindOrReleaseStaleClaims.new(connection, now, IO::Memory.new)
+    expect_raises(Contributing::CheckError, "Could not review the claims on #12") { run.perform }
+    run.list_of_unconfirmed_issue_numbers.should be_empty
     connection.issue(12).assigned_to?("holder").should be_true
     connection.issue(12).has_label?("claimed").should be_true
     connection.list_of_statuses.should be_empty
@@ -406,7 +312,7 @@ describe "renewal during expiration" do
     connection.timeline_events_by_number[12_u32] << question_event(7)
     connection.renewed?.should be_false
     connection.issue(12).assigned_to?("holder").should be_true
-    run_scheduled_handoff(connection, "")
+    sweep(connection)
     connection.renewed?.should be_true
     connection.list_of_writes.should be_empty
     connection.issue(12).assigned_to?("holder").should be_true

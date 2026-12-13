@@ -20,19 +20,7 @@ module Contributing
     # unassigned reservations as uncertain on later sweeps until resolved.
     getter list_of_unconfirmed_issue_numbers = [] of UInt32
 
-    # Returns every affected issue, even when the sweep raised after a write.
-    def list_of_issues_to_refresh : Array(UInt32)
-      (list_of_released_issue_numbers + list_of_unconfirmed_issue_numbers).uniq!
-    end
-
     def initialize(@connection : GithubConnection, @now : Time, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
-    end
-
-    # Publishes the handoff even when a later read failed after a release.
-    def perform_and_record(output_path : String) : Nil
-      perform
-    ensure
-      File.write(output_path, "released_issues=#{list_of_issues_to_refresh.join(',')}\n", mode: "a")
     end
 
     # Reviews every claim, then raises `CheckError` naming the issues GitHub

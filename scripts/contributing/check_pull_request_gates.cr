@@ -106,23 +106,7 @@ module Contributing
       head_sha = pull_request.head.sha
       mark_every_status_pending(head_sha) unless head_sha == head_sha_marked_pending
 
-      evaluate_head(pull_request, @connection.list_of_open_pull_requests_to(@policy.branch))
-    end
-
-    # Writes a validated group only after the refresh has checked every
-    # affected head for incoming moves. The first request is the representative.
-    def refresh_verified_head(list_of_requests : Array(Github::PullRequest)) : Nil
-      current = list_of_requests.first?
-      unless current && current.number == @pull_request_number && judges?(current)
-        raise CheckError.new("Expected a current open pull request for the refresh.")
-      end
-      mark_every_status_pending(current.head.sha)
-      evaluate_head(current, list_of_requests)
-    end
-
-    private def evaluate_head(pull_request : Github::PullRequest, list_of_requests : Array(Github::PullRequest)) : Nil
-      head_sha = pull_request.head.sha
-      list_of_others_on_this_head = list_of_requests.select do |other|
+      list_of_others_on_this_head = @connection.list_of_open_pull_requests_to(@policy.branch).select do |other|
         other.number != pull_request.number && other.head.sha == head_sha
       end
 

@@ -8,7 +8,6 @@
 #   contributor_process check-gates           # the five pull request statuses
 #   contributor_process set-statuses-from-run # on workflow_run: check a recorded result, then judge again
 #   contributor_process sweep-claims          # ask quiet holders, release lapsed claims
-#   contributor_process refresh-claims        # update linked pull request statuses
 #   contributor_process validate-policy       # check settings before reading a project
 #
 # Options: --dry-run prints every write instead of making it; --pull-request N
@@ -26,12 +25,11 @@ require "../greet_first_time_pull_request"
 require "../greet_new_issue"
 require "../listed_maintainers"
 require "../recorded_gate_results"
-require "../refresh_linked_pull_requests"
 require "../remind_or_release_stale_claims"
 require "../respond_to_issue_comment"
 require "../set_statuses_from_recorded_run"
 
-USAGE = "Usage: contributor_process greet | respond-to-comment | check-gates | set-statuses-from-run | sweep-claims | refresh-claims | validate-policy [--dry-run] [--pull-request N] [--record-to PATH] [--recorded PATH]"
+USAGE = "Usage: contributor_process greet | respond-to-comment | check-gates | set-statuses-from-run | sweep-claims | validate-policy [--dry-run] [--pull-request N] [--record-to PATH] [--recorded PATH]"
 
 command = ARGV.shift? || ""
 dry_run = false
@@ -109,11 +107,6 @@ when "respond-to-comment"
     response.perform
   end
 when "check-gates"
-  # An explicit CLI target is independent of any ambient comment event.
-  if pull_request_number_option == 0 && event.comment && !event.requests_status_check?
-    STDOUT.puts "No actionable pull request command or review marker."
-    exit 0
-  end
   pull_request_number = pull_request_number_option
   pull_request_number = event.pull_request.try(&.number) || event.issue.try(&.number) || 0_u32 if pull_request_number == 0
   abort "check-gates needs a pull request event or --pull-request N" if pull_request_number == 0
@@ -157,21 +150,7 @@ when "set-statuses-from-run"
   end
   write_summary(summary)
 when "sweep-claims"
-  sweep = Contributing::RemindOrReleaseStaleClaims.new(connection, Time.utc, STDOUT, policy)
-  if output_path = ENV["GITHUB_OUTPUT"]?
-    sweep.perform_and_record(output_path)
-  else
-    sweep.perform
-  end
-when "refresh-claims"
-  list_of_issue_numbers = if issue = event.issue
-                            [issue.number]
-                          elsif released = ENV["RELEASED_ISSUES"]?
-                            Contributing::RefreshLinkedPullRequests.issue_numbers_from_output(released)
-                          else
-                            abort "refresh-claims needs an issue event or released issue numbers"
-                          end
-  Contributing::RefreshLinkedPullRequests.new(policy, directory, list_of_issue_numbers, repository, connection, run_url, STDOUT).perform
+  Contributing::RemindOrReleaseStaleClaims.new(connection, Time.utc, STDOUT, policy).perform
 else
   abort USAGE
 end

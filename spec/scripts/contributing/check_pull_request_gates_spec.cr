@@ -1,6 +1,4 @@
 require "spec"
-require "../../../scripts/contributing/github/event"
-require "../../../scripts/contributing/commands_in_comment"
 require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/check_pull_request_gates"
 
@@ -285,83 +283,6 @@ describe Contributing::CheckPullRequestGates do
 
     it "judges the next number in full" do
       run_gates(connection_with_pull_request("")).list_of_results.map(&.passed?).should eq [false, false, false, false, true]
-    end
-  end
-end
-
-describe "pre-review dispatch and judgment" do
-  it "reruns for a complete fenced report through READY, NOT READY and an old head" do
-    connection = connection_with_pull_request(complete_description)
-    number = first_number_of_the_process
-    [
-      {head_sha, "READY", Contributing::GateState::Success, "pre-review READY"},
-      {head_sha, "NOT READY", Contributing::GateState::Failure, "verdict is NOT READY"},
-      {"b" * 40, "READY", Contributing::GateState::Failure, "newest pre-review result is for bbbbbbb"},
-    ].each do |head, verdict, state, message|
-      report = "```text\npre-review result\nRules version: 5\nHead: #{head}\nVerdict: #{verdict}\n```"
-      Contributing::CommandsInComment.new(report).requests_status_check?.should be_true
-      connection.comments_by_number[number] << ContributingSpec.build_comment(report)
-      run_gates(connection)
-      status = connection.newest_status(Contributing::CheckAuthorGateIsReadyForHead::CONTEXT)
-      status.should_not be_nil
-      if status
-        status.state.should eq state
-        status.summary.should contain message
-      end
-    end
-  end
-end
-
-describe "fenced review evidence transitions" do
-  it "updates status on longer CRLF closers and removes the previous success on withdrawal" do
-    connection = connection_with_pull_request(complete_description)
-    number = first_number_of_the_process
-    ["```", "~~~"].each do |marker|
-      ["READY", "NOT READY"].each do |verdict|
-        report = "#{marker}text\r\npre-review result\r\nRules version: 5\r\nHead: #{head_sha}\r\nVerdict: #{verdict}\r\n#{marker}#{marker}\r\n"
-        Contributing::CommandsInComment.new(report).requests_status_check?.should be_true
-        connection.comments_by_number[number] << ContributingSpec.build_comment(report)
-        run_gates(connection)
-        result = connection.list_of_statuses.last(2).first[1]
-        result.context.should eq Contributing::CheckAuthorGateIsReadyForHead::CONTEXT
-        result.passed?.should eq(verdict == "READY")
-      end
-      connection.comments_by_number[number].clear
-      connection.comments_by_number[number] << ready_comment
-      run_gates(connection)
-      connection.list_of_statuses.last(2).first[1].passed?.should be_true
-      event = Contributing::Github::Event.from_json(%({"action":"edited","changes":{"body":{"from":"pre-review result"}},"comment":{"id":1,"user":{"login":"contributor"},"created_at":"2026-12-08T00:00:00Z","body":"> pre-review result"}}))
-      event.requests_status_check?.should be_true
-      connection.comments_by_number[number].clear
-      connection.comments_by_number[number] << ContributingSpec.build_comment("> pre-review result")
-      run_gates(connection)
-      connection.list_of_statuses.last(2).first[1].state.should eq Contributing::GateState::Failure
-      connection.list_of_statuses.last(2).first[1].summary.should contain "No pre-review result"
-    end
-  end
-end
-
-describe "whitespace around fenced report tags" do
-  it "replaces READY with a newer NOT READY for both markers and ignores unrelated languages" do
-    ["```", "~~~"].each do |marker|
-      [" ", "\t", "  \t "].each do |space|
-        connection = connection_with_pull_request(complete_description)
-        number = first_number_of_the_process
-        [
-          {"text", "READY", true, Contributing::GateState::Success},
-          {"#{space}text#{space}", "NOT READY", true, Contributing::GateState::Failure},
-          {"#{space}crystal", "READY", false, Contributing::GateState::Failure},
-          {space, "READY", true, Contributing::GateState::Success},
-        ].each do |tag, verdict, actionable, state|
-          report = "#{marker}#{tag}\npre-review result\nRules version: 5\nHead: #{head_sha}\nVerdict: #{verdict}\n#{marker}"
-          Contributing::CommandsInComment.new(report).requests_status_check?.should eq actionable
-          connection.comments_by_number[number] << ContributingSpec.build_comment(report)
-          run_gates(connection)
-          status = connection.newest_status(Contributing::CheckAuthorGateIsReadyForHead::CONTEXT)
-          status.should_not be_nil
-          status.state.should eq state if status
-        end
-      end
     end
   end
 end

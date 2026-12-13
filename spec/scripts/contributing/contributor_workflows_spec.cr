@@ -137,9 +137,7 @@ describe "contributor-process workflows" do
 
   it "runs the gates for a comment only from the author, a member or a collaborator" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
-    text.should contain "types: [created, edited, deleted]"
-    text.should contain "contains(github.event.changes.body.from, 'pre-review result')"
-    text.should contain "contains(github.event.changes.body.from, 'approved')"
+    text.should contain "types: [created, edited]"
     text.should contain %(contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
   end
 
@@ -154,25 +152,24 @@ describe "contributor-process workflows" do
 
   it "lets a running job finish, so later events cannot keep canceling the gates" do
     ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").should_not contain "cancel-in-progress: true"
-    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 6
+    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 5
   end
 
-  it "queues consecutive claims and serializes the three status writers together" do
+  it "queues consecutive claims and serializes both status writers together" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
     ["claim-or-release", "sweep-claims"].each do |writer|
       section = text.split("\n  #{writer}:\n", 2).last.split(/\n  [a-z-]+:\n/, 2).first
       section.should contain "group: contributor-process-claims\n      queue: max\n      cancel-in-progress: false"
     end
-    {"check-gates", "set-statuses-from-pull-request-run", "refresh-claims"}.each do |job|
+    {"check-gates", "set-statuses-from-pull-request-run"}.each do |job|
       section = text.partition("  #{job}:\n")[2].partition("    steps:")[0]
       section.should contain "group: contributor-process-statuses\n      queue: max\n      cancel-in-progress: false"
       section.should contain "statuses: write"
     end
   end
 
-  it "refreshes issue statuses after claims, sweeps and manual changes" do
+  it "updates the project after claim changes and status checks" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
-    job = text.partition("  refresh-claims:\n")[2].partition("  sync-project:\n")[0]
     text.should contain "claim_changed: ${{ steps.respond.outputs.claim_changed }}"
     text.should contain "id: respond"
     text.should_not contain "needs.claim-or-release.result"
@@ -181,13 +178,5 @@ describe "contributor-process workflows" do
     project.should contain "needs.check-gates.outputs.statuses_checked == 'true'"
     project.should_not contain "needs.check-gates.result"
     project.should contain "needs.claim-or-release.outputs.claim_changed == 'true'"
-    text.should contain "released_issues: ${{ steps.sweep.outputs.released_issues }}"
-    job.should contain "RELEASED_ISSUES: ${{ needs.sweep-claims.outputs.released_issues }}"
-    job.should contain "needs: [claim-or-release, sweep-claims]"
-    job.should contain "needs.claim-or-release.outputs.claim_changed == 'true' || needs.sweep-claims.outputs.released_issues != ''"
-    job.should contain %(["assigned","unassigned","closed","reopened"])
-    job.should contain "statuses: write"
-    job.should contain "issues: read"
-    ContributorWorkflowsSpec.list_of_run_scripts(job).should eq [%('"$RUNNER_TEMP/contributor_process" refresh-claims')]
   end
 end

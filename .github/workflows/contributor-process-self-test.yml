@@ -100,16 +100,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" greet --dry-run'
       - name: Claim sweep over the open claimed issues (printed, not posted)
-        id: preview_sweep
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" sweep-claims --dry-run'
-
-      - name: Read the scheduled handoff and preview the issue checks
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASED_ISSUES: ${{ steps.preview_sweep.outputs.released_issues }}
-        run: '"$RUNNER_TEMP/contributor_process" refresh-claims --dry-run'
 
       - name: Check caller issue gates and claims without Amber policy files
         env:
