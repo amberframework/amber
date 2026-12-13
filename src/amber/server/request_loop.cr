@@ -24,6 +24,7 @@
 # an upgrade handler keeps no response buffer.
 
 require "http/server"
+require "../http_authority"
 require "./slot_response"
 require "./retirable_request_body"
 require "./http1_request_readers"
@@ -308,13 +309,16 @@ module Amber
             # RFC 9112 §5.1. The parser already charged the original bytes.
             authority = field.strip(" \t")
             unless authority.empty?
-              authority = normalized_authority(authority) || return false
+              authority = Amber::HTTPAuthority.normalized(authority) || return false
             end
           end
 
           target = request.resource
-          if target.starts_with?('/') || target == "*" || request.request_line_method == "CONNECT"
-            # CONNECT's authority-form target is not a URI scheme.
+          # RFC 9112 §3.2.3. The destination is independent of the Host
+          # field. It must be valid even when the target looks like a path.
+          is_connect = request.request_line_method == "CONNECT"
+          return false if is_connect && !Amber::HTTPAuthority.valid_connect_target?(target)
+          if is_connect || target.starts_with?('/') || target == "*"
             if field && authority
               return false if authority.empty?
               request.headers["Host"] = authority if authority.bytesize != field.bytesize
@@ -338,7 +342,7 @@ module Amber
               stop += 1_u32
             end
             return false if empty_host
-            authority = normalized_authority(rest.byte_slice(2_u32, stop - 2_u32)) || return false
+            authority = Amber::HTTPAuthority.normalized(rest.byte_slice(2_u32, stop - 2_u32)) || return false
           end
           parsed = URI.parse(target)
           scheme = parsed.scheme || return false
@@ -357,77 +361,6 @@ module Amber
           true
         rescue URI::Error
           false
-        end
-
-        # RFC 3986 §3.2.3 permits an empty port. Validate the original
-        # authority first so a trailing colon cannot hide a second port.
-        private def normalized_authority(field : String) : String?
-          field.rchop(':') if valid_authority?(field)
-        end
-
-        private def valid_authority?(field : String) : Bool
-          bytes = field.to_slice
-          if field.starts_with?('[')
-            last = (bytes.index(']'.ord.to_u8) || return false).to_u32
-            literal = field.byte_slice(1, last - 1_u32)
-            # Socket addresses allow a local zone identifier. URI literals do not.
-            return false if literal.includes?('%')
-            return false unless Socket::IPAddress.valid_v6?(literal) || ipv_future?(literal.to_slice)
-            port_start = last + 1_u32
-          else
-            port_start = (bytes.index(':'.ord.to_u8) || bytes.size).to_u32
-            return false unless registered_name?(bytes[0, port_start])
-          end
-          return true if port_start == bytes.size
-          return false unless bytes[port_start] == ':'.ord
-          valid_port?(bytes[(port_start + 1_u32)..])
-        end
-
-        private def valid_port?(port : Bytes) : Bool
-          # An empty port is valid and contributes no explicit number.
-          # The final multiply and add can reach 655359 before rejection.
-          number = 0_u32
-          port.each do |digit|
-            return false unless digit.unsafe_chr.ascii_number?
-            number = number * 10_u32 + (digit - '0'.ord.to_u8).to_u32
-            return false if number > UInt16::MAX
-          end
-          true
-        end
-
-        # RFC 3986 §3.2.2. Check percent triplets without decoding the
-        # authority or allocating a normalized copy of the name.
-        private def registered_name?(bytes : Bytes) : Bool
-          return false if bytes.empty?
-          index = 0_u32
-          while index < bytes.size
-            byte = bytes[index]
-            if byte == '%'.ord
-              return false if index + 2_u32 >= bytes.size
-              return false unless bytes[index + 1_u32].unsafe_chr.ascii_number?(16) && bytes[index + 2_u32].unsafe_chr.ascii_number?(16)
-              index += 3_u32
-            else
-              return false unless URI.unreserved?(byte) || URI.sub_delim?(byte)
-              index += 1_u32
-            end
-          end
-          true
-        end
-
-        # An IPvFuture literal has a hexadecimal version and a nonempty
-        # address. Percent encoding is confined to registered names.
-        private def ipv_future?(bytes : Bytes) : Bool
-          return false if bytes.size < 4
-          return false unless bytes[0] == 'v'.ord || bytes[0] == 'V'.ord
-          dot = (bytes.index('.'.ord.to_u8) || return false).to_u32
-          return false if dot < 2 || dot == bytes.size - 1
-          bytes[1_u32...dot].each do |byte|
-            return false unless byte.unsafe_chr.ascii_number?(16)
-          end
-          bytes[(dot + 1_u32)..].each do |byte|
-            return false unless URI.unreserved?(byte) || URI.sub_delim?(byte) || byte == ':'.ord
-          end
-          true
         end
 
         # RequestHeadIO handles outer SP and HTAB before numeric conversion.

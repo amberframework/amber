@@ -10,7 +10,11 @@ Check the wire Host count and syntax, then use the absolute request-target for t
 
 [RFC 9112 §3.2.2](https://www.rfc-editor.org/rfc/rfc9112.html#section-3.2.2) requires a Host field on HTTP/1.1 even for an absolute target. It also gives the target's authority precedence. A handler reading `headers["Host"]`, an exact Host constraint and `request.port` need to agree. Crystal initially treats the request-target as a path. Applying the parsed components to the request URI lets the route match just the path and lets the URL helper return the full address.
 
-[RFC 9110 §§4.2.1 and 4.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.1) require a nonempty host for HTTP and HTTPS. A non-HTTP absolute URI without an authority has an empty effective Host. Origin-form paths, the asterisk and CONNECT's authority-form target retain their existing handling.
+[RFC 9110 §§4.2.1 and 4.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.1) require a nonempty host for HTTP and HTTPS. A non-HTTP absolute URI without an authority has an empty effective Host. Origin-form paths and the asterisk retain their existing handling.
+
+An exact-host constraint can receive a request directly, including on Crystal versions that use the standard request processor. It checks one complete field using the same authority grammar and leaves the request untouched. A supplied empty port is equivalent to an omitted port.
+
+[CONNECT uses authority-form](https://www.rfc-editor.org/rfc/rfc9112.html#section-3.2.3). [RFC 9110 §9.3.6](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6) requires an explicit valid port in the destination. Amber accepts TCP service ports 1 through 65535. Port 0 is reserved in the [IANA service registry](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml). That destination policy is separate from the Host field's 0 through 65535 range. A valid Host cannot supply a missing destination port.
 
 ## Evidence
 

@@ -18,7 +18,7 @@ class RFC9112BoundariesTest < Minitest::Test
 
   def setup
     @root = Dir.mktmpdir
-    FileUtils.mkdir_p(%w[scripts docs spec/amber/server spec/amber/http2].map { |dir| file(dir) })
+    FileUtils.mkdir_p(%w[scripts docs spec/amber/server spec/amber/http2 spec/amber/router/constraints].map { |dir| file(dir) })
     original = File.read(File.expand_path("rfc_9112_boundaries.rb", __dir__))
     program, separator, table = original.partition("__END__\n")
     File.write(file(SCRIPT), program + separator + table.lines.first(2).join + ROW + "\n")

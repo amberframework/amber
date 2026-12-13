@@ -157,6 +157,42 @@ require "../../support/fragmented_request"
       end
     end
 
+    # RFC 9110 §9.3.6 and RFC 9112 §3.2.3. CONNECT has no default port.
+    context "CONNECT authority-form" do
+      {"example.test", "[::1]"}.each do |destination|
+        {"1", "443", "65535"}.each do |port|
+          it "accepts a CONNECT destination of #{destination}:#{port}" do
+            target = "#{destination}:#{port}"
+            raw = "CONNECT #{target} HTTP/1.1\r\nHost: #{target}\r\n\r\n"
+            calls = 0_u8
+            bytes = serve_request(raw) do |context|
+              calls += 1_u8
+              context.request.resource.should eq target
+              context.request.headers["Host"].should eq target
+            end
+            calls.should eq 1_u8
+            bytes.should start_with "HTTP/1.1 200 OK\r\n"
+          end
+        end
+
+        {"", ":", ":0", ":000", ":+1", ":-1", ":x", ":65536", ":80:", ":80/path", ":80?query"}.each do |suffix|
+          it "refuses an invalid CONNECT destination #{destination}#{suffix}" do
+            expect_refusal("CONNECT #{destination}#{suffix} HTTP/1.1\r\nHost: proxy.test:443\r\n\r\n")
+          end
+        end
+      end
+
+      {":443", "/", "*", "http://example.test:443/", "user@example.test:443", "::1:443"}.each do |target|
+        it "refuses an invalid CONNECT host or target form #{target}" do
+          expect_refusal("CONNECT #{target} HTTP/1.1\r\nHost: proxy.test:443\r\n\r\n")
+        end
+      end
+
+      it "requires a Host field even with a complete CONNECT destination" do
+        expect_refusal("CONNECT example.test:443 HTTP/1.1\r\n\r\n")
+      end
+    end
+
     # An absolute request target supplies its own authority even though
     # HTTP/1.1 still requires exactly one valid Host field on the wire.
     context "RFC 9112 §3.2.2 absolute-form authority" do

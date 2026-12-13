@@ -24,6 +24,35 @@ module Amber::Router::Constraints
         end
       end
 
+      # RFC 9110 §7.2 includes the URI port grammar, which allows zero digits.
+      {"example.test", "[::1]"}.each do |wire_host|
+        {"", ":", ":0", ":65535"}.each do |suffix|
+          it "matches a direct request for #{wire_host}#{suffix} without changing its fields" do
+            field = "#{wire_host}#{suffix}"
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+            hostname = wire_host == "[::1]" ? "::1" : wire_host
+            Host.new(hostname).matches?(request).should be_true
+            Host.new("elsewhere.test").matches?(request).should be_false
+            request.headers["Host"].should eq field
+          end
+        end
+
+        {"::", ":80:", ":65536", ":-1", ":nondecimal"}.each do |suffix|
+          it "refuses invalid direct authority #{wire_host}#{suffix}" do
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "#{wire_host}#{suffix}"})
+            hostname = wire_host == "[::1]" ? "::1" : wire_host
+            Host.new(hostname).matches?(request).should be_false
+          end
+        end
+      end
+
+      it "refuses repeated Host fields even when the first matches" do
+        headers = HTTP::Headers{"Host" => "example.test:"}
+        headers.add("Host", "example.test:")
+        request = HTTP::Request.new("GET", "/", headers)
+        Host.new("example.test").matches?(request).should be_false
+      end
+
       it "does not match when host differs" do
         constraint = Host.new("example.com")
         request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "other.com"})
