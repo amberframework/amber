@@ -28,7 +28,9 @@ end
 private def serve(frames : Bytes, max_message_bytes : Int) : Tuple(Array(String), Bytes)
   reply = IO::Memory.new
   io = IO::Stapled.new(IO::Memory.new(frames), reply)
-  session = HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(io, max_message_bytes, sync_close: false))
+  # Match Server::Handler. Amber keeps control payloads separate from
+  # the pending data message, including on Crystal 1.20.
+  session = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(io, max_message_bytes, sync_close: false))
   list_of_messages = [] of String
   session.on_message { |message| list_of_messages << message }
   session.run
@@ -97,6 +99,9 @@ module Amber::WebSockets
       messages, reply = serve(frames, 4_096)
 
       messages.should be_empty
+      # Each of the first four fragments is followed by a one-byte ping.
+      # The fifth fragment crosses the cap and immediately starts the close.
+      reply[0, 13].should eq Bytes[0x8a, 1, 0x70, 0x8a, 1, 0x70, 0x8a, 1, 0x70, 0x8a, 1, 0x70, 0x88]
       close_code(reply).should eq 1009
     end
   end
@@ -144,6 +149,28 @@ module Amber::WebSockets
   describe Decoders::BinaryDecoder do
     it "defaults its frame limit to the WebSocket ingress limit" do
       Decoders::BinaryDecoder.new.max_frame_bytes.should eq Amber.settings.params.max_websocket_message_bytes
+    end
+
+    context "just past the boundary: nine decoded bytes at the eight-byte cap" do
+      it "keeps the wire open for a format error and sends one 1009 close for the next byte" do
+        wire = IO::Memory.new
+        socket = HTTP::WebSocket.new(wire)
+        client = SmallBinarySocket.new(socket, create_context(HTTP::Request.new("GET", "/")))
+
+        # Both Base64 strings occupy 12 bytes. Only the second exceeds the
+        # decoded limit. The first has four bytes after its zero field count.
+        client.on_text_bytes("AAAAAAAAAAA=".to_slice)
+        socket.closed?.should be_false
+        wire.size.should eq 0
+
+        client.on_text_bytes("AAAAAAAAAAAA".to_slice)
+        socket.closed?.should be_true
+        close_code(wire.to_slice).should eq 1009_u16
+        # Two header bytes, two status bytes and the 15-byte close reason.
+        wire.size.should eq 19_u8
+        client.on_text_bytes("AAAAAAAAAAAA".to_slice)
+        wire.size.should eq 19_u8
+      end
     end
 
     it "closes the socket with 1009 when a message exceeds a smaller decoder limit" do
