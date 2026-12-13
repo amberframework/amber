@@ -4,16 +4,14 @@ require "uri"
 # Validates the original authority before extracting either the normalized
 # Host field or the exact hostname. See RFC 3986 §§3.2.2–3.2.3.
 module Amber::HTTPAuthority
-  extend self
-
   # Returns the validated field with an empty port omitted, or nil when invalid.
-  def normalized(field : String) : String?
+  def self.normalized(field : String) : String?
     field.rchop(':') if validated_host_end(field, destination: false)
   end
 
   # Extracts the exact hostname without brackets or a port. Direct router
   # calls and older HTTP processors supply the raw field to the constraint.
-  def hostname(field : String) : String?
+  def self.hostname(field : String) : String?
     stop = validated_host_end(field, destination: false) || return
     if field.starts_with?('[')
       field.byte_slice(1_u32, stop - 2_u32)
@@ -23,12 +21,12 @@ module Amber::HTTPAuthority
   end
 
   # Requires an explicit destination port for CONNECT (RFC 9110 §9.3.6).
-  def valid_connect_target?(target : String) : Bool
+  def self.valid_connect_target?(target : String) : Bool
     !!validated_host_end(target, destination: true)
   end
 
   # The offset includes both brackets of a validated IP literal.
-  private def validated_host_end(field : String, *, destination : Bool) : UInt32?
+  private def self.validated_host_end(field : String, *, destination : Bool) : UInt32?
     bytes = field.to_slice
     if field.starts_with?('[')
       last = (bytes.index(']'.ord.to_u8) || return).to_u32
@@ -50,7 +48,7 @@ module Amber::HTTPAuthority
     port_start
   end
 
-  private def valid_port?(port : Bytes, *, destination : Bool) : Bool
+  private def self.valid_port?(port : Bytes, *, destination : Bool) : Bool
     # Host permits an empty port or zero. CONNECT needs a TCP service port.
     # The final multiply and add can reach 655359 before rejection.
     number = 0_u32
@@ -64,7 +62,7 @@ module Amber::HTTPAuthority
 
   # RFC 3986 §3.2.2. Check percent triplets without decoding the
   # authority or allocating a normalized copy of the name.
-  private def registered_name?(bytes : Bytes) : Bool
+  private def self.registered_name?(bytes : Bytes) : Bool
     return false if bytes.empty?
     index = 0_u32
     while index < bytes.size
@@ -83,7 +81,7 @@ module Amber::HTTPAuthority
 
   # An IPvFuture literal has a hexadecimal version and a nonempty
   # address. Percent encoding is confined to registered names.
-  private def ipv_future?(bytes : Bytes) : Bool
+  private def self.ipv_future?(bytes : Bytes) : Bool
     return false if bytes.size < 4
     return false unless bytes[0] == 'v'.ord || bytes[0] == 'V'.ord
     dot = (bytes.index('.'.ord.to_u8) || return false).to_u32
