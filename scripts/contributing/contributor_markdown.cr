@@ -11,6 +11,11 @@ module Contributing
     # opening delimiter. Inside a span, backslashes are literal (GFM 6.1).
     private INLINE_TOKEN = /\\[\\\x60<]|\x60+|<!--|<\/?(?:pre|code|blockquote|q|kbd|samp|textarea|script|style|xmp|listing)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/i
 
+    # GFM 4.5 disallows a backtick in a backtick fence's info string.
+    # Use the same rule for paragraph interruption and fence entry so a
+    # rejected opener remains available to the inline span reader.
+    private FENCE_OPENING = /\A((?: {0,3}(?:[-+*]|[0-9]{1,9}[.)]) +)*) {0,3}(?:(\x60{3,})[^\x60]*|(~{3,}).*)\z/
+
     @list_of_example_tags = [] of String
     @inside_comment = false
     @fence = ""
@@ -143,12 +148,9 @@ module Contributing
 
     private def literal_block?(line : String, indentation : String, quoted_paragraph : Bool) : Bool
       return true if quoted_paragraph || line.blank? || line.matches?(/\A(?: {4}| {0,3}\t)/)
-      return false unless opening = line.match(/\A((?: {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*) {0,3}(`{3,}|~{3,})(.*)\z/)
-      marker = opening[2]
-      unless marker.starts_with?('`') && opening[3].includes?('`')
-        @fence = marker
-        @indentation = indentation + opening[1].gsub(/[^ \t]/, " ")
-      end
+      return false unless opening = line.match(FENCE_OPENING)
+      @fence = opening[2]? || opening[3]
+      @indentation = indentation + opening[1].gsub(/[^ \t]/, " ")
       true
     end
 
@@ -187,9 +189,10 @@ module Contributing
     end
 
     # Headings end their own block, so indentation on the next line can
-    # start a code block. The same holds for Setext underlines and breaks.
+    # start a code block. Standalone HTML comments have the same boundary,
+    # including when the closing delimiter is on a later line.
     private def single_line_block?(line : String) : Bool
-      @inside_comment || line.matches?(/\A(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4})* {0,3}(?:[#]{1,6}(?:[ \t]|\z)|(?:=+|-+|[*]{3,}|_{3,})[ \t]*\z)/)
+      @inside_comment || line.matches?(/\A(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4})* {0,3}(?:<!--|[#]{1,6}(?:[ \t]|\z)|(?:=+|-+|[*]{3,}|_{3,})[ \t]*\z)/)
     end
 
     # GFM 5.2 allows only a nonempty item numbered one to interrupt
@@ -201,7 +204,7 @@ module Contributing
     end
 
     private def starts_new_block?(line : String) : Bool
-      line.blank? || single_line_block?(line) || line.matches?(/\A(?: {4}| {0,3}(?:[>\t]|`{3,}|~{3,}|(?:[-+*]|[0-9]{1,9}[.)])[ \t]+))/)
+      line.blank? || single_line_block?(line) || line.matches?(FENCE_OPENING) || line.matches?(/\A(?: {4}| {0,3}(?:[>\t]|(?:[-+*]|[0-9]{1,9}[.)])[ \t]+))/)
     end
 
     # Indented content only starts a code block outside a paragraph (GFM 4.4).

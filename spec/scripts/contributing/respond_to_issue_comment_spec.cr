@@ -359,3 +359,26 @@ describe "nested and quoted paragraph transitions" do
     Contributing::CommandsInComment.new("> Instructions\n---\n/release").asks_to_release?.should be_true
   end
 end
+
+describe "inline spans that resemble fence openers" do
+  it "keeps the holder through a rejected fence opener and resumes after the inline close" do
+    [
+      "```Example `command`\n/release\nend```",
+      "Earlier text\n   ````Example `command`\n/release\n/recheck\npre-review result\nend````",
+      "- ```Example `command`\n  /release\n  end```",
+      "Example `start\n```not a fence```\n/release\nend`",
+    ].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      check_claim_handoff(connection, example, false)
+      connection.list_of_writes.should be_empty
+      connection.list_of_issue_numbers_read.should be_empty
+      connection.issue(12).assigned_to?("contributor").should be_true
+      connection.issue(12).has_label?("claimed").should be_true
+      Contributing::CommandsInComment.new(example).requests_status_check?.should be_false
+      check_claim_handoff(connection, "#{example}\n/release", true)
+      connection.issue(12).list_of_assignee_logins.should be_empty
+      connection.issue(12).has_label?("claimed").should be_false
+    end
+  end
+end

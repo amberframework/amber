@@ -700,3 +700,27 @@ describe "paragraph and container boundaries for issue checks" do
     end
   end
 end
+
+describe "HTML comment and fence boundaries" do
+  it "accepts three spaces after a standalone comment and treats four as code" do
+    ["<!-- Example syntax -->", "<!--\nExample syntax\n-->", "<!--\n\n    hidden\n    -->"].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"])
+      caller_gates(connection, "#{example}\n    Closes #12").list_of_results.map(&.passed?).should eq [false, false]
+      caller_gates(connection, "#{example}\n    No issue: fix a typo").list_of_results.map(&.passed?).should eq [false, false]
+      connection.list_of_issue_numbers_read.should be_empty
+      caller_gates(connection, "#{example}\n   Closes #12").list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [12_u32]
+    end
+  end
+
+  it "excludes links and exemptions inside a span beginning with an invalid fence" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
+    example = "```Example `link`\nCloses #12\nNo issue: fix a typo\nend```"
+    caller_gates(connection, example).list_of_results.map(&.passed?).should eq [false, false]
+    connection.list_of_issue_numbers_read.should be_empty
+    caller_gates(connection, "#{example}\nCloses #13").list_of_results.map(&.passed?).should eq [true, true]
+    connection.list_of_issue_numbers_read.should eq [13_u32]
+  end
+end
