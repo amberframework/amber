@@ -13,12 +13,24 @@ module Amber::WebSockets
     protected def heartbeat : Nil
       list_of_events << "heartbeat"
       super
+      list_of_events << "heartbeat_returned"
     end
   end
 end
 
+# A peer that stops accepting bytes while the local wire still appears open.
+# An already closed IO skips the protocol's close write altogether.
+private class FailedHeartbeatWire < IO::Memory
+  getter flush_attempts = 0_u8
+
+  def flush : Nil
+    @flush_attempts += 1_u8
+    raise IO::Error.new("heartbeat wire failed")
+  end
+end
+
 private def heartbeat_timing_socket(wire : IO::Memory) : Amber::WebSockets::HeartbeatTimingSocket
-  web_socket = HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(wire, 1024, sync_close: false))
+  web_socket = HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(wire, 1024_u16, sync_close: false))
   Amber::WebSockets::HeartbeatTimingSocket.new(web_socket, create_context(HTTP::Request.new("GET", "/")))
 end
 
@@ -53,16 +65,16 @@ module Amber
             socket.disconnect!
             socket.list_of_events.should eq ["disconnected"]
             size_after_close = wire.size
-            500.times do
+            500_u16.times do
               break if job.dead? && !peer.list_of_events.empty?
-              sleep 10.milliseconds
+              sleep 10_u8.milliseconds
             end
             job.dead?.should be_true
             socket.list_of_events.should eq ["disconnected"]
             wire.size.should eq size_after_close
             Amber::WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should be_false
             peer.list_of_events.first.should eq "heartbeat"
-            peer_wire.size.should be > 0
+            peer_wire.size.should be > 0_u8
             Amber::WebSockets::ClientSockets.client_sockets.has_key?(peer.id).should be_true
           ensure
             Amber.settings.websockets.heartbeat_interval_seconds = interval
@@ -73,7 +85,7 @@ module Amber
       end
 
       context "just past the boundary: the wire closes before the socket observes it" do
-        it "finishes the failed ping and close with one disconnect" do
+        it "returns normally after a write to an already closed wire" do
           interval = Amber.settings.websockets.heartbeat_interval_seconds
           Amber.settings.websockets.heartbeat_interval_seconds = 1
           wire = IO::Memory.new
@@ -83,13 +95,39 @@ module Amber
             Fiber.yield
             wire.close
             socket.socket.closed?.should be_false
-            500.times do
+            500_u16.times do
               break if job.dead?
-              sleep 10.milliseconds
+              sleep 10_u8.milliseconds
             end
             job.dead?.should be_true
-            socket.list_of_events.should eq ["heartbeat", "disconnected"]
+            socket.list_of_events.should eq ["heartbeat", "disconnected", "heartbeat_returned"]
             socket.socket.closed?.should be_true
+            wire.closed?.should be_true
+            Amber::WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should be_false
+          ensure
+            Amber.settings.websockets.heartbeat_interval_seconds = interval
+            Amber::WebSockets::ClientSockets.remove_client_socket(socket)
+          end
+        end
+
+        it "returns normally when the ping and close both fail to flush" do
+          interval = Amber.settings.websockets.heartbeat_interval_seconds
+          Amber.settings.websockets.heartbeat_interval_seconds = 1
+          wire = FailedHeartbeatWire.new
+          socket = heartbeat_timing_socket(wire)
+          begin
+            job = Amber::WebSockets::ClientSockets.add_client_socket(socket)
+            Fiber.yield
+            wire.flush_attempts.should eq 0_u8
+            socket.socket.closed?.should be_false
+            500_u16.times do
+              break if job.dead?
+              sleep 10_u8.milliseconds
+            end
+            job.dead?.should be_true
+            socket.list_of_events.should eq ["heartbeat", "disconnected", "heartbeat_returned"]
+            socket.socket.closed?.should be_true
+            wire.flush_attempts.should eq 2_u8
             wire.closed?.should be_true
             Amber::WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should be_false
           ensure
