@@ -11,6 +11,13 @@ test "$source_version" = "$shard_version"
 
 files=(README.md docs/README.md docs/getting-started.md docs/beta-installation.md docs/migration-guide.md RELEASE_NOTES_V2_BETA8.md)
 grep -F 'brew install amberframework/amber_cli/amber_cli' docs/beta-installation.md
+# Homebrew 7 loads formulae from non-official taps only after they are trusted,
+# so every install block taps both taps and trusts the three formulae first.
+for doc in README.md docs/beta-installation.md docs/migration-guide.md; do
+  grep -F 'brew tap crimson-knight/agent-crystal' "$doc"
+  grep -F 'brew tap amberframework/amber_cli' "$doc"
+  grep -F 'brew trust --formula crimson-knight/agent-crystal/agent-crystal amberframework/amber_cli/minecart amberframework/amber_cli/amber_cli' "$doc"
+done
 grep -F "version: ${shard_version}" docs/getting-started.md
 grep -F 'version=v2.0.22' docs/beta-installation.md
 grep -F 'git checkout v2.0.22' docs/beta-installation.md
@@ -26,7 +33,7 @@ fi
 # the script where the compiler on PATH is named crystal.
 "${CRYSTAL:-crystal}" eval 'require "./src/amber"; Amber::Server.start if ENV["AMBER_COMPILE_SERVER"]?'
 
-if grep -Ein 'crimson-knight/(amber|grant|gemma)|amberframework/amber-cli|brew tap amberframework/amber_cli|brew install amber-cli|brew install amber_cli|branch: v2-dev|docs\.amberframework\.org/amber' "${files[@]}"; then
+if grep -Ein 'crimson-knight/(amber|grant|gemma)|amberframework/amber-cli|brew install amber-cli|brew install amber_cli|branch: v2-dev|docs\.amberframework\.org/amber' "${files[@]}"; then
   echo "Amber beta docs contain a stale install or dependency instruction" >&2
   exit 1
 fi
