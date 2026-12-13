@@ -1,5 +1,33 @@
 require "../../spec_helper"
 
+# Build the envelope from the original protected bytes so a non-minimal
+# algorithm encoding is authenticated as received, as RFC 9052 requires.
+private def envelope_with_headers(protected_bytes : Bytes, labels : Array(UInt8), message : Amber::Schema::COSE::Encrypt0Message, sealed : Bytes) : Bytes
+  io = IO::Memory.new
+  io.write(Bytes[0xd0, 0x83])
+  Amber::Schema::CBOR.write_bytes(io, protected_bytes)
+  Amber::Schema::CBOR.write_head(io, 5_u8, labels.size.to_u64)
+  labels.each do |label|
+    io.write_byte(label)
+    if label == 5
+      Amber::Schema::CBOR.write_bytes(io, message.nonce.to_slice)
+    else
+      Amber::Schema::CBOR.write_bytes(io, message.key_id.to_slice)
+    end
+  end
+  Amber::Schema::CBOR.write_bytes(io, sealed)
+  io.to_slice
+end
+
+private def expect_invalid_encrypt0(wire : Bytes, local_provider : Amber::Schema::COSE::KeyProvider) : Nil
+  error = expect_raises(Amber::Schema::COSE::Error) do
+    Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider)
+  end
+  error.message.should eq("Encrypted request authentication failed")
+  error.code.should eq("invalid_cose")
+  error.http_status.should eq(400)
+end
+
 describe Amber::Schema::COSE do
   key = Bytes.new(32) { |index| (index + 1).to_u8 }
   provider = Amber::Schema::COSE::KeyProvider.new(key, "primary")
@@ -7,6 +35,87 @@ describe Amber::Schema::COSE do
     "name"  => JSON::Any.new("Amber"),
     "count" => JSON::Any.new(2_i64),
   }
+
+  context "at the boundary: RFC 9052 sections 3, 3.1 and 5.2" do
+    it "opens the tagged three-element empty message with either unprotected map order" do
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 3_u8), "k")
+      message = Amber::Schema::COSE.seal0(Bytes.empty, local_provider)
+      header = message.protected_bytes
+      header.should eq(Bytes[0xa1, 1, 0x18, 0x18])
+      message.ciphertext.size.should eq(16)
+      wire = message.to_bytes
+      wire[0, 2].should eq(Bytes[0xd0, 0x83])
+      wire.size.should eq(42)
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider).should eq(Bytes.empty)
+      reversed = envelope_with_headers(header, [5_u8, 4_u8], message, message.ciphertext)
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(reversed), local_provider).should eq(Bytes.empty)
+    end
+
+    it "authenticates the original 9-byte heads for the protected algorithm map" do
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 4_u8), "k")
+      # Use a fixed nonce for this single known input and fixture key.
+      message = Amber::Schema::COSE::Encrypt0Message.new("k", StaticArray(UInt8, 12).new(2_u8), Bytes.empty)
+      header = Bytes[0xbb, 0, 0, 0, 0, 0, 0, 0, 1, 0x1b, 0, 0, 0, 0, 0, 0, 0, 1, 0x1b, 0, 0, 0, 0, 0, 0, 0, 24]
+      header.size.should eq(27)
+      aad = IO::Memory.new
+      aad.write_byte(0x83_u8)
+      Amber::Schema::CBOR.write_text(aad, "Encrypt0")
+      Amber::Schema::CBOR.write_bytes(aad, header)
+      Amber::Schema::CBOR.write_bytes(aad, Bytes.empty)
+      sealed = Amber::Schema::COSE::ChaCha20Poly1305.seal(local_provider.current_key, message.nonce.to_slice, "x".to_slice, aad.to_slice)
+      wire = envelope_with_headers(header, [4_u8, 5_u8], message, sealed)
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider).should eq("x".to_slice)
+      expect_invalid_encrypt0(envelope_with_headers(message.protected_bytes, [4_u8, 5_u8], message, sealed), local_provider)
+    end
+
+    it "retains the 64-byte ID and its message across the 65th byte and a key addition" do
+      first = "a" * 64
+      second = first + "b"
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 1_u8), first)
+      other = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 2_u8), second)
+      before = Amber::Schema::COSE.encrypt0("a".to_slice, local_provider)
+      after = Amber::Schema::COSE.encrypt0("b".to_slice, other)
+      before.size.should eq(107)
+      after.size.should eq(108)
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(before), local_provider).should eq("a".to_slice)
+      expect_invalid_encrypt0(after, local_provider)
+      local_provider.add(second, other.current_key)
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(after), local_provider).should eq("b".to_slice)
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(before), local_provider).should eq("a".to_slice)
+    end
+  end
+
+  context "just past the boundary: incomplete or ambiguous Encrypt0 headers" do
+    it "refuses an empty key ID before sealing" do
+      error = expect_raises(ArgumentError) { Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 4_u8), "") }
+      error.message.should eq("COSE key id cannot be empty")
+    end
+
+    it "rejects missing, duplicate and extra labels, missing and overlong protected bytes" do
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 4_u8), "k")
+      message = Amber::Schema::COSE.seal0(Bytes.empty, local_provider)
+      {[4_u8], [5_u8], [4_u8, 5_u8, 4_u8], [4_u8, 5_u8, 6_u8]}.each do |labels|
+        expect_invalid_encrypt0(envelope_with_headers(message.protected_bytes, labels, message, message.ciphertext), local_provider)
+      end
+      {Bytes.empty, Bytes.new(257, 0_u8)}.each do |header|
+        expect_invalid_encrypt0(envelope_with_headers(header, [4_u8, 5_u8], message, message.ciphertext), local_provider)
+      end
+    end
+
+    it "rejects an absent body, an untagged array, tag 17, and arrays of two or four" do
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 5_u8), "k")
+      wire = Amber::Schema::COSE.encrypt0(Bytes.empty, local_provider)
+      expect_invalid_encrypt0(Bytes.empty, local_provider)
+      expect_invalid_encrypt0(wire[1..], local_provider)
+      { {0xd1_u8, 0x83_u8}, {0xd0_u8, 0x82_u8}, {0xd0_u8, 0x84_u8} }.each do |tag, array|
+        malformed = wire.dup
+        malformed[0] = tag
+        malformed[1] = array
+        expect_invalid_encrypt0(malformed, local_provider)
+      end
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider).should eq(Bytes.empty)
+    end
+  end
 
   it "round-trips authenticated CBOR in a tagged COSE Encrypt0 message" do
     plaintext = Amber::Schema::CBOR.encode(data)
