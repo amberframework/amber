@@ -9,6 +9,30 @@ module Amber::Support
     # RFC 4632 §3.1 and RFC 4291 §2.3 define the address widths.
     # Amber applies its trust policy only when the list is installed.
     describe ".parse?" do
+      it "accepts single IPv4 and IPv6 addresses" do
+        TrustedProxyNetwork.parse?("127.0.0.1").should_not be_nil
+        TrustedProxyNetwork.parse?("::1").should_not be_nil
+      end
+
+      it "accepts CIDR blocks" do
+        TrustedProxyNetwork.parse?("10.0.0.0/8").should_not be_nil
+        TrustedProxyNetwork.parse?("fd00::/8").should_not be_nil
+        TrustedProxyNetwork.parse?("0.0.0.0/0").should_not be_nil
+      end
+
+      it "rejects text that is not an address or CIDR block" do
+        TrustedProxyNetwork.parse?("localhost").should be_nil
+        TrustedProxyNetwork.parse?("10.0.0.0/33").should be_nil
+        TrustedProxyNetwork.parse?("::1/129").should be_nil
+        TrustedProxyNetwork.parse?("10.0.0.0/x").should be_nil
+        TrustedProxyNetwork.parse?("").should be_nil
+      end
+
+      it "refuses a scoped IPv6 address, whose zone a peer comparison cannot check" do
+        TrustedProxyNetwork.parse?("fe80::1%en0").should be_nil
+        TrustedProxyNetwork.parse?("fe80::%en0/64").should be_nil
+      end
+
       context "at the boundary: prefix lengths" do
         it "matches exactly the stated family and host at the limits" do
           TrustedProxyNetwork.parse("10.0.0.0/0").includes?(ip("255.255.255.255")).should be_true
@@ -40,30 +64,6 @@ module Amber::Support
             error.message.should eq "server.trusted_proxies entry #{entry.inspect} is not an IP address or CIDR block"
           end
         end
-      end
-
-      it "accepts single IPv4 and IPv6 addresses" do
-        TrustedProxyNetwork.parse?("127.0.0.1").should_not be_nil
-        TrustedProxyNetwork.parse?("::1").should_not be_nil
-      end
-
-      it "accepts CIDR blocks" do
-        TrustedProxyNetwork.parse?("10.0.0.0/8").should_not be_nil
-        TrustedProxyNetwork.parse?("fd00::/8").should_not be_nil
-        TrustedProxyNetwork.parse?("0.0.0.0/0").should_not be_nil
-      end
-
-      it "rejects text that is not an address or CIDR block" do
-        TrustedProxyNetwork.parse?("localhost").should be_nil
-        TrustedProxyNetwork.parse?("10.0.0.0/33").should be_nil
-        TrustedProxyNetwork.parse?("::1/129").should be_nil
-        TrustedProxyNetwork.parse?("10.0.0.0/x").should be_nil
-        TrustedProxyNetwork.parse?("").should be_nil
-      end
-
-      it "refuses a scoped IPv6 address, whose zone a peer comparison cannot check" do
-        TrustedProxyNetwork.parse?("fe80::1%en0").should be_nil
-        TrustedProxyNetwork.parse?("fe80::%en0/64").should be_nil
       end
     end
 
