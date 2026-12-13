@@ -25,7 +25,7 @@ module Amber::Configuration
         it "refuses ALLOWALL and keeps the last accepted setting" do
           config = SecurityHeadersConfig.new
           config.frame_options = "SAMEORIGIN"
-          ["ALLOWALL", "DEN", "SAMEORIGINX", " ", "DENY, SAMEORIGIN", "ALLOW-FROM"].each do |value|
+          ["DÉNY", "DEN\xFF", "ALLOWALL", "DEN", "SAMEORIGINX", " ", "DENY, SAMEORIGIN", "ALLOW-FROM"].each do |value|
             failure = expect_raises(Amber::Exceptions::ConfigurationError) do
               config.frame_options = value
             end
@@ -182,6 +182,13 @@ module Amber::Configuration
       end
 
       context "just past the boundary: invalid frame_options" do
+        it "rejects a non-ASCII framing policy in YAML" do
+          failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+            SecurityHeadersConfig.from_yaml(%(frame_options: "DÉNY"))
+          end
+          failure.message.should eq "Configuration errors:\n  - security_headers.frame_options must be DENY, SAMEORIGIN or empty"
+        end
+
         it "reports the exact setting when YAML supplies an unknown policy" do
           failure = expect_raises(Amber::Exceptions::ConfigurationError) do
             SecurityHeadersConfig.from_yaml(%(frame_options: "ALLOWALL"))
