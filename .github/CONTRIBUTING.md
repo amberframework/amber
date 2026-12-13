@@ -175,7 +175,7 @@ cache-mode: none
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@a05c57ab5f47ab5f1faeabd23cba876a9fa3e7ef
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@18bb7b4769a3b63cdbf56a0fbcc85842586c7de3
     with: {default_branch: main}
 ```
 
@@ -193,7 +193,7 @@ cache-mode: none
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@a05c57ab5f47ab5f1faeabd23cba876a9fa3e7ef
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@18bb7b4769a3b63cdbf56a0fbcc85842586c7de3
     with: {default_branch: main}
 ```
 
