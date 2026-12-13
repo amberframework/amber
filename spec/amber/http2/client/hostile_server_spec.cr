@@ -322,3 +322,149 @@ describe "HTTP/2 client retry and PING boundaries" do
     end
   end
 end
+
+describe "HTTP/2 client field limits" do
+  it "forwards only te trailers and uses Host as the authority (§8.2.2)" do
+    observed = Channel(Array(HPACK::Header)).new(2)
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      while request = peer.next_request
+        observed.send(request.list_of_headers)
+        peer.respond(request.stream_id)
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      headers = HTTP::Headers{"Host" => "example.test", "TE" => "trailers"}
+      client.get("/valid", headers).status_code.should eq 200
+      accepted = observed.receive
+      accepted.find { |field| field.name == ":authority" }.try(&.value).should eq "example.test"
+      accepted.find { |field| field.name == "te" }.try(&.value).should eq "trailers"
+      accepted.find { |field| field.name == "host" }.should be_nil
+      dropped = HTTP::Headers{"TE" => "gzip", "Connection" => "close", "Transfer-Encoding" => "chunked"}
+      client.get("/drop", dropped).status_code.should eq 200
+      sent = observed.receive
+      {"te", "connection", "transfer-encoding"}.each do |field_name|
+        sent.find { |field| field.name == field_name }.should be_nil
+      end
+    ensure
+      client.close
+      server.close
+    end
+  end
+
+  it "accepts exactly 65,536 header-list bytes and refuses the next byte (§10.5.1)" do
+    server = HTTP2HostileServer.new do |peer, _index|
+      peer.send_settings
+      while request = peer.next_request
+        # :status 200 costs 42 and x costs 33 before its value.
+        fields = [HPACK::Header.new(":status", "200")]
+        case request.path
+        when "/edge"
+          fields << HPACK::Header.new("x", "a" * 65_461)
+        when "/past"
+          fields << HPACK::Header.new("x", "a" * 65_462)
+        end
+        peer.respond_with_header_list(request.stream_id, fields)
+      end
+    end
+    client = h2c_client(server.port)
+    begin
+      client.get("/status").status_code.should eq 200
+      client.get("/edge").headers["x"].bytesize.should eq 65_461
+      error = expect_raises(Amber::HTTP2::Client::StreamResetError, "HTTP/2 stream 5 was reset with EnhanceYourCalm") do
+        client.get("/past")
+      end
+      error.error_code.should eq H2::ErrorCode::EnhanceYourCalm
+      client.get("/after").status_code.should eq 200
+    ensure
+      client.close
+      server.close
+    end
+  end
+end
+
+describe "RFC 9113 §5.1.2 client stream admission" do
+  it "holds request 101 until the first of 100 streams finishes before SETTINGS" do
+    full = Channel(Nil).new(1)
+    release = Channel(Nil).new(1)
+    server = HTTP2HostileServer.new do |peer, _index|
+      # Withhold both server SETTINGS and its ACK until 100 requests have
+      # arrived. A SETTINGS ACK alone cannot be the server's first frame.
+      requests = [] of HTTP2HostileServer::Request
+      while frame = peer.next_frame
+        next if frame.is_a?(H2::SettingsFrame)
+        if request = peer.take_request(frame)
+          requests << request
+          break if requests.size == 100
+        end
+      end
+      full.send(nil)
+      release.receive
+      peer.send_settings([H2::Setting.new(H2::SettingId::MaxConcurrentStreams, 100_u32)])
+      peer.write_frame(H2::SettingsFrame.new(ack: true))
+      requests.each { |request| peer.respond(request.stream_id, body: "ok #{request.path}") }
+      answer_every_request(peer)
+    end
+    client = h2c_client(server.port)
+    replies = Channel(Array(String)).new(1)
+    begin
+      spawn(name: "101 requests before peer settings") { replies.send(get_concurrently(client, 101)) }
+      select
+      when full.receive
+      when timeout(5.seconds)
+        fail "the server never received 100 request headers"
+      end
+      connection = client.@connection_lock.synchronize { client.@connection } || fail("missing client connection")
+      deadline = Time.instant + 3.seconds
+      until connection.@lock.synchronize { connection.@list_of_slot_waiters.size == 1 }
+        fail "request 101 did not wait for a slot" if Time.instant > deadline
+        sleep 1.millisecond
+      end
+      connection.@lock.synchronize { connection.@core.open_stream_count }.should eq 100
+      connection.@lock.synchronize { connection.@core.peer_max_concurrent_streams }.should be_nil
+      release.send(nil)
+      replies.receive.should eq (1..101).map { |number| "ok /#{number}" }
+      connection.@lock.synchronize { connection.@list_of_slot_waiters.empty? }.should be_true
+      connection.@lock.synchronize { connection.@core.open_stream_count }.should eq 0
+    ensure
+      select
+      when release.send(nil)
+      else
+      end
+      client.close
+      server.close
+    end
+  end
+
+  it "removes a timed-out waiter at a peer limit of zero" do
+    server = HTTP2HostileServer.new do |peer, _index|
+      # The first request has already left the client when the limit
+      # becomes zero. The next one must wait without opening a stream.
+      while frame = peer.next_frame
+        next if frame.is_a?(H2::SettingsFrame)
+        if request = peer.take_request(frame)
+          peer.send_settings([H2::Setting.new(H2::SettingId::MaxConcurrentStreams, 0_u32)])
+          peer.write_frame(H2::SettingsFrame.new(ack: true))
+          peer.respond(request.stream_id, body: "first")
+          break
+        end
+      end
+      answer_every_request(peer)
+    end
+    client = h2c_client(server.port)
+    begin
+      client.get("/first").body.should eq "first"
+      connection = client.@connection_lock.synchronize { client.@connection } || fail("missing client connection")
+      connection.@lock.synchronize { connection.@core.peer_max_concurrent_streams }.should eq 0
+      client.read_timeout = 200.milliseconds
+      message = "No HTTP/2 stream became free within the read timeout of #{client.read_timeout}"
+      expect_raises(Amber::HTTP2::Client::TimeoutError, message) { client.get("/wait") }
+      connection.@lock.synchronize { connection.@list_of_slot_waiters.empty? }.should be_true
+      connection.@lock.synchronize { connection.@core.open_stream_count }.should eq 0
+    ensure
+      client.close
+      server.close
+    end
+  end
+end

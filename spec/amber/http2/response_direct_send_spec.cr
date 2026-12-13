@@ -34,6 +34,10 @@ module ResponseDirectSendSpec
   # The 8-byte PING a spec queues in the core as another fiber would.
   QUEUED_PING_OPAQUE = "m3m3m3m3"
 
+  # Coordinate the two writes on either side of the queue threshold.
+  class_getter queue_step = Channel(Nil).new(1)
+  class_getter queue_release = Channel(Nil).new(1)
+
   # Lets the handler of "/hold" write its response.
   class_getter held_request_release = Channel(Nil).new(1)
   # What the handler of "/late" was told when it wrote after its response
@@ -70,6 +74,16 @@ module ResponseDirectSendSpec
       path = context.request.path
       ResponseDirectSendSpec.held_request_release.receive if path == "/hold"
       case path
+      when "/queue-threshold"
+        context.response.write(Bytes.new(262_143, 0x61_u8))
+        context.response.flush
+        ResponseDirectSendSpec.queue_step.send(nil)
+        ResponseDirectSendSpec.queue_release.receive
+        context.response.write("b".to_slice)
+        context.response.flush
+        ResponseDirectSendSpec.queue_step.send(nil)
+        context.response.write("c".to_slice)
+        context.response.flush
       when "/large"
         context.response.write(Bytes.new(LARGE_BODY_SIZE, 'l'.ord.to_u8))
       when "/late"
@@ -890,5 +904,91 @@ describe Amber::HTTP2::ServeConnection do
         end
       end
     {% end %}
+  end
+end
+
+describe "HTTP/2 outbound queue credit (RFC 9113 §10.5)" do
+  it "holds the next payload at 262,144 bytes and wakes the right stream on drain" do
+    ResponseDirectSendSpec.with_gated_connection do |client, socket, connection|
+      ResponseDirectSendSpec.hold_writer_on_ping_acknowledgment(client, socket)
+      connection.@lock.synchronize { connection.@queued_bytesize }.should eq 0
+      client.send_window_update(0, 1_048_576)
+      stream_id = client.send_request("POST", "/queue-threshold", sends_body_later: true)
+      client.send_window_update(stream_id, 1_048_576)
+      begin
+        select
+        when ResponseDirectSendSpec.queue_step.receive
+        when timeout(5.seconds)
+          fail "the sender stopped below the high-water mark"
+        end
+        connection.@lock.synchronize { connection.@queued_bytesize }.should eq 262_143
+        connection.@lock.synchronize { connection.@list_of_streams_waiting_for_queue.empty? }.should be_true
+        ResponseDirectSendSpec.queue_release.send(nil)
+        select
+        when ResponseDirectSendSpec.queue_step.receive
+        when timeout(5.seconds)
+          fail "the byte at the high-water mark was never queued"
+        end
+        ResponseDirectSendSpec.wait_until do
+          connection.@lock.synchronize { connection.@list_of_streams_waiting_for_queue.size == 1 }
+        end.should be_true
+        connection.@lock.synchronize { connection.@queued_bytesize }.should eq 262_144
+        connection.@lock.synchronize { connection.@list_of_streams_waiting_for_queue.first.id }.should eq stream_id
+        socket.release_held_write
+        result = client.response(stream_id)
+        result.status.should eq 200
+        result.body.size.should eq 262_145
+        result.body.to_slice[262_143, 2].should eq "bc".to_slice
+        client.send_body(stream_id, Bytes.empty)
+        ResponseDirectSendSpec.wait_until { ResponseDirectSendSpec.idle?(connection) }.should be_true
+        connection.@lock.synchronize { connection.@queued_bytesize }.should eq 0
+        connection.@lock.synchronize { connection.@list_of_streams_waiting_for_queue.empty? }.should be_true
+      ensure
+        socket.let_any_held_write_go
+      end
+    end
+  end
+end
+
+describe "The HTTP/2 unread answer budget (RFC 9113 §10.5)" do
+  # The control frame count is a separate, shorter-lived limit. Model
+  # elapsed policy windows in memory without waiting on a socket.
+  it "allows exactly a MiB of pending answers and stops at one byte over" do
+    policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
+    policy.limits.max_outbound_queue_bytes.should eq 1_048_576
+    settings = H2::SettingsFrame.new([] of H2::Setting).to_slice(max_frame_size: 16_384)
+    ping = H2::PingFrame.new(1_u64, ack: false).to_slice(max_frame_size: 16_384)
+    {true, false}.each do |exact|
+      core = H2::Connection.new(:server, policy.limits)
+      core.receive_data(H2::PREFACE + settings)
+      core.data_to_send
+      core.outbound_bytes.should eq 0
+      # 15 nine-byte SETTINGS ACKs align 61,673 seventeen-byte replies
+      # with the exact limit. 61,681 replies alone cost 1,048,577 bytes.
+      15.times { core.receive_data(settings) } if exact
+      count = exact ? 61_673_u16 : 61_681_u16
+      (count - 1).times do |i|
+        core.tick((i.to_i64 * 20).milliseconds) if i % 500 == 0
+        core.receive_data(ping) do |event|
+          fail "unexpected event before the last reply: #{event}" unless event.is_a?(H2::PingReceived)
+        end
+      end
+      core.closed?.should be_false
+      core.outbound_bytes.should eq(exact ? 1_048_559 : 1_048_560)
+      events = core.receive_data(ping)
+      if exact
+        events.size.should eq 1
+        events.first.should be_a(H2::PingReceived)
+        core.outbound_bytes.should eq 1_048_576
+        core.closed?.should be_false
+        core.data_to_send.size.should eq 1_048_576
+        core.outbound_bytes.should eq 0
+      else
+        ended = events.last.as?(H2::ConnectionTerminated) || fail("missing connection error")
+        ended.error_code.should eq H2::ErrorCode::EnhanceYourCalm
+        String.new(ended.additional_data).should eq "The peer left 1048577 bytes of answers unread"
+        core.closed?.should be_true
+      end
+    end
   end
 end
