@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 2.0.0-beta.22 (2026-12-13)
+
+Amber 2.0.0-beta.22 binds signed and encrypted cookies to their names, adds
+a session lifetime and sign-out that ends every copy of a session, and adds
+boundary contracts. HTTP handling follows RFC 9110 more closely: HEAD
+responses carry no body, header names that differ by `_` and `-` stay
+separate fields, the HTTP/1.1 client reads past interim 1xx responses, a
+failed request body stays failed and closes its connection, and a WebSocket
+handshake must be a bodyless GET. Paths with empty or dot segments match no
+route, and form bodies split pairs only on `&`. Existing sessions end at
+the upgrade (see "Upgrade notes"). It moves to Mica 0.10.4, Grant 0.31.3
+and asset_pipeline 0.44.1; Beryl 0.2.10 and crystal-mysql 0.21.1 stay as
+they were in beta.21. Notes: `RELEASE_NOTES_V2_BETA22.md`.
 
 ### Added
 
@@ -75,6 +87,27 @@
 
 ### Fixed
 
+- A response to HEAD carries no body, error pages included, and reports the
+  Content-Length its GET reports (RFC 9110 section 9.3.2). The 404 page and
+  the development exception page name a HEAD request as GET, so they equal
+  GET's (#1844).
+- Header names compare by ASCII letter case only (RFC 9110 section 5.1):
+  `X_Forwarded_For` and `X-Forwarded-For` stay separate fields, and
+  `Content_Length` or `Transfer_Encoding` no longer frames a request body.
+  This holds for every `HTTP::Headers` in an app that requires Amber.
+  Upgrade note: code that read a header by its `_` spelling while the
+  client sent `-` (or the reverse) uses the spelling sent (#1843).
+- A request body whose read failed stays failed: every later read raises the
+  first error again, and the server closes the connection after that
+  request; an upgrade handler never runs after a failed body. The
+  HTTP/1.1 client body follows the same rule (#1635).
+- `Amber::HTTP2::Client` over HTTP/1.1 reads past interim 1xx responses
+  (other than 101) to the final response (RFC 9110 section 15.2), and
+  raises `InvalidResponseError` after more than
+  `HTTP1Session::MAX_INTERIM_RESPONSES` (5) of them (#1845).
+- A WebSocket handshake over HTTP/1.1 that is not a GET, or that declares a
+  request body, is answered `400 Bad Request` and never upgraded (RFC 6455
+  section 4.2.1) (#1633).
 - `Amber::Pipe::Static` answers `400 Bad Request` with
   `Cache-Control: no-store` to a GET or HEAD whose percent-decoded path holds
   a NUL byte or is not valid UTF-8 (`/app.js%00`, `/%C0%80`), in place of any
@@ -98,6 +131,17 @@
   path before that line.
 
 ### Changes
+
+- **Mica 0.10.4, Grant 0.31.3 and asset_pipeline 0.44.1.** Mica 0.10.4 lets
+  `crystal docs` build again for every program that requires `mica/hpack`
+  and adds two HTTP/2 core methods for WebSocket servers. Grant 0.31.3 and
+  asset_pipeline 0.44.1 change only their Mica pin. Upgrade note: an app
+  that lists `mica` moves it to 0.10.4, an app that lists `grant` moves it
+  to 0.31.3, and an app on asset_pipeline moves it to 0.44.1.
+- Specs hold the router, the multipart parser and a whole request through
+  the pipeline to ceilings of bytes allocated per call (#1695), and
+  `docs/rfc-map.md` maps each HTTP feature to the RFC sections it
+  implements and the specs that check it (#1851).
 
 - **A path with an empty or dot segment no longer matches a route without
   one.** `//admin`, `/admin//`, `/./admin`, `/admin/x/..` and their
