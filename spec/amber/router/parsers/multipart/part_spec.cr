@@ -14,6 +14,24 @@ module Amber::Router::Parsers::Multipart
         part.body.gets_to_end.should eq "x"
       end
 
+      context "at the boundary: unquoted tokens (RFC 9110 section 5.6.2)" do
+        it "accepts every tchar punctuation mark and both endpoints of each letter and digit range" do
+          token = %q(09AZaz!#$%&'*+-.^_`|~)
+          headers = HTTP::Headers{"Content-Disposition" => "form-data; name=#{token}"}
+          Part.new(headers, IO::Memory.new).name.should eq token
+        end
+      end
+
+      context "just past the boundary: non-token octets" do
+        it "rejects adjacent separators and non-ASCII text outside quotes" do
+          ["(", ")", ",", "/", ":", "@", "[", "]", "{", "}", "é"].each do |separator|
+            headers = HTTP::Headers{"Content-Disposition" => "form-data; name=a#{separator}b"}
+            error = expect_raises(HTTP::FormData::Error) { Part.new(headers, IO::Memory.new) }
+            error.message.should eq "Invalid Content-Disposition: malformed parameter"
+          end
+        end
+      end
+
       context "at the boundary: absent size and the UInt64 endpoints" do
         it "keeps an omitted size distinct from zero" do
           headers = HTTP::Headers{"Content-Disposition" => "form-data; name=x"}

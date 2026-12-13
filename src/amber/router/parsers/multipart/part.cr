@@ -93,11 +93,28 @@ module Amber::Router::Parsers::Multipart
       end
     end
 
+    # RFC 9110 section 5.6.2. Crystal 1.20 lacks HTTP.valid_token?.
+    # Check ASCII bytes so a non-ASCII character cannot match a letter.
+    private def token?(value : String) : Bool
+      return false if value.empty?
+      value.each_byte do |byte|
+        case byte
+        when 48..57, 65..90, 97..122
+          # DIGIT or ALPHA
+        when 33, 35..39, 42, 43, 45, 46, 94..96, 124, 126
+          # The remaining tchar punctuation.
+        else
+          return false
+        end
+      end
+      true
+    end
+
     private def parameter(part : String) : {String, String}
       attribute, separator, raw = part.partition('=')
       key = attribute.strip(" \t")
       value = raw.strip(" \t")
-      if separator.empty? || !HTTP.valid_token?(key)
+      if separator.empty? || !token?(key)
         raise HTTP::FormData::Error.new(MALFORMED)
       end
       if value.starts_with?('"')
@@ -105,7 +122,7 @@ module Amber::Router::Parsers::Multipart
           raise HTTP::FormData::Error.new(MALFORMED)
         end
         value = HTTP.dequote_string(value.byte_slice(1, value.bytesize - 2))
-      elsif !HTTP.valid_token?(value)
+      elsif !token?(value)
         raise HTTP::FormData::Error.new(MALFORMED)
       end
       {key.downcase, value}
