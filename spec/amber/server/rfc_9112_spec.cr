@@ -1164,5 +1164,57 @@ require "../../support/fragmented_request"
         reaper.connection_count.should eq 0
       end
     end
+
+    # RFC 9112 §3.2.4 reserves the entire asterisk target for server-wide OPTIONS.
+    context "at the boundary: the wire method is OPTIONS" do
+      it "dispatches a server-wide OPTIONS request once with the original asterisk" do
+        calls = 0_u8
+        bytes = serve_request("OPTIONS * HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n" + NEXT_REQUEST) do |context|
+          calls.should eq 0_u8
+          context.request.request_line_method.should eq "OPTIONS"
+          context.request.resource.should eq "*"
+          calls += 1_u8
+        end
+        calls.should eq 1_u8
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+      end
+
+      it "retains the asterisk inside an ordinary origin path" do
+        calls = 0_u8
+        serve_request("GET /* HTTP/1.1\r\nHost: x\r\n\r\n") do |context|
+          context.request.resource.should eq "/*"
+          calls += 1_u8
+        end
+        calls.should eq 1_u8
+      end
+    end
+
+    context "just past the boundary: the asterisk lacks the exact OPTIONS method" do
+      {"GET", "POST", "options", "OPTIONSX", "CONNECT"}.each do |wire_method|
+        it "refuses a server-wide asterisk for #{wire_method} before dispatch" do
+          calls = 0_u8
+          bytes = serve_request("#{wire_method} * HTTP/1.1\r\nHost: x\r\n\r\n" + NEXT_REQUEST) { calls += 1_u8 }
+          calls.should eq 0_u8
+          bytes.bytesize.should eq 109_u8
+          bytes.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n400 Bad Request\n"
+        end
+      end
+
+      it "refuses a HEAD asterisk with the same length and an empty response body" do
+        calls = 0_u8
+        bytes = serve_request("HEAD * HTTP/1.1\r\nHost: x\r\n\r\n" + NEXT_REQUEST) { calls += 1_u8 }
+        calls.should eq 0_u8
+        bytes.bytesize.should eq 93_u8
+        bytes.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n"
+      end
+
+      it "refuses an asterisk without a method" do
+        expect_refusal(" * HTTP/1.1\r\nHost: x\r\n\r\n")
+      end
+
+      it "refuses OPTIONS without a target" do
+        expect_refusal("OPTIONS  HTTP/1.1\r\nHost: x\r\n\r\n")
+      end
+    end
   end
 {% end %}

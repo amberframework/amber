@@ -269,7 +269,7 @@ module Amber
         # RFC 9112 §6.3 item 1 applies even when Crystal returns a status
         # or raises before a Request exists. Match the exact wire method,
         # including its separator, before the parser consumes the line.
-        private def read_request(io : IO) : {HTTP::Request | HTTP::Status | Nil, Bool}
+        private def read_request(io : RequestHeadIO) : {HTTP::Request | HTTP::Status | Nil, Bool}
           prefix = "HEAD ".to_slice
           if bytes = io.peek
             return {nil, false} if bytes.empty?
@@ -294,7 +294,7 @@ module Amber
           HTTP::Status::BAD_REQUEST
         end
 
-        private def request_from(io : IO) : HTTP::Request | HTTP::Status | Nil
+        private def request_from(io : RequestHeadIO) : HTTP::Request | HTTP::Status | Nil
           HTTP::Request.from_io(io, max_request_line_size: max_request_line_size, max_headers_size: max_headers_size)
         end
 
@@ -314,9 +314,10 @@ module Amber
           end
 
           target = request.resource
-          # RFC 9112 §3.2.3. The destination is independent of the Host
-          # field. It must be valid even when the target looks like a path.
-          is_connect = request.request_line_method == "CONNECT"
+          # RFC 9112 §§3.2.3–3.2.4 constrain the target by the original wire method.
+          wire_method = request.request_line_method
+          return false if target == "*" && wire_method != "OPTIONS"
+          is_connect = wire_method == "CONNECT"
           return false if is_connect && !Amber::HTTPAuthority.valid_connect_target?(target)
           if is_connect || target.starts_with?('/') || target == "*"
             if field && authority

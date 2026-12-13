@@ -759,23 +759,38 @@ require "../../support/slot_fuzz_records"
     end
 
     it "allocates, with request slots off, within 512 bytes per request of stdlib's processor" do
-      requests = 2_000
+      requests = 2_000_u16
+      calls = 0_u16
       input = "GET / HTTP/1.1\r\nHost: a\r\n\r\n" * requests
-      handler = HTTP::Handler::HandlerProc.new { |context| context.response.print "ok" }
+      handler = HTTP::Handler::HandlerProc.new do |context|
+        calls += 1_u16
+        context.response.print "ok"
+      end
       # The least of five runs, so an allocation elsewhere in the process
       # (an idle server fiber, another thread) does not count.
-      measure = ->(processor : HTTP::Server::RequestProcessor) do
-        processor.process(IO::Memory.new(input), DiscardingIO.new)
+      measure = ->(processor : HTTP::Server::RequestProcessor, wire : String) do
+        calls = 0_u16
+        processor.process(IO::Memory.new(wire), DiscardingIO.new)
+        calls.should eq requests
         Array.new(5) do
+          calls = 0_u16
           before = GC.stats.total_bytes
-          processor.process(IO::Memory.new(input), DiscardingIO.new)
-          (GC.stats.total_bytes - before) / requests
+          processor.process(IO::Memory.new(wire), DiscardingIO.new)
+          allocated = GC.stats.total_bytes - before
+          calls.should eq requests
+          allocated / requests
         end.min
       end
-      stdlib_bytes = measure.call(HTTP::Server::RequestProcessor.new(handler))
-      loop_bytes = measure.call(Amber::Server::RequestLoop.new(handler))
+      stdlib_bytes = measure.call(HTTP::Server::RequestProcessor.new(handler), input)
+      loop_bytes = measure.call(Amber::Server::RequestLoop.new(handler), input)
       STDOUT.puts "\nallocation per request: stdlib #{stdlib_bytes.round} B, RequestLoop (slots off) #{loop_bytes.round} B"
       (loop_bytes - stdlib_bytes).should be <= 512
+
+      # Exercise the server-wide target with the same budget and dispatch count.
+      options = "OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n" * requests
+      options_stdlib = measure.call(HTTP::Server::RequestProcessor.new(handler), options)
+      options_loop = measure.call(Amber::Server::RequestLoop.new(handler), options)
+      (options_loop - options_stdlib).should be <= 512
     end
   end
 {% end %}
