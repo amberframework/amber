@@ -15,6 +15,14 @@ set -euo pipefail
 echo "$*" >> "$RUNNER_TEMP/calls"
 if [[ "$*" == *"--paginate"* ]]; then
   cat "$RUNNER_TEMP/pages"
+elif [[ "$*" == *"node(id:"* ]]; then
+  echo "RECHECK" >> "$RUNNER_TEMP/calls"
+  jq -s --arg change "${CARD_CHANGE:-}" '
+    .[-1].data.repositoryOwner.projectV2.items.nodes[-1] |
+    .project = {id:"P"} |
+    if $change == "archived" then .isArchived = true
+    elif $change != "" then .fieldValueByName.name = $change
+    else . end | {data:{node:.}}' "$RUNNER_TEMP/pages"
 else
   echo "$*" | grep -Fq 'project=P -f item=I -f field=S -f option='
   echo "MUTATION" >> "$RUNNER_TEMP/calls"
@@ -79,6 +87,10 @@ check Claimed OPEN '' ready R 6
 check 'In review' CLOSED alice none D 6
 check Done OPEN '' none R 6
 check Blocked OPEN alice ready unchanged 6
+for change in Blocked archived 'In review'; do
+  CARD_CHANGE="$change" check Ready OPEN alice none unchanged 6
+  test "$(grep -Fxc RECHECK "$RUNNER_TEMP/calls")" = 1
+done
 check Ready OPEN '' none C 6 'in progress'
 check Claimed OPEN '' ready unchanged 6 'in progress'
 check Claimed OPEN '' none R 6 claimed

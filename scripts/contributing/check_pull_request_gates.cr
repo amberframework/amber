@@ -95,13 +95,8 @@ module Contributing
     )
     end
 
+    # Checks the live PR for the record or comment that started this job.
     def perform : Nil
-      perform_with_open_requests { @connection.list_of_open_pull_requests_to(@policy.branch) }
-    end
-
-    # Reuses a refresh batch's open requests for the live head. A normal
-    # single-PR check reads the branch after setting its pending statuses.
-    def perform_with_open_requests(& : String -> Array(Github::PullRequest)) : Nil
       head_sha_marked_pending = mark_head_in_event_pending
       pull_request = @connection.pull_request(@pull_request_number)
       unless judges?(pull_request)
@@ -111,7 +106,24 @@ module Contributing
       head_sha = pull_request.head.sha
       mark_every_status_pending(head_sha) unless head_sha == head_sha_marked_pending
 
-      list_of_others_on_this_head = (yield head_sha).select do |other|
+      evaluate_head(pull_request, @connection.list_of_open_pull_requests_to(@policy.branch))
+    end
+
+    # A batch owns its initial list only while the selected request stays
+    # open on the same head. Return false before writing anything on drift.
+    def refresh_current_head?(list_of_siblings : Array(Github::PullRequest)) : Bool
+      expected = @pull_request_in_event
+      return false unless expected
+      current = @connection.pull_request(@pull_request_number)
+      return false unless judges?(current) && expected.head.sha == current.head.sha
+      mark_every_status_pending(current.head.sha)
+      evaluate_head(current, list_of_siblings)
+      true
+    end
+
+    private def evaluate_head(pull_request : Github::PullRequest, list_of_requests : Array(Github::PullRequest)) : Nil
+      head_sha = pull_request.head.sha
+      list_of_others_on_this_head = list_of_requests.select do |other|
         other.number != pull_request.number && other.head.sha == head_sha
       end
 

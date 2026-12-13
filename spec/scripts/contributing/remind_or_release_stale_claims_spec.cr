@@ -74,6 +74,19 @@ describe Contributing::RemindOrReleaseStaleClaims do
     connection.posted_comments_by_number[12_u32].last.should contain "Released @holder's claim"
   end
 
+  it "names the active holder when a different holder expires" do
+    connection = connection_with_claim(14)
+    connection.add_assignee(12, "helper")
+    connection.timeline_events_by_number[12_u32] << question_event(7)
+    connection.timeline_events_by_number[12_u32] << Contributing::Github::TimelineEvent.new(
+      "commented", created_at: now - 1.day, user: Contributing::Github::User.new("helper"), body: "Working on this.")
+    connection.issue(12).list_of_assignee_logins.should eq ["holder", "helper"]
+    sweep(connection)
+    connection.issue(12).list_of_assignee_logins.should eq ["helper"]
+    connection.issue(12).has_label?("claimed").should be_true
+    connection.posted_comments_by_number[12_u32].last.should eq "Released @holder's claim. This issue remains claimed by @helper."
+  end
+
   it "keeps the claim when the holder answered the question" do
     connection = connection_with_claim(14)
     connection.timeline_events_by_number[12_u32] << question_event(8)

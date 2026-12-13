@@ -58,7 +58,27 @@ gh api graphql --paginate -f query="$query" -f owner="${GITHUB_REPOSITORY%/*}" -
   jq -r --arg repo "$GITHUB_REPOSITORY" --arg branch "$CONTRIBUTOR_BRANCH" \
     --arg claim_label "$CONTRIBUTOR_CLAIM_LABEL" \
     -f "$directory/project_updates.jq" > "$updates"
-while IFS=$'\t' read -r project item field option; do
+current_item='query($item:ID!) {
+  node(id:$item) {
+    ... on ProjectV2Item {
+      id isArchived project { id }
+      fieldValueByName(name:"Status") {
+        ... on ProjectV2ItemFieldSingleSelectValue { name }
+      }
+    }
+  }
+}'
+while IFS=$'\t' read -r project item field option observed; do
+  # A maintainer may have changed or archived the card while we read later
+  # pages. Recheck immediately before the write and defer any changed card.
+  decision=$(gh api graphql -f query="$current_item" -f item="$item" |
+    jq -er --arg project "$project" --arg item "$item" --arg observed "$observed" '
+      .data.node |
+      if .id != $item or .project.id != $project then error("Unexpected project item")
+      elif .isArchived != false or .fieldValueByName.name == "Blocked" or
+           (.fieldValueByName.name | tojson | @base64) != $observed then "defer"
+      else "write" end')
+  [[ "$decision" == write ]] || continue
   gh api graphql -f query="$mutation" -f project="$project" -f item="$item" \
     -f field="$field" -f option="$option" --jq '.data.updateProjectV2ItemFieldValue.projectV2Item.id' |
     grep -Fxq -- "$item"

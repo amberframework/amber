@@ -108,6 +108,13 @@ module Contributing
     private def release(issue_number : UInt32, holder_login : String) : Nil
       @connection.remove_assignee(issue_number, holder_login)
       @list_of_released_issue_numbers << issue_number
+      list_of_remaining_holders = @connection.issue(issue_number).list_of_assignee_logins - [holder_login]
+      unless list_of_remaining_holders.empty?
+        remaining = list_of_remaining_holders.map { |login| "@#{login}" }.join(", ")
+        @connection.add_comment(issue_number, "Released @#{holder_login}'s claim. This issue remains claimed by #{remaining}.")
+        @output.puts "##{issue_number}: released @#{holder_login}."
+        return
+      end
       @connection.add_comment(issue_number, "Released @#{holder_login}'s claim: no answer #{ClaimRules::DAYS_AFTER_THE_QUESTION} days after the question above. This issue is open to anyone: comment `/claim` on a line of its own to take it. Any branch already pushed stays, and the next person may build on it with credit.")
       @output.puts "##{issue_number}: released @#{holder_login}."
     end

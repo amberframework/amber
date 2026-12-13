@@ -28,5 +28,5 @@ if ($project.id and $project.field.id and $options.Ready and $options.Claimed an
   select(.fieldValueByName.name != "Blocked") |
   (.content | target) as $next |
   select(.fieldValueByName.name != $next) |
-  [$project.id, .id, $project.field.id, $options[$next]] | @tsv
+  [$project.id, .id, $project.field.id, $options[$next], (.fieldValueByName.name | tojson | @base64)] | @tsv
 else error("Expected a project with Ready, Claimed, In review and Done statuses") end
