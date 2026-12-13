@@ -198,3 +198,26 @@ describe Contributing::GithubRestConnection do
     end
   end
 end
+
+describe "issue assignment evidence" do
+  it "accepts a reported holder and distinguishes an explicit empty array from unknown ownership" do
+    held = Contributing::Github::Issue.from_json(held_issue_response)
+    held.list_of_assignee_logins.should eq ["holder"]
+    available = Contributing::Github::Issue.from_json(available_issue_response)
+    available.number.should eq 12_u32
+    available.list_of_assignees.should be_empty
+    available.list_of_assignee_logins.should be_empty
+  end
+
+  it "refuses an omitted or explicitly null assignee list even when the issue number is present" do
+    [
+      %({"number":12,"created_at":"2026-12-08T00:00:00Z","updated_at":"2026-12-08T00:00:00Z"}),
+      %({"number":12,"created_at":"2026-12-08T00:00:00Z","updated_at":"2026-12-08T00:00:00Z","assignees":null}),
+    ].each do |response|
+      issue = Contributing::Github::Issue.from_json(response)
+      issue.number.should eq 12_u32
+      expect_raises(Contributing::CheckError, "GitHub omitted the assignees for #12.") { issue.list_of_assignees }
+      expect_raises(Contributing::CheckError, "GitHub omitted the assignees for #12.") { issue.list_of_assignee_logins }
+    end
+  end
+end

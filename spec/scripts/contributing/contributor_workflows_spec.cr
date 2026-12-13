@@ -3,7 +3,8 @@ require "../../../scripts/contributing/check_recorded_results_belong_to_run"
 
 # Holds the workflows to the safety rules the contributor process states:
 # actions pinned to a full commit SHA, no `${{ }}` expression inside a
-# `run:` script, and v2-dev as the only code a privileged job checks out.
+# `run:` script, and trusted code from Amber's v2-dev branch for native
+# events or the caller's pinned Amber revision for reusable workflows.
 module ContributorWorkflowsSpec
   REPOSITORY_PATH = File.expand_path("../../..", __DIR__)
 
