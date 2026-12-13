@@ -175,7 +175,7 @@ cache-mode: none
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@d4fea9041b8994ee02ff711a574f588716b5e58d
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@6d72560ab5ac863f3f50ce464d59cef9966a4873
     with: {default_branch: main}
 ```
 
@@ -193,7 +193,7 @@ cache-mode: none
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@d4fea9041b8994ee02ff711a574f588716b5e58d
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@6d72560ab5ac863f3f50ce464d59cef9966a4873
     with: {default_branch: main}
 ```
 
@@ -215,9 +215,9 @@ For project updates, set `project_number` on **apply** to a quoted integer from 
 
 Create a single-select field called `Status` with the exact options `Ready`, `Claimed`, `In review`, and `Done`. An optional `Blocked` status preserves manual holds. The workflow replaces other custom statuses on active issue cards with the calculated status. It preserves archived cards. It reads 50 cards per page and checks each required nested list for completeness before writing. More than 100 assignees or linked PRs on an assigned open issue, or more than 100 labels on an unassigned open issue, stops reconciliation with an error.
 
-An open issue becomes Claimed when assigned or marked with the configured claim label. A label without an assignee reserves the issue until a maintainer resolves it. A matching ready PR by a holder moves the card to In review. Closing the issue moves it to Done. A draft or unmerged close returns the card to Claimed while assigned. Reopening an issue recalculates its status. Blocked and archived cards stay as they are. The daily run repairs missed updates.
+An open issue becomes Claimed when assigned or marked with the configured claim label. A label without an assignee reserves the issue until a maintainer resolves it. A matching ready PR by a holder moves the card to In review. Closing the issue moves it to Done. A draft or unmerged close returns the card to Claimed while assigned. Reopening an issue recalculates its status. The writer rereads each proposed card immediately before updating it. It defers cards whose status changed or which were archived since the first read. A concurrent edit after the last read can still race the write. The daily run repairs missed updates.
 
-Once the writer is on the default branch, verify both `contributor-process/issue-linked` and `contributor-process/issue-claimed` on a fresh PR. Link an unassigned issue, claim it, release it, and reassign it. Confirm ownership fails, passes, fails and then reflects the new holder without a new push. The writer refreshes affected PRs after claim commands, manual assignments, closure and reopening. The daily sweep passes only released issue numbers to the writer. The writer lists open PRs once, groups them by head, and refreshes the affected heads. It reserves capacity for 35 API requests per head and reports any skipped or failed PR numbers. Use `/recheck` on those PRs once API access returns.
+Once the writer is on the default branch, verify both `contributor-process/issue-linked` and `contributor-process/issue-claimed` on a fresh PR. Link an unassigned issue, claim it, release it, and reassign it. Confirm ownership fails, passes, fails and then reflects the new holder without a new push. The writer refreshes affected PRs after claim commands, manual assignments, closure and reopening. The daily sweep passes only released issue numbers to the writer. The writer groups one listing of open PRs by head and refreshes the affected heads. If a selected PR moves, closes, or changes target, the writer takes one more listing to recheck both the original and replacement groups. It checks for at least 35 remaining API requests before each head and reports any skipped or failed PR numbers. Use `/recheck` on those PRs once API access returns.
 
 Claim commands queue per issue. The three status writers share a repository queue so each reads live ownership after the previous writer finishes. GitHub accepts up to 100 pending jobs per queue. If GitHub cancels a command, post it again after the queue drains. To lint these examples and the provider, use the [actionlint 1.17.1 release](https://github.com/kjanat/actionlint/releases/tag/v1.17.1) pinned by checksum in the self-test. It validates the queue and cache settings.
 
