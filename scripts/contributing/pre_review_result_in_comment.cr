@@ -32,12 +32,14 @@ module Contributing
     end
 
     private def unwrap_report(body : String) : String
-      text = body.strip
+      text = body.gsub("\r\n", "\n").strip
       opener, _, content = text.partition('\n')
       return body unless opening = opener.match(/\A(`{3,}|~{3,})(?:text)?[ \t]*\z/)
       marker = opening[1]
-      return body unless content.ends_with?("\n#{marker}")
-      report = content.rchop("\n#{marker}")
+      closing = content.lines.last?
+      return body unless closing && ContributorMarkdown.closes_fence?(closing, marker)
+      report = content.rchop("\n#{closing}")
+      return body if report.each_line(chomp: true).any? { |line| ContributorMarkdown.closes_fence?(line, marker) }
       return body unless report.starts_with?("pre-review result\n") && report.includes?("\nHead:") &&
                          report.includes?("\nRules version:") && report.includes?("\nVerdict:")
       report

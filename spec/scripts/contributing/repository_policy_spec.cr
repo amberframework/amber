@@ -369,3 +369,13 @@ describe "caller issue examples" do
     end
   end
 end
+
+describe "example boundaries in mandatory checks" do
+  it "keeps both checks independent of inline and list-contained examples" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    body = "## Issue\nCloses `the dialog` #12\n- ~~~\n  Closes #0\n  ~~~"
+    caller_gates(connection, body).list_of_results.map(&.passed?).should eq [false, false]
+    caller_gates(connection, "#{body}\nNo issue: Correct `README.md` spelling").list_of_results.map(&.passed?).should eq [true, true]
+    connection.list_of_issue_numbers_read.should be_empty
+  end
+end

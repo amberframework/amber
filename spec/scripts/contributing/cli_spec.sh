@@ -56,3 +56,25 @@ for verdict in READY 'NOT READY'; do
   grep -Fq 'Missing contributor policy file: .github/pull_request_template.md' "$scratch/out"
 done
 echo "Fenced pre-review routing passed"
+
+for previous in 'Approved: 0123456789abcdef0123456789abcdef01234567' "$report"; do
+  for replacement in '' 'Withdrawn' "> $previous"; do
+    jq --arg old "$previous" --arg body "$replacement" '.action = "edited" |
+      .changes.body.from = $old | .issue.pull_request = {} |
+      .comment = {id:1,body:$body,user:{login:"alice"},created_at:.issue.created_at}' "$scratch/source" > "$GITHUB_EVENT_PATH"
+    if "$program" check-gates --dry-run > "$scratch/out" 2>&1; then exit 1; fi
+    grep -Fxq 'Checking pull request #17.' "$scratch/out"
+    grep -Fq 'Missing contributor policy file: .github/pull_request_template.md' "$scratch/out"
+  done
+  jq --arg body "$previous" '.action = "deleted" | .issue.pull_request = {} |
+    .comment = {id:1,body:$body,user:{login:"alice"},created_at:.issue.created_at}' "$scratch/source" > "$GITHUB_EVENT_PATH"
+  if "$program" check-gates --dry-run > "$scratch/out" 2>&1; then exit 1; fi
+  grep -Fxq 'Checking pull request #17.' "$scratch/out"
+done
+for previous in '> pre-review result' 'Someone approved that.' 'How do I /recheck this?' ''; do
+  jq --arg old "$previous" '.action = "edited" | .changes.body.from = $old |
+    .issue.pull_request = {} | .comment = {id:1,body:"> /recheck",user:{login:"alice"},created_at:.issue.created_at}' "$scratch/source" > "$GITHUB_EVENT_PATH"
+  "$program" check-gates --dry-run > "$scratch/out"
+  grep -Fxq 'No actionable pull request command or review marker.' "$scratch/out"
+done
+echo "Edited and deleted review routing passed"

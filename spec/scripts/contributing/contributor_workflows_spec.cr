@@ -137,6 +137,9 @@ describe "contributor-process workflows" do
 
   it "runs the gates for a comment only from the author, a member or a collaborator" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    text.should contain "types: [created, edited, deleted]"
+    text.should contain "contains(github.event.changes.body.from, 'pre-review result')"
+    text.should contain "contains(github.event.changes.body.from, 'approved')"
     text.should contain %(contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
   end
 

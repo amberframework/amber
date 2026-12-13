@@ -1,4 +1,5 @@
 require "spec"
+require "../../../scripts/contributing/github/event"
 require "../../../scripts/contributing/commands_in_comment"
 require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/check_pull_request_gates"
@@ -307,6 +308,35 @@ describe "pre-review dispatch and judgment" do
         status.state.should eq state
         status.summary.should contain message
       end
+    end
+  end
+end
+
+describe "fenced review evidence transitions" do
+  it "updates status on longer CRLF closers and removes the previous success on withdrawal" do
+    connection = connection_with_pull_request(complete_description)
+    number = first_number_of_the_process
+    ["```", "~~~"].each do |marker|
+      ["READY", "NOT READY"].each do |verdict|
+        report = "#{marker}text\r\npre-review result\r\nRules version: 5\r\nHead: #{head_sha}\r\nVerdict: #{verdict}\r\n#{marker}#{marker}\r\n"
+        Contributing::CommandsInComment.new(report).requests_status_check?.should be_true
+        connection.comments_by_number[number] << ContributingSpec.build_comment(report)
+        run_gates(connection)
+        result = connection.list_of_statuses.last(2).first[1]
+        result.context.should eq Contributing::CheckAuthorGateIsReadyForHead::CONTEXT
+        result.passed?.should eq(verdict == "READY")
+      end
+      connection.comments_by_number[number].clear
+      connection.comments_by_number[number] << ready_comment
+      run_gates(connection)
+      connection.list_of_statuses.last(2).first[1].passed?.should be_true
+      event = Contributing::Github::Event.from_json(%({"action":"edited","changes":{"body":{"from":"pre-review result"}},"comment":{"id":1,"user":{"login":"contributor"},"created_at":"2026-12-08T00:00:00Z","body":"> pre-review result"}}))
+      event.requests_status_check?.should be_true
+      connection.comments_by_number[number].clear
+      connection.comments_by_number[number] << ContributingSpec.build_comment("> pre-review result")
+      run_gates(connection)
+      connection.list_of_statuses.last(2).first[1].state.should eq Contributing::GateState::Failure
+      connection.list_of_statuses.last(2).first[1].summary.should contain "No pre-review result"
     end
   end
 end

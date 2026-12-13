@@ -10,19 +10,29 @@ module Contributing
     # outside code can span multiple lines and contains no commands.
     def initialize(text : String)
       fence = ""
+      indentation = ""
       text.each_line(chomp: true) do |line|
+        if !fence.empty? && !indentation.empty? && !line.blank? && !line.starts_with?(indentation)
+          # Dedenting out of a list ends its fenced block.
+          fence = ""
+          indentation = ""
+        end
         if !fence.empty?
-          if line.lstrip.starts_with?(fence) && line.matches?(/\A {0,3}(?:`{3,}|~{3,})[ \t]*\z/)
+          if self.class.closes_fence?(line.lchop(indentation), fence)
             fence = ""
+            indentation = ""
           end
         elsif @inside_comment
           read_prose(line)
           next
         elsif line.matches?(/\A(?: {4}| {0,3}[>\t])/)
           # An indented example or quotation cannot start a fence in prose.
-        elsif opening = line.match(/\A {0,3}(`{3,}|~{3,})(.*)\z/)
-          marker = opening[1]
-          fence = marker unless marker.starts_with?('`') && opening[2].includes?('`')
+        elsif opening = line.match(/\A((?: {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*) {0,3}(`{3,}|~{3,})(.*)\z/)
+          marker = opening[2]
+          unless marker.starts_with?('`') && opening[3].includes?('`')
+            fence = marker
+            indentation = opening[1].gsub(/[^ \t]/, " ")
+          end
         else
           read_prose(line)
           next
@@ -30,6 +40,16 @@ module Contributing
         @list_of_lines << {line, false}
         @list_of_prose << ""
       end
+    end
+
+    # A closer uses the same character and at least the opening length.
+    def self.closes_fence?(line : String, marker : String) : Bool
+      !marker.empty? && line.lstrip.starts_with?(marker) && line.matches?(/\A {0,3}(?:`{3,}|~{3,})[ \t]*\z/)
+    end
+
+    # Returns lines on which a reason can start, retaining its visible inline words.
+    def reason_lines : String
+      @list_of_lines.map { |line, actionable| actionable ? line : "" }.join('\n')
     end
 
     # Yields visible lines with inline delimiters intact. A code span at the
@@ -67,7 +87,9 @@ module Contributing
           visible << token
           if tail = after_code_span(remaining, token)
             visible << remaining[0, remaining.size - tail.size]
-            prose << ' '
+            # Keep literal spans between prose tokens so a closing keyword
+            # cannot join a number on the other side of an example.
+            prose << "[code]"
             remaining = tail
           else
             prose << token

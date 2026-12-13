@@ -35,7 +35,7 @@ on:
   issues:
     types: [opened, reopened, closed, assigned, unassigned, labeled, unlabeled]
   issue_comment:
-    types: [created, edited]
+    types: [created, edited, deleted]
   workflow_run:
     workflows: ["Contributor process (pull request)"]
     types: [completed]
@@ -145,7 +145,9 @@ jobs:
        (github.event.comment.user.login == github.event.issue.user.login ||
         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)) &&
        (contains(github.event.comment.body, '/recheck') || contains(github.event.comment.body, 'pre-review result') ||
-        contains(github.event.comment.body, 'approved')))
+        contains(github.event.comment.body, 'approved') ||
+        (github.event.action == 'edited' &&
+         (contains(github.event.changes.body.from, 'pre-review result') || contains(github.event.changes.body.from, 'approved')))))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:

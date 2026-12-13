@@ -79,3 +79,14 @@ describe "literal comment markers in descriptions" do
     hidden.states_why_no_issue_applies?.should be_false
   end
 end
+
+describe "issue links in contiguous prose" do
+  it "keeps a literal between a closing keyword and a number and counts inline reason words" do
+    linked = linked_issues("Closes `the dialog` #12\nNo issue: Correct `README.md` spelling")
+    linked.list_of_issue_numbers.should be_empty
+    linked.reason_for_no_issue.should eq "Correct `README.md` spelling"
+    linked.states_why_no_issue_applies?.should be_true
+    linked_issues("Closes `the dialog` #12\nFixes #13").list_of_issue_numbers.should eq [13_u32]
+    linked_issues("`No issue: correct a typo`").states_why_no_issue_applies?.should be_false
+  end
+end

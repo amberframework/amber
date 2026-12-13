@@ -111,3 +111,19 @@ describe "fenced release examples" do
     connection.issue(12).has_label?("claimed").should be_false
   end
 end
+
+describe "list-contained examples" do
+  it "preserves the claim inside bullet and numbered fences until a genuine command outside the list" do
+    ["- ```text\n  /release\n  ```", "1. ~~~\n   /release\n   ~~~~", "10) ````\n    ```\n    /release\n    ````", "* - ~~~\n    /release\n    ~~~"].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      check_claim_handoff(connection, example, false)
+      connection.issue(12).list_of_assignee_logins.should eq ["contributor"]
+      connection.issue(12).has_label?("claimed").should be_true
+      connection.list_of_writes.should be_empty
+      check_claim_handoff(connection, "#{example}\n\n/release", true)
+      connection.issue(12).list_of_assignee_logins.should be_empty
+      connection.issue(12).has_label?("claimed").should be_false
+    end
+  end
+end

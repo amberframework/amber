@@ -110,11 +110,9 @@ when "respond-to-comment"
   end
 when "check-gates"
   # An explicit CLI target is independent of any ambient comment event.
-  if pull_request_number_option == 0 && (comment = event.comment)
-    unless Contributing::CommandsInComment.new(comment.body).requests_status_check?
-      STDOUT.puts "No actionable pull request command or review marker."
-      exit 0
-    end
+  if pull_request_number_option == 0 && event.comment && !event.requests_status_check?
+    STDOUT.puts "No actionable pull request command or review marker."
+    exit 0
   end
   pull_request_number = pull_request_number_option
   pull_request_number = event.pull_request.try(&.number) || event.issue.try(&.number) || 0_u32 if pull_request_number == 0

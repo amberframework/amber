@@ -18,11 +18,13 @@ module Contributing
 
     # Only prose outside examples can link an issue or request an exemption.
     getter actionable_text : String
+    getter reason_lines : String
 
     def initialize(text : String)
       markdown = ContributorMarkdown.new(text)
       @text_without_comments = markdown.text_without_comments
       @actionable_text = markdown.actionable_text
+      @reason_lines = markdown.reason_lines
       read_sections(markdown)
     end
 
