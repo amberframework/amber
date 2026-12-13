@@ -159,6 +159,60 @@ Cases with their own rule:
 - **A bot's pull request, or an author who stopped answering:** a maintainer listed in MAINTAINERS.md edits the description (a bot's gets `No issue: <why>`), runs pre-review on the head and posts the result.
 - **Two open pull requests on one commit:** a status belongs to the commit, so each status passes only when it passes for both. Close one or push a new commit, then comment `/recheck`. Past three on one commit, every status shows red.
 
+## Using this process in another repository
+
+Create both files below. Keep their filenames, workflow names, and matching 40-character Amber commit IDs. The example targets `main`. For another default branch, change `branches` and both `default_branch` values together.
+
+### `.github/workflows/contributor-process-pull-request.yml`
+
+```yaml
+name: Contributor process (pull request)
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, closed]
+permissions: {contents: read, issues: read, pull-requests: read}
+jobs:
+  record:
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@f29663c05f7d721ef3a3e8126e44271183f24afb
+    with: {default_branch: main}
+```
+
+### `.github/workflows/contributor-process.yml`
+
+```yaml
+name: Contributor process
+on:
+  issues: {types: [opened, reopened, closed, assigned, unassigned, labeled, unlabeled]}
+  issue_comment: {types: [created, edited]}
+  workflow_run: {workflows: ["Contributor process (pull request)"], types: [completed]}
+  schedule: [{cron: "17 9 * * *"}]
+  workflow_dispatch:
+permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
+jobs:
+  apply:
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@f29663c05f7d721ef3a3e8126e44271183f24afb
+    with: {default_branch: main}
+```
+
+Create the `claimed` label and enable issues and Actions. Comment `/claim` on an open issue. Put `Closes #N` under `## Issue` in your draft PR. Use `/release` on the issue to give it back. After changing a claim, comment `/recheck` on the PR. For a change that needs no issue, give a reason of at least three words on a `No issue:` line. A closing reference still has to pass both checks.
+
+The reader uploads a record with a read-only token. The writer runs from the caller's default branch and checks the current PR again. Both build the Amber revision named by the caller using [GitHub.com's workflow identity](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#example-usage-of-job-context-workflow-identity). Update both pins in one reviewed change.
+
+Set these inputs identically on both jobs.
+
+| Input | Meaning |
+|---|---|
+| `default_branch` | Required target and policy branch. Use 1–255 ASCII letters, digits, underscores, dots, slashes or hyphens. Start with a letter, digit or underscore. Use valid Git branch components. |
+| `claim_label` | Defaults to `claimed`. Use 1–50 ASCII letters, digits, spaces or `._:-`, starting with a letter or digit and ending with a nonspace. |
+| `review_gates` | Defaults to `none`. Use `all` or a comma-separated subset of `description,author-gate,approval` with each name once. Link and ownership always apply. |
+
+The description check uses `.github/pull_request_template.md` and `docs/contributing/review_rules.yml`. The author check uses the rules, `SECURITY.md`, and `MAINTAINERS.md`. Approval uses the latter two files. Supply the same sections and tables as Amber for each enabled check. Missing required files stop the run. Without a maintainer list only holders can release their claims.
+
+For project updates, set `project_number` on **apply** to a quoted integer from `1` through `2147483647` and add `secrets: {project_token: "${{ secrets.CONTRIBUTOR_PROJECT_TOKEN }}"}` to that job. The token needs read access to issues and pull requests and write access to the owner's project. With the default `none`, the job makes zero project requests. Configure project membership with the project's auto-add rules. Existing active issue cards move from Ready to Claimed on assignment, to In review when a holder has a matching open, ready PR, and to Done on close. A draft or unmerged close returns the card to Claimed while assigned. Reopening an issue recalculates its status. Blocked and archived cards stay as they are. The daily run repairs missed updates.
+
+After installation, verify the writer on a fresh PR. Check that an unclaimed link fails and that claiming and rechecking makes it pass. Require both `contributor-process/issue-linked` and `contributor-process/issue-claimed` in the target branch rules alongside existing checks. Requiring only the recorder checks the upload. The writer starts handling runs once its file is on the default branch.
+
 ## Decisions
 
 When a change makes a choice someone could re-argue later (a limit, a default, a trade-off), record it under [`docs/decisions/`](../docs/decisions/README.md) and link it from the pull request.

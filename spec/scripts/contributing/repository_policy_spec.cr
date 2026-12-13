@@ -10,52 +10,81 @@ end
 
 describe Contributing::RepositoryPolicy do
   describe "#initialize" do
-    it "at the boundary: accepts a one-letter branch and label and one extra check" do
-      policy = Contributing::RepositoryPolicy.new("a", "a", "description")
+    it "keeps Amber's branch, claim label and five checks by default" do
+      policy = Contributing::RepositoryPolicy.new
+      policy.branch.should eq "v2-dev"
+      policy.claim_label.should eq "claimed"
       policy.description?.should be_true
-      policy.author_gate?.should be_false
-      policy.approval?.should be_false
+      policy.author_gate?.should be_true
+      policy.approval?.should be_true
     end
 
-    it "at the boundary: accepts 255 branch characters, 50 label characters and all three gates" do
-      policy = Contributing::RepositoryPolicy.new("a" * 255, "x" * 50, "approval,author-gate,description")
-      policy.branch.size.should eq 255
-      policy.claim_label.size.should eq 50
-      Contributing::CheckPullRequestGates.list_of_contexts(policy).should eq Contributing::CheckPullRequestGates::LIST_OF_CONTEXTS.to_a
-    end
+    context "at the boundary: valid repository settings" do
+      it "accepts a one-letter branch and label and one extra check" do
+        policy = Contributing::RepositoryPolicy.new("a", "a", "description")
+        policy.description?.should be_true
+        policy.author_gate?.should be_false
+        policy.approval?.should be_false
+      end
 
-    it "just past the boundary: refuses an empty branch, an extra character or an ambiguous component" do
-      ["", "a" * 256, "a..b", "a//b", "a/", ".a", "a.lock", "HEAD", "a?b", "a\n"].each do |branch|
-        expect_raises(Contributing::CheckError, "Expected a branch of 1 to 255 ASCII characters with valid path components.") do
-          Contributing::RepositoryPolicy.new(branch: branch)
-        end
+      it "accepts 255 branch characters, 50 label characters and all three gates" do
+        policy = Contributing::RepositoryPolicy.new("a" * 255, "x" * 50, "approval,author-gate,description")
+        policy.branch.size.should eq 255
+        policy.claim_label.size.should eq 50
+        Contributing::CheckPullRequestGates.list_of_contexts(policy).should eq Contributing::CheckPullRequestGates::LIST_OF_CONTEXTS.to_a
       end
     end
 
-    it "just past the boundary: refuses a missing label, character 51 and unsafe separators" do
-      ["", "x" * 51, "a,b", "a\nb", "a "].each do |label|
-        expect_raises(Contributing::CheckError, "Expected a claim label of 1 to 50 characters starting with a letter or digit.") do
-          Contributing::RepositoryPolicy.new(claim_label: label)
+    context "just past the boundary: unsupported repository settings" do
+      it "refuses an empty branch, an extra character or an ambiguous component" do
+        ["", "a" * 256, "a..b", "a//b", "a/", ".a", "a.lock", "HEAD", "a?b", "a\n"].each do |branch|
+          expect_raises(Contributing::CheckError, "Expected a branch of 1 to 255 ASCII characters with valid path components.") do
+            Contributing::RepositoryPolicy.new(branch: branch)
+          end
         end
       end
-    end
 
-    it "just past the boundary: rejects missing, unknown, repeated or conflicting gate names" do
-      ["", "typo", "description,", "approval,approval", "none,approval", "all,description", "description,author-gate,approval,approval"].each do |gates|
-        expect_raises(Contributing::CheckError, "Expected all, none or a unique list of description,author-gate,approval.") do
-          Contributing::RepositoryPolicy.new(review_gates: gates)
+      it "refuses a missing label, character 51 and unsafe separators" do
+        ["", "x" * 51, "a,b", "a\nb", "a "].each do |label|
+          expect_raises(Contributing::CheckError, "Expected a claim label of 1 to 50 characters starting with a letter or digit.") do
+            Contributing::RepositoryPolicy.new(claim_label: label)
+          end
+        end
+      end
+
+      it "rejects missing, unknown, repeated or conflicting gate names" do
+        ["", "typo", "description,", "approval,approval", "none,approval", "all,description", "description,author-gate,approval,approval"].each do |gates|
+          expect_raises(Contributing::CheckError, "Expected all, none or a unique list of description,author-gate,approval.") do
+            Contributing::RepositoryPolicy.new(review_gates: gates)
+          end
         end
       end
     end
   end
 
   describe "#read" do
-    it "allows a repository without the optional template or maintainer list and refuses missing required policy" do
-      directory = File.join(__DIR__, "support")
-      [".github/pull_request_template.md", "docs/contributing/review_rules.yml", "SECURITY.md", "MAINTAINERS.md"].each do |path|
-        caller_policy.read(directory, path, false).should eq ""
-        expect_raises(Contributing::CheckError, "Missing contributor policy file: #{path}") do
-          caller_policy.read(directory, path, true)
+    it "reads the caller's own policy even when the file is optional" do
+      directory = File.join(__DIR__, "../../..")
+      caller_policy.read(directory, "MAINTAINERS.md", false).should eq File.read(File.join(directory, "MAINTAINERS.md"))
+    end
+
+    context "at the boundary: a supplied required file or an absent optional file" do
+      it "reads the supplied file and treats missing optional policies as empty" do
+        directory = File.join(__DIR__, "support")
+        caller_policy.read(directory, "fake_github_connection.cr", true).should contain "class FakeGithubConnection"
+        [".github/pull_request_template.md", "docs/contributing/review_rules.yml", "SECURITY.md", "MAINTAINERS.md"].each do |path|
+          caller_policy.read(directory, path, false).should eq ""
+        end
+      end
+    end
+
+    context "just past the boundary: a missing required policy" do
+      it "names each required file when it is missing" do
+        directory = File.join(__DIR__, "support")
+        [".github/pull_request_template.md", "docs/contributing/review_rules.yml", "SECURITY.md", "MAINTAINERS.md"].each do |path|
+          expect_raises(Contributing::CheckError, "Missing contributor policy file: #{path}") do
+            caller_policy.read(directory, path, true)
+          end
         end
       end
     end
@@ -84,7 +113,7 @@ describe "caller issue gates" do
     body = "## Issue\nCloses #12"
     connection.issue(12).list_of_assignee_logins.should be_empty
     caller_gates(connection, body).list_of_results.map(&.passed?).should eq [true, false]
-    connection.list_of_statuses.map { |entry| entry[1].state }.should eq [
+    connection.list_of_statuses.map(&.[1].state).should eq [
       Contributing::GateState::Pending, Contributing::GateState::Pending,
       Contributing::GateState::Success, Contributing::GateState::Failure,
     ]
