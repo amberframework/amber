@@ -1095,9 +1095,13 @@ module Amber::HTTP2
         if body = stream.request_body
           unread_bytesize = body.discard
           still_sending = body.accepts_data?
-          unless @is_over || stream.was_reset?
+          unless @is_over
+            # A handler can raise after END_STREAM. Mica retains credit for
+            # that normal close, even if Amber then marks the stream reset.
+            # For an actual reset Mica already returned the credit and this
+            # acknowledgment does nothing (RFC 9113 §6.9.1).
             @core.acknowledge_received_data(stream.id, unread_bytesize) if unread_bytesize > 0
-            @discarded_bytesize_by_stream_id[stream.id] = 0_i64 if still_sending
+            @discarded_bytesize_by_stream_id[stream.id] = 0_i64 if still_sending && !stream.was_reset?
           end
           body.mark_aborted
         end
