@@ -175,7 +175,7 @@ cache-mode: none
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@6d533092591fff0e1cee791363d8d9e312dc4e25
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@bc4c667586eeadea926bea1a503f2e6438990d35
     with: {default_branch: main}
 ```
 
@@ -193,11 +193,11 @@ cache-mode: none
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@6d533092591fff0e1cee791363d8d9e312dc4e25
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@bc4c667586eeadea926bea1a503f2e6438990d35
     with: {default_branch: main}
 ```
 
-Create the `claimed` label and enable issues and Actions. Comment `/claim` on an open issue. Put `Closes #N` under `## Issue` in your draft PR. Use `/release` on the issue to give it back. After changing a claim, comment `/recheck` on the PR. For a change that needs no issue, give a reason of at least three words on a `No issue:` line. A closing reference still has to pass both checks.
+Create the `claimed` label and enable issues and Actions. Comment `/claim` on an open issue. Put `Closes #N` under `## Issue` in your draft PR. Use `/release` on the issue to give it back. After changing a claim, comment `/recheck` on the PR. For a change that needs no issue, give a reason of at least three words on a `No issue:` line. Each closing reference must use a number from 1 through 4294967295. Zero or overflow fails both issue checks even alongside a valid link or exemption. Plain mentions, quotes, fenced examples, duplicate claims and rejected releases leave PR statuses and the board alone.
 
 The reader uploads a record with a read-only token. The writer runs from the caller's default branch and checks the current PR again. Both build the Amber revision named by the caller using [GitHub.com's workflow identity](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#example-usage-of-job-context-workflow-identity). Update both pins in one reviewed change.
 
