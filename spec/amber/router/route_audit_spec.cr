@@ -633,3 +633,22 @@ module Amber::Router
     end
   end
 end
+
+module Amber::Router
+  describe Router do
+    it "keeps rejected optional routes out of the drawn route list" do
+      router = Router.new
+      router.add(route_audit_route(0, "/kept"))
+      before = router.list_of_drawn_routes.size
+      expect_raises(ArgumentError, "Invalid percent escape in route path") do
+        router.add(route_audit_route(1, "/items(/%)"))
+      end
+      router.list_of_drawn_routes.size.should eq before
+      router.match("GET", "/items").found?.should be_false
+      router.match("GET", "/kept").payload.try(&.controller).should eq "R0"
+      router.add(route_audit_route(2, "/items"))
+      router.list_of_drawn_routes.size.should eq before + 1
+      router.match("GET", "/items").payload.try(&.controller).should eq "R2"
+    end
+  end
+end

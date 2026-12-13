@@ -330,38 +330,12 @@ module Amber::Router
     end
 
     private def reverse_select_best_route(tail : RouteSet(T), path : Array(String), minimum : UInt32) : GlobMatch(T)?
-      return nil if minimum >= path.size
+      # Only compare priorities after the whole tail fits. A terminal
+      # can share a normalized prefix with a longer matching route.
       best : GlobMatch(T)? = nil
-
-      tail.@terminal_segments.each do |terminal|
-        best = pick_better_glob_match(best, GlobMatch(T).new(terminal, path))
+      reverse_select_routes(tail, path, minimum).each do |candidate|
+        best = pick_better_glob_match(best, candidate)
       end
-
-      tail.@fixed_segments.each_value do |segment|
-        next unless branch_can_beat_glob?(best, segment.route_set.min_priority)
-
-        if glob_match = reverse_select_best_route(segment.route_set, path, minimum + 1)
-          if segment.match?(glob_match.current_segment)
-            glob_match.match_position -= 1
-            best = pick_better_glob_match(best, glob_match)
-          end
-        end
-      end
-
-      tail.@variable_segments.each do |segment|
-        next unless branch_can_beat_glob?(best, segment.route_set.min_priority)
-
-        if glob_match = reverse_select_best_route(segment.route_set, path, minimum + 1)
-          if segment.match?(glob_match.current_segment)
-            if segment.parametric?
-              glob_match.routed_result[segment.parameter] = RoutePath.for_capture(glob_match.current_segment)
-            end
-            glob_match.match_position -= 1
-            best = pick_better_glob_match(best, glob_match)
-          end
-        end
-      end
-
       best
     end
 
@@ -670,10 +644,13 @@ module Amber::Router
         paths = [path]
       end
 
-      paths.each do |p|
-        normalized = RoutePath.for_match(p) || raise ArgumentError.new("Invalid percent escape in route path")
-        segments = split_path normalized
-        list_of_terminals_at_node = add(segments, payload, p, constraints, @insert_count)
+      # Validate every optional expansion before publishing the first one.
+      list_of_paths = paths.map do |expanded_path|
+        RoutePath.for_match(expanded_path) || raise ArgumentError.new("Invalid percent escape in route path")
+      end
+      paths.each_with_index do |expanded_path, index|
+        segments = split_path list_of_paths[index]
+        list_of_terminals_at_node = add(segments, payload, expanded_path, constraints, @insert_count)
         remember_shared_terminals(list_of_terminals_at_node) if list_of_terminals_at_node.size > 1
         @insert_count += 1
       end

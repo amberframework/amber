@@ -1,6 +1,6 @@
 module Amber::Router
-  # RFC 3986 sections 2.2, 6.2.2.2 and 6.2.2.3. Every matcher sees the
-  # same bytes. The HTTP router rejects dot segments before this layer.
+  # Normalizes Route paths for comparison and capture.
+  # RFC 3986 sections 2.2, 6.2.2.2 and 6.2.2.3 apply after HTTP validation.
   module RoutePath
     # Normalizes the path used for comparisons. A bad escape cannot match.
     def self.for_match(path : String) : String?
@@ -9,16 +9,17 @@ module Amber::Router
       end
       return path unless path.includes?("/.") || path.starts_with?('.')
 
-      # Section 5.2.4. The engine already ignores empty components.
+      # Section 5.2.4. An empty component can itself be removed by "..".
       list_of_segments = [] of String
       path.split('/') do |segment|
-        next if segment.empty? || segment == "."
+        next if segment == "."
         if segment == ".."
           list_of_segments.pop?
         else
           list_of_segments << segment
         end
       end
+      list_of_segments.reject!(&.empty?)
       list_of_segments.join('/')
     end
 

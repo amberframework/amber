@@ -22,7 +22,7 @@ describe Amber::Router::RoutedResult do
     context "just past the boundary: a missing key" do
       it "does not invent an uncaptured field" do
         result = Amber::Router::RoutedResult(Symbol).new(nil)
-        expect_raises(KeyError) { result["absent"] }
+        expect_raises(KeyError, %(Missing hash key: "absent")) { result["absent"] }
       end
     end
   end
@@ -42,7 +42,7 @@ describe Amber::Router::RoutedResult do
 
     context "just past the boundary: a missing capture" do
       it "keeps the parameter map empty" do
-        expect_raises(KeyError) { build.find_span("/get").params["id"] }
+        expect_raises(KeyError, %(Missing hash key: "id")) { build.find_span("/get").params["id"] }
       end
     end
   end
@@ -64,7 +64,7 @@ describe Amber::Router::RoutedResult do
       it "reports the missing key before and after materialization" do
         result = build.find_span("/get")
         result["id"]?.should be_nil
-        expect_raises(KeyError) { result["id"] }
+        expect_raises(KeyError, %(Missing hash key: "id")) { result["id"] }
         result["id"]?.should be_nil
       end
     end
