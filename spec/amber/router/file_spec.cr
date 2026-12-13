@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "file_utils"
+require "log/spec"
 
 private def build_upload(content : String) : Amber::Router::File
   boundary = "FileSpecBoundary"
@@ -11,7 +12,143 @@ private def build_upload(content : String) : Amber::Router::File
 end
 
 module Amber::Router
+  struct File
+    # Exercises the production selection logic with predictable candidates.
+    def self.upload_directory_for_spec(preferred : String, & : -> String) : String
+      select_upload_directory(preferred) { yield }
+    end
+
+    # Exposes the synchronized retry count to the capacity examples.
+    def self.pending_upload_count_for_spec : UInt16
+      LEFTOVER_LOCK.synchronize { @@list_of_leftovers.size.to_u16 }
+    end
+  end
+
   describe File do
+    describe ".upload_directory" do
+      it "uses the preferred private directory without requesting a fallback" do
+        path = ::File.tempname("amber-preferred")
+        begin
+          selected = File.upload_directory_for_spec(path) { fail "Unexpected fallback" }
+          selected.should eq path
+          (::File.info(path).permissions.value & 0o077).should eq 0
+        ensure
+          Dir.delete(path) if Dir.exists?(path)
+        end
+      end
+
+      context "at the boundary: only the tenth fallback is private" do
+        it "checks every candidate and reuses the selected directory" do
+          blocked = ::File.tempname("amber-unavailable")
+          tenth = ::File.tempname("amber-available")
+          ::File.write(blocked, "occupied")
+          begin
+            attempts = 0_u8
+            selected = File.upload_directory_for_spec(blocked) do
+              attempts += 1_u8
+              attempts == 10 ? tenth : blocked
+            end
+            attempts.should eq 10
+            selected.should eq tenth
+            (::File.info(selected).permissions.value & 0o077).should eq 0
+            File.upload_directory_for_spec(selected) { fail "Expected reuse" }.should eq tenth
+          ensure
+            ::File.delete?(blocked)
+            Dir.delete(tenth) if Dir.exists?(tenth)
+          end
+        end
+      end
+
+      context "just past the boundary: no candidate is private" do
+        it "fails after exactly ten attempts" do
+          blocked = ::File.tempname("amber-unavailable")
+          ::File.write(blocked, "occupied")
+          begin
+            attempts = 0_u8
+            failure = expect_raises(IO::Error) do
+              File.upload_directory_for_spec(blocked) do
+                attempts += 1_u8
+                blocked
+              end
+            end
+            failure.message.should eq "Could not create a private upload directory in #{Dir.tempdir}"
+            attempts.should eq 10
+          ensure
+            ::File.delete?(blocked)
+          end
+        end
+      end
+    end
+
+    describe ".remember_leftover" do
+      it "deletes one remembered file and resets the queue on retry" do
+        path = ::File.tempname("amber-retry")
+        ::File.write(path, "one")
+        begin
+          File.pending_upload_count_for_spec.should eq 0
+          File.remember_leftover(path, ::File.info(path))
+          File.pending_upload_count_for_spec.should eq 1
+          File.retry_leftover_deletions
+          ::File.exists?(path).should be_false
+          File.pending_upload_count_for_spec.should eq 0
+          File.retry_leftover_deletions
+          File.pending_upload_count_for_spec.should eq 0
+        ensure
+          ::File.delete?(path)
+        end
+      end
+
+      context "at the boundary: the last available retry slot" do
+        it "retains the first and ten-thousandth identities through the drain" do
+          first = ::File.tempname("amber-retry-first")
+          last = ::File.tempname("amber-retry-last")
+          ::File.write(first, "first")
+          ::File.write(last, "last")
+          begin
+            identity = ::File.info(first)
+            9_999_u16.times { File.remember_leftover(first, identity) }
+            File.pending_upload_count_for_spec.should eq 9_999
+            File.remember_leftover(last, ::File.info(last))
+            File.pending_upload_count_for_spec.should eq 10_000
+            File.retry_leftover_deletions
+            File.pending_upload_count_for_spec.should eq 0
+            ::File.exists?(first).should be_false
+            ::File.exists?(last).should be_false
+          ensure
+            ::File.delete?(first)
+            ::File.delete?(last)
+          end
+        end
+      end
+
+      context "just past the boundary: a full queue" do
+        it "reports only the refused path and leaves it out of the drain" do
+          tracked = ::File.tempname("amber-retry-tracked")
+          refused = ::File.tempname("amber-retry-refused")
+          ::File.write(tracked, "tracked")
+          ::File.write(refused, "refused")
+          begin
+            identity = ::File.info(tracked)
+            10_000_u16.times { File.remember_leftover(tracked, identity) }
+            File.pending_upload_count_for_spec.should eq 10_000
+            ::Log.capture("*", :error) do |logs|
+              File.remember_leftover(refused, ::File.info(refused))
+              logs.check(:error, "Too many undeletable upload tempfiles; #{refused} is not tracked for retry")
+              logs.empty
+            end
+            File.pending_upload_count_for_spec.should eq 10_000
+            File.retry_leftover_deletions
+            File.pending_upload_count_for_spec.should eq 0
+            ::File.exists?(tracked).should be_false
+            ::File.exists?(refused).should be_true
+          ensure
+            ::File.delete?(tracked)
+            ::File.delete?(refused)
+          end
+        end
+      end
+    end
+
     it "supports the upload of a file with a path as the filename" do
       formdata = <<-FORMDATA
     -----------------------------735323031399963166993862150

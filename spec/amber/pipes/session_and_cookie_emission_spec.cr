@@ -16,6 +16,53 @@ end
 
 module Amber::Pipe
   describe Session do
+    %w(signed_cookie encrypted_cookie adapter).each do |store|
+      context "cookie attributes for #{store}" do
+        it "sends HttpOnly and SameSite=Lax on plain HTTP in test" do
+          with_session_store(store) do
+            context = create_context(HTTP::Request.new("GET", "/"))
+            context.session[:user_id] = "42"
+            Session.new.call(context)
+            cookie = list_of_set_cookies(context).first
+            cookie.should start_with "spec.session="
+            cookie.should contain "HttpOnly"
+            cookie.should contain "SameSite=Lax"
+            cookie.should_not contain "Secure"
+          end
+        end
+
+        it "sends Secure only over HTTPS and withholds the cookie on production HTTP" do
+          begin
+            Amber.env = :production
+            with_session_store(store) do
+              request = HTTP::Request.new("GET", "/", HTTP::Headers{"X-Forwarded-Proto" => "https"})
+              request.remote_address = Socket::IPAddress.new("127.0.0.1", 54_321)
+              secure = create_context(request)
+              secure.session[:user_id] = "42"
+              Session.new.call(secure)
+              cookie = list_of_set_cookies(secure).first
+              cookie.should start_with "spec.session="
+              cookie.should contain "Secure"
+              cookie.should contain "HttpOnly"
+              cookie.should contain "SameSite=Lax"
+
+              # Both requests traverse the same trusted proxy. Its scheme
+              # overrides TLS termination in the production settings fixture.
+              plain_request = HTTP::Request.new("GET", "/", HTTP::Headers{"X-Forwarded-Proto" => "http"})
+              plain_request.remote_address = Socket::IPAddress.new("127.0.0.1", 54_321)
+              plain_request.https?.should be_false
+              plain = create_context(plain_request)
+              plain.session[:user_id] = "42"
+              Session.new.call(plain)
+              list_of_set_cookies(plain).should be_empty
+            end
+          ensure
+            Amber.env = :test
+          end
+        end
+      end
+    end
+
     %w(signed_cookie encrypted_cookie).each do |store|
       context "with the #{store} session store" do
         it "replaces the visitor's session cookie when the session is destroyed" do

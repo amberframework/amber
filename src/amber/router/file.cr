@@ -29,7 +29,7 @@ module Amber::Router
     UPLOAD_DIRECTORY = ::File.join(Dir.tempdir, upload_directory_name)
 
     private UPLOAD_DIRECTORY_LOCK = Mutex.new
-    private FALLBACK_ATTEMPTS     = 10
+    private FALLBACK_ATTEMPTS     = 10_u8
 
     @@fallback_upload_directory : String?
 
@@ -50,17 +50,22 @@ module Amber::Router
     def self.upload_directory : String
       UPLOAD_DIRECTORY_LOCK.synchronize do
         preferred = @@fallback_upload_directory || UPLOAD_DIRECTORY
-        return preferred if prepare_private_directory?(preferred)
-
-        FALLBACK_ATTEMPTS.times do
-          fallback = ::File.tempname(upload_directory_name, nil)
-          if prepare_private_directory?(fallback)
-            @@fallback_upload_directory = fallback
-            return fallback
-          end
-        end
-        raise IO::Error.new("Could not create a private upload directory in #{Dir.tempdir}")
+        selected = select_upload_directory(preferred) { ::File.tempname(upload_directory_name, nil) }
+        @@fallback_upload_directory = selected unless selected == preferred
+        selected
       end
+    end
+
+    # Choose the candidate inside the existing lock. Keep the name source
+    # separate from the ownership and permission checks.
+    private def self.select_upload_directory(preferred : String, & : -> String) : String
+      return preferred if prepare_private_directory?(preferred)
+
+      FALLBACK_ATTEMPTS.times do
+        candidate = yield
+        return candidate if prepare_private_directory?(candidate)
+      end
+      raise IO::Error.new("Could not create a private upload directory in #{Dir.tempdir}")
     end
 
     # Creates *path* with mode 0700 when it does not exist, then reports

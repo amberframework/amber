@@ -30,6 +30,32 @@ end
 
 module Amber::Router
   describe ClientAddress do
+    context "at the boundary: a forwarded chain fills the HTTP header block" do
+      it "walks the trusted hops exactly up to the byte limit" do
+        prefix = "Host: x\r\nX-Forwarded-For: 192.0.2.7"
+        hop = ", 127.0.0.1"
+        room = HTTP::MAX_HEADERS_SIZE - prefix.bytesize - 2
+        fields = prefix + hop * (room // hop.bytesize) + " " * (room % hop.bytesize)
+        fields.bytesize.should eq HTTP::MAX_HEADERS_SIZE - 2
+        start = "GET / HTTP/1.1\r\n"
+        parsed = HTTP::Request.from_io(IO::Memory.new(start + fields + "\r\n\r\n"))
+        if parsed.is_a?(HTTP::Request)
+          parsed.remote_address = ip("127.0.0.1")
+          client_address_of(parsed).should eq "192.0.2.7"
+        else
+          fail "Expected an accepted field block at the limit, got #{parsed}"
+        end
+        outside = HTTP::Request.from_io(IO::Memory.new(start + fields + " \r\n\r\n"))
+        outside.should eq HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE
+      end
+
+      it "resolves a single hop and stops at an empty field" do
+        peer = ip("127.0.0.1")
+        client_address_of(request_from(peer, HTTP::Headers{"X-Forwarded-For" => "192.0.2.7"})).should eq "192.0.2.7"
+        client_address_of(request_from(peer, HTTP::Headers{"X-Forwarded-For" => ""})).should eq "127.0.0.1"
+      end
+    end
+
     describe ".resolve" do
       context "with an untrusted peer" do
         it "returns the peer and ignores X-Forwarded-For" do
