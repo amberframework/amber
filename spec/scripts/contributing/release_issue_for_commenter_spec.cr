@@ -40,6 +40,7 @@ describe Contributing::ReleaseIssueForCommenter do
     release(connection, "helper")
     connection.issues_by_number[12_u32].has_label?("claimed").should be_true
     connection.issues_by_number[12_u32].list_of_assignee_logins.should eq ["holder"]
+    connection.posted_comments_by_number[12_u32].last.should eq "Released @helper. This issue remains claimed by @holder."
   end
 
   it "says there is nothing to release on an unclaimed issue" do

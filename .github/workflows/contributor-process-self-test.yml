@@ -44,13 +44,15 @@ jobs:
           set -euo pipefail
           archive="$RUNNER_TEMP/actionlint.tar.gz"
           curl -fsSL --retry 3 -o "$archive" \
-            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+            https://github.com/kjanat/actionlint/releases/download/v1.17.1/actionlint_1.17.1_linux_amd64.tar.gz
+          echo "6bfe0f49f0e108b9b23732baf7de63bfa4d89174fa40f9cb98feb9676df3318f  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           bash spec/scripts/contributing/lint_callers.sh "$RUNNER_TEMP/actionlint"
       - uses: ./.github/actions/build-contributor-process
       - name: Run the contributor-process specs
         run: crystal spec spec/scripts/contributing
+      - name: Check explicit pull request numbers and event fallback
+        run: bash spec/scripts/contributing/cli_spec.sh
       - name: Test project transitions against a local GitHub fixture
         run: bash spec/scripts/contributing/sync_project_spec.sh
       - name: Check formatting

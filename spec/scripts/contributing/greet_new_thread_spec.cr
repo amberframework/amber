@@ -24,6 +24,7 @@ describe Contributing::GreetNewIssue do
     policy = Contributing::RepositoryPolicy.new("alpha", "in progress", "none")
     Contributing::GreetNewIssue.new(12, "example/caller", connection, IO::Memory.new, policy).perform
     greeting = connection.posted_comments_by_number[12_u32].first
+    greeting.should contain "Read this issue, its comments and linked pull requests."
     greeting.should contain "`in progress` label"
     greeting.should contain "against `alpha`"
     greeting.should contain "Closes #12"

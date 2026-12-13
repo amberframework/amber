@@ -73,7 +73,7 @@ describe "contributor-process workflows" do
       checkouts = text.lines.count(&.includes?("uses: actions/checkout@"))
       checkouts.should be > 0
       text.lines.count { |line| line.strip == "repository: amberframework/amber" }.should eq checkouts
-      revision = "ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}"
+      revision = "ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}"
       text.lines.count { |line| line.strip == revision }.should eq checkouts
       text.should contain "  workflow_call:\n    inputs:"
       text.should contain "      default_branch:"
@@ -154,11 +154,23 @@ describe "contributor-process workflows" do
     ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 6
   end
 
+  it "queues consecutive claims and serializes the three status writers together" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    text.should contain "group: contributor-process-claim-${{ github.event.issue.number }}\n      queue: max\n      cancel-in-progress: false"
+    {"check-gates", "set-statuses-from-pull-request-run", "refresh-claims"}.each do |job|
+      section = text.partition("  #{job}:\n")[2].partition("    steps:")[0]
+      section.should contain "group: contributor-process-statuses\n      queue: max\n      cancel-in-progress: false"
+      section.should contain "statuses: write"
+    end
+  end
+
   it "refreshes issue statuses after claims, sweeps and manual changes" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
     job = text.partition("  refresh-claims:\n")[2].partition("  sync-project:\n")[0]
+    text.should contain "released_issues: ${{ steps.sweep.outputs.released_issues }}"
+    job.should contain "RELEASED_ISSUES: ${{ needs.sweep-claims.outputs.released_issues }}"
     job.should contain "needs: [claim-or-release, sweep-claims]"
-    job.should contain "needs.claim-or-release.result != 'skipped' || needs.sweep-claims.result != 'skipped'"
+    job.should contain "needs.claim-or-release.result != 'skipped' || needs.sweep-claims.outputs.released_issues != ''"
     job.should contain %(["assigned","unassigned","closed","reopened"])
     job.should contain "statuses: write"
     job.should contain "issues: read"

@@ -88,7 +88,8 @@ describe Contributing::SetStatusesFromRecordedRun do
     connection.reviews_by_number[NUMBER] << Contributing::Github::Review.new("APPROVED", Contributing::Github::User.new("crimson-knight"), RUN_HEAD)
     Contributing::SetStatusesFromRecordedRun.new(record_claiming_success("opened"), run_for, "example/caller", connection, build, output, policy).perform
     greeting = connection.posted_comments_by_number[NUMBER].first
-    greeting.should contain "pull request to `alpha`"
+    greeting.should contain "Welcome! For a pull request to `alpha`"
+    greeting.should contain "explain why in at least three words after `No issue:`"
     greeting.should contain "gh pr checks 1852 -R example/caller"
     greeting.should contain "`/recheck`"
     connection.list_of_statuses.size.should eq 6

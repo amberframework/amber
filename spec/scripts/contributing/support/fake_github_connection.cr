@@ -7,6 +7,10 @@ module ContributingSpec
   # reads from what a spec put in, applies writes to that state, and records
   # every write so a spec can assert on it.
   class FakeGithubConnection < Contributing::GithubConnection
+    property remaining_requests : UInt32 = 1_000_u32
+    getter list_of_branches_read = [] of String
+    getter list_of_pull_requests_read = [] of UInt32
+
     getter issues_by_number = {} of UInt32 => Contributing::Github::Issue
     getter comments_by_number = Hash(UInt32, Array(Contributing::Github::Comment)).new { |hash, key| hash[key] = [] of Contributing::Github::Comment }
     getter timeline_events_by_number = Hash(UInt32, Array(Contributing::Github::TimelineEvent)).new { |hash, key| hash[key] = [] of Contributing::Github::TimelineEvent }
@@ -55,10 +59,12 @@ module ContributingSpec
     end
 
     def pull_request(number : UInt32) : Contributing::Github::PullRequest
+      list_of_pull_requests_read << number
       pull_requests_by_number[number]? || raise Contributing::GithubRequestFailed.new(404, "GET pull request #{number} answered 404")
     end
 
     def list_of_open_pull_requests_to(branch_name : String) : Array(Contributing::Github::PullRequest)
+      list_of_branches_read << branch_name
       pull_requests_by_number.values.select { |pull_request| pull_request.state == "open" && pull_request.base.ref == branch_name }
     end
 

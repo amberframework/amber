@@ -65,7 +65,7 @@ on:
         description: Project access for the optional board job
         required: false
 
-# GitHub.com exposes job.workflow_sha. Round-trip job for older expression schemas.
+# GitHub.com exposes job.workflow_sha for the reusable workflow.
 # An absent workflow identity fails checkout instead of selecting a floating ref.
 # Native events retain Amber's policy. A workflow_call gets its own defaults.
 env:
@@ -90,7 +90,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: amberframework/amber
-          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Greet
@@ -108,6 +108,7 @@ jobs:
     timeout-minutes: 10
     concurrency:
       group: contributor-process-claim-${{ github.event.issue.number }}
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
@@ -117,7 +118,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: amberframework/amber
-          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Claim or release
@@ -125,6 +126,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" respond-to-comment'
 
+  # A comment, a recorded run and an ownership change can all write to the
+  # same head. Serialize the live reads and writes in one repository queue.
   check-gates:
     name: Set the contributor-process statuses
     # Runs on a pull request comment that holds /recheck, a pre-review result
@@ -141,9 +144,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-gates-${{ github.event.issue.number }}
-      # A run always finishes: canceling would let a stream of events keep an
-      # old status standing. GitHub keeps the newest waiting run.
+      group: contributor-process-statuses
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
@@ -155,7 +157,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: amberframework/amber
-          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Set the statuses
@@ -176,7 +178,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-run-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      group: contributor-process-statuses
+      queue: max
       cancel-in-progress: false
     permissions:
       actions: read
@@ -189,7 +192,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: amberframework/amber
-          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Download the recorded results as data
@@ -218,6 +221,8 @@ jobs:
         run: '"$RUNNER_TEMP/contributor_process" set-statuses-from-run --recorded "$RUNNER_TEMP/recorded/results.json"'
 
   sweep-claims:
+    outputs:
+      released_issues: ${{ steps.sweep.outputs.released_issues }}
     name: Ask quiet claim holders, release lapsed claims
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -233,10 +238,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: amberframework/amber
-          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Sweep claims
+        id: sweep
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" sweep-claims'
@@ -248,12 +254,13 @@ jobs:
     # Include failed writes because assignment and labeling are separate calls.
     if: >-
       always() && !cancelled() && github.repository != 'amberframework/amber' &&
-      (needs.claim-or-release.result != 'skipped' || needs.sweep-claims.result != 'skipped' ||
+      (needs.claim-or-release.result != 'skipped' || needs.sweep-claims.outputs.released_issues != '' ||
        (github.event_name == 'issues' && contains(fromJSON('["assigned","unassigned","closed","reopened"]'), github.event.action)))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-refresh-${{ github.event.issue.number || 'sweep' }}
+      group: contributor-process-statuses
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
@@ -265,11 +272,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: amberframework/amber
-          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Refresh issue statuses
         env:
+          RELEASED_ISSUES: ${{ needs.sweep-claims.outputs.released_issues }}
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" refresh-claims'
 
@@ -294,7 +302,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: amberframework/amber
-          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Reconcile the project with current assignments and pull requests

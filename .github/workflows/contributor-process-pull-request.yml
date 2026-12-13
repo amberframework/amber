@@ -32,7 +32,7 @@ on:
         type: string
         default: claimed
 
-# GitHub.com exposes job.workflow_sha. Round-trip job for older expression schemas.
+# GitHub.com exposes job.workflow_sha for the reusable workflow.
 # An absent workflow identity fails checkout instead of selecting a floating ref.
 # Native events retain Amber's policy. A workflow_call gets its own defaults.
 env:
@@ -64,7 +64,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: amberframework/amber
-          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || job.workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Judge the pull request and record the results (nothing is set)

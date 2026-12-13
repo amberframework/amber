@@ -8,6 +8,9 @@ module Contributing
   # Reads and writes one repository through the GitHub REST API, with the
   # workflow's token.
   class GithubRestConnection < GithubConnection
+    # A missing or malformed allowance prevents another refresh from starting.
+    getter remaining_requests : UInt32 = 0_u32
+
     API_HOST    = "api.github.com"
     API_VERSION = "2022-11-28"
     PAGE_SIZE   = 100
@@ -120,7 +123,7 @@ module Contributing
     # Returns the path and query of the `rel="next"` link, or nil on the
     # last page. Only the path is kept, so every request stays on API_HOST.
     private def next_page_path(link_header : String?) : String?
-      return nil unless link_header
+      return unless link_header
       link_header.split(',').each do |link|
         target, _, relation = link.partition(';')
         next unless relation.includes?(%(rel="next"))
@@ -143,6 +146,8 @@ module Contributing
       ensure
         client.close
       end
+      allowance = response.headers["X-RateLimit-Remaining"]?
+      @remaining_requests = allowance && allowance.to_u32? || 0_u32
       return response if response.success?
       raise GithubRequestFailed.new(response.status_code, "#{method} #{path} answered #{response.status_code}: #{response.body[0, 300]}")
     end

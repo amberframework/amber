@@ -5,6 +5,11 @@ module Contributing
   # making it, so a run can be tried against real data without changing
   # anything on GitHub.
   class DryRunGithubConnection < GithubConnection
+    # Uses the allowance reported by the real reads.
+    def remaining_requests : UInt32
+      @reading_connection.remaining_requests
+    end
+
     def initialize(@reading_connection : GithubConnection, @output : IO)
     end
 

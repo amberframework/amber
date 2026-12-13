@@ -11,6 +11,9 @@ module Contributing
   # repository. `GithubRestConnection` talks to the API; the specs use an
   # in-memory connection, and `--dry-run` prints writes instead of making them.
   abstract class GithubConnection
+    # Returns the remaining API allowance after the most recent response.
+    abstract def remaining_requests : UInt32
+
     # Returns issue (or pull request thread) *number*. Raises
     # `GithubRequestFailed` when it does not exist.
     abstract def issue(number : UInt32) : Github::Issue

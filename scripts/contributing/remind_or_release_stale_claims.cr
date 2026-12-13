@@ -13,6 +13,9 @@ module Contributing
   # from the holder on the issue, or an update to a pull request of theirs
   # that links the issue; the claim itself starts the clock.
   class RemindOrReleaseStaleClaims
+    # Lists actual assignment changes even when a later comment or label fails.
+    getter list_of_released_issue_numbers = [] of UInt32
+
     def initialize(@connection : GithubConnection, @now : Time, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
@@ -104,6 +107,7 @@ module Contributing
 
     private def release(issue_number : UInt32, holder_login : String) : Nil
       @connection.remove_assignee(issue_number, holder_login)
+      @list_of_released_issue_numbers << issue_number
       @connection.add_comment(issue_number, "Released @#{holder_login}'s claim: no answer #{ClaimRules::DAYS_AFTER_THE_QUESTION} days after the question above. This issue is open to anyone: comment `/claim` on a line of its own to take it. Any branch already pushed stays, and the next person may build on it with credit.")
       @output.puts "##{issue_number}: released @#{holder_login}."
     end

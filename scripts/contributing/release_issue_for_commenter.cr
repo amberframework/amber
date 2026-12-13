@@ -33,10 +33,14 @@ module Contributing
         end
 
       list_of_released_logins.each { |login| @connection.remove_assignee(@issue_number, login) }
-      if (list_of_holders - list_of_released_logins).empty?
-        @connection.remove_label(@issue_number, @policy.claim_label)
-      end
+      list_of_remaining_holders = list_of_holders - list_of_released_logins
       released = list_of_released_logins.map { |login| "@#{login}" }.join(", ")
+      unless list_of_remaining_holders.empty?
+        remaining = list_of_remaining_holders.map { |login| "@#{login}" }.join(", ")
+        reply("Released #{released}. This issue remains claimed by #{remaining}.")
+        return
+      end
+      @connection.remove_label(@issue_number, @policy.claim_label)
       released = "the claim" if released.empty?
       reply("Released #{released}. This issue is open to anyone: comment `/claim` on a line of its own to take it. Any branch already pushed stays, and the next person may build on it with credit.")
     end

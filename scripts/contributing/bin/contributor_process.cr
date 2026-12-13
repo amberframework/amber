@@ -42,7 +42,11 @@ recorded_path = ""
 OptionParser.parse do |parser|
   parser.banner = USAGE
   parser.on("--dry-run", "print each write instead of making it") { dry_run = true }
-  parser.on("--pull-request N", "the pull request check-gates judges") { |value| pull_request_number_option = value.to_u32 }
+  parser.on("--pull-request N", "the pull request check-gates judges") do |value|
+    number = value.to_u32?
+    abort "Expected a pull request number from 1 to 4294967295." unless number && number > 0
+    pull_request_number_option = number
+  end
   parser.on("--record-to PATH", "where check-gates writes its results") { |value| record_to_path = value }
   parser.on("--recorded PATH", "the results set-statuses-from-run checks") { |value| recorded_path = value }
   parser.on("-h", "--help", "show this help") do
@@ -132,9 +136,24 @@ when "set-statuses-from-run"
   end
   write_summary(summary)
 when "sweep-claims"
-  Contributing::RemindOrReleaseStaleClaims.new(connection, Time.utc, STDOUT, policy).perform
+  sweep = Contributing::RemindOrReleaseStaleClaims.new(connection, Time.utc, STDOUT, policy)
+  begin
+    sweep.perform
+  ensure
+    if output_path = ENV["GITHUB_OUTPUT"]?
+      released = sweep.list_of_released_issue_numbers.uniq.join(',')
+      File.write(output_path, "released_issues=#{released}\n", mode: "a") unless dry_run
+    end
+  end
 when "refresh-claims"
-  Contributing::RefreshLinkedPullRequests.new(policy, directory, event.issue, repository, connection, run_url, STDOUT).perform
+  list_of_issue_numbers = if issue = event.issue
+                            [issue.number]
+                          elsif released = ENV["RELEASED_ISSUES"]?
+                            released.split(',', remove_empty: true).map(&.to_u32)
+                          else
+                            abort "refresh-claims needs an issue event or released issue numbers"
+                          end
+  Contributing::RefreshLinkedPullRequests.new(policy, directory, list_of_issue_numbers, repository, connection, run_url, STDOUT).perform
 else
   abort USAGE
 end

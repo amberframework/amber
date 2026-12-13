@@ -114,11 +114,10 @@ describe "caller issue gates" do
     output = IO::Memory.new
     policy = Contributing::RepositoryPolicy.new("main", "in progress", "all")
     directory = File.join(__DIR__, "support")
-    unrelated = ContributingSpec.build_issue(13)
-    refresh = Contributing::RefreshLinkedPullRequests.new(policy, directory, connection.issue(12), "example/caller", connection, "https://example.org", output)
+    refresh = Contributing::RefreshLinkedPullRequests.new(policy, directory, [12_u32], "example/caller", connection, "https://example.org", output)
     connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
     Contributing::ClaimIssueForCommenter.new(12, "alice", connection, output, caller_policy).perform
-    Contributing::RefreshLinkedPullRequests.new(policy, directory, unrelated, "example/caller", connection, "https://example.org", output).perform
+    Contributing::RefreshLinkedPullRequests.new(policy, directory, [13_u32], "example/caller", connection, "https://example.org", output).perform
     connection.list_of_statuses.size.should eq 4
     refresh.perform
     connection.list_of_statuses.size.should eq 8
@@ -131,7 +130,7 @@ describe "caller issue gates" do
     refresh.perform
     connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
     connection.remove_assignee(12, "alice")
-    Contributing::RefreshLinkedPullRequests.new(policy, directory, nil, "example/caller", connection, "https://example.org", output).perform
+    Contributing::RefreshLinkedPullRequests.new(policy, directory, [12_u32], "example/caller", connection, "https://example.org", output).perform
     connection.list_of_statuses.last[1].context.should eq "contributor-process/issue-claimed"
     connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
     connection.list_of_statuses.last[0].should eq "a" * 40
@@ -195,5 +194,101 @@ describe "caller issue gates" do
     connection = ContributingSpec::FakeGithubConnection.new
     policy = Contributing::RepositoryPolicy.new("main", "claimed", "description")
     caller_gates(connection, "## Issue\nNo issue: correct a typo", policy).list_of_results.map(&.passed?).should eq [false, true, true]
+  end
+end
+
+private def add_caller_request(connection : ContributingSpec::FakeGithubConnection, number : UInt32, issue : UInt32, head : String) : Nil
+  connection.pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
+    number: number,
+    user: Contributing::Github::User.new("alice"),
+    head: Contributing::Github::CommitRef.new("work-#{number}", head),
+    base: Contributing::Github::CommitRef.new("main", "c" * 40),
+    body: "## Issue\nCloses ##{issue}",
+  )
+end
+
+private def refresh_caller(connection : ContributingSpec::FakeGithubConnection, list_of_issues : Array(UInt32), output : IO = IO::Memory.new) : Nil
+  Contributing::RefreshLinkedPullRequests.new(caller_policy, __DIR__, list_of_issues, "example/caller", connection, "https://example.org", output).perform
+end
+
+describe Contributing::RefreshLinkedPullRequests do
+  it "combines all siblings even when the first request links a different issue, then refreshes each affected head once" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"])
+    connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13)
+    add_caller_request(connection, 1, 13, "shared")
+    add_caller_request(connection, 2, 12, "shared")
+    add_caller_request(connection, 3, 12, "shared")
+    add_caller_request(connection, 4, 13, "unrelated")
+    add_caller_request(connection, 5, 12, "second")
+    refresh_caller(connection, [] of UInt32)
+    connection.list_of_branches_read.should be_empty
+    refresh_caller(connection, [12_u32, 12_u32])
+    connection.list_of_branches_read.should eq ["main"]
+    connection.list_of_pull_requests_read.should eq [2_u32, 5_u32]
+    connection.list_of_statuses.map(&.[0]).should eq ["shared", "shared", "shared", "shared", "second", "second", "second", "second"]
+    connection.list_of_statuses[3][1].state.should eq Contributing::GateState::Failure
+    connection.list_of_statuses[3][1].summary.should contain "#1 has the same head"
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+    connection.add_assignee(13, "alice")
+    refresh_caller(connection, [13_u32])
+    connection.list_of_statuses.size.should eq 16
+    connection.list_of_statuses[11][0].should eq "shared"
+    connection.list_of_statuses[11][1].state.should eq Contributing::GateState::Success
+  end
+
+  it "lists the branch once for 125 heads spanning two pages and skips unaffected heads" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
+    (1_u32..125_u32).each do |number|
+      add_caller_request(connection, number, 12, "head-#{number}")
+    end
+    refresh_caller(connection, [13_u32])
+    connection.list_of_pull_requests_read.should be_empty
+    connection.list_of_statuses.should be_empty
+    refresh_caller(connection, [12_u32])
+    connection.list_of_branches_read.should eq ["main", "main"]
+    connection.list_of_pull_requests_read.size.should eq 125
+    connection.list_of_issue_numbers_read.size.should eq 125
+    connection.list_of_statuses.size.should eq 500
+    connection.list_of_statuses.last[0].should eq "head-125"
+  end
+
+  it "starts at 35 remaining requests, refuses 34 or a missing allowance, and resumes when replenished" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
+    add_caller_request(connection, 1, 12, "first")
+    [34_u32, 0_u32].each do |remaining|
+      connection.remaining_requests = remaining
+      output = IO::Memory.new
+      expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1. Comment /recheck on each after recovery.") do
+        refresh_caller(connection, [12_u32], output)
+      end
+      output.to_s.should contain "#1: fewer than 35 API requests remain."
+      connection.list_of_statuses.should be_empty
+    end
+    connection.remaining_requests = 35_u32
+    refresh_caller(connection, [12_u32])
+    connection.list_of_statuses.size.should eq 4
+  end
+
+  it "keeps checking later heads after a failed issue read and repairs the failed head on retry" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
+    connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
+    add_caller_request(connection, 1, 12, "first")
+    add_caller_request(connection, 2, 13, "second")
+    connection.failing_status_codes_by_issue_number[12_u32] = 502
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1. Comment /recheck on each after recovery.") do
+      refresh_caller(connection, [12_u32, 13_u32])
+    end
+    connection.list_of_statuses.size.should eq 6
+    connection.list_of_statuses[1][1].state.should eq Contributing::GateState::Pending
+    connection.list_of_statuses.last[0].should eq "second"
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+    connection.failing_status_codes_by_issue_number.delete(12_u32)
+    refresh_caller(connection, [12_u32])
+    connection.list_of_statuses.last[0].should eq "first"
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
   end
 end

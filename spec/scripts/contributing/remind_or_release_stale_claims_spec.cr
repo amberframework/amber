@@ -119,10 +119,14 @@ describe "caller stale claims" do
     Contributing::RemindOrReleaseStaleClaims.new(connection, now - 7.days, output, policy).perform
     connection.posted_comments_by_number[12_u32].first.should contain Contributing::ClaimRules.question_marker("holder")
     connection.timeline_events_by_number[12_u32] << question_event(7)
-    Contributing::RemindOrReleaseStaleClaims.new(connection, now - 1.second, output, policy).perform
+    waiting = Contributing::RemindOrReleaseStaleClaims.new(connection, now - 1.second, output, policy)
+    waiting.perform
+    waiting.list_of_released_issue_numbers.should be_empty
     connection.issue(12).assigned_to?("holder").should be_true
     connection.issue(12).has_label?("in progress").should be_true
-    Contributing::RemindOrReleaseStaleClaims.new(connection, now, output, policy).perform
+    expired = Contributing::RemindOrReleaseStaleClaims.new(connection, now, output, policy)
+    expired.perform
+    expired.list_of_released_issue_numbers.should eq [12_u32]
     connection.issue(12).list_of_assignee_logins.should be_empty
     connection.issue(12).has_label?("in progress").should be_false
   end
