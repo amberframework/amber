@@ -5,6 +5,7 @@ require "../../../scripts/contributing/refresh_linked_pull_requests"
 # A push lands between the first listing and the live read of its representative.
 class ContributingSpec::CallerWithMovingHead < ContributingSpec::FakeGithubConnection
   property? fail_second_listing : Bool = false
+  getter destinations = {} of UInt32 => String
 
   def initialize(@next_head : String, @next_state : String = "open", @next_branch : String = "main", @moving_number : UInt32 = 1_u32)
   end
@@ -29,11 +30,12 @@ class ContributingSpec::CallerWithMovingHead < ContributingSpec::FakeGithubConne
 
   def pull_request(number : UInt32) : Contributing::Github::PullRequest
     self.remaining_requests -= 1_u32
-    if number == @moving_number
+    destination = destinations[number]?
+    if destination || number == @moving_number
       pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
         number: number,
         user: Contributing::Github::User.new("alice"),
-        head: Contributing::Github::CommitRef.new("work", @next_head),
+        head: Contributing::Github::CommitRef.new("work", destination || @next_head),
         base: Contributing::Github::CommitRef.new(@next_branch, "base"),
         body: "Closes #12",
         state: @next_state,
@@ -107,28 +109,36 @@ describe "refresh during a change of head" do
       refresh_moving_head(connection)
     end
     connection.list_of_branches_read.should eq ["main"]
-    connection.remaining_requests.should eq 35_u32
+    connection.remaining_requests.should eq 34_u32
     connection.list_of_statuses.should be_empty
   end
 
-  it "checks the allowance again for the original sibling after judging the moved request" do
-    connection = ContributingSpec::CallerWithMovingHead.new("moved")
-    prepare_shared_head(connection)
-    connection.remaining_requests = 38_u32
-    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 2. Comment /recheck on each after recovery.") do
-      refresh_moving_head(connection)
+  it "defers the full batch when the allowance cannot establish every membership" do
+    [38_u32, 39_u32].each do |allowance|
+      connection = ContributingSpec::CallerWithMovingHead.new("moved")
+      prepare_shared_head(connection)
+      connection.remaining_requests = allowance
+      if allowance == 38
+        expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2. Comment /recheck on each after recovery.") do
+          refresh_moving_head(connection)
+        end
+        connection.list_of_branches_read.should eq ["main"]
+        connection.remaining_requests.should eq 35_u32
+      else
+        expect_raises(Contributing::CheckError, "Refresh failed for pull requests 2, 1. Comment /recheck on each after recovery.") do
+          refresh_moving_head(connection)
+        end
+        connection.list_of_branches_read.should eq ["main", "main"]
+        connection.remaining_requests.should eq 34_u32
+      end
+      connection.list_of_statuses.should be_empty
     end
-    connection.list_of_branches_read.should eq ["main", "main"]
-    connection.remaining_requests.should eq 29_u32
-    connection.list_of_statuses.size.should eq 4
-    connection.list_of_statuses.last[0].should eq "moved"
-    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
   end
 
   it "judges the moved head and the sibling left on the original commit" do
     connection = ContributingSpec::CallerWithMovingHead.new("moved")
     prepare_shared_head(connection)
-    connection.remaining_requests = 44_u32
+    connection.remaining_requests = 45_u32
     refresh_moving_head(connection)
     connection.remaining_requests.should eq 29_u32
     connection.list_of_branches_read.should eq ["main", "main"]
@@ -228,5 +238,52 @@ describe "a PR joining another affected commit" do
     connection.remaining_requests.should eq 35_u32
     connection.list_of_branches_read.should eq ["main"]
     connection.list_of_statuses.should be_empty
+  end
+end
+
+private def two_moving_siblings : ContributingSpec::CallerWithMovingHead
+  connection = ContributingSpec::CallerWithMovingHead.new("B")
+  connection.destinations[2_u32] = "C"
+  connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["bob"])
+  [1_u32, 2_u32, 3_u32].each do |number|
+    connection.pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
+      number: number, body: "Closes #12", user: Contributing::Github::User.new(number == 3 ? "bob" : "alice"),
+      head: Contributing::Github::CommitRef.new("work", number == 3 ? "C" : "A"),
+      base: Contributing::Github::CommitRef.new("main", "base"),
+    )
+  end
+  connection
+end
+
+describe "two PRs leaving a shared commit during the same ownership refresh" do
+  it "defers both destinations until every sibling has a live read" do
+    connection = two_moving_siblings
+    connection.list_of_statuses.should be_empty
+    refresh_moving_head(connection)
+    connection.list_of_pull_requests_read.first(3).should eq [1_u32, 2_u32, 3_u32]
+    connection.list_of_branches_read.should eq ["main", "main"]
+    connection.list_of_statuses.map(&.[0]).should eq ["B", "B", "B", "B", "C", "C", "C", "C"]
+    connection.list_of_statuses[3][1].state.should eq Contributing::GateState::Failure
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
+  end
+
+  it "does not publish for the destination when membership runs out of allowance" do
+    connection = two_moving_siblings
+    connection.remaining_requests = 37_u32
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 3, 1, 2. Comment /recheck on each after recovery.") do
+      refresh_moving_head(connection)
+    end
+    connection.list_of_statuses.should be_empty
+    connection.list_of_pull_requests_read.should eq [1_u32, 2_u32]
+  end
+
+  it "publishes nothing and names every affected PR on a failed retry" do
+    connection = two_moving_siblings
+    connection.fail_second_listing = true
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2, 3. Comment /recheck on each after recovery.") do
+      refresh_moving_head(connection)
+    end
+    connection.list_of_statuses.should be_empty
+    connection.list_of_pull_requests_read.should eq [1_u32, 2_u32, 3_u32]
   end
 end

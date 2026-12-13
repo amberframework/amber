@@ -74,3 +74,11 @@ describe "literal HTML delimiters" do
     Contributing::CommandsInComment.new("<!--\n/claim\n-->\n/release").list_of_commands.should eq ["/release"]
   end
 end
+
+describe "indented continuation in a multiline code span" do
+  it "keeps review markers and recheck commands inside the span until the closing delimiter" do
+    body = "Example `first\n    continued\npre-review result\n/recheck\nApproved: #{"a" * 40}\nlast`"
+    Contributing::CommandsInComment.new(body).requests_status_check?.should be_false
+    Contributing::CommandsInComment.new("#{body}\n/recheck").requests_status_check?.should be_true
+  end
+end

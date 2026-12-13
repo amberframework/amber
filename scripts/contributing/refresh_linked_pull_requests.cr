@@ -60,6 +60,7 @@ module Contributing
     private def refresh_groups(list_of_failures : Array(UInt32), list_of_moves : Array(Github::PullRequest), &affected : Github::PullRequest -> Bool) : Nil
       by_head = @connection.list_of_open_pull_requests_to(@policy.branch).group_by(&.head.sha)
       list_of_ready_groups = [] of Array(Github::PullRequest)
+      earlier_failures = list_of_failures.size
       by_head.each_value do |requests|
         request = requests.find { |candidate| affected.call(candidate) }
         next unless request
@@ -74,6 +75,14 @@ module Contributing
         if group = by_head[head]?
           list_of_moves.concat(group)
         end
+      end
+      # If any membership read was skipped or failed, its PR could have
+      # joined any other group. Defer those writes and report every number.
+      if list_of_failures.size != earlier_failures
+        list_of_ready_groups.each { |group| group.each { |member| list_of_failures << member.number } }
+        list_of_moves.each { |member| list_of_failures << member.number }
+        list_of_moves.clear
+        return
       end
       list_of_ready_groups.each do |verified|
         head = verified.first.head.sha
@@ -94,19 +103,23 @@ module Contributing
         return [] of Github::PullRequest
       end
 
-      # Four distinct live members already require a shared-head refusal.
+      # Even a group too large to pass can send multiple members to
+      # other heads. Collect all destinations before deciding what to defer.
       ordered = [request] + requests.reject { |sibling| sibling.number == request.number }
       verified = [] of Github::PullRequest
-      ordered.first(CheckPullRequestGates::MAXIMUM_PULL_REQUESTS_ON_ONE_HEAD + 1).each do |candidate|
+      moved = false
+      ordered.each do |candidate|
+        raise CheckError.new("No requests remain to verify membership.") if @connection.remaining_requests == 0
         current = @connection.pull_request(candidate.number)
-        unless current.state == "open" && current.base.ref == @policy.branch && current.head.sha == candidate.head.sha
-          list_of_moves.concat(requests)
-          list_of_moves << current if current.state == "open" && current.base.ref == @policy.branch
-          return [] of Github::PullRequest
+        still_open = current.state == "open" && current.base.ref == @policy.branch
+        unless still_open && current.head.sha == candidate.head.sha
+          list_of_moves.concat(requests) unless moved
+          list_of_moves << current if still_open
+          moved = true
         end
         verified << current
       end
-      verified
+      moved ? [] of Github::PullRequest : verified
     rescue error : CheckError | JSON::ParseException | IO::Error
       @output.puts "##{request.number}: #{error.message}"
       requests.each { |sibling| list_of_failures << sibling.number }

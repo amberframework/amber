@@ -16,8 +16,11 @@ module Contributing
       text.each_line(chomp: true) do |line|
         # GFM 5.1 and 6.1: a quoted paragraph can continue without another
         # marker, and a code span can include line endings in its paragraph.
-        boundary = line.blank? || line.matches?(/\A(?: {4}| {0,3}(?:[>\t]|`{3,}|~{3,}|[#]{1,6}[ \t]|(?:[-+*]|[0-9]{1,9}[.)])[ \t]+))/)
-        if boundary
+        if paragraph_continues_with_indent?(line, paragraph)
+          paragraph << line
+          next
+        end
+        if starts_new_block?(line)
           flush_paragraph(paragraph)
           quoted_paragraph = continues_quote?(line, quoted_paragraph)
         end
@@ -73,6 +76,15 @@ module Contributing
       @list_of_prose.join('\n')
     end
 
+    private def starts_new_block?(line : String) : Bool
+      line.blank? || line.matches?(/\A(?: {4}| {0,3}(?:[>\t]|`{3,}|~{3,}|[#]{1,6}[ \t]|(?:[-+*]|[0-9]{1,9}[.)])[ \t]+))/)
+    end
+
+    # Indented content only starts a code block outside a paragraph (GFM 4.4).
+    private def paragraph_continues_with_indent?(line : String, paragraph : Array(String)) : Bool
+      !paragraph.empty? && !line.blank? && line.matches?(/\A(?: {4}| {0,3}\t)/)
+    end
+
     # An indented continuation cannot interrupt a quoted paragraph.
     private def continues_quote?(line : String, quoted_paragraph : Bool) : Bool
       quoted_paragraph && !line.blank? && line.matches?(/\A(?: {4}| {0,3}\t)/)
@@ -123,7 +135,9 @@ module Contributing
           end
         end
       end
-      visible.to_s.split('\n').each { |part| @list_of_lines << {part, true} }
+      visible.to_s.split('\n').each do |part|
+        @list_of_lines << {part, !part.matches?(/\A(?: {4}| {0,3}\t)/)}
+      end
       @list_of_prose << prose.to_s
     end
 

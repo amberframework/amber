@@ -395,6 +395,7 @@ describe "prose boundaries across physical lines" do
       "Example `first line\nCloses #12\nNo issue: correct a typo\nlast line`.",
       "Example ``first\n`\nCloses #12\nlast``",
       "> An example\nCloses #12\nNo issue: correct a typo",
+      "Literal `first\n    continued\nCloses #12\nNo issue: correct a typo\nlast`",
       "> An example\n    - use this reference\nCloses #12\nNo issue: correct a typo",
     ].each do |example|
       connection = ContributingSpec::FakeGithubConnection.new

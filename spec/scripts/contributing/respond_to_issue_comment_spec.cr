@@ -133,6 +133,8 @@ describe "commands across Markdown lines" do
     [
       "> To give this issue back, type\n/release",
       "Example `first\n/release\nlast`",
+      "Example `first\n    continued\n/release\nlast`",
+      "Example `first\n\tcontinued\n/release\nlast`",
       "Example ``one\n`\n/release\nlast``",
     ].each do |example|
       connection = ContributingSpec::FakeGithubConnection.new
