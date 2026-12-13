@@ -311,35 +311,6 @@ end
     end
   end
 
-  # Serves one h2c connection on a loopback port with a bare
-  # `ServeConnection` in `BesideTunnelSpec.parallel_context`, reading through
-  # `BesideTunnelWatchedSocket`; yields the raw client, the connection, the
-  # socket and the fiber that runs `#perform` (its first reader).
-  private def serving_beside_tunnel(handler : HTTP::Handler, inline_serve_limit : Time::Span = 30.seconds, &)
-    listener = TCPServer.new("127.0.0.1", 0)
-    policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
-    accepted = Channel({Amber::HTTP2::ServeConnection, BesideTunnelWatchedSocket, Fiber}).new(1)
-    BesideTunnelSpec.parallel_context.spawn(name: BESIDE_TUNNEL_LISTENER_FIBER_NAME) do
-      if tcp_socket = listener.accept?
-        socket = BesideTunnelWatchedSocket.new(tcp_socket)
-        connection = Amber::HTTP2::ServeConnection.new(socket, handler, policy, inline_serve_limit: inline_serve_limit)
-        accepted.send({connection, socket, Fiber.current})
-        connection.perform
-      end
-    end
-    client_socket = TCPSocket.new("127.0.0.1", listener.local_address.port)
-    client_socket.tcp_nodelay = true
-    client = HTTP2TestClient.new(client_socket)
-    connection, socket, reader_fiber = receive_beside_tunnel_signal(accepted, "the connection")
-    begin
-      yield client, connection, socket, reader_fiber
-    ensure
-      BESIDE_TUNNEL_SERVE_GATE.disarm
-      client.close
-      listener.close
-    end
-  end
-
   describe "Amber::HTTP2::ServeConnection reading beside its inline tunnel (four threads)" do
     it "starts a stream's handler once when the tunnel handler's read that opened it hands reading off" do
       handler = BesideTunnelHandler.new
@@ -380,27 +351,6 @@ end
       end
     end
 
-    it "leaves reading to a fiber the upgrade block started while it reads, so two fibers never read at once" do
-      handler = BesideTunnelHandler.new
-      serving_beside_tunnel(handler) do |client, connection, socket, _reader_fiber|
-        tunnel_id = open_beside_tunnel(client, "/spawned")
-        # The spawned fiber reads the socket itself for the tunnel's body.
-        beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
-        handler.block_may_return.send(nil)
-        beside_tunnel_eventually { connection.@lock.synchronize { connection.@inline_tunnel.nil? } }.should be_true
-        # Time for a reader that went on reading to reach the socket.
-        sleep 100.milliseconds
-        socket.most_reads_under_way.should eq 1
-        client.write_bytes(beside_tunnel_data_frame(tunnel_id, 100))
-        # Its read ends with these bytes; the tunnel's handler has finished,
-        # so its body then raises, as a body read after the handler does.
-        receive_beside_tunnel_signal(handler.spawned_read_count, "the spawned fiber's read")
-        # Reading goes on in a reader fiber.
-        client.response(client.send_request("GET", "/after")).status.should eq 200
-        socket.most_reads_under_way.should eq 1
-      end
-    end
-
     it "reads, after a hand-off during a full read, into a buffer already grown for the next read (h2c)" do
       handler = BesideTunnelHandler.new
       serving_beside_tunnel(handler, inline_serve_limit: 1.millisecond) do |client, connection, socket, _reader_fiber|
@@ -431,3 +381,112 @@ end
     end
   end
 {% end %}
+
+# Serves one h2c connection on a loopback port with a bare
+# `ServeConnection` on the selected scheduler, reading through
+# `BesideTunnelWatchedSocket`; yields the raw client, the connection, the
+# socket and the fiber that runs `#perform` (its first reader).
+private def serving_beside_tunnel(handler : HTTP::Handler, inline_serve_limit : Time::Span = 30.seconds, *, parallel : Bool = true, &)
+  listener = TCPServer.new("127.0.0.1", 0)
+  policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
+  accepted = Channel({Amber::HTTP2::ServeConnection, BesideTunnelWatchedSocket, Fiber}).new(1)
+  serve = -> do
+    if tcp_socket = listener.accept?
+      socket = BesideTunnelWatchedSocket.new(tcp_socket)
+      connection = Amber::HTTP2::ServeConnection.new(socket, handler, policy, inline_serve_limit: inline_serve_limit)
+      accepted.send({connection, socket, Fiber.current})
+      connection.perform
+    end
+  end
+  {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+    if parallel
+      BesideTunnelSpec.parallel_context.spawn(name: BESIDE_TUNNEL_LISTENER_FIBER_NAME) { serve.call }
+    else
+      spawn(name: BESIDE_TUNNEL_LISTENER_FIBER_NAME) { serve.call }
+    end
+  {% else %}
+    spawn(name: BESIDE_TUNNEL_LISTENER_FIBER_NAME) { serve.call }
+  {% end %}
+  client_socket = TCPSocket.new("127.0.0.1", listener.local_address.port)
+  client_socket.tcp_nodelay = true
+  client = HTTP2TestClient.new(client_socket)
+  connection, socket, reader_fiber = receive_beside_tunnel_signal(accepted, "the connection")
+  begin
+    yield client, connection, socket, reader_fiber
+  ensure
+    BESIDE_TUNNEL_SERVE_GATE.disarm
+    client.close
+    listener.close
+  end
+end
+
+describe Amber::HTTP2::ServeConnection do
+  describe "#perform" do
+    it "finishes a regular tunnel read on its original reader at EOF" do
+      serving_beside_tunnel(BesideTunnelHandler.new, parallel: false) do |client, connection, socket, reader|
+        open_beside_tunnel(client, "/drain")
+        beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
+        generation = connection.@lock.synchronize { connection.@reader_generation }
+        client.close
+        beside_tunnel_eventually(1.second) { reader.dead? }.should be_true
+        connection.@lock.synchronize { connection.@reader_generation }.should eq generation
+        socket.most_reads_under_way.should eq 1
+      end
+    end
+
+    context "just past the boundary: an orphaned socket read ends at EOF" do
+      {false, true}.each do |parallel|
+        it "finishes perform without a replacement reader (parallel requested #{parallel})" do
+          handler = BesideTunnelHandler.new
+          serving_beside_tunnel(handler, parallel: parallel) do |client, connection, socket, reader_fiber|
+            open_beside_tunnel(client, "/spawned")
+            beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
+            generation = connection.@lock.synchronize { connection.@reader_generation }
+            handler.block_may_return.send(nil)
+            beside_tunnel_eventually do
+              connection.@lock.synchronize { connection.@inline_tunnel.nil? && connection.@is_tunnel_reading_socket }
+            end.should be_true
+            connection.@lock.synchronize { connection.@reader_generation }.should eq generation + 1
+            reader_fiber.dead?.should be_false
+            reads_before = socket.list_of_reads.size
+            client.close
+            beside_tunnel_eventually(1.second) { reader_fiber.dead? }.should be_true
+            connection.@lock.synchronize { connection.@has_read_to_end }.should be_true
+            connection.@lock.synchronize { connection.@stream_served_inline }.should be_nil
+            connection.@lock.synchronize { connection.@reader_generation }.should eq generation + 1
+            socket.most_reads_under_way.should eq 1
+            list_of_reads = socket.list_of_reads
+            list_of_reads.size.should eq reads_before + 1
+            list_of_reads.last[1].should eq 0
+            list_of_reads.last[0].should be <= Amber::HTTP2::ReadBuffer::LARGE_BYTESIZE
+          end
+        end
+      end
+    end
+
+    context "at the boundary: an orphaned socket read brings DATA" do
+      it "leaves reading to a fiber the upgrade block started while it reads, so two fibers never read at once" do
+        handler = BesideTunnelHandler.new
+        serving_beside_tunnel(handler) do |client, connection, socket, _reader_fiber|
+          tunnel_id = open_beside_tunnel(client, "/spawned")
+          # The spawned fiber reads the socket itself for the tunnel's body.
+          beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
+          handler.block_may_return.send(nil)
+          beside_tunnel_eventually { connection.@lock.synchronize { connection.@inline_tunnel.nil? } }.should be_true
+          # Time for a reader that went on reading to reach the socket.
+          sleep 100.milliseconds
+          socket.most_reads_under_way.should eq 1
+          orphan_generation = connection.@lock.synchronize { connection.@reader_generation }
+          client.write_bytes(beside_tunnel_data_frame(tunnel_id, 100))
+          # Its read ends with these bytes; the tunnel's handler has finished,
+          # so its body then raises, as a body read after the handler does.
+          receive_beside_tunnel_signal(handler.spawned_read_count, "the spawned fiber's read")
+          connection.@lock.synchronize { connection.@reader_generation }.should eq orphan_generation + 1
+          # Reading goes on in a reader fiber.
+          client.response(client.send_request("GET", "/after")).status.should eq 200
+          socket.most_reads_under_way.should eq 1
+        end
+      end
+    end
+  end
+end
