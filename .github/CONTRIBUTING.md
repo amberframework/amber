@@ -175,7 +175,7 @@ cache-mode: none
 permissions: {contents: read, issues: read, pull-requests: read}
 jobs:
   record:
-    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@6bdf7ea8048d8e2cd2d612a86e8d46e5aa71800d
+    uses: amberframework/amber/.github/workflows/contributor-process-pull-request.yml@46b2af8101f07d4198a392292ce4aa4dc5e4f9c4
     with: {default_branch: main}
 ```
 
@@ -193,7 +193,7 @@ cache-mode: none
 permissions: {actions: read, contents: read, issues: write, pull-requests: read, statuses: write}
 jobs:
   apply:
-    uses: amberframework/amber/.github/workflows/contributor-process.yml@6bdf7ea8048d8e2cd2d612a86e8d46e5aa71800d
+    uses: amberframework/amber/.github/workflows/contributor-process.yml@46b2af8101f07d4198a392292ce4aa4dc5e4f9c4
     with: {default_branch: main}
 ```
 
@@ -219,7 +219,7 @@ Create a single-select field called `Status` with the exact options `Ready`, `Cl
 
 An open issue becomes Claimed when assigned or marked with the configured claim label. A label without an assignee reserves the issue until a maintainer resolves it. A matching ready PR by a holder moves the card to In review. Closing the issue moves it to Done. A draft or unmerged close returns the card to Claimed while assigned. Reopening an issue recalculates its status. The writer rereads each proposed card immediately before updating it. It defers cards whose status changed or which were archived since the first read. A concurrent edit after the last read can still race the write. The daily run repairs missed updates.
 
-Once the writer is on the default branch, verify both `contributor-process/issue-linked` and `contributor-process/issue-claimed` on a fresh PR. Link an unassigned issue, claim it, release it, and reassign it. Confirm ownership fails, passes, fails and then reflects the new holder without a new push. The writer refreshes affected PRs after claim commands, manual assignments, closure and reopening. The daily sweep passes only released issue numbers to the writer. The writer groups one listing of open PRs by head and refreshes the affected heads. If a selected PR moves, closes, or changes target, the writer takes one more listing to recheck both the original and replacement groups. It checks for at least 35 remaining API requests before each head and reports any skipped or failed PR numbers. Use `/recheck` on those PRs once API access returns.
+Once the writer is on the default branch, verify both `contributor-process/issue-linked` and `contributor-process/issue-claimed` on a fresh PR. Link an unassigned issue, claim it, release it, and reassign it. Confirm ownership fails, passes, fails and then reflects the new holder without a new push. The writer refreshes affected PRs after claim commands, manual assignments, closure and reopening. The daily sweep passes confirmed releases and uncertain assignments to the writer. If GitHub loses a removal response and the confirmation read also fails, the sweep reports the failure and requests a fresh ownership check. An issue with the claim label alone stays reserved and is rechecked until a maintainer resolves it. The writer groups one listing of open PRs by head and refreshes the affected heads. If a selected PR moves, closes, or changes target, the writer takes one more listing to recheck both the original and replacement groups. It checks for at least 35 remaining API requests before each head and reports any skipped or failed PR numbers. Use `/recheck` on those PRs once API access returns.
 
 Claim commands queue per issue. The three status writers share a repository queue so each reads live ownership after the previous writer finishes. GitHub accepts up to 100 pending jobs per queue. If GitHub cancels a command, post it again after the queue drains. To lint these examples and the provider, use the [actionlint 1.17.1 release](https://github.com/kjanat/actionlint/releases/tag/v1.17.1) pinned by checksum in the self-test. It validates the queue and cache settings.
 
