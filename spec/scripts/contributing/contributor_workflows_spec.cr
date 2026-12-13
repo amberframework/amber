@@ -140,11 +140,13 @@ describe "contributor-process workflows" do
     text.should contain %(contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
   end
 
-  it "skips an edit of the title alone, and runs for an edit of the description or the target branch" do
+  it "records pushes and body or base edits while leaving close and draft conversion to project sync" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process-pull-request.yml")
-    condition = text.partition("  record-gates:\n")[2].partition("    runs-on:")[0]
-    condition.should contain "(github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)"
-    condition.should contain "github.event_name == 'pull_request' &&"
+    job = text.partition("  record-gates:\n")[2].partition("    runs-on:")[0]
+    condition = job.partition("    if: >-\n")[2].strip
+    condition.should eq "github.event_name == 'pull_request' && github.event.action != 'closed' &&\n" \
+                        "      github.event.action != 'converted_to_draft' &&\n" \
+                        "      (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)"
   end
 
   it "lets a running job finish, so later events cannot keep canceling the gates" do

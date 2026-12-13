@@ -2,7 +2,11 @@
 def target:
   if .state == "CLOSED" then "Done"
   elif .state != "OPEN" then error("Unknown issue state")
-  elif .assignees.totalCount == 0 then "Ready"
+  elif .assignees.totalCount == 0 then
+    # ClaimIssueForCommenter reserves a labeled issue even without an assignee.
+    if .labels.totalCount != (.labels.nodes | length) then error("Incomplete issue label list")
+    elif any(.labels.nodes[]; .name == $claim_label) then "Claimed"
+    else "Ready" end
   elif .assignees.totalCount != (.assignees.nodes | length) or
        .closedByPullRequestsReferences.totalCount != (.closedByPullRequestsReferences.nodes | length)
   then error("Incomplete assignment or pull request list")

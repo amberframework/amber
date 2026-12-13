@@ -9,6 +9,7 @@ case "$PROJECT_NUMBER" in
 esac
 : "${GH_TOKEN:?A project token is required for board updates.}"
 : "${CONTRIBUTOR_BRANCH:?A default branch is required.}"
+: "${CONTRIBUTOR_CLAIM_LABEL:?A claim label is required for board updates.}"
 : "${GITHUB_REPOSITORY:?A repository is required.}"
 directory=$(dirname "$0")
 query='query($owner:String!, $number:Int!, $endCursor:String) {
@@ -29,6 +30,7 @@ query='query($owner:String!, $number:Int!, $endCursor:String) {
             content {
               ... on Issue {
                 number state repository { nameWithOwner }
+                labels(first:100) { totalCount nodes { name } }
                 assignees(first:100) { totalCount nodes { login } }
                 closedByPullRequestsReferences(first:100,includeClosedPrs:false) {
                   totalCount
@@ -53,6 +55,7 @@ mutation='mutation($project:ID!, $item:ID!, $field:ID!, $option:String!) {
 updates="$RUNNER_TEMP/contributor-updates.tsv"
 gh api graphql --paginate -f query="$query" -f owner="${GITHUB_REPOSITORY%/*}" -F number="$PROJECT_NUMBER" |
   jq -r --arg repo "$GITHUB_REPOSITORY" --arg branch "$CONTRIBUTOR_BRANCH" \
+    --arg claim_label "$CONTRIBUTOR_CLAIM_LABEL" \
     -f "$directory/project_updates.jq" > "$updates"
 while IFS=$'\t' read -r project item field option; do
   gh api graphql -f query="$mutation" -f project="$project" -f item="$item" \

@@ -245,7 +245,7 @@ jobs:
     name: Refresh the calling repository's issue cards
     needs: [greet-issue, claim-or-release, check-gates, set-statuses-from-pull-request-run, sweep-claims]
     if: >-
-      always() && !cancelled() && inputs.project_number != '' && inputs.project_number != 'none' &&
+      always() && !cancelled() && github.repository != 'amberframework/amber' && inputs.project_number != 'none' &&
       (github.event_name == 'issues' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        needs.claim-or-release.result == 'success' || needs.check-gates.result == 'success' ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
