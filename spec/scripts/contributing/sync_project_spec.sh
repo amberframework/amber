@@ -108,6 +108,25 @@ if PROJECT_NUMBER=6 bash "$script" 2>"$RUNNER_TEMP/error"; then exit 1; fi
 grep -Fq 'Incomplete issue label list' "$RUNNER_TEMP/error"
 if grep -q 'MUTATION' "$RUNNER_TEMP/calls"; then exit 1; fi
 
+# A valid final page must never erase an earlier validation failure.
+mv "$RUNNER_TEMP/pages" "$RUNNER_TEMP/original"
+for order in '.[1], .[0]' '.[0], .[1], .[0]'; do
+  jq -s "$order" "$RUNNER_TEMP/original" > "$RUNNER_TEMP/pages"
+  : > "$RUNNER_TEMP/calls"
+  if PROJECT_NUMBER=6 bash "$script" 2>"$RUNNER_TEMP/error"; then
+    echo "Expected an incomplete project page to stop updates" >&2
+    exit 1
+  fi
+  grep -Fq 'Incomplete issue label list' "$RUNNER_TEMP/error"
+  if grep -q 'MUTATION' "$RUNNER_TEMP/calls"; then exit 1; fi
+done
+: > "$RUNNER_TEMP/pages"
+: > "$RUNNER_TEMP/calls"
+if PROJECT_NUMBER=6 bash "$script" 2>"$RUNNER_TEMP/error"; then exit 1; fi
+grep -Fq 'Expected a project page' "$RUNNER_TEMP/error"
+if grep -q 'MUTATION' "$RUNNER_TEMP/calls"; then exit 1; fi
+mv "$RUNNER_TEMP/original" "$RUNNER_TEMP/pages"
+
 # The first 50 cards are archived. Card 51 has the matching holder and
 # ready pull request in the last slot of each 100-entry connection.
 jq -s '

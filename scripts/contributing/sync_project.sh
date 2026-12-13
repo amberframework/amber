@@ -55,7 +55,7 @@ mutation='mutation($project:ID!, $item:ID!, $field:ID!, $option:String!) {
 # Finish reading and validating every page before writing any changes.
 updates="$RUNNER_TEMP/contributor-updates.tsv"
 gh api graphql --paginate -f query="$query" -f owner="${GITHUB_REPOSITORY%/*}" -F number="$PROJECT_NUMBER" |
-  jq -r --arg repo "$GITHUB_REPOSITORY" --arg branch "$CONTRIBUTOR_BRANCH" \
+  jq -nr --arg repo "$GITHUB_REPOSITORY" --arg branch "$CONTRIBUTOR_BRANCH" \
     --arg claim_label "$CONTRIBUTOR_CLAIM_LABEL" \
     -f "$directory/project_updates.jq" > "$updates"
 current_item='query($item:ID!) {

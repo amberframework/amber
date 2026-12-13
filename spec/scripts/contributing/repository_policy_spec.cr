@@ -483,6 +483,11 @@ end
 describe "fences on a list continuation line" do
   it "avoids issue reads for code and resumes on the first genuine reference outside the list" do
     [
+      "-\n    ~~~text\n  /release\n  Closes #12\n    ~~~",
+      "1.\n     ~~~text\n   /release\n   Closes #12\n     ~~~",
+      "+    \n    ~~~text\n  /release\n  Closes #12\n    ~~~",
+      "-     sample\n    ~~~text\n  /release\n  Closes #12\n    ~~~",
+      "- Outer\n  *\n      ~~~\n    /release\n    Closes #12\n      ~~~",
       "- Example:\n    ~~~text\n  /release\n    Closes #12\n    ~~~",
       "- Example:\ncontinued here\n\n    ```text\n  /release\n    Closes #12\n    ```",
       "- Example:\ncontinued here\n\n\t~~~text\n  /release\n    Closes #12\n\t~~~",

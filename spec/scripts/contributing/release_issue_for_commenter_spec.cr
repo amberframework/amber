@@ -72,3 +72,33 @@ describe Contributing::ReleaseIssueForCommenter do
     connection.list_of_writes.should eq ["comment #12"]
   end
 end
+
+# Simulate GitHub assigning the reserved issue between the initial read
+# and the maintainer's confirmation, independently of the writer.
+private class AssignmentDuringConfirmation < ContributingSpec::FakeGithubConnection
+  def confirmed_assignee_logins(number : UInt32) : Array(String)
+    issues_by_number[number] = ContributingSpec.build_issue(number, list_of_assignee_logins: ["new-holder"], list_of_label_names: ["claimed"])
+    issues_by_number[number].list_of_assignee_logins
+  end
+end
+
+describe "maintainer release of a reservation" do
+  it "keeps a holder who arrives during confirmation and permits their later release" do
+    connection = AssignmentDuringConfirmation.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_label_names: ["claimed"])
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("claimed").should be_true
+    action = Contributing::ReleaseIssueForCommenter.new(12, "maintainer", true, connection, IO::Memory.new)
+    action.change_attempted?.should be_false
+    action.perform
+    connection.issue(12).list_of_assignee_logins.should eq ["new-holder"]
+    connection.issue(12).has_label?("claimed").should be_true
+    action.change_attempted?.should be_false
+    connection.list_of_writes.should eq ["comment #12"]
+    connection.posted_comments_by_number[12_u32].last.should eq "@maintainer, the assignment changed during confirmation. The claim remains in place. Check the current holders before retrying."
+
+    release(connection, "new-holder")
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("claimed").should be_false
+  end
+end

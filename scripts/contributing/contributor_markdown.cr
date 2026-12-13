@@ -80,10 +80,16 @@ module Contributing
     end
 
     private def remember_list_items(line : String, indentation : String) : Nil
-      while item = line.match(/\A( {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)(.*)\z/)
-        indentation += item[1].gsub(/[^ \t]/, " ")
+      while item = line.match(/\A( {0,3}(?:[-+*]|[0-9]{1,9}[.)]))( +|\z)(.*)\z/)
+        # GFM 5.2 gives a blank first line one implicit space after the
+        # marker. Five or more spaces start indented code after that space.
+        padding = item[2]
+        content = item[3]
+        implicit = content.empty? || padding.starts_with?("     ")
+        indentation += item[1].gsub(/[^ ]/, " ") + (implicit ? " " : padding)
         @list_of_item_indents << indentation
-        line = item[2]
+        break if implicit
+        line = content
       end
     end
 

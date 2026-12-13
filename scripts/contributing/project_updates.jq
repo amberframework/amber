@@ -19,6 +19,9 @@ def target:
     then "In review" else "Claimed" end
   end;
 
+# Run the filter once with -n. With implicit input iteration, a successful
+# later page can mask an earlier error. Require at least one response.
+((try input catch error("Expected a project page")), inputs) |
 .data.repositoryOwner.projectV2 as $project |
 ($project.field.options | map({key: .name, value: .id}) | from_entries) as $options |
 if ($project.id and $project.field.id and $options.Ready and $options.Claimed and

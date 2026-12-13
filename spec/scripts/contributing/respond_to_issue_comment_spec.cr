@@ -199,6 +199,11 @@ end
 describe "continuation fences relative to the enclosing list item" do
   it "keeps all commands inert between the opening and closing lines, including across blank lines" do
     [
+      "-\n    ~~~text\n  /release\n  Closes #12\n    ~~~",
+      "1.\n     ~~~text\n   /release\n   Closes #12\n     ~~~",
+      "+    \n    ~~~text\n  /release\n  Closes #12\n    ~~~",
+      "-     sample\n    ~~~text\n  /release\n  Closes #12\n    ~~~",
+      "- Outer\n  *\n      ~~~\n    /release\n    Closes #12\n      ~~~",
       "- Example:\n    ~~~text\n  /release\n    Closes #12\n    ~~~",
       "- Example:\ncontinued here\n\n    ```text\n  /release\n    Closes #12\n    ```",
       "- Example:\ncontinued here\n\n\t~~~text\n  /release\n    Closes #12\n\t~~~",

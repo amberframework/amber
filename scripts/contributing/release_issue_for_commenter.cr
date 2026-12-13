@@ -24,7 +24,10 @@ module Contributing
       if list_of_holders.empty? && issue.has_label?(@policy.claim_label) && @commenter_is_a_maintainer
         # A maintainer may release a label-only reservation. Confirm that
         # GitHub actually supplied an empty list before retiring that label.
-        list_of_holders = @connection.confirmed_assignee_logins(@issue_number)
+        unless @connection.confirmed_assignee_logins(@issue_number).empty?
+          reply("#{commenter}, the assignment changed during confirmation. The claim remains in place. Check the current holders before retrying.")
+          return
+        end
       end
 
       if list_of_holders.empty? && !issue.has_label?(@policy.claim_label)
