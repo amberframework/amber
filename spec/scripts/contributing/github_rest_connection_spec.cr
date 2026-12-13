@@ -30,6 +30,7 @@ describe Contributing::GithubRestConnection do
           connection.remaining_requests.should eq 35_u32
           connection.record_allowance(HTTP::Headers{"X-RateLimit-Remaining" => invalid})
           connection.remaining_requests.should eq 0_u32
+          (connection.remaining_requests >= 35_u32).should be_false
         end
         connection.record_allowance(HTTP::Headers{"X-RateLimit-Remaining" => "35"})
         connection.record_allowance(HTTP::Headers.new)
