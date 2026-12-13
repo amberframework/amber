@@ -1,4 +1,5 @@
 require "colorize"
+require "../validators/error"
 
 module Amber
   module Exceptions

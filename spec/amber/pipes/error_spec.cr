@@ -20,6 +20,12 @@ module Amber
   module Pipe
     describe Error do
       describe "#call" do
+        it "reports a failed field rule without exposing the submitted value" do
+          response = validate_code("?code=private", "application/json")
+          response.body.should eq %({"error":"Validation failed. code: Invalid code"})
+          response.status_code.should eq 400
+        end
+
         context "at the boundary: the required code matches" do
           it "allows the handler to finish" do
             response = validate_code("?code=A", "application/json")
@@ -29,6 +35,18 @@ module Amber
         end
 
         context "just past the boundary: validation fails (RFC 9110 section 15.5.1)" do
+          it "raises a 400 with the same public message and keeps the original failure for handlers" do
+            request = HTTP::Request.new("GET", "/validate-code?code=AB")
+            params = Amber::Validators::Params.new(request.params)
+            params.add_rule Amber::Validators::RequiredRule.new("code", "Invalid code", false) { |code| code == "A" }
+            failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed, "Validation failed. code: Invalid code") do
+              params.validate!
+            end
+            failure.message.should eq "Validation failed. code: Invalid code"
+            failure.status_code.should eq 400
+            failure.errors.first.value.should eq "AB"
+          end
+
           it "returns the rule message as JSON without the submitted value" do
             response = validate_code("?code=AB", "application/json; charset=utf-8")
             response.status_code.should eq 400
