@@ -53,7 +53,10 @@ module Amber
           context.response.headers["Connection"] = "close"
         end
 
-        raise Amber::Exceptions::RouteNotFound.new(context.request) unless context.valid_route?
+        unless context.valid_route?
+          return if answer_disallowed_method(context)
+          raise Amber::Exceptions::RouteNotFound.new(context.request)
+        end
 
         http_route = context.request.matched_route.payload?
 
@@ -207,6 +210,29 @@ module Amber
         response.print("#{status.code} #{status.description}\n")
       end
 
+      # RFC 9110 sections 9.1 and 15.5.6 distinguish a method the server
+      # recognizes from a missing resource. Honor the same request constraints
+      # as the OPTIONS companion when constructing Allow.
+      private def answer_disallowed_method(context : HTTP::Server::Context) : Bool
+        request = context.request
+        case request.method
+        when "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"
+          # A route for this verb can already have been rejected by its
+          # constraint. Preserve its 404 and never evaluate it a second time.
+          router = Amber::Server.router
+          return false if router.match(request.method, request.path).found?
+          allowed = router.allowed_methods_at(request.path, request)
+          return false if allowed.empty?
+          write_application_security_headers(context)
+          context.response.status_code = 405
+          context.response.headers["Allow"] = allowed.join(", ")
+          context.response.print "405 Method Not Allowed\n"
+          true
+        else
+          false
+        end
+      end
+
       # A socket-only route has no HTTP route payload, so only an HTTP
       # route's request constraint is checked. A check the router already
       # made for the matched route is not repeated: an acceptance lets the
@@ -215,6 +241,9 @@ module Amber
         return unless http_route
         constraint = http_route.request_constraint
         return unless constraint
+        if constraint.is_a?(Amber::Router::Constraints::Accept)
+          Amber::Support::AcceptHeader.vary_by_accept(context.response.headers)
+        end
 
         request = context.request
         matched_route = request.matched_route

@@ -101,7 +101,27 @@ module Amber
                   return
                 end
 
+                # Trim OWS only after the parser charged the full field block.
+                # Preserve each field line and all whitespace inside a value
+                # (RFC 9110 section 5.5).
+                request.headers.each do |key, values|
+                  next unless values.any? { |value| value.ends_with?(' ') || value.ends_with?('\t') }
+                  request.headers[key] = values.map! { |value| value.strip(" \t") }
+                end
+
                 original_body = request.body
+                if expectation = request.headers["Expect"]?
+                  # The standard body reader sends the interim response on
+                  # the first read. A 1.0 request never gets it (§10.1.1).
+                  expects_continue = expectation.compare("100-continue", case_insensitive: true) == 0
+                  if request.version == "HTTP/1.1" && !expects_continue
+                    response.respond_with_status(HTTP::Status::EXPECTATION_FAILED)
+                    return
+                  end
+                  if original_body.is_a?(HTTP::Content)
+                    original_body.expects_continue = request.version == "HTTP/1.1" && expects_continue
+                  end
+                end
                 if original_body
                   request_body = RetirableRequestBody.new(original_body)
                   request.body = request_body

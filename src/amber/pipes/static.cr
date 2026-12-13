@@ -256,40 +256,111 @@ module Amber
         serve_file(context, file_info, file_path, file_path, last_modified)
       end
 
+      # Evaluates preconditions in RFC 9110 section 13.2.2 order before
+      # opening a representation. The inherited handler emits a weak ETag.
+      private def serve_file_with_cache(context : HTTP::Server::Context, file_info : ::File::Info, file_path : Path) : Nil
+        modified = file_info.modification_time
+        response = context.response
+        add_cache_headers(response.headers, modified)
+        tag = response.headers["ETag"]
+        if precondition_failed?(context.request, tag, modified)
+          response.status = :precondition_failed
+        elsif not_modified?(context.request, tag, modified)
+          response.status = :not_modified
+        else
+          serve_file_compressed(context, file_info, file_path, modified)
+        end
+      end
+
+      private def precondition_failed?(request : HTTP::Request, tag : String, modified : Time) : Bool
+        if tags = request.if_match
+          return !tags.any? { |candidate| candidate == "*" || (candidate == tag && !tag.starts_with?("W/")) }
+        end
+        return false unless value = request.headers["If-Unmodified-Since"]?
+        return false unless date = HTTP.parse_time(value)
+        modified.to_unix > date.to_unix
+      end
+
+      private def not_modified?(request : HTTP::Request, tag : String, modified : Time) : Bool
+        if tags = request.if_none_match
+          opaque = tag.lchop("W/")
+          return tags.any? { |candidate| candidate == "*" || candidate.lchop("W/") == opaque }
+        end
+        return false unless value = request.headers["If-Modified-Since"]?
+        return false unless date = HTTP.parse_time(value)
+        modified.to_unix <= date.to_unix
+      end
+
       # The most ranges one request may ask for (see `#serve_file`).
       MAX_RANGES = 100
 
-      # Serves *file_path*, whole when the request's ranges would cost more
-      # than that: more than `MAX_RANGES` of them, or several that together
-      # cover more bytes than the file has. Otherwise `bytes=0-,0-,0-` sends
-      # the file once for each range. RFC 9110, section 14.2 lets a server
-      # ignore `Range`, and names these two cases.
-      private def serve_file(context : HTTP::Server::Context, file_info, file_path : Path, original_file_path : Path, last_modified : Time)
-        request_headers = context.request.headers
-        range_header = request_headers["Range"]?
-        if range_header && costs_more_than_the_file?(range_header, file_info.size)
-          request_headers.delete("Range")
+      # Pass only satisfiable ranges to the standard library. Keep its 400
+      # for malformed byte syntax and 416 for a fully unsatisfiable set.
+      private def serve_file(context : HTTP::Server::Context, file_info : ::File::Info, file_path : Path, original_file_path : Path, last_modified : Time) : Nil
+        headers = context.request.headers
+        original = headers["Range"]?
+        return super unless original
+
+        begin
+          if range = applicable_range(context, original, file_info, last_modified)
+            headers["Range"] = range unless range == original
+          else
+            headers.delete("Range")
+          end
+          super
+        ensure
+          headers["Range"] = original
         end
-        super
       end
 
-      private def costs_more_than_the_file?(range_header : String, file_size : Int64) : Bool
-        # A header whose unit is not `bytes=`, or whose ranges do not parse, is
-        # left to `HTTP::StaticFileHandler`, which answers 416 or 400. Parsing
-        # before the count keeps that answer whatever the number of commas.
-        byte_ranges = range_header.lchop?("bytes=")
-        return false unless byte_ranges
-        list_of_ranges = parse_ranges(byte_ranges, file_size)
-        return false unless list_of_ranges
+      # RFC 9110 section 13.1.5 requires an exact date or a strong tag.
+      private def matches_range_validator?(context : HTTP::Server::Context, modified : Time) : Bool
+        return true unless value = context.request.headers["If-Range"]?
+        return false if value.starts_with?("W/")
+        return value == context.response.headers["ETag"]? if value.starts_with?('"')
+        return false unless date = HTTP.parse_time(value)
+        modified.to_unix == date.to_unix
+      end
 
-        # More than `MAX_RANGES` of them, or several that together cover more
-        # bytes than the file has (`bytes=0-,0-,...`), would cost more than
-        # sending the file once. RFC 9110, section 14.2 lets a server ignore a
-        # `Range` with many small or overlapping ranges.
-        return true if list_of_ranges.size > MAX_RANGES
-        return false if list_of_ranges.any? { |range| range.begin >= file_size }
+      private def applicable_range(context : HTTP::Server::Context, original : String, file_info : ::File::Info, modified : Time) : String?
+        return nil unless context.request.request_line_method == "GET"
+        return nil unless matches_range_validator?(context, modified)
+        unit, separator, bytes = original.partition('=')
+        return nil unless unit.compare("bytes", case_insensitive: true) == 0
+        return original if separator.empty?
 
-        list_of_ranges.sum(0_i64) { |range| Math.min(range.end, file_size - 1) - range.begin + 1 } > file_size
+        file_size = file_info.size
+        ranges = parse_ranges(bytes, file_size)
+        unless ranges
+          # The inherited parser uses the file size as an open range's
+          # last position. A start beyond that size is unsatisfiable but
+          # syntactically sound. Give it an explicit end for classification.
+          expanded = bytes.split(',').map do |member|
+            token = member.strip(" ")
+            if token.ends_with?('-') && (start = token.rchop('-').to_i64?) && start > file_size
+              "#{start}-#{start}"
+            else
+              member
+            end
+          end
+          ranges = parse_ranges(expanded.join(','), file_size)
+          return "bytes=#{bytes}" unless ranges
+        end
+        return nil if ranges.size > MAX_RANGES
+        return "bytes=#{bytes}" if file_size == 0
+
+        usable = ranges.select { |range| range.begin < file_size }
+        return "bytes=#{file_size}-" if usable.empty?
+        # Subtract from a remaining budget, so repeated large ranges
+        # cannot overflow a sum (RFC 9110 section 14.2).
+        remaining = file_size
+        usable.each do |range|
+          length = Math.min(range.end, file_size - 1) - range.begin + 1
+          return nil if length > remaining
+          remaining -= length
+        end
+        return original if usable.size == ranges.size && unit == "bytes"
+        "bytes=" + usable.join(',') { |range| "#{range.begin}-#{Math.min(range.end, file_size - 1)}" }
       end
 
       private def add_vary_accept_encoding(headers : HTTP::Headers) : Nil

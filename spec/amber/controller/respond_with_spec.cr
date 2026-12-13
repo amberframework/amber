@@ -103,7 +103,7 @@ module Amber::Controller
     end
   end
 
-  describe "#requested_responses" do
+  describe "#respond_with" do
     it "preserves existing Vary names when selecting by Accept (RFC 9110 section 12.5.5)" do
       request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => "application/json"})
       context = create_context(request)

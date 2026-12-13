@@ -48,6 +48,55 @@ require "../../spec_helper"
     end
   end
 
+  private class EchoRequestFields
+    include HTTP::Handler
+
+    def call(context : HTTP::Server::Context) : Nil
+      if body = context.request.body
+        context.response.print(body.gets_to_end)
+      else
+        context.response.print(context.request.headers["X-Value"]? || "missing")
+      end
+    end
+  end
+
+  describe "HTTP/1 request fields (RFC 9110 sections 5.5 and 10.1.1)" do
+    it "trims only leading and trailing SP and HTAB in ordinary fields" do
+      raw = "GET / HTTP/1.1\nHost: x\nX-Value: \t a \t b \t \nConnection: close\n\n"
+      _, body = split_after_head(exchange(raw, EchoRequestFields.new))
+      body.should eq "a \t b"
+    end
+
+    context "at the boundary: HTTP/1.1 100-continue" do
+      it "sends one interim response before reading the body" do
+        ["100-continue", "100-Continue", "100-continue \t"].each do |expectation|
+          raw = "POST / HTTP/1.1\nHost: x\nConnection: close\nContent-Length: 1\nExpect: #{expectation}\n\nx"
+          interim, remaining = split_after_head(exchange(raw, EchoRequestFields.new))
+          interim.should eq "HTTP/1.1 100 Continue\r\n\r\n"
+          final, body = split_after_head(remaining)
+          final.should start_with("HTTP/1.1 200 OK\r\n")
+          body.should eq "x"
+        end
+      end
+    end
+
+    context "just past the boundary: an older version or an unsupported expectation" do
+      it "ignores 100-continue on HTTP/1.0 and sends no interim response" do
+        raw = "POST / HTTP/1.0\nContent-Length: 1\nExpect: 100-continue\n\nx"
+        final, body = split_after_head(exchange(raw, EchoRequestFields.new))
+        final.should start_with("HTTP/1.0 200 OK\r\n")
+        body.should eq "x"
+      end
+
+      it "returns 417 without dispatching mixed expectations" do
+        raw = "POST / HTTP/1.1\nHost: x\nContent-Length: 1\nExpect: 100-continue, foo\n\nx"
+        answer = exchange(raw, EchoRequestFields.new)
+        answer.should start_with("HTTP/1.1 417 Expectation Failed\r\n")
+        answer.includes?("100 Continue").should be_false
+      end
+    end
+  end
+
   private SECOND_REQUEST = "GET /head-response/hello HTTP/1.1\nHost: x\nConnection: close\n\n"
 
   describe "Amber::Server::RequestLoop answering HEAD (RFC 9110 section 9.3.2)" do
@@ -72,6 +121,20 @@ require "../../spec_helper"
         first, rest = split_after_head(bytes)
         first.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n"
         rest.should start_with "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n"
+      end
+
+      it "sends the corresponding GET coding and length without a HEAD body" do
+        compressed = ->(method : String) do
+          pipe = Amber::Pipe::Compression.new
+          pipe.next = PrintEverywhere.new("compressible" * 500)
+          exchange("#{method} /any HTTP/1.1\nHost: x\nAccept-Encoding: gzip\nConnection: close\n\n", pipe)
+        end
+        get_headers, get_body = split_after_head(compressed.call("GET"))
+        get_headers.should contain "Content-Encoding: gzip\r\n"
+        get_body.should_not be_empty
+        head_headers, head_body = split_after_head(compressed.call("HEAD"))
+        head_headers.should eq get_headers
+        head_body.should eq ""
       end
 
       it "sends a controller action's headers with the Content-Length its GET reports" do

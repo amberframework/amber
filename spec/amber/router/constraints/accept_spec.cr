@@ -175,3 +175,33 @@ module Amber::Router::Constraints
     end
   end
 end
+
+describe Amber::Support::AcceptHeader do
+  describe ".vary_by_accept" do
+    it "appends Accept to existing field names" do
+      headers = HTTP::Headers{"Vary" => "Origin"}
+      Amber::Support::AcceptHeader.vary_by_accept(headers)
+      headers["Vary"].should eq "Origin, Accept"
+    end
+
+    context "at the boundary: no prior Vary" do
+      it "sets the field once across multiple selection steps" do
+        headers = HTTP::Headers.new
+        Amber::Support::AcceptHeader.vary_by_accept(headers)
+        Amber::Support::AcceptHeader.vary_by_accept(headers)
+        headers["Vary"].should eq "Accept"
+      end
+    end
+
+    context "just past the boundary: wildcard or equivalent field already present" do
+      it "refuses to append a redundant field" do
+        ["*", "aCcEpT"].each do |value|
+          headers = HTTP::Headers{"Vary" => value}
+          Amber::Support::AcceptHeader.vary_by_accept(headers)
+          headers["Vary"].should eq value
+          headers["Vary"].includes?(',').should be_false
+        end
+      end
+    end
+  end
+end

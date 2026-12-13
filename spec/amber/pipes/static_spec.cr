@@ -353,6 +353,97 @@ module Amber
         end
       end
 
+      describe "static preconditions and validators" do
+        fetch = ->(headers : HTTP::Headers) do
+          filename = "rfc-9110-validators.txt"
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          File.write(file, "0123456789")
+          begin
+            File.touch(file, Time.utc(2026, 1, 1, 12, 0, 0))
+            create_request_and_return_io(Static.new(PUBLIC_PATH), HTTP::Request.new("GET", "/#{filename}", headers))
+          ensure
+            File.delete?(file)
+          end
+        end
+
+        it "evaluates If-Match before dates and If-None-Match (RFC 9110 sections 13.1.1 and 13.2.2)" do
+          entity = fetch.call(HTTP::Headers.new).headers["Etag"]
+          ["not-a-tag", entity, %("other")].each do |other|
+            refused = fetch.call(HTTP::Headers{"If-Match" => other, "If-None-Match" => "*"})
+            refused.status_code.should eq 412
+            refused.body.should eq ""
+          end
+          old = "Thu, 01 Jan 2026 11:59:59 GMT"
+          fetch.call(HTTP::Headers{"If-Match" => "*", "If-Unmodified-Since" => old}).status_code.should eq 200
+        end
+
+        it "checks unmodified dates at whole seconds and ignores invalid dates (RFC 9110 section 13.1.4)" do
+          fetch.call(HTTP::Headers{"If-Unmodified-Since" => "Thu, 01 Jan 2026 12:00:00 GMT"}).status_code.should eq 200
+          fetch.call(HTTP::Headers{"If-Unmodified-Since" => "Thu, 01 Jan 2026 11:59:59 GMT"}).status_code.should eq 412
+          fetch.call(HTTP::Headers{"If-Unmodified-Since" => "yesterday"}).status_code.should eq 200
+        end
+
+        it "compares weak and strong tags by opaque value (RFC 9110 section 13.1.2)" do
+          entity = fetch.call(HTTP::Headers.new).headers["Etag"]
+          strong = entity.lchop("W/")
+          fetch.call(HTTP::Headers{"If-None-Match" => strong}).status_code.should eq 304
+          fetch.call(HTTP::Headers{"If-None-Match" => %("other", #{entity})}).status_code.should eq 304
+          fetch.call(HTTP::Headers{"If-None-Match" => %("other"), "If-Modified-Since" => "Sun, 11 Jan 2026 12:00:00 GMT"}).status_code.should eq 200
+        end
+
+        it "compares If-Modified-Since at the exact second (RFC 9110 section 13.1.3)" do
+          ["Thu, 01 Jan 2026 12:00:00 GMT", "Sun, 11 Jan 2026 12:00:00 GMT"].each do |date|
+            fetch.call(HTTP::Headers{"If-Modified-Since" => date}).status_code.should eq 304
+          end
+          ["yesterday", "Thu, 01 Jan 2026 11:59:59 GMT", "Thu, 01 Jan 2026 11:59:58 GMT"].each do |date|
+            response = fetch.call(HTTP::Headers{"If-Modified-Since" => date})
+            response.status_code.should eq 200
+            response.body.should eq "0123456789"
+          end
+        end
+
+        it "requires an exact date or strong validator for If-Range (RFC 9110 section 13.1.5)" do
+          first = fetch.call(HTTP::Headers.new)
+          partial = fetch.call(HTTP::Headers{"Range" => "bytes=0-0", "If-Range" => first.headers["Last-Modified"]})
+          partial.status_code.should eq 206
+          partial.body.should eq "0"
+          ["Thu, 01 Jan 2026 11:59:59 GMT", "Sun, 11 Jan 2026 12:00:00 GMT", first.headers["Etag"], %("other"), "bad"].each do |validator|
+            whole = fetch.call(HTTP::Headers{"Range" => "bytes=0-0", "If-Range" => validator})
+            whole.status_code.should eq 200
+            whole.headers["Content-Range"]?.should be_nil
+            whole.body.should eq "0123456789"
+          end
+        end
+      end
+
+      it "accepts precompressed copies less than ten milliseconds older (RFC 9110 section 8.4)" do
+        filename = "rfc-9110-freshness.css"
+        file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+        compressed = "#{file}.gz"
+        now = Time.utc(2026, 1, 1, 12, 0, 0)
+        begin
+          File.write(file, "identity")
+          File.write(compressed, "compressed")
+          File.touch(file, now)
+          [-1, 0, 9, 10].each do |age|
+            File.touch(compressed, now - age.milliseconds)
+            request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Accept-Encoding" => "gzip"})
+            response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            response.status_code.should eq 200
+            if age < 10
+              response.headers["Content-Encoding"].should eq "gzip"
+              response.body.should eq "compressed"
+            else
+              response.headers["Content-Encoding"]?.should be_nil
+              response.body.should eq "identity"
+            end
+          end
+        ensure
+          File.delete?(compressed)
+          File.delete?(file)
+        end
+      end
+
       describe "with several byte ranges" do
         filename = "several-ranges.bin"
         content = "0123456789" * 100
@@ -365,6 +456,26 @@ module Amber
           ensure
             File.delete?(file)
           end
+        end
+
+        it "serves a satisfiable member and rejects an entirely unsatisfiable set (RFC 9110 section 14.2)" do
+          response = respond_to_range.call("bytes=1000-1001,0-0")
+          response.status_code.should eq 206
+          response.headers["Content-Range"].should eq "bytes 0-0/1000"
+          response.body.should eq "0"
+          open_ended = respond_to_range.call("bytes=1234-,0-1")
+          open_ended.status_code.should eq 206
+          open_ended.body.should eq "01"
+          refused = respond_to_range.call("bytes=1000-1001,2000-2001")
+          refused.status_code.should eq 416
+          refused.headers["Content-Range"].should eq "bytes */1000"
+          respond_to_range.call("bytes=").status_code.should eq 400
+        end
+
+        it "ignores unrecognized units (RFC 9110 section 14.2)" do
+          whole = respond_to_range.call("items=1-2")
+          whole.status_code.should eq 200
+          whole.body.should eq content
         end
 
         it "sends each of a few ranges, overlapping ones included" do
@@ -395,13 +506,14 @@ module Amber
         end
 
         it "still answers 416 for a range past the end and 400 for one it cannot read" do
-          respond_to_range.call("bytes=0-,0-,1000-").status_code.should eq 416
+          respond_to_range.call("bytes=1000-,1001-").status_code.should eq 416
+          respond_to_range.call("bytes=0-,0-,1000-").status_code.should eq 200
           respond_to_range.call("bytes=0-,0-,x").status_code.should eq 400
         end
 
-        it "leaves a malformed or unknown-unit header to the standard handler, however many commas" do
+        it "ignores an unknown unit but refuses malformed byte syntax, however many commas" do
           long = (["0-0"] * (Static::MAX_RANGES + 5)).join(',')
-          respond_to_range.call("items=#{long}").status_code.should eq 416
+          respond_to_range.call("items=#{long}").status_code.should eq 200
           respond_to_range.call("bytes=#{long},x").status_code.should eq 400
         end
       end

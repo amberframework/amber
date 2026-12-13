@@ -63,6 +63,44 @@ module Amber
           pipeline.prepare_pipelines
         end
 
+        describe "#call" do
+          it "advertises the verbs for a generated OPTIONS route (RFC 9110 section 9.3.7)" do
+            response = create_request_and_return_io(pipeline, HTTP::Request.new("OPTIONS", "/valid/route"))
+            response.status_code.should eq 204
+            response.headers["Allow"].should eq "GET, HEAD, OPTIONS"
+            response.body.should eq ""
+          end
+
+          context "at the boundary: a method recognized on a different path" do
+            it "returns 405 and the exact allowed methods for a known path" do
+              response = create_request_and_return_io(pipeline, HTTP::Request.new("POST", "/valid/route"))
+              response.status_code.should eq 405
+              response.headers["Allow"].should eq "GET, HEAD, OPTIONS"
+              response.body.should eq "405 Method Not Allowed\n"
+            end
+          end
+
+          context "just past the boundary: no route on the requested path" do
+            it "returns 404 without an Allow header" do
+              response = create_request_and_return_io(pipeline, HTTP::Request.new("POST", "/no-such-route"))
+              response.status_code.should eq 404
+              response.headers["Allow"]?.should be_nil
+            end
+          end
+
+          it "varies responses selected by an Accept constraint (RFC 9110 section 12.5.5)" do
+            Amber::Server.router.draw :web do
+              constraint Amber::Router::Constraints::Accept.new("application/json") do
+                get "/negotiated", HelloController, :world
+              end
+            end
+            headers = HTTP::Headers{"Accept" => "application/json"}
+            response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/negotiated", headers))
+            response.status_code.should eq 200
+            response.headers["Vary"]?.should eq "Accept"
+          end
+        end
+
         it "asks a declared extension route's request constraint once" do
           accepts_once = AcceptsOnceConstraint.new
           Amber::Server.router.draw :web do

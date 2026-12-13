@@ -6,6 +6,20 @@ module Amber::Support
   # responder both negotiate through it, so they read every header the same
   # way; each says which parameters its own formats have.
   module AcceptHeader
+    # Adds Accept to Vary for representation and route selection (RFC 9110
+    # section 12.5.5). Preserves any existing fields, spelling and wildcard.
+    def self.vary_by_accept(headers : HTTP::Headers) : Nil
+      if vary = headers["Vary"]?
+        vary.split(',') do |field|
+          key = field.strip
+          return if key == "*" || key.compare("Accept", case_insensitive: true) == 0
+        end
+        headers["Vary"] = "#{vary}, Accept"
+      else
+        headers["Vary"] = "Accept"
+      end
+    end
+
     WILDCARD_MEDIA_RANGE = "*/*".to_slice
 
     # How specifically a media range names a media type (see `specificity`),
