@@ -29,13 +29,77 @@ require "../../spec_helper"
 
   private def await_detection_count(server : Amber::HTTP2::DualProtocolServer, count : UInt32) : Nil
     200_u8.times do
-      return if server.@connections_lock.synchronize { server.@detecting_by_id.size.to_u32 } == count
+      return if server.@pending_protocol_reads.size == count
       sleep 10.milliseconds
     end
-    server.@connections_lock.synchronize { server.@detecting_by_id.size.to_u32 }.should eq count
+    server.@pending_protocol_reads.size.should eq count
   end
 
   describe "listener read ownership" do
+    it "refuses another detection before reading a byte once closed" do
+      server = Amber::HTTP2::DualProtocolServer.new(HTTP::LogHandler.new, Amber::Configuration::HTTP2Config.new)
+      pending = server.@pending_protocol_reads
+      pending.size.should eq 0_u32
+      server.close
+      # GET can be recognized by peeking. A lone P would require a read
+      # and makes an attempted selection visible in the stream position.
+      {"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", "P"}.each do |raw|
+        input = IO::Memory.new(raw)
+        error = expect_raises(IO::Error, "HTTP protocol selection has stopped") do
+          pending.detect(input, true, 1.second)
+        end
+        error.message.should eq "HTTP protocol selection has stopped"
+        input.pos.should eq 0
+        pending.size.should eq 0_u32
+      end
+    end
+
+    it "keeps a pending read registered across close and refuses its buffered result" do
+      server = Amber::HTTP2::DualProtocolServer.new(HTTP::LogHandler.new, Amber::Configuration::HTTP2Config.new)
+      pending = server.@pending_protocol_reads
+      listener = TCPServer.new("127.0.0.1", 0)
+      input = ObservedRequestSocket.new("127.0.0.1", listener.local_address.port)
+      peer = listener.accept? || raise "Expected a loopback connection"
+      input.observe_next_head(true)
+      done = Channel(Nil).new
+      error_message = nil
+      pending.size.should eq 0_u32
+      spawn(name: "buffered protocol selection") do
+        pending.detect(input, true, 1.second)
+      rescue error : IO::Error
+        error_message = error.message
+      ensure
+        done.close
+      end
+      begin
+        peer << "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        peer.flush
+        await_shutdown_signal(input.reached, "Protocol selection did not peek at the request")
+        pending.size.should eq 1_u32
+        callbacks = 0_u8
+        pending.close do |endpoint|
+          callbacks += 1_u8
+          endpoint.same?(input).should be_true
+          # A callback may inspect the registry without taking a nested lock.
+          pending.size.should eq 1_u32
+        end
+        pending.close { callbacks += 1_u8 }
+        callbacks.should eq 1_u8
+        pending.size.should eq 1_u32
+        input.resume.close
+        await_shutdown_signal(done, "The released protocol reader did not finish")
+        error_message.should eq "HTTP protocol selection has stopped"
+        pending.size.should eq 0_u32
+      ensure
+        input.resume.close
+        peer.close
+        input.close
+        listener.close
+        server.close
+        await_shutdown_signal(done, "Protocol selection did not exit after cleanup")
+      end
+    end
+
     it "releases EOF and transfers a selected request from detection to the HTTP/1 registry" do
       entered = Channel(Nil).new
       finish = Channel(Nil).new

@@ -13,6 +13,82 @@ private def await_protocol_clients(server : Amber::HTTP2::DualProtocolServer,
   reaper.connection_count.should eq count if reaper
 end
 
+describe Amber::HTTP2::DualProtocolServer do
+  describe ".new" do
+    it "creates a reaper for the framework defaults" do
+      server = Amber::HTTP2::DualProtocolServer.new(HTTP::LogHandler.new, Amber::Configuration::HTTP2Config.new)
+      begin
+        server.reaper.should_not be_nil
+        server.closed?.should be_false
+      ensure
+        server.close
+      end
+    end
+
+    context "at the boundary: only one request head timeout" do
+      it "enables a reaper for the first configured second" do
+        timeouts = Amber::Server::ConnectionTimeouts.from_seconds(0, 1)
+        server = Amber::HTTP2::DualProtocolServer.new(HTTP::LogHandler.new, Amber::Configuration::HTTP2Config.new, timeouts: timeouts)
+        begin
+          server.reaper.should_not be_nil
+        ensure
+          server.close
+        end
+      end
+    end
+
+    context "just past the boundary: the last timeout is turned off" do
+      it "omits the reaper when the same timeout is zero" do
+        timeouts = Amber::Server::ConnectionTimeouts.from_seconds(0, 0)
+        server = Amber::HTTP2::DualProtocolServer.new(HTTP::LogHandler.new, Amber::Configuration::HTTP2Config.new, timeouts: timeouts)
+        begin
+          server.reaper.should be_nil
+        ensure
+          server.close
+        end
+      end
+    end
+  end
+
+  describe "#close" do
+    it "closes the listener after a successful bind without a client" do
+      server = Amber::HTTP2::DualProtocolServer.new(HTTP::LogHandler.new, Amber::Configuration::HTTP2Config.new)
+      listener = TCPServer.new("127.0.0.1", 0)
+      begin
+        server.bind(listener)
+        listener.closed?.should be_false
+        server.close
+        listener.closed?.should be_true
+        server.closed?.should be_true
+      ensure
+        listener.close
+        server.close unless server.closed?
+      end
+    end
+
+    context "at the boundary: the first close before any bind" do
+      it "stops a server with no listening sockets" do
+        server = Amber::HTTP2::DualProtocolServer.new(HTTP::LogHandler.new, Amber::Configuration::HTTP2Config.new)
+        server.closed?.should be_false
+        server.close
+        server.closed?.should be_true
+        server.http2_connection_count.should eq 0
+      end
+    end
+
+    context "just past the boundary: a second close" do
+      it "reports the exact closed-server error and stays closed" do
+        server = Amber::HTTP2::DualProtocolServer.new(HTTP::LogHandler.new, Amber::Configuration::HTTP2Config.new)
+        server.close
+        error = expect_raises(Exception, "Can't close server, it's already closed") { server.close }
+        error.message.should eq "Can't close server, it's already closed"
+        server.closed?.should be_true
+        server.http2_connection_count.should eq 0
+      end
+    end
+  end
+end
+
 describe "HTTP/1 and HTTP/2 protocol selection during shutdown" do
   {false, true}.each do |deadlines|
     timeouts = deadlines ? Amber::Server::ConnectionTimeouts.new(request_head: 1.hour) : Amber::Server::ConnectionTimeouts.new

@@ -5,6 +5,7 @@ require "../server/connection_timeouts"
 require "../server/request_processor_with_deadlines"
 require "../server/close_upgrade_after_failed_body"
 require "../server/tcp_socket_under"
+require "./pending_protocol_reads"
 
 module Amber::HTTP2
   # The `HTTP::Server` Amber starts: it serves HTTP/2 and HTTP/1.1 on the
@@ -64,9 +65,7 @@ module Amber::HTTP2
     getter policy : ConnectionPolicy
 
     @connections_lock : Mutex = Mutex.new
-    # An accepted socket belongs here only while the first protocol
-    # read is pending, before either connection loop has taken ownership.
-    @detecting_by_id = {} of UInt64 => IO
+    @pending_protocol_reads = PendingProtocolReads.new
     @list_of_connections : Set(ServeConnection) = Set(ServeConnection).new
     @connections_drained : Channel(Nil) = Channel(Nil).new(1)
     # The local ports of listeners bound with `#bind_http2_only_tcp`. Set
@@ -173,13 +172,12 @@ module Amber::HTTP2
         reaper.stop
       end
       super
-      # The reaper has stopped and neither protocol owns these sockets
-      # yet. Close the transport below TLS outside the lock. An active
-      # HTTP/1 response or HTTP/2 stream follows its own drain path.
-      detecting, list_of_connections = @connections_lock.synchronize do
-        {@detecting_by_id.values, @list_of_connections.to_a}
+      # No application response has begun during protocol selection.
+      # Close the transport beneath TLS and let active requests drain.
+      @pending_protocol_reads.close do |input|
+        close_quietly(Amber::Server::TCPSocketUnder.find(input))
       end
-      detecting.each { |input| close_quietly(Amber::Server::TCPSocketUnder.find(input)) }
+      list_of_connections = @connections_lock.synchronize { @list_of_connections.to_a }
       list_of_connections.each { |connection| drain(connection) }
     end
 
@@ -236,9 +234,7 @@ module Amber::HTTP2
         return
       end
 
-      if !detection
-        close_quietly(io)
-      elsif detection.http2?
+      if detection.http2?
         serve_http2(io, detection.list_of_early_bytes)
       elsif detection.list_of_early_bytes.empty?
         super
@@ -260,18 +256,8 @@ module Amber::HTTP2
     # bytes are awaited as HTTP/1.1 awaits its first request; a preface that
     # has begun must be finished within `server.http2.preface_timeout_seconds`,
     # so a client that stops inside one cannot hold its fiber.
-    private def detect_protocol(io : IO) : PrefaceDetection?
-      @connections_lock.synchronize do
-        return if closed?
-        @detecting_by_id[io.object_id] = io
-      end
-      begin
-        result = PrefaceDetection.detect(io, @config.serves_h2c?, @policy.preface_timeout)
-      ensure
-        @connections_lock.synchronize { @detecting_by_id.delete(io.object_id) }
-      end
-      # A close can also release a read that already held buffered input.
-      result unless closed?
+    private def detect_protocol(io : IO) : PrefaceDetection
+      @pending_protocol_reads.detect(io, @config.serves_h2c?, @policy.preface_timeout)
     end
 
     # An HTTP/2 connection runs under `server.http2`'s own idle, header and

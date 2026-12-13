@@ -4,11 +4,13 @@ Date: 2026-12-13. Pull request: #1883. Issue: #1696.
 
 ## What was chosen
 
-The dual-protocol listener registers an accepted transport before the first protocol read and releases it on completion or error. Closing the server snapshots unresolved transports under the connection lock, then closes them outside the lock. A selected HTTP/1 connection follows [0014](0014-http1-final-response-framing.md) and an HTTP/2 connection keeps its existing drain procedure.
+The dual-protocol listener uses `PendingProtocolReads` to register a transport before the first protocol read and release it on completion or error. Closing the server snapshots unresolved transports under the connection lock, then closes them outside the lock. A selected HTTP/1 connection follows [0014](0014-http1-final-response-framing.md) and an HTTP/2 connection keeps its existing drain procedure.
 
 ## Why
 
 The first plaintext peek, a partial HTTP/2 preface and the TLS handshake can all wait before a request processor owns the socket. The server stops its deadline reaper on close. An unresolved connection can then keep its fiber and a connection slot indefinitely. Registration before the read makes this interval visible to shutdown even when the server has neither deadlines nor a connection limit.
+
+The read and shutdown paths use the same lock to decide which owns the transport. If shutdown wins, a buffered return is refused with `IO::Error` just like an interrupted socket read. The existing listener cleanup handles either result.
 
 An unresolved connection has no application response to finish. The server closes the underlying transport, including the TCP socket beneath Beryl. After HTTP/1 takes over, an active handler can finish and a waiting request reader needs only its input interrupted.
 
