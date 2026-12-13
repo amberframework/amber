@@ -396,13 +396,105 @@ require "../../support/fragmented_request"
 
     # RFC 9112 §5.1: the value "does not include that leading or trailing whitespace".
     context "RFC 9112 §5.1 Host optional whitespace" do
-      {"x ", "\tx\t", " a:0\t ", "\t[::1]:65535 \t"}.each do |field|
+      { {"x ", "x"}, {"\tx\t", "x"}, {" a:0\t ", "a:0"}, {"\t[::1]:65535 \t", "[::1]:65535"} }.each do |field, expected|
         it "accepts outer SP and HTAB in #{field.inspect}" do
           calls = 0_u8
-          bytes = serve_request("GET / HTTP/1.1\r\nHost:#{field}\r\n\r\n") { calls += 1_u8 }
+          observed = ""
+          bytes = serve_request("GET / HTTP/1.1\r\nHost:#{field}\r\n\r\n") do |context|
+            calls += 1_u8
+            observed = context.request.headers["Host"]
+          end
           calls.should eq 1
           bytes.should start_with "HTTP/1.1 200 OK\r\n"
+          observed.should eq expected
         end
+      end
+
+      {false, true}.each do |deadlines|
+        it "routes the validated Host and reads the next port independently (deadlines: #{deadlines})" do
+          first = "GET /one HTTP/1.0\r\nhOsT: \tshop.test \t\r\nConnection: Keep-Alive\r\n\r\n"
+          second = "GET /two HTTP/1.1\r\nHost: [::1]:65535\t \r\nConnection: close\r\n\r\n"
+          input = IO::Memory.new(first + second)
+          output = IO::Memory.new
+          constraint = Amber::Router::Constraints::Host.new("shop.test")
+          handler = HTTP::LogHandler.new
+          reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+          processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper) : Amber::Server::RequestLoop.new(handler)
+          calls = 0_u8
+          matched = false
+          first_host = nil
+          second_host = nil
+          second_port = nil
+          handler.next = ->(context : HTTP::Server::Context) : Nil do
+            calls += 1_u8
+            request = context.request
+            if calls == 1
+              matched = constraint.matches?(request)
+              first_host = request.hostname
+            else
+              second_host = request.hostname
+              if port = request.port
+                second_port = port.to_u16
+              end
+            end
+          end
+          processor.process(input, output)
+          calls.should eq 2
+          matched.should be_true
+          first_host.should eq "shop.test"
+          second_host.should eq "::1"
+          second_port.should eq 65_535_u16
+          reaper.connection_count.should eq 0
+          output.to_s.should eq "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" \
+                                "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        end
+      end
+
+      {false, true}.each do |can_peek|
+        it "keeps a split Host separate from the body and next authority (peek: #{can_peek})" do
+          prefix = "POST / HTTP/1.1\r\nHost: a:0"
+          raw = prefix + "\t \r\nContent-Length: 1\r\n\r\nx" + NEXT_REQUEST
+          original = raw.to_slice.dup
+          input = FragmentedRequest.new(raw, prefix.bytesize.to_u8, can_peek: can_peek)
+          output = IO::Memory.new
+          calls = 0_u8
+          first_host = ""
+          first_port = nil
+          payload = ""
+          next_host = ""
+          processor = Amber::Server::RequestLoop.new do |context|
+            calls += 1_u8
+            request = context.request
+            if calls == 1
+              first_host = request.headers["Host"]
+              if port = request.port
+                first_port = port.to_u16
+              end
+              payload = request.body.should_not(be_nil).gets_to_end
+            else
+              next_host = request.headers["Host"]
+            end
+          end
+          processor.process(input, output)
+          calls.should eq 2
+          raw.to_slice.should eq original
+          first_host.should eq "a:0"
+          first_port.should eq 0_u16
+          payload.should eq "x"
+          next_host.should eq "x"
+          output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
+        end
+      end
+
+      it "counts every raw Host byte at the field limit before trimming" do
+        # The field name, colon, space, x and CRLF use nine bytes.
+        head = "GET / HTTP/1.1\r\nHost: x" + "\t" * 16_375_u16
+        observed = ""
+        bytes = serve_request(head + "\r\n\r\n") { |context| observed = context.request.headers["Host"] }
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        observed.bytesize.should eq 1
+        observed.should eq "x"
+        expect_refusal(head + " \r\n\r\n", "431 Request Header Fields Too Large")
       end
 
       {" \t ", "x\ty", "x :0", "x:\t0", "x:6 5", "x\v", "x \r\nHost:\tx\t",

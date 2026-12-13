@@ -123,7 +123,7 @@ module Amber
                 response.version = request.version
                 # RFC 9112 §§3.2 and 6.1. Refuse before the handler sees a
                 # malformed authority or an ambiguously framed request.
-                unless valid_length?(request.headers) && valid_host?(request)
+                unless valid_length?(request.headers) && accept_host?(request)
                   response.close_after_response
                   response.respond_with_status(HTTP::Status::BAD_REQUEST)
                   return
@@ -299,14 +299,22 @@ module Amber
 
         # RFC 9112 §3.2 counts field lines before combining values. HTTP/1.0
         # permits an omitted Host, but a supplied one must still be valid.
-        private def valid_host?(request : HTTP::Request) : Bool
+        private def accept_host?(request : HTTP::Request) : Bool
           field = request.headers["Host"]?
           return request.version == "HTTP/1.0" unless field
           # Headers joins multiple lines with a comma. Only a comma can
           # require a line count, so a single ordinary Host needs no array.
           return false if field.includes?(',') && request.headers.get("Host").size != 1
-          # RFC 9112 §5.1 excludes only outer SP and HTAB from the value.
-          field = field.strip(" \t")
+          # RFC 9112 §5.1 excludes only outer SP and HTAB. Give routes
+          # and port lookups exactly the authority that passed validation.
+          # The parser has already charged the original field bytes.
+          authority = field.strip(" \t")
+          return false unless valid_authority?(authority)
+          request.headers["Host"] = authority if authority.bytesize != field.bytesize
+          true
+        end
+
+        private def valid_authority?(field : String) : Bool
           bytes = field.to_slice
           if field.starts_with?('[')
             last = (bytes.index(']'.ord.to_u8) || return false).to_u32

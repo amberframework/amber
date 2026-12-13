@@ -122,6 +122,70 @@ require "../../spec_helper"
         end
       end
 
+      {false, true}.each do |served_first|
+        {false, true}.each do |stapled|
+          it "wakes only the input when the writer is distinct (deadlines: #{deadlines}, stapled: #{stapled}, after response: #{served_first})" do
+            listener = TCPServer.new("127.0.0.1", 0)
+            input = ObservedRequestSocket.new("127.0.0.1", listener.local_address.port)
+            peer = listener.accept? || raise "Expected a loopback connection"
+            output = IO::Memory.new
+            handler = HTTP::LogHandler.new
+            calls = 0_u8
+            handler.next = ->(context : HTTP::Server::Context) : Nil do
+              calls += 1_u8
+              context.response.print "one"
+              input.observe_next_head(false)
+            end
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper) : Amber::Server::RequestLoop.new(handler)
+            readers = observed_registry(processor)
+            readers.empty?.should be_true
+            output.size.should eq 0
+            reaper.connection_count.should eq 0
+            input.observe_next_head(false) unless served_first
+            expected = served_first ? "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 3\r\n\r\none" : ""
+            expected_calls = served_first ? 1_u8 : 0_u8
+            done = Channel(Nil).new
+            spawn(name: "split HTTP/1 reader") do
+              if stapled
+                processor.process(IO::Stapled.new(input, output))
+              else
+                processor.process(input, output)
+              end
+            ensure
+              done.close
+            end
+            begin
+              if served_first
+                peer << "GET / HTTP/1.1\r\nHost: x\r\n\r\n"
+                peer.flush
+              end
+              await_shutdown_signal(input.reached, "The split input never reached the selected read")
+              calls.should eq expected_calls
+              registered_readers(readers).should eq 1_u32
+              reaper.connection_count.should eq(deadlines ? 1 : 0)
+              output.closed?.should be_false
+              output.to_s.should eq expected
+              processor.close
+              await_shutdown_signal(done, "Shutdown did not wake the separate input")
+              readers.empty?.should be_true
+              reaper.connection_count.should eq 0
+              peer.closed?.should be_false
+              calls.should eq expected_calls
+              output.closed?.should be_false
+              output.to_s.should eq expected
+              output << "still open"
+              output.to_s.should eq(expected + "still open")
+            ensure
+              peer.close
+              input.close
+              listener.close
+              await_shutdown_signal(done, "The split input did not exit after cleanup")
+            end
+          end
+        end
+      end
+
       it "drains two blocked readers while one handler finishes (deadlines: #{deadlines})" do
         listener = TCPServer.new("127.0.0.1", 0)
         first = ObservedRequestSocket.new("127.0.0.1", listener.local_address.port)
