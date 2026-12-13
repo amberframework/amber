@@ -26,15 +26,16 @@ are added. The generated application uses:
 
 - Amber from `amberframework/amber`, pinned by a `commit:` line whose comment
   names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
-  When that release is older than 2.0.0-beta.21, replace the `commit:` line with
-  `version: 2.0.0-beta.21`, as shown under "Manual framework installation",
-  and move `grant` to the commit given in the upgrade steps of the release
-  notes that the release's entry in [CHANGELOG.md](../CHANGELOG.md) names.
-  Then run `minecart update amber grant`, and check that `shard.lock` lists
-  `amber` at `2.0.0-beta.21`; with both lines present, Minecart uses the
+  When that release is older than 2.0.0-beta.22, replace the `commit:` line with
+  `version: 2.0.0-beta.22`, as shown under "Manual framework installation",
+  and move `grant` and `asset_pipeline` to the commits given in the
+  upgrade steps of the release notes that the release's entry in
+  [CHANGELOG.md](../CHANGELOG.md) names. Then run
+  `minecart update amber grant asset_pipeline`, and check that `shard.lock` lists
+  `amber` at `2.0.0-beta.22`; with both lines present, Minecart uses the
   commit and the app stays on the old release. A MySQL app also moves `mysql`
   to the commit those notes give first, and runs
-  `minecart update amber grant mysql`
+  `minecart update amber grant asset_pipeline mysql`
 - ECR templates
 - typed, sectioned environment configuration
 - a manifest-backed static-asset pipeline for CSS, JavaScript, images, fonts,
@@ -142,7 +143,7 @@ branch:
 dependencies:
   amber:
     github: amberframework/amber
-    version: 2.0.0-beta.21
+    version: 2.0.0-beta.22
 
 crystal: ">= 1.20.0, < 2.0"
 ```
