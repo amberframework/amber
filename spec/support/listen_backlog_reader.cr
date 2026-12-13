@@ -1,27 +1,31 @@
-# Reads the listen backlog the kernel holds for a TCP port on 127.0.0.1, as
-# the operating system reports it: `netstat -Lan` (maxqlen) on macOS and
-# `ss -ltn` (Send-Q) on Linux. Returns nil where neither tool reports it.
-# netstat and sysctl live in /usr/sbin, which a job runner's PATH can leave out.
-#
-# The kernel caps a backlog at `kern.ipc.somaxconn` (macOS, 128 by default)
-# or `net.core.somaxconn` (Linux), so specs ask for a backlog below 128.
-module ListenBacklogReader
-  def self.backlog_of_port(port : Int32) : Int32?
-    {% if flag?(:darwin) %}
-      output = run("/usr/sbin/netstat", ["-Lan", "-p", "tcp"])
-      output.each_line do |line|
-        queue_sizes, _, local_address = line.strip.partition(/\s+/)
-        next unless local_address.strip == "127.0.0.1.#{port}"
+require "socket"
 
-        return queue_sizes.split('/').last.to_i?
+{% if flag?(:darwin) %}
+  # netstat can return success with empty output under the macOS 27.2 test
+  # runner. Query the open descriptor in this process through the SDK instead.
+  @[Link(ldflags: %("#{__DIR__}/darwin_listen_backlog.c"))]
+  lib LibAmberTestListener
+    fun read = amber_test_listen_backlog(fd : LibC::Int, backlog : UInt16*) : Bool
+  end
+{% end %}
+
+# Reads what the kernel applied to a live test listener, including any cap.
+module ListenBacklogReader
+  # Returns the queue limit, or nil when the listener cannot be observed.
+  def self.backlog_of(listener : TCPServer) : UInt16?
+    return if listener.closed?
+
+    {% if flag?(:darwin) %}
+      if LibAmberTestListener.read(listener.fd, out backlog)
+        backlog
       end
-      nil
     {% elsif flag?(:linux) %}
+      port = listener.local_address.port
       output = run(Process.find_executable("ss") || "/usr/bin/ss", ["-H", "-ltn", "sport = :#{port}"])
       output.each_line do |line|
         list_of_columns = line.split
         # State, Recv-Q, Send-Q (the backlog of a listening socket), local address.
-        return list_of_columns[2].to_i? if list_of_columns.size >= 4 && list_of_columns[3].ends_with?(":#{port}")
+        return list_of_columns[2].to_u16? if list_of_columns.size >= 4 && list_of_columns[3].ends_with?(":#{port}")
       end
       nil
     {% else %}
