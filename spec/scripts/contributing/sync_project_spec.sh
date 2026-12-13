@@ -191,3 +191,11 @@ for invalid in labels options; do
   if grep -q 'MUTATION' "$RUNNER_TEMP/calls"; then exit 1; fi
 done
 echo "Project reconciliation passed"
+
+# A valid page with zero cards needs one read and no follow-up work.
+jq -s '.[0] | .data.repositoryOwner.projectV2.items.nodes = []' "$RUNNER_TEMP/valid-labels" > "$RUNNER_TEMP/pages"
+: > "$RUNNER_TEMP/calls"
+PROJECT_NUMBER=6 bash "$script"
+test "$(grep -Fc -- '--paginate' "$RUNNER_TEMP/calls")" = 1
+if grep -Eq '^(RECHECK|MUTATION)$' "$RUNNER_TEMP/calls"; then exit 1; fi
+echo "Empty project passed"

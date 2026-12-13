@@ -261,3 +261,33 @@ describe "claim label capitalization" do
     connection.issue(12).has_label?("In Progress").should be_true
   end
 end
+
+describe "issue-only caller sharing a commit" do
+  it "sets exactly two statuses through three open PRs and refuses the fourth" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"])
+    body = "## Issue\nCloses #12"
+    linked = "contributor-process/issue-linked"
+    claimed = "contributor-process/issue-claimed"
+    [1_u32, 2_u32, 3_u32, 4_u32].each do |number|
+      connection.pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
+        number: number, user: Contributing::Github::User.new("alice"),
+        head: Contributing::Github::CommitRef.new("work", "a" * 40),
+        base: Contributing::Github::CommitRef.new("main", "b" * 40), body: body,
+      )
+      connection.list_of_statuses.clear
+      gates = caller_gates(connection, body)
+      expected = number == 4 ? Contributing::GateState::Failure : Contributing::GateState::Success
+      connection.list_of_statuses.map { |entry| {entry[1].context, entry[1].state} }.should eq [
+        {linked, Contributing::GateState::Pending}, {claimed, Contributing::GateState::Pending},
+        {linked, expected}, {claimed, expected},
+      ]
+      gates.list_of_results.map(&.context).should eq [linked, claimed]
+      if number == 4
+        gates.list_of_results.each do |result|
+          result.summary.should eq "More than 3 open pull requests share this head commit. Close the copies, then `/recheck`."
+        end
+      end
+    end
+  end
+end

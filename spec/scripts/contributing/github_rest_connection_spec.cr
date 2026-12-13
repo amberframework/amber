@@ -167,3 +167,34 @@ describe "inconclusive reservation release" do
     connection.list_of_requests.should eq ["GET /repos/example/caller/issues/12", "GET /repos/example/caller/issues/12"]
   end
 end
+
+describe Contributing::GithubRestConnection do
+  describe "#comparison_with_branch" do
+    it "encodes a branch containing a slash as one path segment and reads the changed paths" do
+      connection = ContributingSpec::AssignmentConnection.new([%({"files":[{"filename":"src/new.cr","previous_filename":"src/old.cr"}]})])
+      head = "0123456789abcdef0123456789abcdef01234567"
+      comparison = connection.comparison_with_branch("release/next", head)
+      connection.list_of_requests.should eq ["GET /repos/example/caller/compare/release%2Fnext...#{head}?per_page=1"]
+      comparison.list_of_paths.should eq ["src/new.cr", "src/old.cr"]
+      comparison.lists_every_file?.should be_true
+    end
+
+    context "at the boundary: an explicit empty file list" do
+      it "decodes an empty comparison for a one-character branch" do
+        connection = ContributingSpec::AssignmentConnection.new([%({"files":[]})])
+        comparison = connection.comparison_with_branch("a", "0123456789abcdef0123456789abcdef01234567")
+        comparison.list_of_paths.should be_empty
+        comparison.lists_every_file?.should be_true
+      end
+    end
+
+    context "just past the boundary: missing comparison data" do
+      it "refuses to treat an absent file list as an empty comparison" do
+        connection = ContributingSpec::AssignmentConnection.new(["{}"])
+        expect_raises(JSON::SerializableError, "Missing JSON attribute: files") do
+          connection.comparison_with_branch("a", "0123456789abcdef0123456789abcdef01234567")
+        end
+      end
+    end
+  end
+end
