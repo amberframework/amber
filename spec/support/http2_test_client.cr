@@ -116,14 +116,15 @@ class HTTP2TestClient
   # leaves the stream open for a body sent with `#send_body`.
   def send_request(method : String, path : String, list_of_fields : Array({String, String}) = [] of {String, String},
                    body : Bytes? = nil, authority : String = "localhost", scheme : String = "http",
-                   sends_body_later : Bool = false) : Int32
+                   sends_body_later : Bool = false, sends_path : Bool = true) : Int32
     stream_id = 0
     @write_lock.synchronize do
       stream_id = @next_stream_id
       @next_stream_id += 2
       @streams_lock.synchronize { @streams[stream_id] = StreamResult.new }
       list_of_headers = [HPACK::Header.new(":method", method), HPACK::Header.new(":scheme", scheme),
-                         HPACK::Header.new(":authority", authority), HPACK::Header.new(":path", path)]
+                         HPACK::Header.new(":authority", authority)]
+      list_of_headers << HPACK::Header.new(":path", path) if sends_path
       list_of_fields.each { |(name, value)| list_of_headers << HPACK::Header.new(name, value) }
       block = @encoder.encode(list_of_headers)
       @window_lock.synchronize { @stream_send_windows[stream_id] = @peer_initial_window }
