@@ -116,7 +116,7 @@ module Amber::Configuration
         it "accepts zero, an unbounded decimal and the optional directives" do
           config = SecurityHeadersConfig.new
           ["max-age=0", "max-age=63072000; includeSubDomains; preload",
-           "MAX-AGE = \"0\"", "max-age=#{"9" * 80}", "example=\"a;b\"; max-age=1"].each do |value|
+           "MAX-AGE = \"0\"", "max-age=#{"9" * 80}", "example=\"a;b\"; max-age=1", "max-age=\"\\1\"; example=\"a\\\";b\""].each do |value|
             config.strict_transport_security = value
             config.strict_transport_security.should eq value
             config.sends_strict_transport_security?.should be_true
@@ -132,7 +132,7 @@ module Amber::Configuration
           config.strict_transport_security = "max-age=0"
           ["includeSubDomains", "max-age=-1", "max-age=", "max-age=+1", "max-age=1.0",
            "max-age=1,2", "max-age", "max-age=1; MAX-AGE=2", "max-age=1; includeSubDomains=yes",
-           "max-age=1; preload; PRELOAD", "max-age=1; invalid name", "max-age=\"1"].each do |value|
+           "max-age=1; preload; PRELOAD", "max-age=1; invalid name", "max-age=\"1", "max-age=\"\"", "max-age=1; ext=\"a\"\"b\""].each do |value|
             failure = expect_raises(Amber::Exceptions::ConfigurationError) do
               config.strict_transport_security = value
             end

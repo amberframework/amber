@@ -194,18 +194,54 @@ module Amber::Configuration
       value = raw_value.strip(" \t")
       case normalized
       when "max-age"
-        # Match digits instead of converting to an integer. RFC 6797
-        # section 6.1.1 puts no ceiling on the decimal spelling.
-        value.matches?(/\A(?:[0-9]+|"(?:\\?[0-9])+")\z/)
+        valid_directive_value?(value, decimal: true)
       when "includesubdomains"
         separator.empty?
       else
-        separator.empty? || directive_token?(value) || value.matches?(/\A"(?:[^"\\]|\\[\x00-\x7f])*"\z/)
+        separator.empty? || valid_directive_value?(value, decimal: false)
       end
     end
 
+    # The minimal JSON server loads this configuration too. Keep validation
+    # independent of a regex engine and accept any number of decimal digits.
+    private def valid_directive_value?(value : String, decimal : Bool) : Bool
+      quoted = value.starts_with?('"')
+      if quoted
+        return false if value.bytesize < 2 || !value.ends_with?('"')
+        value = value.byte_slice(1, value.bytesize - 2)
+      elsif !decimal
+        return directive_token?(value)
+      end
+      return false if decimal && value.empty?
+
+      escaped = false
+      value.each_char do |char|
+        if escaped
+          return false if char > '\u007f'
+          escaped = false
+        elsif quoted && char == '\\'
+          escaped = true
+          next
+        elsif char == '"'
+          return false
+        end
+        return false if decimal && (char < '0' || char > '9')
+      end
+      !escaped
+    end
+
     private def directive_token?(value : String) : Bool
-      value.matches?(/\A[!#$%&'*+.^_\x60|~0-9A-Za-z-]+\z/)
+      return false if value.empty?
+      value.each_char do |char|
+        case char
+        when '0'..'9', 'a'..'z', 'A'..'Z',
+             '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '\u0060', '|', '~'
+          next
+        else
+          return false
+        end
+      end
+      true
     end
 
     # :nodoc:
