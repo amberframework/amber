@@ -1,9 +1,57 @@
 require "../../spec_helper"
 require "log/spec"
 
+private def validate_code(query : String, accept : String) : HTTP::Client::Response
+  Amber::Server.router.draw :web do
+    get "/validate-code", HelloController, :index
+  end
+  pipe = Amber::Pipe::Error.new
+  pipe.next = ->(context : HTTP::Server::Context) do
+    params = Amber::Validators::Params.new(context.params)
+    params.add_rule Amber::Validators::RequiredRule.new("code", "Invalid code", false) { |code| code == "A" }
+    params.validate!
+    context.response.print "Accepted"
+  end
+  request = HTTP::Request.new("GET", "/validate-code#{query}", HTTP::Headers{"Accept" => accept})
+  create_request_and_return_io(pipe, request)
+end
+
 module Amber
   module Pipe
     describe Error do
+      describe "#call" do
+        context "at the boundary: the required code matches" do
+          it "allows the handler to finish" do
+            response = validate_code("?code=A", "application/json")
+            response.status_code.should eq 200
+            response.body.should eq "Accepted"
+          end
+        end
+
+        context "just past the boundary: validation fails (RFC 9110 section 15.5.1)" do
+          it "returns the rule message as JSON without the submitted value" do
+            response = validate_code("?code=AB", "application/json; charset=utf-8")
+            response.status_code.should eq 400
+            response.headers["Content-Type"].should eq "application/json"
+            response.body.should eq %({"error":"Validation failed. code: Invalid code"})
+          end
+
+          it "returns a default HTML 400 page for a missing field" do
+            response = validate_code("", "text/html")
+            response.status_code.should eq 400
+            response.headers["Content-Type"].should eq "text/html"
+            response.body.should eq "<html><body><pre>Validation failed. code: Invalid code</pre></body></html>"
+          end
+
+          it "returns a plain text 400 for an empty required value" do
+            response = validate_code("?code=", "*/*")
+            response.status_code.should eq 400
+            response.headers["Content-Type"].should eq "text/plain"
+            response.body.should eq "Validation failed. code: Invalid code"
+          end
+        end
+      end
+
       it "returns status code 404 when route not found" do
         router = Error.new
         request = HTTP::Request.new("GET", "/")
