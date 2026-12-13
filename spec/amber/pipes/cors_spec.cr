@@ -2,6 +2,51 @@ require "../../spec_helper"
 
 module Amber::Pipe
   describe CORS do
+    describe "#max_age=" do
+      it "sets a custom lifetime on the next preflight" do
+        pipe = CORS.new
+        pipe.max_age = 1
+        context = cors_context("OPTIONS", "Origin": "example.com", "Access-Control-Request-Method": "POST")
+        cors_add_next(pipe).call(context)
+        context.response.headers["Access-Control-Max-Age"].should eq "1"
+      end
+
+      context "at the boundary: zero through one day" do
+        it "sends both edges and omits the header for nil" do
+          [0, 86_400].each do |seconds|
+            context = cors_context("OPTIONS", "Origin": "example.com", "Access-Control-Request-Method": "POST")
+            cors_add_next(CORS.new(max_age: seconds)).call(context)
+            context.response.status_code.should eq 200
+            context.response.headers["Access-Control-Max-Age"].should eq seconds.to_s
+          end
+          context = cors_context("OPTIONS", "Origin": "example.com", "Access-Control-Request-Method": "POST")
+          cors_add_next(CORS.new(max_age: nil)).call(context)
+          context.response.headers["Access-Control-Max-Age"]?.should be_nil
+        end
+      end
+
+      context "just past the boundary: a negative age or more than a day" do
+        it "refuses each out-of-range constructor argument" do
+          [-1, 86_401].each do |seconds|
+            failure = expect_raises(ArgumentError) { CORS.new(max_age: seconds) }
+            failure.message.should eq "max_age must be in 0..86400, got #{seconds}"
+          end
+        end
+
+        it "keeps the previous value on refusal and accepts a later update" do
+          pipe = CORS.new(max_age: 86_400)
+          pipe.max_age.should eq 86_400
+          [-1, 86_401].each do |seconds|
+            failure = expect_raises(ArgumentError) { pipe.max_age = seconds }
+            failure.message.should eq "max_age must be in 0..86400, got #{seconds}"
+            pipe.max_age.should eq 86_400
+          end
+          pipe.max_age = 0
+          pipe.max_age.should eq 0
+        end
+      end
+    end
+
     it "allows any origin by default" do
       CORS.new.origins.should eq CORS::OriginType{"*"}
     end

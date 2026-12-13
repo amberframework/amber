@@ -86,7 +86,23 @@ module Amber
       property headers : Array(String)
       property methods : Array(String)
       getter credentials : Bool
-      property max_age : Int32?
+      # Seconds a browser may cache a preflight result. A nil value omits
+      # Access-Control-Max-Age. The maximum is one day.
+      getter max_age : UInt32?
+
+      # Validates a signed configuration input before updating the policy.
+      # Raises ArgumentError for a negative duration or more than one day.
+      def max_age=(seconds : Int32?) : UInt32?
+        @max_age = checked_max_age(seconds)
+      end
+
+      private def checked_max_age(seconds : Int32?) : UInt32?
+        return nil unless seconds
+        unless 0 <= seconds <= 86_400
+          raise ArgumentError.new("max_age must be in 0..86400, got #{seconds}")
+        end
+        seconds.to_u32
+      end
 
       # Lists origins as strings, `OriginRule` procs or `Regex` patterns, in
       # any `Array`. The conversion of a `Regex` compiles only in an app that
@@ -117,10 +133,11 @@ module Amber
         allowed_methods @methods : Array(String),
         allowed_headers @headers : Array(String),
         allows_credentials @credentials : Bool,
-        preflight_max_age @max_age : Int32?,
+        preflight_max_age : Int32?,
         exposed_headers @expose_headers : Array(String)?,
         also_varies_on @vary : String?,
       )
+        @max_age = checked_max_age(preflight_max_age)
         check_credentials_have_listed_origins
       end
 

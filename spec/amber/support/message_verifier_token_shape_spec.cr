@@ -4,6 +4,14 @@ module Amber::Support
   describe MessageVerifier do
     secret = "agentc-placeholder:spec-signing-secret"
 
+    context "at the boundary: an empty message" do
+      it "round trips an empty message in both signing modes" do
+        verifier = MessageVerifier.new(secret)
+        verifier.verify(verifier.generate("")).should eq ""
+        verifier.verified(verifier.generate("", "example"), "example").should eq ""
+      end
+    end
+
     describe "a token that is not exactly `<data>--<digest>`" do
       it "is refused when text follows a valid digest" do
         verifier = MessageVerifier.new(secret)

@@ -21,6 +21,10 @@ module Amber::Support
     Log = ::Log.for(self)
 
     private SEPARATOR = "--"
+    # A period is outside standard Base64. Sign the marker itself so that
+    # a missing data component remains invalid and nonempty encodings stay
+    # byte-for-byte compatible.
+    private EMPTY_MESSAGE = "."
 
     getter secret : String
     getter previous_secrets : Array(String)
@@ -84,7 +88,7 @@ module Amber::Support
     end
 
     def generate(value : String | Bytes)
-      data = encode(value)
+      data = value.empty? ? EMPTY_MESSAGE : encode(value)
       "#{data}#{SEPARATOR}#{generate_digest(data)}"
     end
 
@@ -92,7 +96,7 @@ module Amber::Support
     # of its tag>`, where the tag covers *purpose* and the message, so only
     # `verified(signed_message, purpose)` with the same *purpose* accepts it.
     def generate(value : String | Bytes, purpose : String) : String
-      data = encode(value)
+      data = value.empty? ? EMPTY_MESSAGE : encode(value)
       "#{data}#{SEPARATOR}#{encode(MessageAuthentication.authentication_tag(@digest, @secret, purposed_input(data, purpose)))}"
     end
 
@@ -166,8 +170,8 @@ module Amber::Support
       ::Base64.strict_encode(data)
     end
 
-    private def decode(data)
-      ::Base64.decode(data)
+    private def decode(data : String) : Bytes
+      ::Base64.decode(data == EMPTY_MESSAGE ? "" : data)
     end
 
     private def generate_digest(data)
