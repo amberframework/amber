@@ -126,9 +126,13 @@ module Amber
       def recover_connection(connection_id : String, recovery_identity : String?) : DisconnectedConnection?
         return nil if recovery_identity.nil?
 
+        # Crystal 1.20 needs a concrete block result for Mutex#synchronize.
+        recovered : DisconnectedConnection? = nil
         @@disconnected_mutex.synchronize do
-          take_recoverable_connection(connection_id, recovery_identity, Time.utc)
+          recovered = take_recoverable_connection(connection_id, recovery_identity, Time.utc)
+          nil
         end
+        recovered
       end
 
       # Both the owner check and the removal run under the disconnected

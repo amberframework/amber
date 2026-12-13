@@ -190,11 +190,14 @@ end
 module Amber::WebSockets::ClientSockets
   # Recovers at a precise age through the production ownership and expiry checks.
   def recover_at_age_for_spec(id : String, owner : String, age : Time::Span) : Amber::WebSockets::DisconnectedConnection?
+    recovered : Amber::WebSockets::DisconnectedConnection? = nil
     @@disconnected_mutex.synchronize do
       entry = @@disconnected_connections[id]?
       return nil unless entry
-      take_recoverable_connection(id, owner, entry.disconnected_at + age)
+      recovered = take_recoverable_connection(id, owner, entry.disconnected_at + age)
+      nil
     end
+    recovered
   end
 end
 
