@@ -3,6 +3,12 @@ require "../../spec_helper"
 module Amber::Configuration
   describe SecurityHeadersConfig do
     describe "#frame_options=" do
+      it "emits a selected framing policy" do
+        config = SecurityHeadersConfig.new
+        config.frame_options = "SAMEORIGIN"
+        config.list_of_headers.should contain({"X-Frame-Options", "SAMEORIGIN"})
+      end
+
       context "at the boundary: RFC 7034 section 2.1 framing policies" do
         it "defaults to DENY, emits SAMEORIGIN and omits an empty setting" do
           config = SecurityHeadersConfig.new
@@ -28,13 +34,6 @@ module Amber::Configuration
           end
           config.frame_options = "DENY"
           config.frame_options.should eq "DENY"
-        end
-
-        it "reports the exact setting when YAML supplies an unknown policy" do
-          failure = expect_raises(Amber::Exceptions::ConfigurationError) do
-            SecurityHeadersConfig.from_yaml(%(frame_options: "ALLOWALL"))
-          end
-          failure.message.should eq "Configuration errors:\n  - security_headers.frame_options must be DENY, SAMEORIGIN or empty"
         end
       end
     end
@@ -152,6 +151,23 @@ module Amber::Configuration
     end
 
     describe "#validate!" do
+      context "at the boundary: frame_options" do
+        it "accepts SAMEORIGIN from YAML" do
+          config = SecurityHeadersConfig.from_yaml(%(frame_options: "SAMEORIGIN"))
+          config.validate!
+          config.frame_options.should eq "SAMEORIGIN"
+        end
+      end
+
+      context "just past the boundary: invalid frame_options" do
+        it "reports the exact setting when YAML supplies an unknown policy" do
+          failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+            SecurityHeadersConfig.from_yaml(%(frame_options: "ALLOWALL"))
+          end
+          failure.message.should eq "Configuration errors:\n  - security_headers.frame_options must be DENY, SAMEORIGIN or empty"
+        end
+      end
+
       it "passes for the defaults" do
         SecurityHeadersConfig.new.validate!
       end
