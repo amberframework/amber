@@ -15,12 +15,14 @@ module Amber::Router::Constraints
         constraint.matches?(request).should be_true
       end
 
-      {"[::1]", "[::1]:0", "[::1]:65535"}.each do |field|
-        it "matches the complete IPv6 hostname in #{field}" do
-          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
-          Host.new("::1").matches?(request).should be_true
-          Host.new("::2").matches?(request).should be_false
-          Host.new("[").matches?(request).should be_false
+      context "at the boundary: an IPv6 address with an omitted port, zero or the maximum" do
+        {"[::1]", "[::1]:0", "[::1]:65535"}.each do |field|
+          it "matches the complete IPv6 hostname in #{field}" do
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+            Host.new("::1").matches?(request).should be_true
+            Host.new("::2").matches?(request).should be_false
+            Host.new("[").matches?(request).should be_false
+          end
         end
       end
 
@@ -46,11 +48,13 @@ module Amber::Router::Constraints
         end
       end
 
-      it "refuses repeated Host fields even when the first matches" do
-        headers = HTTP::Headers{"Host" => "example.test:"}
-        headers.add("Host", "example.test:")
-        request = HTTP::Request.new("GET", "/", headers)
-        Host.new("example.test").matches?(request).should be_false
+      context "just past the boundary: a second Host line" do
+        it "refuses repeated Host fields even when the first matches" do
+          headers = HTTP::Headers{"Host" => "example.test:"}
+          headers.add("Host", "example.test:")
+          request = HTTP::Request.new("GET", "/", headers)
+          Host.new("example.test").matches?(request).should be_false
+        end
       end
 
       it "does not match when host differs" do
