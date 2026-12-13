@@ -200,6 +200,10 @@ describe "continuation fences relative to the enclosing list item" do
   it "keeps all commands inert between the opening and closing lines, including across blank lines" do
     [
       "- Example:\n    ~~~text\n  /release\n    Closes #12\n    ~~~",
+      "- Example:\ncontinued here\n\n    ```text\n  /release\n    Closes #12\n    ```",
+      "- Example:\ncontinued here\n\n\t~~~text\n  /release\n    Closes #12\n\t~~~",
+      "1. Example:\nunindented continuation\n\n     ~~~\n   /release\n    Closes #12\n     ~~~",
+      "- A\n  - B\ncontinued\n\n      ```\n    /release\n    Closes #12\n      ```",
       "1. Example:\n     ```text\n   /release\n     ```",
       "- Example:\n\n    ````\n  ```\n  /release\n    ````",
       "- Outer\n  - Inner\n      ~~~\n    /release\n      ~~~",

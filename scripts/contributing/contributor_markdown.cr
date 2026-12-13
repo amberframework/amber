@@ -14,14 +14,15 @@ module Contributing
     def initialize(text : String)
       quoted_paragraph = false
       paragraph = [] of String
-      text.each_line(chomp: true) do |line|
+      text.each_line(chomp: true) do |source_line|
+        line = expand_tabs(source_line)
         if inside_fence?(line)
           keep_example(line)
           next
         end
         # GFM 5.2: a continuation fence is relative to the list item's
         # content column. Keep the original line for section and token rules.
-        indentation = enclosing_indent(line)
+        indentation = enclosing_indent(line, !paragraph.empty? || quoted_paragraph)
         relative = line.lchop(indentation)
         remember_list_items(relative, indentation) unless @inside_comment
         if paragraph_continues_with_indent?(relative, paragraph)
@@ -46,7 +47,30 @@ module Contributing
       flush_paragraph(paragraph)
     end
 
-    private def enclosing_indent(line : String) : String
+    # GFM 2.2 measures indent in columns, with tab stops every four columns.
+    private def expand_tabs(line : String) : String
+      return line unless line.includes?('\t')
+      offset = 0_u8
+      String.build do |expanded|
+        line.each_char do |character|
+          if character == '\t'
+            (4_u8 - offset).times { expanded << ' ' }
+            offset = 0_u8
+          else
+            expanded << character
+            offset = (offset + 1_u8) & 3_u8
+          end
+        end
+      end
+    end
+
+    private def enclosing_indent(line : String, paragraph_open : Bool) : String
+      # A lazy continuation uses the previous list context even if its text
+      # is flush left. Only a new block can discard the saved content column.
+      if paragraph_open && !starts_new_block?(line)
+        indentation = @list_of_item_indents.last?
+        return "" if indentation && !line.starts_with?(indentation)
+      end
       until @list_of_item_indents.empty?
         indentation = @list_of_item_indents.last
         return indentation if line.blank? || line.starts_with?(indentation)

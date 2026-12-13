@@ -484,6 +484,10 @@ describe "fences on a list continuation line" do
   it "avoids issue reads for code and resumes on the first genuine reference outside the list" do
     [
       "- Example:\n    ~~~text\n  /release\n    Closes #12\n    ~~~",
+      "- Example:\ncontinued here\n\n    ```text\n  /release\n    Closes #12\n    ```",
+      "- Example:\ncontinued here\n\n\t~~~text\n  /release\n    Closes #12\n\t~~~",
+      "1. Example:\nunindented continuation\n\n     ~~~\n   /release\n    Closes #12\n     ~~~",
+      "- A\n  - B\ncontinued\n\n      ```\n    /release\n    Closes #12\n      ```",
       "1. Example:\n     ```\n   Closes #12\n   No issue: correct a typo\n     ```",
       "- Outer\n  - Nested\n      ~~~\n    Closes #12\n      ~~~",
     ].each do |example|

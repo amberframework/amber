@@ -21,6 +21,12 @@ module Contributing
       commenter = "@#{@commenter_login}"
       list_of_holders = issue.list_of_assignee_logins
 
+      if list_of_holders.empty? && issue.has_label?(@policy.claim_label) && @commenter_is_a_maintainer
+        # A maintainer may release a label-only reservation. Confirm that
+        # GitHub actually supplied an empty list before retiring that label.
+        list_of_holders = @connection.confirmed_assignee_logins(@issue_number)
+      end
+
       if list_of_holders.empty? && !issue.has_label?(@policy.claim_label)
         reply("#{commenter}, nobody holds this issue, so there is nothing to release. Comment `/claim` to take it.")
         return

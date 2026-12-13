@@ -1,4 +1,6 @@
 require "spec"
+require "../../support/contributing/assignment_connection"
+require "../../../scripts/contributing/respond_to_issue_comment"
 require "../../../scripts/contributing/github_rest_connection"
 
 describe Contributing::GithubRestConnection do
@@ -44,5 +46,75 @@ describe Contributing::Github::AssigneeRequest do
   it "encodes the GitHub assignees array for assignment and removal" do
     request = Contributing::Github::AssigneeRequest.new("caller-lead")
     request.to_json.should eq %({"assignees":["caller-lead"]})
+  end
+end
+
+private def release_response(connection : ContributingSpec::AssignmentConnection) : Nil
+  Contributing::ReleaseIssueForCommenter.new(12, "holder", false, connection, IO::Memory.new).perform
+end
+
+private def held_issue_response : String
+  %({"number":12,"created_at":"2026-12-08T00:00:00Z","updated_at":"2026-12-08T00:00:00Z","assignees":[{"login":"holder"}],"labels":[{"name":"claimed"}]})
+end
+
+describe "assignment response confirmation" do
+  it "retires the label only after an explicit empty list" do
+    connection = ContributingSpec::AssignmentConnection.new([held_issue_response, %({"assignees":[]}), "[]", "{}"])
+    release_response(connection)
+    connection.list_of_requests.should eq [
+      "GET /repos/example/caller/issues/12",
+      "DELETE /repos/example/caller/issues/12/assignees",
+      "DELETE /repos/example/caller/issues/12/labels/claimed",
+      "POST /repos/example/caller/issues/12/comments",
+    ]
+  end
+
+  it "confirms a missing deletion response with a GET and preserves the remaining holder" do
+    connection = ContributingSpec::AssignmentConnection.new([held_issue_response, "{}", %({"assignees":[{"login":"other"}]}), "{}"])
+    release_response(connection)
+    connection.list_of_requests.should eq [
+      "GET /repos/example/caller/issues/12",
+      "DELETE /repos/example/caller/issues/12/assignees",
+      "GET /repos/example/caller/issues/12",
+      "POST /repos/example/caller/issues/12/comments",
+    ]
+  end
+
+  it "preserves the label and reports an ignored removal" do
+    connection = ContributingSpec::AssignmentConnection.new([held_issue_response, held_issue_response])
+    expect_raises(Contributing::CheckError, "GitHub still lists @holder on #12.") { release_response(connection) }
+    connection.list_of_requests.size.should eq 2
+  end
+
+  it "preserves the label and the recovery signal when deletion and confirmation omit assignments" do
+    connection = ContributingSpec::AssignmentConnection.new([held_issue_response, "{}", "{}"])
+    comment = Contributing::Github::Comment.new(1_i64, Contributing::Github::User.new("holder"), Time.utc, "/release")
+    dispatcher = Contributing::RespondToIssueComment.new(12, false, comment, Contributing::ListedMaintainers.new(""), connection, IO::Memory.new)
+    File.tempfile("confirmation-output") do |file|
+      expect_raises(JSON::SerializableError, "Missing JSON attribute: assignees") { dispatcher.perform_and_record(file.path) }
+      File.read(file.path).should eq "claim_changed=true\n"
+    ensure
+      file.delete
+    end
+    connection.list_of_requests.should eq [
+      "GET /repos/example/caller/issues/12",
+      "DELETE /repos/example/caller/issues/12/assignees",
+      "GET /repos/example/caller/issues/12",
+    ]
+  end
+
+  it "refuses null assignments on both reads before claiming a successful release" do
+    connection = ContributingSpec::AssignmentConnection.new([held_issue_response, %({"assignees":null}), %({"assignees":null})])
+    error = expect_raises(JSON::SerializableError, "assignees") { release_response(connection) }
+    error.attribute.should eq "assignees"
+    connection.list_of_requests.size.should eq 3
+  end
+end
+
+describe "issue with unreported assignment state" do
+  it "allows thread identification but refuses to infer an available issue" do
+    issue = Contributing::Github::Issue.from_json(%({"number":12,"created_at":"2026-12-08T00:00:00Z","updated_at":"2026-12-08T00:00:00Z"}))
+    issue.number.should eq 12_u32
+    expect_raises(Contributing::CheckError, "GitHub omitted the assignees for #12.") { issue.list_of_assignee_logins }
   end
 end

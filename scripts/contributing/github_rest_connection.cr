@@ -3,6 +3,7 @@ require "json"
 require "uri"
 require "./github_connection"
 require "./github/assignee_request"
+require "./github/assignment_response"
 require "./github_request_failed"
 
 module Contributing
@@ -78,13 +79,19 @@ module Contributing
 
     def add_assignee(number : UInt32, login : String) : Bool
       response_body = request("POST", "#{repository_path}/issues/#{number}/assignees", Github::AssigneeRequest.new(login).to_json).body
-      Github::Issue.from_json(response_body).assigned_to?(login)
+      Github::AssignmentResponse.from_json(response_body).list_of_logins.includes?(login)
     end
 
     # Uses the deletion response as the source of truth for label cleanup.
     def remove_assignee(number : UInt32, login : String) : Array(String)
       response = request("DELETE", "#{repository_path}/issues/#{number}/assignees", Github::AssigneeRequest.new(login).to_json)
-      Github::Issue.from_json(response.body).list_of_assignee_logins
+      Github::AssignmentResponse.from_json(response.body).list_of_logins
+    end
+
+    # The confirmation GET is as strict as the original removal response.
+    def confirmed_assignee_logins(number : UInt32) : Array(String)
+      response = request("GET", "#{repository_path}/issues/#{number}")
+      Github::AssignmentResponse.from_json(response.body).list_of_logins
     end
 
     # Replaces the previous allowance on every response, including errors.
@@ -141,7 +148,8 @@ module Contributing
       nil
     end
 
-    private def request(method : String, path : String, body : String? = nil) : HTTP::Client::Response
+    # Performs one API request. A fixture can supply response bodies here.
+    protected def request(method : String, path : String, body : String? = nil) : HTTP::Client::Response
       headers = HTTP::Headers{
         "Accept"               => "application/vnd.github+json",
         "Authorization"        => "Bearer #{@token}",

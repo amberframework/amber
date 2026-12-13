@@ -69,8 +69,13 @@ module Contributing
       holders.dup
     end
 
+    # Exposes this preview's current state without changing its backing issue.
+    def confirmed_assignee_logins(number : UInt32) : Array(String)
+      projected_holders(number).dup
+    end
+
     private def projected_holders(number : UInt32) : Array(String)
-      @projected_holders[number] ||= @reading_connection.issue(number).list_of_assignee_logins
+      @projected_holders[number] ||= @reading_connection.confirmed_assignee_logins(number)
     end
 
     def add_label(number : UInt32, label_name : String) : Nil

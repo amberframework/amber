@@ -1,4 +1,5 @@
 require "json"
+require "../check_error"
 require "./label"
 require "./pull_request_link"
 require "./user"
@@ -20,7 +21,13 @@ module Contributing
       getter updated_at : Time
 
       @[JSON::Field(key: "assignees")]
-      getter list_of_assignees : Array(User) = [] of User
+      @list_of_assignees : Array(User)? = nil
+
+      # Some webhook events only identify the thread. They can supply a
+      # number, but a missing list cannot establish that nobody holds it.
+      def list_of_assignees : Array(User)
+        @list_of_assignees || raise CheckError.new("GitHub omitted the assignees for ##{number}.")
+      end
 
       @[JSON::Field(key: "labels")]
       getter list_of_labels : Array(Label) = [] of Label

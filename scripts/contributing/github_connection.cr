@@ -50,13 +50,18 @@ module Contributing
     # Removes *login* from the assignees of issue *number*.
     abstract def remove_assignee(number : UInt32, login : String) : Array(String)
 
+    # Reads an authoritative assignment list after an inconclusive write.
+    def confirmed_assignee_logins(number : UInt32) : Array(String)
+      issue(number).list_of_assignee_logins
+    end
+
     # Returns GitHub's confirmed remaining holders. On a lost response, read
     # back the issue rather than repeating a potentially completed removal.
     def release_assignee(number : UInt32, login : String) : Array(String)
       remaining = begin
         remove_assignee(number, login)
       rescue GithubRequestFailed | JSON::ParseException | IO::Error
-        issue(number).list_of_assignee_logins
+        confirmed_assignee_logins(number)
       end
       raise CheckError.new("GitHub still lists @#{login} on ##{number}.") if remaining.includes?(login)
       remaining
