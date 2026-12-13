@@ -91,10 +91,12 @@ module Contributing
     # Returns true when a line of *body* starts with "Approved" and names the
     # full head SHA.
     private def records_approval_of_head?(body : String) : Bool
-      ContributorMarkdown.new(body).actionable_text.each_line(chomp: true).any? do |line|
+      ContributorMarkdown.new(body).each_line do |line, actionable|
+        next unless actionable
         stripped_line = line.strip
-        stripped_line.downcase.starts_with?("approved") && stripped_line.split(/[\s:;,.()`]+/).includes?(@head_sha)
+        return true if stripped_line.matches?(/\Aapproved:?\s+[0-9a-f]{40}\z/i) && stripped_line.ends_with?(@head_sha)
       end
+      false
     end
 
     # Returns each reviewer's newest approval, request for changes or

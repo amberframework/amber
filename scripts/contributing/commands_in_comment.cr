@@ -1,3 +1,4 @@
+require "./pre_review_result_in_comment"
 require "./contributor_markdown"
 
 module Contributing
@@ -15,9 +16,11 @@ module Contributing
     getter? requests_status_check : Bool = false
 
     def initialize(body : String)
-      ContributorMarkdown.new(body).actionable_text.each_line(chomp: true) do |line|
+      @requests_status_check = PreReviewResultInComment.new(body).holds_a_result?
+      ContributorMarkdown.new(body).each_line do |line, actionable|
+        next unless actionable
         stripped_line = line.strip
-        if stripped_line.downcase == "pre-review result" || stripped_line.matches?(/\Aapproved:?\s+[0-9a-f]{40}\z/i)
+        if stripped_line.matches?(/\Aapproved:?\s+[0-9a-f]{40}\z/i)
           @requests_status_check = true
         end
         first_word = stripped_line.split.first?

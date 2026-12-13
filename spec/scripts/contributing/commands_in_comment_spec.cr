@@ -62,3 +62,15 @@ describe "Markdown command boundaries" do
     end
   end
 end
+
+describe "literal HTML delimiters" do
+  it "keeps real commands after marker examples and hides commands in actual comments" do
+    ["`<!--`", "``a ` <!-- ` b``", "~~~html\n<!--\n~~~", "```html\n<!--\n```"].each do |example|
+      Contributing::CommandsInComment.new("#{example}\n/claim").list_of_commands.should eq ["/claim"]
+      Contributing::CommandsInComment.new("#{example}\n/recheck").requests_status_check?.should be_true
+    end
+    Contributing::CommandsInComment.new("<!--\n/claim\n/release").list_of_commands.should be_empty
+    Contributing::CommandsInComment.new("`example` /recheck").requests_status_check?.should be_false
+    Contributing::CommandsInComment.new("<!--\n/claim\n-->\n/release").list_of_commands.should eq ["/release"]
+  end
+end

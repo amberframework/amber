@@ -2,58 +2,89 @@ module Contributing
   # Separates contribution instructions from examples. Fence markers follow
   # GitHub Flavored Markdown section 4.5, including longer closing fences.
   class ContributorMarkdown
-    getter text_without_comments : String
+    @list_of_lines = [] of {String, Bool}
+    @list_of_prose = [] of String
+    @inside_comment = false
 
-    # Removes template instructions before reading prose.
+    # Code is literal, including apparent HTML delimiters. An HTML comment
+    # outside code can span multiple lines and contains no commands.
     def initialize(text : String)
-      @text_without_comments = remove_comments(text)
-    end
-
-    # Yields each original visible line and whether its prose can drive a check.
-    def each_line(& : String, Bool ->) : Nil
       fence = ""
-      @text_without_comments.each_line(chomp: true) do |line|
+      text.each_line(chomp: true) do |line|
         if !fence.empty?
           if line.lstrip.starts_with?(fence) && line.matches?(/\A {0,3}(?:`{3,}|~{3,})[ \t]*\z/)
             fence = ""
           end
-          yield line, false
+        elsif @inside_comment
+          read_prose(line)
+          next
         elsif line.matches?(/\A(?: {4}| {0,3}[>\t])/)
-          yield line, false
+          # An indented example or quotation cannot start a fence in prose.
         elsif opening = line.match(/\A {0,3}(`{3,}|~{3,})(.*)\z/)
           marker = opening[1]
           fence = marker unless marker.starts_with?('`') && opening[2].includes?('`')
-          yield line, false
         else
-          yield line, true
+          read_prose(line)
+          next
         end
+        @list_of_lines << {line, false}
+        @list_of_prose << ""
       end
     end
 
-    # Keeps line boundaries while removing quoted and fenced examples.
+    # Yields visible lines with inline delimiters intact. A code span at the
+    # beginning of a line still occupies the first word for command dispatch.
+    def each_line(& : String, Bool ->) : Nil
+      @list_of_lines.each { |line, actionable| yield line, actionable }
+    end
+
+    # Returns visible description text including examples for the template.
+    def text_without_comments : String
+      @list_of_lines.map(&.[0]).join('\n')
+    end
+
+    # Returns the prose in which closing references and exemptions count.
     def actionable_text : String
-      list_of_lines = [] of String
-      each_line do |line, actionable|
-        list_of_lines << (actionable ? line.gsub(/`+[^`\n]*`+/, " ") : "")
-      end
-      list_of_lines.join('\n')
+      @list_of_prose.join('\n')
     end
 
-    private def remove_comments(text : String) : String
-      String.build do |kept|
-        position = 0
-        while start = text.index("<!--", position)
-          kept << text[position...start]
-          finish = text.index("-->", start)
-          # An unclosed comment hides the rest of the text, as it does on GitHub.
-          unless finish
-            position = text.size
-            break
-          end
-          position = finish + 3
+    private def read_prose(line : String) : Nil
+      visible = IO::Memory.new
+      prose = IO::Memory.new
+      remaining = line
+      until remaining.empty?
+        if @inside_comment
+          _, closer, remaining = remaining.partition("-->")
+          @inside_comment = closer.empty?
+          next
         end
-        kept << text[position..] if position < text.size
+        before, token, remaining = remaining.partition(/`+|<!--/)
+        visible << before
+        prose << before
+        if token == "<!--"
+          @inside_comment = true
+        elsif !token.empty?
+          visible << token
+          if tail = after_code_span(remaining, token)
+            visible << remaining[0, remaining.size - tail.size]
+            prose << ' '
+            remaining = tail
+          else
+            prose << token
+          end
+        end
       end
+      @list_of_lines << {visible.to_s, true}
+      @list_of_prose << prose.to_s
+    end
+
+    # Only an equally long run of backticks closes the opening code span.
+    private def after_code_span(text : String, marker : String) : String?
+      until text.empty?
+        _, run, text = text.partition(/`+/)
+        return text if run == marker
+      end
+      nil
     end
   end
 end

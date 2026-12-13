@@ -47,3 +47,12 @@ for command in '/recheck' 'pre-review result' 'Approved: 0123456789abcdef0123456
   test ! -s "$scratch/output"
 done
 echo "PR comment routing passed"
+for verdict in READY 'NOT READY'; do
+  report=$(printf '```text\npre-review result\nRules version: 8\nHead: %s\nVerdict: %s\n```' '0123456789abcdef0123456789abcdef01234567' "$verdict")
+  jq --arg body "$report" '.issue.pull_request = {} |
+    .comment = {id:1,body:$body,user:{login:"alice"},created_at:.issue.created_at}' "$scratch/source" > "$GITHUB_EVENT_PATH"
+  if "$program" check-gates --dry-run > "$scratch/out" 2>&1; then exit 1; fi
+  grep -Fxq 'Checking pull request #17.' "$scratch/out"
+  grep -Fq 'Missing contributor policy file: .github/pull_request_template.md' "$scratch/out"
+done
+echo "Fenced pre-review routing passed"

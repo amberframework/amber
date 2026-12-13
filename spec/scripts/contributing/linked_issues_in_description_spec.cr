@@ -67,3 +67,15 @@ describe Contributing::LinkedIssuesInDescription do
     linked.list_of_issue_numbers.size.should eq 11
   end
 end
+
+describe "literal comment markers in descriptions" do
+  it "reads an actual link or exemption after code and ignores a real unclosed comment" do
+    ["The opener is `<!--`.", "~~~html\n<!--\n~~~", "```html\n<!--\n```"].each do |example|
+      linked_issues("#{example}\nCloses #12").list_of_issue_numbers.should eq [12_u32]
+      linked_issues("#{example}\nNo issue: explain the syntax").states_why_no_issue_applies?.should be_true
+    end
+    hidden = linked_issues("<!--\nCloses #12\nNo issue: explain the syntax")
+    hidden.links_an_issue?.should be_false
+    hidden.states_why_no_issue_applies?.should be_false
+  end
+end

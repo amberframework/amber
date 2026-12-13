@@ -1,3 +1,4 @@
+require "./contributor_markdown"
 require "./stated_rules_version"
 
 module Contributing
@@ -12,7 +13,11 @@ module Contributing
 
     def initialize(body : String)
       @holds_a_result = false
-      body.each_line(chomp: true) do |line|
+      # The author skill's complete report may be wrapped in one text fence.
+      # A fenced example or a marker on its own inside a fence is not a report.
+      content = unwrap_report(body)
+      ContributorMarkdown.new(content).each_line do |line, actionable|
+        next unless actionable
         stripped_line = line.strip
         if stripped_line.downcase == "pre-review result"
           @holds_a_result = true
@@ -24,6 +29,18 @@ module Contributing
           @verdict = stripped_line.lchop("Verdict:").strip
         end
       end
+    end
+
+    private def unwrap_report(body : String) : String
+      text = body.strip
+      opener, _, content = text.partition('\n')
+      return body unless opening = opener.match(/\A(`{3,}|~{3,})(?:text)?[ \t]*\z/)
+      marker = opening[1]
+      return body unless content.ends_with?("\n#{marker}")
+      report = content.rchop("\n#{marker}")
+      return body unless report.starts_with?("pre-review result\n") && report.includes?("\nHead:") &&
+                         report.includes?("\nRules version:") && report.includes?("\nVerdict:")
+      report
     end
 
     # Returns true when the comment holds a pre-review result.

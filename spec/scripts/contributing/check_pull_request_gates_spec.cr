@@ -1,4 +1,5 @@
 require "spec"
+require "../../../scripts/contributing/commands_in_comment"
 require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/check_pull_request_gates"
 
@@ -283,6 +284,29 @@ describe Contributing::CheckPullRequestGates do
 
     it "judges the next number in full" do
       run_gates(connection_with_pull_request("")).list_of_results.map(&.passed?).should eq [false, false, false, false, true]
+    end
+  end
+end
+
+describe "pre-review dispatch and judgment" do
+  it "reruns for a complete fenced report through READY, NOT READY and an old head" do
+    connection = connection_with_pull_request(complete_description)
+    number = first_number_of_the_process
+    [
+      {head_sha, "READY", Contributing::GateState::Success, "pre-review READY"},
+      {head_sha, "NOT READY", Contributing::GateState::Failure, "verdict is NOT READY"},
+      {"b" * 40, "READY", Contributing::GateState::Failure, "newest pre-review result is for bbbbbbb"},
+    ].each do |head, verdict, state, message|
+      report = "```text\npre-review result\nRules version: 5\nHead: #{head}\nVerdict: #{verdict}\n```"
+      Contributing::CommandsInComment.new(report).requests_status_check?.should be_true
+      connection.comments_by_number[number] << ContributingSpec.build_comment(report)
+      run_gates(connection)
+      status = connection.newest_status(Contributing::CheckAuthorGateIsReadyForHead::CONTEXT)
+      status.should_not be_nil
+      if status
+        status.state.should eq state
+        status.summary.should contain message
+      end
     end
   end
 end

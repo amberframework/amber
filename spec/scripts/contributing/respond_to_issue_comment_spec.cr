@@ -100,7 +100,7 @@ describe "fenced release examples" do
   it "keeps the holder and label through fences, then permits a real release after the matching closer" do
     connection = ContributingSpec::FakeGithubConnection.new
     connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
-    ["~~~text\n/release\n~~~", "````\n```\n/release\n````", "~~~\n```\n/release", "> /release", "<!--\n/release\n-->"].each do |example|
+    ["`/claim` /release", "``compare `here``` /release", "~~~text\n/release\n~~~", "````\n```\n/release\n````", "~~~\n```\n/release", "> /release", "<!--\n/release\n-->"].each do |example|
       check_claim_handoff(connection, example, false)
       connection.issue(12).assigned_to?("contributor").should be_true
       connection.issue(12).has_label?("claimed").should be_true
