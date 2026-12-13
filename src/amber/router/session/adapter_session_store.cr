@@ -14,8 +14,9 @@ module Amber::Router::Session
   # (set when it is created, and again by `regenerate_id` at sign-in). A
   # session older than *max_age_seconds* is deleted from the server and the
   # visitor starts a new one; the server copy also expires at that moment,
-  # whatever `expires` says. A cookie in the earlier format, with no
-  # cookie name inside it, reads as no session.
+  # whatever `expires` says. A cookie written before signed and encrypted
+  # values were bound to their cookie name (decision record 0010) reads as
+  # no session.
   class AdapterSessionStore < AbstractStore
     @id : String?
     @is_changed : Bool = false

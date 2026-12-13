@@ -69,8 +69,9 @@ module Amber::Router::Session
   # set on its first write and again by `regenerate_id` at sign-in. A session
   # older than *max_age_seconds*, or whose id `destroy` listed in
   # *revoked_sessions*, is read as empty, so a copied cookie stops working
-  # at sign-out and when its lifetime ends. A cookie in the earlier format,
-  # with no cookie name in its signature, reads as no session.
+  # at sign-out and when its lifetime ends. A cookie written before signed
+  # and encrypted values were bound to their cookie name (decision record
+  # 0010) reads as no session.
   class CookieStore < AbstractStore
     # The session key that holds when the session was issued.
     ISSUED_AT_KEY = "_issued_at"
@@ -209,9 +210,9 @@ module Amber::Router::Session
     # Replaces a session read from the cookie with an empty one when it
     # cannot be used at *now*: revoked, older than `max_age_seconds`, issued
     # more than `SessionConfig::CLOCK_SKEW_SECONDS` after *now*, or with no
-    # issue time. A cookie in the earlier format, with no cookie name in its
-    # signature, never reaches this check: the store reads it as no cookie
-    # at all.
+    # issue time. A cookie written before signed and encrypted values were
+    # bound to their cookie name (decision record 0010) never reaches this
+    # check: the store reads it as no cookie at all.
     private def check_read_session(now : Time) : Nil
       return if session.empty?
 
