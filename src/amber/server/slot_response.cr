@@ -50,17 +50,25 @@ module Amber
         # write, an HTTP/1.0 body without a declared length needs EOF.
         def prepare_connection_header : Nil
           return if headers_written? || @status.switching_protocols?
-          close_after_response if @source.http1_closing? || close_delimited?
-          if closes_connection?
-            # Removing the keep-alive option also removes the field it names
-            # (RFC 9110 §7.6.1), including any repeated parameter lines.
-            @headers.delete("Keep-Alive")
-            @headers["Connection"] = final_connection_options
-          elsif !keeps_alive?(@version, @headers)
-            # Remember the options about to go on the wire, including a
-            # handler's close token. Preserve the other options it supplied.
-            close_after_response
+          forced = closes_connection? || @source.http1_closing? || close_delimited?
+          return if !forced && keeps_alive?(@version, @headers)
+
+          # A reset can remove the HTTP/1.0 keep-alive option. Decide
+          # persistence while there is still time to announce the close.
+          close_after_response
+          @headers.delete("Keep-Alive")
+          return if !forced && announces_close?
+          @headers["Connection"] = final_connection_options
+        end
+
+        # Leave the handler's explicit close list intact when it alone
+        # ended reuse. A forced close still removes keep-alive options.
+        private def announces_close? : Bool
+          value = @headers["Connection"]? || return false
+          each_connection_option(value) do |token|
+            return true if token_is?(token, "close")
           end
+          false
         end
 
         # RFC 9110 §7.6.1 requires retaining the handler's field nominations

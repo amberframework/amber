@@ -306,6 +306,51 @@ require "../../support/fragmented_request"
         bytes.should eq "HTTP/1.0 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
       end
 
+      it "announces close when a status response resets HTTP/1.0 keep-alive" do
+        first = "GET / HTTP/1.0\r\nConnection: Keep-Alive\r\n\r\n"
+        input = IO::Memory.new(first + NEXT_REQUEST)
+        output = IO::Memory.new
+        calls = 0_u8
+        processor = Amber::Server::RequestLoop.new do |context|
+          calls += 1_u8
+          context.response.respond_with_status(:bad_request)
+        end
+        processor.process(input, output)
+        calls.should eq 1
+        input.pos.should eq first.bytesize
+        output.to_s.should eq "HTTP/1.0 400 Bad Request\r\nContent-Type: text/plain\r\n" \
+                              "Content-Length: 16\r\nConnection: close\r\n\r\n400 Bad Request\n"
+      end
+
+      it "preserves nominated fields when a reset removes HTTP/1.0 keep-alive" do
+        raw = "GET / HTTP/1.0\r\nConnection: Keep-Alive\r\n\r\n"
+        calls = 0_u8
+        bytes = serve_request(raw + NEXT_REQUEST) do |context|
+          calls += 1_u8
+          context.response.reset
+          context.response.headers["Connection"] = "X-Hop"
+          context.response.headers["X-Hop"] = "one"
+          context.response.headers["Keep-Alive"] = "timeout=5"
+        end
+        calls.should eq 1
+        bytes.should eq "HTTP/1.0 200 OK\r\nConnection: close, X-Hop\r\nX-Hop: one\r\nContent-Length: 0\r\n\r\n"
+      end
+
+      it "reuses HTTP/1.0 after a reset restores the keep-alive option" do
+        raw = "GET / HTTP/1.0\r\nConnection: Keep-Alive\r\n\r\n"
+        calls = 0_u8
+        bytes = serve_request(raw + NEXT_REQUEST) do |context|
+          calls += 1_u8
+          if calls == 1
+            context.response.reset
+            context.response.headers["Connection"] = "keep-alive"
+          end
+        end
+        calls.should eq 2
+        bytes.should eq "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" \
+                        "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+      end
+
       it "closes after an early flush without a length" do
         calls = 0_u8
         raw = "GET / HTTP/1.0\r\nConnection: Keep-Alive\r\n\r\n"

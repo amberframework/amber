@@ -5,10 +5,10 @@ module Amber
   # Owns the readers waiting for HTTP/1 request heads.
   class Server
     {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+      # :nodoc:
       # Registers once per connection. Readers publish their waiting state
       # atomically, so requests on different connections share no read lock.
       # Only the flag reaches a response that a handler might retain.
-      # :nodoc:
       class HTTP1RequestReaders
         # The shutdown decision shared with response writers.
         getter shutdown = HTTP1Shutdown.new

@@ -1,10 +1,10 @@
 module Amber
   # Keeps shutdown state independent of the lifetime of response buffers.
   class Server
+    # :nodoc:
     # Shares the server's shutdown decision with each HTTP/1 connection.
     # A retained response can observe this flag without holding the handler,
     # the processor or the connection open.
-    # :nodoc:
     class HTTP1Shutdown
       @requested = Atomic(Bool).new(false)
 

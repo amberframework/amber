@@ -82,6 +82,22 @@ class RFC9112BoundariesTest < Minitest::Test
     end
   end
 
+  def test_unpaired_or_reversed_markers_leave_the_document_intact
+    original = document
+    opening, closing = REGION.split("\n")
+    malformed = [
+      opening, closing, "#{closing}\n#{opening}",
+      "#{opening}\nPreserve this paragraph.\n#{REGION}",
+      "#{REGION}\nPreserve this paragraph.\n#{closing}",
+      "#{opening}\n#{REGION}\n#{closing}",
+      " #{REGION}", "#{REGION} extra text"
+    ]
+    malformed.each do |replacement|
+      put_document(original.sub(REGION, replacement))
+      %w[check write].each { |command| refused("Expected one RFC 9112 boundary table", command) }
+    end
+  end
+
   def test_uncited_or_unnamed_example
     put_source(File.read(file(SPEC)) + %(  it "extra" do\n  end\n))
     refused("Missing RFC 9112 boundary rows for extra", "check")

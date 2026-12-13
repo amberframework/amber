@@ -94,14 +94,13 @@ module Amber
           process_connection(IO::Stapled.new(input, output), input)
         end
 
+        # :nodoc:
         # Uses *io* for all traffic and *read_side* only to interrupt a
         # blocked head read. The latter may be under a deadline wrapper.
-        # :nodoc:
         def process_connection(io : IO, read_side : IO) : Nil
-          transport = read_side.is_a?(HTTP2::ReplayedIO) ? read_side.io : read_side
           shutdown = @readers.shutdown
           source = RequestSlotSource.new(@request_slot_pool, @buffer_bytesize, http1_shutdown: shutdown)
-          input = RequestHeadIO.new(io, field_limit, TCPSocketUnder.find(transport))
+          input = RequestHeadIO.new(io, field_limit, read_endpoint(read_side))
           return unless @readers.register(input)
 
           begin
@@ -238,6 +237,25 @@ module Amber
             # IO-related error, nothing to do
           ensure
             @readers.unregister(input)
+          end
+        end
+
+        # Follow only the read side, once per connection. Crystal 1.22's
+        # IO::Stapled has no public reader accessor. Its default close
+        # simply marks the pair closed while a socket read can remain
+        # blocked. Even a pair with sync_close must keep its writer open.
+        private def read_endpoint(io : IO) : IO
+          loop do
+            case io
+            when HTTP2::ReplayedIO
+              io = io.io
+            when IO::Stapled
+              io = io.@reader
+            else
+              underlying = TCPSocketUnder.find(io)
+              return io if underlying.same?(io)
+              io = underlying
+            end
           end
         end
 
