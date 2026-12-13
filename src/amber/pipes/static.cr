@@ -305,68 +305,85 @@ module Amber
         original = headers["Range"]?
         return super unless original
 
-        begin
-          if range = applicable_range(context, original, file_info, last_modified)
-            headers["Range"] = range unless range == original
-          else
-            headers.delete("Range")
-          end
-          super
-        ensure
-          headers["Range"] = original
-        end
+        selected = applicable_range(context, original, file_info)
+        with_selected_range(headers, original, selected) { super }
       end
 
-      # RFC 9110 section 13.1.5 requires an exact date or a strong tag.
-      # collar: none, Reached through the inherited handler. static_spec.cr drives matching and stale If-Range cases through #call.
-      private def matches_range_validator?(context : HTTP::Server::Context, modified : Time) : Bool
+      # Limits the temporary field to the inherited dispatch, including
+      # exits caused by I/O errors.
+      # collar: none, The inherited static dispatcher calls this through #serve_file. Static#call tests replacement, deletion and restoration after an I/O failure.
+      private def with_selected_range(headers : HTTP::Headers, original : String, selected : String?, & : ->) : Nil
+        if selected
+          headers["Range"] = selected unless selected == original
+        else
+          headers.delete("Range")
+        end
+        yield
+      ensure
+        headers["Range"] = original
+      end
+
+      # The file system can change twice in a second. This server cannot
+      # certify a Last-Modified date as strong (RFC 9110 sections 8.8.2.2
+      # and 13.1.5), so only an exact strong entity tag can qualify.
+      # collar: none, Static#call checks exact tags, stale dates and a same-second replacement through the inherited dispatcher.
+      private def matches_range_validator?(context : HTTP::Server::Context) : Bool
         return true unless value = context.request.headers["If-Range"]?
-        return false if value.starts_with?("W/")
-        return value == context.response.headers["ETag"]? if value.starts_with?('"')
-        return false unless date = HTTP.parse_time(value)
-        modified.to_unix == date.to_unix
+        value.starts_with?('"') && value == context.response.headers["ETag"]?
       end
 
       # collar: none, Reached through the inherited handler. static_spec.cr exercises mixed and wholly unsatisfiable sets through #call.
-      private def applicable_range(context : HTTP::Server::Context, original : String, file_info : ::File::Info, modified : Time) : String?
-        return nil unless context.request.request_line_method == "GET"
-        return nil unless matches_range_validator?(context, modified)
+      private def applicable_range(context : HTTP::Server::Context, original : String, file_info : ::File::Info) : String?
+        return unless context.request.request_line_method == "GET"
+        return unless matches_range_validator?(context)
         unit, separator, bytes = original.partition('=')
-        return nil unless unit.compare("bytes", case_insensitive: true) == 0
+        return unless unit.compare("bytes", case_insensitive: true) == 0
         return original if separator.empty?
 
-        file_size = file_info.size
-        ranges = parse_ranges(bytes, file_size)
-        unless ranges
-          # The inherited parser uses the file size as an open range's
-          # last position. A start beyond that size is unsatisfiable but
-          # syntactically sound. Give it an explicit end for classification.
-          expanded = bytes.split(',').map do |member|
-            token = member.strip(" ")
-            if token.ends_with?('-') && (start = token.rchop('-').to_i64?) && start > file_size
-              "#{start}-#{start}"
-            else
-              member
-            end
-          end
-          ranges = parse_ranges(expanded.join(','), file_size)
-          return "bytes=#{bytes}" unless ranges
-        end
-        return nil if ranges.size > MAX_RANGES
+        file_size = file_info.size.to_u64
+        ranges = parse_ranges(bytes, file_size.to_i64) || parse_open_ranges(bytes, file_size)
+        return "bytes=#{bytes}" unless ranges
+        select_byte_ranges(original, unit, bytes, ranges, file_size)
+      end
+
+      # collar: none, Static#call tests mixed, excessive and unsatisfiable range sets through the inherited dispatcher.
+      private def select_byte_ranges(original : String, unit : String, bytes : String, ranges : Array(Range(Int64, Int64)), file_size : UInt64) : String?
+        return if ranges.size > MAX_RANGES
         return "bytes=#{bytes}" if file_size == 0
 
-        usable = ranges.select { |range| range.begin < file_size }
+        usable = ranges.select { |range| range.begin.to_u64 < file_size }
         return "bytes=#{file_size}-" if usable.empty?
+        return unless within_range_budget?(usable, file_size)
+        return original if usable.size == ranges.size && unit == "bytes"
+        "bytes=" + usable.join(',') { |range| "#{range.begin}-#{Math.min(range.end.to_u64, file_size - 1_u64)}" }
+      end
+
+      # collar: none, Static#call covers overlapping ranges at and beyond the file size in static_spec.cr.
+      private def within_range_budget?(usable : Array(Range(Int64, Int64)), file_size : UInt64) : Bool
         # Subtract from a remaining budget, so repeated large ranges
         # cannot overflow a sum (RFC 9110 section 14.2).
         remaining = file_size
         usable.each do |range|
-          length = Math.min(range.end, file_size - 1) - range.begin + 1
-          return nil if length > remaining
+          length = Math.min(range.end.to_u64, file_size - 1_u64) - range.begin.to_u64 + 1_u64
+          return false if length > remaining
           remaining -= length
         end
-        return original if usable.size == ranges.size && unit == "bytes"
-        "bytes=" + usable.join(',') { |range| "#{range.begin}-#{Math.min(range.end, file_size - 1)}" }
+        true
+      end
+
+      # The file API takes signed offsets. Open starts outside the file
+      # map to a single unsatisfiable member before the checked conversion.
+      # collar: none, Static#call exercises open starts through UInt64::MAX and its immediate successor.
+      private def parse_open_ranges(bytes : String, file_size : UInt64) : Array(Range(Int64, Int64))?
+        expanded = bytes.split(',').map do |member|
+          token = member.strip(" ")
+          if token.ends_with?('-') && (start = token.rchop('-').to_u64?) && start > file_size
+            "#{file_size}-#{file_size}"
+          else
+            member
+          end
+        end
+        parse_ranges(expanded.join(','), file_size.to_i64)
       end
 
       private def add_vary_accept_encoding(headers : HTTP::Headers) : Nil

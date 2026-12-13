@@ -26,6 +26,31 @@ module Amber
     end
 
     describe Router do
+      describe "#recognizes_method?" do
+        it "knows built-in methods before routes are drawn" do
+          Router.new.recognizes_method?("GET").should be_true
+        end
+
+        context "at the boundary: one uppercase letter" do
+          it "recognizes a registered method only after its route is added" do
+            router = Router.new
+            router.recognizes_method?("Z").should be_false
+            router.add(Amber::Route.new("z", "/extension", ->(_context : HTTP::Server::Context) { }))
+            router.recognizes_method?("Z").should be_true
+            Router.new.recognizes_method?("Z").should be_false
+          end
+        end
+
+        context "just past the boundary: absent or unknown methods" do
+          it "rejects empty, unregistered and differently cased verbs" do
+            router = Router.new
+            ["", "Z", "get", "["].each do |method|
+              router.recognizes_method?(method).should be_false
+            end
+          end
+        end
+      end
+
       describe "#resources" do
         it "defines all resources" do
           router = Router.new

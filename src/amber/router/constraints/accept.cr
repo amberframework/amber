@@ -37,31 +37,45 @@ module Amber::Router::Constraints
     end
 
     def matches?(request : HTTP::Request) : Bool
-      # One header line is returned as is; several are joined with ", ".
+      request.note_accept_negotiation
       header = request.headers["Accept"]?
       return false unless header
 
-      entry_start = 0
-      while entry_start <= header.bytesize
-        entry_end = header.byte_index(','.ord, entry_start) || header.bytesize
-        return true if entry_accepts_expected_type?(header, entry_start, entry_end)
-        entry_start = entry_end + 1
+      # RFC 9110 section 12.5.1 gives a more specific range precedence,
+      # even when its effective weight is zero.
+      best = 0_u8
+      accepted = false
+      entry_start = 0_u32
+      while entry_start < header.bytesize
+        entry_end = (header.byte_index(','.ord, entry_start.to_i32) || header.bytesize).to_u32
+        specificity, allowed = entry_preference(header, entry_start, entry_end)
+        if specificity > best
+          best = specificity
+          accepted = allowed
+        end
+        entry_start = entry_end + 1_u32
       end
-      false
+      accepted
     end
 
-    # Whether the entry between *entry_start* and *entry_end* names the
-    # expected media type, or a range that covers it, with a weight above 0.
-    private def entry_accepts_expected_type?(header : String, entry_start : Int32, entry_end : Int32) : Bool
-      # Searched inside the entry only, so the time a header takes grows with
-      # its length, however many entries it has.
+    # Returns zero for an unrelated type, then ranks */*, type/* and
+    # the exact media type in increasing order. Slice indices use the
+    # signed offsets expected by the existing string scanners.
+    private def entry_preference(header : String, first : UInt32, limit : UInt32) : {UInt8, Bool}
+      entry_start = first.to_i32
+      entry_end = limit.to_i32
       semicolon_offset = header.to_slice[entry_start, entry_end - entry_start].index(';'.ord)
       parameters_start = semicolon_offset ? entry_start + semicolon_offset : nil
       range_start, range_end = trimmed(header, entry_start, parameters_start || entry_end)
-      return false unless names_expected_type?(header, range_start, range_end - range_start)
-      return true unless parameters_start
+      return {0_u8, false} unless names_expected_type?(header, range_start, range_end - range_start)
 
-      !refused_by_weight?(header, parameters_start + 1, entry_end)
+      specificity = if range_end > range_start && header.byte_at(range_end - 1) == '*'.ord
+                      header.byte_at(range_start) == '*'.ord ? 1_u8 : 2_u8
+                    else
+                      3_u8
+                    end
+      allowed = parameters_start ? !refused_by_weight?(header, parameters_start + 1, entry_end) : true
+      {specificity, allowed}
     end
 
     private def names_expected_type?(header : String, start : Int32, length : Int32) : Bool
@@ -85,7 +99,7 @@ module Amber::Router::Constraints
     end
 
     # Whether the parameters between *start* and *finish* carry a `q` weight
-    # of zero (`0`, `0.`, `0.0`, `0.00` or `0.000`).
+    # that is malformed or resolves to zero at thousandths precision.
     private def refused_by_weight?(header : String, start : Int32, finish : Int32) : Bool
       parameter_start = start
       while parameter_start < finish

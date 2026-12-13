@@ -88,6 +88,37 @@ module Amber
             end
           end
 
+          it "distinguishes a registered method on another path from an absent resource" do
+            Amber::Server.router.add(Amber::Route.new("z", "/extension", ->(_context : HTTP::Server::Context) { }))
+            disallowed = create_request_and_return_io(pipeline, HTTP::Request.new("Z", "/valid/route"))
+            disallowed.status_code.should eq 405
+            disallowed.headers["Allow"].should eq "GET, HEAD, OPTIONS"
+            disallowed.body.should eq "405 Method Not Allowed\n"
+            missing = create_request_and_return_io(pipeline, HTTP::Request.new("Z", "/absent"))
+            missing.status_code.should eq 404
+            missing.headers["Allow"]?.should be_nil
+          end
+
+          it "varies both a nested Accept route and its fallback, then clears the dependency on a new request" do
+            Amber::Server.router.draw :web do
+              constraint Amber::Router::Constraints::Accept.new("application/json") do
+                constraint Amber::Router::Constraints::Accept.new("application/json") do
+                  get "/variant", HelloController, :world
+                end
+              end
+              get "/variant", HelloController, :world
+            end
+            ["application/json", "text/plain", ""].each do |value|
+              headers = HTTP::Headers.new
+              headers["Accept"] = value unless value.empty?
+              response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/variant", headers))
+              response.status_code.should eq 200
+              response.headers["Vary"]?.should eq "Accept"
+            end
+            plain = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/valid/route"))
+            plain.headers["Vary"]?.should be_nil
+          end
+
           it "varies responses selected by an Accept constraint (RFC 9110 section 12.5.5)" do
             Amber::Server.router.draw :web do
               constraint Amber::Router::Constraints::Accept.new("application/json") do

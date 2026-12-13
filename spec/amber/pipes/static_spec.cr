@@ -7,6 +7,13 @@ module Amber
   module Pipe
     TEST_PUBLIC_PATH = "spec/support/sample/public"
 
+    # Exposes the temporary field at the same point as the inherited handler.
+    private class InspectRange < Static
+      def observe(headers : HTTP::Headers, selected : String?, & : ->) : Nil
+        with_selected_range(headers, headers["Range"], selected) { yield }
+      end
+    end
+
     # An application handler ahead of the static pipe that marks every
     # response private.
     class PrivateResponses
@@ -130,7 +137,7 @@ module Amber
 
       # Note: This test will fail on older systems that still expect "application/javascript" to be valid content-type, but this is deprecated
       it "serves the correct content type for serve file" do
-        %w(png svg css js).each do |ext|
+        %w[png svg css js].each do |ext|
           file = File.expand_path(TEST_PUBLIC_PATH) + "/fake.#{ext}"
           File.write(file, "")
           request = HTTP::Request.new("GET", "/fake.#{ext}")
@@ -433,12 +440,32 @@ module Amber
           end
         end
 
-        it "requires an exact date or strong validator for If-Range (RFC 9110 section 13.1.5)" do
+        it "ignores a date when two revisions share one second (RFC 9110 sections 8.8.2.2 and 13.1.5)" do
+          filename = "same-second-validator.txt"
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          timestamp = Time.utc(2026, 1, 1, 12, 0, 0)
+          begin
+            File.write(file, "before")
+            File.touch(file, timestamp)
+            first = create_request_and_return_io(Static.new(PUBLIC_PATH), HTTP::Request.new("GET", "/#{filename}"))
+            first.body.should eq "before"
+            File.write(file, "second")
+            File.touch(file, timestamp)
+            headers = HTTP::Headers{"Range" => "bytes=0-0", "If-Range" => first.headers["Last-Modified"]}
+            request = HTTP::Request.new("GET", "/#{filename}", headers)
+            whole = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            whole.status_code.should eq 200
+            whole.headers["Content-Range"]?.should be_nil
+            whole.body.should eq "second"
+            request.headers["Range"].should eq "bytes=0-0"
+          ensure
+            File.delete?(file)
+          end
+        end
+
+        it "requires a strong validator for If-Range (RFC 9110 section 13.1.5)" do
           first = fetch.call(HTTP::Headers.new)
-          partial = fetch.call(HTTP::Headers{"Range" => "bytes=0-0", "If-Range" => first.headers["Last-Modified"]})
-          partial.status_code.should eq 206
-          partial.body.should eq "0"
-          ["Thu, 01 Jan 2026 11:59:59 GMT", "Sun, 11 Jan 2026 12:00:00 GMT", first.headers["Etag"], %("other"), "bad"].each do |validator|
+          ["Thu, 01 Jan 2026 11:59:59 GMT", "Sun, 11 Jan 2026 12:00:00 GMT", first.headers["Last-Modified"], first.headers["Etag"], %("other"), "bad"].each do |validator|
             whole = fetch.call(HTTP::Headers{"Range" => "bytes=0-0", "If-Range" => validator})
             whole.status_code.should eq 200
             whole.headers["Content-Range"]?.should be_nil
@@ -484,6 +511,54 @@ module Amber
           File.write(file, content)
           begin
             create_request_and_return_io(Static.new(PUBLIC_PATH), HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => range}))
+          ensure
+            File.delete?(file)
+          end
+        end
+
+        it "classifies open starts at the file API and UInt64 boundaries" do
+          ["9223372036854775807", "9223372036854775808", "18446744073709551615"].each do |offset|
+            refused = respond_to_range.call("bytes=#{offset}-")
+            refused.status_code.should eq 416
+            refused.headers["Content-Range"].should eq "bytes */1000"
+          end
+          respond_to_range.call("bytes=18446744073709551616-").status_code.should eq 400
+        end
+
+        it "restores the original header when the file write raises" do
+          static = InspectRange.new(PUBLIC_PATH)
+          original = "bytes=1000-1001,0-0"
+          headers = HTTP::Headers{"Range" => original}
+          ["bytes=0-0", nil].each do |selected|
+            headers["Range"].should eq original
+            failure = expect_raises(IO::Error) do
+              static.observe(headers, selected) do
+                headers["Range"]?.should eq selected
+                raise IO::Error.new("file write failed")
+              end
+            end
+            failure.message.should eq "file write failed"
+            headers["Range"].should eq original
+          end
+        end
+
+        it "restores the original request after selection or deletion" do
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          File.write(file, content)
+          begin
+            ["bytes=1000-1001,0-0", "items=0-0"].each do |range|
+              request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => range})
+              request.headers["Range"].should eq range
+              response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+              if range.starts_with?("bytes=")
+                response.status_code.should eq 206
+                response.body.should eq "0"
+              else
+                response.status_code.should eq 200
+                response.body.should eq content
+              end
+              request.headers["Range"].should eq range
+            end
           ensure
             File.delete?(file)
           end

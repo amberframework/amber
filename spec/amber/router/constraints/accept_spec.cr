@@ -23,6 +23,17 @@ module Amber::Router::Constraints
         end
       end
 
+      it "uses the most specific weight in either order (RFC 9110 section 12.5.1)" do
+        constraint = Accept.new("application/json")
+        ["application/json;q=0, */*;q=1", "*/*;q=1, application/json;q=0",
+         "application/json;q=0, application/*", "application/*;q=0, */*"].each do |value|
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_false
+        end
+        ["*/*;q=0, application/*", "application/json, application/*;q=0"].each do |value|
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_true
+        end
+      end
+
       it "matches when Accept header contains versioned media type" do
         constraint = Accept.new("application/vnd.myapp", "v1")
         request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/vnd.myapp.v1+json"})

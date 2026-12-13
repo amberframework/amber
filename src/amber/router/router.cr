@@ -14,7 +14,7 @@ module Amber
       PATH_EXTENSIONS = Controller::Helpers::Responders::Content::TYPE.keys.map { |key| ".#{key}" }
       # The order `#allowed_methods_at` lists these methods in; a method
       # drawn outside the list follows them, in the order it was first drawn.
-      LIST_OF_METHODS_IN_ALLOW_ORDER = %w(GET HEAD POST PUT PATCH DELETE OPTIONS TRACE CONNECT)
+      LIST_OF_METHODS_IN_ALLOW_ORDER = %w[GET HEAD POST PUT PATCH DELETE OPTIONS TRACE CONNECT]
       property :routes, :routes_hash, :socket_routes, :scope
 
       def initialize
@@ -182,7 +182,7 @@ module Amber
       # `/` (`/admin/`) still matches as before. Step 2 applies the same
       # rule to the path without its extension, and is skipped when the
       # extension is the whole last segment (`/admin/.json`).
-      def match(http_verb, resource, request : HTTP::Request? = nil) : RoutedResult(Route)
+      def match(http_verb : Symbol | String, resource : String, request : HTTP::Request? = nil) : RoutedResult(Route)
         return RoutedResult(Route).new(nil) if has_an_empty_or_dot_segment?(resource)
 
         extension = content_ext(resource)
@@ -204,13 +204,22 @@ module Amber
         end
 
         stripped = find_route(http_verb, stripped_resource)
-        if rejected_route
-          return stripped if stripped.found? && !same_registration?(stripped.payload?, rejected_route)
-          return RoutedResult(Route).new(nil)
-        end
+        return fallback_after_rejection(stripped, rejected_route) if rejected_route
         return stripped if stripped.found?
 
         literal || find_route(http_verb, resource)
+      end
+
+      # A rejected extension must never select the same route again.
+      private def fallback_after_rejection(stripped : RoutedResult(Route), rejected : Route) : RoutedResult(Route)
+        return stripped if stripped.found? && !same_registration?(stripped.payload?, rejected)
+        RoutedResult(Route).new(nil)
+      end
+
+      # Returns whether this server recognizes *method* on any resource.
+      # collar: none, Pipeline#call checks built-in and drawn methods before sending 405.
+      def recognizes_method?(method : String) : Bool
+        LIST_OF_METHODS_IN_ALLOW_ORDER.includes?(method) || @list_of_drawn_methods.includes?(method)
       end
 
       # The methods a request to *path* can use: each method some route on
