@@ -162,6 +162,9 @@ module Amber
             end
           end
         end
+        # Application hooks can return their own values. The adapter
+        # listener always finishes with Nil, including on failure.
+        nil
       end
 
       # Distinguishes a handler failure from an adapter failure.
