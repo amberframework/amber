@@ -1,0 +1,27 @@
+# 0016. Route an absolute-form request by its target URI
+
+Date: 2026-12-13. Pull request: #1883. Issue: #1696.
+
+## What was chosen
+
+Check the wire Host count and syntax, then use the absolute request-target for the effective authority, path and query. Keep the target's escaped authority spelling and validate its explicit port in the range 0 through 65,535 before converting the URI. An omitted or empty URI port contributes no explicit port.
+
+## Why
+
+[RFC 9112 §3.2.2](https://www.rfc-editor.org/rfc/rfc9112.html#section-3.2.2) requires a Host field on HTTP/1.1 even for an absolute target. It also gives the target's authority precedence. A handler reading `headers["Host"]`, an exact Host constraint and `request.port` need to agree. Crystal initially treats the request-target as a path. Applying the parsed components to the request URI lets the route match just the path and lets the URL helper return the full address.
+
+[RFC 9110 §§4.2.1 and 4.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-4.2.1) require a nonempty host for HTTP and HTTPS. A non-HTTP absolute URI without an authority has an empty effective Host. Origin-form paths, the asterisk and CONNECT's authority-form target retain their existing handling.
+
+## Evidence
+
+In `spec/amber/server/rfc_9112_spec.cr`, the example matching `/items` sends an absolute URL with port 8080 and a matching or different Host field, including trailing whitespace. The earlier loop selected the supplied port. Updating the header alone still left the router looking for the full URI as a path. The same examples check the selected route, visible authority, port, query and full URL. Separate requests cover zero, bracketed IPv6 at 65,535, a missing authority and overflow at 65,536.
+
+## Rejected
+
+- Trimming the field alone left its authority in charge of an absolute target.
+- Rebuilding the request after parsing risked losing the original body and connection metadata.
+- Parsing every target as a URI would add work to each ordinary path and change the interpretation of an origin path beginning with two slashes.
+
+## What would change it
+
+Use a standard-library absolute request-target API once every supported parser passes these routing, port, field-count and encoding examples without separate component assignment.

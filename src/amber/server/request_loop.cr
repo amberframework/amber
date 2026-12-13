@@ -301,17 +301,62 @@ module Amber
         # permits an omitted Host, but a supplied one must still be valid.
         private def accept_host?(request : HTTP::Request) : Bool
           field = request.headers["Host"]?
-          return request.version == "HTTP/1.0" unless field
-          # Headers joins multiple lines with a comma. Only a comma can
-          # require a line count, so a single ordinary Host needs no array.
-          return false if field.includes?(',') && request.headers.get("Host").size != 1
-          # RFC 9112 §5.1 excludes only outer SP and HTAB. Give routes
-          # and port lookups exactly the authority that passed validation.
-          # The parser has already charged the original field bytes.
-          authority = field.strip(" \t")
-          return false unless valid_authority?(authority)
-          request.headers["Host"] = authority if authority.bytesize != field.bytesize
+          return false if !field && request.version != "HTTP/1.0"
+          if field
+            # Only a comma can indicate that Headers joined several lines.
+            return false if field.includes?(',') && request.headers.get("Host").size != 1
+            # RFC 9112 §5.1. The parser already charged the original bytes.
+            authority = field.strip(" \t")
+            return false unless authority.empty? || valid_authority?(authority)
+          end
+
+          target = request.resource
+          if target.starts_with?('/') || target == "*" || request.request_line_method == "CONNECT"
+            # CONNECT's authority-form target is not a URI scheme.
+            if field && authority
+              return false if authority.empty?
+              request.headers["Host"] = authority if authority.bytesize != field.bytesize
+            end
+            return true
+          end
+          apply_absolute_target?(request, target, empty_host: authority == "")
+        end
+
+        # RFC 9112 §3.2.2. Check the wire Host before selecting the target's
+        # authority for routing. Validate the original spelling and bound
+        # the decimal port before URI.parse converts it to an integer.
+        private def apply_absolute_target?(request : HTTP::Request, target : String, *, empty_host : Bool) : Bool
+          _, colon, rest = target.partition(':')
+          return false if colon.empty? || rest.includes?('#')
+          authority = ""
+          if rest.starts_with?("//")
+            bytes = rest.to_slice
+            stop = 2_u32
+            while stop < bytes.size && bytes[stop] != '/'.ord && bytes[stop] != '?'.ord
+              stop += 1_u32
+            end
+            # An empty URI port has the same meaning as an omitted port.
+            stop -= 1_u32 if stop > 2_u32 && bytes[stop - 1_u32] == ':'.ord
+            authority = rest.byte_slice(2_u32, stop - 2_u32)
+            return false if empty_host || !valid_authority?(authority)
+          end
+          parsed = URI.parse(target)
+          scheme = parsed.scheme || return false
+          # RFC 9110 §§4.2.1–4.2.2 require a host for HTTP and HTTPS.
+          return false if authority.empty? && (scheme == "http" || scheme == "https")
+
+          # Crystal reads request targets as paths. Keep the original URI
+          # for URL helpers while routing by its path and query components.
+          request.headers["Host"] = authority
+          uri = request.uri
+          uri.scheme = scheme
+          uri.host = parsed.host
+          uri.port = parsed.port
+          uri.path = parsed.path
+          uri.query = parsed.query
           true
+        rescue URI::Error
+          false
         end
 
         private def valid_authority?(field : String) : Bool

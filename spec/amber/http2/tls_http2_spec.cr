@@ -90,6 +90,13 @@ describe "HTTP/2 over TLS" do
 
   {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
     {false, true}.each do |deadlines|
+      it "releases a negotiated TLS listener before any HTTP bytes (deadlines: #{deadlines})" do
+        outcome = TLSHTTP2AppProbe.outcome
+        outcome.status.success?.should be_true, outcome.output
+        # Protocol, slots before and after, reaper entries before and after, peer closed.
+        outcome.value_for("initial_tls_#{deadlines}").should eq("http/1.1 1 0 #{deadlines ? 1 : 0} 0 false"), outcome.output
+      end
+
       it "wakes a blocked HTTP/1.1 TLS read with its peer open (deadlines: #{deadlines})" do
         outcome = TLSHTTP2AppProbe.outcome
         outcome.status.success?.should be_true, outcome.output

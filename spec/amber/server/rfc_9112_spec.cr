@@ -91,6 +91,176 @@ require "../../support/fragmented_request"
       end
     end
 
+    # An absolute request target supplies its own authority even though
+    # HTTP/1.1 still requires exactly one valid Host field on the wire.
+    context "RFC 9112 §3.2.2 absolute-form authority" do
+      {"other.test:81", " \tother.test:81 \t"}.each do |field|
+        it "routes by the absolute target independently of Host padding (#{field.inspect})" do
+          raw = "GET http://shop.test:0/catalog?q=1 HTTP/1.1\r\nHost:#{field}\r\n\r\n"
+          constraint = Amber::Router::Constraints::Host.new("shop.test")
+          calls = 0_u8
+          matched = false
+          authority = ""
+          port = nil
+          bytes = serve_request(raw + NEXT_REQUEST) do |context|
+            calls += 1_u8
+            request = context.request
+            if calls == 1
+              authority = request.headers["Host"]
+              matched = constraint.matches?(request)
+              if parsed_port = request.port
+                port = parsed_port.to_u16
+              end
+            else
+              request.headers["Host"].should eq "x"
+            end
+          end
+          calls.should eq 2
+          authority.should eq "shop.test:0"
+          matched.should be_true
+          port.should eq 0_u16
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
+        end
+      end
+
+      {"example.test:8080", "example.test:80 ", "\texample.test:8080\t"}.each do |field|
+        it "matches the target path and port with a supplied Host of #{field.inspect}" do
+          router = Amber::Router::Router.new
+          handler = ->(_context : HTTP::Server::Context) { }
+          rule = Amber::Router::Constraints::Host.new("example.test")
+          router.add(Amber::Route.new("GET", "/items", handler, request_constraint: rule))
+          target = "http://example.test:8080/items?q=one"
+          raw = "GET #{target} HTTP/1.1\r\nHost: #{field}\r\n\r\n"
+          calls = 0_u8
+          matched = false
+          authority = ""
+          port = nil
+          path = ""
+          query = nil
+          url = ""
+          bytes = serve_request(raw) do |context|
+            calls += 1_u8
+            request = context.request
+            matched = router.match_by_request(request).found?
+            authority = request.headers["Host"]
+            if value = request.port
+              port = value.to_u16
+            end
+            path = request.path
+            query = request.query
+            url = request.url
+          end
+          calls.should eq 1_u8
+          matched.should be_true
+          authority.should eq "example.test:8080"
+          port.should eq 8080_u16
+          path.should eq "/items"
+          query.should eq "q=one"
+          url.should eq target
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      it "keeps the absolute target name with no path or an empty HTTP port" do
+        {"http://x", "http://x:", "http://x:?q=one"}.each do |target|
+          raw = "GET #{target} HTTP/1.1\r\nHost: y:99\r\n\r\n"
+          observed = ""
+          bytes = serve_request(raw) do |context|
+            request = context.request
+            observed = request.headers["Host"]
+            request.path.should eq "/"
+            request.port.should be_nil
+          end
+          observed.should eq "x"
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      it "preserves an escaped registered name and its encoded path" do
+        observed = ""
+        raw = "GET http://ex%61mple.test/a%2Fb HTTP/1.1\r\nHost: y\r\n\r\n"
+        bytes = serve_request(raw) do |context|
+          observed = context.request.headers["Host"]
+          context.request.path.should eq "/a%2Fb"
+        end
+        observed.should eq "ex%61mple.test"
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+      end
+
+      it "uses an empty authority for a non-HTTP absolute URI without one" do
+        {"", "received.test"}.each do |field|
+          observed = nil
+          raw = "GET urn:example:item HTTP/1.1\r\nHost: #{field}\r\n\r\n"
+          bytes = serve_request(raw) { |context| observed = context.request.headers["Host"]? }
+          observed.should eq ""
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      it "takes the last legal port from a bracketed absolute target without a Host on HTTP/1.0" do
+        raw = "GET HtTpS://[::1]:65535?size=1 HTTP/1.0\r\n\r\n"
+        calls = 0_u8
+        authority = nil
+        hostname = nil
+        port = nil
+        bytes = serve_request(raw + NEXT_REQUEST) do |context|
+          calls += 1_u8
+          request = context.request
+          authority = request.headers["Host"]?
+          hostname = request.hostname
+          if parsed_port = request.port
+            port = parsed_port.to_u16
+          end
+        end
+        calls.should eq 1
+        authority.should eq "[::1]:65535"
+        hostname.should eq "::1"
+        port.should eq 65_535_u16
+        bytes.should eq "HTTP/1.0 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+      end
+
+      it "clears a supplied port when the absolute authority omits one" do
+        raw = "GET https://shop.test HTTP/1.1\r\nHost: other.test:81 \t\r\n\r\n"
+        calls = 0_u8
+        authority = ""
+        has_port = true
+        bytes = serve_request(raw) do |context|
+          calls += 1_u8
+          authority = context.request.headers["Host"]
+          has_port = context.request.port ? true : false
+        end
+        calls.should eq 1
+        authority.should eq "shop.test"
+        has_port.should be_false
+        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+      end
+
+      it "keeps Host on origin and asterisk forms and accepts authority-form CONNECT" do
+        {"GET //relative.test:90/path", "GET /?url=http://other.test", "OPTIONS *", "CONNECT x:80"}.each do |line|
+          raw = "#{line} HTTP/1.1\r\nHost: x:80 \t\r\n\r\n"
+          authority = ""
+          bytes = serve_request(raw) { |context| authority = context.request.headers["Host"] }
+          authority.should eq "x:80"
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      {"http:///path", "https://:80/", "http://x:65536/", "https://[::1]:65536/",
+       "http://bad%/path", "https://x:abc/path", "http://x:9999999999999999999999",
+       "https:/path", "http:opaque", "http://x/path#fragment", "1://x", "a!://x", "relative"}.each do |target|
+        it "refuses an invalid absolute HTTP authority in #{target.inspect}" do
+          expect_refusal("GET #{target} HTTP/1.1\r\nHost: shop.test\r\n\r\n")
+        end
+      end
+
+      it "still checks the supplied Host count and syntax on an absolute target" do
+        expect_refusal("GET http://x/ HTTP/1.1\r\nHost: x\r\nHost: y\r\n\r\n")
+        expect_refusal("GET http://x/ HTTP/1.1\r\nHost: x:65536\r\n\r\n")
+        expect_refusal("GET http://x/ HTTP/1.1\r\nHost: \t\r\n\r\n")
+        expect_refusal("GET urn:example:item HTTP/1.1\r\n\r\n")
+      end
+    end
+
     context "RFC 9112 §6.3 items 5 and 6 Content-Length" do
       it "accepts no length and zero bytes, and consumes identical repeated lengths once" do
         calls = 0_u8
@@ -225,7 +395,7 @@ require "../../support/fragmented_request"
       end
 
       {false, true}.each do |can_peek|
-        it "counts the padding of a split length and leaves body bytes intact (peek: #{can_peek})" do
+        it "parses a split padded length and leaves body bytes intact (peek: #{can_peek})" do
           prefix = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1"
           raw = prefix + "\t \r\n\r\nx" + NEXT_REQUEST
           original = raw.to_slice.dup
@@ -244,6 +414,40 @@ require "../../support/fragmented_request"
           raw.to_slice.should eq original
           output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
         end
+      end
+
+      it "charges split length padding up to the last byte before a complete field" do
+        # Crystal charges a split line after chomp. Content-Length through
+        # both padding bytes is 19. The following complete Host costs 9.
+        prefix = "POST / HTTP/1.1\r\nContent-Length: 1"
+        input = FragmentedRequest.new(prefix + "\t \r\nHost: x\r\n\r\nx" + NEXT_REQUEST, prefix.bytesize.to_u8)
+        output = IO::Memory.new
+        calls = 0_u8
+        payload = ""
+        processor = Amber::Server::RequestLoop.new do |context|
+          calls += 1_u8
+          if body = context.request.body
+            payload = body.gets_to_end
+          end
+        end
+        processor.max_headers_size = 28
+        processor.process(input, output)
+        calls.should eq 2_u8
+        payload.should eq "x"
+        output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n" * 2
+      end
+
+      it "refuses one extra split padding byte before the same complete field" do
+        prefix = "POST / HTTP/1.1\r\nContent-Length: 1"
+        input = FragmentedRequest.new(prefix + "\t  \r\nHost: x\r\n\r\nx" + NEXT_REQUEST, prefix.bytesize.to_u8)
+        output = IO::Memory.new
+        calls = 0_u8
+        processor = Amber::Server::RequestLoop.new { calls += 1_u8 }
+        processor.max_headers_size = 28
+        processor.process(input, output)
+        calls.should eq 0_u8
+        output.to_s.should eq "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: text/plain\r\n" \
+                              "Content-Length: 36\r\nConnection: close\r\n\r\n431 Request Header Fields Too Large\n"
       end
 
       it "charges the original field bytes before trimming a padded zero length" do

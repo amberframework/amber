@@ -143,6 +143,38 @@ end
 {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
   require "../../support/observed_tls_request_socket"
 
+  # The handshake completes before the HTTP/1 processor owns this
+  # connection. Close the actual listener while the peer sends no request.
+  {false, true}.each do |deadlines|
+    admission = Amber::Server::ConnectionLimit.new(1)
+    initial_timeouts = deadlines ? Amber::Server::ConnectionTimeouts.new(request_head: 1.hour) : Amber::Server::ConnectionTimeouts.new
+    initial_server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, Amber::Configuration::HTTP2Config.new,
+      connection_limit: admission, timeouts: initial_timeouts)
+    endpoint = Amber::TLS::Backend.bind_listener(initial_server, "127.0.0.1", 0, key_file, chain_file, false)
+    spawn(name: "first TLS read") { initial_server.listen }
+    initial_peer = tls_client(endpoint.port, ca_file, ["http/1.1"])
+    begin
+      protocol = initial_peer.alpn_protocol
+      initial_count = admission.open_connection_count.to_u32
+      watch = initial_server.reaper
+      tracked_before = watch ? watch.connection_count.to_u32 : 0_u32
+      initial_server.close
+      200_u8.times do
+        break if admission.open_connection_count == 0
+        sleep 10.milliseconds
+      end
+      tracked_after = watch ? watch.connection_count.to_u32 : 0_u32
+      STDOUT.puts "initial_tls_#{deadlines}=#{protocol} #{initial_count} #{admission.open_connection_count} #{tracked_before} #{tracked_after} #{initial_peer.closed?}"
+    ensure
+      initial_server.close unless initial_server.closed?
+      begin
+        initial_peer.close
+      rescue IO::Error
+        # The listener can already have closed the idle transport.
+      end
+    end
+  end
+
   # Leave the TLS client connected until the processor returns. The longer
   # TCP timeout bounds fixture cleanup independently of the shutdown check.
   {false, true}.each do |deadlines|

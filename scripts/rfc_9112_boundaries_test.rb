@@ -111,6 +111,26 @@ class RFC9112BoundariesTest < Minitest::Test
     refused("Each boundary cell needs a spec reference in #{broken_row}", "write")
   end
 
+  def test_requires_all_six_cells_and_both_table_delimiters
+    original = File.read(file(SCRIPT))
+    short = ROW.sub(" | [[lower]]", "")
+    [short, ROW + "|", ROW + "     |", ROW + " extra |", ROW.delete_prefix("|"), ROW.delete_suffix("|")].each do |row|
+      File.write(file(SCRIPT), original.sub(ROW, row))
+      %w[write check].each { |command| refused("Each boundary cell needs a spec reference in #{row}", command) }
+    end
+  end
+
+  def test_requires_input_range_and_source_in_every_row
+    original = File.read(file(SCRIPT))
+    %w[Test Range Source].each do |cell|
+      ["", " "].each do |replacement|
+        row = ROW.sub(cell, replacement)
+        File.write(file(SCRIPT), original.sub(ROW, row))
+        %w[check write].each { |command| refused("Missing RFC 9112 input, range or source in #{row}", command) }
+      end
+    end
+  end
+
   def test_stale_generated_text
     run_ok("write")
     put_document(document.sub("#L1 ", "#L2 "))

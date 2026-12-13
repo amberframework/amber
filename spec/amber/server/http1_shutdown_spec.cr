@@ -27,6 +27,91 @@ require "../../spec_helper"
     end
   end
 
+  private def await_detection_count(server : Amber::HTTP2::DualProtocolServer, count : UInt32) : Nil
+    200_u8.times do
+      return if server.@connections_lock.synchronize { server.@detecting_by_id.size.to_u32 } == count
+      sleep 10.milliseconds
+    end
+    server.@connections_lock.synchronize { server.@detecting_by_id.size.to_u32 }.should eq count
+  end
+
+  describe "listener read ownership" do
+    it "releases EOF and transfers a selected request from detection to the HTTP/1 registry" do
+      entered = Channel(Nil).new
+      finish = Channel(Nil).new
+      handler = HTTP::LogHandler.new
+      handler.next = ->(context : HTTP::Server::Context) : Nil do
+        entered.close
+        finish.receive?
+        context.response.print "ok"
+      end
+      server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new,
+        timeouts: Amber::Server::ConnectionTimeouts.new)
+      registry = observed_registry(server.@processor)
+      address = server.bind_tcp("127.0.0.1", 0)
+      await_detection_count(server, 0_u32)
+      registry.empty?.should be_true
+      spawn(name: "listener ownership transitions") { server.listen }
+      first = TCPSocket.new("127.0.0.1", address.port)
+      first.read_timeout = 5.seconds
+      begin
+        await_detection_count(server, 1_u32)
+        second = TCPSocket.new("127.0.0.1", address.port)
+        await_detection_count(server, 2_u32)
+        second.close
+        await_detection_count(server, 1_u32)
+        registry.empty?.should be_true
+        first << "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n"
+        first.flush
+        await_shutdown_signal(entered, "The HTTP/1 handler never received the connection")
+        await_detection_count(server, 0_u32)
+        registered_readers(registry).should eq 1_u32
+        server.close
+        registered_readers(registry).should eq 1_u32
+        finish.close
+        reply = HTTP::Client::Response.from_io(first)
+        reply.body.should eq "ok"
+        reply.headers["Connection"].should eq "close"
+        first.read_byte.should be_nil
+        registry.empty?.should be_true
+        await_detection_count(server, 0_u32)
+      ensure
+        finish.close
+        second.try(&.close)
+        first.close
+        server.close unless server.closed?
+      end
+    end
+
+    it "releases all initial waits without a connection limit or a reaper" do
+      handler = HTTP::LogHandler.new
+      calls = 0_u8
+      handler.next = ->(_context : HTTP::Server::Context) : Nil { calls += 1_u8 }
+      server = Amber::HTTP2::DualProtocolServer.new(handler, Amber::Configuration::HTTP2Config.new,
+        timeouts: Amber::Server::ConnectionTimeouts.new)
+      address = server.bind_tcp("127.0.0.1", 0)
+      await_detection_count(server, 0_u32)
+      server.reaper.should be_nil
+      spawn(name: "unlimited protocol reader") { server.listen }
+      first = TCPSocket.new("127.0.0.1", address.port)
+      second = TCPSocket.new("127.0.0.1", address.port)
+      first.read_timeout = 3.seconds
+      second.read_timeout = 3.seconds
+      begin
+        await_detection_count(server, 2_u32)
+        server.close
+        await_detection_count(server, 0_u32)
+        first.read_byte.should be_nil
+        second.read_byte.should be_nil
+        calls.should eq 0_u8
+      ensure
+        first.close
+        second.close
+        server.close unless server.closed?
+      end
+    end
+  end
+
   describe "HTTP/1 shutdown during the next request read" do
     {false, true}.each do |deadlines|
       it "keeps the active handler's input open until it finishes (deadlines: #{deadlines})" do
@@ -378,6 +463,32 @@ describe Amber::Server::RequestSlotSource do
         other.request
         independent.http1_closing?.should be_true
         detached.http1_closing?.should be_false
+      end
+    end
+  end
+end
+
+describe Amber::Server::ConnectionTimeouts do
+  describe "#needs_reaper?" do
+    it "enables a reaper for each independent connection timeout" do
+      span = 1.second
+      Amber::Server::ConnectionTimeouts.new(keep_alive: span).needs_reaper?.should be_true
+      Amber::Server::ConnectionTimeouts.new(request_head: span).needs_reaper?.should be_true
+      Amber::Server::ConnectionTimeouts.new(request_body: span).needs_reaper?.should be_true
+      Amber::Server::ConnectionTimeouts.new(write: span).needs_reaper?.should be_true
+      Amber::Server::ConnectionTimeouts.new(keep_alive_under_pressure: span).needs_reaper?.should be_true
+    end
+
+    context "at the boundary: the first configured second" do
+      it "starts with one second for the head" do
+        Amber::Server::ConnectionTimeouts.from_seconds(0, 1).needs_reaper?.should be_true
+      end
+    end
+
+    context "just past the boundary: zero or absent settings" do
+      it "leaves the reaper off when all timeouts are disabled or absent" do
+        Amber::Server::ConnectionTimeouts.from_seconds(0, 0).needs_reaper?.should be_false
+        Amber::Server::ConnectionTimeouts.new.needs_reaper?.should be_false
       end
     end
   end

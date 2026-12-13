@@ -73,6 +73,12 @@ module Amber
         seconds > 0 ? seconds.seconds : nil
       end
 
+      # Whether the server needs a reaper to enforce these timeouts.
+      def needs_reaper? : Bool
+        any?
+      end
+
+      # Whether at least one connection timeout is configured.
       def any? : Bool
         !(keep_alive.nil? && request_head.nil? && request_body.nil? && write.nil? && keep_alive_under_pressure.nil?)
       end
