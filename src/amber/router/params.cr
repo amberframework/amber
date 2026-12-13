@@ -1,11 +1,12 @@
 require "http/server"
 require "./parsers/*"
 require "./file"
+require "./uploaded_files"
 
 module Amber::Router
   module Types
     alias Key = String | Symbol
-    alias Files = Hash(String, Amber::Router::File)
+    alias Files = Amber::Router::UploadedFiles
     alias Params = Hash(String, String)
   end
 
@@ -48,7 +49,7 @@ module Amber::Router
     # removed and the request's own error, if any, is kept.
     def delete_uploaded_files : Nil
       if uploaded_files = @files
-        uploaded_files.each_value do |uploaded_file|
+        uploaded_files.each_part do |_, uploaded_file|
           uploaded_file.delete_tempfile
         rescue ex : IO::Error
           Amber::Router::File::Log.warn(exception: ex) { "Could not delete the upload tempfile #{uploaded_file.path}; retrying later" }

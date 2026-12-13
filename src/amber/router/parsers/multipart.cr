@@ -5,9 +5,8 @@ module Amber::Router::Parsers
     # part's headers by `max_part_header_bytes`, and each file by
     # `max_file_bytes` while they stream; every part counts toward
     # `max_params`, and field values are bounded by `max_value_bytes`. If any
-    # limit trips, every tempfile already written is removed. A later file
-    # part with the same name replaces the earlier one, whose tempfile is
-    # removed at once.
+    # limit trips, every tempfile already written is removed. Repeated
+    # file names retain every tempfile until request cleanup (RFC 7578 section 4.3).
     #
     # Amber parses the body before the action runs (the CSRF pipe reads
     # `_csrf` from `params`), which drains it. So that the action can still
@@ -73,10 +72,7 @@ module Amber::Router::Parsers
           if filename.is_a?(String) && !filename.empty?
             uploaded = Amber::Router::File.new(upload: upload, max_bytes: limits.max_file_bytes)
             list_of_created_files << uploaded
-            if replaced = files[upload.name]?
-              replaced.delete_tempfile
-            end
-            files[upload.name] = uploaded
+            files.add_part(upload.name, uploaded)
           else
             field_value = budget.read_value(upload.body)
             multipart_params[upload.name] = field_value
@@ -88,6 +84,15 @@ module Amber::Router::Parsers
         raise ex
       end
       {multipart_params, HTTP::Params.new(values_by_name), files}
+    end
+
+    private def self.valid_boundary?(boundary : String) : Bool
+      return false unless 1 <= boundary.bytesize <= 70
+      return false if boundary.ends_with?(' ')
+      boundary.each_byte.all? do |byte|
+        char = byte.unsafe_chr
+        char.ascii_alphanumeric? || "'()+_,-./:=? ".includes?(char)
+      end
     end
 
     # :nodoc:
@@ -158,6 +163,11 @@ module Amber::Router::Parsers
       content_type = request.headers["Content-Type"]?
       boundary = content_type ? MIME::Multipart.parse_boundary(content_type) : nil
       raise Amber::Exceptions::BadRequest.new("The multipart request has no boundary in its Content-Type.") unless boundary
+
+      # RFC 7578 section 4.1 uses the boundary grammar of RFC 2046 section 5.1.1.
+      unless valid_boundary?(boundary)
+        raise Amber::Exceptions::BadRequest.new("Invalid multipart boundary.")
+      end
 
       bounded_body = BoundedIO.new(body, limits.max_multipart_body_bytes, "max_multipart_body_bytes")
       bounded_body.begin_segment(limits.max_part_header_bytes, "max_part_header_bytes")
