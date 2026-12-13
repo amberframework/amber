@@ -30,7 +30,7 @@ module ListenBacklogReader
       return unless LibAmberTestListener.listening(listener.fd)
       address = listener.local_address
       port = address.port.to_u16
-      output = run(Process.find_executable("ss") || "/usr/bin/ss", ["-H", "-ltn", "sport = :#{port}"])
+      output = command_output(Process.find_executable("ss") || "/usr/bin/ss", ["-H", "-ltn", "sport = :#{port}"])
       return if listener.closed?
       linux_backlog(output, address)
     {% else %}
@@ -52,8 +52,10 @@ module ListenBacklogReader
     output.each_line do |line|
       list_of_columns = line.split
       # State, Recv-Q, Send-Q, local endpoint, peer endpoint.
-      next if list_of_columns.size < 5
-      next unless list_of_columns[0] == "LISTEN" && list_of_columns[3] == endpoint
+      next if list_of_columns.empty?
+      # An incomplete row could be a second match for this listener.
+      return if list_of_columns.size < 5 || list_of_columns[0] != "LISTEN"
+      next unless list_of_columns[3] == endpoint
       return if backlog
       queue = list_of_columns[2]
       queue.each_byte do |byte|
@@ -68,7 +70,7 @@ module ListenBacklogReader
   # `net.core.somaxconn` on Linux. Returns nil where it cannot be read.
   def self.somaxconn : Int32?
     {% if flag?(:darwin) %}
-      run("/usr/sbin/sysctl", ["-n", "kern.ipc.somaxconn"]).strip.to_i?
+      command_output("/usr/sbin/sysctl", ["-n", "kern.ipc.somaxconn"]).strip.to_i?
     {% elsif flag?(:linux) %}
       File.read("/proc/sys/net/core/somaxconn").strip.to_i?
     {% else %}
@@ -78,10 +80,12 @@ module ListenBacklogReader
     nil
   end
 
-  private def self.run(command : String, list_of_arguments : Array(String)) : String
+  # Keeps output only from a successful observation. An unavailable command
+  # or an unsuccessful exit leaves the caller with an empty result.
+  def self.command_output(command : String, list_of_arguments : Array(String)) : String
     output = IO::Memory.new
-    Process.run(command, list_of_arguments, output: output, error: Process::Redirect::Close)
-    output.to_s
+    status = Process.run(command, list_of_arguments, output: output, error: Process::Redirect::Close)
+    status.success? ? output.to_s : ""
   rescue File::NotFoundError | IO::Error
     ""
   end

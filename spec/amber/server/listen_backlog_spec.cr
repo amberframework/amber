@@ -73,6 +73,34 @@ describe ListenBacklogReader do
     end
   end
 
+  describe ".command_output" do
+    it "passes a successful observation through unchanged" do
+      row = "LISTEN 0 77 127.0.0.1:42123 0.0.0.0:*\n"
+      result = ListenBacklogReader.command_output("/bin/sh", ["-c", %q(printf '%s' "$1"), "probe", row])
+      result.should eq row
+    end
+
+    context "at the boundary: a successful command has empty output" do
+      it "reports no observation" do
+        result = ListenBacklogReader.command_output("/bin/sh", ["-c", "exit 0"])
+        result.should eq ""
+      end
+    end
+
+    context "just past the boundary: the command fails" do
+      it "discards an apparently complete row on exit one" do
+        row = "LISTEN 0 77 127.0.0.1:42123 0.0.0.0:*\n"
+        result = ListenBacklogReader.command_output("/bin/sh", ["-c", %q(printf '%s' "$1"; exit 1), "probe", row])
+        result.should eq ""
+        ListenBacklogReader.linux_backlog(result, Socket::IPAddress.new("127.0.0.1", 42123)).should be_nil
+      end
+
+      it "reports an unavailable command as empty" do
+        ListenBacklogReader.command_output("/nonexistent/amber-listen-observation", ["-H"]).should eq ""
+      end
+    end
+  end
+
   describe ".linux_backlog" do
     it "matches the full local endpoint in either order, ignoring the peer column" do
       address = Socket::IPAddress.new("127.0.0.1", 42123)
@@ -111,6 +139,17 @@ describe ListenBacklogReader do
          "ESTAB 0 77 127.0.0.1:42123 0.0.0.0:*", "LISTEN 0 77 127.0.0.1:42124 0.0.0.0:*"}.each do |row|
           ListenBacklogReader.linux_backlog(row, address).should be_nil
         end
+      end
+
+      it "refuses a truncated duplicate before or after a complete match" do
+        address = Socket::IPAddress.new("127.0.0.1", 42123)
+        row = "LISTEN 0 73 127.0.0.1:42123 0.0.0.0:*\n"
+        truncated = "LISTEN 0 77 127.0.0.1:42123\n"
+        ListenBacklogReader.linux_backlog(row, address).should eq(73_u16)
+        ListenBacklogReader.linux_backlog(row + truncated, address).should be_nil
+        ListenBacklogReader.linux_backlog(truncated + row, address).should be_nil
+        ListenBacklogReader.linux_backlog(row + "LISTEN 0 77", address).should be_nil
+        ListenBacklogReader.linux_backlog(row, address).should eq(73_u16)
       end
 
       it "discards the first observation as soon as the endpoint becomes ambiguous" do
