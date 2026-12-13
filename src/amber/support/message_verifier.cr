@@ -87,17 +87,19 @@ module Amber::Support
       raise(Exceptions::InvalidSignature.new)
     end
 
-    def generate(value : String | Bytes)
-      data = value.empty? ? EMPTY_MESSAGE : encode(value)
-      "#{data}#{SEPARATOR}#{generate_digest(data)}"
+    # Returns a signed message. The empty string has a distinct, nonempty
+    # encoding so a truncated token never stands for an empty value.
+    def generate(value : String | Bytes) : String
+      encoded_message = value.empty? ? EMPTY_MESSAGE : encode(value)
+      "#{encoded_message}#{SEPARATOR}#{generate_digest(encoded_message)}"
     end
 
     # Returns *value* signed for *purpose*: `<base64 of the message>--<base64
     # of its tag>`, where the tag covers *purpose* and the message, so only
     # `verified(signed_message, purpose)` with the same *purpose* accepts it.
     def generate(value : String | Bytes, purpose : String) : String
-      data = value.empty? ? EMPTY_MESSAGE : encode(value)
-      "#{data}#{SEPARATOR}#{encode(MessageAuthentication.authentication_tag(@digest, @secret, purposed_input(data, purpose)))}"
+      encoded_message = value.empty? ? EMPTY_MESSAGE : encode(value)
+      "#{encoded_message}#{SEPARATOR}#{encode(MessageAuthentication.authentication_tag(@digest, @secret, purposed_input(encoded_message, purpose)))}"
     end
 
     # Returns the message inside *signed_message* when it was signed for
@@ -170,8 +172,8 @@ module Amber::Support
       ::Base64.strict_encode(data)
     end
 
-    private def decode(data : String) : Bytes
-      ::Base64.decode(data == EMPTY_MESSAGE ? "" : data)
+    private def decode(encoded_message : String) : Bytes
+      ::Base64.decode(encoded_message == EMPTY_MESSAGE ? "" : encoded_message)
     end
 
     private def generate_digest(data)
