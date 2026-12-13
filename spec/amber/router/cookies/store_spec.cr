@@ -9,7 +9,7 @@ describe Amber::Router::Cookies::Store do
       jar.has_cookies_to_write?.should be_true
     end
 
-    context "at the boundary: RFC 6265 section 6.1 encoded value budget" do
+    context "at the boundary: Amber's 4096-byte encoded value budget" do
       it "accepts the last encoded byte" do
         jar = Amber::Router::Cookies::Store.new
         jar.set("a", "x" * 4096)
@@ -23,7 +23,7 @@ describe Amber::Router::Cookies::Store do
         jar.set("a", "initial")
         jar.delete("a")
         jar.deleted?("a").should be_true
-        expect_raises(Amber::Exceptions::CookieOverflow) { jar.set("a", "x" * 4097) }
+        expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.set("a", "x" * 4097) }
         jar.deleted?("a").should be_true
         jar.get("a").should be_nil
       end
@@ -86,6 +86,88 @@ describe Amber::Router::Cookies::Store do
         jar.write(headers)
         headers.has_key?("Set-Cookie").should be_false
         expect_raises(KeyError) { headers["Set-Cookie"] }
+      end
+    end
+  end
+end
+
+describe Amber::Router::Cookies::Store do
+  # RFC 6265 section 4.1.1 and Amber decision 0014.
+  it "replaces a pending field even when only its attributes change" do
+    jar = Amber::Router::Cookies::Store.new
+    jar.has_cookies_to_write?.should be_false
+    jar.set("a", "one", path: "/")
+    jar.has_cookies_to_write?.should be_true
+    before = GC.stats.total_bytes
+    jar.set("a", "one", path: "/account")
+    (GC.stats.total_bytes - before).should be < 65_536_u32
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    headers.get("Set-Cookie").should eq ["a=one; path=/account"]
+    jar.has_cookies_to_write?.should be_false
+    jar.set("a", "one")
+    jar.write(headers)
+    headers.get("Set-Cookie").should eq ["a=one; path=/account"]
+  end
+
+  describe "#delete" do
+    it "replaces a queued value with one expiration and returns the previous value" do
+      jar = Amber::Router::Cookies::Store.new
+      jar.set("a", "one")
+      jar.delete("a").should eq "one"
+      jar.deleted?("a").should be_true
+      jar.get("a").should be_nil
+      jar.delete("a").should be_nil
+      headers = HTTP::Headers.new
+      jar.write(headers)
+      headers.get("Set-Cookie").size.should eq 1
+      headers.get("Set-Cookie").first.should start_with("a=;")
+    end
+
+    # draft-ietf-httpbis-rfc6265bis-22 section 5.6
+    context "at the boundary: 1024-byte deletion attributes" do
+      it "replaces a pending assignment with one expiration" do
+        jar = Amber::Router::Cookies::Store.new
+        path = "/" + "p" * 1023
+        domain = "d" * 1024
+        jar.delete("missing").should be_nil
+        jar.has_cookies_to_write?.should be_false
+        jar.set("a", "one")
+        jar.deleted?("a").should be_false
+        jar.delete("a", path: path, domain: domain).should eq "one"
+        jar.get("a").should be_nil
+        jar.deleted?("a").should be_true
+        headers = HTTP::Headers.new
+        jar.write(headers)
+        fields = headers.get("Set-Cookie")
+        fields.size.should eq 1
+        fields.first.should contain("path=" + path)
+        fields.first.should contain("domain=" + domain)
+        fields.first.should contain("expires=")
+        jar.deleted?("a").should be_false
+        jar.write(headers)
+        headers.get("Set-Cookie").size.should eq 1
+      end
+    end
+
+    context "just past the boundary: 1025-byte deletion attributes" do
+      it "preserves the pending assignment after each refusal" do
+        jar = Amber::Router::Cookies::Store.new
+        jar.set("a", "one")
+        expect_raises(ArgumentError, "Path exceeds 1024 bytes") do
+          jar.delete("a", path: "/" + "p" * 1024)
+        end
+        jar.get("a").should eq "one"
+        jar.deleted?("a").should be_false
+        expect_raises(ArgumentError, "Domain exceeds 1024 bytes") do
+          jar.delete("a", domain: "d" * 1025)
+        end
+        jar.get("a").should eq "one"
+        jar.deleted?("a").should be_false
+        headers = HTTP::Headers.new
+        jar.write(headers)
+        headers.get("Set-Cookie").should eq ["a=one; path=/"]
+        jar.has_cookies_to_write?.should be_false
       end
     end
   end

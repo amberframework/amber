@@ -90,15 +90,18 @@ module Amber::Router::Cookies
       cookie = HTTP::Cookie.new(name, value, path, expires, domain, secure, http_only,
         samesite: samesite, extension: extension)
       validate_response_cookie(cookie)
-      queue_cookie(name, cookie) if @cookies[name]? != value || expires
+      queue_cookie(name, cookie) if @cookies[name]? != value || expires || @set_cookies.has_key?(name)
     end
 
-    def delete(name : String, path = "/", domain : String? = nil)
+    # Queues an expiration only after validating its response attributes.
+    def delete(name : String, path : String = "/", domain : String? = nil) : String?
       return unless @cookies.has_key?(name)
 
+      expiration = HTTP::Cookie.new(name, "", path, ::Time.unix(0), domain)
+      validate_response_cookie(expiration)
       value = @cookies.delete(name)
       @set_cookies.delete(name)
-      @delete_cookies[name] = HTTP::Cookie.new(name, "", path, ::Time.unix(0), domain)
+      @delete_cookies[name] = expiration
       value
     end
 
@@ -119,7 +122,9 @@ module Amber::Router::Cookies
     # RFC 6265 section 6.1 describes browser capacity. Amber measures the
     # value as it will be sent, including any encoding or signature.
     private def validate_response_cookie(cookie : HTTP::Cookie) : Nil
-      raise Exceptions::CookieOverflow.new if cookie.value.bytesize > MAX_COOKIE_SIZE
+      if cookie.value.bytesize > MAX_COOKIE_SIZE
+        raise Exceptions::CookieOverflow.new("Encoded cookie value exceeds #{MAX_COOKIE_SIZE} bytes")
+      end
 
       # draft-ietf-httpbis-rfc6265bis-22 sections 5.6 and 5.7.
       if cookie.samesite == HTTP::Cookie::SameSite::None && !cookie.secure

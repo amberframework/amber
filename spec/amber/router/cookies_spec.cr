@@ -234,8 +234,8 @@ describe Amber::Router::Cookies::Store do
     jar.set("a", "x" * 4093 + "/")
     encoded = "x" * 4093 + "%2F"
     jar.get("a").should eq encoded
-    expect_raises(Amber::Exceptions::CookieOverflow) { jar.set("a", "x" * 4094 + "/") }
-    expect_raises(Amber::Exceptions::CookieOverflow) { jar.set("a", "x" * 4097) }
+    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.set("a", "x" * 4094 + "/") }
+    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.set("a", "x" * 4097) }
     jar.get("a").should eq encoded
     headers = HTTP::Headers.new
     jar.write(headers)
@@ -248,14 +248,14 @@ describe Amber::Router::Cookies::Store do
     jar.has_cookies_to_write?.should be_true
     jar.signed.set("a", "s" * 3036)
     jar.cookies["a"].bytesize.should eq 4094
-    expect_raises(Amber::Exceptions::CookieOverflow) { jar.signed.set("a", "s" * 3037) }
+    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.signed.set("a", "s" * 3037) }
     jar.signed.get("a").should eq "s" * 3036
     jar.encrypted.set("b", "e" * 3028)
     jar.cookies["b"].bytesize.should eq 4096
-    expect_raises(Amber::Exceptions::CookieOverflow) { jar.encrypted.set("b", "e" * 3029) }
+    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.encrypted.set("b", "e" * 3029) }
     jar.encrypted.get("b").should eq "e" * 3028
     jar.permanent.set("c", "p" * 4096)
-    expect_raises(Amber::Exceptions::CookieOverflow) { jar.permanent.set("c", "p" * 4097) }
+    expect_raises(Amber::Exceptions::CookieOverflow, "Encoded cookie value exceeds 4096 bytes") { jar.permanent.set("c", "p" * 4097) }
     jar.get("c").should eq "p" * 4096
     headers = HTTP::Headers.new
     jar.write(headers)
