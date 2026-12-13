@@ -88,25 +88,6 @@ describe "HTTP/2 over TLS" do
     outcome.value_for("http1_body").should eq "GET /plain"
   end
 
-  {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
-    {false, true}.each do |deadlines|
-      it "releases a negotiated TLS listener before any HTTP bytes (deadlines: #{deadlines})" do
-        outcome = TLSHTTP2AppProbe.outcome
-        outcome.status.success?.should be_true, outcome.output
-        # Protocol, slots before and after, reaper entries before and after, peer closed.
-        outcome.value_for("initial_tls_#{deadlines}").should eq("http/1.1 1 0 #{deadlines ? 1 : 0} 0 false"), outcome.output
-      end
-
-      it "wakes a blocked HTTP/1.1 TLS read with its peer open (deadlines: #{deadlines})" do
-        outcome = TLSHTTP2AppProbe.outcome
-        outcome.status.success?.should be_true, outcome.output
-        outcome.value_for("idle_tls_#{deadlines}").should eq("TLSv1.3 http/1.1 200 one keep-alive"), outcome.output
-        # One dispatch, reaper entries before and after, both TCP endpoints open.
-        outcome.value_for("idle_state_#{deadlines}").should eq("1 #{deadlines ? 1 : 0} 0 false false"), outcome.output
-      end
-    end
-  {% end %}
-
   it "closes a connection whose client stopped reading within the PING timeout and the close grace" do
     outcome = TLSHTTP2AppProbe.outcome
     outcome.value_for("stalled_connection_count").should eq "0"

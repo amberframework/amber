@@ -1271,5 +1271,74 @@ require "../../support/fragmented_request"
         end
       end
     end
+
+    context "RFC 9112 §3.2.1 origin-form path and query" do
+      {"/%23", "/path?key=%23", "/?"}.each do |target|
+        it "preserves the request target #{target} without a fragment" do
+          calls = 0_u8
+          resource = ""
+          bytes = serve_request("GET #{target} HTTP/1.1\r\nHost: x\r\n\r\n") do |context|
+            calls += 1_u8
+            resource = context.request.resource
+          end
+          calls.should eq 1_u8
+          resource.should eq target
+          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      {"/#", "/path#part", "/path?key=#part", "/?#"}.each do |target|
+        it "refuses the fragment in #{target} before dispatch" do
+          expect_refusal("GET #{target} HTTP/1.1\r\nHost: x\r\n\r\n")
+        end
+      end
+    end
+
+    context "RFC 9112 §6.3 bodyless status at header commitment" do
+      {HTTP::Status::NOT_MODIFIED, HTTP::Status::NO_CONTENT}.each do |status|
+        {"", "x"}.each do |body|
+          {true, false}.each do |flush_first|
+            it "ends #{status} at its headers with body #{body.inspect} and flush #{flush_first}" do
+              input = IO::Memory.new("GET /first HTTP/1.0\r\nConnection: keep-alive\r\n\r\n" + NEXT_REQUEST)
+              output = IO::Memory.new
+              calls = 0_u8
+              before_commit = ""
+              after_flush = ""
+              after_close = ""
+              before_next = ""
+              second_path = ""
+              calls_at_close = 0_u8
+              processor = Amber::Server::RequestLoop.new do |context|
+                calls += 1_u8
+                if calls == 1_u8
+                  context.response.status = status
+                  context.response.print body
+                  before_commit = output.to_s
+                  context.response.flush if flush_first
+                  after_flush = output.to_s
+                  context.response.close
+                  after_close = output.to_s
+                  calls_at_close = calls
+                else
+                  before_next = output.to_s
+                  second_path = context.request.resource
+                end
+              end
+              processor.process(input, output)
+              line = status.not_modified? ? "304 Not Modified" : "204 No Content"
+              headers = "HTTP/1.0 #{line}\r\nConnection: keep-alive\r\n\r\n"
+              before_commit.should eq ""
+              after_flush.should eq(flush_first && body == "x" ? headers : "")
+              after_close.should eq headers
+              calls_at_close.should eq 1_u8
+              before_next.should eq headers
+              calls.should eq 2_u8
+              second_path.should eq "/next"
+              output.to_s.should eq headers + "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+            end
+          end
+        end
+      end
+    end
   end
 {% end %}

@@ -106,6 +106,18 @@ module Amber
           installed_lease.free_the_buffer_unless_bound
         end
 
+        # RFC 9112 §6.3. The status can change while the handler buffers data.
+        # Commit the headers before dropping a body, ahead of chunk framing.
+        private def unbuffered_write(slice : Bytes) : Nil
+          return if slice.empty?
+          status = slot_response.status
+          if status.not_modified? || status.no_content? || status.informational?
+            ensure_headers_written
+            return
+          end
+          super
+        end
+
         # Output#close has supplied the length by this point. A flush
         # reaches here before close, while the length can still be absent.
         private def ensure_headers_written : Nil

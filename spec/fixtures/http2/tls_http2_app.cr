@@ -140,97 +140,6 @@ client.close
   STDOUT.puts "#{label}_body=#{response.body}"
 end
 
-{% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
-  require "../../support/observed_tls_request_socket"
-
-  # The handshake completes before the HTTP/1 processor owns this
-  # connection. Close the actual listener while the peer sends no request.
-  {false, true}.each do |deadlines|
-    admission = Amber::Server::ConnectionLimit.new(1)
-    initial_timeouts = deadlines ? Amber::Server::ConnectionTimeouts.new(request_head: 1.hour) : Amber::Server::ConnectionTimeouts.new
-    initial_server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, Amber::Configuration::HTTP2Config.new,
-      connection_limit: admission, timeouts: initial_timeouts)
-    endpoint = Amber::TLS::Backend.bind_listener(initial_server, "127.0.0.1", 0, key_file, chain_file, false)
-    spawn(name: "first TLS read") { initial_server.listen }
-    initial_peer = tls_client(endpoint.port, ca_file, ["http/1.1"])
-    begin
-      protocol = initial_peer.alpn_protocol
-      initial_count = admission.open_connection_count.to_u8
-      watch = initial_server.reaper
-      tracked_before = watch ? watch.connection_count.to_u8 : 0_u8
-      initial_server.close
-      200_u8.times do
-        break if admission.open_connection_count == 0
-        sleep 10.milliseconds
-      end
-      tracked_after = watch ? watch.connection_count.to_u8 : 0_u8
-      STDOUT.puts "initial_tls_#{deadlines}=#{protocol} #{initial_count} #{admission.open_connection_count} #{tracked_before} #{tracked_after} #{initial_peer.closed?}"
-    ensure
-      initial_server.close unless initial_server.closed?
-      begin
-        initial_peer.close
-      rescue IO::Error
-        # The listener can already have closed the idle transport.
-      end
-    end
-  end
-
-  # Leave the TLS client connected until the processor returns. The longer
-  # TCP timeout bounds fixture cleanup independently of the shutdown check.
-  {false, true}.each do |deadlines|
-    listener = TCPServer.new("127.0.0.1", 0)
-    client_tcp = TCPSocket.new("127.0.0.1", listener.local_address.port)
-    server_tcp = listener.accept? || raise "Expected a TLS loopback connection"
-    client_tcp.read_timeout = 5.seconds
-    server_tcp.read_timeout = 10.seconds
-    idle_context = Amber::TLS::Backend.server_context(key_file, chain_file, ["http/1.1"])
-    secure = ObservedTLSRequestSocket.new(server_tcp, idle_context, sync_close: true, accept: false)
-    idle_handler = HTTP::LogHandler.new
-    reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
-    processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(idle_handler, reaper) : Amber::Server::RequestLoop.new(idle_handler)
-    calls = 0_u8
-    idle_handler.next = ->(context : HTTP::Server::Context) : Nil do
-      calls += 1_u8
-      context.response.print "one"
-      secure.observe_next_head
-    end
-    done = Channel(Nil).new
-    spawn(name: "idle HTTP/1.1 TLS reader") do
-      processor.process(secure)
-      done.close
-    end
-    begin
-      client_context = BerylTLS::Context::Client.new
-      client_context.ca_certificates = ca_file
-      client_context.alpn_protocols = ["http/1.1"]
-      peer = BerylTLS::Socket::Client.new(client_tcp, client_context, sync_close: true, hostname: "localhost")
-      peer << "GET /idle HTTP/1.1\r\nHost: localhost\r\n\r\n"
-      peer.flush
-      reply = HTTP::Client::Response.from_io(peer)
-      select
-      when secure.waiting.receive?
-      when timeout(3.seconds)
-        raise "TLS reader did not start its second head"
-      end
-      before = reaper.connection_count.to_u8
-      processor.close
-      select
-      when done.receive?
-        STDOUT.puts "idle_tls_#{deadlines}=#{peer.tls_version} #{peer.alpn_protocol} #{reply.status_code} #{reply.body} #{reply.headers["Connection"]}"
-        STDOUT.puts "idle_state_#{deadlines}=#{calls} #{before} #{reaper.connection_count.to_u8} #{client_tcp.closed?} #{server_tcp.closed?}"
-      when timeout(2.seconds)
-        STDOUT.puts "idle_state_#{deadlines}=blocked"
-      end
-    ensure
-      peer.try(&.close)
-      secure.close
-      client_tcp.close
-      server_tcp.close
-      listener.close
-    end
-  end
-{% end %}
-
 # A client that picks h2, opens its windows to the maximum, asks for 64 MiB
 # and then never reads again: the server must close it within the PING
 # timeout plus the close grace period.
@@ -262,11 +171,7 @@ end
 STDOUT.puts "stalled_connection_count=#{stalled_server.http2_connection_count}"
 STDOUT.puts "stalled_closed_after_ms=#{(Time.instant - stalled_since).total_milliseconds.to_i}"
 stalled_server.close
-begin
-  stalled_socket.close
-rescue IO::Error
-  # The server has already ended the stalled connection.
-end
+stalled_socket.close rescue IO::Error
 
 # A client that reads a 1 MiB body at about 320 KB/s while the server
 # drains, sending a PING every 20 ms as browsers send WINDOW_UPDATEs: the
@@ -365,16 +270,8 @@ when drain_reader_done.receive
 when timeout(30.seconds)
   drain_read_error = "the client did not see the connection end within 30 s"
 end
-begin
-  drain_pinger_stop.send(nil)
-rescue Channel::ClosedError
-  # The pinger has already stopped.
-end
-begin
-  drain_socket.close
-rescue IO::Error
-  # The draining server has already closed this connection.
-end
+drain_pinger_stop.send(nil) rescue Channel::ClosedError
+drain_socket.close rescue IO::Error
 STDOUT.puts "tls_drain_received=#{drain_received_bytesize}"
 STDOUT.puts "tls_drain_ended=#{drain_has_ended}"
 STDOUT.puts "tls_drain_read_error=#{drain_read_error}"

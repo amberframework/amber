@@ -314,6 +314,8 @@ module Amber
           end
 
           target = request.resource
+          # RFC 9112 §3.2. A fragment belongs to the client. An encoded hash is data.
+          return false if target.includes?('#')
           # RFC 9112 §§3.2.3–3.2.4 constrain the target by the original wire method.
           wire_method = request.request_line_method
           return false if target == "*" && wire_method != "OPTIONS"
@@ -334,7 +336,7 @@ module Amber
         # the decimal port before URI.parse converts it to an integer.
         private def apply_absolute_target?(request : HTTP::Request, target : String, *, empty_host : Bool) : Bool
           _, colon, rest = target.partition(':')
-          return false if colon.empty? || rest.includes?('#')
+          return false if colon.empty?
           authority = ""
           if rest.starts_with?("//")
             bytes = rest.to_slice
