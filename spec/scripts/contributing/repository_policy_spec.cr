@@ -531,3 +531,20 @@ describe "claim label cutover" do
     connection.issue(13).has_label?(caller_policy.claim_label).should be_true
   end
 end
+
+describe "the first line of a list item" do
+  it "checks references after four spaces and treats the fifth as indented code" do
+    ["-", "1.", "- +", "1. 2)"].each do |marker|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
+      caller_gates(connection, "#{marker}    Closes #13").list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [13_u32]
+      caller_gates(connection, "#{marker}     Closes #13").list_of_results.map(&.passed?).should eq [false, false]
+      caller_gates(connection, "#{marker}     No issue: fix this typo").list_of_results.map(&.passed?).should eq [false, false]
+      caller_gates(connection, "#{marker}").list_of_results.map(&.passed?).should eq [false, false]
+      connection.list_of_issue_numbers_read.should eq [13_u32]
+      caller_gates(connection, "#{marker}     Closes #12\n\nCloses #13").list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [13_u32, 13_u32]
+    end
+  end
+end

@@ -24,7 +24,12 @@ module Contributing
         # content column. Keep the original line for section and token rules.
         indentation = enclosing_indent(line, !paragraph.empty? || quoted_paragraph)
         relative = line.lchop(indentation)
-        remember_list_items(relative, indentation) unless @inside_comment
+        if !@inside_comment && list_item_starts_with_code?(relative, indentation)
+          flush_paragraph(paragraph)
+          quoted_paragraph = false
+          keep_example(line)
+          next
+        end
         if paragraph_continues_with_indent?(relative, paragraph)
           paragraph << line
           next
@@ -79,7 +84,8 @@ module Contributing
       ""
     end
 
-    private def remember_list_items(line : String, indentation : String) : Nil
+    # Records each content column and classifies the opening line too.
+    private def list_item_starts_with_code?(line : String, indentation : String) : Bool
       while item = line.match(/\A( {0,3}(?:[-+*]|[0-9]{1,9}[.)]))( +|\z)(.*)\z/)
         # GFM 5.2 gives a blank first line one implicit space after the
         # marker. Five or more spaces start indented code after that space.
@@ -88,9 +94,10 @@ module Contributing
         implicit = content.empty? || padding.starts_with?("     ")
         indentation += item[1].gsub(/[^ ]/, " ") + (implicit ? " " : padding)
         @list_of_item_indents << indentation
-        break if implicit
+        return !content.empty? if implicit
         line = content
       end
+      false
     end
 
     private def literal_block?(line : String, indentation : String, quoted_paragraph : Bool) : Bool

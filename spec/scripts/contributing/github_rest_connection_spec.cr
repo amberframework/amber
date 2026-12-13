@@ -118,3 +118,78 @@ describe "issue with unreported assignment state" do
     expect_raises(Contributing::CheckError, "GitHub omitted the assignees for #12.") { issue.list_of_assignee_logins }
   end
 end
+
+private def available_issue_response : String
+  %({"number":12,"created_at":"2026-12-08T00:00:00Z","updated_at":"2026-12-08T00:00:00Z","assignees":[],"labels":[]})
+end
+
+private def claim_dispatcher(connection : ContributingSpec::AssignmentConnection) : Contributing::RespondToIssueComment
+  comment = Contributing::Github::Comment.new(1_i64, Contributing::Github::User.new("holder"), Time.utc, "/claim")
+  Contributing::RespondToIssueComment.new(12, false, comment, Contributing::ListedMaintainers.new(""), connection, IO::Memory.new)
+end
+
+describe "claim assignment confirmation" do
+  it "labels a confirmed holder exactly once and makes the claim visible to the sweep" do
+    assigned = %({"assignees":[{"login":"holder"}]})
+    [assigned, "{}", %({"assignees":null}), "lost response"].each do |response|
+      replies = [available_issue_response, response]
+      expected = ["GET /repos/example/caller/issues/12", "POST /repos/example/caller/issues/12/assignees"]
+      unless response == assigned
+        replies << assigned
+        expected << "GET /repos/example/caller/issues/12"
+      end
+      replies << "[]" << "{}" << "[#{held_issue_response}]"
+      connection = ContributingSpec::AssignmentConnection.new(replies)
+      connection.list_of_label_writes.should be_empty
+      File.tempfile("claim-output") do |file|
+        claim_dispatcher(connection).perform_and_record(file.path)
+        File.read(file.path).should eq "claim_changed=true\n"
+      ensure
+        file.delete
+      end
+      expected << "POST /repos/example/caller/issues/12/labels" << "POST /repos/example/caller/issues/12/comments"
+      connection.list_of_requests.should eq expected
+      connection.list_of_label_writes.should eq [%({"labels":["claimed"]})]
+      eligible = connection.list_of_open_issues_labeled("claimed")
+      eligible.size.should eq 1
+      eligible.first.list_of_assignee_logins.should eq ["holder"]
+      eligible.first.has_label?("claimed").should be_true
+      connection.list_of_requests.last.should contain "issues?state=open&labels=claimed&per_page="
+    end
+  end
+
+  it "records a confirmed refusal without labeling or retrying the assignment" do
+    [%({"assignees":[]}), %({"assignees":[{"login":"other"}]})].each do |confirmed|
+      connection = ContributingSpec::AssignmentConnection.new([available_issue_response, "{}", confirmed, "{}"])
+      File.tempfile("refusal-output") do |file|
+        claim_dispatcher(connection).perform_and_record(file.path)
+        File.read(file.path).should eq "claim_changed=false\n"
+      ensure
+        file.delete
+      end
+      connection.list_of_label_writes.should be_empty
+      connection.list_of_requests.should eq [
+        "GET /repos/example/caller/issues/12",
+        "POST /repos/example/caller/issues/12/assignees",
+        "GET /repos/example/caller/issues/12",
+        "POST /repos/example/caller/issues/12/comments",
+      ]
+    end
+  end
+
+  it "surfaces an inconclusive readback and records the recovery handoff" do
+    connection = ContributingSpec::AssignmentConnection.new([available_issue_response, "lost response", "{}"])
+    File.tempfile("recovery-output") do |file|
+      expect_raises(JSON::SerializableError, "Missing JSON attribute: assignees") { claim_dispatcher(connection).perform_and_record(file.path) }
+      File.read(file.path).should eq "claim_changed=true\n"
+    ensure
+      file.delete
+    end
+    connection.list_of_label_writes.should be_empty
+    connection.list_of_requests.should eq [
+      "GET /repos/example/caller/issues/12",
+      "POST /repos/example/caller/issues/12/assignees",
+      "GET /repos/example/caller/issues/12",
+    ]
+  end
+end

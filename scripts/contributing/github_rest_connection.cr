@@ -80,6 +80,11 @@ module Contributing
     def add_assignee(number : UInt32, login : String) : Bool
       response_body = request("POST", "#{repository_path}/issues/#{number}/assignees", Github::AssigneeRequest.new(login).to_json).body
       Github::AssignmentResponse.from_json(response_body).list_of_logins.includes?(login)
+    rescue GithubRequestFailed | JSON::ParseException | IO::Error
+      # The POST may have succeeded. A confirmed holder still needs the
+      # claim label for the daily sweep. Let a failed readback reach the
+      # dispatcher with change_attempted set so it records the handoff.
+      confirmed_assignee_logins(number).includes?(login)
     end
 
     # Uses the deletion response as the source of truth for label cleanup.
@@ -88,7 +93,7 @@ module Contributing
       Github::AssignmentResponse.from_json(response.body).list_of_logins
     end
 
-    # The confirmation GET is as strict as the original removal response.
+    # The confirmation GET is as strict as the original assignment or removal response.
     def confirmed_assignee_logins(number : UInt32) : Array(String)
       response = request("GET", "#{repository_path}/issues/#{number}")
       Github::AssignmentResponse.from_json(response.body).list_of_logins
