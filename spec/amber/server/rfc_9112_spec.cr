@@ -1164,7 +1164,9 @@ require "../../support/fragmented_request"
         reaper.connection_count.should eq 0
       end
     end
+  end
 
+  describe Amber::Server::RequestLoop do
     # RFC 9112 §3.2.4 reserves the entire asterisk target for server-wide OPTIONS.
     context "at the boundary: the wire method is OPTIONS" do
       it "dispatches a server-wide OPTIONS request once with the original asterisk" do
@@ -1176,7 +1178,7 @@ require "../../support/fragmented_request"
           calls += 1_u8
         end
         calls.should eq 1_u8
-        bytes.should eq "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+        bytes.should eq "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
       end
 
       it "retains the asterisk inside an ordinary origin path" do
