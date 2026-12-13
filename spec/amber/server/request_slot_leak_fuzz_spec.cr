@@ -759,23 +759,34 @@ require "../../support/slot_fuzz_records"
     end
 
     it "allocates, with request slots off, within 512 bytes per request of stdlib's processor" do
-      requests = 2_000
-      input = "GET / HTTP/1.1\r\nHost: a\r\n\r\n" * requests
-      handler = HTTP::Handler::HandlerProc.new { |context| context.response.print "ok" }
-      # The least of five runs, so an allocation elsewhere in the process
-      # (an idle server fiber, another thread) does not count.
-      measure = ->(processor : HTTP::Server::RequestProcessor) do
-        processor.process(IO::Memory.new(input), DiscardingIO.new)
-        Array.new(5) do
-          before = GC.stats.total_bytes
-          processor.process(IO::Memory.new(input), DiscardingIO.new)
-          (GC.stats.total_bytes - before) / requests
-        end.min
-      end
-      stdlib_bytes = measure.call(HTTP::Server::RequestProcessor.new(handler))
-      loop_bytes = measure.call(Amber::Server::RequestLoop.new(handler))
-      STDOUT.puts "\nallocation per request: stdlib #{stdlib_bytes.round} B, RequestLoop (slots off) #{loop_bytes.round} B"
-      (loop_bytes - stdlib_bytes).should be <= 512
+      check_request_overhead("GET / HTTP/1.1\r\nHost: a\r\n\r\n")
     end
+
+    it "stays within the same 512-byte budget with sixteen extra single-value fields" do
+      fields = String.build do |io|
+        16_u8.times { |index| io << "X-Field-" << index << ": x\r\n" }
+      end
+      check_request_overhead("GET / HTTP/1.1\r\nHost: a\r\n#{fields}\r\n")
+    end
+  end
+
+  private def check_request_overhead(request : String) : Nil
+    requests = 2_000_u16
+    input = request * requests
+    handler = HTTP::Handler::HandlerProc.new { |context| context.response.print "ok" }
+    # The least of five runs, so an allocation elsewhere in the process
+    # (an idle server fiber, another thread) does not count.
+    measure = ->(processor : HTTP::Server::RequestProcessor) do
+      processor.process(IO::Memory.new(input), DiscardingIO.new)
+      Array.new(5) do
+        before = GC.stats.total_bytes
+        processor.process(IO::Memory.new(input), DiscardingIO.new)
+        (GC.stats.total_bytes - before) / requests
+      end.min
+    end
+    stdlib_bytes = measure.call(HTTP::Server::RequestProcessor.new(handler))
+    loop_bytes = measure.call(Amber::Server::RequestLoop.new(handler))
+    STDOUT.puts "\nallocation per request: stdlib #{stdlib_bytes.round} B, RequestLoop (slots off) #{loop_bytes.round} B"
+    (loop_bytes - stdlib_bytes).should be <= 512
   end
 {% end %}

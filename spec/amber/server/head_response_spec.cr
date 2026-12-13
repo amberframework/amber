@@ -220,4 +220,19 @@ require "../../spec_helper"
       end
     end
   end
+
+  describe "field lines across requests (RFC 9110 section 5.5)" do
+    it "traces a missing field, repeated values in order and a final clean field on one connection" do
+      observed = [] of Array(String)
+      handler = HTTP::Handler::HandlerProc.new do |context|
+        observed << (context.request.headers.get?("X-Value") || [] of String)
+        context.response.print "ok"
+      end
+      raw = "GET / HTTP/1.1\nHost: a\n\n" \
+            "GET / HTTP/1.1\nHost: a\nX-Value: first \t\nX-Value: a \t b\nX-Value: \t\n\n" \
+            "GET / HTTP/1.1\nHost: a\nX-Value: last\nConnection: close\n\n"
+      exchange(raw, handler)
+      observed.should eq [[] of String, ["first", "a \t b", ""], ["last"]]
+    end
+  end
 {% end %}

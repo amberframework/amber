@@ -101,13 +101,7 @@ module Amber
                   return
                 end
 
-                # Trim OWS only after the parser charged the full field block.
-                # Preserve each field line and all whitespace inside a value
-                # (RFC 9110 section 5.5).
-                request.headers.each do |key, values|
-                  next unless values.any? { |value| value.ends_with?(' ') || value.ends_with?('\t') }
-                  request.headers[key] = values.map! { |value| value.strip(" \t") }
-                end
+                trim_field_whitespace(request.headers)
 
                 original_body = request.body
                 if expectation = request.headers["Expect"]?
@@ -255,6 +249,22 @@ module Amber
             end
           rescue IO::Error
             # IO-related error, nothing to do
+          end
+        end
+
+        # RFC 9110 section 5.5. The parser has charged the complete field
+        # block. HTTP::Headers#each wraps every single value in a fresh
+        # array. Visit the 1.22 storage directly to keep clean fields free
+        # of per-field allocations and preserve repeated field lines.
+        private def trim_field_whitespace(headers : HTTP::Headers) : Nil
+          headers.@hash.each do |key, values|
+            if values.is_a?(String)
+              if values.ends_with?(' ') || values.ends_with?('\t')
+                headers[key.name] = values.strip(" \t")
+              end
+            else
+              values.map! { |value| value.strip(" \t") }
+            end
           end
         end
 
