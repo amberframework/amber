@@ -68,6 +68,31 @@ module Amber::Router::Constraints
         request = HTTP::Request.new("GET", "/")
         constraint.matches?(request).should be_false
       end
+
+      # RFC 9112 §5.1. Direct constraints see the original field, before request-loop trimming.
+      context "at the boundary: optional whitespace around a direct Host field" do
+        { {" \texample.test:443\t ", "example.test"}, {"\t [::1]:65535 \t", "::1"} }.each do |field, hostname|
+          it "matches the padded authority for #{hostname} and preserves its field" do
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => field})
+            request.headers["Host"].should eq field
+            Host.new(hostname).matches?(request).should be_true
+            Host.new("elsewhere.test").matches?(request).should be_false
+            request.headers["Host"].should eq field
+          end
+        end
+      end
+
+      context "just past the boundary: whitespace within or instead of an authority" do
+        it "refuses a whitespace-only field even for an empty hostname" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => " \t "})
+          Host.new("").matches?(request).should be_false
+        end
+
+        it "refuses internal whitespace before the port" do
+          request = HTTP::Request.new("GET", "/", HTTP::Headers{"Host" => "example.test\t:443"})
+          Host.new("example.test").matches?(request).should be_false
+        end
+      end
     end
   end
 end

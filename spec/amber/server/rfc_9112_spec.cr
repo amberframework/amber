@@ -1218,5 +1218,58 @@ require "../../support/fragmented_request"
         expect_refusal("OPTIONS  HTTP/1.1\r\nHost: x\r\n\r\n")
       end
     end
+
+    # RFC 9112 §6.3 item 1 and §9.3. HEAD commits on a buffered flush. An empty 304 commits on close.
+    context "at the boundary: HTTP/1.0 keep-alive without an explicit length" do
+      { {"HEAD", "200 OK"}, {"GET", "304 Not Modified"} }.each do |method, status|
+        it "keeps the connection after committing a bodyless #{method} #{status}" do
+          first = "#{method} /first HTTP/1.0\r\nConnection: keep-alive\r\n\r\n"
+          headers = "HTTP/1.0 #{status}\r\nConnection: keep-alive\r\n\r\n"
+          input = IO::Memory.new(first + NEXT_REQUEST)
+          output = IO::Memory.new
+          calls = 0_u8
+          before_commit = ""
+          after_commit = ""
+          before_next = ""
+          first_path = ""
+          second_path = ""
+          had_length = true
+          calls_at_commit = 0_u8
+          processor = Amber::Server::RequestLoop.new do |context|
+            calls += 1_u8
+            if calls == 1_u8
+              first_path = context.request.resource
+              if method == "HEAD"
+                context.response.print "representation"
+              else
+                context.response.status = :not_modified
+              end
+              had_length = context.response.headers.has_key?("Content-Length")
+              before_commit = output.to_s
+              if method == "HEAD"
+                context.response.flush
+              else
+                context.response.close
+              end
+              after_commit = output.to_s
+              calls_at_commit = calls
+            else
+              second_path = context.request.resource
+              before_next = output.to_s
+            end
+          end
+          processor.process(input, output)
+          first_path.should eq "/first"
+          had_length.should be_false
+          before_commit.should eq ""
+          calls_at_commit.should eq 1_u8
+          after_commit.should eq headers
+          before_next.should eq headers
+          calls.should eq 2_u8
+          second_path.should eq "/next"
+          output.to_s.should eq headers + "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+    end
   end
 {% end %}
