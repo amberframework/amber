@@ -226,3 +226,41 @@ describe "continuation fences relative to the enclosing list item" do
     end
   end
 end
+
+describe "HTML example commands" do
+  it "retains ownership and ignores reviews until the matching close, then releases" do
+    [
+      {"<pre>", "</pre>"},
+      {"<BlOcKqUoTe cite='a>b'>", "</blockquote>"},
+      {"<pre><code class=\"example\">", "</code></pre>"},
+      {"<blockquote><blockquote>quoted</blockquote>", "</blockquote>"},
+      {"<code>", "</code>"},
+    ].each do |opening, closing|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      connection.issues_by_number[12_u32].assigned_to?("contributor").should be_true
+      example = "#{opening}\n\n/release\n/recheck\npre-review result\nApproved: #{"a" * 40}\n\n</other>\n/claim"
+      [opening, example, "#{example}\n#{closing}"].each do |fragment|
+        check_claim_handoff(connection, fragment, false)
+        commands = Contributing::CommandsInComment.new(fragment)
+        commands.requests_status_check?.should be_false
+        commands.holds_review_evidence?.should be_false
+        connection.list_of_writes.should be_empty
+        connection.list_of_issue_numbers_read.should be_empty
+        connection.issues_by_number[12_u32].has_label?("claimed").should be_true
+        connection.issues_by_number[12_u32].assigned_to?("contributor").should be_true
+      end
+      after = "#{example}\n#{closing}\n"
+      Contributing::CommandsInComment.new("#{after}/recheck").requests_status_check?.should be_true
+      check_claim_handoff(connection, "#{after}/release", true)
+      connection.issue(12).list_of_assignee_logins.should be_empty
+      connection.issue(12).has_label?("claimed").should be_false
+    end
+  end
+
+  it "resumes after HTML literals, escaped examples and similarly named elements" do
+    ["<prefix>", "<prelude>", "`<pre>`", "~~~\n<blockquote>\n~~~", "<!-- <code> -->", "<pre>\n~~~\n</pre>"].each do |example|
+      Contributing::CommandsInComment.new("#{example}\n/claim").list_of_commands.should eq ["/claim"]
+    end
+  end
+end

@@ -4,6 +4,12 @@ module Contributing
   class ContributorMarkdown
     @list_of_lines = [] of {String, Bool}
     @list_of_prose = [] of String
+    # Keep HTML examples opaque to the same readers as Markdown examples.
+    # Quoted attributes may contain a greater-than sign. A tag name must
+    # end at whitespace or the closing bracket, so <prefix> stays prose.
+    private INLINE_TOKEN = /\x60+|<!--|<\/?(?:pre|code|blockquote|q|kbd|samp|textarea|script|style|xmp|listing)(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>/i
+
+    @list_of_example_tags = [] of String
     @inside_comment = false
     @fence = ""
     @indentation = ""
@@ -16,6 +22,10 @@ module Contributing
       paragraph = [] of String
       text.each_line(chomp: true) do |source_line|
         line = expand_tabs(source_line)
+        unless @list_of_example_tags.empty?
+          read_prose(line)
+          next
+        end
         if inside_fence?(line)
           keep_example(line)
           next
@@ -38,7 +48,7 @@ module Contributing
           flush_paragraph(paragraph)
           quoted_paragraph = continues_quote?(relative, quoted_paragraph)
         end
-        if single_line_block?(relative)
+        if !@list_of_example_tags.empty? || single_line_block?(relative)
           read_prose(line)
         elsif quote = relative.match(/\A(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)* {0,3}>(.*)\z/)
           quoted_paragraph = !quote[1].blank?
@@ -180,6 +190,17 @@ module Contributing
       paragraph.clear
     end
 
+    # A nested quotation or code element ends at its matching closer.
+    private def track_example_tag(token : String) : Nil
+      return unless tag = token.match(/\A<\/?([a-zA-Z]+)/)
+      element = tag[1].downcase
+      if token.starts_with?("</")
+        @list_of_example_tags.pop if @list_of_example_tags.last? == element
+      else
+        @list_of_example_tags << element
+      end
+    end
+
     private def read_prose(line : String) : Nil
       visible = IO::Memory.new
       prose = IO::Memory.new
@@ -190,12 +211,18 @@ module Contributing
           @inside_comment = closer.empty?
           next
         end
-        before, token, remaining = remaining.partition(/`+|<!--/)
-        visible << before
-        prose << before
+        before, token, remaining = remaining.partition(INLINE_TOKEN)
+        if @list_of_example_tags.empty?
+          visible << before
+          prose << before
+        end
         if token == "<!--"
           @inside_comment = true
-        elsif !token.empty?
+        elsif token.starts_with?('<')
+          track_example_tag(token)
+          visible << "[example]"
+          prose << "[example]"
+        elsif !token.empty? && @list_of_example_tags.empty?
           visible << token
           if tail = after_code_span(remaining, token)
             visible << remaining[0, remaining.size - tail.size].gsub('\n', ' ')

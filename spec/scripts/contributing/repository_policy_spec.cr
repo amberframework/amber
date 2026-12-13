@@ -548,3 +548,19 @@ describe "the first line of a list item" do
     end
   end
 end
+
+describe "HTML example references" do
+  it "ignores links and exemptions through the matching tag and reads only the real issue" do
+    ["pre", "blockquote", "code", "kbd", "samp", "q", "textarea"].each do |element|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
+      example = "<#{element} class='example'>\n\n## Issue\nCloses #12\nNo issue: fix a typo\n\n</#{element}x>\nCloses #14"
+      [example, "#{example}\n</#{element}>"].each do |fragment|
+        caller_gates(connection, fragment).list_of_results.map(&.passed?).should eq [false, false]
+        connection.list_of_issue_numbers_read.should be_empty
+      end
+      caller_gates(connection, "#{example}\n</#{element}>\nCloses #13").list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [13_u32]
+    end
+  end
+end
