@@ -78,6 +78,22 @@ module Amber::Router
         end
 
         context "when parsing JSON body" do
+          context "at the boundary: case-insensitive media types (RFC 9110 section 8.3.1)" do
+            it "parses either spelling, including parameters" do
+              ["Application/JSON", "Application/JSON; charset=utf-8"].each do |media_type|
+                request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => media_type}, %({"code":"abc"}))
+                request.params["code"]?.should eq "abc"
+              end
+            end
+          end
+
+          context "just past the boundary: a different subtype" do
+            it "leaves application/jsonx unparsed" do
+              request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/jsonx"}, %({"code":"abc"}))
+              request.params["code"]?.should be_nil
+            end
+          end
+
           it "parses json hash" do
             headers["Content-Type"] = "application/json"
             body = %({ "test": "test", "address": { "city": "New York" }})

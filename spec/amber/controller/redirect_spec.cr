@@ -3,6 +3,35 @@ require "../../spec_helper"
 module Amber::Controller::Helpers
   describe Redirector do
     describe "#redirect" do
+      context "at the boundary: redirect status and location (RFC 9110 sections 10.2.2 and 15.4)" do
+        it "accepts a one-character path at both status edges" do
+          [300, 308].each do |status|
+            controller = build_controller
+            Redirector.new("/", status: status).redirect(controller)
+            assert_expected_response?(controller, "/", status)
+          end
+          controller = build_controller
+          Redirector.new("/").redirect(controller)
+          assert_expected_response?(controller, "/", 302)
+        end
+      end
+
+      context "just past the boundary: invalid redirect" do
+        it "refuses the neighboring status codes" do
+          [299, 309].each do |status|
+            failure = expect_raises(ArgumentError) do
+              Redirector.new("/", status: status)
+            end
+            failure.message.should eq "Redirect status must be in 300..308, got #{status}"
+          end
+        end
+
+        it "refuses an empty location with the exact redirect error" do
+          failure = expect_raises(Amber::Exceptions::Controller::Redirect) { Redirector.new("") }
+          failure.message.should eq "Cannot redirect to this location: "
+        end
+      end
+
       it "redirects to location" do
         controller = build_controller
         redirector = Redirector.new("/some_path")

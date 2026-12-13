@@ -1,4 +1,5 @@
 require "../constraint"
+require "../../support/accept_header"
 
 module Amber::Router::Constraints
   # Matches requests whose `Accept` header lists a given media type.
@@ -98,20 +99,14 @@ module Amber::Router::Constraints
           end
           if equals_at < name_end && header.byte_at(equals_at) == '='.ord
             value_start, value_end = trimmed(header, equals_at + 1, name_end)
-            return zero_weight?(header, value_start, value_end)
+            # A second weight cannot undo a refusal in the same range.
+            weight = header.to_slice[value_start, value_end - value_start]
+            return true if Amber::Support::AcceptHeader.quality_thousandths(weight) == 0
           end
         end
         parameter_start = parameter_end + 1
       end
       false
-    end
-
-    private def zero_weight?(header : String, start : Int32, finish : Int32) : Bool
-      return false unless finish > start && header.byte_at(start) == '0'.ord
-      return true if finish == start + 1
-      return false unless header.byte_at(start + 1) == '.'.ord && finish - start <= 5
-
-      (start + 2...finish).all? { |index| header.byte_at(index) == '0'.ord }
     end
 
     # The bounds of the text between *start* and *finish* without the spaces

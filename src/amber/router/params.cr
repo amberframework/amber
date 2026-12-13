@@ -270,12 +270,6 @@ module Amber::Router
 
     private def content_type?(header_type : String) : Bool
       content_type = @request.headers["Content-Type"]?
-      if header_type == APPLICATION_JSON
-        # JSON keeps its prefix match, as before this change.
-        return false unless content_type
-        return content_type.starts_with?(header_type)
-      end
-
       self.class.media_type?(content_type, header_type)
     end
   end

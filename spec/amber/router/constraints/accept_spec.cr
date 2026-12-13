@@ -3,6 +3,26 @@ require "../../../spec_helper"
 module Amber::Router::Constraints
   describe Accept do
     describe "#matches?" do
+      context "at the boundary: positive weights (RFC 9110 section 12.4.2)" do
+        it "allows 0.001 and 1" do
+          constraint = Accept.new("application/json")
+          ["0.001", "1"].each do |weight|
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/json;q=#{weight}"})
+            constraint.matches?(request).should be_true
+          end
+        end
+      end
+
+      context "just past the boundary: malformed or refused weights" do
+        it "refuses zero, negative, malformed and repeated weights" do
+          constraint = Accept.new("application/json")
+          ["0.000", "0.0000", "-1", "abc", "", "0;q=1", "1;q=0"].each do |weight|
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/json;q=#{weight}"})
+            constraint.matches?(request).should be_false
+          end
+        end
+      end
+
       it "matches when Accept header contains versioned media type" do
         constraint = Accept.new("application/vnd.myapp", "v1")
         request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/vnd.myapp.v1+json"})

@@ -278,7 +278,23 @@ module Amber::Controller::Helpers
     end
 
     private def requested_responses
-      extension_request_type || accepts_request_type
+      if extension = extension_request_type
+        return extension
+      end
+
+      # The selected representation can change with Accept, including
+      # when this request omitted the field (RFC 9110 section 12.5.5).
+      headers = context.response.headers
+      if vary = headers["Vary"]?
+        vary.split(',') do |field|
+          key = field.strip
+          return accepts_request_type if key == "*" || key.compare("Accept", case_insensitive: true) == 0
+        end
+        headers["Vary"] = "#{vary}, Accept"
+      else
+        headers["Vary"] = "Accept"
+      end
+      accepts_request_type
     end
 
     protected def respond_with(status_code = 200, &block)

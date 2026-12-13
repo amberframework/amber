@@ -24,7 +24,7 @@ module Amber
       end
 
       context "when requests have allowed HTTP methods" do
-        %w(GET HEAD OPTIONS TRACE CONNECT).each do |method|
+        %w(GET HEAD OPTIONS TRACE).each do |method|
           it "accepts requests for GET methods" do
             set_dir_and_env
             csrf = CSRF.new
@@ -34,6 +34,21 @@ module Amber
 
             response.should be_nil
           end
+        end
+      end
+
+      context "CONNECT is unsafe (RFC 9110 section 9.2.1)" do
+        it "requires a token and returns 403 when it is missing" do
+          failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") do
+            make_router_call(CSRF.new, HTTP::Request.new("CONNECT", "/"))
+          end
+          failure.status_code.should eq 403
+        end
+
+        it "accepts a matching token" do
+          context = create_context(HTTP::Request.new("CONNECT", "/"))
+          context.params[CSRF::PARAM_KEY] = CSRF.token(context)
+          CSRF.new.call(context).should be_nil
         end
       end
 

@@ -103,7 +103,56 @@ module Amber::Controller
     end
   end
 
+  describe "#requested_responses" do
+    it "preserves existing Vary names when selecting by Accept (RFC 9110 section 12.5.5)" do
+      request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => "application/json"})
+      context = create_context(request)
+      context.response.headers["Vary"] = "Origin"
+      ResponsesController.new(context).show
+      context.response.headers["Vary"]?.should eq "Origin, Accept"
+    end
+
+    it "preserves an existing Accept or wildcard Vary" do
+      ["Origin, aCcEpT", "*"].each do |vary|
+        request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => "text/html"})
+        context = create_context(request)
+        context.response.headers["Vary"] = vary
+        ResponsesController.new(context).show
+        context.response.headers["Vary"].should eq vary
+      end
+    end
+
+    context "at the boundary: the first representation choice" do
+      it "adds Vary when Accept is absent" do
+        context = create_context(HTTP::Request.new("GET", "/response/1"))
+        ResponsesController.new(context).show
+        context.response.headers["Vary"]?.should eq "Accept"
+        context.response.status_code.should eq 200
+      end
+    end
+
+    context "just past the boundary: no acceptable representation" do
+      it "marks even the 406 as dependent on Accept" do
+        request = HTTP::Request.new("GET", "/response/1", HTTP::Headers{"Accept" => "*/*;q=0"})
+        context = create_context(request)
+        body = ResponsesController.new(context).show
+        context.response.status_code.should eq 406
+        context.response.headers["Vary"]?.should eq "Accept"
+        context.response.headers["Location"]?.should be_nil
+        body.should eq "Response Not Acceptable."
+      end
+    end
+  end
+
   describe "#respond_with Accept negotiation (RFC 9110)" do
+    it "uses header order for a capped weight and respects the maximum (RFC 9110 section 12.4.2)" do
+      ["application/json;q=1, text/html;q=0.999", "application/json;q=1.001, text/html"].each do |accept|
+        status, content_type, _ = negotiate("show", accept)
+        status.should eq 200
+        content_type.should eq "application/json; charset=utf-8"
+      end
+    end
+
     it "answers 406 when the only listed type is not offered" do
       status, _, body = negotiate("html_only", "application/xml")
       status.should eq 406
