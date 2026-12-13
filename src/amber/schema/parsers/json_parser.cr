@@ -1,3 +1,5 @@
+require "../../router/json_request_object"
+
 # JSON parser for request bodies
 module Amber::Schema::Parser
   class JSONParser < Base
@@ -34,9 +36,9 @@ module Amber::Schema::Parser
     def self.parse_request_body(body : String) : Hash(String, JSON::Any)
       return {} of String => JSON::Any if body.empty?
 
-      extract_fields(JSON.parse(body))
-    rescue ex : JSON::ParseException
-      raise RequestParseError.new("Invalid JSON: #{ex.message}")
+      extract_fields(Amber::Router::JSONRequestObject.read(body))
+    rescue JSON::ParseException
+      raise RequestParseError.new("Invalid JSON request body")
     end
 
     # Parse HTTP::Params into JSON-compatible hash with proper nesting

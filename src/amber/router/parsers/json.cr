@@ -1,3 +1,5 @@
+require "../json_request_object"
+
 module Amber::Router::Parsers
   module JSON
     def self.parse(request : HTTP::Request)
@@ -5,22 +7,17 @@ module Amber::Router::Parsers
 
       return json_params unless request.body
       body = request.read_document_body
-      return json_params unless body.size > 2
-      return json_params unless parsed = ::JSON.parse body
-
+      return json_params if body.empty? || body == "{}" || body == "[]"
+      parsed = JSONRequestObject.read(body)
       json_params["_json"] = body
-
-      if parsed.as_h?
-        parsed.as_h.each do |key, value|
-          if value.as_s?
-            json_params[key.to_s] = value.as_s
-          else
-            json_params[key.to_s] = value.to_json
-          end
+      if fields = parsed.as_h?
+        fields.each do |key, value|
+          json_params[key] = JSONRequestObject.param_value(value)
         end
       end
-
       json_params
+    rescue ::JSON::ParseException
+      raise Amber::Exceptions::BadRequest.new("Invalid JSON request body")
     end
   end
 end
