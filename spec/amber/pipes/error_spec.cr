@@ -47,6 +47,31 @@ module Amber
             failure.errors.first.value.should eq "AB"
           end
 
+          it "retains both rule failures and reports them in declaration order" do
+            request = HTTP::Request.new("GET", "/validate-code?zone=west&area=north")
+            params = Amber::Validators::Params.new(request.params)
+            params.add_rule Amber::Validators::RequiredRule.new("zone", "Unknown zone", false) { |zone| zone == "east" }
+            params.add_rule Amber::Validators::RequiredRule.new("area", "Unknown area", false) { |area| area == "south" }
+
+            failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
+            failure.status_code.should eq 400
+            failure.message.should eq "Validation failed. zone: Unknown zone, area: Unknown area"
+            failure.errors.size.should eq 2
+            failure.errors.first.value.should eq "west"
+            failure.errors.last.value.should eq "north"
+          end
+
+          it "raises the same validation error for absent and empty required fields" do
+            ["", "?code="].each do |query|
+              request = HTTP::Request.new("GET", "/validate-code#{query}")
+              params = Amber::Validators::Params.new(request.params)
+              params.add_rule Amber::Validators::RequiredRule.new("code", "Invalid code", false) { |code| code == "A" }
+              failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
+              failure.status_code.should eq 400
+              failure.message.should eq "Validation failed. code: Invalid code"
+            end
+          end
+
           it "returns the rule message as JSON without the submitted value" do
             response = validate_code("?code=AB", "application/json; charset=utf-8")
             response.status_code.should eq 400
