@@ -747,11 +747,16 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
               stream_id = client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
               started_at = next_flood_start
               eventually { client.received_data_bytesize.get == 65_535 }.should be_true
-              remaining = delay.milliseconds - (Time.instant - started_at)
-              sleep remaining if remaining.positive?
+              # A single long sleep can wake alongside the 500 ms deadline
+              # on macOS. Poll the sender clock in the same 5 ms increments
+              # used for the first window, then check when credit was flushed.
+              eventually { Time.instant - started_at >= delay.milliseconds }.should be_true
               client.received_data_bytesize.get.should eq 65_535
               client.stream(stream_id).reset_code.should be_nil
               client.send_window_update(stream_id, 200_000)
+              elapsed = Time.instant - started_at
+              elapsed.should be >= delay.milliseconds
+              elapsed.should be < 500.milliseconds
               next_flood_event.should eq "sent"
               # One unmasked binary frame has a 10-byte header at this size.
               eventually { client.received_data_bytesize.get == 200_010 }.should be_true
