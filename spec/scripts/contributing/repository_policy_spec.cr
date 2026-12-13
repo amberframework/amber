@@ -676,3 +676,22 @@ describe "claim label capitalization" do
     connection.issue(12).has_label?("In Progress").should be_true
   end
 end
+
+describe "paragraph and container boundaries for issue checks" do
+  it "reads soft breaks within prose but keeps separate blocks and examples independent" do
+    [
+      "## What the dialog closes\n#12 describes a related issue.",
+      "###### Fixes\n#12 was already handled",
+      "> Instructions\n===\nCloses #12\nNo issue: fix this typo",
+      "- Try `start\n  2. give it back\n  Closes #12\n  end`",
+      "1. Read `first\n   2) Next\n   No issue: fix this typo\n   end`",
+    ].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"])
+      caller_gates(connection, example).list_of_results.map(&.passed?).should eq [false, false]
+      connection.list_of_issue_numbers_read.should be_empty
+      caller_gates(connection, "#{example}\n\nCloses\n#12").list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [12_u32]
+    end
+  end
+end

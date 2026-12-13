@@ -27,10 +27,10 @@ module Contributing
         next if consumes_example_line?(line)
         # GFM 5.2: a continuation fence is relative to the list item's
         # content column. Keep the original line for section and token rules.
-        in_list = !@list_of_item_indents.empty?
+        previous_indent = current_item_indent
         indentation = enclosing_indent(line, !paragraph.empty? || quoted_paragraph)
         relative = line.lchop(indentation)
-        next if continues_ordered_text?(relative, line, paragraph, quoted_paragraph, in_list)
+        next if continues_container_text?(relative, line, paragraph, quoted_paragraph, previous_indent != indentation)
         if !@inside_comment && list_item_starts_with_code?(relative, indentation)
           flush_paragraph(paragraph)
           quoted_paragraph = false
@@ -70,15 +70,23 @@ module Contributing
       true
     end
 
-    private def continues_ordered_text?(relative : String, line : String, paragraph : Array(String), quoted : Bool, in_list : Bool) : Bool
-      return false if !quoted && (in_list || paragraph.empty?)
-      return false unless ordered_continuation?(relative)
+    private def continues_container_text?(relative : String, line : String, paragraph : Array(String), quoted : Bool, left_item : Bool) : Bool
+      # At the content column, the current item still owns its paragraph.
+      # A dedent can instead start a sibling numbered other than one.
+      return false if !quoted && (left_item || paragraph.empty?)
+      return false unless ordered_continuation?(relative) || (quoted && lazy_quote_marker?(relative))
       if quoted
         keep_example(line)
       else
         paragraph << line
       end
       true
+    end
+
+    # An unquoted Setext underline cannot change a quoted paragraph into
+    # a heading. Three hyphens are a thematic break and end the quotation.
+    private def lazy_quote_marker?(line : String) : Bool
+      line.matches?(/\A {0,3}(?:=+|-{1,2}|[+*]) *\z/)
     end
 
     # GFM 2.2 measures indent in columns, with tab stops every four columns.
@@ -96,6 +104,10 @@ module Contributing
           end
         end
       end
+    end
+
+    private def current_item_indent : String
+      @list_of_item_indents.last? || ""
     end
 
     private def enclosing_indent(line : String, paragraph_open : Bool) : String
@@ -169,7 +181,9 @@ module Contributing
 
     # Returns the prose in which closing references and exemptions count.
     def actionable_text : String
-      @list_of_prose.join('\n')
+      # Soft breaks stay inside a paragraph. Independent prose blocks
+      # must not join a closing verb to a number in another block.
+      @list_of_prose.join("\n[block]\n")
     end
 
     # Headings end their own block, so indentation on the next line can

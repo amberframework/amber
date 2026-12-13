@@ -318,3 +318,44 @@ describe "escaped code delimiters in commands" do
     end
   end
 end
+
+describe "nested and quoted paragraph transitions" do
+  it "preserves a code span across a nested ordered continuation at the content column" do
+    [
+      "- Try `start\n  2. give it back\n  /release\n  end`",
+      "1. Try `start\n   0) example\n   /release\n   end`",
+      "- Outer\n  - Try `start\n    2. example\n    /release\n    end`",
+    ].each do |example|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      check_claim_handoff(connection, example, false)
+      connection.list_of_issue_numbers_read.should be_empty
+      connection.list_of_writes.should be_empty
+      connection.issue(12).assigned_to?("contributor").should be_true
+      connection.issue(12).has_label?("claimed").should be_true
+      check_claim_handoff(connection, "#{example}\n\n/release", true)
+      connection.issue(12).has_label?("claimed").should be_false
+      connection.issue(12).list_of_assignee_logins.should be_empty
+    end
+    sibling = "1. Try `start\n2. A separate item\n   /release\n   end`"
+    Contributing::CommandsInComment.new(sibling).list_of_commands.should eq ["/release"]
+  end
+
+  it "keeps lazy Setext-like lines in the quotation until a real break" do
+    ["=", "===", "   ====  ", "-", "--", "+ ", "* "].each do |underline|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      example = "> Instructions\n#{underline}\n/release\n/recheck\npre-review result"
+      check_claim_handoff(connection, example, false)
+      Contributing::CommandsInComment.new(example).requests_status_check?.should be_false
+      connection.list_of_issue_numbers_read.should be_empty
+      connection.list_of_writes.should be_empty
+      connection.issue(12).assigned_to?("contributor").should be_true
+      connection.issue(12).has_label?("claimed").should be_true
+      check_claim_handoff(connection, "#{example}\n\n/release", true)
+      connection.issue(12).has_label?("claimed").should be_false
+      connection.issue(12).list_of_assignee_logins.should be_empty
+    end
+    Contributing::CommandsInComment.new("> Instructions\n---\n/release").asks_to_release?.should be_true
+  end
+end
