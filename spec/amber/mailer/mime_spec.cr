@@ -291,6 +291,17 @@ describe Amber::Mailer::MimeBuilder do
   end
 
   describe ".generate_boundary" do
+    context "at the boundary: the fixed 44-byte token in RFC 2046 section 5.1.1" do
+      it "uses the allowed characters and fits both delimiter lines in their byte budgets" do
+        boundary = Amber::Mailer::MimeBuilder.generate_boundary
+        boundary.bytesize.should eq(44)
+        boundary.bytesize.should be <= 70
+        boundary.matches?(/\A[0-9A-Za-z'()+_,.\/:=?-]+\z/).should be_true
+        "--#{boundary}\r\n".bytesize.should eq(48)
+        "--#{boundary}--\r\n".bytesize.should eq(50)
+      end
+    end
+
     it "generates a unique boundary string" do
       b1 = Amber::Mailer::MimeBuilder.generate_boundary
       b2 = Amber::Mailer::MimeBuilder.generate_boundary
