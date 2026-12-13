@@ -124,13 +124,12 @@ require "http/web_socket"
     list_of_open_web_sockets.each { |web_socket| close_quietly(web_socket) }
   end
 
-  # Waits until every kept fiber has made all its writes, or until
-  # `UPGRADE_STRESS_KEPT_WRITES_DEADLINE` has passed, so the counts are read
-  # once the work they count has ended rather than after a fixed pause. A
-  # kept fiber that never finishes still fails the spec at the deadline.
-  private def wait_for_every_kept_write(app : UpgradeStressApp) : Nil
-    deadline = Time.instant + UPGRADE_STRESS_KEPT_WRITES_DEADLINE
-    while app.kept_writes_ended_count < UPGRADE_STRESS_ALL_KEPT_WRITES && Time.instant < deadline
+  # Check completion first so a final write observed at the deadline counts.
+  private def wait_for_every_kept_write(app : UpgradeStressApp, deadline : Time::Instant = Time.instant + UPGRADE_STRESS_KEPT_WRITES_DEADLINE) : Nil
+    while (ended = app.kept_writes_ended_count) < UPGRADE_STRESS_ALL_KEPT_WRITES
+      if Time.instant >= deadline
+        fail "30-second wait for kept writes expired (#{ended} of #{UPGRADE_STRESS_ALL_KEPT_WRITES} finished)"
+      end
       sleep 10.milliseconds
     end
   end
@@ -141,6 +140,34 @@ require "http/web_socket"
   end
 
   describe "HTTP/1.1 upgrades freeing their response buffers under load" do
+    context "at the boundary: the last kept write ends at the deadline" do
+      it "accepts all 60,000 completed writes" do
+        app = UpgradeStressApp.new
+        app.kept_writes_refused_count.add(UPGRADE_STRESS_ALL_KEPT_WRITES - 1)
+        app.kept_writes_ended_count.should eq 59_999
+        app.kept_writes_refused_count.add(1)
+        wait_for_every_kept_write(app, Time.instant)
+        app.kept_writes_ended_count.should eq 60_000
+      end
+    end
+
+    context "just past the boundary: the wait expires with writes still outstanding" do
+      it "names the deadline and the missing last write" do
+        app = UpgradeStressApp.new
+        app.kept_writes_refused_count.add(UPGRADE_STRESS_ALL_KEPT_WRITES - 1)
+        expect_raises(Spec::AssertionFailed, "30-second wait for kept writes expired (59999 of 60000 finished)") do
+          wait_for_every_kept_write(app, Time.instant)
+        end
+      end
+
+      it "reports a wait with no completed writes" do
+        app = UpgradeStressApp.new
+        expect_raises(Spec::AssertionFailed, "30-second wait for kept writes expired (0 of 60000 finished)") do
+          wait_for_every_kept_write(app, Time.instant)
+        end
+      end
+    end
+
     {false, true}.each do |request_slots_on|
       context "with request slots #{request_slots_on ? "on and every slot taken" : "off"}" do
         it "never lets a kept fiber's write land, and never changes a response or an echo" do
@@ -174,9 +201,12 @@ require "http/web_socket"
             finished.send(nil)
           end
           (UPGRADE_STRESS_TRAFFIC_FIBERS + 1).times { finished.receive }
-          wait_for_every_kept_write(app)
-          GC.collect
-          server.close
+          begin
+            wait_for_every_kept_write(app)
+            GC.collect
+          ensure
+            server.close
+          end
 
           collected_failures = [] of String
           while failure = (select
