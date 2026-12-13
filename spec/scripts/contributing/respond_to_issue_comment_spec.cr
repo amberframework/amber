@@ -382,3 +382,28 @@ describe "inline spans that resemble fence openers" do
     end
   end
 end
+
+describe "thematic breaks before indented fences" do
+  it "never enters a list for a divider, including through an unindented example" do
+    ["* * *", "- - -", "_ _ _", "   *  * * *", "-\t-\t-"].each do |divider|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["contributor"], list_of_label_names: ["claimed"])
+      opening = "#{divider}\n  ```text"
+      example = "#{opening}\n/release\n/recheck\npre-review result"
+      closed = "#{example}\n  ```"
+      [opening, example, closed].each do |body|
+        check_claim_handoff(connection, body, false)
+        Contributing::CommandsInComment.new(body).requests_status_check?.should be_false
+        connection.list_of_writes.should be_empty
+        connection.list_of_issue_numbers_read.should be_empty
+        connection.issues_by_number[12_u32].assigned_to?("contributor").should be_true
+        connection.issues_by_number[12_u32].has_label?("claimed").should be_true
+      end
+      check_claim_handoff(connection, "#{closed}\n/release", true)
+      connection.issue(12).list_of_assignee_logins.should be_empty
+      connection.issue(12).has_label?("claimed").should be_false
+    end
+    # Two markers still introduce a list, so a dedent really does end it.
+    Contributing::CommandsInComment.new("* *\n  ```\n/release").asks_to_release?.should be_true
+  end
+end

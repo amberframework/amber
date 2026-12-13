@@ -120,7 +120,7 @@ module Contributing
     private def release(issue_number : UInt32, holder_login : String) : Nil
       list_of_remaining_holders = begin
         @connection.release_assignee(issue_number, holder_login)
-      rescue error : GithubRequestFailed | JSON::ParseException | IO::Error
+      rescue error : UnconfirmedAssignment | GithubRequestFailed | JSON::ParseException | IO::Error
         @list_of_unconfirmed_issue_numbers << issue_number
         raise error
       end

@@ -724,3 +724,17 @@ describe "HTML comment and fence boundaries" do
     connection.list_of_issue_numbers_read.should eq [13_u32]
   end
 end
+
+describe "thematic breaks before issue examples" do
+  it "keeps a fenced issue reference and exemption out of the ownership checks" do
+    ["* * *", "- - -", "_ _ _"].each do |divider|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
+      example = "#{divider}\n  ~~~\nCloses #12\nNo issue: fix a typo\n  ~~~"
+      caller_gates(connection, example).list_of_results.map(&.passed?).should eq [false, false]
+      connection.list_of_issue_numbers_read.should be_empty
+      caller_gates(connection, "#{example}\nCloses #13").list_of_results.map(&.passed?).should eq [true, true]
+      connection.list_of_issue_numbers_read.should eq [13_u32]
+    end
+  end
+end

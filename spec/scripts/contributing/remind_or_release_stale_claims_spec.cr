@@ -1,4 +1,5 @@
 require "spec"
+require "../../../scripts/contributing/unconfirmed_assignment"
 require "../../../scripts/contributing/dry_run_github_connection"
 require "../../../scripts/contributing/refresh_linked_pull_requests"
 require "../../support/contributing/fake_github_connection"
@@ -318,5 +319,62 @@ describe "scheduled release handoff" do
         Contributing::RefreshLinkedPullRequests.issue_numbers_from_output(released)
       end
     end
+  end
+end
+
+# The repository applied the DELETE. Its first readback identifies the issue
+# but omits the assignees. Subsequent reads reflect the actual removal.
+class ContributingSpec::MissingRemovalConfirmation < ContributingSpec::FakeGithubConnection
+  getter? omitted_assignment : Bool = false
+
+  def issue(number : UInt32) : Contributing::Github::Issue
+    current = super
+    if !@omitted_assignment && current.list_of_assignee_logins.empty?
+      @omitted_assignment = true
+      return Contributing::Github::Issue.from_json(%({"number":12,"created_at":"2026-12-08T00:00:00Z","updated_at":"2026-12-08T00:00:00Z"}))
+    end
+    current
+  end
+end
+
+describe "missing assignment data after a lost removal" do
+  it "distinguishes missing assignment evidence from an explicit empty list" do
+    connection = ContributingSpec::MissingRemovalConfirmation.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
+    expect_raises(Contributing::UnconfirmedAssignment, "GitHub omitted the assignees for #12.") do
+      connection.confirmed_assignee_logins(12)
+    end
+    connection.confirmed_assignee_logins(12).should be_empty
+    connection.list_of_writes.should be_empty
+  end
+
+  it "hands off the uncertain issue and refreshes its ownership after the read recovers" do
+    connection = ContributingSpec::MissingRemovalConfirmation.new
+    original = connection_with_claim(14)
+    connection.issues_by_number[12_u32] = original.issues_by_number[12_u32]
+    connection.timeline_events_by_number[12_u32] << original.timeline_events_by_number[12_u32].first
+    connection.timeline_events_by_number[12_u32] << question_event(7)
+    connection.lose_removal_response = true
+    add_scheduled_request(connection, 12)
+    connection.issue(12).assigned_to?("holder").should be_true
+    connection.omitted_assignment?.should be_false
+    run_scheduled_handoff(connection, "12", fails: true)
+    connection.omitted_assignment?.should be_true
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("claimed").should be_true
+    connection.list_of_writes.should eq ["unassign #12 @holder"]
+    check_scheduled_writes(connection, [12_u32])
+  end
+
+  it "leaves a confirmed refusal out of the uncertain handoff" do
+    connection = connection_with_claim(14)
+    connection.timeline_events_by_number[12_u32] << question_event(7)
+    connection.ignore_removal = true
+    connection.lose_removal_response = true
+    add_scheduled_request(connection, 12)
+    run_scheduled_handoff(connection, "", fails: true)
+    connection.issue(12).assigned_to?("holder").should be_true
+    connection.issue(12).has_label?("claimed").should be_true
+    connection.list_of_statuses.should be_empty
   end
 end

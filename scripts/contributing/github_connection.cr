@@ -1,4 +1,5 @@
 require "./github_request_failed"
+require "./unconfirmed_assignment"
 require "./gate_result"
 require "./github/comment"
 require "./github/commit_comparison"
@@ -53,6 +54,10 @@ module Contributing
     # Reads an authoritative assignment list after an inconclusive write.
     def confirmed_assignee_logins(number : UInt32) : Array(String)
       issue(number).list_of_assignee_logins
+    rescue error : CheckError
+      # Missing assignee data cannot establish whether a removal succeeded.
+      # Preserve the diagnostic for the sweep and its recovery handoff.
+      raise UnconfirmedAssignment.new(error.message)
     end
 
     # Returns GitHub's confirmed remaining holders. On a lost response, read

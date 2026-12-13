@@ -130,9 +130,16 @@ module Contributing
       ""
     end
 
+    # GFM 4.1 gives a thematic break priority over a sequence of list
+    # markers. Tabs have already been expanded at four-column stops.
+    private def thematic_break?(line : String) : Bool
+      line.matches?(/\A {0,3}(?:(?:[*] *){3,}|(?:- *){3,}|(?:_ *){3,})\z/)
+    end
+
     # Records each content column and classifies the opening line too.
     private def list_item_starts_with_code?(line : String, indentation : String) : Bool
       while item = line.match(/\A( {0,3}(?:[-+*]|[0-9]{1,9}[.)]))( +|\z)(.*)\z/)
+        return false if thematic_break?(line)
         # GFM 5.2 gives a blank first line one implicit space after the
         # marker. Five or more spaces start indented code after that space.
         padding = item[2]
@@ -192,7 +199,7 @@ module Contributing
     # start a code block. Standalone HTML comments have the same boundary,
     # including when the closing delimiter is on a later line.
     private def single_line_block?(line : String) : Bool
-      @inside_comment || line.matches?(/\A(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4})* {0,3}(?:<!--|[#]{1,6}(?:[ \t]|\z)|(?:=+|-+|[*]{3,}|_{3,})[ \t]*\z)/)
+      @inside_comment || thematic_break?(line) || line.matches?(/\A(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4})* {0,3}(?:<!--|[#]{1,6}(?:[ \t]|\z)|(?:=+|-+|[*]{3,}|_{3,})[ \t]*\z)/)
     end
 
     # GFM 5.2 allows only a nonempty item numbered one to interrupt
