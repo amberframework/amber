@@ -140,6 +140,35 @@ client.close
   STDOUT.puts "#{label}_body=#{response.body}"
 end
 
+# RFC 7301 §3.2. Each client offers both protocols. Only the listener
+# and the server it feeds vary between these handshakes.
+disabled_config = Amber::Configuration::HTTP2Config.new
+disabled_config.enabled = false
+plain_server = HTTP::Server.new(TLSSpecHandler.new)
+disabled_server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, disabled_config)
+restricted_server = Amber::HTTP2::DualProtocolServer.new(TLSSpecHandler.new, Amber::Configuration::HTTP2Config.new)
+
+{"plain" => plain_server, "disabled" => disabled_server, "restricted" => restricted_server}.each do |label, listener|
+  before_binding = GC.stats.total_bytes
+  endpoint = if listener.same?(restricted_server)
+               Amber::TLS::Backend.bind_listener(listener, "127.0.0.1", 0, key_file, chain_file, false,
+                 list_of_alpn_protocols: ["http/1.1"])
+             else
+               Amber::TLS::Backend.bind_listener(listener, "127.0.0.1", 0, key_file, chain_file, false)
+             end
+  binding_bytes = GC.stats.total_bytes - before_binding
+  STDOUT.puts "#{label}_binding_bytes=#{binding_bytes}"
+  spawn(name: "tls #{label} server") { listener.listen }
+  socket = tls_client(endpoint.port, ca_file, ["h2", "http/1.1"])
+  STDOUT.puts "#{label}_listener_alpn=#{socket.alpn_protocol}"
+  socket << "GET /listener HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+  socket.flush
+  response = HTTP::Client::Response.from_io(socket)
+  STDOUT.puts "#{label}_listener_response=#{response.version} #{response.status_code} #{response.body}"
+  socket.close
+  listener.close
+end
+
 # A client that picks h2, opens its windows to the maximum, asks for 64 MiB
 # and then never reads again: the server must close it within the PING
 # timeout plus the close grace period.
@@ -171,7 +200,11 @@ end
 STDOUT.puts "stalled_connection_count=#{stalled_server.http2_connection_count}"
 STDOUT.puts "stalled_closed_after_ms=#{(Time.instant - stalled_since).total_milliseconds.to_i}"
 stalled_server.close
-stalled_socket.close rescue IO::Error
+begin
+  stalled_socket.close
+rescue IO::Error
+  # The peer or the background fiber can finish first.
+end
 
 # A client that reads a 1 MiB body at about 320 KB/s while the server
 # drains, sending a PING every 20 ms as browsers send WINDOW_UPDATEs: the
@@ -270,8 +303,16 @@ when drain_reader_done.receive
 when timeout(30.seconds)
   drain_read_error = "the client did not see the connection end within 30 s"
 end
-drain_pinger_stop.send(nil) rescue Channel::ClosedError
-drain_socket.close rescue IO::Error
+begin
+  drain_pinger_stop.send(nil)
+rescue Channel::ClosedError
+  # The peer or the background fiber can finish first.
+end
+begin
+  drain_socket.close
+rescue IO::Error
+  # The peer or the background fiber can finish first.
+end
 STDOUT.puts "tls_drain_received=#{drain_received_bytesize}"
 STDOUT.puts "tls_drain_ended=#{drain_has_ended}"
 STDOUT.puts "tls_drain_read_error=#{drain_read_error}"

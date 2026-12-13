@@ -88,6 +88,42 @@ describe "HTTP/2 over TLS" do
     outcome.value_for("http1_body").should eq "GET /plain"
   end
 
+  describe "Amber::TLS::Backend.bind_listener" do
+    context "at the boundary: the listener feeds an enabled dual-protocol server" do
+      it "negotiates h2 by default and serves HTTP/2" do
+        outcome = TLSHTTP2AppProbe.outcome
+        outcome.value_for("h2_alpn").should eq("h2"), outcome.output
+        outcome.value_for("h2_get_status").should eq("200"), outcome.output
+      end
+
+      it "honors an explicit HTTP/1.1 protocol list" do
+        outcome = TLSHTTP2AppProbe.outcome
+        bytes = outcome.value_for("restricted_binding_bytes") || fail(outcome.output)
+        bytes.to_u64.should be <= 1_048_576_u64
+        outcome.value_for("restricted_listener_alpn").should eq("http/1.1"), outcome.output
+        outcome.value_for("restricted_listener_response").should eq("HTTP/1.1 200 GET /listener"), outcome.output
+      end
+    end
+
+    context "just past the boundary: the server only speaks HTTP/1.1" do
+      it "negotiates and serves HTTP/1.1 on a plain HTTP::Server" do
+        outcome = TLSHTTP2AppProbe.outcome
+        bytes = outcome.value_for("plain_binding_bytes") || fail(outcome.output)
+        bytes.to_u64.should be <= 1_048_576_u64
+        outcome.value_for("plain_listener_alpn").should eq("http/1.1"), outcome.output
+        outcome.value_for("plain_listener_response").should eq("HTTP/1.1 200 GET /listener"), outcome.output
+      end
+
+      it "negotiates and serves HTTP/1.1 when the dual server has HTTP/2 disabled" do
+        outcome = TLSHTTP2AppProbe.outcome
+        bytes = outcome.value_for("disabled_binding_bytes") || fail(outcome.output)
+        bytes.to_u64.should be <= 1_048_576_u64
+        outcome.value_for("disabled_listener_alpn").should eq("http/1.1"), outcome.output
+        outcome.value_for("disabled_listener_response").should eq("HTTP/1.1 200 GET /listener"), outcome.output
+      end
+    end
+  end
+
   it "closes a connection whose client stopped reading within the PING timeout and the close grace" do
     outcome = TLSHTTP2AppProbe.outcome
     outcome.value_for("stalled_connection_count").should eq "0"
