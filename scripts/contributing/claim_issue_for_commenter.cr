@@ -8,10 +8,15 @@ module Contributing
   # when it lapses. When the issue is closed or someone else holds it,
   # replies with why not and changes nothing.
   class ClaimIssueForCommenter
+    # Set immediately before an ownership or claim-label write, including
+    # writes whose outcome might be unknown if GitHub stops responding.
+    getter? change_attempted : Bool = false
+
     def initialize(@issue_number : UInt32, @commenter_login : String, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     def perform : Nil
+      @change_attempted = false
       issue = @connection.issue(@issue_number)
       commenter = "@#{@commenter_login}"
 
@@ -21,7 +26,10 @@ module Contributing
       end
 
       if issue.assigned_to?(@commenter_login)
-        @connection.add_label(@issue_number, @policy.claim_label) unless issue.has_label?(@policy.claim_label)
+        unless issue.has_label?(@policy.claim_label)
+          @change_attempted = true
+          @connection.add_label(@issue_number, @policy.claim_label)
+        end
         reply("#{commenter}, you already hold this issue. Comment `/release` on a line of its own when you stop.")
         return
       end
@@ -38,7 +46,9 @@ module Contributing
         return
       end
 
+      @change_attempted = true
       unless @connection.add_assignee(@issue_number, @commenter_login)
+        @change_attempted = false
         reply("#{commenter}, GitHub did not accept you as an assignee, so the claim is not recorded. A maintainer will assign you; until then, nobody else can see the claim.")
         return
       end

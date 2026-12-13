@@ -269,7 +269,7 @@ module Contributing
 
     private def read_linked_issues(linked_issues : LinkedIssuesInDescription) : Hash(UInt32, Github::Issue?)
       issues_by_number = {} of UInt32 => Github::Issue?
-      return issues_by_number if linked_issues.links_too_many_issues?
+      return issues_by_number if linked_issues.invalid_issue_number? || linked_issues.links_too_many_issues?
       linked_issues.list_of_issue_numbers.each do |issue_number|
         issues_by_number[issue_number] = begin
           @connection.issue(issue_number)

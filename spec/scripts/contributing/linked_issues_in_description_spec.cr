@@ -6,9 +6,14 @@ private def linked_issues(body : String) : Contributing::LinkedIssuesInDescripti
 end
 
 describe Contributing::LinkedIssuesInDescription do
-  it "reads the largest UInt32 issue number, ignoring one beyond the range and a missing number" do
+  it "distinguishes a missing reference from a number outside the positive UInt32 range" do
     linked_issues("Closes #4294967295").list_of_issue_numbers.should eq [4_294_967_295_u32]
+    linked_issues("Closes #1").invalid_issue_number?.should be_false
+    linked_issues("Closes #4294967295").invalid_issue_number?.should be_false
     linked_issues("Closes #4294967296").list_of_issue_numbers.should be_empty
+    linked_issues("Closes #4294967296").invalid_issue_number?.should be_true
+    linked_issues("Closes #0").invalid_issue_number?.should be_true
+    linked_issues("Closes #").invalid_issue_number?.should be_false
     linked_issues("Closes #").list_of_issue_numbers.should be_empty
   end
 

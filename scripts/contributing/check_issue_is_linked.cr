@@ -14,6 +14,9 @@ module Contributing
     end
 
     def perform : GateResult
+      if @linked_issues.invalid_issue_number?
+        return GateResult.new(CONTEXT, GateState::Failure, LinkedIssuesInDescription::INVALID_NUMBER)
+      end
       if @linked_issues.links_too_many_issues?
         return GateResult.new(CONTEXT, GateState::Failure, "Closes more than #{LinkedIssuesInDescription::MAXIMUM_LINKED_ISSUES} issues: split the pull request, or name fewer issues.")
       end

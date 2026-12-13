@@ -190,6 +190,26 @@ describe "caller issue gates" do
     caller_gates(connection, "## Issue\nNo issue: correct a typo").list_of_results.map(&.passed?).should eq [true, true]
   end
 
+  it "requires both issue checks to reject out-of-range closing references even alongside a valid link or exemption" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    [1_u32, 4_294_967_295_u32].each do |number|
+      connection.issues_by_number[number] = ContributingSpec.build_issue(number, list_of_assignee_logins: ["alice"])
+      caller_gates(connection, "## Issue\nCloses ##{number}").list_of_results.map(&.passed?).should eq [true, true]
+    end
+    connection.list_of_issue_numbers_read.clear
+    ["0", "4294967296"].each do |invalid|
+      ["", "No issue: correct a typo", "Closes #1", "Fixes #4294967295"].each do |other|
+        gates = caller_gates(connection, "## Issue\n#{other}\nCloses ##{invalid}")
+        gates.list_of_results.map(&.context).should eq ["contributor-process/issue-linked", "contributor-process/issue-claimed"]
+        gates.list_of_results.each do |result|
+          result.state.should eq Contributing::GateState::Failure
+          result.summary.should eq "Closing references must use issue numbers from 1 to 4294967295."
+        end
+      end
+    end
+    connection.list_of_issue_numbers_read.should be_empty
+  end
+
   it "applies the selected description gate to caller PR 1 and skips the other review gates" do
     connection = ContributingSpec::FakeGithubConnection.new
     policy = Contributing::RepositoryPolicy.new("main", "claimed", "description")

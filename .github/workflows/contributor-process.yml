@@ -99,6 +99,8 @@ jobs:
         run: '"$RUNNER_TEMP/contributor_process" greet'
 
   claim-or-release:
+    outputs:
+      claim_changed: ${{ steps.respond.outputs.claim_changed }}
     name: Claim or release an issue
     if: >-
       github.event_name == 'issue_comment' && github.event.action == 'created' &&
@@ -122,6 +124,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/build-contributor-process
       - name: Claim or release
+        id: respond
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" respond-to-comment'
@@ -254,7 +257,7 @@ jobs:
     # Include failed writes because assignment and labeling are separate calls.
     if: >-
       always() && !cancelled() && github.repository != 'amberframework/amber' &&
-      (needs.claim-or-release.result != 'skipped' || needs.sweep-claims.outputs.released_issues != '' ||
+      (needs.claim-or-release.outputs.claim_changed == 'true' || needs.sweep-claims.outputs.released_issues != '' ||
        (github.event_name == 'issues' && contains(fromJSON('["assigned","unassigned","closed","reopened"]'), github.event.action)))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -287,7 +290,7 @@ jobs:
     if: >-
       always() && !cancelled() && github.repository != 'amberframework/amber' && inputs.project_number != 'none' &&
       (github.event_name == 'issues' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
-       needs.claim-or-release.result == 'success' || needs.check-gates.result == 'success' ||
+       needs.claim-or-release.outputs.claim_changed == 'true' || needs.check-gates.result == 'success' ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
         github.event.workflow_run.path == '.github/workflows/contributor-process-pull-request.yml'))
     runs-on: ubuntu-24.04

@@ -8,10 +8,15 @@ module Contributing
   # `claimed` label, and replies that the issue is open to anyone. Anyone
   # else gets a reply naming who may release it.
   class ReleaseIssueForCommenter
+    # Set immediately before an ownership or claim-label write, including
+    # writes whose outcome might be unknown if GitHub stops responding.
+    getter? change_attempted : Bool = false
+
     def initialize(@issue_number : UInt32, @commenter_login : String, @commenter_is_a_maintainer : Bool, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     def perform : Nil
+      @change_attempted = false
       issue = @connection.issue(@issue_number)
       commenter = "@#{@commenter_login}"
       list_of_holders = issue.list_of_assignee_logins
@@ -32,6 +37,7 @@ module Contributing
           return
         end
 
+      @change_attempted = true
       list_of_remaining_holders = list_of_holders
       list_of_released_logins.each do |login|
         list_of_remaining_holders = @connection.release_assignee(@issue_number, login)

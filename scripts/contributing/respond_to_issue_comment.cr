@@ -11,6 +11,10 @@ module Contributing
   # comments on pull requests, are left alone (`/recheck` on a pull request
   # is the statuses job's).
   class RespondToIssueComment
+    # Set immediately before an ownership or claim-label write, including
+    # writes whose outcome might be unknown if GitHub stops responding.
+    getter? change_attempted : Bool = false
+
     def initialize(
       @issue_number : UInt32,
       @thread_is_a_pull_request : Bool,
@@ -23,18 +27,33 @@ module Contributing
     end
 
     def perform : Nil
+      @change_attempted = false
       if @comment.user.bot? || @thread_is_a_pull_request
         @output.puts "Comment #{@comment.id} is from a bot or on a pull request; nothing to do."
         return
       end
       commands = CommandsInComment.new(@comment.body)
-      if commands.asks_to_claim?
-        ClaimIssueForCommenter.new(@issue_number, @comment.user.login, @connection, @output, @policy).perform
-      elsif commands.asks_to_release?
-        ReleaseIssueForCommenter.new(@issue_number, @comment.user.login, @listed_maintainers.includes?(@comment.user.login), @connection, @output, @policy).perform
-      else
-        @output.puts "Comment #{@comment.id} holds no /claim or /release line."
+      operation = if commands.asks_to_claim?
+                    ClaimIssueForCommenter.new(@issue_number, @comment.user.login, @connection, @output, @policy)
+                  elsif commands.asks_to_release?
+                    ReleaseIssueForCommenter.new(@issue_number, @comment.user.login, @listed_maintainers.includes?(@comment.user.login), @connection, @output, @policy)
+                  else
+                    @output.puts "Comment #{@comment.id} holds no /claim or /release line."
+                    return
+                  end
+      begin
+        operation.perform
+      ensure
+        @change_attempted = operation.change_attempted?
       end
+    end
+
+    # Writes the dispatcher outcome for the status and project jobs. The
+    # ensure preserves recovery if only part of a claim operation completed.
+    def perform_and_record(output_path : String) : Nil
+      perform
+    ensure
+      File.write(output_path, "claim_changed=#{change_attempted?}\n", mode: "a")
     end
   end
 end

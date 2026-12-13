@@ -12,6 +12,11 @@ module Contributing
     # and the repository's token has a fixed number of them an hour.
     MAXIMUM_LINKED_ISSUES = 10
 
+    INVALID_NUMBER = "Closing references must use issue numbers from 1 to 4294967295."
+
+    # Distinguishes an out-of-range reference from a description with no link.
+    getter? invalid_issue_number : Bool = false
+
     # The issues found, each once. Reading stops one past
     # MAXIMUM_LINKED_ISSUES, which is enough to know there are too many.
     getter list_of_issue_numbers : Array(UInt32) = [] of UInt32
@@ -29,9 +34,12 @@ module Contributing
       text = description.text_without_comments
       text.scan(closing_reference) do |match|
         break if links_too_many_issues?
-        if issue_number = match[1].to_u32?
-          @list_of_issue_numbers << issue_number unless @list_of_issue_numbers.includes?(issue_number)
+        issue_number = match[1].to_u32?
+        unless issue_number && issue_number > 0
+          @invalid_issue_number = true
+          break
         end
+        @list_of_issue_numbers << issue_number unless @list_of_issue_numbers.includes?(issue_number)
       end
       text.each_line(chomp: true) do |line|
         stripped_line = line.strip.lchop('-').strip

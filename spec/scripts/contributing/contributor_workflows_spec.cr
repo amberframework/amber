@@ -167,10 +167,15 @@ describe "contributor-process workflows" do
   it "refreshes issue statuses after claims, sweeps and manual changes" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
     job = text.partition("  refresh-claims:\n")[2].partition("  sync-project:\n")[0]
+    text.should contain "claim_changed: ${{ steps.respond.outputs.claim_changed }}"
+    text.should contain "id: respond"
+    text.should_not contain "needs.claim-or-release.result"
+    project = text.partition("  sync-project:\n")[2]
+    project.should contain "needs.claim-or-release.outputs.claim_changed == 'true'"
     text.should contain "released_issues: ${{ steps.sweep.outputs.released_issues }}"
     job.should contain "RELEASED_ISSUES: ${{ needs.sweep-claims.outputs.released_issues }}"
     job.should contain "needs: [claim-or-release, sweep-claims]"
-    job.should contain "needs.claim-or-release.result != 'skipped' || needs.sweep-claims.outputs.released_issues != ''"
+    job.should contain "needs.claim-or-release.outputs.claim_changed == 'true' || needs.sweep-claims.outputs.released_issues != ''"
     job.should contain %(["assigned","unassigned","closed","reopened"])
     job.should contain "statuses: write"
     job.should contain "issues: read"

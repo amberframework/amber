@@ -102,7 +102,12 @@ when "respond-to-comment"
   comment = event.comment
   abort "respond-to-comment needs an issue_comment event" unless issue && comment
   listed_maintainers = Contributing::ListedMaintainers.new(policy.read(directory, "MAINTAINERS.md", false))
-  Contributing::RespondToIssueComment.new(issue.number, issue.thread_of_a_pull_request?, comment, listed_maintainers, connection, STDOUT, policy).perform
+  response = Contributing::RespondToIssueComment.new(issue.number, issue.thread_of_a_pull_request?, comment, listed_maintainers, connection, STDOUT, policy)
+  if output_path = ENV["GITHUB_OUTPUT"]?
+    response.perform_and_record(output_path)
+  else
+    response.perform
+  end
 when "check-gates"
   pull_request_number = pull_request_number_option
   pull_request_number = event.pull_request.try(&.number) || event.issue.try(&.number) || 0_u32 if pull_request_number == 0

@@ -51,3 +51,47 @@ describe Contributing::RespondToIssueComment do
     connection.issues_by_number[12_u32].assigned_to?("holder").should be_true
   end
 end
+
+private def check_claim_handoff(connection : ContributingSpec::FakeGithubConnection, body : String, expected : Bool, login : String = "contributor", fails : Bool = false) : Nil
+  comment = ContributingSpec.build_comment(body, author_login: login)
+  dispatcher = Contributing::RespondToIssueComment.new(12, false, comment, Contributing::ListedMaintainers.new(""), connection, IO::Memory.new)
+  File.tempfile("claim-handoff") do |file|
+    if fails
+      expect_raises(Contributing::CheckError, "GitHub still lists @contributor on #12.") { dispatcher.perform_and_record(file.path) }
+    else
+      dispatcher.perform_and_record(file.path)
+    end
+    File.read(file.path).should eq "claim_changed=#{expected}\n"
+  ensure
+    file.delete
+  end
+end
+
+describe "claim job output" do
+  it "keeps prose, quotes, fences and missing commands out of both downstream jobs" do
+    connection = open_issue_connection
+    ["", "How do I /claim this?", "> /claim", "```text\n/release\n```", "/claiming"].each do |body|
+      check_claim_handoff(connection, body, false)
+    end
+    connection.list_of_writes.should be_empty
+  end
+
+  it "selects real changes, label repair and uncertain writes while ignoring repeats and refusals" do
+    connection = open_issue_connection
+    check_claim_handoff(connection, "/claim", true)
+    connection.issue(12).list_of_assignee_logins.should eq ["contributor"]
+    check_claim_handoff(connection, "/claim", false)
+    check_claim_handoff(connection, "/release", false, "other")
+    check_claim_handoff(connection, "/claim", false, "other")
+    connection.remove_label(12, "claimed")
+    check_claim_handoff(connection, "/claim", true)
+    connection.issue(12).has_label?("claimed").should be_true
+    connection.ignore_removal = true
+    check_claim_handoff(connection, "/release", true, fails: true)
+    connection.issue(12).assigned_to?("contributor").should be_true
+    connection.ignore_removal = false
+    check_claim_handoff(connection, "/release", true)
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    check_claim_handoff(connection, "/release", false)
+  end
+end
