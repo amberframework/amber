@@ -2,6 +2,43 @@ require "../../spec_helper"
 
 module Amber::Configuration
   describe SecurityHeadersConfig do
+    describe "#frame_options=" do
+      context "at the boundary: RFC 7034 section 2.1 framing policies" do
+        it "defaults to DENY, emits SAMEORIGIN and omits an empty setting" do
+          config = SecurityHeadersConfig.new
+          config.list_of_headers.should contain({"X-Frame-Options", "DENY"})
+          config.frame_options = "SAMEORIGIN"
+          config.list_of_headers.should contain({"X-Frame-Options", "SAMEORIGIN"})
+          config.frame_options = ""
+          config.list_of_headers.map(&.first).should_not contain("X-Frame-Options")
+          SecurityHeadersConfig.from_yaml(%(frame_options: "deny")).frame_options.should eq "deny"
+        end
+      end
+
+      context "just past the boundary: unknown or incomplete policies" do
+        it "refuses ALLOWALL and keeps the last accepted setting" do
+          config = SecurityHeadersConfig.new
+          config.frame_options = "SAMEORIGIN"
+          ["ALLOWALL", "DEN", "SAMEORIGINX", " ", "DENY, SAMEORIGIN", "ALLOW-FROM"].each do |value|
+            failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+              config.frame_options = value
+            end
+            failure.message.should eq "security_headers.frame_options must be DENY, SAMEORIGIN or empty"
+            config.frame_options.should eq "SAMEORIGIN"
+          end
+          config.frame_options = "DENY"
+          config.frame_options.should eq "DENY"
+        end
+
+        it "reports the exact setting when YAML supplies an unknown policy" do
+          failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+            SecurityHeadersConfig.from_yaml(%(frame_options: "ALLOWALL"))
+          end
+          failure.message.should eq "Configuration errors:\n  - security_headers.frame_options must be DENY, SAMEORIGIN or empty"
+        end
+      end
+    end
+
     describe "defaults" do
       it "has secure default values" do
         config = SecurityHeadersConfig.new
