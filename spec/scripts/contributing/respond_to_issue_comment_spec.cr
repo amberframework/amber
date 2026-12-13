@@ -154,3 +154,25 @@ describe "commands across Markdown lines" do
     connection.issue(12).has_label?("claimed").should be_true
   end
 end
+
+describe "indented lines inside a quoted paragraph" do
+  it "leaves ownership and rechecks alone until the blank line closes the quotation" do
+    lead = "> To give this issue back:\n    - use this command\n"
+    connection = open_issue_connection
+    check_claim_handoff(connection, "#{lead}/claim", false)
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.list_of_writes.should be_empty
+    check_claim_handoff(connection, "#{lead}\n/claim", true)
+    connection.issue(12).assigned_to?("contributor").should be_true
+    connection.list_of_writes.clear
+    check_claim_handoff(connection, "#{lead}/release", false)
+    connection.list_of_writes.should be_empty
+    connection.issue(12).assigned_to?("contributor").should be_true
+    connection.issue(12).has_label?("claimed").should be_true
+    Contributing::CommandsInComment.new("#{lead}/recheck").requests_status_check?.should be_false
+    Contributing::CommandsInComment.new("#{lead}\n/recheck").requests_status_check?.should be_true
+    check_claim_handoff(connection, "#{lead}\n/release", true)
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("claimed").should be_false
+  end
+end

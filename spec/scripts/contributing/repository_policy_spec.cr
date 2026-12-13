@@ -395,6 +395,7 @@ describe "prose boundaries across physical lines" do
       "Example `first line\nCloses #12\nNo issue: correct a typo\nlast line`.",
       "Example ``first\n`\nCloses #12\nlast``",
       "> An example\nCloses #12\nNo issue: correct a typo",
+      "> An example\n    - use this reference\nCloses #12\nNo issue: correct a typo",
     ].each do |example|
       connection = ContributingSpec::FakeGithubConnection.new
       connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13, list_of_assignee_logins: ["alice"])
@@ -412,6 +413,37 @@ describe "prose boundaries across physical lines" do
     ["Closes #12", "An unmatched ` marker\nCloses #12", "An unmatched `\n\nCloses #12\n`"].each do |body|
       description = Contributing::PullRequestDescription.new(body)
       Contributing::LinkedIssuesInDescription.new(description, "example/caller").list_of_issue_numbers.should eq [12_u32]
+    end
+  end
+end
+
+describe "allowance between verifying and publishing a group" do
+  it "refuses one request short and publishes at the exact budget for one through four PRs" do
+    [
+      {1_u32, 14_u32, "1"}, {2_u32, 24_u32, "1, 2"},
+      {3_u32, 34_u32, "1, 2, 3"}, {4_u32, 4_u32, "1, 2, 3, 4"},
+    ].each do |count, budget, affected|
+      connection = ContributingSpec::FakeGithubConnection.new
+      connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"])
+      (1_u32..count).each { |number| add_caller_request(connection, number, 12, "shared") }
+      output = IO::Memory.new
+      connection.remaining_allowance_by_pull_request[count] = budget - 1_u32
+      expect_raises(Contributing::CheckError, "Refresh failed for pull requests #{affected}. Comment /recheck on each after recovery.") do
+        refresh_caller(connection, [12_u32], output)
+      end
+      output.to_s.should contain "Fewer than #{budget} requests remain to publish this head."
+      connection.list_of_issue_numbers_read.should be_empty
+      connection.list_of_statuses.should be_empty
+      connection.remaining_requests = 37_u32
+      connection.remaining_allowance_by_pull_request[count] = budget
+      refresh_caller(connection, [12_u32])
+      connection.list_of_statuses.size.should eq 4
+      if count == 4
+        connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
+        connection.list_of_statuses.last[1].summary.should contain "More than 3 open pull requests"
+      else
+        connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+      end
     end
   end
 end

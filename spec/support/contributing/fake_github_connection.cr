@@ -10,6 +10,7 @@ module ContributingSpec
     property remaining_requests : UInt32 = 1_000_u32
     getter list_of_branches_read = [] of String
     getter list_of_pull_requests_read = [] of UInt32
+    getter remaining_allowance_by_pull_request = {} of UInt32 => UInt32
 
     getter issues_by_number = {} of UInt32 => Contributing::Github::Issue
     getter comments_by_number = Hash(UInt32, Array(Contributing::Github::Comment)).new { |hash, key| hash[key] = [] of Contributing::Github::Comment }
@@ -60,6 +61,9 @@ module ContributingSpec
 
     def pull_request(number : UInt32) : Contributing::Github::PullRequest
       list_of_pull_requests_read << number
+      if remaining = remaining_allowance_by_pull_request[number]?
+        self.remaining_requests = remaining
+      end
       pull_requests_by_number[number]? || raise Contributing::GithubRequestFailed.new(404, "GET pull request #{number} answered 404")
     end
 

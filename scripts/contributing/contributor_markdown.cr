@@ -19,7 +19,7 @@ module Contributing
         boundary = line.blank? || line.matches?(/\A(?: {4}| {0,3}(?:[>\t]|`{3,}|~{3,}|[#]{1,6}[ \t]|(?:[-+*]|[0-9]{1,9}[.)])[ \t]+))/)
         if boundary
           flush_paragraph(paragraph)
-          quoted_paragraph = false
+          quoted_paragraph = continues_quote?(line, quoted_paragraph)
         end
         if inside_fence?(line)
           # Delimiters and their contents stay visible but are never commands.
@@ -71,6 +71,11 @@ module Contributing
     # Returns the prose in which closing references and exemptions count.
     def actionable_text : String
       @list_of_prose.join('\n')
+    end
+
+    # An indented continuation cannot interrupt a quoted paragraph.
+    private def continues_quote?(line : String, quoted_paragraph : Bool) : Bool
+      quoted_paragraph && !line.blank? && line.matches?(/\A(?: {4}| {0,3}\t)/)
     end
 
     private def inside_fence?(line : String) : Bool

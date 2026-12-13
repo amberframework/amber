@@ -58,29 +58,80 @@ module Contributing
     end
 
     private def refresh_groups(list_of_failures : Array(UInt32), list_of_moves : Array(Github::PullRequest), &affected : Github::PullRequest -> Bool) : Nil
-      issue_policy = RepositoryPolicy.new(@policy.branch, @policy.claim_label, "none")
-      list_of_open_requests = @connection.list_of_open_pull_requests_to(@policy.branch)
-      list_of_open_requests.group_by(&.head.sha).each_value do |requests|
+      by_head = @connection.list_of_open_pull_requests_to(@policy.branch).group_by(&.head.sha)
+      list_of_ready_groups = [] of Array(Github::PullRequest)
+      by_head.each_value do |requests|
         request = requests.find { |candidate| affected.call(candidate) }
         next unless request
-        needed = case requests.size
-                 when 2 then 36_u8
-                 when 3 then 37_u8
-                 else        REQUESTS_PER_HEAD
-                 end
-        if @connection.remaining_requests < needed
-          @output.puts "##{request.number}: fewer than #{needed} API requests remain."
-          requests.each { |sibling| list_of_failures << sibling.number }
-          next
-        end
-        begin
-          gates = CheckPullRequestGates.from_policy(issue_policy, @directory, request.number, request, @repository, @connection, @run_url, @output)
-          list_of_moves.concat(requests) unless gates.refresh_current_head?(requests)
-        rescue error : CheckError | JSON::ParseException | IO::Error
-          @output.puts "##{request.number}: #{error.message}"
-          requests.each { |sibling| list_of_failures << sibling.number }
+        verified = verify_group(request, requests, list_of_moves, list_of_failures)
+        list_of_ready_groups << verified unless verified.empty?
+      end
+
+      # A later live read may reveal a new member of an earlier group.
+      # Keep both ends of every move for retry before publishing any result.
+      changed_heads = list_of_moves.map(&.head.sha).uniq!
+      changed_heads.each do |head|
+        if group = by_head[head]?
+          list_of_moves.concat(group)
         end
       end
+      list_of_ready_groups.each do |verified|
+        head = verified.first.head.sha
+        next if changed_heads.includes?(head)
+        publish_group(verified, by_head[head], list_of_failures)
+      end
+    end
+
+    private def verify_group(request : Github::PullRequest, requests : Array(Github::PullRequest), list_of_moves : Array(Github::PullRequest), list_of_failures : Array(UInt32)) : Array(Github::PullRequest)
+      needed = case requests.size
+               when 2 then 36_u8
+               when 3 then 37_u8
+               else        REQUESTS_PER_HEAD
+               end
+      if @connection.remaining_requests < needed
+        @output.puts "##{request.number}: fewer than #{needed} API requests remain."
+        requests.each { |sibling| list_of_failures << sibling.number }
+        return [] of Github::PullRequest
+      end
+
+      # Four distinct live members already require a shared-head refusal.
+      ordered = [request] + requests.reject { |sibling| sibling.number == request.number }
+      verified = [] of Github::PullRequest
+      ordered.first(CheckPullRequestGates::MAXIMUM_PULL_REQUESTS_ON_ONE_HEAD + 1).each do |candidate|
+        current = @connection.pull_request(candidate.number)
+        unless current.state == "open" && current.base.ref == @policy.branch && current.head.sha == candidate.head.sha
+          list_of_moves.concat(requests)
+          list_of_moves << current if current.state == "open" && current.base.ref == @policy.branch
+          return [] of Github::PullRequest
+        end
+        verified << current
+      end
+      verified
+    rescue error : CheckError | JSON::ParseException | IO::Error
+      @output.puts "##{request.number}: #{error.message}"
+      requests.each { |sibling| list_of_failures << sibling.number }
+      [] of Github::PullRequest
+    end
+
+    private def publish_group(verified : Array(Github::PullRequest), original : Array(Github::PullRequest), list_of_failures : Array(UInt32)) : Nil
+      request = verified.first
+      # Other live reads and previous writes may have consumed the allowance.
+      # Four writes plus at most ten reads per PR, or four refusal writes.
+      needed = case verified.size
+               when 1 then 14_u8
+               when 2 then 24_u8
+               when 3 then 34_u8
+               else        4_u8
+               end
+      if @connection.remaining_requests < needed
+        raise CheckError.new("Fewer than #{needed} requests remain to publish this head.")
+      end
+      issue_policy = RepositoryPolicy.new(@policy.branch, @policy.claim_label, "none")
+      gates = CheckPullRequestGates.from_policy(issue_policy, @directory, request.number, request, @repository, @connection, @run_url, @output)
+      gates.refresh_verified_head(verified)
+    rescue error : CheckError | JSON::ParseException | IO::Error
+      @output.puts "##{original.first.number}: #{error.message}"
+      original.each { |sibling| list_of_failures << sibling.number }
     end
   end
 end

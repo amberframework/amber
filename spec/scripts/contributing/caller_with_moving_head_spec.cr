@@ -174,3 +174,59 @@ describe "refresh during a change of head" do
     end
   end
 end
+
+private def converging_heads(order : Array(UInt32)) : ContributingSpec::CallerWithMovingHead
+  connection = ContributingSpec::CallerWithMovingHead.new("destination")
+  connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["bob"])
+  order.each do |number|
+    connection.pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
+      number: number,
+      user: Contributing::Github::User.new(number == 1 ? "alice" : "bob"),
+      head: Contributing::Github::CommitRef.new("work", number == 1 ? "original" : "destination"),
+      base: Contributing::Github::CommitRef.new("main", "base"),
+      body: "Closes #12",
+    )
+  end
+  connection
+end
+
+describe "a PR joining another affected commit" do
+  it "waits for both authors before writing the destination in either listing order" do
+    [[1_u32, 2_u32], [2_u32, 1_u32]].each do |order|
+      connection = converging_heads(order)
+      connection.list_of_statuses.should be_empty
+      refresh_moving_head(connection)
+      connection.list_of_branches_read.should eq ["main", "main"]
+      connection.list_of_statuses.map(&.[0]).should eq ["destination", "destination", "destination", "destination"]
+      connection.list_of_statuses.map(&.[1].state).should eq [
+        Contributing::GateState::Pending, Contributing::GateState::Pending,
+        Contributing::GateState::Success, Contributing::GateState::Failure,
+      ]
+      connection.list_of_statuses.last[1].context.should eq "contributor-process/issue-claimed"
+    end
+  end
+
+  it "reports both numbers without publishing a stale pass when the replacement listing fails" do
+    connection = converging_heads([2_u32, 1_u32])
+    connection.fail_second_listing = true
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2. Comment /recheck on each after recovery.") do
+      refresh_moving_head(connection)
+    end
+    connection.list_of_statuses.should be_empty
+    connection.fail_second_listing = false
+    refresh_moving_head(connection)
+    connection.list_of_statuses.size.should eq 4
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
+  end
+
+  it "preserves the destination in the recovery list when the two live reads exhaust the retry allowance" do
+    connection = converging_heads([1_u32, 2_u32])
+    connection.remaining_requests = 38_u32
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2. Comment /recheck on each after recovery.") do
+      refresh_moving_head(connection)
+    end
+    connection.remaining_requests.should eq 35_u32
+    connection.list_of_branches_read.should eq ["main"]
+    connection.list_of_statuses.should be_empty
+  end
+end
