@@ -8,7 +8,7 @@ module Contributing
   # when it lapses. When the issue is closed or someone else holds it,
   # replies with why not and changes nothing.
   class ClaimIssueForCommenter
-    def initialize(@issue_number : Int32, @commenter_login : String, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
+    def initialize(@issue_number : UInt32, @commenter_login : String, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     def perform : Nil

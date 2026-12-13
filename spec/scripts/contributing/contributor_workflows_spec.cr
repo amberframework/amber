@@ -151,6 +151,17 @@ describe "contributor-process workflows" do
 
   it "lets a running job finish, so later events cannot keep canceling the gates" do
     ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").should_not contain "cancel-in-progress: true"
-    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 5
+    ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml").scan("cancel-in-progress: false").size.should eq 6
+  end
+
+  it "refreshes issue statuses after claims, sweeps and manual changes" do
+    text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
+    job = text.partition("  refresh-claims:\n")[2].partition("  sync-project:\n")[0]
+    job.should contain "needs: [claim-or-release, sweep-claims]"
+    job.should contain "needs.claim-or-release.result != 'skipped' || needs.sweep-claims.result != 'skipped'"
+    job.should contain %(["assigned","unassigned","closed","reopened"])
+    job.should contain "statuses: write"
+    job.should contain "issues: read"
+    ContributorWorkflowsSpec.list_of_run_scripts(job).should eq [%('"$RUNNER_TEMP/contributor_process" refresh-claims')]
   end
 end

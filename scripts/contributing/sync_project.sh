@@ -11,6 +11,7 @@ esac
 : "${CONTRIBUTOR_BRANCH:?A default branch is required.}"
 : "${CONTRIBUTOR_CLAIM_LABEL:?A claim label is required for board updates.}"
 : "${GITHUB_REPOSITORY:?A repository is required.}"
+"$RUNNER_TEMP/contributor_process" validate-policy
 directory=$(dirname "$0")
 query='query($owner:String!, $number:Int!, $endCursor:String) {
   repositoryOwner(login:$owner) {

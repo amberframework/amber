@@ -241,6 +241,38 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/contributor_process" sweep-claims'
 
+  refresh-claims:
+    name: Recheck linked pull requests after ownership changes
+    needs: [claim-or-release, sweep-claims]
+    # An assignment made by GITHUB_TOKEN does not start another workflow.
+    # Include failed writes because assignment and labeling are separate calls.
+    if: >-
+      always() && !cancelled() && github.repository != 'amberframework/amber' &&
+      (needs.claim-or-release.result != 'skipped' || needs.sweep-claims.result != 'skipped' ||
+       (github.event_name == 'issues' && contains(fromJSON('["assigned","unassigned","closed","reopened"]'), github.event.action)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: contributor-process-refresh-${{ github.event.issue.number || 'sweep' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Check out the trusted contributor program
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: amberframework/amber
+          ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
+          persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
+      - name: Refresh issue statuses
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/contributor_process" refresh-claims'
+
   sync-project:
     name: Refresh the calling repository's issue cards
     needs: [greet-issue, claim-or-release, check-gates, set-statuses-from-pull-request-run, sweep-claims]
@@ -264,6 +296,7 @@ jobs:
           repository: amberframework/amber
           ref: ${{ github.repository == 'amberframework/amber' && 'v2-dev' || fromJSON(toJSON(job)).workflow_sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
+      - uses: ./.github/actions/build-contributor-process
       - name: Reconcile the project with current assignments and pull requests
         env:
           PROJECT_NUMBER: ${{ inputs.project_number }}

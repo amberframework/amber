@@ -5,12 +5,12 @@ require "../../../scripts/contributing/check_recorded_results_belong_to_run"
 # The run GitHub reports, and the pull request it ran for: #1852 from the
 # fork newcomer/amber, branch fix/12-a-fix, at head aaaa...
 private RUN_HEAD_SHA     = "a" * 40
-private PULL_REQUEST     = 1852
+private PULL_REQUEST     = 1852_u32
 private FORK_REPOSITORY  = "newcomer/amber"
 private FORK_BRANCH      = "fix/12-a-fix"
 private DESCRIPTION_SIZE = Contributing::GateResult::STATUS_DESCRIPTION_LIMIT
 
-private def workflow_run(event : String = "pull_request", head_sha : String = RUN_HEAD_SHA, list_of_linked_numbers : Array(Int32) = [] of Int32) : Contributing::Github::WorkflowRun
+private def workflow_run(event : String = "pull_request", head_sha : String = RUN_HEAD_SHA, list_of_linked_numbers : Array(UInt32) = [] of UInt32) : Contributing::Github::WorkflowRun
   Contributing::Github::WorkflowRun.new(
     id: 7_i64,
     event: event,
@@ -44,7 +44,7 @@ private def five_statuses(description : String = "Every section is filled in.") 
 end
 
 private def recorded_text(
-  pull_request_number : Int32 = PULL_REQUEST,
+  pull_request_number : UInt32 = PULL_REQUEST,
   head_sha : String = RUN_HEAD_SHA,
   event_action : String = "opened",
   statuses : Array(Contributing::RecordedGateResults::RecordedStatus) = five_statuses,
@@ -139,9 +139,18 @@ describe Contributing::CheckRecordedResultsBelongToRun do
 
   it "accepts pull request number 1 and refuses 0" do
     connection = connection_with_pull_request
-    connection.pull_requests_by_number[1] = connection.pull_requests_by_number[PULL_REQUEST]
+    connection.pull_requests_by_number[1_u32] = connection.pull_requests_by_number[PULL_REQUEST]
     check(recorded_text(pull_request_number: 1), connection: connection).perform.pull_request_number.should eq 1
     refusal_of(recorded_text(pull_request_number: 0)).should eq "Refused the recorded results of run 7: pull request number 0 is not positive."
+  end
+
+  it "accepts the largest UInt32 pull request number and refuses one more before reading GitHub" do
+    connection = connection_with_pull_request
+    maximum = 4_294_967_295_u32
+    connection.pull_requests_by_number[maximum] = connection.pull_requests_by_number[PULL_REQUEST]
+    record = recorded_text(pull_request_number: maximum)
+    check(record, connection: connection).perform.pull_request_number.should eq maximum
+    refusal_of(record.sub("4294967295", "4294967296")).should start_with "Refused the recorded results of run 7: the recorded results are not the expected JSON:"
   end
 
   it "refuses a head that is not a full lowercase commit SHA" do
@@ -157,7 +166,7 @@ describe Contributing::CheckRecordedResultsBelongToRun do
   end
 
   it "refuses a pull request GitHub does not link to the run when it links others" do
-    refusal_of(recorded_text, workflow_run(list_of_linked_numbers: [1700])).should eq "Refused the recorded results of run 7: pull request #1852 is not among the pull requests GitHub links to the run."
+    refusal_of(recorded_text, workflow_run(list_of_linked_numbers: [1700_u32])).should eq "Refused the recorded results of run 7: pull request #1852 is not among the pull requests GitHub links to the run."
   end
 
   it "refuses a pull request whose head is in another repository than the run's" do

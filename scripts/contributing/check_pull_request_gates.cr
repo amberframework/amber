@@ -48,7 +48,7 @@ module Contributing
     # The newest issue or pull request number when the process landed. Work
     # opened up to it passes the checks below, so it does not turn red for
     # steps that did not exist when it was opened.
-    NEWEST_NUMBER_BEFORE_THE_PROCESS = 1630
+    NEWEST_NUMBER_BEFORE_THE_PROCESS = 1630_u32
 
     LIST_OF_CONTEXTS_EARLIER_WORK_PASSES = {
       CheckDescriptionHasEverySection::CONTEXT,
@@ -61,8 +61,26 @@ module Contributing
 
     getter list_of_results : Array(GateResult) = [] of GateResult
 
+    # Loads the selected checks from the calling repository's policy directory.
+    def self.from_policy(policy : RepositoryPolicy, directory : String, pull_request_number : UInt32, pull_request_in_event : Github::PullRequest?, repository : String, connection : GithubConnection, run_url : String, summary : IO) : CheckPullRequestGates
+      CheckPullRequestGates.new(
+        pull_request_number: pull_request_number,
+        repository: repository,
+        connection: connection,
+        policy: policy,
+        template_text: policy.read(directory, ".github/pull_request_template.md", policy.description?),
+        rule_data_text: policy.read(directory, "docs/contributing/review_rules.yml", policy.description? || policy.author_gate?),
+        security_policy_text: policy.read(directory, "SECURITY.md", policy.approval? || policy.author_gate?),
+        maintainers_text: policy.read(directory, "MAINTAINERS.md", policy.approval? || policy.author_gate?),
+        run_url: run_url,
+        sets_statuses: true,
+        output: summary,
+        pull_request_in_event: pull_request_in_event,
+      )
+    end
+
     def initialize(
-      @pull_request_number : Int32,
+      @pull_request_number : UInt32,
       @repository : String,
       @connection : GithubConnection,
       @template_text : String,
@@ -87,12 +105,6 @@ module Contributing
       head_sha = pull_request.head.sha
       mark_every_status_pending(head_sha) unless head_sha == head_sha_marked_pending
 
-      rules_version = 0
-      if @policy.description? || @policy.author_gate?
-        version = RulesVersionInRuleData.new(@rule_data_text).rules_version
-        raise CheckError.new("docs/contributing/review_rules.yml has no top-level rules_version line") unless version
-        rules_version = version
-      end
       list_of_others_on_this_head = @connection.list_of_open_pull_requests_to(@policy.branch).select do |other|
         other.number != pull_request.number && other.head.sha == head_sha
       end
@@ -105,9 +117,9 @@ module Contributing
                      else
                        Github::CommitComparison.new([] of Github::ChangedFile)
                      end
-        @list_of_results = judge(pull_request, comparison, rules_version)
+        @list_of_results = judge(pull_request, comparison)
         list_of_others_on_this_head.each do |other|
-          list_of_other_results = judge(other, comparison, rules_version)
+          list_of_other_results = judge(other, comparison)
           @list_of_results = @list_of_results.map_with_index do |result, index|
             result_both_agree_on(result, other.number, list_of_other_results[index])
           end
@@ -133,8 +145,13 @@ module Contributing
       end.to_a
     end
 
+    private def rules_version : UInt32
+      RulesVersionInRuleData.new(@rule_data_text).rules_version ||
+        raise CheckError.new("docs/contributing/review_rules.yml has no top-level rules_version line")
+    end
+
     # Returns the enabled results for *pull_request*, in LIST_OF_CONTEXTS order.
-    private def judge(pull_request : Github::PullRequest, comparison : Github::CommitComparison, rules_version : Int32) : Array(GateResult)
+    private def judge(pull_request : Github::PullRequest, comparison : Github::CommitComparison) : Array(GateResult)
       author_login = pull_request.user.login
       head_sha = pull_request.head.sha
       description = PullRequestDescription.new(pull_request.description)
@@ -191,7 +208,7 @@ module Contributing
       list_of_paths.all? { |path| path.downcase.ends_with?(".md") && !always_reviewed_paths.covers?(path) }
     end
 
-    private def result_both_agree_on(result : GateResult, other_number : Int32, other_result : GateResult) : GateResult
+    private def result_both_agree_on(result : GateResult, other_number : UInt32, other_result : GateResult) : GateResult
       return result if !result.passed? || other_result.passed?
       GateResult.new(result.context, GateState::Failure,
         "##{other_number} has the same head commit and fails this check. Fix or close it, or push a new commit, then `/recheck`.",
@@ -212,7 +229,7 @@ module Contributing
     # head, or nil when the event names none (a comment does not).
     private def mark_head_in_event_pending : String?
       pull_request = @pull_request_in_event
-      return nil unless pull_request && pull_request.number == @pull_request_number && judges?(pull_request)
+      return unless pull_request && pull_request.number == @pull_request_number && judges?(pull_request)
       mark_every_status_pending(pull_request.head.sha)
       pull_request.head.sha
     end
@@ -224,8 +241,8 @@ module Contributing
       end
     end
 
-    private def read_linked_issues(linked_issues : LinkedIssuesInDescription) : Hash(Int32, Github::Issue?)
-      issues_by_number = {} of Int32 => Github::Issue?
+    private def read_linked_issues(linked_issues : LinkedIssuesInDescription) : Hash(UInt32, Github::Issue?)
+      issues_by_number = {} of UInt32 => Github::Issue?
       return issues_by_number if linked_issues.links_too_many_issues?
       linked_issues.list_of_issue_numbers.each do |issue_number|
         issues_by_number[issue_number] = begin

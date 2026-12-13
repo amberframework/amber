@@ -10,7 +10,7 @@ module Contributing
     struct Issue
       include JSON::Serializable
 
-      getter number : Int32
+      getter number : UInt32
       getter title : String = ""
       getter state : String = "open"
       getter body : String? = nil
@@ -29,7 +29,7 @@ module Contributing
       getter pull_request_link : PullRequestLink? = nil
 
       def initialize(
-        @number : Int32,
+        @number : UInt32,
         @user : User,
         @created_at : Time,
         @updated_at : Time,

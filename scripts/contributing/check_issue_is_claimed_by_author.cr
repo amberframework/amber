@@ -10,7 +10,7 @@ module Contributing
   class CheckIssueIsClaimedByAuthor
     CONTEXT = "contributor-process/issue-claimed"
 
-    def initialize(@linked_issues : LinkedIssuesInDescription, @issues_by_number : Hash(Int32, Github::Issue?), @author_login : String)
+    def initialize(@linked_issues : LinkedIssuesInDescription, @issues_by_number : Hash(UInt32, Github::Issue?), @author_login : String)
     end
 
     def perform : GateResult

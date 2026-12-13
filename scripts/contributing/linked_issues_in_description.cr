@@ -14,7 +14,7 @@ module Contributing
 
     # The issues found, each once. Reading stops one past
     # MAXIMUM_LINKED_ISSUES, which is enough to know there are too many.
-    getter list_of_issue_numbers : Array(Int32) = [] of Int32
+    getter list_of_issue_numbers : Array(UInt32) = [] of UInt32
 
     # The text after "No issue:", or nil when the description has no such line.
     getter reason_for_no_issue : String? = nil
@@ -29,7 +29,7 @@ module Contributing
       text = description.text_without_comments
       text.scan(closing_reference) do |match|
         break if links_too_many_issues?
-        if issue_number = match[1].to_i?
+        if issue_number = match[1].to_u32?
           @list_of_issue_numbers << issue_number unless @list_of_issue_numbers.includes?(issue_number)
         end
       end

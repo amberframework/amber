@@ -10,7 +10,7 @@ module Contributing
   class GreetFirstTimePullRequest
     MARKER = "<!-- amber-contributor-process:pull-request-greeting -->"
 
-    def initialize(@pull_request_number : Int32, @repository : String, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
+    def initialize(@pull_request_number : UInt32, @repository : String, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     def perform : Nil

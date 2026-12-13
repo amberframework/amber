@@ -10,7 +10,7 @@ module Contributing
 
     # *issues_by_number* holds each linked number's issue, or nil when this
     # repository has none with that number (never opened, moved or deleted).
-    def initialize(@linked_issues : LinkedIssuesInDescription, @issues_by_number : Hash(Int32, Github::Issue?))
+    def initialize(@linked_issues : LinkedIssuesInDescription, @issues_by_number : Hash(UInt32, Github::Issue?))
     end
 
     def perform : GateResult

@@ -20,7 +20,7 @@ module Contributing
     # gave no usable answer for, so one bad answer neither stops the rest nor
     # goes unseen.
     def perform : Nil
-      list_of_failed_issue_numbers = [] of Int32
+      list_of_failed_issue_numbers = [] of UInt32
       @connection.list_of_open_issues_labeled(@policy.claim_label).each do |issue|
         review_claims_on(issue)
       rescue error : GithubRequestFailed | JSON::ParseException
@@ -93,7 +93,7 @@ module Contributing
       list_of_question_times.max?
     end
 
-    private def ask(issue_number : Int32, holder_login : String, last_activity : Time) : Nil
+    private def ask(issue_number : UInt32, holder_login : String, last_activity : Time) : Nil
       release_date = (@now + ClaimRules::DAYS_AFTER_THE_QUESTION.days).to_s("%F")
       @connection.add_comment(issue_number, <<-MARKDOWN)
         #{ClaimRules.question_marker(holder_login)}
@@ -102,7 +102,7 @@ module Contributing
       @output.puts "##{issue_number}: asked @#{holder_login}."
     end
 
-    private def release(issue_number : Int32, holder_login : String) : Nil
+    private def release(issue_number : UInt32, holder_login : String) : Nil
       @connection.remove_assignee(issue_number, holder_login)
       @connection.add_comment(issue_number, "Released @#{holder_login}'s claim: no answer #{ClaimRules::DAYS_AFTER_THE_QUESTION} days after the question above. This issue is open to anyone: comment `/claim` on a line of its own to take it. Any branch already pushed stays, and the next person may build on it with credit.")
       @output.puts "##{issue_number}: released @#{holder_login}."

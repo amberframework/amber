@@ -4,7 +4,7 @@ require "../../../scripts/contributing/check_issue_is_linked"
 
 private def check(body : String, issues : Array(Contributing::Github::Issue)) : Contributing::GateResult
   linked = Contributing::LinkedIssuesInDescription.new(Contributing::PullRequestDescription.new(body), "amberframework/amber")
-  issues_by_number = {} of Int32 => Contributing::Github::Issue?
+  issues_by_number = {} of UInt32 => Contributing::Github::Issue?
   linked.list_of_issue_numbers.each { |number| issues_by_number[number] = issues.find { |issue| issue.number == number } }
   Contributing::CheckIssueIsLinked.new(linked, issues_by_number).perform
 end

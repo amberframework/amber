@@ -23,7 +23,7 @@ module Contributing
       @workflow_run : Github::WorkflowRun,
       @repository : String,
       @connection : GithubConnection,
-      @build_gates : Proc(Int32, Github::PullRequest, CheckPullRequestGates),
+      @build_gates : Proc(UInt32, Github::PullRequest, CheckPullRequestGates),
       @output : IO,
       @policy : RepositoryPolicy = RepositoryPolicy.new,
     )

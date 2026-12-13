@@ -15,11 +15,11 @@ module Contributing
     def initialize(@repository : String, @token : String)
     end
 
-    def issue(number : Int32) : Github::Issue
+    def issue(number : UInt32) : Github::Issue
       Github::Issue.from_json(request("GET", "#{repository_path}/issues/#{number}").body)
     end
 
-    def list_of_comments(number : Int32) : Array(Github::Comment)
+    def list_of_comments(number : UInt32) : Array(Github::Comment)
       list_of_comments = [] of Github::Comment
       each_page("#{repository_path}/issues/#{number}/comments") do |page|
         list_of_comments.concat(Array(Github::Comment).from_json(page))
@@ -27,7 +27,7 @@ module Contributing
       list_of_comments
     end
 
-    def list_of_timeline_events(number : Int32) : Array(Github::TimelineEvent)
+    def list_of_timeline_events(number : UInt32) : Array(Github::TimelineEvent)
       list_of_events = [] of Github::TimelineEvent
       each_page("#{repository_path}/issues/#{number}/timeline") do |page|
         list_of_events.concat(Array(Github::TimelineEvent).from_json(page))
@@ -43,7 +43,7 @@ module Contributing
       list_of_issues.reject(&.thread_of_a_pull_request?)
     end
 
-    def pull_request(number : Int32) : Github::PullRequest
+    def pull_request(number : UInt32) : Github::PullRequest
       Github::PullRequest.from_json(request("GET", "#{repository_path}/pulls/#{number}").body)
     end
 
@@ -60,7 +60,7 @@ module Contributing
       Github::CommitComparison.from_json(request("GET", "#{repository_path}/compare/#{URI.encode_path_segment(branch_name)}...#{head_sha}?per_page=1").body)
     end
 
-    def list_of_reviews(number : Int32) : Array(Github::Review)
+    def list_of_reviews(number : UInt32) : Array(Github::Review)
       list_of_reviews = [] of Github::Review
       each_page("#{repository_path}/pulls/#{number}/reviews") do |page|
         list_of_reviews.concat(Array(Github::Review).from_json(page))
@@ -68,24 +68,24 @@ module Contributing
       list_of_reviews
     end
 
-    def add_comment(number : Int32, body : String) : Nil
+    def add_comment(number : UInt32, body : String) : Nil
       request("POST", "#{repository_path}/issues/#{number}/comments", {body: body}.to_json)
     end
 
-    def add_assignee(number : Int32, login : String) : Bool
+    def add_assignee(number : UInt32, login : String) : Bool
       response_body = request("POST", "#{repository_path}/issues/#{number}/assignees", {assignees: [login]}.to_json).body
       Github::Issue.from_json(response_body).assigned_to?(login)
     end
 
-    def remove_assignee(number : Int32, login : String) : Nil
+    def remove_assignee(number : UInt32, login : String) : Nil
       request("DELETE", "#{repository_path}/issues/#{number}/assignees", {assignees: [login]}.to_json)
     end
 
-    def add_label(number : Int32, label_name : String) : Nil
+    def add_label(number : UInt32, label_name : String) : Nil
       request("POST", "#{repository_path}/issues/#{number}/labels", {labels: [label_name]}.to_json)
     end
 
-    def remove_label(number : Int32, label_name : String) : Nil
+    def remove_label(number : UInt32, label_name : String) : Nil
       request("DELETE", "#{repository_path}/issues/#{number}/labels/#{URI.encode_path_segment(label_name)}")
     rescue error : GithubRequestFailed
       raise error unless error.not_found?

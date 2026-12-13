@@ -12,7 +12,7 @@ module Contributing
   # is the statuses job's).
   class RespondToIssueComment
     def initialize(
-      @issue_number : Int32,
+      @issue_number : UInt32,
       @thread_is_a_pull_request : Bool,
       @comment : Github::Comment,
       @listed_maintainers : ListedMaintainers,

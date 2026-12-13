@@ -6,6 +6,12 @@ private def linked_issues(body : String) : Contributing::LinkedIssuesInDescripti
 end
 
 describe Contributing::LinkedIssuesInDescription do
+  it "reads the largest UInt32 issue number, ignoring one beyond the range and a missing number" do
+    linked_issues("Closes #4294967295").list_of_issue_numbers.should eq [4_294_967_295_u32]
+    linked_issues("Closes #4294967296").list_of_issue_numbers.should be_empty
+    linked_issues("Closes #").list_of_issue_numbers.should be_empty
+  end
+
   it "reads Closes #N under the Issue heading" do
     linked_issues("## Issue\nCloses #1598.").list_of_issue_numbers.should eq [1598]
   end

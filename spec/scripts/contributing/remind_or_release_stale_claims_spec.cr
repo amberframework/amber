@@ -8,8 +8,8 @@ end
 
 private def connection_with_claim(claimed_days_ago : Int32) : ContributingSpec::FakeGithubConnection
   connection = ContributingSpec::FakeGithubConnection.new
-  connection.issues_by_number[12] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["holder"], list_of_label_names: ["claimed"])
-  connection.timeline_events_by_number[12] << Contributing::Github::TimelineEvent.new(
+  connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["holder"], list_of_label_names: ["claimed"])
+  connection.timeline_events_by_number[12_u32] << Contributing::Github::TimelineEvent.new(
     "assigned", created_at: now - claimed_days_ago.days, assignee: Contributing::Github::User.new("holder"))
   connection
 end
@@ -35,7 +35,7 @@ describe Contributing::RemindOrReleaseStaleClaims do
     connection = connection_with_claim(7)
     sweep(connection)
     connection.list_of_writes.should eq ["comment #12"]
-    question = connection.posted_comments_by_number[12].last
+    question = connection.posted_comments_by_number[12_u32].last
     question.should contain Contributing::ClaimRules.question_marker("holder")
     question.should contain "@holder, are you still working on this?"
     question.should contain "2026-12-15"
@@ -43,7 +43,7 @@ describe Contributing::RemindOrReleaseStaleClaims do
 
   it "counts a comment from the holder as activity" do
     connection = connection_with_claim(20)
-    connection.timeline_events_by_number[12] << Contributing::Github::TimelineEvent.new(
+    connection.timeline_events_by_number[12_u32] << Contributing::Github::TimelineEvent.new(
       "commented", created_at: now - 2.days, user: Contributing::Github::User.new("holder"), body: "Still on it.")
     sweep(connection)
     connection.list_of_writes.should be_empty
@@ -52,7 +52,7 @@ describe Contributing::RemindOrReleaseStaleClaims do
   it "counts an update to the holder's pull request that links the issue as activity" do
     connection = connection_with_claim(20)
     pull_request = ContributingSpec.build_issue(50, author_login: "holder", updated_at: now - 1.day, pull_request: true)
-    connection.timeline_events_by_number[12] << Contributing::Github::TimelineEvent.new(
+    connection.timeline_events_by_number[12_u32] << Contributing::Github::TimelineEvent.new(
       "cross-referenced", created_at: now - 19.days, source: Contributing::Github::TimelineSource.new(pull_request))
     sweep(connection)
     connection.list_of_writes.should be_empty
@@ -60,24 +60,24 @@ describe Contributing::RemindOrReleaseStaleClaims do
 
   it "waits while the question is under 7 days old" do
     connection = connection_with_claim(10)
-    connection.timeline_events_by_number[12] << question_event(3)
+    connection.timeline_events_by_number[12_u32] << question_event(3)
     sweep(connection)
     connection.list_of_writes.should be_empty
   end
 
   it "releases the holder and removes the label 7 days after an unanswered question" do
     connection = connection_with_claim(14)
-    connection.timeline_events_by_number[12] << question_event(7)
+    connection.timeline_events_by_number[12_u32] << question_event(7)
     sweep(connection)
-    connection.issues_by_number[12].list_of_assignees.should be_empty
-    connection.issues_by_number[12].has_label?("claimed").should be_false
-    connection.posted_comments_by_number[12].last.should contain "Released @holder's claim"
+    connection.issues_by_number[12_u32].list_of_assignees.should be_empty
+    connection.issues_by_number[12_u32].has_label?("claimed").should be_false
+    connection.posted_comments_by_number[12_u32].last.should contain "Released @holder's claim"
   end
 
   it "keeps the claim when the holder answered the question" do
     connection = connection_with_claim(14)
-    connection.timeline_events_by_number[12] << question_event(8)
-    connection.timeline_events_by_number[12] << Contributing::Github::TimelineEvent.new(
+    connection.timeline_events_by_number[12_u32] << question_event(8)
+    connection.timeline_events_by_number[12_u32] << Contributing::Github::TimelineEvent.new(
       "commented", created_at: now - 5.days, user: Contributing::Github::User.new("holder"), body: "Yes, still working.")
     sweep(connection)
     connection.list_of_writes.should be_empty
@@ -85,22 +85,22 @@ describe Contributing::RemindOrReleaseStaleClaims do
 
   it "ignores the marker in a comment a person wrote, so nobody can start the clock" do
     connection = connection_with_claim(8)
-    connection.timeline_events_by_number[12] << question_event(7, Contributing::Github::User.new("prankster"))
+    connection.timeline_events_by_number[12_u32] << question_event(7, Contributing::Github::User.new("prankster"))
     sweep(connection)
-    connection.issues_by_number[12].assigned_to?("holder").should be_true
+    connection.issues_by_number[12_u32].assigned_to?("holder").should be_true
     connection.list_of_writes.should eq ["comment #12"]
   end
 
   it "leaves a label with no assignee to a maintainer" do
     connection = ContributingSpec::FakeGithubConnection.new
-    connection.issues_by_number[12] = ContributingSpec.build_issue(12, list_of_label_names: ["claimed"])
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_label_names: ["claimed"])
     sweep(connection)
     connection.list_of_writes.should be_empty
   end
 
   it "reviews the other claims when GitHub fails on one, then raises naming it" do
     connection = connection_with_claim(7)
-    connection.issues_by_number[11] = ContributingSpec.build_issue(11, list_of_assignee_logins: ["holder"], list_of_label_names: ["claimed"])
+    connection.issues_by_number[11_u32] = ContributingSpec.build_issue(11, list_of_assignee_logins: ["holder"], list_of_label_names: ["claimed"])
     connection.issue_number_with_a_failing_timeline = 12
     expect_raises(Contributing::CheckError, "#12") { sweep(connection) }
     connection.list_of_writes.should eq ["comment #11"]
@@ -115,10 +115,10 @@ describe "caller stale claims" do
     connection.add_label(12, "in progress")
     output = IO::Memory.new
     Contributing::RemindOrReleaseStaleClaims.new(connection, now - 7.days - 1.second, output, policy).perform
-    connection.posted_comments_by_number[12].should be_empty
+    connection.posted_comments_by_number[12_u32].should be_empty
     Contributing::RemindOrReleaseStaleClaims.new(connection, now - 7.days, output, policy).perform
-    connection.posted_comments_by_number[12].first.should contain Contributing::ClaimRules.question_marker("holder")
-    connection.timeline_events_by_number[12] << question_event(7)
+    connection.posted_comments_by_number[12_u32].first.should contain Contributing::ClaimRules.question_marker("holder")
+    connection.timeline_events_by_number[12_u32] << question_event(7)
     Contributing::RemindOrReleaseStaleClaims.new(connection, now - 1.second, output, policy).perform
     connection.issue(12).assigned_to?("holder").should be_true
     connection.issue(12).has_label?("in progress").should be_true

@@ -80,7 +80,7 @@ module Contributing
     # repository), or its head branch and repository are the run's (a fork,
     # which GitHub does not list). The head SHA is compared by the caller,
     # because a newer push is not a forgery.
-    private def check_pull_request_belongs_to_run(number : Int32) : Nil
+    private def check_pull_request_belongs_to_run(number : UInt32) : Nil
       list_of_linked = @workflow_run.pull_requests
       if !list_of_linked.empty? && list_of_linked.none? { |linked| linked.number == number }
         refuse "pull request ##{number} is not among the pull requests GitHub links to the run"

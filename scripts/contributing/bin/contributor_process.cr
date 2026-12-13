@@ -8,6 +8,8 @@
 #   contributor_process check-gates           # the five pull request statuses
 #   contributor_process set-statuses-from-run # on workflow_run: check a recorded result, then judge again
 #   contributor_process sweep-claims          # ask quiet holders, release lapsed claims
+#   contributor_process refresh-claims        # update linked pull request statuses
+#   contributor_process validate-policy       # check settings before reading a project
 #
 # Options: --dry-run prints every write instead of making it; --pull-request N
 # names the pull request for check-gates when the event does not;
@@ -24,22 +26,23 @@ require "../greet_first_time_pull_request"
 require "../greet_new_issue"
 require "../listed_maintainers"
 require "../recorded_gate_results"
+require "../refresh_linked_pull_requests"
 require "../remind_or_release_stale_claims"
 require "../respond_to_issue_comment"
 require "../set_statuses_from_recorded_run"
 
-USAGE = "Usage: contributor_process greet | respond-to-comment | check-gates | set-statuses-from-run | sweep-claims [--dry-run] [--pull-request N] [--record-to PATH] [--recorded PATH]"
+USAGE = "Usage: contributor_process greet | respond-to-comment | check-gates | set-statuses-from-run | sweep-claims | refresh-claims | validate-policy [--dry-run] [--pull-request N] [--record-to PATH] [--recorded PATH]"
 
 command = ARGV.shift? || ""
 dry_run = false
-pull_request_number_option = 0
+pull_request_number_option = 0_u32
 record_to_path = ""
 recorded_path = ""
 
 OptionParser.parse do |parser|
   parser.banner = USAGE
   parser.on("--dry-run", "print each write instead of making it") { dry_run = true }
-  parser.on("--pull-request N", "the pull request check-gates judges") { |value| pull_request_number_option = value.to_i }
+  parser.on("--pull-request N", "the pull request check-gates judges") { |value| pull_request_number_option = value.to_u32 }
   parser.on("--record-to PATH", "where check-gates writes its results") { |value| record_to_path = value }
   parser.on("--recorded PATH", "the results set-statuses-from-run checks") { |value| recorded_path = value }
   parser.on("-h", "--help", "show this help") do
@@ -47,6 +50,13 @@ OptionParser.parse do |parser|
     exit 0
   end
 end
+
+policy = Contributing::RepositoryPolicy.new(
+  ENV["CONTRIBUTOR_BRANCH"]? || "v2-dev",
+  ENV["CONTRIBUTOR_CLAIM_LABEL"]? || "claimed",
+  ENV["CONTRIBUTOR_REVIEW_GATES"]? || "all",
+)
+exit 0 if command == "validate-policy"
 
 repository = ENV["GITHUB_REPOSITORY"]? || abort("GITHUB_REPOSITORY is not set")
 token = ENV["GITHUB_TOKEN"]? || abort("GITHUB_TOKEN is not set")
@@ -61,25 +71,6 @@ stop_commands_token = Random::Secure.hex(16)
 STDOUT.puts "::stop-commands::#{stop_commands_token}"
 at_exit { STDOUT.puts "::#{stop_commands_token}::" }
 
-# Returns the five checks for *pull_request_number*, judged with this
-# checkout's template, rule data, security policy and maintainers list.
-def build_gates(policy : Contributing::RepositoryPolicy, directory : String, pull_request_number : Int32, pull_request_in_event : Contributing::Github::PullRequest?, repository : String, connection : Contributing::GithubConnection, run_url : String, summary : IO) : Contributing::CheckPullRequestGates
-  Contributing::CheckPullRequestGates.new(
-    pull_request_number: pull_request_number,
-    repository: repository,
-    connection: connection,
-    policy: policy,
-    template_text: policy.read(directory, ".github/pull_request_template.md", policy.description?),
-    rule_data_text: policy.read(directory, "docs/contributing/review_rules.yml", policy.description? || policy.author_gate?),
-    security_policy_text: policy.read(directory, "SECURITY.md", policy.approval? || policy.author_gate?),
-    maintainers_text: policy.read(directory, "MAINTAINERS.md", policy.approval? || policy.author_gate?),
-    run_url: run_url,
-    sets_statuses: true,
-    output: summary,
-    pull_request_in_event: pull_request_in_event,
-  )
-end
-
 # Prints *summary* and adds it to the job's summary page.
 def write_summary(summary : IO::Memory) : Nil
   STDOUT.puts summary.to_s
@@ -91,11 +82,6 @@ end
 connection : Contributing::GithubConnection = Contributing::GithubRestConnection.new(repository, token)
 connection = Contributing::DryRunGithubConnection.new(connection, STDOUT) if dry_run
 
-policy = Contributing::RepositoryPolicy.new(
-  ENV["CONTRIBUTOR_BRANCH"]? || "v2-dev",
-  ENV["CONTRIBUTOR_CLAIM_LABEL"]? || "claimed",
-  ENV["CONTRIBUTOR_REVIEW_GATES"]? || "all",
-)
 directory = ENV["CONTRIBUTOR_POLICY"]? || "."
 
 case command
@@ -115,10 +101,10 @@ when "respond-to-comment"
   Contributing::RespondToIssueComment.new(issue.number, issue.thread_of_a_pull_request?, comment, listed_maintainers, connection, STDOUT, policy).perform
 when "check-gates"
   pull_request_number = pull_request_number_option
-  pull_request_number = event.pull_request.try(&.number) || event.issue.try(&.number) || 0 if pull_request_number == 0
+  pull_request_number = event.pull_request.try(&.number) || event.issue.try(&.number) || 0_u32 if pull_request_number == 0
   abort "check-gates needs a pull request event or --pull-request N" if pull_request_number == 0
   summary = IO::Memory.new
-  gates = build_gates(policy, directory, pull_request_number, event.pull_request, repository, connection, run_url, summary)
+  gates = Contributing::CheckPullRequestGates.from_policy(policy, directory, pull_request_number, event.pull_request, repository, connection, run_url, summary)
   gates.perform
   unless record_to_path.empty?
     pull_request_in_event = event.pull_request
@@ -135,18 +121,20 @@ when "set-statuses-from-run"
   abort "set-statuses-from-run needs --recorded PATH" if recorded_path.empty?
   recorded_text = File.exists?(recorded_path) ? File.read(recorded_path) : nil
   summary = IO::Memory.new
-  build_gates_for_run = ->(number : Int32, pull_request : Contributing::Github::PullRequest) do
-    build_gates(policy, directory, number, pull_request, repository, connection, run_url, summary)
+  build_gates_for_run = ->(number : UInt32, pull_request : Contributing::Github::PullRequest) do
+    Contributing::CheckPullRequestGates.from_policy(policy, directory, number, pull_request, repository, connection, run_url, summary)
   end
   begin
     Contributing::SetStatusesFromRecordedRun.new(recorded_text, workflow_run, repository, connection, build_gates_for_run, summary, policy).perform
-  rescue refused : Contributing::RecordedResultsRefused
+  rescue error : Contributing::RecordedResultsRefused
     write_summary(summary)
-    abort refused.message
+    abort error.message
   end
   write_summary(summary)
 when "sweep-claims"
   Contributing::RemindOrReleaseStaleClaims.new(connection, Time.utc, STDOUT, policy).perform
+when "refresh-claims"
+  Contributing::RefreshLinkedPullRequests.new(policy, directory, event.issue, repository, connection, run_url, STDOUT).perform
 else
   abort USAGE
 end

@@ -8,7 +8,7 @@ module Contributing
   # `claimed` label, and replies that the issue is open to anyone. Anyone
   # else gets a reply naming who may release it.
   class ReleaseIssueForCommenter
-    def initialize(@issue_number : Int32, @commenter_login : String, @commenter_is_a_maintainer : Bool, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
+    def initialize(@issue_number : UInt32, @commenter_login : String, @commenter_is_a_maintainer : Bool, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     def perform : Nil

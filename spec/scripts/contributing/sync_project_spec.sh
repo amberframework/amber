@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Drive the same pagination, validation and mutation path as the writer.
 set -euo pipefail
+program="${RUNNER_TEMP:?Set RUNNER_TEMP to the contributor program directory.}/contributor_process"
 export RUNNER_TEMP
 RUNNER_TEMP=$(mktemp -d "${TMPDIR:-/tmp}/project-spec.XXXXXXXX")
 trap 'rm -rf "$RUNNER_TEMP"' EXIT
+ln -s "$program" "$RUNNER_TEMP/contributor_process"
 export GITHUB_REPOSITORY=example/caller CONTRIBUTOR_BRANCH=main GH_TOKEN=fixture
 export CONTRIBUTOR_CLAIM_LABEL='in progress'
 script=scripts/contributing/sync_project.sh
@@ -32,6 +34,10 @@ if GH_TOKEN='' PROJECT_NUMBER=1 bash "$script" 2>"$RUNNER_TEMP/error"; then exit
 grep -Fq 'A project token is required' "$RUNNER_TEMP/error"
 if CONTRIBUTOR_CLAIM_LABEL='' PROJECT_NUMBER=1 bash "$script" 2>"$RUNNER_TEMP/error"; then exit 1; fi
 grep -Fq 'A claim label is required for board updates.' "$RUNNER_TEMP/error"
+if CONTRIBUTOR_CLAIM_LABEL='bad,label' PROJECT_NUMBER=1 bash "$script" 2>"$RUNNER_TEMP/error"; then exit 1; fi
+grep -Fq 'Expected a claim label of 1 to 50 characters starting with a letter or digit.' "$RUNNER_TEMP/error"
+if CONTRIBUTOR_BRANCH='bad..branch' PROJECT_NUMBER=1 bash "$script" 2>"$RUNNER_TEMP/error"; then exit 1; fi
+grep -Fq 'Expected a branch of 1 to 255 ASCII characters with valid path components.' "$RUNNER_TEMP/error"
 test ! -e "$RUNNER_TEMP/calls"
 
 check() {
@@ -89,4 +95,64 @@ mv "$RUNNER_TEMP/incomplete" "$RUNNER_TEMP/pages"
 if PROJECT_NUMBER=6 bash "$script" 2>"$RUNNER_TEMP/error"; then exit 1; fi
 grep -Fq 'Incomplete issue label list' "$RUNNER_TEMP/error"
 if grep -q 'MUTATION' "$RUNNER_TEMP/calls"; then exit 1; fi
+
+# The first 50 cards are archived. Card 51 has the matching holder and
+# ready pull request in the last slot of each 100-entry connection.
+jq -s '
+  .[0] | .data.repositoryOwner.projectV2.items.nodes[0] |= (
+    .fieldValueByName.name = "Claimed" |
+    .content.state = "OPEN" |
+    .content.assignees = {totalCount:100,nodes:
+      ([range(99) | {login:("other" + tostring)}] + [{login:"alice"}])} |
+    .content.closedByPullRequestsReferences = {totalCount:100,nodes:
+      [range(100) | {state:"OPEN",isDraft:(. != 99),author:{login:"alice"},
+        baseRefName:"main",repository:{nameWithOwner:"example/caller"}}]}
+  ) | . as $active |
+  (.data.repositoryOwner.projectV2.items.nodes |=
+    [.[0] as $card | range(50) | $card + {isArchived:true}]), $active
+' "$RUNNER_TEMP/pages" > "$RUNNER_TEMP/complete"
+cp "$RUNNER_TEMP/complete" "$RUNNER_TEMP/pages"
+: > "$RUNNER_TEMP/calls"
+PROJECT_NUMBER=6 bash "$script"
+test "$(grep -Fxc 'MUTATION' "$RUNNER_TEMP/calls")" = 1
+grep -Fq -- '-f option=V ' "$RUNNER_TEMP/calls"
+grep -Fq 'items(first:50,after:$endCursor)' "$RUNNER_TEMP/calls"
+grep -Fq 'assignees(first:100)' "$RUNNER_TEMP/calls"
+grep -Fq 'closedByPullRequestsReferences(first:100,' "$RUNNER_TEMP/calls"
+
+for field in assignees closedByPullRequestsReferences; do
+  # First page proposes one write. The next page is missing entry 101.
+  jq -s --arg field "$field" '.[1] | ., (.data.repositoryOwner.projectV2.items.nodes[0].content[$field].totalCount = 101)' \
+    "$RUNNER_TEMP/complete" > "$RUNNER_TEMP/pages"
+  : > "$RUNNER_TEMP/calls"
+  if PROJECT_NUMBER=6 bash "$script" 2>"$RUNNER_TEMP/error"; then exit 1; fi
+  grep -Fq 'Incomplete assignment or pull request list' "$RUNNER_TEMP/error"
+  if grep -q 'MUTATION' "$RUNNER_TEMP/calls"; then exit 1; fi
+done
+
+# With no assignee, the claim label can be the last of 100 labels.
+jq -s '.[1] | .data.repositoryOwner.projectV2.items.nodes[0] |=
+  (.fieldValueByName.name = "Ready" | .content.assignees = {totalCount:0,nodes:[]} |
+   .content.labels = {totalCount:100,nodes:([range(99)|{name:tostring}] + [{name:"in progress"}])})' \
+  "$RUNNER_TEMP/complete" > "$RUNNER_TEMP/pages"
+: > "$RUNNER_TEMP/calls"
+PROJECT_NUMBER=6 bash "$script"
+grep -Fq -- '-f option=C ' "$RUNNER_TEMP/calls"
+grep -Fq 'labels(first:100)' "$RUNNER_TEMP/calls"
+cp "$RUNNER_TEMP/pages" "$RUNNER_TEMP/valid-labels"
+for invalid in labels options; do
+  cp "$RUNNER_TEMP/valid-labels" "$RUNNER_TEMP/pages"
+  if [[ "$invalid" == labels ]]; then
+    jq '.data.repositoryOwner.projectV2.items.nodes[0].content.labels.totalCount = 101' "$RUNNER_TEMP/pages" > "$RUNNER_TEMP/invalid"
+    reason='Incomplete issue label list'
+  else
+    jq 'del(.data.repositoryOwner.projectV2.field.options[1])' "$RUNNER_TEMP/pages" > "$RUNNER_TEMP/invalid"
+    reason='Expected a project with Ready, Claimed, In review and Done statuses'
+  fi
+  mv "$RUNNER_TEMP/invalid" "$RUNNER_TEMP/pages"
+  : > "$RUNNER_TEMP/calls"
+  if PROJECT_NUMBER=6 bash "$script" 2>"$RUNNER_TEMP/error"; then exit 1; fi
+  grep -Fq "$reason" "$RUNNER_TEMP/error"
+  if grep -q 'MUTATION' "$RUNNER_TEMP/calls"; then exit 1; fi
+done
 echo "Project reconciliation passed"

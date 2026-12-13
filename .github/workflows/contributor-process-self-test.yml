@@ -18,6 +18,7 @@ on:
       - .github/actions/build-contributor-process/**
       - .github/workflows/contributor-process*.yml
       - .github/ISSUE_TEMPLATE/**
+      - .github/CONTRIBUTING.md
       - .github/pull_request_template.md
       - docs/contributing/review_rules.yml
       - SECURITY.md
@@ -38,6 +39,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Lint provider workflows and both documented callers
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          bash spec/scripts/contributing/lint_callers.sh "$RUNNER_TEMP/actionlint"
       - uses: ./.github/actions/build-contributor-process
       - name: Run the contributor-process specs
         run: crystal spec spec/scripts/contributing

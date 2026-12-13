@@ -3,6 +3,7 @@ require "./support/fake_github_connection"
 require "../../../scripts/contributing/check_pull_request_gates"
 require "../../../scripts/contributing/respond_to_issue_comment"
 require "../../../scripts/contributing/remind_or_release_stale_claims"
+require "../../../scripts/contributing/refresh_linked_pull_requests"
 
 private def caller_policy : Contributing::RepositoryPolicy
   Contributing::RepositoryPolicy.new("main", "in progress", "none")
@@ -97,7 +98,7 @@ private def caller_gates(connection : ContributingSpec::FakeGithubConnection, bo
     head: Contributing::Github::CommitRef.new("work", "a" * 40),
     base: Contributing::Github::CommitRef.new("main", "b" * 40), body: body,
   )
-  connection.pull_requests_by_number[1] = pull_request
+  connection.pull_requests_by_number[1_u32] = pull_request
   gates = Contributing::CheckPullRequestGates.new(
     1, "example/caller", connection, "## Issue\n\n## Why\n", "rules_version: 8\n", "", "", "https://example.org", true, IO::Memory.new, pull_request, policy,
   )
@@ -106,9 +107,39 @@ private def caller_gates(connection : ContributingSpec::FakeGithubConnection, bo
 end
 
 describe "caller issue gates" do
+  it "refreshes an existing head on claim, release and scheduled recovery while skipping unrelated issues" do
+    connection = ContributingSpec::FakeGithubConnection.new
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
+    caller_gates(connection, "## Issue\nCloses #12")
+    output = IO::Memory.new
+    policy = Contributing::RepositoryPolicy.new("main", "in progress", "all")
+    directory = File.join(__DIR__, "support")
+    unrelated = ContributingSpec.build_issue(13)
+    refresh = Contributing::RefreshLinkedPullRequests.new(policy, directory, connection.issue(12), "example/caller", connection, "https://example.org", output)
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
+    Contributing::ClaimIssueForCommenter.new(12, "alice", connection, output, caller_policy).perform
+    Contributing::RefreshLinkedPullRequests.new(policy, directory, unrelated, "example/caller", connection, "https://example.org", output).perform
+    connection.list_of_statuses.size.should eq 4
+    refresh.perform
+    connection.list_of_statuses.size.should eq 8
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+    Contributing::ReleaseIssueForCommenter.new(12, "alice", false, connection, output, caller_policy).perform
+    refresh.perform
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
+    connection.list_of_statuses.last[1].summary.should contain "#12 is not claimed"
+    connection.add_assignee(12, "alice")
+    refresh.perform
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+    connection.remove_assignee(12, "alice")
+    Contributing::RefreshLinkedPullRequests.new(policy, directory, nil, "example/caller", connection, "https://example.org", output).perform
+    connection.list_of_statuses.last[1].context.should eq "contributor-process/issue-claimed"
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
+    connection.list_of_statuses.last[0].should eq "a" * 40
+  end
+
   it "follows the holder, a repeated claim, a competitor, a refused release, a release and a new holder" do
     connection = ContributingSpec::FakeGithubConnection.new
-    connection.issues_by_number[12] = ContributingSpec.build_issue(12)
+    connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
     output = IO::Memory.new
     body = "## Issue\nCloses #12"
     connection.issue(12).list_of_assignee_logins.should be_empty
@@ -121,19 +152,19 @@ describe "caller issue gates" do
     Contributing::ClaimIssueForCommenter.new(12, "alice", connection, output, caller_policy).perform
     connection.issue(12).list_of_assignee_logins.should eq ["alice"]
     connection.issue(12).has_label?("in progress").should be_true
-    connection.posted_comments_by_number[12].last.should contain "against `main`"
+    connection.posted_comments_by_number[12_u32].last.should contain "against `main`"
     caller_gates(connection, body).list_of_results.map(&.passed?).should eq [true, true]
 
     connection.remove_label(12, "in progress")
     connection.issue(12).has_label?("in progress").should be_false
     Contributing::ClaimIssueForCommenter.new(12, "alice", connection, output, caller_policy).perform
     connection.issue(12).has_label?("in progress").should be_true
-    connection.posted_comments_by_number[12].last.should contain "already hold"
+    connection.posted_comments_by_number[12_u32].last.should contain "already hold"
     Contributing::ClaimIssueForCommenter.new(12, "bob", connection, output, caller_policy).perform
-    connection.posted_comments_by_number[12].last.should contain "already claimed by @alice"
+    connection.posted_comments_by_number[12_u32].last.should contain "already claimed by @alice"
     connection.issue(12).list_of_assignee_logins.should eq ["alice"]
     Contributing::ReleaseIssueForCommenter.new(12, "bob", false, connection, output, caller_policy).perform
-    connection.posted_comments_by_number[12].last.should contain "only the holder (@alice)"
+    connection.posted_comments_by_number[12_u32].last.should contain "only the holder (@alice)"
     connection.issue(12).list_of_assignee_logins.should eq ["alice"]
     connection.issue(12).has_label?("in progress").should be_true
 
@@ -150,7 +181,11 @@ describe "caller issue gates" do
     connection = ContributingSpec::FakeGithubConnection.new
     caller_gates(connection, "## Issue\nCloses #404").list_of_results.first.summary.should contain "does not exist"
     ["", "No issue:", "No issue: two words"].each do |reason|
-      caller_gates(connection, "## Issue\n#{reason}").list_of_results.first.passed?.should be_false
+      result = caller_gates(connection, "## Issue\n#{reason}").list_of_results.first
+      result.context.should eq "contributor-process/issue-linked"
+      result.state.should eq Contributing::GateState::Failure
+      result.summary.should eq "Under ## Issue write `Closes #N` for the issue this fixes, or `No issue: <why>`."
+      result.list_of_details.should contain "When no issue applies (a typo, a broken link), write one line `No issue: <why>` of at least 3 words; a maintainer judges the reason."
     end
     caller_gates(connection, "<!--\n## Issue\nNo issue: correct a typo\n-->").list_of_results.first.passed?.should be_false
     caller_gates(connection, "## Issue\nNo issue: correct a typo").list_of_results.map(&.passed?).should eq [true, true]

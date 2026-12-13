@@ -10,7 +10,7 @@ module Contributing
   class GreetNewIssue
     MARKER = "<!-- amber-contributor-process:issue-greeting -->"
 
-    def initialize(@issue_number : Int32, @repository : String, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
+    def initialize(@issue_number : UInt32, @repository : String, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     def perform : Nil

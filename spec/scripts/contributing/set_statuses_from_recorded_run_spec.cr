@@ -3,7 +3,7 @@ require "./support/fake_github_connection"
 require "../../../scripts/contributing/set_statuses_from_recorded_run"
 
 private RUN_HEAD = "a" * 40
-private NUMBER   = 1852
+private NUMBER   = 1852_u32
 
 private def run_for(head_sha : String = RUN_HEAD) : Contributing::Github::WorkflowRun
   Contributing::Github::WorkflowRun.new(
@@ -36,7 +36,7 @@ private def record_claiming_success(event_action : String = "synchronize") : Str
 end
 
 private def set_statuses(recorded_text : String?, connection : ContributingSpec::FakeGithubConnection, run : Contributing::Github::WorkflowRun = run_for, output : IO = IO::Memory.new) : Nil
-  build_gates = ->(number : Int32, pull_request : Contributing::Github::PullRequest) do
+  build_gates = ->(number : UInt32, pull_request : Contributing::Github::PullRequest) do
     Contributing::CheckPullRequestGates.new(
       pull_request_number: number,
       repository: "amberframework/amber",
@@ -55,6 +55,56 @@ private def set_statuses(recorded_text : String?, connection : ContributingSpec:
 end
 
 describe Contributing::SetStatusesFromRecordedRun do
+  it "checks just the caller's author gate against its rules and maintainer list" do
+    connection = connection_with_pull_request(body: "## Issue\nNo issue: fix a typo", base_branch: "alpha")
+    policy = Contributing::RepositoryPolicy.new("alpha", "reserved", "author-gate")
+    directory = File.join(__DIR__, "support", "caller")
+    output = IO::Memory.new
+    build = ->(number : UInt32, pull_request : Contributing::Github::PullRequest) do
+      Contributing::CheckPullRequestGates.from_policy(policy, directory, number, pull_request, "example/caller", connection, "https://example.org", output)
+    end
+    ready = "pre-review result\nRules version: 42\nHead: #{RUN_HEAD}\nVerdict: READY"
+    connection.comments_by_number[NUMBER] << ContributingSpec.build_comment(ready, "crimson-knight")
+    Contributing::SetStatusesFromRecordedRun.new(record_claiming_success, run_for, "example/caller", connection, build, output, policy).perform
+    connection.list_of_statuses.size.should eq 6
+    connection.list_of_statuses.last[1].context.should eq "contributor-process/author-gate"
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
+    connection.list_of_statuses.last[1].summary.should contain "No pre-review result from @newcomer yet"
+    connection.comments_by_number[NUMBER] << ContributingSpec.build_comment(ready, "caller-lead")
+    Contributing::SetStatusesFromRecordedRun.new(record_claiming_success, run_for, "example/caller", connection, build, output, policy).perform
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+    connection.list_of_statuses.last[1].summary.should contain "rules_version 42 (@caller-lead's report)"
+  end
+
+  it "greets the caller and requires its own maintainer for a path only the caller protects" do
+    connection = connection_with_pull_request(body: "## Issue\nNo issue: fix a typo", base_branch: "alpha")
+    connection.changed_files_by_sha[RUN_HEAD] = [Contributing::Github::ChangedFile.new("caller/entry.cr")]
+    policy = Contributing::RepositoryPolicy.new("alpha", "in progress", "approval")
+    directory = File.join(__DIR__, "support", "caller")
+    output = IO::Memory.new
+    build = ->(number : UInt32, pull_request : Contributing::Github::PullRequest) do
+      Contributing::CheckPullRequestGates.from_policy(policy, directory, number, pull_request, "example/caller", connection, "https://example.org", output)
+    end
+    connection.reviews_by_number[NUMBER] << Contributing::Github::Review.new("APPROVED", Contributing::Github::User.new("crimson-knight"), RUN_HEAD)
+    Contributing::SetStatusesFromRecordedRun.new(record_claiming_success("opened"), run_for, "example/caller", connection, build, output, policy).perform
+    greeting = connection.posted_comments_by_number[NUMBER].first
+    greeting.should contain "pull request to `alpha`"
+    greeting.should contain "gh pr checks 1852 -R example/caller"
+    greeting.should contain "`/recheck`"
+    connection.list_of_statuses.size.should eq 6
+    connection.list_of_statuses.last(3).map(&.[1].context).should eq [
+      "contributor-process/issue-linked", "contributor-process/issue-claimed", "contributor-process/maintainer-review",
+    ]
+    connection.list_of_statuses.last(3).map(&.[1].state).should eq [
+      Contributing::GateState::Success, Contributing::GateState::Success, Contributing::GateState::Failure,
+    ]
+    connection.list_of_statuses.last[1].summary.should contain "caller/entry.cr"
+    connection.reviews_by_number[NUMBER] << Contributing::Github::Review.new("APPROVED", Contributing::Github::User.new("caller-lead"), RUN_HEAD)
+    Contributing::SetStatusesFromRecordedRun.new(record_claiming_success, run_for, "example/caller", connection, build, output, policy).perform
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
+    connection.list_of_statuses.last[1].summary.should contain "@caller-lead"
+  end
+
   it "sets the statuses v2-dev's code judges, not the ones the record claims" do
     connection = connection_with_pull_request(body: "")
     output = IO::Memory.new
@@ -68,7 +118,7 @@ describe Contributing::SetStatusesFromRecordedRun do
   it "sets every status pending first, then the judged result" do
     connection = connection_with_pull_request
     set_statuses(record_claiming_success, connection)
-    connection.list_of_statuses.first(5).map { |status| status[1].state }.uniq.should eq [Contributing::GateState::Pending]
+    connection.list_of_statuses.first(5).map(&.[1].state).uniq!.should eq [Contributing::GateState::Pending]
     connection.list_of_statuses.size.should eq 10
   end
 
