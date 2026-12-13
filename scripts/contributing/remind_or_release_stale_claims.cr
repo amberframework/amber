@@ -68,7 +68,7 @@ module Contributing
 
       if question_time && question_time > last_activity
         if @now - question_time >= ClaimRules::DAYS_AFTER_THE_QUESTION.days
-          release(issue.number, holder_login)
+          release(issue.number, holder_login) if still_expired?(issue.number, holder_login)
           return
         end
         @output.puts "##{issue.number}: asked @#{holder_login} on #{question_time.to_s("%F")}; waiting."
@@ -77,6 +77,18 @@ module Contributing
       else
         @output.puts "##{issue.number}: @#{holder_login} was active on #{last_activity.to_s("%F")}."
       end
+    end
+
+    # A manual edit or a queued renewal can invalidate the earlier snapshot.
+    # Check both current ownership and the latest activity before removal.
+    private def still_expired?(number : UInt32, holder_login : String) : Bool
+      current = @connection.issue(number)
+      return false unless current.open? && current.has_label?(@policy.claim_label) && current.assigned_to?(holder_login)
+      events = @connection.list_of_timeline_events(number)
+      question = last_question_time(holder_login, events)
+      return false unless question
+      question > last_activity_of(holder_login, current, events) &&
+        @now - question >= ClaimRules::DAYS_AFTER_THE_QUESTION.days
     end
 
     private def last_activity_of(holder_login : String, issue : Github::Issue, list_of_events : Array(Github::TimelineEvent)) : Time

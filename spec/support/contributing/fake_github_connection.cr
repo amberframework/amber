@@ -94,6 +94,7 @@ module ContributingSpec
 
     property? ignore_removal : Bool = false
     property? lose_removal_response : Bool = false
+    property? fail_confirmation_after_removal : Bool = false
     property new_holder_during_removal : String? = nil
 
     def remove_assignee(number : UInt32, login : String) : Array(String)
@@ -104,6 +105,7 @@ module ContributingSpec
       if new_holder = new_holder_during_removal
         add_assignee(number, new_holder)
       end
+      failing_status_codes_by_issue_number[number] = 502 if fail_confirmation_after_removal?
       raise Contributing::GithubRequestFailed.new(502, "Lost removal response") if lose_removal_response?
       issues_by_number[number].list_of_assignee_logins
     end

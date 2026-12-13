@@ -133,7 +133,7 @@ describe Contributing::RemindOrReleaseStaleClaims do
     connection = connection_with_claim(14)
     connection.timeline_events_by_number[12_u32] << question_event(7)
     connection.lose_removal_response = true
-    connection.failing_status_codes_by_issue_number[12_u32] = 502
+    connection.fail_confirmation_after_removal = true
     output = IO::Memory.new
     run = Contributing::RemindOrReleaseStaleClaims.new(connection, now, output)
     expect_raises(Contributing::CheckError, "Could not review the claims on #12") { run.perform }
@@ -297,7 +297,7 @@ describe "scheduled release handoff" do
     connection = connection_with_claim(14)
     connection.timeline_events_by_number[12_u32] << question_event(7)
     connection.lose_removal_response = true
-    connection.failing_status_codes_by_issue_number[12_u32] = 502
+    connection.fail_confirmation_after_removal = true
     add_scheduled_request(connection, 12)
     run_scheduled_handoff(connection, "12", fails: true)
     check_scheduled_writes(connection, [12_u32])
@@ -376,5 +376,52 @@ describe "missing assignment data after a lost removal" do
     connection.issue(12).assigned_to?("holder").should be_true
     connection.issue(12).has_label?("claimed").should be_true
     connection.list_of_statuses.should be_empty
+  end
+end
+
+# A holder releases and reclaims the same issue after discovery. GitHub
+# still reports the same login, but its assignment has a new timestamp.
+class ContributingSpec::RenewalDuringSweep < ContributingSpec::FakeGithubConnection
+  getter? renewed : Bool = false
+
+  def list_of_timeline_events(number : UInt32) : Array(Contributing::Github::TimelineEvent)
+    snapshot = super.dup
+    unless @renewed
+      @renewed = true
+      timeline_events_by_number[number] << Contributing::Github::TimelineEvent.new(
+        "unassigned", created_at: ContributingSpec::NOW - 1.second, assignee: Contributing::Github::User.new("holder"))
+      timeline_events_by_number[number] << Contributing::Github::TimelineEvent.new(
+        "assigned", created_at: ContributingSpec::NOW, assignee: Contributing::Github::User.new("holder"))
+    end
+    snapshot
+  end
+end
+
+describe "renewal during expiration" do
+  it "keeps the renewed holder until both grace periods have elapsed again" do
+    connection = ContributingSpec::RenewalDuringSweep.new
+    original = connection_with_claim(14)
+    connection.issues_by_number[12_u32] = original.issues_by_number[12_u32]
+    connection.timeline_events_by_number[12_u32] << original.timeline_events_by_number[12_u32].first
+    connection.timeline_events_by_number[12_u32] << question_event(7)
+    connection.renewed?.should be_false
+    connection.issue(12).assigned_to?("holder").should be_true
+    run_scheduled_handoff(connection, "")
+    connection.renewed?.should be_true
+    connection.list_of_writes.should be_empty
+    connection.issue(12).assigned_to?("holder").should be_true
+    connection.issue(12).has_label?("claimed").should be_true
+    Contributing::RemindOrReleaseStaleClaims.new(connection, now + 7.days - 1.second, IO::Memory.new).perform
+    connection.list_of_writes.should be_empty
+    Contributing::RemindOrReleaseStaleClaims.new(connection, now + 7.days, IO::Memory.new).perform
+    connection.list_of_writes.should eq ["comment #12"]
+    connection.timeline_events_by_number[12_u32] << Contributing::Github::TimelineEvent.new(
+      "commented", created_at: now + 7.days, user: Contributing::Github::User.new("github-actions[bot]", "Bot"),
+      body: Contributing::ClaimRules.question_marker("holder"))
+    Contributing::RemindOrReleaseStaleClaims.new(connection, now + 14.days - 1.second, IO::Memory.new).perform
+    connection.issue(12).assigned_to?("holder").should be_true
+    Contributing::RemindOrReleaseStaleClaims.new(connection, now + 14.days, IO::Memory.new).perform
+    connection.issue(12).list_of_assignee_logins.should be_empty
+    connection.issue(12).has_label?("claimed").should be_false
   end
 end

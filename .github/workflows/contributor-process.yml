@@ -109,7 +109,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: contributor-process-claim-${{ github.event.issue.number }}
+      group: contributor-process-claims
       queue: max
       cancel-in-progress: false
     permissions:
@@ -236,7 +236,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
-      group: contributor-process-sweep
+      group: contributor-process-claims
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read

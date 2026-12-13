@@ -340,3 +340,28 @@ describe "fenced review evidence transitions" do
     end
   end
 end
+
+describe "whitespace around fenced report tags" do
+  it "replaces READY with a newer NOT READY for both markers and ignores unrelated languages" do
+    ["```", "~~~"].each do |marker|
+      [" ", "\t", "  \t "].each do |space|
+        connection = connection_with_pull_request(complete_description)
+        number = first_number_of_the_process
+        [
+          {"text", "READY", true, Contributing::GateState::Success},
+          {"#{space}text#{space}", "NOT READY", true, Contributing::GateState::Failure},
+          {"#{space}crystal", "READY", false, Contributing::GateState::Failure},
+          {space, "READY", true, Contributing::GateState::Success},
+        ].each do |tag, verdict, actionable, state|
+          report = "#{marker}#{tag}\npre-review result\nRules version: 5\nHead: #{head_sha}\nVerdict: #{verdict}\n#{marker}"
+          Contributing::CommandsInComment.new(report).requests_status_check?.should eq actionable
+          connection.comments_by_number[number] << ContributingSpec.build_comment(report)
+          run_gates(connection)
+          status = connection.newest_status(Contributing::CheckAuthorGateIsReadyForHead::CONTEXT)
+          status.should_not be_nil
+          status.state.should eq state if status
+        end
+      end
+    end
+  end
+end

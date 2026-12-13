@@ -159,7 +159,10 @@ describe "contributor-process workflows" do
 
   it "queues consecutive claims and serializes the three status writers together" do
     text = ContributorWorkflowsSpec.read(".github/workflows/contributor-process.yml")
-    text.should contain "group: contributor-process-claim-${{ github.event.issue.number }}\n      queue: max\n      cancel-in-progress: false"
+    ["claim-or-release", "sweep-claims"].each do |writer|
+      section = text.split("\n  #{writer}:\n", 2).last.split(/\n  [a-z-]+:\n/, 2).first
+      section.should contain "group: contributor-process-claims\n      queue: max\n      cancel-in-progress: false"
+    end
     {"check-gates", "set-statuses-from-pull-request-run", "refresh-claims"}.each do |job|
       section = text.partition("  #{job}:\n")[2].partition("    steps:")[0]
       section.should contain "group: contributor-process-statuses\n      queue: max\n      cancel-in-progress: false"

@@ -34,7 +34,7 @@ module Contributing
     private def unwrap_report(body : String) : String
       text = body.gsub("\r\n", "\n").strip
       opener, _, content = text.partition('\n')
-      return body unless opening = opener.match(/\A(`{3,}|~{3,})(?:text)?[ \t]*\z/)
+      return body unless opening = opener.match(/\A(`{3,}|~{3,})[ \t]*(?:text[ \t]*)?\z/)
       marker = opening[1]
       closing = content.lines.last?
       return body unless closing && ContributorMarkdown.closes_fence?(closing, marker)
