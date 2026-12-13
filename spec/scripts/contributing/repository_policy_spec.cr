@@ -244,7 +244,7 @@ describe Contributing::RefreshLinkedPullRequests do
     refresh_caller(connection, [] of UInt32)
     connection.list_of_branches_read.should be_empty
     refresh_caller(connection, [12_u32, 12_u32])
-    connection.list_of_branches_read.should eq ["main"]
+    connection.list_of_branches_read.should eq ["main", "main"]
     connection.list_of_pull_requests_read.should eq [2_u32, 1_u32, 3_u32, 5_u32]
     connection.list_of_statuses.map(&.[0]).should eq ["shared", "shared", "shared", "shared", "second", "second", "second", "second"]
     connection.list_of_statuses[3][1].state.should eq Contributing::GateState::Failure
@@ -257,7 +257,7 @@ describe Contributing::RefreshLinkedPullRequests do
     connection.list_of_statuses[11][1].state.should eq Contributing::GateState::Success
   end
 
-  it "lists the branch once for 125 in-memory heads and skips unaffected heads" do
+  it "uses one shared confirmation for 125 heads and skips confirmation when none match" do
     connection = ContributingSpec::FakeGithubConnection.new
     connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
     (1_u32..125_u32).each do |number|
@@ -267,7 +267,7 @@ describe Contributing::RefreshLinkedPullRequests do
     connection.list_of_pull_requests_read.should be_empty
     connection.list_of_statuses.should be_empty
     refresh_caller(connection, [12_u32])
-    connection.list_of_branches_read.should eq ["main", "main"]
+    connection.list_of_branches_read.should eq ["main", "main", "main"]
     connection.list_of_pull_requests_read.size.should eq 125
     connection.list_of_issue_numbers_read.size.should eq 125
     connection.list_of_statuses.size.should eq 500
@@ -299,12 +299,12 @@ describe Contributing::RefreshLinkedPullRequests do
     connection = ContributingSpec::FakeGithubConnection.new
     connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12)
     [1_u32, 2_u32, 3_u32].each { |number| add_caller_request(connection, number, 12, "shared") }
-    connection.remaining_requests = 36_u32
+    connection.remaining_requests = 37_u32
     expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2, 3. Comment /recheck on each after recovery.") do
       refresh_caller(connection, [12_u32])
     end
     connection.list_of_pull_requests_read.should be_empty
-    connection.remaining_requests = 37_u32
+    connection.remaining_requests = 38_u32
     refresh_caller(connection, [12_u32])
     connection.list_of_pull_requests_read.should eq [1_u32, 2_u32, 3_u32]
     connection.list_of_issue_numbers_read.size.should eq 3
@@ -435,7 +435,7 @@ describe "allowance between verifying and publishing a group" do
       output.to_s.should contain "Fewer than #{budget} requests remain to publish this head."
       connection.list_of_issue_numbers_read.should be_empty
       connection.list_of_statuses.should be_empty
-      connection.remaining_requests = 37_u32
+      connection.remaining_requests = 38_u32
       connection.remaining_allowance_by_pull_request[count] = budget
       refresh_caller(connection, [12_u32])
       connection.list_of_statuses.size.should eq 4
@@ -681,6 +681,11 @@ describe "paragraph and container boundaries for issue checks" do
   it "reads soft breaks within prose but keeps separate blocks and examples independent" do
     [
       "## What the dialog closes\n#12 describes a related issue.",
+      "- ### What the dialog closes\n  #12 describes another issue.",
+      "- ### Example\n      Closes #12",
+      "1. ### What the dialog closes\n   #12 describes another issue.",
+      "- Outer\n  + ### Example\n        Closes #12",
+      "- 1. ### Example\n         No issue: fix a typo",
       "###### Fixes\n#12 was already handled",
       "> Instructions\n===\nCloses #12\nNo issue: fix this typo",
       "- Try `start\n  2. give it back\n  Closes #12\n  end`",

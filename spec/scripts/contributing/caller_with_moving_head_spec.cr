@@ -83,7 +83,7 @@ describe "refresh during a change of head" do
     connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
   end
 
-  it "keeps an earlier failed group's number when the replacement listing fails" do
+  it "retains the other group and writes nothing if the membership confirmation fails" do
     connection = ContributingSpec::CallerWithMovingHead.new("moved")
     prepare_shared_head(connection)
     connection.pull_requests_by_number[3_u32] = Contributing::Github::PullRequest.new(
@@ -96,9 +96,8 @@ describe "refresh during a change of head" do
     expect_raises(Contributing::CheckError, "Refresh failed for pull requests 3, 1, 2. Comment /recheck on each after recovery.") do
       refresh_moving_head(connection)
     end
-    connection.list_of_statuses.size.should eq 2
-    connection.list_of_statuses.last[0].should eq "separate"
-    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Pending
+    connection.list_of_statuses.should be_empty
+    connection.list_of_issue_numbers_read.should be_empty
   end
 
   it "reports both original requests when the live read leaves no allowance for a replacement listing" do
@@ -140,8 +139,8 @@ describe "refresh during a change of head" do
     prepare_shared_head(connection)
     connection.remaining_requests = 45_u32
     refresh_moving_head(connection)
-    connection.remaining_requests.should eq 29_u32
-    connection.list_of_branches_read.should eq ["main", "main"]
+    connection.remaining_requests.should eq 28_u32
+    connection.list_of_branches_read.should eq ["main", "main", "main"]
     connection.list_of_statuses.size.should eq 8
     connection.list_of_statuses[3][0].should eq "moved"
     connection.list_of_statuses[3][1].state.should eq Contributing::GateState::Failure
@@ -159,7 +158,7 @@ describe "refresh during a change of head" do
       connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"])
       connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13)
       refresh_moving_head(connection)
-      connection.list_of_branches_read.should eq ["main", "main"]
+      connection.list_of_branches_read.should eq ["main", "main", "main"]
       connection.list_of_pull_requests_read.first(2).should eq [1_u32, 2_u32]
       connection.list_of_statuses[3][0].should eq "original"
       connection.list_of_statuses[3][1].state.should eq Contributing::GateState::Success
@@ -177,7 +176,7 @@ describe "refresh during a change of head" do
     [ContributingSpec::CallerWithMovingHead.new("original", "closed"), ContributingSpec::CallerWithMovingHead.new("original", "open", "other")].each do |connection|
       prepare_shared_head(connection)
       refresh_moving_head(connection)
-      connection.list_of_branches_read.should eq ["main", "main"]
+      connection.list_of_branches_read.should eq ["main", "main", "main"]
       connection.list_of_statuses.size.should eq 4
       connection.list_of_statuses.last[0].should eq "original"
       connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Success
@@ -206,7 +205,7 @@ describe "a PR joining another affected commit" do
       connection = converging_heads(order)
       connection.list_of_statuses.should be_empty
       refresh_moving_head(connection)
-      connection.list_of_branches_read.should eq ["main", "main"]
+      connection.list_of_branches_read.should eq ["main", "main", "main"]
       connection.list_of_statuses.map(&.[0]).should eq ["destination", "destination", "destination", "destination"]
       connection.list_of_statuses.map(&.[1].state).should eq [
         Contributing::GateState::Pending, Contributing::GateState::Pending,
@@ -261,7 +260,7 @@ describe "two PRs leaving a shared commit during the same ownership refresh" do
     connection.list_of_statuses.should be_empty
     refresh_moving_head(connection)
     connection.list_of_pull_requests_read.first(3).should eq [1_u32, 2_u32, 3_u32]
-    connection.list_of_branches_read.should eq ["main", "main"]
+    connection.list_of_branches_read.should eq ["main", "main", "main"]
     connection.list_of_statuses.map(&.[0]).should eq ["B", "B", "B", "B", "C", "C", "C", "C"]
     connection.list_of_statuses[3][1].state.should eq Contributing::GateState::Failure
     connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
@@ -285,5 +284,111 @@ describe "two PRs leaving a shared commit during the same ownership refresh" do
     end
     connection.list_of_statuses.should be_empty
     connection.list_of_pull_requests_read.should eq [1_u32, 2_u32, 3_u32]
+  end
+end
+
+# A PR outside the selected set moves during the first representative read.
+class ContributingSpec::UnrelatedArrival < ContributingSpec::CallerWithMovingHead
+  property? repeat_page : Bool = false
+
+  def list_of_open_pull_requests_to(branch_name : String) : Array(Contributing::Github::PullRequest)
+    requests = super
+    requests << requests.first if repeat_page? && list_of_branches_read.size == 2
+    requests
+  end
+
+  def pull_request(number : UInt32) : Contributing::Github::PullRequest
+    if number == 1 && list_of_pull_requests_read.empty?
+      pull_requests_by_number[2_u32] = Contributing::Github::PullRequest.new(
+        number: 2, body: "Closes #13", user: Contributing::Github::User.new("bob"),
+        head: Contributing::Github::CommitRef.new("topic", "destination"),
+        base: Contributing::Github::CommitRef.new("main", "base"),
+      )
+    end
+    super
+  end
+end
+
+private def unrelated_arrival(order : Array(UInt32)) : ContributingSpec::UnrelatedArrival
+  connection = ContributingSpec::UnrelatedArrival.new("unused", moving_number: 9_u32)
+  connection.issues_by_number[12_u32] = ContributingSpec.build_issue(12, list_of_assignee_logins: ["alice"])
+  connection.issues_by_number[13_u32] = ContributingSpec.build_issue(13)
+  order.each do |number|
+    connection.pull_requests_by_number[number] = Contributing::Github::PullRequest.new(
+      number: number, user: Contributing::Github::User.new(number == 1 ? "alice" : "bob"),
+      body: number == 1 ? "Closes #12" : "Closes #13",
+      head: Contributing::Github::CommitRef.new("topic", number == 1 ? "destination" : "unrelated"),
+      base: Contributing::Github::CommitRef.new("main", "base"),
+    )
+  end
+  connection
+end
+
+describe "unrelated arrival during verification" do
+  it "reconciles both listing orders before publishing any ownership result" do
+    [[1_u32, 2_u32], [2_u32, 1_u32]].each do |order|
+      connection = unrelated_arrival(order)
+      connection.pull_requests_by_number[2_u32].head.sha.should eq "unrelated"
+      connection.list_of_statuses.should be_empty
+      refresh_moving_head(connection)
+      connection.pull_requests_by_number[2_u32].head.sha.should eq "destination"
+      connection.list_of_branches_read.should eq ["main", "main", "main", "main"]
+      connection.list_of_pull_requests_read.should eq [1_u32] + order
+      connection.list_of_statuses.map(&.[0]).should eq ["destination"] * 4
+      connection.list_of_statuses.map(&.[1].state).should eq [
+        Contributing::GateState::Pending, Contributing::GateState::Pending,
+        Contributing::GateState::Success, Contributing::GateState::Failure,
+      ]
+      connection.list_of_statuses.last[1].context.should eq "contributor-process/issue-claimed"
+    end
+  end
+
+  it "fails closed on a missing confirmation and recovers on the next refresh" do
+    connection = unrelated_arrival([1_u32, 2_u32])
+    connection.fail_second_listing = true
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1. Comment /recheck on each after recovery.") do
+      refresh_moving_head(connection)
+    end
+    connection.list_of_statuses.should be_empty
+    connection.fail_second_listing = false
+    refresh_moving_head(connection)
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
+  end
+end
+
+describe "membership confirmation boundaries" do
+  it "defers the head when the confirmation page repeats a request" do
+    connection = unrelated_arrival([1_u32, 2_u32])
+    connection.repeat_page = true
+    output = IO::Memory.new
+    policy = Contributing::RepositoryPolicy.new("main", "claimed", "none")
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1. Comment /recheck on each after recovery.") do
+      Contributing::RefreshLinkedPullRequests.new(policy, __DIR__, [12_u32], "example/caller", connection, "https://example.org", output).perform
+    end
+    output.to_s.should contain "Duplicate pull request in a membership listing."
+    connection.list_of_statuses.should be_empty
+  end
+
+  it "charges both snapshots and reserves 38 requests after discovery for three live siblings" do
+    connection = ContributingSpec::CallerWithMovingHead.new("unused", moving_number: 9_u32)
+    prepare_shared_head(connection)
+    connection.pull_requests_by_number[3_u32] = Contributing::Github::PullRequest.new(
+      number: 3, body: "Closes #12", user: Contributing::Github::User.new("alice"),
+      head: Contributing::Github::CommitRef.new("topic", "original"),
+      base: Contributing::Github::CommitRef.new("main", "base"),
+    )
+    connection.remaining_requests = 38_u32
+    expect_raises(Contributing::CheckError, "Refresh failed for pull requests 1, 2, 3. Comment /recheck on each after recovery.") do
+      refresh_moving_head(connection)
+    end
+    connection.remaining_requests.should eq 37_u32
+    connection.list_of_statuses.should be_empty
+    connection.list_of_pull_requests_read.should be_empty
+    connection.remaining_requests = 39_u32
+    refresh_moving_head(connection)
+    connection.list_of_branches_read.should eq ["main", "main", "main"]
+    connection.remaining_requests.should eq 27_u32
+    connection.list_of_statuses.size.should eq 4
+    connection.list_of_statuses.last[1].state.should eq Contributing::GateState::Failure
   end
 end

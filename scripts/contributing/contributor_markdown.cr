@@ -189,7 +189,7 @@ module Contributing
     # Headings end their own block, so indentation on the next line can
     # start a code block. The same holds for Setext underlines and breaks.
     private def single_line_block?(line : String) : Bool
-      @inside_comment || line.matches?(/\A {0,3}(?:[#]{1,6}(?:[ \t]|\z)|(?:=+|-+|[*]{3,}|_{3,})[ \t]*\z)/)
+      @inside_comment || line.matches?(/\A(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4})* {0,3}(?:[#]{1,6}(?:[ \t]|\z)|(?:=+|-+|[*]{3,}|_{3,})[ \t]*\z)/)
     end
 
     # GFM 5.2 allows only a nonempty item numbered one to interrupt

@@ -4,7 +4,8 @@ module Contributing
   # Rechecks only issues affected by a claim command, assignment or sweep.
   class RefreshLinkedPullRequests
     # Budget for four status writes, thirty issue reads and the first PR.
-    # Two or three PRs add live reads. Four live PRs refuse before issue reads.
+    # Three PRs use the full issue budget, plus a confirmation page.
+    # Recheck the actual allowance after every paginated listing.
     REQUESTS_PER_HEAD = 35_u8
 
     # Decodes the scheduled sweep's comma-separated output. An empty sweep
@@ -34,7 +35,7 @@ module Contributing
         links.list_of_issue_numbers.any? { |number| @list_of_issue_numbers.includes?(number) }
       end
       unless list_of_moves.empty?
-        # Re-list only once for the whole batch. The old head may still have
+        # Retry once for the whole batch. The old head may still have
         # siblings, even when none of those PRs links the changed issue.
         retry_moves(list_of_moves, list_of_failures)
       end
@@ -58,7 +59,8 @@ module Contributing
     end
 
     private def refresh_groups(list_of_failures : Array(UInt32), list_of_moves : Array(Github::PullRequest), &affected : Github::PullRequest -> Bool) : Nil
-      by_head = @connection.list_of_open_pull_requests_to(@policy.branch).group_by(&.head.sha)
+      initial = @connection.list_of_open_pull_requests_to(@policy.branch)
+      by_head = initial.group_by(&.head.sha)
       list_of_ready_groups = [] of Array(Github::PullRequest)
       list_of_membership_failures = [] of UInt32
       by_head.each_value do |requests|
@@ -66,6 +68,10 @@ module Contributing
         next unless request
         verified = verify_group(request, requests, list_of_moves, list_of_membership_failures)
         list_of_ready_groups << verified unless verified.empty?
+      end
+
+      if list_of_membership_failures.empty?
+        confirm_membership(initial, list_of_ready_groups, list_of_moves, list_of_membership_failures)
       end
 
       # A later live read may reveal a new member of an earlier group.
@@ -92,10 +98,53 @@ module Contributing
       end
     end
 
+    # An unrelated request can enter a verified head without ever being
+    # selected for a live read. Check one fresh branch snapshot per batch,
+    # including on retry. A changed group goes back through live verification.
+    private def confirm_membership(initial : Array(Github::PullRequest), groups : Array(Array(Github::PullRequest)), moves : Array(Github::PullRequest), failures : Array(UInt32)) : Nil
+      pending = moves.map(&.head.sha)
+      stable = groups.reject { |group| pending.includes?(group.first.head.sha) }
+      return if stable.empty?
+      raise CheckError.new("No requests remain to confirm head membership.") if @connection.remaining_requests == 0
+      latest = @connection.list_of_open_pull_requests_to(@policy.branch)
+      latest_by_head = latest.group_by(&.head.sha)
+      original_by_number = initial.to_h { |request| {request.number, request} }
+      latest_by_number = latest.to_h { |request| {request.number, request} }
+      if original_by_number.size != initial.size || latest_by_number.size != latest.size
+        raise CheckError.new("Duplicate pull request in a membership listing.")
+      end
+      stable.each do |group|
+        members = latest_by_head[group.first.head.sha]? || [] of Github::PullRequest
+        next if same_membership?(group, members)
+        moves.concat(group)
+        moves.concat(members)
+        # Retain both ends when a PR enters or leaves a selected commit.
+        include_counterparts(group, latest_by_number, moves)
+        include_counterparts(members, original_by_number, moves)
+      end
+    rescue error : CheckError | JSON::ParseException | IO::Error
+      @output.puts "Could not confirm open pull requests: #{error.message}"
+      groups.each { |group| group.each { |request| failures << request.number } }
+    end
+
+    private def include_counterparts(group : Array(Github::PullRequest), by_number : Hash(UInt32, Github::PullRequest), moves : Array(Github::PullRequest)) : Nil
+      group.each do |request|
+        if other = by_number[request.number]?
+          moves << other if other.head.sha != request.head.sha
+        end
+      end
+    end
+
+    private def same_membership?(verified : Array(Github::PullRequest), listed : Array(Github::PullRequest)) : Bool
+      return false unless verified.size == listed.size
+      expected = verified.to_h { |request| {request.number, {request.user.login, request.description}} }
+      listed.all? { |request| expected[request.number]? == {request.user.login, request.description} }
+    end
+
     private def verify_group(request : Github::PullRequest, requests : Array(Github::PullRequest), list_of_moves : Array(Github::PullRequest), list_of_failures : Array(UInt32)) : Array(Github::PullRequest)
       needed = case requests.size
                when 2 then 36_u8
-               when 3 then 37_u8
+               when 3 then 38_u8
                else        REQUESTS_PER_HEAD
                end
       if @connection.remaining_requests < needed

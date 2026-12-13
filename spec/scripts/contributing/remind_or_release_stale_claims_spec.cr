@@ -288,7 +288,7 @@ describe "scheduled release handoff" do
     run_scheduled_handoff(connection, "12,13")
     connection.issue(12).list_of_assignee_logins.should be_empty
     connection.issue(13).list_of_assignee_logins.should be_empty
-    connection.list_of_branches_read.should eq ["main"]
+    connection.list_of_branches_read.should eq ["main", "main"]
     check_scheduled_writes(connection, [12_u32, 13_u32])
   end
 
