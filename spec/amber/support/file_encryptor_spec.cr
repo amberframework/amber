@@ -73,8 +73,11 @@ describe Amber::Support::FileEncryptor do
               Amber::Support::FileEncryptor.encryption_key(key_path)
             end
             error.message.should eq("#{key_path} must hold an encryption key of at least 32 bytes, got 31")
-            File.write(key_path, "#{"é" * 16}\n")
-            Amber::Support::FileEncryptor.encryption_key(key_path).bytesize.should eq(32)
+            replacement = "é" * 16
+            File.write(key_path, "#{replacement}\n")
+            reread = Amber::Support::FileEncryptor.encryption_key(key_path)
+            reread.should eq(replacement)
+            reread.bytesize.should eq(32)
           end
         ensure
           File.delete?(key_path)
