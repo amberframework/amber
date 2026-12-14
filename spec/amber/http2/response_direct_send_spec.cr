@@ -86,6 +86,8 @@ module ResponseDirectSendSpec
   # - "/late": `HELLO_BODY`, ended at once, then a write on its stream
   #   whose error goes to `late_write_errors`;
   # - "/empty": 204 with no body, so its HEADERS frame ends the stream;
+  # - "/unread-and-raise" waits for the unread body, ends the response
+  #   with `HELLO_BODY` and then raises to trigger the handler reset.
   # - "/unread-and-hold": waits for the whole request body without reading
   #   it, answers `HELLO_BODY`, ends the response, then waits for
   #   `closed_response_release`;
@@ -506,7 +508,12 @@ describe Amber::HTTP2::ServeConnection do
                   stream.has_ended_response?.should be_true
                   stream.was_reset?.should be_false
                   ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
-                  connection.@lock.synchronize { connection.@core.@closed_unacknowledged[stream_id]? || 0_i64 }.should eq count
+                  retained = connection.@lock.synchronize { connection.@core.@closed_unacknowledged[stream_id]? }
+                  if count == 0_u8
+                    retained.should be_nil
+                  else
+                    retained.should eq count
+                  end
                 ensure
                   handler.release.send(nil)
                 end
