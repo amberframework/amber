@@ -1602,7 +1602,8 @@ require "../../support/fragmented_request"
               handoffs += 1_u8
               nil
             end
-            bytes = serve_request(first) do |context|
+            raw = status == HTTP::Status.new(199) ? first + NEXT_REQUEST : first
+            bytes = serve_request(raw) do |context|
               calls += 1_u8
               context.response.status = status
               context.response.status_message = "Edge"
@@ -1806,6 +1807,60 @@ require "../../support/fragmented_request"
             output.to_s.should eq wire_at_handoff
             received.should eq "next"
           end
+        end
+      end
+
+      {true, false}.each do |direct|
+        {true, false}.each do |deadlines|
+          it "keeps a closed zero-length CONNECT body at EOF with direct upgrade #{direct} and deadlines #{deadlines}" do
+            first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\nContent-Length: 0\r\n\r\n"
+            input = IO::Memory.new(first + "next")
+            output = IO::Memory.new
+            handler = HTTP::LogHandler.new
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper) : Amber::Server::RequestLoop.new(handler)
+            body_closed = false
+            handoffs = 0_u8
+            was_handed_off = false
+            received = ""
+            wire_at_handoff = ""
+            owner = ->(io : IO) do
+              handoffs += 1_u8
+              if io.is_a?(Amber::Server::ConnectionWithDeadlines)
+                was_handed_off = io.deadline.state == Amber::Server::ConnectionDeadline::State::HandedOff
+              end
+              input.pos.should eq first.bytesize
+              wire_at_handoff = output.to_s
+              received = io.gets_to_end
+              nil
+            end
+            handler.next = ->(context : HTTP::Server::Context) : Nil do
+              if body = context.request.body
+                body.close
+                body_closed = body.closed?
+              end
+              if direct
+                context.response.upgrade(&owner)
+              else
+                context.response.upgrade_handler = owner
+              end
+            end
+            reaper.connection_count.should eq 0
+            processor.process(input, output)
+            body_closed.should be_true
+            handoffs.should eq 1_u8
+            was_handed_off.should eq deadlines
+            received.should eq "next"
+            wire_at_handoff.should eq "HTTP/1.1 200 OK\r\n\r\n"
+            output.to_s.should eq wire_at_handoff
+            reaper.connection_count.should eq 0
+          end
+        end
+      end
+
+      { {"chunked", "400 Bad Request"}, {"gzip", "501 Not Implemented"} }.each do |coding, status|
+        it "distinguishes CONNECT framing from an unsupported #{coding} coding" do
+          expect_refusal("CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\nTransfer-Encoding: #{coding}\r\n\r\n", status)
         end
       end
     end

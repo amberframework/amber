@@ -594,6 +594,104 @@ require "log/spec"
         end
       end
 
+      {true, false}.each do |deadlines|
+        it "keeps a partial header terminal after the handler catches the error with deadlines #{deadlines}" do
+          handler = HTTP::LogHandler.new
+          reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+          pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+          processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
+          output = PartialHeaderOutput.new
+          input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+          calls = 0_u8
+          header_error = ""
+          cause_message = ""
+          closed_at_failure = false
+          reset_error = ""
+          output_reset_error = ""
+          write_error = ""
+          handler.next = ->(context : HTTP::Server::Context) : Nil do
+            calls += 1_u8
+            response = context.response
+            if response.is_a?(Amber::Server::SlotResponse)
+              slot = response.slot_output
+              response.print "first"
+              begin
+                response.flush
+              rescue error : HTTP::Server::ClientError
+                header_error = error.message || ""
+                if cause = error.cause
+                  cause_message = cause.message || ""
+                end
+                closed_at_failure = response.closed? && slot.closed?
+                begin
+                  response.reset
+                rescue reset : IO::Error
+                  reset_error = reset.message || ""
+                end
+                begin
+                  slot.reset
+                rescue reset : IO::Error
+                  output_reset_error = reset.message || ""
+                end
+                begin
+                  response.print "another"
+                  response.flush
+                rescue write : IO::Error
+                  write_error = write.message || ""
+                end
+              end
+            end
+          end
+          output.to_s.should eq ""
+          pool.all_slots_free?.should be_true if pool
+          processor.process(input, output)
+          header_error.should eq "Error while writing data to the client"
+          cause_message.should eq "Partial response header"
+          closed_at_failure.should be_true
+          reset_error.should eq "Closed stream: this response's request has finished"
+          output_reset_error.should eq "Closed stream"
+          write_error.should eq "Closed stream"
+          calls.should eq 1_u8
+          output.to_s.should eq "H"
+          reaper.connection_count.should eq 0
+          pool.all_slots_free?.should be_true if pool
+        end
+
+        { {"400 Bad Request", "GET / HTTP/1.1\r\n\r\n"},
+         {"414 URI Too Long", "GET /#{"a" * 8178} HTTP/1.1\r\nHost: x\r\n\r\n"},
+         {"431 Request Header Fields Too Large", "GET / HTTP/1.1\r\nHost: x\r\nX: #{"a" * 16371}\r\n\r\n"},
+         {"501 Not Implemented", "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\nTransfer-Encoding: gzip\r\n\r\n"} }.each do |status, first|
+          it "handles one accepted byte of a generated #{status} with deadlines #{deadlines}" do
+            calls = 0_u8
+            handler = HTTP::LogHandler.new
+            handler.next = ->(_context : HTTP::Server::Context) : Nil { calls += 1_u8 }
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
+            raw = first + "GET /next HTTP/1.1\r\nHost: x\r\n\r\n"
+            control = IO::Memory.new
+            processor.process(IO::Memory.new(raw), control)
+            control.to_s.should start_with "HTTP/1.1 #{status}\r\n"
+            control.to_s.should contain "\r\nConnection: close\r\n"
+            control.to_s.should end_with "\r\n\r\n#{status}\n"
+            calls.should eq 0_u8
+            reaper.connection_count.should eq 0
+            output = PartialHeaderOutput.new
+            output.to_s.should eq ""
+            pool.all_slots_free?.should be_true if pool
+            logs = Log.capture("http.server") do
+              processor.process(IO::Memory.new(raw), output)
+            end
+            calls.should eq 0_u8
+            output.to_s.should eq "H"
+            logs.check(:debug, "Error while writing data to the client")
+            logs.entry.exception.should be_a(IO::Error)
+            reaper.connection_count.should eq 0
+            pool.all_slots_free?.should be_true if pool
+          end
+        end
+      end
+
       it "handles IO::Error while flushing" do
         processor = request_loop(slots) do |context|
           context.response.flush

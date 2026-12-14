@@ -128,8 +128,11 @@ module Amber
 
         # Ends both ordinary and upgrade writes at the last accepted byte.
         def fail_header_write(error : IO::Error) : NoReturn
-          slot_response.cancel_handoff_and_close
-          unbuffered_close
+          # Retire both objects before a handler can catch the error.
+          # The counted call releases its quarantined lease on the way out.
+          owner = slot_response
+          owner.cancel_handoff_and_close
+          owner.retire
           raise HTTP::Server::ClientError.new("Error while writing data to the client", error)
         end
 

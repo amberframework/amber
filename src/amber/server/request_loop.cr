@@ -251,6 +251,9 @@ module Amber
                 response.retire
               end
             end
+          rescue error : HTTP::Server::ClientError
+            # Generated refusals write before the handler rescue is active.
+            Log.debug(exception: error.cause) { error.message }
           rescue IO::Error
             # IO-related error, nothing to do
           ensure
