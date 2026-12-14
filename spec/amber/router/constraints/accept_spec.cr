@@ -314,6 +314,36 @@ module Amber::Router::Constraints
           constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{json};q=1"})).should be_true
         end
       end
+
+      context "at the boundary: one consistent positive weight per media range" do
+        it "keeps equal thousandths and refuses different positive weights despite a wildcard" do
+          constraint = Accept.new("application/json")
+          ["q=1", "q=0.001;q=0.001", "q=0.5;Q=0.500", "q=1;q=1"].each do |parameters|
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/json;#{parameters}"})
+            constraint.matches?(request).should be_true
+          end
+          ["q=0.5;q=1", "Q=1;q=0.5", "q=0.001;q=0.002", "q=1;q=0.5;q=1"].each do |parameters|
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/json;#{parameters}, */*"})
+            constraint.matches?(request).should be_false
+          end
+        end
+      end
+
+      context "just past the boundary: conflicting positive weights on a versioned range" do
+        it "refuses either order and preserves the independent XML sibling" do
+          constraint = Accept.new("application/vnd.example", "v1")
+          json = "application/vnd.example.v1+json"
+          xml = "application/vnd.example.v1+xml;q=0.001"
+          ["q=1", "q=0.5;q=0.500"].each do |parameters|
+            constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{json};#{parameters}"})).should be_true
+          end
+          ["q=0.5;q=1", "q=1;q=0.5"].each do |parameters|
+            invalid = "#{json};#{parameters}"
+            constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => invalid})).should be_false
+            constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{invalid}, #{xml}"})).should be_true
+          end
+        end
+      end
     end
   end
 end

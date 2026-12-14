@@ -710,6 +710,7 @@ module Amber
         end
 
         it "sends as many ranges as MAX_RANGES, and the whole file for more" do
+          Static::MAX_RANGES.should eq 100_u8
           response = respond_to_range.call("bytes=" + Array.new(Static::MAX_RANGES, "0-0").join(','))
           response.status_code.should eq 206
           response.body.scan("Content-Range: bytes ").size.should eq Static::MAX_RANGES
@@ -737,6 +738,22 @@ module Amber
           long = (["0-0"] * (Static::MAX_RANGES + 5)).join(',')
           respond_to_range.call("items=#{long}").status_code.should eq 200
           respond_to_range.call("bytes=#{long},x").status_code.should eq 400
+        end
+
+        it "serves one open range from zero without If-Range and restores the request" do
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          File.write(file, content)
+          begin
+            request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => "bytes=0-"})
+            request.headers["Range"].should eq "bytes=0-"
+            response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+            response.status_code.should eq 206
+            response.headers["Content-Range"].should eq "bytes 0-999/1000"
+            response.body.should eq content
+            request.headers["Range"].should eq "bytes=0-"
+          ensure
+            File.delete?(file)
+          end
         end
       end
 

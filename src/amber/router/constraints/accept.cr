@@ -150,8 +150,10 @@ module Amber::Router::Constraints
     end
 
     # Whether the parameters between *start* and *finish* carry a `q` weight
-    # that is malformed or resolves to zero at thousandths precision.
+    # that is missing, refused or inconsistent at thousandths precision.
     private def refused_by_weight?(header : String, start : Int32, finish : Int32) : Bool
+      # Zero is available as the initial state because it refuses immediately.
+      first_weight = 0_u16
       parameter_start = start
       while parameter_start < finish
         parameter_end = Amber::Support::AcceptHeader.delimiter_offset(header.to_slice[0, finish], ';'.ord.to_u8, parameter_start.to_u32).to_i32
@@ -167,7 +169,10 @@ module Amber::Router::Constraints
             value_start, value_end = trimmed(header, equals_at + 1, name_end)
             # A second weight cannot undo a refusal in the same range.
             weight = header.to_slice[value_start, value_end - value_start]
-            return true if Amber::Support::AcceptHeader.quality_thousandths(weight) == 0
+            quality = Amber::Support::AcceptHeader.quality_thousandths(weight).to_u16
+            return true if quality == 0
+            return true unless first_weight == 0 || first_weight == quality
+            first_weight = quality
           end
         end
         parameter_start = parameter_end + 1
