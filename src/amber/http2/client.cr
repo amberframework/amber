@@ -457,11 +457,17 @@ module Amber::HTTP2
           end
           return open_websocket_on(transport, path, headers, settings, clock)
         rescue error : StreamRefusedError | UnusableConnectionError
-          raise error if attempt >= settings.max_retries
-          attempt += 1_u32
+          attempt = next_retry(attempt, settings.max_retries) || raise error
           Log.debug { "HTTP/2 client opens the WebSocket #{path} again (#{attempt}): #{error.message}" }
         end
       end
+    end
+
+    # Only an unprocessed request may consume another retry. Check the
+    # snapshot before incrementing, including at the largest legal limit.
+    private def next_retry(attempt : UInt32, limit : UInt32) : UInt32?
+      return if attempt >= limit
+      attempt + 1_u32
     end
 
     # Reads the client's settings for one request, under the connection
@@ -529,8 +535,7 @@ module Amber::HTTP2
         rescue error : StreamRefusedError | UnusableConnectionError
           # An abandoned request is never sent again.
           raise error if abandonment && abandonment.abandoned?
-          raise error if attempt >= settings.max_retries
-          attempt += 1_u32
+          attempt = next_retry(attempt, settings.max_retries) || raise error
           raise error if error.is_a?(StreamRefusedError) && body && body_bytes.nil?
           requires_new_connection = error.is_a?(UnusableConnectionError)
           Log.debug { "HTTP/2 client sends #{request.request_line_method} #{request.resource} again (#{attempt}): #{error.message}" }
