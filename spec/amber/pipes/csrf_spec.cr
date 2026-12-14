@@ -9,7 +9,7 @@ module Amber
 
     describe CSRF do
       context "when requests have HTTP methods" do
-        %w(PUT POST PATCH DELETE).each do |method|
+        %w[PUT POST PATCH DELETE].each do |method|
           it "raises forbidden error for #{method} request" do
             set_dir_and_env
             csrf = CSRF.new
@@ -24,7 +24,7 @@ module Amber
       end
 
       context "when requests have allowed HTTP methods" do
-        %w(GET HEAD OPTIONS TRACE).each do |method|
+        %w[GET HEAD OPTIONS TRACE].each do |method|
           it "accepts requests for GET methods" do
             set_dir_and_env
             csrf = CSRF.new
@@ -93,7 +93,7 @@ module Amber
 
           context2 = create_context(request2)
 
-          CSRF.token_strategy.valid_token?(context2).should eq true
+          CSRF.token_strategy.valid_token?(context2).should be_true
         end
       end
 
