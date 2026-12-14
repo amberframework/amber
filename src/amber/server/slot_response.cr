@@ -33,6 +33,7 @@ module Amber
 
         @answers_connect = false
         @connect_finished = false
+        @handoff_canceled = false
 
         # Returns whether writing a content byte should commit headers only.
         def commits_only_headers? : Bool
@@ -47,8 +48,17 @@ module Amber
 
         # Cancels a pending upgrade after a failed body read or header write.
         def cancel_handoff_and_close : Nil
+          @handoff_canceled = true
           @upgrade_handler = nil
           close_after_response
+        end
+
+        # Returns the owner only after a complete successful CONNECT
+        # response, or an ordinary upgrade whose handoff still stands.
+        def committed_upgrade_handler : Proc(IO, Nil)?
+          return nil if @handoff_canceled
+          return nil if @answers_connect && (!headers_written? || !@status.success?)
+          @upgrade_handler
         end
 
         # Applies the client's persistence options before the handler runs.
@@ -236,8 +246,10 @@ module Amber
           released_cleanly
         end
 
+        # Resets a pending response. CONNECT ownership is final at commitment.
         def reset : Nil
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+          raise IO::Error.new("CONNECT headers already sent") if @answers_connect && (@connect_finished || headers_written?)
           super
         end
 

@@ -1443,11 +1443,17 @@ require "../../support/fragmented_request"
         it "refuses to replace a committed CONNECT owner by direct upgrade #{direct}" do
           received = ""
           error_message = ""
+          reset_error = ""
           replacements = 0_u8
           first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
           bytes = serve_request(first + NEXT_REQUEST) do |context|
             context.response.upgrade do |io|
               received = io.gets_to_end
+            end
+            begin
+              context.response.reset
+            rescue error : IO::Error
+              reset_error = error.message || ""
             end
             replacement = ->(_io : IO) do
               replacements += 1_u8
@@ -1463,6 +1469,7 @@ require "../../support/fragmented_request"
               error_message = error.message || ""
             end
           end
+          reset_error.should eq "CONNECT headers already sent"
           error_message.should eq "CONNECT headers already sent"
           replacements.should eq 0_u8
           received.should eq NEXT_REQUEST
@@ -1541,6 +1548,123 @@ require "../../support/fragmented_request"
             output.to_s.should eq "HTTP/1.1 200 OK\r\n\r\n"
             reaper.connection_count.should eq 0
           end
+        end
+      end
+
+      {true, false}.each do |direct|
+        it "arms the idle deadline after a buffered CONNECT refusal with direct upgrade #{direct}" do
+          first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
+          output = IO::Memory.new
+          pair = IO::Stapled.new(IO::Memory.new(first), output)
+          reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.second))
+          deadline = reaper.register(pair, pair)
+          handler = HTTP::LogHandler.new
+          processor = Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper)
+          handed_off = false
+          was_handling = false
+          owner = ->(_io : IO) do
+            handed_off = true
+            nil
+          end
+          handler.next = ->(context : HTTP::Server::Context) : Nil do
+            was_handling = deadline.state == Amber::Server::ConnectionDeadline::State::HandlingRequest
+            context.response.status = :forbidden
+            if direct
+              context.response.upgrade(&owner)
+            else
+              context.response.upgrade_handler = owner
+            end
+            context.response.print "x"
+          end
+          begin
+            deadline.state.should eq Amber::Server::ConnectionDeadline::State::ReadingHead
+            deadline.expired?.should be_false
+            processor.process(pair)
+            was_handling.should be_true
+            handed_off.should be_false
+            output.to_s.should eq "HTTP/1.1 403 Forbidden\r\nConnection: keep-alive\r\nContent-Length: 1\r\n\r\nx"
+            deadline.state.should eq Amber::Server::ConnectionDeadline::State::AwaitingNextRequest
+            deadline.expired?.should be_false
+            reaper.close_connections_past_deadline(Time.instant + 2.seconds)
+            deadline.expired?.should be_true
+          ensure
+            reaper.unregister(pair)
+          end
+          reaper.connection_count.should eq 0
+        end
+
+        {HTTP::Status.new(199), HTTP::Status::OK, HTTP::Status.new(299), HTTP::Status::MULTIPLE_CHOICES}.each do |status|
+          it "selects the CONNECT owner at status #{status.code} with direct upgrade #{direct}" do
+            first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
+            handoffs = 0_u8
+            calls = 0_u8
+            owner = ->(_io : IO) do
+              handoffs += 1_u8
+              nil
+            end
+            bytes = serve_request(first) do |context|
+              calls += 1_u8
+              context.response.status = status
+              context.response.status_message = "Edge"
+              if direct
+                context.response.upgrade(&owner)
+              else
+                context.response.upgrade_handler = owner
+              end
+            end
+            calls.should eq 1_u8
+            if status == HTTP::Status::OK || status == HTTP::Status.new(299)
+              handoffs.should eq 1_u8
+              bytes.should eq "HTTP/1.1 #{status.code} Edge\r\n\r\n"
+            elsif status == HTTP::Status::MULTIPLE_CHOICES
+              handoffs.should eq 0_u8
+              bytes.should eq "HTTP/1.1 300 Edge\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+            else
+              handoffs.should eq 0_u8
+              bytes.should eq "HTTP/1.1 199 Edge\r\nConnection: keep-alive\r\n\r\n"
+            end
+          end
+        end
+      end
+
+      {"", "Content-Length: 0\r\n", "Content-Length: 00\r\n"}.each do |field|
+        it "preserves the first byte after a content-free CONNECT with #{field.inspect}" do
+          first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n#{field}\r\n"
+          input = IO::Memory.new(first + "next")
+          output = IO::Memory.new
+          calls = 0_u8
+          handoffs = 0_u8
+          received = ""
+          processor = Amber::Server::RequestLoop.new do |context|
+            calls += 1_u8
+            context.response.upgrade do |io|
+              handoffs += 1_u8
+              input.pos.should eq first.bytesize
+              received = io.gets_to_end
+            end
+          end
+          processor.process(input, output)
+          calls.should eq 1_u8
+          handoffs.should eq 1_u8
+          received.should eq "next"
+          output.to_s.should eq "HTTP/1.1 200 OK\r\n\r\n"
+        end
+      end
+
+      {"Content-Length: 1", "Content-Length: 01", "Transfer-Encoding: chunked"}.each do |field|
+        it "refuses CONNECT request content before consuming bytes with #{field}" do
+          first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n#{field}\r\n\r\n"
+          input = IO::Memory.new(first + "next")
+          output = IO::Memory.new
+          calls = 0_u8
+          processor = Amber::Server::RequestLoop.new do |context|
+            calls += 1_u8
+            context.response.upgrade { |_io| }
+          end
+          processor.process(input, output)
+          calls.should eq 0_u8
+          input.pos.should eq first.bytesize
+          output.to_s.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n400 Bad Request\n"
         end
       end
     end

@@ -13,6 +13,8 @@ A successful CONNECT hands all later bytes to the installed handler. Amber remov
 
 On Crystal 1.22 and later the request loop hands off the connection deadline after retiring the response and draining any remaining request body, immediately before calling the installed owner. The deadline processor leaves that callback intact. A failed header write cancels the callback and ends the connection, including a write made directly by the upgrade API. Earlier Crystal versions retain their standard processor and deadline wrapper.
 
+A provisional owner on a refused CONNECT does not take the connection. The loop restores the idle deadline after the buffered refusal has committed. A successful CONNECT cannot be reset after commitment. Cancellation is terminal even when the transport fails before it finishes the status line. The request must have no content, so absent and zero lengths are allowed. A positive length or transfer coding gets a final 400 and close before dispatch.
+
 ## Why
 A buffered response can acquire a length when the output closes. A flush can commit the same headers earlier, when only EOF can delimit the body. Crystal also resets the headers in `respond_with_status`. HTTP/1.0 requires an explicit keep-alive option. If that option disappears, the response announces close while its headers are still mutable. Remembering the decision lets the loop honor a client close across that reset and prevents a later header change from reopening a close-delimited connection.
 

@@ -201,15 +201,19 @@ module Amber
 
         private def hand_over_connection(context : HTTP::Server::Context, ends_the_connection : Bool, body_read_failed : Bool) : Nil
           response = context.response
-          if upgrade_handler = response.upgrade_handler
-            {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
-              if response.is_a?(SlotResponse)
-                # RequestLoop hands off the deadline immediately before
-                # invoking the owner. Never replace a committed callback.
-                response.cancel_handoff_and_close if ends_the_connection
-                return
+          {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+            if response.is_a?(SlotResponse)
+              # RequestLoop decides between idle wait and handoff once
+              # the response has committed and its output has closed.
+              if ends_the_connection
+                response.cancel_handoff_and_close
+              elsif @processor.closing? || context.request.server_body_inflated?
+                response.close_after_response
               end
-            {% end %}
+              return
+            end
+          {% end %}
+          if upgrade_handler = response.upgrade_handler
             # A body whose read failed may have stopped anywhere in its
             # framing, so the connection is closed instead of handed to the
             # upgrade handler. On Crystal 1.22 and later `RequestLoop` already
@@ -217,21 +221,9 @@ module Amber
             response.upgrade_handler = body_read_failed ? CLOSE_INSTEAD_OF_UPGRADE : hand_off_before(upgrade_handler)
           else
             @deadline.await_next_request
-            # A closing server, a client that stopped reading, or a request
-            # whose body read failed gets no further request served on this
-            # connection. Nor does one whose body the server inflated (Crystal
-            # before 1.21.1): its loop cannot tell whether such a body was
-            # read to its end. A flush may have committed keep-alive before
-            # shutdown. Mark the slot even when the wire headers are final.
+            # The older processor cannot safely reuse a connection
+            # after a read failure or automatic body inflation.
             if ends_the_connection || @processor.closing? || context.request.server_body_inflated?
-              {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
-                if response.is_a?(SlotResponse)
-                  # The slot merges close with the handler's field names
-                  # at commitment, or stops reuse after an earlier flush.
-                  response.close_after_response
-                  return
-                end
-              {% end %}
               response.headers["Connection"] = "close"
             end
           end

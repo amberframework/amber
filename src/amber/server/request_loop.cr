@@ -174,7 +174,7 @@ module Amber
                 # set after this read by a fiber kept from the request is never used,
                 # and once the response retires the setter raises (review 1,
                 # finding M2).
-                upgrade_handler = response.upgrade_handler
+                upgrade_handler = response.committed_upgrade_handler
 
                 # The original output, whatever wraps it, releases its lease
                 # here; the body ends with the request (design S4b).
@@ -234,6 +234,9 @@ module Amber
                 # A handler may have flushed before it finished reading.
                 # Recheck the original body even when the headers are final.
                 break if response.closes_connection? || unread_body?(original_body)
+                # A buffered refusal can cancel an offered handoff at close.
+                # Only the committed response determines who owns the next byte.
+                io.deadline.await_next_request if io.is_a?(ConnectionWithDeadlines)
               ensure
                 # Every path, early returns included, ends the request's
                 # response and body.
@@ -327,7 +330,15 @@ module Amber
           wire_method = request.request_line_method
           return false if target == "*" && wire_method != "OPTIONS"
           is_connect = wire_method == "CONNECT"
-          return false if is_connect && !Amber::HTTPAuthority.valid_connect_target?(target)
+          if is_connect
+            return false unless Amber::HTTPAuthority.valid_connect_target?(target)
+            # RFC 9110 §9.3.6. A CONNECT request has no content. The
+            # validated length lines are identical and contain only digits.
+            return false if request.headers.has_key?("Transfer-Encoding")
+            if lengths = request.headers.get?("Content-Length")
+              lengths.first.each_byte { |byte| return false unless byte == '0'.ord }
+            end
+          end
           if is_connect || target.starts_with?('/') || target == "*"
             if field && authority
               return false if authority.empty?
