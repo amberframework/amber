@@ -2,9 +2,6 @@ require "../../spec_helper"
 require "log/spec"
 
 private def validate_code(query : String, accept : String) : HTTP::Client::Response
-  Amber::Server.router.draw :web do
-    get "/validate-code", HelloController, :index
-  end
   pipe = Amber::Pipe::Error.new
   pipe.next = ->(context : HTTP::Server::Context) do
     params = Amber::Validators::Params.new(context.params)
@@ -20,6 +17,28 @@ module Amber
   module Pipe
     describe Error do
       describe "#call" do
+        before_all do
+          Amber::Server.router.draw :web do
+            get "/validate-code", HelloController, :index
+          end
+        end
+
+        it "traces the public response across a failed rule and bounds its allocation independently of the input" do
+          list_of_responses = [] of String
+          list_of_responses << validate_code("?code=A", "application/json").body
+          list_of_responses << validate_code("?code=AB", "application/json").body
+          list_of_responses << validate_code("?code=A", "application/json").body
+          list_of_responses.should eq ["Accepted", %({"error":"Validation failed. code: Invalid code"}), "Accepted"]
+
+          errors = [Amber::Validators::Error.new("code", "x" * 65_536_u32, "Invalid code")]
+          failure = Amber::Exceptions::Validator::ValidationFailed.new(errors)
+          failure.status_code.should eq 400
+          failure.message.should eq "Validation failed. code: Invalid code"
+          expect_allocation_under(4_096_u64, "build one validation error with a 64 KiB submitted value") do
+            Amber::Exceptions::Validator::ValidationFailed.new(errors)
+          end
+        end
+
         it "reports a failed field rule without exposing the submitted value" do
           response = validate_code("?code=private", "application/json")
           response.body.should eq %({"error":"Validation failed. code: Invalid code"})
@@ -139,19 +158,36 @@ module Amber
 end
 
 describe Amber::Exceptions::Validator::ValidationFailed do
-  it "traces the public response across a failed rule and bounds its allocation independently of the input" do
-    trace = [] of String
-    trace << validate_code("?code=A", "application/json").body
-    trace << validate_code("?code=AB", "application/json").body
-    trace << validate_code("?code=A", "application/json").body
-    trace.should eq ["Accepted", %({"error":"Validation failed. code: Invalid code"}), "Accepted"]
+  describe ".new" do
+    it "retains the rule while omitting its submitted value from the message" do
+      list_of_errors = [Amber::Validators::Error.new("code", "AB", "Invalid code")]
+      failure = Amber::Exceptions::Validator::ValidationFailed.new(list_of_errors)
+      failure.message.should eq "Validation failed. code: Invalid code"
+      failure.status_code.should eq 400
+      failure.errors.should be list_of_errors
+    end
 
-    errors = [Amber::Validators::Error.new("code", "x" * 65_536, "Invalid code")]
-    failure = Amber::Exceptions::Validator::ValidationFailed.new(errors)
-    failure.status_code.should eq 400
-    failure.message.should eq "Validation failed. code: Invalid code"
-    expect_allocation_under(4_096_u64, "build one validation error with a 64 KiB submitted value") do
-      Amber::Exceptions::Validator::ValidationFailed.new(errors)
+    context "at the boundary: an empty collection of rule failures" do
+      it "retains the original empty collection and reports a complete HTTP 400 message" do
+        list_of_errors = [] of Amber::Validators::Error
+        failure = Amber::Exceptions::Validator::ValidationFailed.new(list_of_errors)
+        failure.status_code.should eq 400
+        failure.message.should eq "Validation failed."
+        failure.errors.should be list_of_errors
+        failure.errors.should be_empty
+      end
+    end
+
+    context "just past the boundary: the first rule rejects the field" do
+      it "raises the validation exception through the public validator" do
+        request = HTTP::Request.new("GET", "/validate-code?code=AB")
+        params = Amber::Validators::Params.new(request.params)
+        params.add_rule Amber::Validators::RequiredRule.new("code", "Invalid code", false) { |code| code == "A" }
+        failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
+        failure.status_code.should eq 400
+        failure.message.should eq "Validation failed. code: Invalid code"
+        failure.errors.size.should eq 1
+      end
     end
   end
 end

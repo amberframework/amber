@@ -1,5 +1,5 @@
 module Amber::Validators
-  # Describes a failed parameter rule. The submitted value is available to
-  # the application's error handler and stays out of the default response.
+  # Retains the submitted value for application handlers. ValidationFailed
+  # formats only the parameter name and verbatim rule message.
   record Error, param : String, value : String?, message : String
 end

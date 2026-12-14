@@ -123,16 +123,21 @@ module Amber
 
     module Validator
       # Reports a failed parameter rule as a client error (RFC 9110 section
-      # 15.5.1). The default error renderer sends the message to the client,
-      # so it includes the field and rule and keeps submitted values private.
+      # 15.5.1). The message includes field names and rule messages verbatim.
+      # It omits the value field. Development pages can show request parameters
+      # independently of the exception message.
       class ValidationFailed < BadRequest
         # Returns the original validation errors for application handlers.
         getter errors : Array(Amber::Validators::Error)
 
         # Builds the public message from the failed rules in declaration order.
         def initialize(@errors : Array(Amber::Validators::Error))
-          details = @errors.map { |error| "#{error.param}: #{error.message}" }.join(", ")
-          super("Validation failed. #{details}")
+          if @errors.empty?
+            super("Validation failed.")
+          else
+            details = @errors.join(", ") { |error| "#{error.param}: #{error.message}" }
+            super("Validation failed. #{details}")
+          end
         end
       end
 
