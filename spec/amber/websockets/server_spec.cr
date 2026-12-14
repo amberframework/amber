@@ -173,8 +173,20 @@ describe Amber::WebSockets::Server::Handler do
       it "checks the stock parser's HTTP/1.x version set before upgrade handling" do
         HTTP::Request.from_io(IO::Memory.new("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")).should be_a(HTTP::Request)
         HTTP::Request.from_io(IO::Memory.new("GET / HTTP/1.2\r\nHost: localhost\r\n\r\n")).should eq HTTP::Status::BAD_REQUEST
-        error = expect_raises(ArgumentError) { HTTP::Request.new("GET", "/", version: "HTTP/1.2") }
-        error.message.should eq "Unsupported HTTP version: HTTP/1.2"
+
+        # Crystal 1.22 extended wire-version validation to the constructor.
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          error = expect_raises(ArgumentError) { HTTP::Request.new("GET", "/", version: "HTTP/1.2") }
+          error.message.should eq "Unsupported HTTP version: HTTP/1.2"
+        {% else %}
+          path = "/ws/constructed-version"
+          handler = Amber::WebSockets::Server.create_endpoint(path, UserSocket)
+          request = HTTP::Request.new("GET", path, websocket_handshake_request(path).headers, version: "HTTP/1.2")
+          request.version.should eq "HTTP/1.2"
+          response = response_for_handshake(handler, request)
+          response.status_code.should eq 101
+          response.upgrade_handler.should_not be_nil
+        {% end %}
       end
 
       {"websocket", "WebSocket, h2c", "h2c,\tWEBSOCKET"}.each do |upgrade|
