@@ -1438,6 +1438,63 @@ require "../../support/fragmented_request"
         calls.should eq 2_u8
         bytes.should eq "HTTP/1.1 403 Forbidden\r\nConnection: keep-alive\r\nContent-Length: 1\r\n\r\nxHTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
       end
+
+      {true, false}.each do |direct|
+        it "refuses to replace a committed CONNECT owner by direct upgrade #{direct}" do
+          received = ""
+          error_message = ""
+          replacements = 0_u8
+          first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
+          bytes = serve_request(first + NEXT_REQUEST) do |context|
+            context.response.upgrade do |io|
+              received = io.gets_to_end
+            end
+            replacement = ->(_io : IO) do
+              replacements += 1_u8
+              nil
+            end
+            begin
+              if direct
+                context.response.upgrade(&replacement)
+              else
+                context.response.upgrade_handler = replacement
+              end
+            rescue error : IO::Error
+              error_message = error.message || ""
+            end
+          end
+          error_message.should eq "CONNECT headers already sent"
+          replacements.should eq 0_u8
+          received.should eq NEXT_REQUEST
+          bytes.should eq "HTTP/1.1 200 OK\r\n\r\n"
+        end
+      end
+
+      {true, false}.each do |direct|
+        it "keeps HTTP ownership after a refused CONNECT with direct upgrade #{direct}" do
+          calls = 0_u8
+          handoffs = 0_u8
+          first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
+          bytes = serve_request(first + NEXT_REQUEST) do |context|
+            calls += 1_u8
+            if calls == 1_u8
+              context.response.status = :forbidden
+              handler = ->(_io : IO) do
+                handoffs += 1_u8
+                nil
+              end
+              if direct
+                context.response.upgrade(&handler)
+              else
+                context.response.upgrade_handler = handler
+              end
+            end
+          end
+          handoffs.should eq 0_u8
+          calls.should eq 2_u8
+          bytes.should eq "HTTP/1.1 403 Forbidden\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
     end
   end
 {% end %}
