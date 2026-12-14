@@ -258,7 +258,8 @@ end
 
 # What the flood socket's 200 KB send did: "sent", or "raised" and the
 # error's class.
-private H2WS_FLOOD_EVENTS = Channel(String).new(8)
+private H2WS_FLOOD_EVENTS  = Channel(String).new(8)
+private H2WS_FLOOD_STARTED = Channel(Time::Instant).new(1)
 
 # Registers the socket route whose handler sends 200 KB from another fiber,
 # as a broadcast does.
@@ -267,10 +268,17 @@ private def register_h2ws_flood_socket : Nil
   Amber::WebSockets::Server::Handler.new("/h2ws/flood") do |socket, _context|
     spawn(name: "h2ws flood sender") do
       begin
-        socket.send(Bytes.new(200_000))
+        payload = Bytes.new(200_000)
+        # Timestamp the sender before it yields to the reader. A late read of
+        # the first window must not start a second, independent delay.
+        select
+        when H2WS_FLOOD_STARTED.send(Time.instant)
+        else
+        end
+        socket.send(payload)
         H2WS_FLOOD_EVENTS.send("sent")
       rescue error
-        H2WS_FLOOD_EVENTS.send("raised #{error.class}")
+        H2WS_FLOOD_EVENTS.send("raised #{error.class}: #{error.message}")
       end
     end
   end
@@ -642,10 +650,21 @@ private def settled_stream_count(client : Amber::HTTP2::Client) : Int32
   connection.spec_open_stream_count
 end
 
+# Bounds the wait for the time the sender started its write.
+private def next_flood_start : Time::Instant
+  select
+  when started_at = H2WS_FLOOD_STARTED.receive
+    started_at
+  when timeout(5.seconds)
+    raise "Timed out waiting for the HTTP/2 flood sender"
+  end
+end
+
 # Drops flood events an earlier spec left behind.
 private def forget_flood_events : Nil
   loop do
     select
+    when H2WS_FLOOD_STARTED.receive
     when H2WS_FLOOD_EVENTS.receive
     else
       break
@@ -836,6 +855,140 @@ describe H2WSWriteLog do
 end
 
 describe "WebSockets over HTTP/2 (RFC 8441)" do
+  describe "the extended CONNECT fields (RFC 8441 sections 4 and 5)" do
+    context "at the boundary: a complete request with version 13" do
+      { {"websocket", false}, {"websocket", true}, {"WebSocket", true} }.each do |protocol, sends_origin|
+        it "returns 200 for #{protocol} #{sends_origin ? "with the same Origin" : "without Origin"}" do
+          serving_h2ws do |_server, port|
+            client = raw_h2c_client(port)
+            begin
+              fields = websocket_connect_fields(protocol)
+              fields << {"origin", "http://localhost"} if sends_origin
+              stream_id = client.send_request("CONNECT", "/h2ws/echo", fields, sends_body_later: true)
+              result = client.stream(stream_id)
+              eventually { result.status == 200 }.should be_true
+              result.reset_code.should be_nil
+              result.header("sec-websocket-accept").should be_nil
+            ensure
+              client.close
+            end
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: a missing path or a duplicate protocol" do
+      {false, true}.each do |sends_path|
+        it "resets only the stream with #{sends_path ? "two protocol fields" : "no path"}" do
+          serving_h2ws do |_server, port|
+            client = raw_h2c_client(port)
+            begin
+              fields = websocket_connect_fields
+              if sends_path
+                fields = [{":protocol", "websocket"}, {":protocol", "websocket"}, {"sec-websocket-version", "13"}]
+              end
+              stream_id = client.send_request("CONNECT", "/h2ws/echo", fields, sends_body_later: true, sends_path: sends_path)
+              client.response(stream_id).reset_code.should eq H2::ErrorCode::ProtocolError.value
+              next_stream = client.send_request("GET", "/h2ws/hello/2")
+              client.response(next_stream).body_text.should eq "hello 2"
+            ensure
+              client.close
+            end
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: an unsupported or missing version" do
+      {"12", "14", "", nil}.each do |version|
+        it "answers #{version.inspect} with 426 and the supported version" do
+          serving_h2ws do |_server, port|
+            client = raw_h2c_client(port)
+            begin
+              fields = [{":protocol", "websocket"}]
+              fields << {"sec-websocket-version", version} if version
+              stream_id = client.send_request("CONNECT", "/h2ws/echo", fields, sends_body_later: true)
+              result = client.stream(stream_id)
+              eventually { result.status == 426 }.should be_true
+              result.header("sec-websocket-version").should eq "13"
+            ensure
+              client.close
+            end
+          end
+        end
+      end
+
+      it "refuses a cross-site origin with 403 despite version 13" do
+        serving_h2ws do |_server, port|
+          client = raw_h2c_client(port)
+          begin
+            fields = websocket_connect_fields
+            fields << {"origin", "http://other.example"}
+            stream_id = client.send_request("CONNECT", "/h2ws/echo", fields, sends_body_later: true)
+            eventually { client.stream(stream_id).status == 403 }.should be_true
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+  end
+
+  describe "tunnel flow control (RFC 8441 section 5)" do
+    context "at the boundary: credit arrives before the 500 ms write timeout" do
+      {300_u16, 450_u16}.each do |delay|
+        it "resumes a blocked send after #{delay} ms" do
+          config = Amber::Configuration::HTTP2Config.new
+          config.ping_timeout_seconds = 0.5
+          serving_h2ws(config) do |_server, port|
+            forget_flood_events
+            client = stalled_h2c_client(port)
+            begin
+              stream_id = client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
+              started_at = next_flood_start
+              eventually { client.received_data_bytesize.get == 65_535 }.should be_true
+              # A single long sleep can wake alongside the 500 ms deadline
+              # on macOS. Poll the sender clock in the same 5 ms increments
+              # used for the first window, then check when credit was flushed.
+              eventually { Time.instant - started_at >= delay.milliseconds }.should be_true
+              client.received_data_bytesize.get.should eq 65_535
+              client.stream(stream_id).reset_code.should be_nil
+              client.send_window_update(stream_id, 200_000)
+              elapsed = Time.instant - started_at
+              elapsed.should be >= delay.milliseconds
+              elapsed.should be < 500.milliseconds
+              next_flood_event.should eq "sent"
+              # One unmasked binary frame has a 10-byte header at this size.
+              eventually { client.received_data_bytesize.get == 200_010 }.should be_true
+              client.stream(stream_id).reset_code.should be_nil
+            ensure
+              client.close
+            end
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: the full 500 ms elapses without credit" do
+      it "ends the writer with StreamClosedError and resets only its stream" do
+        config = Amber::Configuration::HTTP2Config.new
+        config.ping_timeout_seconds = 0.5
+        serving_h2ws(config) do |_server, port|
+          forget_flood_events
+          client = stalled_h2c_client(port)
+          begin
+            stream_id = client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
+            eventually { client.received_data_bytesize.get == 65_535 }.should be_true
+            next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError: HTTP/2 stream #{stream_id} took no bytes for #{500_u16.milliseconds}"
+            eventually { client.stream(stream_id).reset_code == H2::ErrorCode::Cancel.value }.should be_true
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+  end
+
   describe "the server" do
     it "advertises SETTINGS_ENABLE_CONNECT_PROTOCOL 1, and not when extended_connect is off" do
       serving_h2ws do |_server, port|
@@ -1336,7 +1489,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         forget_flood_events
         raw_client = stalled_h2c_client(port)
         stream_id = raw_client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
-        next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError"
+        next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError: HTTP/2 stream #{stream_id} took no bytes for #{1_u8.second}"
         eventually { raw_client.stream(stream_id).reset_code == H2::ErrorCode::Cancel.value }.should be_true
         raw_client.close
       end
