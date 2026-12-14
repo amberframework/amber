@@ -102,12 +102,7 @@ def tls_client(port : Int32, ca_file : String, list_of_alpn_protocols : Array(St
   context.alpn_protocols = list_of_alpn_protocols unless list_of_alpn_protocols.empty?
   tcp_socket = TCPSocket.new("127.0.0.1", port)
   tcp_socket.recv_buffer_size = recv_buffer_size if recv_buffer_size
-  begin
-    ::Beryl::TLS::Socket::Client.new(tcp_socket, context, sync_close: true, hostname: "localhost")
-  rescue error : BerylTLS::PeerAlert
-    tcp_socket.close
-    raise error
-  end
+  ::Beryl::TLS::Socket::Client.new(tcp_socket, context, sync_close: true, hostname: "localhost")
 end
 
 # HTTP/2 chosen through ALPN.
@@ -199,11 +194,7 @@ end
 STDOUT.puts "stalled_connection_count=#{stalled_server.http2_connection_count}"
 STDOUT.puts "stalled_closed_after_ms=#{(Time.instant - stalled_since).total_milliseconds.to_i}"
 stalled_server.close
-begin
-  stalled_socket.close
-rescue IO::Error
-  # The timeout under test already closed the connection.
-end
+stalled_socket.close rescue IO::Error
 
 # A client that reads a 1 MiB body at about 320 KB/s while the server
 # drains, sending a PING every 20 ms as browsers send WINDOW_UPDATEs: the
@@ -302,16 +293,8 @@ when drain_reader_done.receive
 when timeout(30.seconds)
   drain_read_error = "the client did not see the connection end within 30 s"
 end
-begin
-  drain_pinger_stop.send(nil)
-rescue Channel::ClosedError
-  # The peer or the background fiber can finish first.
-end
-begin
-  drain_socket.close
-rescue IO::Error
-  # The peer or the background fiber can finish first.
-end
+drain_pinger_stop.send(nil) rescue Channel::ClosedError
+drain_socket.close rescue IO::Error
 STDOUT.puts "tls_drain_received=#{drain_received_bytesize}"
 STDOUT.puts "tls_drain_ended=#{drain_has_ended}"
 STDOUT.puts "tls_drain_read_error=#{drain_read_error}"
