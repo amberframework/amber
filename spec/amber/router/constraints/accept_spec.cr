@@ -287,6 +287,33 @@ module Amber::Router::Constraints
           constraint.matches?(HTTP::Request.new("GET", "/data")).should be_false
         end
       end
+
+      context "just past the boundary: a quality parameter without a value" do
+        it "refuses a bare q before or after a positive weight on an ordinary route" do
+          constraint = Accept.new("application/json")
+          ["q;q=1", "q=1;q", " Q ;q=1", "q=1;Q", "q"].each do |parameters|
+            request = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "application/json;#{parameters}"})
+            request.negotiated_by_accept?.should be_false
+            constraint.matches?(request).should be_false
+            request.negotiated_by_accept?.should be_true
+          end
+          ["application/json", "application/json;q=1", "application/json;query=x;q=1"].each do |value|
+            constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_true
+          end
+        end
+
+        it "refuses the malformed versioned range and preserves its independently weighted sibling" do
+          constraint = Accept.new("application/vnd.example", "v1")
+          json = "application/vnd.example.v1+json"
+          xml = "application/vnd.example.v1+xml;q=1"
+          ["q;q=1", "q=1;q", "Q;q=1", "q=1;Q", "q"].each do |parameters|
+            invalid = "#{json};#{parameters}"
+            constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => invalid})).should be_false
+            constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{invalid}, #{xml}"})).should be_true
+          end
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{json};q=1"})).should be_true
+        end
+      end
     end
   end
 end

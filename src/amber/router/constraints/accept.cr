@@ -156,8 +156,10 @@ module Amber::Router::Constraints
       while parameter_start < finish
         parameter_end = Amber::Support::AcceptHeader.delimiter_offset(header.to_slice[0, finish], ';'.ord.to_u8, parameter_start.to_u32).to_i32
         name_start, name_end = trimmed(header, parameter_start, parameter_end)
-        if name_end - name_start >= 2 && (header.byte_at(name_start) | 0x20_u8) == 'q'.ord
+        if name_start < name_end && (header.byte_at(name_start) | 0x20_u8) == 'q'.ord
           equals_at = name_start + 1
+          # A bare q is a missing weight, even before a later valid q.
+          return true if equals_at == name_end
           while equals_at < name_end && blank?(header.byte_at(equals_at))
             equals_at += 1
           end
