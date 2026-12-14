@@ -123,6 +123,17 @@ module Amber::WebSockets
     end
   end
 
+  # Counts entry into the backend independently of registration ownership.
+  class CountingDirectAdapter < DirectAdapter
+    getter attempts = 0_u8
+
+    # Every call reaches the backing store, including any stale candidate.
+    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+      @attempts += 1_u8
+      super(topic, &block)
+    end
+  end
+
   # Uses only the public atomic subscribe interface and tries a recursive
   # removal before its first physical subscription.
   class AtomicRemovalAdapter < DirectAdapter
@@ -509,6 +520,53 @@ module Amber
       end
 
       context "at the boundary: only a live channel binding can receive a publication" do
+        {false, true}.each do |replaces|
+          it "refuses a retired reservation before entering the atomic backend (replacement: #{replaces})" do
+            adapter = Amber::WebSockets::CountingDirectAdapter.new
+            calls = [] of String
+            binding = WebSockets::ReliabilityChannel
+            payload = WebSockets::Decoders::JsonDecoder.new.decode(%({"topic":"room:1"}))
+            adapter.storage.subscribe("other") { |_, _| calls << "other" }
+            failure = expect_raises(IO::Error) do
+              adapter.register_channel_once(binding, "room") do |pending|
+                pending.active?.should be_false
+                adapter.storage.subscriber_count("room").should eq 0_u8
+                adapter.unsubscribe("room")
+                pending.active?.should be_false
+                adapter.attempts.should eq 0_u8
+                adapter.storage.subscriber_count("room").should eq 0_u8
+                if replaces
+                  adapter.register_channel_once(binding, "room") do |replacement|
+                    adapter.install_channel_listener("room", replacement) { |_, _| calls << "replacement" }
+                  end
+                  pending.active?.should be_false
+                  adapter.attempts.should eq 1_u8
+                  adapter.storage.subscriber_count("room").should eq 1_u8
+                end
+                adapter.install_channel_listener("room", pending) { |_, _| calls << "retired" }
+              end
+            end
+            failure.message.should eq "WebSocket listener installation retired for room"
+            expected = replaces ? 1_u8 : 0_u8
+            adapter.attempts.should eq expected
+            adapter.storage.subscriber_count("room").should eq expected
+            adapter.storage.subscriber_count("other").should eq 1_u8
+            adapter.publish("room", "id", payload)
+            adapter.publish("other", "id", payload)
+            calls.should eq(replaces ? ["replacement", "other"] : ["other"])
+            calls.clear
+            adapter.register_channel_once(binding, "room") do |retry_registration|
+              adapter.install_channel_listener("room", retry_registration) { |_, _| calls << "retry" }
+            end
+            adapter.attempts.should eq 1_u8
+            adapter.storage.subscriber_count("room").should eq 1_u8
+            adapter.publish("room", "id", payload)
+            calls.should eq(replaces ? ["replacement"] : ["retry"])
+            adapter.unsubscribe_all
+            adapter.storage.active_topics.should be_empty
+          end
+        end
+
         {false, true}.each do |clears_all|
           it "refuses reentrant removal by an atomic adapter before storage changes (all: #{clears_all})" do
             adapter = Amber::WebSockets::AtomicRemovalAdapter.new
@@ -952,7 +1010,7 @@ module Amber
             adapter.attempts.should eq 2_u8
             adapter.subscriber_count("ws_chat").should eq 1_u8
             socket.list_of_hook_errors.size.should eq 2_u8
-            socket.list_of_hook_errors.each { |error| error.should be adapter.failure }
+            socket.list_of_hook_errors.each(&.should(be(adapter.failure)))
             socket.list_of_events.should eq ["channel IO::Error failed after installing listener", "channel_message IO::Error failed after installing listener", "ws_chat"]
             socket.on_text_bytes(chat)
             socket.list_of_events.size.should eq 4_u8
@@ -981,7 +1039,7 @@ module Amber
             wait_until { socket.list_of_events.size == 2_u8 }
             socket.on_text_bytes(%({"event":"message","topic":"ws_errors:1"}).to_slice)
             wait_until { socket.list_of_hook_errors.size == 2_u8 }
-            socket.list_of_hook_errors.each { |error| error.should be socket.original_error }
+            socket.list_of_hook_errors.each(&.should(be(socket.original_error)))
             socket.on_text_bytes(%({"event":"leave","topic":"ws_chat:1"}).to_slice)
             socket.on_text_bytes(%({"event":"message","topic":"ws_chat:1"}).to_slice)
             socket.on_text_bytes(%({"event":"message","topic":"ws_dm:1"}).to_slice)
@@ -1174,7 +1232,7 @@ module Amber
               end
               socket.list_of_events.should eq ["subscription_dispatch TypeCastError WebSocket event must be a string", "channel_join TypeCastError WebSocket topic must be a string", "channel_message TypeCastError WebSocket topic must be a string", "channel_leave TypeCastError WebSocket topic must be a string"]
               socket.list_of_hook_errors.size.should eq 4_u8
-              socket.list_of_hook_errors.each { |error| error.should be_a(TypeCastError) }
+              socket.list_of_hook_errors.each(&.should(be_a(TypeCastError)))
             ensure
               socket.disconnect!
             end
