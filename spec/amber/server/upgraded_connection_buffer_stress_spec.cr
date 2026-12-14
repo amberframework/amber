@@ -163,7 +163,14 @@ require "http/web_socket"
   end
 
   # The observer may wake after the deadline for an on-time write.
-  private def wait_for_every_kept_write(app : UpgradeStressApp, deadline : Time::Instant) : Nil
+  private def wait_for_every_kept_write(app : UpgradeStressApp, deadline : Time::Instant) : UInt16
+    wait_for_every_kept_write(app, deadline) { |_| nil }
+  end
+
+  # Report the first incomplete snapshot after releasing the writer lock.
+  # Return the count from the very snapshot that satisfied the deadline.
+  private def wait_for_every_kept_write(app : UpgradeStressApp, deadline : Time::Instant, & : UInt16 -> Nil) : UInt16
+    first_poll = true
     loop do
       now = Time.instant
       ended, completed_at = app.kept_write_progress
@@ -171,10 +178,14 @@ require "http/web_socket"
         if completed_at > deadline
           fail "30-second wait for kept writes expired (#{ended} of #{UPGRADE_STRESS_ALL_KEPT_WRITES} finished, final write late)"
         end
-        return
+        return ended
       end
       if now >= deadline
         fail "30-second wait for kept writes expired (#{ended} of #{UPGRADE_STRESS_ALL_KEPT_WRITES} finished)"
+      end
+      if first_poll
+        first_poll = false
+        yield ended
       end
       sleep 10_u8.milliseconds
     end
@@ -312,23 +323,36 @@ require "http/web_socket"
     it "wakes an already polling observer when the final write is published" do
       deadline = Time.instant + 5_u8.seconds
       app = app_waiting_for_last_write(deadline)
-      events = [] of String
+      polling = Channel(UInt16).new(1)
+      returned = Channel(UInt16).new(1)
       observer = spawn do
-        events << "waiting"
-        wait_for_every_kept_write(app, deadline)
-        events << "returned"
+        count = wait_for_every_kept_write(app, deadline) do |incomplete|
+          polling.send(incomplete)
+        end
+        returned.send(count)
       end
-      Fiber.yield
-      events.should eq ["waiting"]
+      select
+      when observed = polling.receive
+        observed.should eq 59_999_u16
+      when premature = returned.receive
+        fail "observer returned at #{premature} before the final write"
+      when timeout(5_u8.seconds)
+        fail "observer missed the incomplete write snapshot"
+      end
       observer.dead?.should be_false
       app.kept_write_progress.should eq({59_999_u16, nil})
       app.record_kept_write(refused: true, completed_at: deadline)
+      select
+      when completed = returned.receive
+        completed.should eq 60_000_u16
+      when timeout(5_u8.seconds)
+        fail "observer missed the final write"
+      end
       500_u16.times do
         break if observer.dead?
         sleep 10_u8.milliseconds
       end
       observer.dead?.should be_true
-      events.should eq ["waiting", "returned"]
       app.kept_write_progress.should eq({60_000_u16, deadline})
     end
 
