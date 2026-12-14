@@ -26,6 +26,7 @@
 require "http/server"
 require "../http_authority"
 require "./slot_response"
+require "./connection_with_deadlines"
 require "./retirable_request_body"
 require "./http1_request_readers"
 require "./tcp_socket_under"
@@ -220,6 +221,12 @@ module Amber
                   source.stop_holding_the_connection_lease
                   response.slot_output.free_its_heap_buffer
                   @readers.unregister(input)
+                  # An upgrade is final only after the response closed and
+                  # the original request body was consumed successfully.
+                  if io.is_a?(ConnectionWithDeadlines)
+                    return if io.deadline.expired?
+                    io.deadline.hand_off
+                  end
                   upgrade_handler.call(io)
                   return
                 end

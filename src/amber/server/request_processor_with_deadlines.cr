@@ -202,6 +202,14 @@ module Amber
         private def hand_over_connection(context : HTTP::Server::Context, ends_the_connection : Bool, body_read_failed : Bool) : Nil
           response = context.response
           if upgrade_handler = response.upgrade_handler
+            {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+              if response.is_a?(SlotResponse)
+                # RequestLoop hands off the deadline immediately before
+                # invoking the owner. Never replace a committed callback.
+                response.cancel_handoff_and_close if ends_the_connection
+                return
+              end
+            {% end %}
             # A body whose read failed may have stopped anywhere in its
             # framing, so the connection is closed instead of handed to the
             # upgrade handler. On Crystal 1.22 and later `RequestLoop` already

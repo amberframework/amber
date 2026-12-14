@@ -11,6 +11,8 @@ Before sending headers, the writer removes Content-Length and Transfer-Encoding 
 
 A successful CONNECT hands all later bytes to the installed handler. Amber removes HTTP framing fields before the handoff. If the application selects success without installing a handler, Amber returns an empty 501 Not Implemented and closes. This is Amber's fallback for an unavailable operation. An ordinary refusal such as 403 keeps its own status and follows normal HTTP framing. See [RFC 9110 §9.3.6](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6) and [RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3).
 
+On Crystal 1.22 and later the request loop hands off the connection deadline after retiring the response and draining any remaining request body, immediately before calling the installed owner. The deadline processor leaves that callback intact. A failed header write cancels the callback and ends the connection, including a write made directly by the upgrade API. Earlier Crystal versions retain their standard processor and deadline wrapper.
+
 ## Why
 A buffered response can acquire a length when the output closes. A flush can commit the same headers earlier, when only EOF can delimit the body. Crystal also resets the headers in `respond_with_status`. HTTP/1.0 requires an explicit keep-alive option. If that option disappears, the response announces close while its headers are still mutable. Remembering the decision lets the loop honor a client close across that reset and prevents a later header change from reopening a close-delimited connection.
 

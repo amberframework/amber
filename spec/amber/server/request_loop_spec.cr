@@ -545,6 +545,55 @@ require "log/spec"
         end
       end
 
+      {true, false}.each do |direct|
+        {true, false}.each do |deadlines|
+          it "cancels CONNECT after one header byte with direct upgrade #{direct} and deadlines #{deadlines}" do
+            calls = 0_u8
+            handoffs = 0_u8
+            failed_closed = false
+            handler = HTTP::LogHandler.new
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
+            owner = ->(_io : IO) do
+              handoffs += 1_u8
+              nil
+            end
+            handler.next = ->(context : HTTP::Server::Context) : Nil do
+              calls += 1_u8
+              begin
+                if direct
+                  context.response.upgrade(&owner)
+                else
+                  context.response.upgrade_handler = owner
+                  context.response.print "x"
+                  context.response.flush
+                end
+              rescue error : HTTP::Server::ClientError
+                failed_closed = context.response.closed? && context.response.upgrade_handler.nil?
+                raise error
+              end
+            end
+            input = IO::Memory.new("CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+            output = PartialHeaderOutput.new
+            output.to_s.should eq ""
+            pool.all_slots_free?.should be_true if pool
+            reaper.connection_count.should eq 0
+            logs = Log.capture("http.server") do
+              processor.process(input, output)
+            end
+            output.to_s.should eq "H"
+            calls.should eq 1_u8
+            handoffs.should eq 0_u8
+            failed_closed.should be_true
+            pool.all_slots_free?.should be_true if pool
+            reaper.connection_count.should eq 0
+            logs.check(:debug, "Error while writing data to the client")
+            logs.entry.exception.should be_a(IO::Error)
+          end
+        end
+      end
+
       it "handles IO::Error while flushing" do
         processor = request_loop(slots) do |context|
           context.response.flush

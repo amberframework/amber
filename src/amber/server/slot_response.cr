@@ -45,6 +45,12 @@ module Amber
           @closes_connection = true
         end
 
+        # Cancels a pending upgrade after a failed body read or header write.
+        def cancel_handoff_and_close : Nil
+          @upgrade_handler = nil
+          close_after_response
+        end
+
         # Applies the client's persistence options before the handler runs.
         def apply_request_connection(request : HTTP::Request) : Nil
           @answers_connect = request.request_line_method == "CONNECT"
@@ -244,13 +250,18 @@ module Amber
           slot_output.counted_call do
             raise IO::Error.new("Closed stream: this response's request has finished") if retired?
             if @answers_connect
-              raise IO::Error.new("CONNECT headers already sent") if headers_written?
+              raise IO::Error.new("CONNECT headers already sent") if @connect_finished || headers_written?
               next unless @status.success?
               prepare_connect(true)
             else
               remove_prohibited_framing
             end
-            super(&block)
+            # The standard upgrade path writes directly, outside SlotOutput.
+            begin
+              super(&block)
+            rescue error : IO::Error
+              slot_output.fail_header_write(error)
+            end
           end
         end
 
@@ -260,7 +271,7 @@ module Amber
         # handler set after that read is never used.
         def upgrade_handler=(handler : (IO ->)?) : (IO ->)?
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
-          raise IO::Error.new("CONNECT headers already sent") if @answers_connect && headers_written?
+          raise IO::Error.new("CONNECT headers already sent") if @answers_connect && (@connect_finished || headers_written?)
           super
         end
 

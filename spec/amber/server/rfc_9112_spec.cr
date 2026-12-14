@@ -1495,6 +1495,54 @@ require "../../support/fragmented_request"
           bytes.should eq "HTTP/1.1 403 Forbidden\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
         end
       end
+
+      {true, false}.each do |direct|
+        {true, false}.each do |flush_first|
+          it "hands off the deadline on CONNECT with direct upgrade #{direct} and flush #{flush_first}" do
+            first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
+            input = IO::Memory.new(first + NEXT_REQUEST)
+            output = IO::Memory.new
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            handler = HTTP::LogHandler.new
+            processor = Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper)
+            handoffs = 0_u8
+            calls = 0_u8
+            registered = false
+            received = ""
+            state = Amber::Server::ConnectionDeadline::State::ReadingHead
+            owner = ->(io : IO) do
+              handoffs += 1_u8
+              if io.is_a?(Amber::Server::ConnectionWithDeadlines)
+                state = io.deadline.state
+              end
+              received = io.gets_to_end
+              nil
+            end
+            handler.next = ->(context : HTTP::Server::Context) : Nil do
+              calls += 1_u8
+              registered = reaper.connection_count == 1
+              if direct
+                context.response.upgrade(&owner)
+              else
+                context.response.upgrade_handler = owner
+              end
+              if flush_first
+                context.response.print "x"
+                context.response.flush
+              end
+            end
+            reaper.connection_count.should eq 0
+            processor.process(input, output)
+            registered.should be_true
+            calls.should eq 1_u8
+            handoffs.should eq 1_u8
+            state.should eq Amber::Server::ConnectionDeadline::State::HandedOff
+            received.should eq NEXT_REQUEST
+            output.to_s.should eq "HTTP/1.1 200 OK\r\n\r\n"
+            reaper.connection_count.should eq 0
+          end
+        end
+      end
     end
   end
 {% end %}

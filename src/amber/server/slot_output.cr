@@ -123,9 +123,12 @@ module Amber
           slot_response.prepare_connection_header
           super
         rescue error : IO::Error
-          # A partial status line cannot be retried or replaced with a 500.
-          # Output#close can reach this point before unbuffered_write.
-          slot_response.close_after_response
+          fail_header_write(error)
+        end
+
+        # Ends both ordinary and upgrade writes at the last accepted byte.
+        def fail_header_write(error : IO::Error) : NoReturn
+          slot_response.cancel_handoff_and_close
           unbuffered_close
           raise HTTP::Server::ClientError.new("Error while writing data to the client", error)
         end
