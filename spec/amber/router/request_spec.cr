@@ -330,6 +330,8 @@ module Amber::Router
   end
 
   describe HTTP::Request do
+    headers = HTTP::Headers.new
+
     describe "#read_document_body" do
       it "can return a document after string field access" do
         request = document_request(%({"ids":[1]}))
@@ -380,8 +382,6 @@ module Amber::Router
         end
       end
     end
-
-    headers = HTTP::Headers.new
 
     describe "#https?" do
       it "is true when a trusted proxy sends X-Forwarded-Proto: https" do
