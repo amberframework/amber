@@ -14,7 +14,7 @@ module Amber::Router
           limits.max_form_body_bytes = 2_000
           headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}
           HTTP::Request.new("POST", "/", headers, "").method.should eq "POST"
-          body = "_method=PUT&x=" + "a" * 1_986
+          body = "_method=PUT&x=" + "a" * 1_986_u16
           body.bytesize.should eq 2_000
           request = HTTP::Request.new("POST", "/", headers, body)
           request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
@@ -27,7 +27,7 @@ module Amber::Router
         it "skips the override and reports HTTP 400" do
           limits = Amber::Configuration::ParamsConfig.new
           limits.max_form_body_bytes = 2_000
-          body = "_method=PUT&x=" + "a" * 1_987
+          body = "_method=PUT&x=" + "a" * 1_987_u16
           body.bytesize.should eq 2_001
           request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, body)
           request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
@@ -80,7 +80,7 @@ module Amber::Router
           request = HTTP::Request.new("GET", "/?test=test&test=test2")
           request.params["test"].should eq "test"
           request.params.fetch_all("test").size.should eq 2
-          request.params.fetch_all("test").should eq %w(test test2)
+          request.params.fetch_all("test").should eq %w[test test2]
         end
       end
 
@@ -128,7 +128,7 @@ module Amber::Router
             headers["Content-Type"] = "application/json"
             body = %(["test", "test2"])
             request = HTTP::Request.new("POST", "/", headers, body)
-            request.params.json("_json").should eq %w(test test2)
+            request.params.json("_json").should eq %w[test test2]
           end
         end
 
@@ -146,7 +146,7 @@ module Amber::Router
     end
 
     describe "#method" do
-      %w(PUT PATCH DELETE).each do |method|
+      %w[PUT PATCH DELETE].each do |method|
         it "overrides form POST method to PUT, PATCH, DELETE" do
           headers[HTTP::Request::OVERRIDE_HEADER] = method
           request = HTTP::Request.new("POST", "/?test=test", headers)
@@ -189,7 +189,7 @@ module Amber::Router
       end
     end
 
-    %w(PUT PATCH DELETE).each do |method|
+    %w[PUT PATCH DELETE].each do |method|
       it "overrides form POST method to PUT, PATCH, DELETE" do
         headers["content-type"] = "application/x-www-form-urlencoded"
         request = HTTP::Request.new("POST", "/?test=test", headers, "_method=#{method}")

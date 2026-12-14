@@ -18,6 +18,30 @@ module Amber::Router
       select_upload_directory(preferred) { yield }
     end
 
+    # Runs the production cache path with deterministic candidate names.
+    def self.cached_upload_directory_for_spec(preferred : String, & : -> String) : String
+      cached_upload_directory(preferred) { yield }
+    end
+
+    # Restores the process cache even when an example raises.
+    def self.with_fresh_upload_cache_for_spec(& : ->) : Nil
+      previous = UPLOAD_DIRECTORY_LOCK.synchronize do
+        saved = @@fallback_upload_directory
+        @@fallback_upload_directory = nil
+        saved
+      end
+      begin
+        yield
+      ensure
+        UPLOAD_DIRECTORY_LOCK.synchronize { @@fallback_upload_directory = previous }
+      end
+    end
+
+    # Captures every path and file identity while the retry list is locked.
+    def self.pending_uploads_for_spec : Array(Tuple(String, ::File::Info))
+      LEFTOVER_LOCK.synchronize { @@list_of_leftovers.dup }
+    end
+
     # Exposes the synchronized retry count to the capacity examples.
     def self.pending_upload_count_for_spec : UInt16
       LEFTOVER_LOCK.synchronize { @@list_of_leftovers.size.to_u16 }
@@ -43,15 +67,18 @@ module Amber::Router
           tenth = ::File.tempname("amber-available")
           ::File.write(blocked, "occupied")
           begin
-            attempts = 0_u8
-            selected = File.upload_directory_for_spec(blocked) do
-              attempts += 1_u8
-              attempts == 10 ? tenth : blocked
+            File.with_fresh_upload_cache_for_spec do
+              attempts = 0_u8
+              selected = File.cached_upload_directory_for_spec(blocked) do
+                attempts += 1_u8
+                Dir.exists?(tenth).should be_false
+                attempts == 10_u8 ? tenth : blocked
+              end
+              attempts.should eq 10_u8
+              selected.should eq tenth
+              (::File.info(selected).permissions.value & 0o077).should eq 0
+              File.cached_upload_directory_for_spec(blocked) { fail "Expected reuse" }.should eq tenth
             end
-            attempts.should eq 10
-            selected.should eq tenth
-            (::File.info(selected).permissions.value & 0o077).should eq 0
-            File.upload_directory_for_spec(selected) { fail "Expected reuse" }.should eq tenth
           ensure
             ::File.delete?(blocked)
             Dir.delete(tenth) if Dir.exists?(tenth)
@@ -106,10 +133,21 @@ module Amber::Router
           ::File.write(last, "last")
           begin
             identity = ::File.info(first)
-            9_999_u16.times { File.remember_leftover(first, identity) }
+            last_identity = ::File.info(last)
+            list_of_expected = [{first, identity}]
+            File.remember_leftover(first, identity)
+            9_998_u16.times do |index|
+              path = "#{first}.#{index}"
+              expected = index.even? ? identity : last_identity
+              list_of_expected << {path, expected}
+              File.remember_leftover(path, expected)
+            end
             File.pending_upload_count_for_spec.should eq 9_999
-            File.remember_leftover(last, ::File.info(last))
+            File.pending_uploads_for_spec.should eq list_of_expected
+            list_of_expected << {last, last_identity}
+            File.remember_leftover(last, last_identity)
             File.pending_upload_count_for_spec.should eq 10_000
+            File.pending_uploads_for_spec.should eq list_of_expected
             File.retry_leftover_deletions
             File.pending_upload_count_for_spec.should eq 0
             ::File.exists?(first).should be_false
@@ -129,14 +167,22 @@ module Amber::Router
           ::File.write(refused, "refused")
           begin
             identity = ::File.info(tracked)
-            10_000_u16.times { File.remember_leftover(tracked, identity) }
+            list_of_expected = [{tracked, identity}]
+            File.remember_leftover(tracked, identity)
+            9_999_u16.times do |index|
+              path = "#{tracked}.#{index}"
+              list_of_expected << {path, identity}
+              File.remember_leftover(path, identity)
+            end
             File.pending_upload_count_for_spec.should eq 10_000
+            File.pending_uploads_for_spec.should eq list_of_expected
             ::Log.capture("*", :error) do |logs|
               File.remember_leftover(refused, ::File.info(refused))
               logs.check(:error, "Too many undeletable upload tempfiles; #{refused} is not tracked for retry")
               logs.empty
             end
             File.pending_upload_count_for_spec.should eq 10_000
+            File.pending_uploads_for_spec.should eq list_of_expected
             File.retry_leftover_deletions
             File.pending_upload_count_for_spec.should eq 0
             ::File.exists?(tracked).should be_false
@@ -151,12 +197,12 @@ module Amber::Router
 
     it "supports the upload of a file with a path as the filename" do
       formdata = <<-FORMDATA
-    -----------------------------735323031399963166993862150
-    Content-Disposition: form-data; name="yourfile.txt"; filename="/home/somewhere/yourfile.txt"
+        -----------------------------735323031399963166993862150
+        Content-Disposition: form-data; name="yourfile.txt"; filename="/home/somewhere/yourfile.txt"
 
-    text
-    -----------------------------735323031399963166993862150--
-    FORMDATA
+        text
+        -----------------------------735323031399963166993862150--
+        FORMDATA
 
       parser = HTTP::FormData::Parser.new IO::Memory.new(formdata.gsub('\n', "\r\n")), "---------------------------735323031399963166993862150"
       parser.next do |part|

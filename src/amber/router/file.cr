@@ -48,9 +48,14 @@ module Amber::Router
     # claimed that path in a shared temporary directory, this process uses a
     # new directory with an unpredictable name instead, and keeps using it.
     def self.upload_directory : String
+      cached_upload_directory(UPLOAD_DIRECTORY) { ::File.tempname(upload_directory_name, nil) }
+    end
+
+    # Select and remember the same candidate under the directory lock.
+    private def self.cached_upload_directory(default_directory : String, & : -> String) : String
       UPLOAD_DIRECTORY_LOCK.synchronize do
-        preferred = @@fallback_upload_directory || UPLOAD_DIRECTORY
-        selected = select_upload_directory(preferred) { ::File.tempname(upload_directory_name, nil) }
+        preferred = @@fallback_upload_directory || default_directory
+        selected = select_upload_directory(preferred) { yield }
         @@fallback_upload_directory = selected unless selected == preferred
         selected
       end
