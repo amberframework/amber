@@ -6,7 +6,7 @@
 require "open3"
 
 class CiChanges
-  GROUPS = %w[spec linkage regex lock].freeze
+  GROUPS = %w[spec linkage regex lock macos].freeze
   MAX_CHANGED_PATHS = 10_000
   COMMIT_SHA = /\A[0-9a-f]{40}\z/
   class InputError < ArgumentError; end
@@ -21,7 +21,18 @@ class CiChanges
     scripts/check_beta_contract.sh scripts/install_pinned_iproute2.sh
   ].freeze
 
+  # macOS runs for platform-specific changes only (decision 0015). These
+  # paths are platform-specific by name; a changed Crystal file is also
+  # platform-specific when it holds PLATFORM_CODE at the base or the head.
+  MACOS_PATH = %r{\.(?:c|h|m|mm|swift|s|S)\z|\Ascripts/check_linkage\.sh\z|\Ascripts/linkage/}
+  PLATFORM_CODE = /flag\?\(\s*:?"?(?:darwin|macos|apple|linux|unix|win32|windows|bsd|freebsd|openbsd|netbsd|dragonfly|android|gnu|musl|aarch64|arm|x86_64|i386|bits32|bits64|wasm32|wasi|solaris)\b|^\s*lib\s+[A-Z]|@\[Link\b|\bLibC\b|^\s*fun\s+[a-z_]/
+
   def self.groups_for_path(path)
+    groups = groups_by_name(path)
+    path.match?(MACOS_PATH) ? (groups | %w[macos]) : groups
+  end
+
+  def self.groups_by_name(path)
     return %w[spec] if SPEC_INPUTS.include?(path)
     return [] if path == "CHANGELOG.md" || path.match?(%r{\Adocs/.+\.md\z})
     return [] if path.match?(%r{\Adocs/brand/[^/]+\.(?:svg|png)\z})
@@ -69,8 +80,34 @@ class CiChanges
     end.uniq
   end
 
+  # A Crystal file holds platform code at any of the given commits. A path
+  # absent from every commit is an input error.
+  def self.platform_code?(root, path, commits)
+    found = false
+    sources = commits.uniq.filter_map do |sha|
+      source, _, status = Open3.capture3("git", "-C", root, "cat-file", "-p", "#{sha}:#{path}", binmode: true)
+      next unless status.success?
+
+      found = true
+      source
+    end
+    raise InputError, "changed path is absent from every commit: #{path.inspect}" unless found
+
+    sources.any? { |source| source.scrub.match?(PLATFORM_CODE) }
+  end
+
+  def self.merge_base(root, base, head)
+    output, _, status = Open3.capture3("git", "-C", root, "merge-base", base, head)
+    sha = output.strip
+    raise InputError, "merge base unavailable" unless status.success? && COMMIT_SHA.match?(sha)
+
+    sha
+  end
+
   def self.select_for_event(env, root)
     all = GROUPS.to_h { |group| [group, true] }
+    # Pushes to v2-dev skip macOS; tags, release branches and dispatches run it.
+    return all.merge("macos" => false) if env["EVENT_NAME"] == "push" && env["REF"] == "refs/heads/v2-dev"
     return all unless env["EVENT_NAME"] == "pull_request" && env["BASE_REF"] == "v2-dev"
     return all if env["BASE_REPO"].to_s.strip.empty? || env["HEAD_REPO"] != env["BASE_REPO"]
 
@@ -79,7 +116,12 @@ class CiChanges
                   %w[release main master v2-dev].include?(head)
 
     paths = changed_paths_from_git(root, env["BASE_SHA"], env["HEAD_SHA"], env["MERGE_SHA"])
-    select_for_paths(paths)
+    selection = select_for_paths(paths)
+    unless selection["macos"]
+      commits = [merge_base(root, env["BASE_SHA"], env["HEAD_SHA"]), env["HEAD_SHA"], env["MERGE_SHA"]]
+      selection["macos"] = paths.any? { |path| path.end_with?(".cr") && platform_code?(root, path, commits) }
+    end
+    selection
   rescue InputError, SystemCallError => error
     warn "ci_changes.rb: falling back to all groups (#{error.message})"
     all
