@@ -7,20 +7,52 @@ module Amber::WebSockets
     # can raise before or after deleting a callback. Either way, only the
     # next successful registration can deliver after the removal attempt.
     class Registration
+      Log = ::Log.for(self)
       @active = Atomic(Bool).new(false)
       @rollback : Proc(Nil)?
+      @retired = false
+      @requires_atomic_install = false
 
       # Supplies selective cleanup while backend subscription is pending.
       def on_rollback(&@rollback : -> Nil) : Nil
       end
 
+      # An adapter supporting only topic-wide cleanup must complete its
+      # atomic subscription before that path can be removed.
+      # collar: none, PubSubAdapter calls this before subscribe (reliability_spec.cr)
+      def require_atomic_installation(path : String) : Nil
+        raise IO::Error.new("WebSocket listener installation retired for #{path}") if @retired
+        @requires_atomic_install = true
+      end
+
+      # Refuses reentrant removal before any backend or registry mutation.
+      # collar: none, both adapter removal wrappers call this under the lock (reliability_spec.cr)
+      def check_removal(path : String) : Nil
+        if @requires_atomic_install && !active? && @rollback.nil?
+          raise IO::Error.new("Cannot remove #{path} during atomic WebSocket listener installation")
+        end
+      end
+
       # Detaches the pending cleanup on success. If installation failed
       # or lost ownership, discard only this attempt's physical callback.
       # collar: none, register_channel_once releases pending installs in ensure (reliability_spec.cr)
-      def finish_installation : Nil
+      def finish_installation(adapter : String, path : String) : Nil
         undo = @rollback
         @rollback = nil
-        undo.call if undo && !active?
+        invoke_rollback(undo) if undo && !active?
+      rescue error : RollbackFailed
+        Log.error(exception: error.cause || error) { "WebSocket listener rollback failed for #{adapter} on #{path}" }
+      end
+
+      private class RollbackFailed < Exception
+      end
+
+      # Only the application's compensating callback belongs to this boundary.
+      # collar: none, finish_installation reports a secondary error separately (reliability_spec.cr)
+      private def invoke_rollback(undo : Proc(Nil)) : Nil
+        undo.call
+      rescue error : Exception
+        raise RollbackFailed.new("Adapter rollback failed", cause: error)
       end
 
       # Reports whether installation completed and the binding is still live.
@@ -29,7 +61,9 @@ module Amber::WebSockets
       end
 
       # Transitions under the owning adapter's registration lock.
+      # collar: none, register_channel_once and removal wrappers own activation and retirement (reliability_spec.cr)
       def active=(value : Bool) : Bool
+        @retired = true unless value
         @active.set(value)
       end
     end
@@ -61,7 +95,7 @@ module Amber::WebSockets
           if !registration.active? && registration.same?(@channel_bindings[key]?)
             @channel_bindings.delete(key)
           end
-          registration.finish_installation
+          registration.finish_installation(self.class.name, path)
         end
       end
     end
@@ -71,12 +105,17 @@ module Amber::WebSockets
     # collar: none, the generated unsubscribe wrapper is exercised before and after backend removal in reliability_spec.cr
     protected def remove_channel_listeners(path : String, & : ->) : Nil
       @binding_lock.synchronize do
-        yield
-      ensure
-        @channel_bindings.reject! do |key, registration|
-          matches = key[1] == path
-          registration.active = false if matches
-          matches
+        @channel_bindings.each do |key, registration|
+          registration.check_removal(path) if key[1] == path
+        end
+        begin
+          yield
+        ensure
+          @channel_bindings.reject! do |key, registration|
+            matches = key[1] == path
+            registration.active = false if matches
+            matches
+          end
         end
       end
     end
@@ -85,10 +124,13 @@ module Amber::WebSockets
     # collar: none, the generated unsubscribe_all wrapper is exercised on both failure paths in reliability_spec.cr
     protected def remove_all_channel_listeners(& : ->) : Nil
       @binding_lock.synchronize do
-        yield
-      ensure
-        @channel_bindings.each_value(&.active=(false))
-        @channel_bindings.clear
+        @channel_bindings.each { |key, registration| registration.check_removal(key[1]) }
+        begin
+          yield
+        ensure
+          @channel_bindings.each_value(&.active=(false))
+          @channel_bindings.clear
+        end
       end
     end
   end
@@ -131,6 +173,7 @@ abstract class Amber::Adapters::PubSubAdapter
   # subscribe atomic or undo a partial installation before raising.
   # :nodoc:
   def install_channel_listener(path : String, registration : Amber::WebSockets::ChannelBindings::Registration, &listener : String, JSON::Any -> Nil) : Nil
+    registration.require_atomic_installation(path)
     subscribe(path, &listener)
   end
 end

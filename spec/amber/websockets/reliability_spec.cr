@@ -1,5 +1,6 @@
 require "../../spec_helper"
 require "../../support/websocket_token_decoder"
+require "log/spec"
 
 module Amber::WebSockets
   # Uses the same channel class for both bindings so the first delivery
@@ -119,6 +120,59 @@ module Amber::WebSockets
     # Removes every remaining path.
     def close : Nil
       unsubscribe_all
+    end
+  end
+
+  # Uses only the public atomic subscribe interface and tries a recursive
+  # removal before its first physical subscription.
+  class AtomicRemovalAdapter < DirectAdapter
+    property? clears_all = false
+    getter attempts = 0_u8
+
+    # A refused removal propagates before this backend stores a listener.
+    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+      @attempts += 1_u8
+      if attempts == 1_u8
+        clears_all? ? unsubscribe_all : unsubscribe(topic)
+      end
+      super(topic, &block)
+    end
+  end
+
+  # Registers selective undo and replaces the pending listener synchronously.
+  class ReplacingDirectAdapter < DirectAdapter
+    @first = true
+
+    # Delegates physical subscription and its undo to the backing store.
+    def install_channel_listener(path : String, registration : ChannelBindings::Registration, &listener : String, JSON::Any -> Nil) : Nil
+      storage.install_channel_listener(path, registration, &listener)
+      return unless @first
+      @first = false
+      unsubscribe(path)
+      register_channel_once(ReliabilityChannel, path) do |replacement|
+        install_channel_listener(path, replacement) do |sender_id, message|
+          ReliabilityChannel.on_message(path, sender_id, message) if replacement.active?
+        end
+      end
+    end
+  end
+
+  # Reports a separate error while undoing a failed or retired installation.
+  class FailedRollbackAdapter < DirectAdapter
+    property? retires = false
+    getter original = IO::Error.new("installation refused")
+    getter secondary = IO::Error.new("undo failed")
+    getter undos = 0_u8
+
+    # A retry uses the ordinary atomic installation path.
+    def install_channel_listener(path : String, registration : ChannelBindings::Registration, &listener : String, JSON::Any -> Nil) : Nil
+      return super(path, registration, &listener) unless undos == 0_u8
+      registration.on_rollback do
+        @undos += 1_u8
+        raise secondary
+      end
+      raise original unless retires?
+      unsubscribe(path)
     end
   end
 
@@ -455,6 +509,99 @@ module Amber
       end
 
       context "at the boundary: only a live channel binding can receive a publication" do
+        {false, true}.each do |clears_all|
+          it "refuses reentrant removal by an atomic adapter before storage changes (all: #{clears_all})" do
+            adapter = Amber::WebSockets::AtomicRemovalAdapter.new
+            adapter.clears_all = clears_all
+            calls = [] of String
+            adapter.storage.subscribe("other") { |_, _| calls << "other" }
+            failure = expect_raises(IO::Error) do
+              adapter.register_channel_once(WebSockets::ReliabilityChannel, "room") do |registration|
+                adapter.install_channel_listener("room", registration) { |_, _| calls << "retired" }
+              end
+            end
+            failure.message.should eq "Cannot remove room during atomic WebSocket listener installation"
+            adapter.storage.subscriber_count("room").should eq 0_u8
+            adapter.storage.subscriber_count("other").should eq 1_u8
+            adapter.register_channel_once(WebSockets::ReliabilityChannel, "room") do |registration|
+              adapter.install_channel_listener("room", registration) { |_, _| calls << "retry" }
+            end
+            adapter.storage.subscriber_count("room").should eq 1_u8
+            payload = WebSockets::Decoders::JsonDecoder.new.decode(%({"topic":"room:1"}))
+            adapter.publish("room", "id", payload)
+            adapter.publish("other", "id", payload)
+            calls.should eq ["retry", "other"]
+            adapter.unsubscribe_all
+            adapter.storage.active_topics.should be_empty
+          end
+        end
+
+        it "preserves a committed replacement and unrelated listeners in a direct adapter" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          adapter = Amber::WebSockets::ReplacingDirectAdapter.new
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = adapter
+            adapter.storage.subscribe("other") { |_, _| nil }
+            socket.on_text_bytes(%({"event":"join","topic":"ws_chat:direct"}).to_slice)
+            message = %({"event":"message","topic":"ws_chat:direct"}).to_slice
+            socket.on_text_bytes(message)
+            socket.list_of_hook_errors.size.should eq 2_u8
+            socket.list_of_hook_errors.first.message.should eq "WebSocket listener installation retired for ws_chat"
+            socket.list_of_hook_errors.last.should be socket.list_of_hook_errors.first
+            socket.list_of_events.clear
+            adapter.storage.subscriber_count("other").should eq 1_u8
+            adapter.storage.subscriber_count("ws_chat").should eq 1_u8
+            socket.on_text_bytes(message)
+            socket.list_of_events.should eq ["ws_chat"]
+            adapter.storage.subscriber_count("ws_chat").should eq 1_u8
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+
+        {false, true}.each do |retires|
+          it "reports a rollback failure separately from the original adapter error (retired: #{retires})" do
+            server = Amber::Server.instance
+            previous = server.adapter_based_pubsub
+            adapter = Amber::WebSockets::FailedRollbackAdapter.new
+            adapter.retires = retires
+            socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              server.adapter_based_pubsub = adapter
+              socket.on_text_bytes(%({"event":"join","topic":"ws_chat:undo"}).to_slice)
+              message = %({"event":"message","topic":"ws_chat:undo"}).to_slice
+              ::Log.capture("*", :error) do |logs|
+                socket.on_text_bytes(message)
+                logs.check("the adapter, path and secondary exception") do |entry|
+                  entry.message == "WebSocket listener rollback failed for Amber::WebSockets::FailedRollbackAdapter on ws_chat" && adapter.secondary.same?(entry.exception)
+                end
+              end
+              adapter.undos.should eq 1_u8
+              adapter.storage.subscriber_count("ws_chat").should eq 0_u8
+              socket.list_of_hook_errors.size.should eq 2_u8
+              primary = socket.list_of_hook_errors.first
+              primary.should be_a(IO::Error)
+              expected = retires ? "WebSocket listener installation retired for ws_chat" : "installation refused"
+              primary.message.should eq expected
+              primary.should be adapter.original unless retires
+              socket.list_of_hook_errors.last.should be primary
+              socket.list_of_events.clear
+              socket.on_text_bytes(message)
+              socket.list_of_events.should eq ["ws_chat"]
+              adapter.storage.subscriber_count("ws_chat").should eq 1_u8
+              adapter.undos.should eq 1_u8
+            ensure
+              server.adapter_based_pubsub = previous
+              socket.disconnect!
+            end
+          end
+        end
+
         {false, true}.each do |replaces|
           it "rolls back a listener installed after retirement (replacement: #{replaces})" do
             adapter = Amber::WebSockets::RetiringAdapter.new
