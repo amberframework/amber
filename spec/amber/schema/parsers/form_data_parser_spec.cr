@@ -157,6 +157,15 @@ describe Amber::Schema::Parser::QueryParser do
       schema.prices.should eq ["12.30", "001.00", "+0.00"]
     end
 
+    it "converts one integral amount in either array spelling" do
+      ["amounts=7", "amounts[]=7"].each do |query|
+        submitted_fields = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&#{query}")
+        schema = SubmittedAmountSchema.new(submitted_fields)
+        schema.validate.success?.should be_true
+        schema.amounts.should eq [7_i64]
+      end
+    end
+
     it "converts repeated integral amounts in submission order" do
       submitted_fields = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&amounts[]=1&amounts[]=42.0&amounts[]=-3")
       schema = SubmittedAmountSchema.new(submitted_fields)
