@@ -145,7 +145,7 @@ module Amber
           # are left on the connection to misread; neither check applies there.)
           unless is_over_http2
             host = request.headers["Host"]?
-            unless request.method == "GET" && request.version == "HTTP/1.1" && host && !host.strip.empty?
+            if request.method != "GET" || !supports_upgrade?(request.version) || !host || host.strip.empty?
               refuse_handshake(response)
               return
             end
@@ -194,6 +194,13 @@ module Amber
             @proc.call(ws_session, context)
             ws_session.run
           end
+        end
+
+        # HTTP/1.x has a single minor digit. The stock parser currently
+        # supports 1.0 and 1.1. Other request sources can pass a later 1.x.
+        # HTTP/2 uses extended CONNECT instead of this Upgrade check.
+        private def supports_upgrade?(version : String) : Bool
+          version.bytesize == 8_u8 && version.starts_with?("HTTP/1.") && 49_u8 <= version.byte_at(7) <= 57_u8
         end
 
         # Preserve the headers already installed by the application pipeline.

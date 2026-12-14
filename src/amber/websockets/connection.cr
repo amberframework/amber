@@ -39,14 +39,24 @@ module Amber
       end
 
       # Rejects an oversized reason before HTTP::WebSocket marks this socket
-      # closed. Its public API accepts both CloseCode and integer code inputs.
+      # closed. Match the inherited HTTP::WebSocket#close integer boundary
+      # so a signed literal or wider input cannot bypass validation through
+      # the parent's overload. Only UInt16 reaches the wire-code predicate.
       # RFC 6455 section 5.5.1 reserves the first two bytes for the code.
       def close(code : CloseCode | Int? = nil, message : String? = nil) : Nil
         return if closed?
         if message && message.bytesize > 123_u8
           raise ArgumentError.new("WebSocket control frames must be final and at most 125 bytes")
         end
-        super
+        if code.is_a?(Int)
+          unless 1000_u16 <= code <= 4999_u16 && Connection.valid_close_code?(code.to_u16)
+            raise ArgumentError.new("Invalid WebSocket close code #{code}")
+          end
+          wire_code = code.to_u16
+          super(CloseCode.new(wire_code.to_i32), message)
+        else
+          super(code, message)
+        end
       end
 
       # The close codes a peer may send (RFC 6455 section 7.4): the codes

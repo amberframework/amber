@@ -13,6 +13,17 @@ private def websocket_handshake_request(resource : String, headers : HTTP::Heade
   HTTP::Request.new(method, resource, headers)
 end
 
+# Supplies an independently parsed version to the handler. The separate
+# parser spec exercises Crystal's supported HTTP/1.x version set.
+private class UpgradeVersionRequest < HTTP::Request
+  property supplied_version = "HTTP/1.1"
+
+  # Returns the version supplied by the custom request source.
+  def version : String
+    supplied_version
+  end
+end
+
 # Runs *request* through *handler* and returns the response it wrote,
 # without executing the deferred upgrade handler.
 private def response_for_handshake(handler : HTTP::Handler, request : HTTP::Request) : HTTP::Server::Response
@@ -148,6 +159,24 @@ describe Amber::WebSockets::Server::Handler do
       response.headers["Upgrade"]?.should eq "websocket"
     end
     context "at the boundary: HTTP/1.1, a Host, version 13 and a 16-byte nonce" do
+      it "accepts later HTTP/1.x versions supplied by a request source" do
+        handler = Amber::WebSockets::Server.create_endpoint("/ws/later-version", UserSocket)
+        {"HTTP/1.2", "HTTP/1.9"}.each do |version|
+          request = UpgradeVersionRequest.new("GET", "/ws/later-version", websocket_handshake_request("/ws/later-version").headers)
+          request.supplied_version = version
+          response = response_for_handshake(handler, request)
+          response.status_code.should eq 101
+          response.upgrade_handler.should_not be_nil
+        end
+      end
+
+      it "checks the stock parser's HTTP/1.x version set before upgrade handling" do
+        HTTP::Request.from_io(IO::Memory.new("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")).should be_a(HTTP::Request)
+        HTTP::Request.from_io(IO::Memory.new("GET / HTTP/1.2\r\nHost: localhost\r\n\r\n")).should eq HTTP::Status::BAD_REQUEST
+        error = expect_raises(ArgumentError) { HTTP::Request.new("GET", "/", version: "HTTP/1.2") }
+        error.message.should eq "Unsupported HTTP version: HTTP/1.2"
+      end
+
       {"websocket", "WebSocket, h2c", "h2c,\tWEBSOCKET"}.each do |upgrade|
         it "routes #{upgrade} and returns the published challenge response" do
           handler = Amber::WebSockets::Server.create_endpoint("/ws/challenge", UserSocket)
@@ -163,6 +192,17 @@ describe Amber::WebSockets::Server::Handler do
     end
 
     context "just past the boundary: an invalid opening field" do
+      {"", "HTTP/1.", "HTTP/1.x", "HTTP/1.10", "HTTP/2.0"}.each do |version|
+        it "rejects #{version.inspect} on the HTTP/1.x upgrade path" do
+          handler = Amber::WebSockets::Server.create_endpoint("/ws/version-shape", UserSocket)
+          request = UpgradeVersionRequest.new("GET", "/ws/version-shape", websocket_handshake_request("/ws/version-shape").headers)
+          request.supplied_version = version
+          response = response_for_handshake(handler, request)
+          response.status_code.should eq 400
+          response.upgrade_handler.should be_nil
+        end
+      end
+
       {"websocket2", "x-websocket", "h2c", ""}.each do |value|
         it "keeps #{value.inspect} off the socket route" do
           request = websocket_handshake_request("/ws/token")

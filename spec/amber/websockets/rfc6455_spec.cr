@@ -34,6 +34,17 @@ describe Amber::WebSockets::Connection do
     end
 
     context "at the boundary: a peer closes with a 125-byte payload" do
+      {1000_u16, 4999_u16}.each do |code|
+        it "normalizes the integer #{code} to a two-byte wire code" do
+          wire = IO::Memory.new
+          connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(wire, 125_u8, sync_close: false))
+          connection.close(code)
+          connection.closed?.should be_true
+          wire.size.should eq 4_u8
+          IO::ByteFormat::NetworkEndian.decode(UInt16, wire.to_slice + 2).should eq code
+        end
+      end
+
       it "accepts a numeric close code at the same reason limit" do
         wire = IO::Memory.new
         connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(wire, 125_u8, sync_close: false))
@@ -62,6 +73,20 @@ describe Amber::WebSockets::Connection do
     end
 
     context "just past the boundary: the close reason occupies 124 bytes" do
+      {-1, 999_u16, 1005_u16, 5000_u16, 65_536_u32, UInt64::MAX}.each do |invalid|
+        it "rejects numeric code #{invalid} before consuming the close" do
+          wire = IO::Memory.new
+          connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(wire, 125_u8, sync_close: false))
+          error = expect_raises(ArgumentError) { connection.close(invalid) }
+          error.message.should eq "Invalid WebSocket close code #{invalid}"
+          wire.to_slice.should be_empty
+          connection.closed?.should be_false
+          connection.close(1000)
+          wire.to_slice.should eq Bytes[0x88, 2, 3, 232]
+          connection.closed?.should be_true
+        end
+      end
+
       it "keeps the public socket open for a valid retry" do
         wire = IO::Memory.new
         connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(wire, 125_u8, sync_close: false))

@@ -31,6 +31,25 @@ module Amber::HTTP2
       alias Opcode = ::HTTP::WebSocket::Protocol::Opcode
       alias CloseCode = ::HTTP::WebSocket::CloseCode
 
+      # Rejects a complete oversized declaration before waiting for any
+      # payload bytes. The session also checks cumulative fragment sizes.
+      private class TunnelProtocol < ::Amber::WebSockets::FrameProtocol
+        # Signals a legal frame length above the configured message limit.
+        class OversizedFrame < Exception
+        end
+
+        # Reads unmasked server frames and closes the tunnel with the session.
+        def initialize(tunnel : StreamTunnel, @limit : UInt64)
+          super(tunnel, masked: true, sync_close: true)
+        end
+
+        private def read_header : Opcode
+          opcode = super
+          raise OversizedFrame.new if !control? && @remaining > @limit
+          opcode
+        end
+      end
+
       # Bytes read from the stream at once.
       RECEIVE_BUFFER_BYTESIZE = 4_096
 
@@ -62,7 +81,7 @@ module Amber::HTTP2
       def initialize(@tunnel : StreamTunnel, @response_headers : ::HTTP::Headers, @max_message_bytesize : Int64)
         # Closing the protocol (after the close frame) closes the tunnel,
         # which ends the client's side of the stream.
-        @protocol = ::Amber::WebSockets::FrameProtocol.new(@tunnel, masked: true, sync_close: true)
+        @protocol = TunnelProtocol.new(@tunnel, @max_message_bytesize.to_u64)
       end
 
       # The id of the HTTP/2 stream this session runs on.
@@ -104,7 +123,9 @@ module Amber::HTTP2
       # own first), the end of the server's side of the stream (even inside
       # a frame header), or a reset.
       #
-      # Raises `WebSocketProtocolError` when the server breaks the protocol,
+      # A one-byte close or an invalid peer code receives a 1002 response
+      # and returns nil. For the following violations the session raises
+      # `WebSocketProtocolError`
       # after closing with the code below and releasing the stream; later
       # calls return nil:
       # - 1002 (protocol error) for a masked frame (on Crystal 1.22 and
@@ -117,6 +138,9 @@ module Amber::HTTP2
         loop do
           frame_info = begin
             @protocol.receive(@receive_buffer)
+          rescue TunnelProtocol::OversizedFrame
+            close_for_protocol_error(CloseCode::MessageTooBig)
+            raise WebSocketProtocolError.new("The server sent a message over max_message_bytesize (#{@max_message_bytesize} bytes) on stream #{stream_id}")
           rescue error : IO::Error
             Log.debug { "HTTP/2 WebSocket on stream #{stream_id} ended: #{error.message}" }
             finish_receiving

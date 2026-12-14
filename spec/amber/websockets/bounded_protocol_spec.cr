@@ -53,6 +53,26 @@ private def close_code(reply : Bytes) : Int32?
   nil
 end
 
+# Records actual application delivery at the decoder's byte limit.
+class BinaryBudgetChannel < Amber::WebSockets::Channel
+  # Keeps the callback trace on the sender so parallel sockets stay separate.
+  def handle_message(client_socket, msg) : Nil
+    if client_socket.is_a?(BinaryBudgetSocket)
+      client_socket.list_of_messages << msg.to_json
+    end
+  end
+end
+
+struct BinaryBudgetSocket < Amber::WebSockets::ClientSocket
+  channel "ws_binary:*", BinaryBudgetChannel
+  getter list_of_messages = [] of String
+
+  # Two length-prefixed fields with topic ws_binary:1 occupy 48 decoded bytes.
+  def self.decoder : Amber::WebSockets::Decoders::Decoder
+    Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 48)
+  end
+end
+
 struct SmallBinarySocket < Amber::WebSockets::ClientSocket
   channel "small_binary_room:*", UserChannel
 
@@ -147,6 +167,37 @@ module Amber::WebSockets
   end
 
   describe Decoders::BinaryDecoder do
+    context "at the boundary: a complete 48-byte application message" do
+      it "joins and dispatches at the cap before closing on one extra topic byte" do
+        wire = IO::Memory.new
+        socket = HTTP::WebSocket.new(wire)
+        client = BinaryBudgetSocket.new(socket, create_context(HTTP::Request.new("GET", "/")))
+        Amber::WebSockets::ClientSockets.add_client_socket(client)
+        begin
+          decoder = BinaryBudgetSocket.decoder
+          join = decoder.encode({"event" => "join", "topic" => "ws_binary:1"})
+          at_limit = decoder.encode({"event" => "message", "topic" => "ws_binary:1"})
+          over_limit = decoder.encode({"event" => "message", "topic" => "ws_binary:10"})
+          Base64.decode(join).size.should eq 45_u8
+          Base64.decode(at_limit).size.should eq 48_u8
+          Base64.decode(over_limit).size.should eq 49_u8
+          client.on_text_bytes(join.to_slice)
+          client.subscribed_to_topic?("ws_binary:1").should be_true
+          client.list_of_messages.should be_empty
+          client.on_text_bytes(at_limit.to_slice)
+          wait_until { !client.list_of_messages.empty? }
+          client.list_of_messages.should eq [%({"event":"message","topic":"ws_binary:1"})]
+          socket.closed?.should be_false
+          client.on_text_bytes(over_limit.to_slice)
+          socket.closed?.should be_true
+          close_code(wire.to_slice).should eq 1009_u16
+          client.list_of_messages.size.should eq 1_u8
+        ensure
+          client.disconnect!
+        end
+      end
+    end
+
     it "defaults its frame limit to the WebSocket ingress limit" do
       Decoders::BinaryDecoder.new.max_frame_bytes.should eq Amber.settings.params.max_websocket_message_bytes
     end

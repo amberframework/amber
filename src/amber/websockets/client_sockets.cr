@@ -264,7 +264,7 @@ module Amber
       end
 
       # Configures zero through Int32::MAX entries, the Array size limit.
-      # Shrinking retains the newest messages. Zero immediately frees all slots.
+      # Shrinking retains the newest messages. Zero discards every queued message.
       def max_message_buffer_size=(size : UInt32) : UInt32
         configure_message_capacity(size)
       end

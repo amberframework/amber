@@ -437,6 +437,8 @@ private def close_code_after_protocol_error(list_of_frames : Array(Bytes),
                  "The server sent a message over max_message_bytesize (#{max_message_bytesize} bytes) on stream #{session.stream_id}"
                when :reserved
                  "#{prefix}Unexpected reserved WebSocket bits"
+               when :length
+                 "#{prefix}Invalid WebSocket length"
                when :fragment
                  "#{prefix}Unexpected WebSocket data opcode during message assembly"
                when :text
@@ -1772,6 +1774,31 @@ module Amber::HTTP2
   end
 end
 
+private class H2WSFragmentPingProbe
+  include HTTP::Handler
+  getter pong = Channel(String).new(1)
+  getter resume = Channel(Nil).new(1)
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.status = :ok
+    context.response.upgrade do |io|
+      protocol = HTTP::WebSocket::Protocol.new(io, sync_close: false)
+      protocol.send("start".to_slice, HTTP::WebSocket::Protocol::Opcode::TEXT, HTTP::WebSocket::Protocol::Flags::None)
+      protocol.ping("between")
+      buffer = Bytes.new(125_u8)
+      packet = protocol.receive(buffer)
+      next unless packet.opcode.pong? && packet.final
+      pong.send(String.new(buffer[0, packet.size]))
+      select
+      when resume.receive
+        protocol.send("end".to_slice, HTTP::WebSocket::Protocol::Opcode::CONTINUATION)
+        protocol.send(Bytes[0xff, 0x00], HTTP::WebSocket::Protocol::Opcode::BINARY)
+      when timeout(5_u8.seconds)
+      end
+    end
+  end
+end
+
 private class H2WSPingProbe
   include HTTP::Handler
   getter pong = Channel(String).new(1)
@@ -1811,6 +1838,57 @@ describe Amber::HTTP2::Client::WebSocketSession do
       end
     end
     context "at the boundary: a complete message" do
+      it "pongs while a message is pending, completes it once and switches to binary" do
+        handler = H2WSFragmentPingProbe.new
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            session = client.open_websocket("/h2ws/interleave")
+            completed = Channel(String).new(1)
+            reader = spawn { completed.send(receive_within(session)) }
+            pong = select
+            when value = handler.pong.receive
+              value
+            when timeout(5_u8.seconds)
+              "missing pong"
+            end
+            pong.should eq "between"
+            reader.dead?.should be_false
+            handler.resume.send(nil)
+            select
+            when text = completed.receive
+              text.should eq "startend"
+            when timeout(5_u8.seconds)
+              fail "the continued message did not finish"
+            end
+            session.receive?.should eq Bytes[0xff, 0x00]
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0_u8
+          ensure
+            client.close
+          end
+        end
+      end
+
+      it "receives the first complete 64-bit frame length and releases its stream" do
+        text = "x" * 65_536
+        wire = IO::Memory.new
+        HTTP::WebSocket::Protocol.new(wire).send(text)
+        wire.to_slice[1].should eq 127_u8
+        handler = H2WSRawFramesHandler.new([wire.to_slice], ends_after_frames: true)
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            session = client.open_websocket("/h2ws/raw")
+            session.receive?.should eq text
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0_u8
+          ensure
+            client.close
+          end
+        end
+      end
+
       {0_u16, 1000_u16}.each do |size|
         it "accepts #{size} text bytes within the 1000-byte cap" do
           text = "x" * size
@@ -1876,6 +1954,13 @@ describe Amber::HTTP2::Client::WebSocketSession do
     end
 
     context "just past the boundary: the client ends an invalid stream" do
+      it "distinguishes a complete 63-bit declaration above the cap from a forbidden high bit" do
+        maximum = Bytes[0x82, 127, 0x7f, 255, 255, 255, 255, 255, 255, 255]
+        high_bit = Bytes[0x82, 127, 0x80, 0, 0, 0, 0, 0, 0, 0]
+        close_code_after_protocol_error([maximum], 1000_i64, :size).should eq 1009
+        close_code_after_protocol_error([high_bit], 1000_i64, :length).should eq 1002
+      end
+
       it "reports the exact stream and the invalid UTF-8 failure" do
         handler = H2WSRawFramesHandler.new([Bytes[0x81, 1, 255]])
         serving_h2ws(handler: handler) do |_server, port|
