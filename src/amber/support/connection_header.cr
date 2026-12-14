@@ -12,7 +12,18 @@ module Amber::Support
     # that grows with the square of it, and also finds `upgrade` inside
     # `x-upgrade`.
     def self.lists?(headers : HTTP::Headers, option : String) : Bool
-      value = headers["Connection"]?
+      lists_value?(headers["Connection"]?, option)
+    end
+
+    # Matches the complete protocol token in an Upgrade list and the
+    # connection option required by RFC 6455 section 4.2.1.
+    # collar: none, HTTP::Server::Context#websocket? and Server::Handler#call check this internal header predicate (server_spec.cr)
+    def self.upgrades_to_websocket?(headers : HTTP::Headers) : Bool
+      lists_value?(headers["Upgrade"]?, "websocket") && lists?(headers, "upgrade")
+    end
+
+    # collar: none, used by the same two header checks in Context#websocket? and Server::Handler#call (server_spec.cr)
+    private def self.lists_value?(value : String?, option : String) : Bool
       return false unless value
 
       bytes = value.to_slice

@@ -133,6 +133,7 @@ end
 # and then a close frame, and returns the frames the server sent.
 private def frames_sent_to_client(handler : HTTP::Handler, resource : String, headers : HTTP::Headers = HTTP::Headers.new,
                                   & : HTTP::WebSocket::Protocol ->) : Array(ServerFrame)
+  headers["Host"] ||= "localhost"
   headers["Upgrade"] = "websocket"
   headers["Connection"] = "Upgrade"
   headers["Sec-WebSocket-Version"] = HTTP::WebSocket::Protocol::VERSION

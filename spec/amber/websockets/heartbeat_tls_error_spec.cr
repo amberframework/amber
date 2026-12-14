@@ -35,7 +35,7 @@ module HeartbeatTLSErrorProbe
 end
 
 describe "the WebSocket heartbeat in an app that requires \"amber/tls\"" do
-  it "disconnects once when the heartbeat or protocol close flush raises Beryl::TLS::Error" do
+  it "disconnects a socket whose flush raises Beryl::TLS::Error, runs its disconnect cleanup and closes the wire" do
     outcome = HeartbeatTLSErrorProbe.outcome
 
     outcome.status.success?.should be_true, outcome.output
@@ -48,20 +48,14 @@ describe "the WebSocket heartbeat in an app that requires \"amber/tls\"" do
     outcome.value_for("disconnects").should eq "1"
     outcome.value_for("present_after").should eq "false"
     outcome.value_for("reconnection_entry").should eq "true"
-
-    # A fragmented PING requires a 1002 close (RFC 6455 §5.5) even when
-    # writing that close to the TLS peer is the operation that fails.
-    outcome.value_for("protocol_registered_before").should eq "true"
-    outcome.value_for("protocol_present_before").should eq "true"
-    outcome.value_for("protocol_disconnects_before").should eq "0"
-    outcome.value_for("protocol_flushes_before").should eq "0"
-    outcome.value_for("protocol_flushes_after").should eq "1"
-    outcome.value_for("protocol_escaped").should eq("none"), outcome.output
-    outcome.value_for("protocol_code").should eq "1002"
-    outcome.value_for("protocol_registered_after").should eq "false"
-    outcome.value_for("protocol_present_after").should eq "false"
-    outcome.value_for("protocol_closed").should eq "true"
-    outcome.value_for("protocol_wire_closed").should eq "true"
-    outcome.value_for("protocol_disconnects_after").should eq "1"
+    # Before and after each close, inspect registry membership, presence,
+    # the number of disconnect callbacks and the number of failed flushes.
+    {"fragmented_ping", "invalid_text"}.each do |label|
+      outcome.value_for("#{label}_initial").should eq "true,true,0,0"
+      outcome.value_for("#{label}_final").should eq "false,false,1,1"
+      outcome.value_for("#{label}_closed").should eq "true,true"
+    end
+    outcome.value_for("fragmented_ping_code").should eq "1002"
+    outcome.value_for("invalid_text_code").should eq "1007"
   end
 end
