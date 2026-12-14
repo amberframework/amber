@@ -282,7 +282,9 @@ module Amber
         # on the output (review 1, finding M2). Raises `IO::Error` once the
         # response's request has finished.
         def upgrade(&block : IO ->) : Nil
-          raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+          # Explicit close can retire the output before the response.
+          # Preserve the owner error both before and inside the call lock.
+          check_mutable_owner
           slot_output.counted_call do
             check_mutable_owner
             next if @requires_final_status && @status.informational? && !@status.switching_protocols?

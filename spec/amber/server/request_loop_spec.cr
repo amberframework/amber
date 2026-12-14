@@ -91,6 +91,22 @@ require "log/spec"
     end
   end
 
+  # Keeps the pending bytes intact after a transport accepts the first byte.
+  private class RetainingFlushOutput < IO::Memory
+    getter flushes = 0_u8
+    getter accepted = ""
+
+    # A second flush would replay the pending bytes.
+    def flush : Nil
+      @flushes += 1_u8
+      if @flushes == 1_u8
+        @accepted = to_s.byte_slice(0, 1)
+        raise IO::Error.new("Partial transport flush")
+      end
+      @accepted += to_s
+    end
+  end
+
   private class IOWithAddresses < IO
     property local_address : Socket::Address?
     property remote_address : Socket::Address?
@@ -771,6 +787,44 @@ require "log/spec"
               reaper.connection_count.should eq 0
               pool.all_slots_free?.should be_true if pool
             end
+          end
+        end
+      end
+
+      {true, false}.each do |deadlines|
+        {true, false}.each do |caught|
+          it "leaves pending bytes unflushed after a partial flush with deadlines #{deadlines} and caught #{caught}" do
+            pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+            handler = HTTP::LogHandler.new
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
+            calls = 0_u8
+            observed = ""
+            handler.next = ->(context : HTTP::Server::Context) : Nil do
+              calls += 1_u8
+              context.response.content_length = 2
+              context.response.print "xy"
+              begin
+                context.response.flush
+              rescue error : HTTP::Server::ClientError
+                if cause = error.cause
+                  observed = cause.message || ""
+                end
+                raise error unless caught
+              end
+            end
+            input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+            output = RetainingFlushOutput.new
+            output.flushes.should eq 0_u8
+            output.accepted.should eq ""
+            processor.process(input, output)
+            output.flushes.should eq 1_u8
+            output.accepted.should eq "H"
+            output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\nxy"
+            calls.should eq 1_u8
+            observed.should eq "Partial transport flush"
+            reaper.connection_count.should eq 0
+            pool.all_slots_free?.should be_true if pool
           end
         end
       end

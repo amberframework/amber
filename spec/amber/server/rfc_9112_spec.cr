@@ -1920,5 +1920,121 @@ require "../../support/fragmented_request"
         end
       end
     end
+
+    context "RFC 9110 §7.8 Continue before switching protocols" do
+      {true, false}.each do |direct|
+        {true, false}.each do |chunked|
+          {true, false}.each do |complete|
+            it "orders Continue before switch with direct upgrade #{direct}, chunked #{chunked}, complete #{complete}" do
+              framing = chunked ? "Transfer-Encoding: chunked" : "Content-Length: 2"
+              first = "POST / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: sample\r\nExpect: 100-continue\r\n#{framing}\r\n\r\n"
+              body = if chunked
+                       complete ? "2\r\nxy\r\n0\r\n\r\n" : "2\r\nx"
+                     else
+                       complete ? "xy" : "x"
+                     end
+              input = IO::Memory.new(first + body + (complete ? "next" : ""))
+              output = IO::Memory.new
+              handoffs = 0_u8
+              calls = 0_u8
+              received = ""
+              at_handoff = ""
+              owner = ->(io : IO) do
+                handoffs += 1_u8
+                input.pos.should eq first.bytesize + body.bytesize
+                at_handoff = output.to_s
+                received = io.gets_to_end
+                nil
+              end
+              processor = Amber::Server::RequestLoop.new do |context|
+                calls += 1_u8
+                context.response.status = :switching_protocols
+                context.response.headers["Connection"] = "Upgrade"
+                context.response.headers["Upgrade"] = "sample"
+                if direct
+                  context.response.upgrade(&owner)
+                else
+                  context.response.upgrade_handler = owner
+                end
+              end
+              output.to_s.should eq ""
+              processor.process(input, output)
+              calls.should eq 1_u8
+              headers = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+              output.to_s.should eq headers
+              input.pos.should eq first.bytesize + body.bytesize + (complete ? 4 : 0)
+              handoffs.should eq(complete ? 1_u8 : 0_u8)
+              received.should eq(complete ? "next" : "")
+              at_handoff.should eq(complete ? headers : "")
+            end
+          end
+        end
+
+        {true, false}.each do |connect|
+          it "preserves the owner error through explicit close with direct upgrade #{direct} and CONNECT #{connect}" do
+            first = if connect
+                      "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
+                    else
+                      "GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+                    end
+            handoffs = 0_u8
+            replacements = 0_u8
+            received = ""
+            reset_error = ""
+            direct_error = ""
+            setter_error = ""
+            closed = false
+            owner = ->(io : IO) do
+              handoffs += 1_u8
+              received = io.gets_to_end
+              nil
+            end
+            replacement = ->(_io : IO) do
+              replacements += 1_u8
+              nil
+            end
+            bytes = serve_request(first + "next") do |context|
+              response = context.response
+              unless connect
+                response.status = :switching_protocols
+                response.headers["Connection"] = "Upgrade"
+                response.headers["Upgrade"] = "sample"
+              end
+              if direct
+                response.upgrade(&owner)
+              else
+                response.upgrade_handler = owner
+              end
+              response.close
+              closed = response.closed?
+              begin
+                response.reset
+              rescue error : IO::Error
+                reset_error = error.message || ""
+              end
+              begin
+                response.upgrade(&replacement)
+              rescue error : IO::Error
+                direct_error = error.message || ""
+              end
+              begin
+                response.upgrade_handler = replacement
+              rescue error : IO::Error
+                setter_error = error.message || ""
+              end
+            end
+            closed.should be_true
+            refusal = connect ? "CONNECT headers already sent" : "Headers already sent"
+            reset_error.should eq refusal
+            direct_error.should eq refusal
+            setter_error.should eq refusal
+            handoffs.should eq 1_u8
+            replacements.should eq 0_u8
+            received.should eq "next"
+            bytes.should eq(connect ? "HTTP/1.1 200 OK\r\n\r\n" : "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n")
+          end
+        end
+      end
+    end
   end
 {% end %}

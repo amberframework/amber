@@ -21,6 +21,10 @@ A content-free CONNECT can still have a zero-length reader. Suppress deferred Co
 
 Header commitment also fixes the 101 owner. After the 101 headers, reset, a second upgrade and callback replacement raise IO::Error. Ordinary responses keep their existing callback assignment window until retirement. A failed body write or flush retires the response even when the handler catches the client error. The loop checks that the declared request content is complete before invoking the owner. A pending drain runs under the existing request body deadline. Processor shutdown can interrupt that read after the application has returned. A short read, a timeout or an interrupted drain ends the connection without transferring it.
 
+When a validated HTTP/1.1 upgrade request carries Expect with 100-continue, resolve that expectation before the application can commit the switch. Disable the reader's deferred Continue first, so neither a body read nor a later drain can append HTTP bytes after 101. Ordinary requests retain their deferred read behavior. CONNECT and HTTP/1.0 do not receive that interim block. See [RFC 9110 §7.8](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.8).
+
+An explicit close can retire the output before the response. Check the committed owner before entering the counted call and inside its lock so the same refusal survives that interval. After a terminal failure the transport may still hold pending bytes. The request loop checks response retirement and successful output release before its last transport flush. It never retries that failed buffer.
+
 ## Why
 A buffered response can acquire a length when the output closes. A flush can commit the same headers earlier, when only EOF can delimit the body. Crystal also resets the headers in `respond_with_status`. HTTP/1.0 requires an explicit keep-alive option. If that option disappears, the response announces close while its headers are still mutable. Remembering the decision lets the loop honor a client close across that reset and prevents a later header change from reopening a close-delimited connection.
 

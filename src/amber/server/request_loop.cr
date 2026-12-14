@@ -132,11 +132,7 @@ module Amber
                 end
 
                 original_body = request.body
-                # CONNECT has no content. Even a zero-byte read on Crystal's
-                # length wrapper can send a deferred 100 Continue.
-                if original_body.is_a?(HTTP::FixedLengthContent) && request.request_line_method == "CONNECT"
-                  original_body.expects_continue = false
-                end
+                resolve_upgrade_expectation(request, io) if request.headers.has_key?("Expect")
                 if original_body
                   request_body = RetirableRequestBody.new(original_body)
                   request.body = request_body
@@ -186,12 +182,11 @@ module Amber
                 released_cleanly = response.retire
                 request_body.retire if request_body
 
-                io.flush
-
                 # A write still in flight, or a close that raised, could put
                 # bytes after this response: no further request and no
                 # upgrade on this connection (design S5a).
                 return unless closed_cleanly && released_cleanly
+                io.flush
 
                 # A body whose read failed may have stopped anywhere in its
                 # framing: no further request and no upgrade on this
@@ -208,6 +203,8 @@ module Amber
                   case original_body
                   when HTTP::FixedLengthContent, HTTP::ChunkedContent
                     if unread_body?(original_body)
+                      # No interim response can follow the committed headers.
+                      original_body.expects_continue = false
                       drained = input.await_drain(shutdown) do
                         if io.is_a?(ConnectionWithDeadlines)
                           io.deadline.reading_body { skip_request_body(original_body) }
@@ -268,6 +265,23 @@ module Amber
             # IO-related error, nothing to do
           ensure
             @readers.unregister(input)
+          end
+        end
+
+        # RFC 9110 §7.8. Resolve Continue before the handler can switch
+        # protocols. Leave ordinary requests with Crystal's deferred reader.
+        private def resolve_upgrade_expectation(request : HTTP::Request, io : IO) : Nil
+          return unless HTTP.expect_continue?(request.headers)
+          can_continue = request.version == "HTTP/1.1" && request.request_line_method != "CONNECT"
+          return if can_continue && !request.headers.has_key?("Upgrade")
+
+          body = request.body
+          if body.is_a?(HTTP::FixedLengthContent) || body.is_a?(HTTP::ChunkedContent)
+            body.expects_continue = false
+          end
+          if can_continue
+            io << "HTTP/1.1 100 Continue\r\n\r\n"
+            io.flush
           end
         end
 
@@ -428,6 +442,9 @@ module Amber
         # connection), and the caller retires the output, which quarantines
         # that call's lease, and ends the connection.
         private def close_output(response : SlotResponse, body : RetirableRequestBody?) : Bool
+          # A failed transport can retain its pending buffer. Leave it
+          # untouched after the output has retired the response.
+          return false if response.retired?
           closed = response.slot_output.try_synchronize_calls do
             # The handler has returned. A buffered ordinary response can
             # still announce closure before Output writes the final headers.
