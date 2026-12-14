@@ -450,6 +450,25 @@ module Amber::Router::Parsers
       request.param_budget.param_count.should eq 3
     end
 
+    it "drains a replacement split across scanner reads before decoding the next field" do
+      # After "a=", U+FFFD ends at byte 4,096 or leaves one or two bytes
+      # for the next read. The raw input block ends before the next value.
+      {4_091_u16, 4_092_u16, 4_093_u16}.each do |prefix_bytes|
+        prefix = "x" * prefix_bytes
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+        body = "a=#{prefix}".to_slice + Bytes[0xFF] + "&b=ok".to_slice
+        request = HTTP::Request.new("POST", "/", headers, body)
+
+        request.param_budget.param_count.should eq 0
+        params = request.form_params
+        params["a"]?.should eq "#{prefix}�"
+        params["b"]?.should eq "ok"
+        request.param_budget.param_count.should eq 2
+        request.form_params["a"]?.should eq "#{prefix}�"
+        request.param_budget.param_count.should eq 2
+      end
+    end
+
     it "bounds allocation for replacement and continues with the next field" do
       headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
       body = "a=".to_slice + Bytes[0x82] + "&b=ok".to_slice
