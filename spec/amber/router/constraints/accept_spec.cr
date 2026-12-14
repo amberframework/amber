@@ -23,6 +23,27 @@ module Amber::Router::Constraints
         end
       end
 
+      it "applies plain HTML weights before foreign parameters in either order" do
+        constraint = Accept.new("text/html")
+        ["text/html;level=1;q=0, text/html", "text/html, text/html;level=1;q=0"].each do |value|
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_true
+        end
+        ["text/html;level=1, text/html;q=0", "text/html;q=0, text/html;level=1"].each do |value|
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_false
+        end
+      end
+
+      it "keeps independently weighted vendor suffixes distinct" do
+        constraint = Accept.new("application/vnd.example", "v1")
+        xml = "application/vnd.example.v1+xml;q=0"
+        json = "application/vnd.example.v1+json"
+        ["#{xml}, #{json}", "#{json}, #{xml}"].each do |value|
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_true
+        end
+        value = "#{xml}, #{json};q=0"
+        constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_false
+      end
+
       it "uses the most specific weight in either order (RFC 9110 section 12.5.1)" do
         constraint = Accept.new("application/json")
         ["application/json;q=0, */*;q=1", "*/*;q=1, application/json;q=0",

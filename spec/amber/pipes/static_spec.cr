@@ -525,6 +525,79 @@ module Amber
           respond_to_range.call("bytes=18446744073709551616-").status_code.should eq 400
         end
 
+        it "normalizes large closed offsets, ends and suffix lengths without signed overflow" do
+          ["9223372036854775807", "9223372036854775808", "18446744073709551615"].each do |edge|
+            single = respond_to_range.call("bytes=#{edge}-#{edge},0-0")
+            single.status_code.should eq 206
+            single.headers["Content-Range"].should eq "bytes 0-0/1000"
+            single.body.should eq "0"
+            ["0-#{edge}", "-#{edge}"].each do |member|
+              full = respond_to_range.call("bytes=#{member}")
+              full.status_code.should eq 206
+              full.headers["Content-Range"].should eq "bytes 0-999/1000"
+              full.body.should eq content
+            end
+          end
+          zero = respond_to_range.call("bytes=-0,0-0")
+          zero.status_code.should eq 206
+          zero.body.should eq "0"
+          respond_to_range.call("bytes=-0").status_code.should eq 416
+          above = "18446744073709551616"
+          ["#{above}-#{above},0-0", "0-#{above}", "-#{above}"].each do |member|
+            respond_to_range.call("bytes=#{member}").status_code.should eq 400
+          end
+        end
+
+        it "restores both original field lines after normal and exceptional dispatch" do
+          static = InspectRange.new(PUBLIC_PATH)
+          original = ["bytes=1000-1001", "0-0"]
+          headers = HTTP::Headers.new
+          headers["Range"] = original.dup
+          ["bytes=0-0", nil].each do |selected|
+            headers.get?("Range").should eq original
+            static.observe(headers, selected) { headers["Range"]?.should eq selected }
+            headers.get?("Range").should eq original
+            failure = expect_raises(IO::Error) do
+              static.observe(headers, selected) do
+                headers["Range"]?.should eq selected
+                raise IO::Error.new("write interrupted")
+              end
+            end
+            failure.message.should eq "write interrupted"
+            headers.get?("Range").should eq original
+          end
+        end
+
+        {% if compare_versions(Crystal::VERSION, "1.22.0") >= 0 %}
+          it "ignores Range on static HEAD and restores it after dispatch" do
+            file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+            File.write(file, content)
+            begin
+              static = Static.new(PUBLIC_PATH)
+              full = create_request_and_return_io(static, HTTP::Request.new("GET", "/#{filename}"))
+              full.status_code.should eq 200
+              full.body.should eq content
+              handler = HTTP::Handler::HandlerProc.new do |context|
+                context.request.headers.get?("Range").should eq ["bytes=0-0"]
+                static.call(context)
+                context.request.headers.get?("Range").should eq ["bytes=0-0"]
+              end
+              raw = "HEAD /#{filename} HTTP/1.1\r\nHost: x\r\nRange: bytes=0-0\r\nConnection: close\r\n\r\n"
+              output = IO::Memory.new
+              Amber::Server::RequestLoop.new(handler).process(IO::Memory.new(raw), output)
+              headers, divider, bytes = output.to_s.partition("\r\n\r\n")
+              divider.should eq "\r\n\r\n"
+              headers.should start_with "HTTP/1.1 200"
+              headers.should contain "Content-Length: #{full.headers["Content-Length"]}"
+              headers.should contain "Content-Type: #{full.headers["Content-Type"]}"
+              headers.should_not contain "Content-Range:"
+              bytes.should eq ""
+            ensure
+              File.delete?(file)
+            end
+          end
+        {% end %}
+
         it "restores the original header when the file write raises" do
           static = InspectRange.new(PUBLIC_PATH)
           original = "bytes=1000-1001,0-0"

@@ -52,6 +52,9 @@ module Amber::Router::Constraints
         if specificity > best
           best = specificity
           accepted = allowed
+        elsif @has_a_version && specificity == best && allowed
+          # Each vendor suffix represents a distinct acceptable format.
+          accepted = true
         end
         entry_start = entry_end + 1_u32
       end
@@ -74,8 +77,15 @@ module Amber::Router::Constraints
                     else
                       3_u8
                     end
-      allowed = parameters_start ? !refused_by_weight?(header, parameters_start + 1, entry_end) : true
-      {specificity, allowed}
+      return {specificity + 1_u8, true} unless parameters_start
+
+      # These routes offer a bare type. A foreign media parameter ranks
+      # below even a wildcard, just as it does in the controller responder.
+      bounds = header.to_slice[parameters_start + 1, entry_end - parameters_start - 1]
+      quality, parameters = Amber::Support::AcceptHeader.read_parameters(bounds, false)
+      rank = parameters.empty? ? specificity + 1_u8 : 1_u8
+      allowed = quality > 0 && !refused_by_weight?(header, parameters_start + 1, entry_end)
+      {rank, allowed}
     end
 
     private def names_expected_type?(header : String, start : Int32, length : Int32) : Bool

@@ -88,6 +88,61 @@ module Amber
             end
           end
 
+          it "distinguishes an unknown uppercase method from an invalid name and a missing resource" do
+            unknown = create_request_and_return_io(pipeline, HTTP::Request.new("UNREGISTERED", "/valid/route"))
+            unknown.status_code.should eq 501
+            unknown.body.should eq "501 Not Implemented\n"
+            unknown.headers["Allow"]?.should be_nil
+            invalid = create_request_and_return_io(pipeline, HTTP::Request.new("POST", "/valid/route", HTTP::Headers{"X-HTTP-Method-Override" => "@"}))
+            invalid.status_code.should eq 404
+            invalid.headers["Allow"]?.should be_nil
+            missing = create_request_and_return_io(pipeline, HTTP::Request.new("OPTIONS", "/no-such-route"))
+            missing.status_code.should eq 404
+            missing.headers["Allow"]?.should be_nil
+          end
+
+          it "advertises HTTP methods on a shared socket path and preserves a socket-only 404" do
+            Amber::Server.router.draw :web do
+              get "/shared-channel", HelloController, :world
+              websocket "/shared-channel", UserSocket
+              websocket "/only-channel", UserSocket
+            end
+            shared = create_request_and_return_io(pipeline, HTTP::Request.new("POST", "/shared-channel"))
+            shared.status_code.should eq 405
+            shared.headers["Allow"].should eq "GET, HEAD, OPTIONS"
+            socket = create_request_and_return_io(pipeline, HTTP::Request.new("POST", "/only-channel"))
+            socket.status_code.should eq 404
+            socket.headers["Allow"]?.should be_nil
+          end
+
+          it "counts an accepted literal extension exactly once while computing Allow" do
+            once = AcceptsOnceConstraint.new
+            route = Amber::Route.new("get", "/chosen.md", ->(_context : HTTP::Server::Context) { })
+            route.request_constraint = once
+            Amber::Server.router.add(route)
+            once.calls.should eq 0
+            response = create_request_and_return_io(pipeline, HTTP::Request.new("POST", "/chosen.md"))
+            response.status_code.should eq 405
+            response.headers["Allow"].should eq "GET"
+            once.calls.should eq 1
+          end
+
+          it "varies an early method response whenever a candidate consults Accept" do
+            Amber::Server.router.draw :web do
+              constraint Amber::Router::Constraints::Accept.new("application/json") do
+                get "/method-choice", HelloController, :world
+              end
+            end
+            {"application/json" => 405, "text/plain" => 404}.each do |value, status|
+              request = HTTP::Request.new("POST", "/method-choice", HTTP::Headers{"Accept" => value})
+              request.negotiated_by_accept?.should be_false
+              response = create_request_and_return_io(pipeline, request)
+              request.negotiated_by_accept?.should be_true
+              response.status_code.should eq status
+              response.headers["Vary"]?.should eq "Accept"
+            end
+          end
+
           it "distinguishes a registered method on another path from an absent resource" do
             Amber::Server.router.add(Amber::Route.new("z", "/extension", ->(_context : HTTP::Server::Context) { }))
             disallowed = create_request_and_return_io(pipeline, HTTP::Request.new("Z", "/valid/route"))
@@ -106,13 +161,17 @@ module Amber
                   get "/variant", HelloController, :world
                 end
               end
-              get "/variant", HelloController, :world
+              get "/variant", HelloController, :index
             end
             ["application/json", "text/plain", ""].each do |value|
               headers = HTTP::Headers.new
               headers["Accept"] = value unless value.empty?
-              response = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/variant", headers))
+              request = HTTP::Request.new("GET", "/variant", headers)
+              request.negotiated_by_accept?.should be_false
+              response = create_request_and_return_io(pipeline, request)
+              request.negotiated_by_accept?.should be_true
               response.status_code.should eq 200
+              response.body.should eq(value == "application/json" ? "Hello World!" : "Index")
               response.headers["Vary"]?.should eq "Accept"
             end
             plain = create_request_and_return_io(pipeline, HTTP::Request.new("GET", "/valid/route"))

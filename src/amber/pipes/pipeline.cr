@@ -110,7 +110,8 @@ module Amber
           write_application_security_headers(context)
           context.process_websocket_request(socket_handler)
         elsif http_route.nil?
-          # A plain HTTP request to a path that only has a socket route.
+          # A socket can share its path with an HTTP resource.
+          return if answer_disallowed_method(context)
           raise Amber::Exceptions::RouteNotFound.new(context.request)
         else
           check_request_constraint!(context, http_route)
@@ -222,11 +223,20 @@ module Amber
       private def answer_disallowed_method(context : HTTP::Server::Context) : Bool
         request = context.request
         router = Amber::Server.router
-        return false unless router.recognizes_method?(request.method)
+        return false unless router.names_a_routable_method?(request.method)
+        unless router.recognizes_method?(request.method)
+          write_application_security_headers(context)
+          context.response.status_code = 501
+          context.response.print "501 Not Implemented\n"
+          return true
+        end
         # A route for this verb can already have been rejected by its
         # constraint. Preserve its 404 and never evaluate it a second time.
         return false if router.match(request.method, request.path).found?
         allowed = router.allowed_methods_at(request.path, request)
+        if request.negotiated_by_accept?
+          Amber::Support::AcceptHeader.vary_by_accept(context.response.headers)
+        end
         return false if allowed.empty?
         write_application_security_headers(context)
         context.response.status_code = 405

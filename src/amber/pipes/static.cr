@@ -313,6 +313,7 @@ module Amber
       # exits caused by I/O errors.
       # collar: none, The inherited static dispatcher calls this through #serve_file. Static#call tests replacement, deletion and restoration after an I/O failure.
       private def with_selected_range(headers : HTTP::Headers, original : String, selected : String?, & : ->) : Nil
+        list_of_fields = headers.get("Range").dup
         if selected
           headers["Range"] = selected unless selected == original
         else
@@ -320,7 +321,7 @@ module Amber
         end
         yield
       ensure
-        headers["Range"] = original
+        headers["Range"] = list_of_fields if list_of_fields
       end
 
       # The file system can change twice in a second. This server cannot
@@ -341,49 +342,64 @@ module Amber
         return original if separator.empty?
 
         file_size = file_info.size.to_u64
-        ranges = parse_ranges(bytes, file_size.to_i64) || parse_open_ranges(bytes, file_size)
-        return "bytes=#{bytes}" unless ranges
-        select_byte_ranges(original, unit, bytes, ranges, file_size)
+        normalize_byte_ranges(bytes, file_size)
       end
 
-      # collar: none, Static#call tests mixed, excessive and unsatisfiable range sets through the inherited dispatcher.
-      private def select_byte_ranges(original : String, unit : String, bytes : String, ranges : Array(Range(Int64, Int64)), file_size : UInt64) : String?
-        return if ranges.size > MAX_RANGES
-        return "bytes=#{bytes}" if file_size == 0
-
-        usable = ranges.select { |range| range.begin.to_u64 < file_size }
-        return "bytes=#{file_size}-" if usable.empty?
-        return unless within_range_budget?(usable, file_size)
-        return original if usable.size == ranges.size && unit == "bytes"
-        "bytes=" + usable.join(',') { |range| "#{range.begin}-#{Math.min(range.end.to_u64, file_size - 1_u64)}" }
-      end
-
-      # collar: none, Static#call covers overlapping ranges at and beyond the file size in static_spec.cr.
-      private def within_range_budget?(usable : Array(Range(Int64, Int64)), file_size : UInt64) : Bool
-        # Subtract from a remaining budget, so repeated large ranges
-        # cannot overflow a sum (RFC 9110 section 14.2).
+      # Validate every member, including those beyond the response budget.
+      # Only offsets inside the file reach the inherited signed file API.
+      # collar: none, Static#call exercises the 100-member and total-byte limits.
+      private def normalize_byte_ranges(bytes : String, file_size : UInt64) : String?
+        list_of_ranges = [] of Range(UInt64, UInt64)
         remaining = file_size
-        usable.each do |range|
-          length = Math.min(range.end.to_u64, file_size - 1_u64) - range.begin.to_u64 + 1_u64
-          return false if length > remaining
-          remaining -= length
-        end
-        true
-      end
+        count = 0_u32
+        excessive = false
+        bytes.split(',') do |member|
+          count += 1_u32
+          range = byte_range(member.strip(" "), file_size)
+          return "bytes=" unless range
+          next if range.begin >= file_size
 
-      # The file API takes signed offsets. Open starts outside the file
-      # map to a single unsatisfiable member before the checked conversion.
-      # collar: none, Static#call exercises open starts through UInt64::MAX and its immediate successor.
-      private def parse_open_ranges(bytes : String, file_size : UInt64) : Array(Range(Int64, Int64))?
-        expanded = bytes.split(',').map do |member|
-          token = member.strip(" ")
-          if token.ends_with?('-') && (start = token.rchop('-').to_u64?) && start > file_size
-            "#{file_size}-#{file_size}"
+          length = range.end - range.begin + 1_u64
+          if length > remaining || count > MAX_RANGES
+            excessive = true
           else
-            member
+            remaining -= length
+            list_of_ranges << range
           end
         end
-        parse_ranges(expanded.join(','), file_size.to_i64)
+
+        return if excessive || count > MAX_RANGES
+        return "bytes=#{file_size}-#{file_size}" if list_of_ranges.empty?
+        "bytes=" + list_of_ranges.join(',') { |range| "#{range.begin}-#{range.end}" }
+      end
+
+      # An out-of-file singleton marks an unsatisfiable member. Nil marks
+      # malformed syntax, which invalidates the entire field.
+      # collar: none, Static#call covers open, closed and suffix ranges.
+      private def byte_range(member : String, size : UInt64) : Range(UInt64, UInt64)?
+        first, dash, last = member.partition('-')
+        return if dash.empty?
+        if first.empty?
+          suffix = range_position(last)
+          return unless suffix
+          return size..size if suffix == 0 || size == 0
+          return (size - Math.min(suffix, size))..(size - 1_u64)
+        end
+
+        start = range_position(first)
+        return unless start
+        finish = last.empty? ? UInt64::MAX : range_position(last)
+        return unless finish && finish >= start
+        return size..size if start >= size
+        start..Math.min(finish, size - 1_u64)
+      end
+
+      # RFC 9110 section 14.1.2 permits decimal digits only.
+      # collar: none, Static#call exercises UInt64::MAX and the first overflow.
+      private def range_position(text : String) : UInt64?
+        return if text.empty?
+        text.each_byte { |byte| return unless '0'.ord <= byte <= '9'.ord }
+        text.to_u64?
       end
 
       private def add_vary_accept_encoding(headers : HTTP::Headers) : Nil

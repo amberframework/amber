@@ -773,15 +773,22 @@ require "../../support/slot_fuzz_records"
   private def check_request_overhead(request : String) : Nil
     requests = 2_000_u16
     input = request * requests
-    handler = HTTP::Handler::HandlerProc.new { |context| context.response.print "ok" }
+    completed = 0_u16
+    handler = HTTP::Handler::HandlerProc.new do |context|
+      context.response.print "ok"
+      completed += 1_u16
+    end
     # The least of five runs, so an allocation elsewhere in the process
     # (an idle server fiber, another thread) does not count.
     measure = ->(processor : HTTP::Server::RequestProcessor) do
       processor.process(IO::Memory.new(input), DiscardingIO.new)
-      Array.new(5) do
+      Array.new(5_u8) do
+        completed = 0_u16
         before = GC.stats.total_bytes
         processor.process(IO::Memory.new(input), DiscardingIO.new)
-        (GC.stats.total_bytes - before) / requests
+        allocated = GC.stats.total_bytes - before
+        completed.should eq requests
+        allocated / requests
       end.min
     end
     stdlib_bytes = measure.call(HTTP::Server::RequestProcessor.new(handler))

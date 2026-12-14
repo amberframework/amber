@@ -58,7 +58,7 @@ module Amber::Pipe
   end
 
   describe "request method case" do
-    %w(delete Delete dELETE post Post put Put patch Patch).each do |method|
+    %w[delete Delete dELETE post Post put Put patch Patch].each do |method|
       it "does not run a mutating action for the method `#{method}` sent without a CSRF token" do
         pipeline = method_case_pipeline
         MethodCaseController.calls = 0
@@ -71,7 +71,7 @@ module Amber::Pipe
       end
     end
 
-    %w(DELETE POST PUT PATCH).each do |method|
+    %w[DELETE POST PUT PATCH].each do |method|
       it "still refuses `#{method}` without a CSRF token" do
         pipeline = method_case_pipeline
         MethodCaseController.calls = 0
@@ -86,7 +86,7 @@ module Amber::Pipe
 
     it "does not answer `head` or `get` in lowercase as HEAD or GET" do
       pipeline = method_case_pipeline
-      %w(head get Get).each do |method|
+      %w[head get Get].each do |method|
         context = create_context(HTTP::Request.new(method, "/method_case/account"))
         pipeline.call(context)
         context.response.status_code.should eq 404
@@ -95,7 +95,7 @@ module Amber::Pipe
 
     it "still answers GET and HEAD" do
       pipeline = method_case_pipeline
-      %w(GET HEAD).each do |method|
+      %w[GET HEAD].each do |method|
         context = create_context(HTTP::Request.new(method, "/method_case/account"))
         pipeline.call(context)
         context.response.status_code.should eq 200
@@ -104,7 +104,7 @@ module Amber::Pipe
   end
 
   describe CSRF do
-    %w(delete post put patch Delete PURGE Link custom).each do |method|
+    %w[delete post put patch Delete PURGE Link custom].each do |method|
       it "requires a token for the method `#{method}`" do
         csrf = CSRF.new
         request = HTTP::Request.new(method, "/")
@@ -115,8 +115,8 @@ module Amber::Pipe
       end
     end
 
-    %w(get head options trace connect).each do |method|
-      it "requires a token for the safe method name in lowercase, `#{method}`" do
+    %w[get head options trace connect].each do |method|
+      it "requires a token for the method name in lowercase, `#{method}`" do
         csrf = CSRF.new
         request = HTTP::Request.new(method, "/")
 
