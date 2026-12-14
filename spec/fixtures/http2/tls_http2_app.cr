@@ -143,11 +143,11 @@ begin
   unsupported_socket = tls_client(address.port, ca_file, ["h3"])
   STDOUT.puts "unsupported_alpn=#{unsupported_socket.alpn_protocol}"
   unsupported_socket.close
-rescue error : BerylTLS::PeerAlert
+rescue h3_alert : BerylTLS::PeerAlert
   refusal_bytes = GC.stats.total_bytes - before_refusal
   STDOUT.puts "unsupported_handshake_bytes=#{refusal_bytes}"
-  STDOUT.puts "unsupported_alert=#{error.alert_description.value}"
-  STDOUT.puts "unsupported_message=#{error.message}"
+  STDOUT.puts "unsupported_alert=#{h3_alert.alert_description.value}"
+  STDOUT.puts "unsupported_message=#{h3_alert.message}"
 end
 
 # HTTP/1.1 on the same listener, chosen through ALPN, then with no ALPN.
