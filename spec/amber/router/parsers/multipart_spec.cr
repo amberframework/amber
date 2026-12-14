@@ -91,6 +91,15 @@ module Amber::Router::Parsers
           error.message.should eq "The multipart body is malformed: Invalid Content-Disposition: no name field"
         end
 
+        it "reports the exact public refusal for an escaped control byte" do
+          ["\x08", "\x1f", "\x7f"].each do |octet|
+            request = disposition_request("form-data; name=\"a\\#{octet}\"; filename=z")
+            failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }
+            failure.status_code.should eq 400
+            failure.message.should eq "The multipart body is malformed: Header content contains invalid character #{octet[0].inspect}"
+          end
+        end
+
         it "reports HTTP 400 when a quoted value is incomplete" do
           request = disposition_request(%q(form-data; name="a))
           error = expect_raises(Amber::Exceptions::BadRequest) { request.params.multipart_form_params }

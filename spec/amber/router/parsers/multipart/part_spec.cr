@@ -1,6 +1,14 @@
 require "../../../../spec_helper"
 
 module Amber::Router::Parsers::Multipart
+  struct Part
+    # Exercises the part scanner separately from the HTTP header reader,
+    # which also validates each field before handing it to the part.
+    def check_parameters_for_spec(text : String) : Nil
+      each_parameter(text) { |_key, _value| }
+    end
+  end
+
   describe Part do
     describe ".new" do
       it "reads metadata without advancing the stream" do
@@ -47,6 +55,30 @@ module Amber::Router::Parsers::Multipart
         part = Part.new(HTTP::Headers{"Content-Disposition" => disposition}, IO::Memory.new)
         part.name.to_slice.should eq Bytes[120, 255]
         part.filename.should eq "next"
+      end
+
+      context "at the boundary: escaped MIME parameter bytes" do
+        it "retains accepted octets and resumes with the next parameter" do
+          ["\t", " ", "~", "\x80", "\xff"].each do |octet|
+            value = "form-data; name=\"a\\#{octet}\"; filename=z"
+            part = Part.new(HTTP::Headers{"Content-Disposition" => value}, IO::Memory.new)
+            part.name.to_slice.should eq "a#{octet}".to_slice
+            part.filename.should eq "z"
+          end
+        end
+      end
+
+      context "just past the boundary: escaped control bytes" do
+        it "rejects the byte below HTAB, the byte below space and DEL" do
+          ["\x08", "\x1f", "\x7f"].each do |octet|
+            headers = HTTP::Headers{"Content-Disposition" => "form-data; name=doc"}
+            part = Part.new(headers, IO::Memory.new)
+            failure = expect_raises(HTTP::FormData::Error) do
+              part.check_parameters_for_spec("name=\"a\\#{octet}\"; filename=z")
+            end
+            failure.message.should eq "Invalid Content-Disposition: malformed parameter"
+          end
+        end
       end
 
       it "keeps missing, empty and one-character filenames distinct" do
