@@ -66,6 +66,68 @@ describe Amber::Schema::Parser::QueryParser do
       end
     end
 
+    it "retains whitespace and repeated spellings in submission order" do
+      ["prices", "prices[]"].each do |key|
+        {"12.30%20" => "12.30 ", "42e" => "42e", "42e%2B" => "42e+"}.each do |encoded, expected|
+          submitted_fields = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&#{key}=#{encoded}")
+          schema = SubmittedAmountSchema.new(submitted_fields)
+          schema.validate.success?.should be_true
+          schema.prices.should eq [expected]
+        end
+      end
+      submitted_fields = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&prices[]=12.30&prices[]=001.00&prices[]=%2B0.00")
+      schema = SubmittedAmountSchema.new(submitted_fields)
+      schema.validate.success?.should be_true
+      schema.prices.should eq ["12.30", "001.00", "+0.00"]
+    end
+
+    it "rejects fractional tails and incomplete exponents in either array spelling" do
+      {"amounts=42.00000000000000001%20" => "String", "amounts[]=42.00000000000000001%20" => "Array",
+       "amounts=42e" => "String", "amounts[]=42e" => "Array",
+       "amounts=42e%2B" => "String", "amounts[]=42e%2B" => "Array",
+       "amounts[]=1&amounts[]=42.00000000000000001&amounts[]=2" => "Array"}.each do |query, actual|
+        submitted_fields = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&#{query}")
+        result = SubmittedAmountSchema.new(submitted_fields).validate
+        result.success?.should be_false
+        result.errors.first.should be_a(Amber::Schema::TypeMismatchError)
+        result.errors.first.message.should eq "Field 'amounts' must be of type Array(Int64), got #{actual}"
+      end
+    end
+
+    it "accepts encoded signs for decimal Booleans and Unix seconds" do
+      {"%2B1.0" => true, "%2B0.0" => false}.each do |encoded, expected|
+        submitted_fields = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&issued=%2B1703502600&enabled=#{encoded}")
+        schema = SubmittedAmountSchema.new(submitted_fields)
+        schema.validate.success?.should be_true
+        schema.enabled.should eq expected
+        schema.issued.should eq Time.unix(1_703_502_600_i64)
+      end
+    end
+
+    it "accepts the first and last Unix seconds and decimal shifts zero and eighteen" do
+      [{-62_135_596_800_i64, "1e0", 1_i64}, {253_402_300_799_i64, "1e18", 1_000_000_000_000_000_000_i64}].each do |second, value, expected|
+        submitted_fields = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&issued=#{second}&large_change=#{value}")
+        schema = SubmittedAmountSchema.new(submitted_fields)
+        schema.validate.success?.should be_true
+        schema.issued.should eq Time.unix(second)
+        schema.large_change.should eq expected
+      end
+    end
+
+    it "reports adjacent Boolean, integer and Unix-second conversion failures" do
+      [{"enabled", "Bool", ["-1.0", "2.0", "1.00000000000000001", "0.1"]},
+       {"issued", "Time", ["-62135596801", "253402300800"]},
+       {"large_change", "Int64", ["1e19"]}].each do |key, type, list_of_inputs|
+        list_of_inputs.each do |text|
+          submitted_fields = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&#{key}=#{text}")
+          result = SubmittedAmountSchema.new(submitted_fields).validate
+          result.success?.should be_false
+          result.errors.first.should be_a(Amber::Schema::TypeMismatchError)
+          result.errors.first.message.should eq "Field '#{key}' must be of type #{type}, got String"
+        end
+      end
+    end
+
     context "at the boundary: signed exponents and finite Float32" do
       it "accepts both Int32 exponent endpoints and an encoded positive sign" do
         {"0e2147483647" => 0, "0e-2147483648" => 0, "42e%2B0" => 42}.each do |text, expected|

@@ -205,8 +205,7 @@ module Amber::Schema::Parser
     # Validate object against schema
     private def self.validate_object(obj : Hash(String, JSON::Any), schema : Definition, errors : Array(Error), path : String = "")
       # Check for unexpected fields if schema is strict
-      schema_type = schema.class
-      if schema_type.responds_to?(:strict?) && schema_type.strict?
+      if schema.class.responds_to?(:strict?) && schema.class.strict?
         obj.each_key do |key|
           unless schema.class.has_field?(key)
             field_path = path.empty? ? key : "#{path}.#{key}"
@@ -218,9 +217,9 @@ module Amber::Schema::Parser
       # Validate nested objects
       schema.class.fields.each do |field_name, field_def|
         if field_def.type.includes?("Hash") && obj.has_key?(field_name)
-          if obj[field_name].as_h?
+          if nested = obj[field_name].as_h?
             # Recursively validate nested objects if they have a schema
-            if field_def.options["nested_schema"]?
+            if nested_schema_class = field_def.options["nested_schema"]?
               # Would need to instantiate and validate nested schema here
             end
           end

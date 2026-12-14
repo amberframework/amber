@@ -142,7 +142,7 @@ module Amber::Schema
       shift = exponent.to_i64 - fraction.bytesize.to_i64 + trailing.to_i64
       return if shift < 0 || coefficient.bytesize.to_i64 + shift > 19
 
-      magnitude = coefficient + "0" * shift.to_i32
+      magnitude = coefficient + "0" * shift.to_u8
       (negative ? "-#{magnitude}" : magnitude).to_i64?
     end
 
@@ -247,7 +247,7 @@ module Amber::Schema
           JSON::Any.new(true)
         elsif FALSE_VALUES.includes?(normalized)
           JSON::Any.new(false)
-        elsif Parser::FormKey.decimal?(raw)
+        elsif Parser::FormKey.decimal?(raw.lchop('+'))
           case parse_integral_text(raw)
           when 0_i64 then JSON::Any.new(false)
           when 1_i64 then JSON::Any.new(true)
@@ -267,7 +267,7 @@ module Amber::Schema
         # Handle empty string
         return if raw.empty?
 
-        if Parser::FormKey.integer?(raw) && (seconds = raw.to_i64?)
+        if Parser::FormKey.integer?(raw.lchop('+')) && (seconds = raw.to_i64?)
           return coerce_to_time(JSON::Any.new(seconds))
         end
         zoned_raw = with_utc_zone(raw)
@@ -416,40 +416,31 @@ module Amber::Schema
 
         JSON::Any.new(coerced_elements)
       when String
-        # A scalar submitted to an array field is one element. Parsing it
-        # as a JSON number first would round it before its type is known.
-        if Parser::FormKey.decimal?(raw)
-          element = coerce(value, element_type)
-          return element ? JSON::Any.new([element]) : nil
+        # Only array syntax can supply an embedded JSON array. Feed a scalar
+        # to its declared element type before any floating-point conversion.
+        stripped = raw.strip
+        if stripped.starts_with?('[') && stripped.ends_with?(']')
+          parsed = Parser::QueryParser.parse_value(stripped)
+          return unless parsed.raw.is_a?(Array)
+          return coerce_to_array(parsed, element_type)
         end
+        return if normalized_element == "JSON::Any"
+        return coerce_delimited_elements(raw, element_type) if raw.includes?(',')
+        element = coerce(value, element_type)
+        element ? JSON::Any.new([element]) : nil
+      end
+    end
 
-        # Try to parse as JSON array
-        begin
-          parsed = JSON.parse(raw)
-          if parsed.as_a?
-            coerce_to_array(parsed, element_type)
-          else
-            # Parsed as JSON but not an array, wrap it
-            if coerced = coerce(parsed, element_type)
-              JSON::Any.new([coerced])
-            end
-          end
-        rescue
-          # Not valid JSON, try comma-separated values for simple types
-          case normalized_element
-          when "String", "Int32", "Int64", "Float32", "Float64"
-            elements = raw.split(',').map(&.strip)
-            coerced_elements = [] of JSON::Any
-            elements.each do |elem|
-              if coerced = coerce(JSON::Any.new(elem), element_type)
-                coerced_elements << coerced
-              else
-                return
-              end
-            end
-            JSON::Any.new(coerced_elements)
-          end
+    private def self.coerce_delimited_elements(text : String, element_type : String) : JSON::Any?
+      case element_type.lchop("::")
+      when "String", "Int32", "Int64", "Float32", "Float64"
+        list_of_elements = [] of JSON::Any
+        text.split(',') do |element_text|
+          converted = coerce(JSON::Any.new(element_text.strip), element_type)
+          return unless converted
+          list_of_elements << converted
         end
+        JSON::Any.new(list_of_elements)
       end
     end
 

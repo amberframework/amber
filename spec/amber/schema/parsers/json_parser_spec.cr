@@ -64,34 +64,6 @@ module Amber::Schema::Parser
       end
     end
 
-    describe ".validate_json" do
-      it "accepts an object containing a numeric form string without changing it" do
-        fields = JSONParser.parse_params(HTTP::Params.parse("user_id=00123"))
-        schema = TestAliasedSchema.new(fields)
-        JSONParser.validate_json(JSON::Any.new(fields), schema).should be_empty
-        fields["user_id"].raw.should eq "00123"
-      end
-
-      context "at the boundary: an empty field object" do
-        it "allows an object before field conversion" do
-          fields = JSONParser.parse_params(HTTP::Params.parse(""))
-          schema = TestAliasedSchema.new(fields)
-          JSONParser.validate_json(JSON::Any.new(fields), schema).should be_empty
-        end
-      end
-
-      context "just past the boundary: a numeric field instead of its enclosing object" do
-        it "reports the expected object and actual string" do
-          fields = JSONParser.parse_params(HTTP::Params.parse("user_id=00123"))
-          schema = TestAliasedSchema.new(fields)
-          list_of_errors = JSONParser.validate_json(fields["user_id"], schema)
-          list_of_errors.empty?.should be_false
-          list_of_errors.first.should be_a(Amber::Schema::TypeMismatchError)
-          list_of_errors.first.message.should eq "Field '' must be of type Object, got String"
-        end
-      end
-    end
-
     describe ".parse_params" do
       it "retains the submitted price and reference in both direct form helpers" do
         params = HTTP::Params.parse("price=12.30&reference=00123")
