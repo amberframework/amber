@@ -177,6 +177,9 @@ describe Amber::Router::Cookies::Store do
     host_cookie = HTTP::Cookie.new("__Host-id", "a", path: "/", secure: true)
     jar["__Host-id"] = host_cookie
     jar.get("__Host-id").should eq "a"
+    # A change after queueing reaches only the caller's object.
+    host_cookie.domain = "example.com"
+    host_cookie.path = "/a"
     {-> { HTTP::Cookie.new("__Host-id", "b", path: "/", secure: true).tap { |cookie| cookie.path = "/a" } },
      -> { HTTP::Cookie.new("__Host-id", "c", path: "/", secure: true).tap { |cookie| cookie.domain = "example.com" } },
      -> { HTTP::Cookie.new("__Host-id", "d", path: "/", secure: true).tap { |cookie| cookie.secure = false } }}.each do |build|
@@ -191,5 +194,8 @@ describe Amber::Router::Cookies::Store do
     fields = headers.get("Set-Cookie")
     fields.size.should eq 1
     fields.first.should start_with("__Host-id=a;")
+    fields.first.should contain("path=/")
+    fields.first.should_not contain("domain=")
+    fields.first.should_not contain("path=/a")
   end
 end

@@ -114,9 +114,12 @@ module Amber::Router::Cookies
     end
 
     # Queues a fully encoded cookie after checking the same limits as #set.
+    # The store keeps its own copy, so a later change to the caller's cookie
+    # cannot bypass those checks before #write.
     def []=(name : String, cookie : HTTP::Cookie) : Nil
-      validate_response_cookie(cookie)
-      queue_cookie(name, cookie)
+      checked_cookie = cookie.dup
+      validate_response_cookie(checked_cookie)
+      queue_cookie(name, checked_cookie)
     end
 
     # RFC 6265 section 6.1 describes browser capacity. Amber measures the
