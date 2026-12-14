@@ -74,18 +74,19 @@ module Amber::Configuration
 
     private HSTS_ERROR = "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
 
-    {% for key in %w(content_type_options frame_options content_security_policy referrer_policy permissions_policy cross_origin_opener_policy strict_transport_security) %}
-      # Sets the `{{key.id}}` value. Raises
+    {% for key in %w[content_type_options frame_options content_security_policy referrer_policy permissions_policy cross_origin_opener_policy strict_transport_security] %}
+      # Sets the `{{ key.id }}` value. Raises
       # `Amber::Exceptions::ConfigurationError` when it contains a character
-      # HTTP headers do not allow.
-      def {{key.id}}=(value : String) : String
-        self.class.check_header_value!({{key}}, value)
+      # HTTP headers do not allow or the HSTS value has invalid directives.
+      # A rejected assignment preserves the previous value.
+      def {{ key.id }}=(value : String) : String
+        self.class.check_header_value!({{ key }}, value)
         {% if key == "strict_transport_security" %}
           unless valid_transport_policy?(value)
             raise Amber::Exceptions::ConfigurationError.new(HSTS_ERROR)
           end
         {% end %}
-        @{{key.id}} = value
+        @{{ key.id }} = value
       end
     {% end %}
 
@@ -130,6 +131,7 @@ module Amber::Configuration
 
     # Raises `Amber::Exceptions::ConfigurationError` listing every value that
     # contains a line break or another character HTTP headers do not allow.
+    # The list also reports invalid HSTS directives on header-safe values.
     def validate! : Nil
       list_of_errors = [] of String
       {
@@ -214,6 +216,12 @@ module Amber::Configuration
       end
       return false if decimal && value.empty?
 
+      valid_directive_characters?(value, quoted, decimal)
+    end
+
+    # Checks the unwrapped value. A quoted pair consumes a single ASCII
+    # character, which must itself be a digit in max-age.
+    private def valid_directive_characters?(value : String, quoted : Bool, decimal : Bool) : Bool
       escaped = false
       value.each_char do |char|
         if escaped

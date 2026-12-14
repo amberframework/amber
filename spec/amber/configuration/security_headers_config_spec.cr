@@ -106,7 +106,7 @@ module Amber::Configuration
     end
 
     describe "#strict_transport_security=" do
-      it "sends the zero-age header that clears the policy" do
+      it "enables the zero-age policy that clears HSTS" do
         config = SecurityHeadersConfig.new
         config.strict_transport_security = "max-age=0"
         config.sends_strict_transport_security?.should be_true
@@ -158,21 +158,55 @@ module Amber::Configuration
         end
       end
 
+      context "at the boundary: extension values in RFC 6797 section 6.1" do
+        it "accepts a single token character, empty quotes and escaped printable ASCII" do
+          config = SecurityHeadersConfig.new
+          ["max-age=1; ext=x", "max-age=1; ext=\"\"", "max-age=1; ext=\"\\~\""].each do |policy|
+            config.strict_transport_security = policy
+            config.strict_transport_security.should eq policy
+          end
+        end
+      end
+
+      context "just past the boundary: invalid extension values" do
+        it "rejects an empty token and an escaped non-ASCII character before assignment" do
+          config = SecurityHeadersConfig.new
+          config.strict_transport_security = "max-age=1; ext=x"
+          ["max-age=1; ext=", "max-age=1; ext=\"\\\u0080\""].each do |policy|
+            failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+              config.strict_transport_security = policy
+            end
+            failure.message.should eq "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
+            config.strict_transport_security.should eq "max-age=1; ext=x"
+          end
+        end
+
+        it "rejects escaped DEL at the HTTP header boundary before assignment" do
+          config = SecurityHeadersConfig.new
+          config.strict_transport_security = "max-age=1; ext=\"\\~\""
+          failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+            config.strict_transport_security = "max-age=1; ext=\"\\\u007f\""
+          end
+          failure.message.should eq "security_headers.strict_transport_security must not contain a line break or another control character"
+          config.strict_transport_security.should eq "max-age=1; ext=\"\\~\""
+        end
+      end
+
       it "traces Strict-Transport-Security across omission, acceptance, refusal and replacement within the allocation budget" do
         config = Amber::Configuration::SecurityHeadersConfig.new
-        trace = [] of Tuple(Bool, String)
+        list_of_observations = [] of Tuple(Bool, String)
         config.strict_transport_security = ""
-        trace << {config.sends_strict_transport_security?, config.strict_transport_security}
+        list_of_observations << {config.sends_strict_transport_security?, config.strict_transport_security}
         config.strict_transport_security = "max-age=0"
-        trace << {config.sends_strict_transport_security?, config.strict_transport_security}
+        list_of_observations << {config.sends_strict_transport_security?, config.strict_transport_security}
         error = expect_raises(Amber::Exceptions::ConfigurationError) do
           config.strict_transport_security = "max-age=-1"
         end
         error.message.should eq "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
-        trace << {config.sends_strict_transport_security?, config.strict_transport_security}
+        list_of_observations << {config.sends_strict_transport_security?, config.strict_transport_security}
         config.strict_transport_security = "max-age=1; includeSubDomains"
-        trace << {config.sends_strict_transport_security?, config.strict_transport_security}
-        trace.should eq [{false, ""}, {true, "max-age=0"}, {true, "max-age=0"}, {true, "max-age=1; includeSubDomains"}]
+        list_of_observations << {config.sends_strict_transport_security?, config.strict_transport_security}
+        list_of_observations.should eq [{false, ""}, {true, "max-age=0"}, {true, "max-age=0"}, {true, "max-age=1; includeSubDomains"}]
 
         expect_allocation_under(4_096_u64, "replace Strict-Transport-Security twice") do
           config.strict_transport_security = "max-age=0"

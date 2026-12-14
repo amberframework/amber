@@ -163,6 +163,26 @@ module Amber
         end
 
         context "Strict-Transport-Security" do
+          it "emits the last accepted HSTS policy on each HTTPS response" do
+            config = Amber::Configuration::SecurityHeadersConfig.new
+            pipe = SecurityHeaders.new(config)
+            config.strict_transport_security = ""
+            headers_after(pipe, https_request).has_key?("Strict-Transport-Security").should be_false
+
+            config.strict_transport_security = "max-age=0"
+            headers_after(pipe, https_request)["Strict-Transport-Security"].should eq "max-age=0"
+            failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+              config.strict_transport_security = "max-age=-1"
+            end
+            failure.message.should eq "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
+            headers_after(pipe, https_request)["Strict-Transport-Security"].should eq "max-age=0"
+
+            config.strict_transport_security = "max-age=1; includeSubDomains"
+            headers_after(pipe, https_request)["Strict-Transport-Security"].should eq "max-age=1; includeSubDomains"
+            config.strict_transport_security = ""
+            headers_after(pipe, https_request).has_key?("Strict-Transport-Security").should be_false
+          end
+
           it "is sent on an HTTPS request" do
             headers = headers_after(SecurityHeaders.new, https_request)
             headers["Strict-Transport-Security"].should eq "max-age=63072000"
