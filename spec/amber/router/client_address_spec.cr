@@ -36,8 +36,8 @@ module Amber::Router
       context "at the boundary: Forwarded header bytes" do
         it "resolves an empty field, one element and a full block through the HTTP reader" do
           trusted = loopback_writing_forwarded
-          full = "Forwarded: #{"for=127.0.0.1," * 1_168}      for=192.0.2.7\r\n"
-          full.bytesize.should eq 16_384
+          full = "Forwarded: #{"for=127.0.0.1," * 1_168_u16}      for=192.0.2.7\r\n"
+          full.bytesize.should eq 16_384_u16
           ["Forwarded:\r\n", "Forwarded: for=192.0.2.7\r\n", full].each do |field|
             parsed = HTTP::Request.from_io(IO::Memory.new("GET / HTTP/1.1\r\n#{field}\r\n"))
             if parsed.is_a?(HTTP::Request)
@@ -53,8 +53,8 @@ module Amber::Router
 
       context "just past the boundary: Forwarded header bytes" do
         it "returns HTTP 431 before client selection at 16,385 bytes" do
-          field = "Forwarded: #{"for=127.0.0.1," * 1_168}       for=192.0.2.7\r\n"
-          field.bytesize.should eq 16_385
+          field = "Forwarded: #{"for=127.0.0.1," * 1_168_u16}       for=192.0.2.7\r\n"
+          field.bytesize.should eq 16_385_u16
           parsed = HTTP::Request.from_io(IO::Memory.new("GET / HTTP/1.1\r\n#{field}\r\n"))
           parsed.should eq HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE
           parsed.as?(HTTP::Request).should be_nil
