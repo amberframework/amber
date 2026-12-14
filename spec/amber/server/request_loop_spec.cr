@@ -63,6 +63,34 @@ require "log/spec"
     end
   end
 
+  # Succeeds after the first failure so a retry or reuse is visible.
+  private class PartialPayloadOutput < IO::Memory
+    @failed = false
+
+    def initialize(@fail_flush : Bool)
+      super()
+    end
+
+    # Accepts the first payload byte and fails before its neighbor.
+    def write(slice : Bytes) : Nil
+      if !@failed && !@fail_flush && slice == "xy".to_slice
+        super(slice[0, 1])
+        @failed = true
+        raise IO::Error.new("Partial body")
+      end
+      super
+    end
+
+    # Fails once after the payload has reached the transport.
+    def flush : Nil
+      if !@failed && @fail_flush && to_s.ends_with?("xy")
+        @failed = true
+        raise IO::Error.new("Payload flush")
+      end
+      super
+    end
+  end
+
   private class IOWithAddresses < IO
     property local_address : Socket::Address?
     property remote_address : Socket::Address?
@@ -688,6 +716,61 @@ require "log/spec"
             logs.entry.exception.should be_a(IO::Error)
             reaper.connection_count.should eq 0
             pool.all_slots_free?.should be_true if pool
+          end
+        end
+      end
+
+      {true, false}.each do |deadlines|
+        {true, false}.each do |fail_flush|
+          {true, false}.each do |caught|
+            it "retires after payload IO failure with flush #{fail_flush}, caught #{caught}, deadlines #{deadlines}" do
+              handler = HTTP::LogHandler.new
+              reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+              pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+              processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
+              output = PartialPayloadOutput.new(fail_flush)
+              input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+              calls = 0_u8
+              retired = false
+              error_message = ""
+              cause_message = ""
+              reset_error = ""
+              handler.next = ->(context : HTTP::Server::Context) : Nil do
+                calls += 1_u8
+                response = context.response
+                if response.is_a?(Amber::Server::SlotResponse)
+                  response.content_length = 2
+                  response.print "xy"
+                  begin
+                    response.flush
+                  rescue error : HTTP::Server::ClientError
+                    retired = response.retired? && response.slot_output.retired?
+                    error_message = error.message || ""
+                    if cause = error.cause
+                      cause_message = cause.message || ""
+                    end
+                    raise error unless caught
+                    begin
+                      response.reset
+                    rescue reset : IO::Error
+                      reset_error = reset.message || ""
+                    end
+                  end
+                end
+              end
+              pool.all_slots_free?.should be_true if pool
+              output.to_s.should eq ""
+              processor.process(input, output)
+              calls.should eq 1_u8
+              body = fail_flush ? "xy" : "x"
+              output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\n#{body}"
+              error_message.should eq(fail_flush ? "Error while flushing data to the client" : "Error while writing data to the client")
+              cause_message.should eq(fail_flush ? "Payload flush" : "Partial body")
+              retired.should be_true
+              reset_error.should eq "Closed stream: this response's request has finished" if caught
+              reaper.connection_count.should eq 0
+              pool.all_slots_free?.should be_true if pool
+            end
           end
         end
       end

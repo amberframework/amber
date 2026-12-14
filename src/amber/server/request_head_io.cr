@@ -30,6 +30,17 @@ module Amber
           @waiting.set(false)
         end
 
+        # Lets server shutdown interrupt a request body drain after the
+        # handler has returned, while the HTTP processor still owns the read.
+        def await_drain(shutdown : HTTP1Shutdown, & : -> Nil) : Bool
+          @waiting.set(true)
+          return false if shutdown.requested?
+          yield
+          !shutdown.requested?
+        ensure
+          @waiting.set(false)
+        end
+
         # Wakes the read without flushing the writer or entering TLS.
         def interrupt_head_read : Nil
           return unless @waiting.get

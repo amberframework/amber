@@ -278,6 +278,108 @@ require "../../spec_helper"
     end
   end
 
+  describe "HTTP/1 upgrade body drain" do
+    {true, false}.each do |deadlines|
+      {"ab", "a", ""}.each do |body|
+        it "checks two declared bytes before handoff with #{body.bytesize} available and deadlines #{deadlines}" do
+          first = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n"
+          input = IO::Memory.new(first + body)
+          output = IO::Memory.new
+          handler = HTTP::LogHandler.new
+          reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_body: 1.hour))
+          processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper) : Amber::Server::RequestLoop.new(handler)
+          readers = observed_registry(processor)
+          pair = IO::Stapled.new(input, output)
+          deadline = reaper.register(pair, pair)
+          calls = 0_u8
+          handoffs = 0_u8
+          handler.next = ->(context : HTTP::Server::Context) : Nil do
+            calls += 1_u8
+            context.response.status = :switching_protocols
+            context.response.headers["Connection"] = "Upgrade"
+            context.response.headers["Upgrade"] = "sample"
+            context.response.upgrade { |_io| handoffs += 1_u8 }
+          end
+          begin
+            registered_readers(readers).should eq 0_u32
+            deadline.state.should eq Amber::Server::ConnectionDeadline::State::ReadingHead
+            processor.process(pair)
+            calls.should eq 1_u8
+            handoffs.should eq(body == "ab" ? 1_u8 : 0_u8)
+            input.pos.should eq first.bytesize + body.bytesize
+            output.to_s.should eq "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+            if deadlines
+              expected = body == "ab" ? Amber::Server::ConnectionDeadline::State::HandedOff : Amber::Server::ConnectionDeadline::State::HandlingRequest
+              deadline.state.should eq expected
+            end
+            registered_readers(readers).should eq 0_u32
+          ensure
+            reaper.unregister(pair)
+          end
+          reaper.connection_count.should eq 0
+        end
+      end
+    end
+
+    {true, false}.each do |expire|
+      it "interrupts a blocked upgrade drain on #{expire ? "expiration" : "shutdown"} before the callback" do
+        listener = TCPServer.new("127.0.0.1", 0)
+        peer = TCPSocket.new("127.0.0.1", listener.local_address.port)
+        socket = listener.accept? || raise "Expected an upgrade connection"
+        peer.read_timeout = 3.seconds
+        handler = HTTP::LogHandler.new
+        reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(request_body: 1.hour))
+        processor = Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper)
+        readers = observed_registry(processor)
+        handoffs = 0_u8
+        handler.next = ->(context : HTTP::Server::Context) : Nil do
+          context.response.status = :switching_protocols
+          context.response.headers["Connection"] = "Upgrade"
+          context.response.headers["Upgrade"] = "sample"
+          context.response.upgrade { |_io| handoffs += 1_u8 }
+        end
+        done = Channel(Nil).new
+        registered_readers(readers).should eq 0_u32
+        reaper.connection_count.should eq 0
+        spawn(name: "HTTP/1 stalled upgrade drain") do
+          processor.process(socket)
+        ensure
+          done.close
+        end
+        begin
+          peer << "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\na"
+          peer.flush
+          peer.gets.should eq "HTTP/1.1 101 Switching Protocols"
+          deadline = reaper.deadline_for(socket) || raise "Upgrade was not registered"
+          200_u8.times do
+            break if deadline.state == Amber::Server::ConnectionDeadline::State::ReadingBody
+            sleep 1.millisecond
+          end
+          deadline.state.should eq Amber::Server::ConnectionDeadline::State::ReadingBody
+          deadline.expired?.should be_false
+          registered_readers(readers).should eq 1_u32
+          reaper.connection_count.should eq 1
+          handoffs.should eq 0_u8
+          if expire
+            reaper.close_connections_past_deadline(Time.instant + 2.hours)
+          else
+            processor.close
+          end
+          await_shutdown_signal(done, "Blocked upgrade drain did not return")
+          deadline.expired?.should eq expire
+          handoffs.should eq 0_u8
+          registered_readers(readers).should eq 0_u32
+          reaper.connection_count.should eq 0
+        ensure
+          peer.close
+          socket.close
+          listener.close
+          await_shutdown_signal(done, "Upgrade reader did not exit after cleanup")
+        end
+      end
+    end
+  end
+
   describe Amber::Server::HTTP1RequestReaders do
     describe "#empty?" do
       it "registers through dispatch and releases on EOF" do

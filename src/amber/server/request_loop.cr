@@ -206,10 +206,20 @@ module Amber
                   # Otherwise the upgraded connection would contain unconsumed parts of
                   # the request body.
                   case original_body
-                  when HTTP::FixedLengthContent
-                    skip_request_body(original_body) if original_body.read_remaining > 0
-                  when HTTP::ChunkedContent
-                    skip_request_body(original_body)
+                  when HTTP::FixedLengthContent, HTTP::ChunkedContent
+                    if unread_body?(original_body)
+                      drained = input.await_drain(shutdown) do
+                        if io.is_a?(ConnectionWithDeadlines)
+                          io.deadline.reading_body { skip_request_body(original_body) }
+                        else
+                          skip_request_body(original_body)
+                        end
+                      end
+                      # A transport EOF can end skip_to_end with bytes still
+                      # owed. The next owner must see a complete boundary.
+                      return unless drained
+                      return if unread_body?(original_body)
+                    end
                   when Nil
                     # No request body
                   else

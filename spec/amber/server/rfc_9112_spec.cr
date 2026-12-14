@@ -1863,6 +1863,62 @@ require "../../support/fragmented_request"
           expect_refusal("CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\nTransfer-Encoding: #{coding}\r\n\r\n", status)
         end
       end
+
+      {true, false}.each do |direct|
+        it "freezes the 101 owner at header commitment on direct upgrade #{direct}" do
+          handoffs = 0_u8
+          replacements = 0_u8
+          received = ""
+          reset_error = ""
+          direct_error = ""
+          setter_error = ""
+          owner = ->(io : IO) do
+            handoffs += 1_u8
+            received = io.gets_to_end
+            nil
+          end
+          replacement = ->(_io : IO) do
+            replacements += 1_u8
+            nil
+          end
+          first = "GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+          bytes = serve_request(first + "next") do |context|
+            response = context.response
+            response.status = :switching_protocols
+            response.headers["Connection"] = "Upgrade"
+            response.headers["Upgrade"] = "sample"
+            if direct
+              response.upgrade(&owner)
+            else
+              response.upgrade_handler = owner
+              response.print "x"
+              response.flush
+            end
+            begin
+              response.reset
+            rescue error : IO::Error
+              reset_error = error.message || ""
+            end
+            begin
+              response.upgrade(&replacement)
+            rescue error : IO::Error
+              direct_error = error.message || ""
+            end
+            begin
+              response.upgrade_handler = replacement
+            rescue error : IO::Error
+              setter_error = error.message || ""
+            end
+          end
+          reset_error.should eq "Headers already sent"
+          direct_error.should eq "Headers already sent"
+          setter_error.should eq "Headers already sent"
+          replacements.should eq 0_u8
+          handoffs.should eq 1_u8
+          bytes.should eq "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+          received.should eq "next"
+        end
+      end
     end
   end
 {% end %}

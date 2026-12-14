@@ -263,11 +263,16 @@ module Amber
           released_cleanly
         end
 
-        # Resets a pending response. CONNECT ownership is final at commitment.
-        def reset : Nil
+        # A committed response cannot be reset or assigned a new owner.
+        private def check_pending_headers : Nil
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
-          raise IO::Error.new("Headers already sent") if @interim_refused
           raise IO::Error.new("CONNECT headers already sent") if @answers_connect && (@connect_finished || headers_written?)
+          raise IO::Error.new("Headers already sent") if @interim_refused || headers_written?
+        end
+
+        # Resets a pending response before its headers go on the wire.
+        def reset : Nil
+          check_pending_headers
           super
         end
 
@@ -278,11 +283,9 @@ module Amber
         def upgrade(&block : IO ->) : Nil
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
           slot_output.counted_call do
-            raise IO::Error.new("Closed stream: this response's request has finished") if retired?
-            raise IO::Error.new("Headers already sent") if @interim_refused
+            check_pending_headers
             next if @requires_final_status && @status.informational? && !@status.switching_protocols?
             if @answers_connect
-              raise IO::Error.new("CONNECT headers already sent") if @connect_finished || headers_written?
               next unless @status.success?
               prepare_connect(true)
             else
@@ -302,8 +305,7 @@ module Amber
         # reads the handler once, before it retires the response, so a
         # handler set after that read is never used.
         def upgrade_handler=(handler : (IO ->)?) : (IO ->)?
-          raise IO::Error.new("Closed stream: this response's request has finished") if retired?
-          raise IO::Error.new("CONNECT headers already sent") if @answers_connect && (@connect_finished || headers_written?)
+          check_pending_headers
           super
         end
 

@@ -115,6 +115,23 @@ module Amber
             return
           end
           super
+        rescue error : HTTP::Server::ClientError
+          retire_failed_output
+          raise error
+        end
+
+        private def unbuffered_flush : Nil
+          super
+        rescue error : HTTP::Server::ClientError
+          retire_failed_output
+          raise error
+        end
+
+        # The final chunk and its flush go directly to the transport.
+        def close : Nil
+          super
+        rescue error : IO::Error
+          fail_header_write(error)
         end
 
         # Output#close has supplied the length by this point. A flush
@@ -128,12 +145,16 @@ module Amber
 
         # Ends both ordinary and upgrade writes at the last accepted byte.
         def fail_header_write(error : IO::Error) : NoReturn
-          # Retire both objects before a handler can catch the error.
-          # The counted call releases its quarantined lease on the way out.
+          retire_failed_output
+          raise HTTP::Server::ClientError.new("Error while writing data to the client", error)
+        end
+
+        # The counted call releases its quarantined lease on the way out.
+        private def retire_failed_output : Nil
           owner = slot_response
+          return if owner.retired?
           owner.cancel_handoff_and_close
           owner.retire
-          raise HTTP::Server::ClientError.new("Error while writing data to the client", error)
         end
 
         private def bind_lease : {RequestSlotLease, UInt64}

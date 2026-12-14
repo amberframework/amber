@@ -19,6 +19,8 @@ A provisional owner on a refused CONNECT does not take the connection. The loop 
 
 A content-free CONNECT can still have a zero-length reader. Suppress deferred Continue on that reader and skip the drain when no bytes remain. Even a read at EOF could otherwise send HTTP bytes after ownership has changed.
 
+Header commitment also fixes the 101 owner. Reset, a second upgrade and callback replacement after headers raise IO::Error. A failed body write or flush retires the response even when the handler catches the client error. The loop checks that the declared request content is complete before invoking the owner. A pending drain runs under the existing request body deadline. Processor shutdown can interrupt that read after the application has returned. A short read, a timeout or an interrupted drain ends the connection without transferring it.
+
 ## Why
 A buffered response can acquire a length when the output closes. A flush can commit the same headers earlier, when only EOF can delimit the body. Crystal also resets the headers in `respond_with_status`. HTTP/1.0 requires an explicit keep-alive option. If that option disappears, the response announces close while its headers are still mutable. Remembering the decision lets the loop honor a client close across that reset and prevents a later header change from reopening a close-delimited connection.
 
