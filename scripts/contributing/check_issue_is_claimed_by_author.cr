@@ -10,10 +10,13 @@ module Contributing
   class CheckIssueIsClaimedByAuthor
     CONTEXT = "contributor-process/issue-claimed"
 
-    def initialize(@linked_issues : LinkedIssuesInDescription, @issues_by_number : Hash(Int32, Github::Issue?), @author_login : String)
+    def initialize(@linked_issues : LinkedIssuesInDescription, @issues_by_number : Hash(UInt32, Github::Issue?), @author_login : String)
     end
 
     def perform : GateResult
+      if @linked_issues.invalid_issue_number?
+        return GateResult.new(CONTEXT, GateState::Failure, LinkedIssuesInDescription::INVALID_NUMBER)
+      end
       if @linked_issues.links_too_many_issues?
         return GateResult.new(CONTEXT, GateState::Failure, "Closes too many issues to check (see #{CheckIssueIsLinked::CONTEXT}).")
       end
