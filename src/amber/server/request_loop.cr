@@ -169,7 +169,9 @@ module Amber
                   return
                 ensure
                   closed_cleanly = close_output(response, request_body)
-                  stop_failed_write(io) unless closed_cleanly
+                  if !closed_cleanly && response.retired?
+                    stop_failed_write(io)
+                  end
                 end
 
                 # Capture the handler before the response retires. A handler
@@ -311,8 +313,18 @@ module Amber
             when IO::Stapled
               io = io.@writer
             else
+              # IO::Buffered#close flushes again when @out_count is positive.
+              # Clear only the failed writer's pending length. The typed field
+              # address is used immediately and never leaves this operation.
+              if io.is_a?(IO::Buffered)
+                pending : Pointer(Int32) = pointerof(io.@out_count)
+                pending.value = 0
+              end
               socket = TCPSocketUnder.find(io)
-              socket.close_write if socket.is_a?(::Socket)
+              if socket.is_a?(::Socket)
+                pointerof(socket.@out_count).value = 0
+                socket.close_write
+              end
               return
             end
           end

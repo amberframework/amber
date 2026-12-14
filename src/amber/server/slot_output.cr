@@ -110,7 +110,10 @@ module Amber
         # Commit the headers before dropping a body, ahead of chunk framing.
         private def unbuffered_write(slice : Bytes) : Nil
           return if slice.empty?
-          if slot_response.commits_only_headers?
+          # Crystal selects chunks before asking for the headers.
+          response = slot_response
+          response.headers.delete("Transfer-Encoding") if response.version == "HTTP/1.0"
+          if response.commits_only_headers?
             ensure_headers_written
             return
           end
@@ -129,7 +132,19 @@ module Amber
 
         # The final chunk and its flush go directly to the transport.
         def close : Nil
-          super
+          return if closed?
+          if slot_response.version == "HTTP/1.0"
+            # Let Crystal compute the buffered length under the same lock
+            # that protects the final write, before it commits the headers.
+            synchronize_calls do
+              unless closed?
+                slot_response.headers.delete("Transfer-Encoding")
+                super
+              end
+            end
+          else
+            super
+          end
         rescue error : IO::Error
           fail_header_write(error)
         end

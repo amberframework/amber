@@ -2142,6 +2142,39 @@ require "../../support/fragmented_request"
         end
       end
     end
+
+    context "RFC 9112 §6.1 response transfer coding" do
+      {true, false}.each do |flush_first|
+        {true, false}.each do |explicit_length|
+          it "removes chunked from an HTTP/1.0 GET before encoding with flush #{flush_first} and length #{explicit_length}" do
+            first = "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n"
+            calls = 0_u8
+            next_path = ""
+            bytes = serve_request(first + NEXT_REQUEST) do |context|
+              calls += 1_u8
+              if calls == 1_u8
+                response = context.response
+                response.headers["Transfer-Encoding"] = "chunked"
+                response.headers["Content-Length"] = "2" if explicit_length
+                response.print "xy"
+                response.flush if flush_first
+              else
+                next_path = context.request.resource
+              end
+            end
+            if flush_first && !explicit_length
+              calls.should eq 1_u8
+              next_path.should eq ""
+              bytes.should eq "HTTP/1.0 200 OK\r\nConnection: close\r\n\r\nxy"
+            else
+              calls.should eq 2_u8
+              next_path.should eq "/next"
+              bytes.should eq "HTTP/1.0 200 OK\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\nxyHTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+            end
+          end
+        end
+      end
+    end
   end
 
   # Records the bytes visible on the first flush independently of later writes.

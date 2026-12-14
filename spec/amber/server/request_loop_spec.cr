@@ -111,9 +111,12 @@ require "log/spec"
   # unless the HTTP processor has shut down this socket's write half.
   private class FirstWriteFailsSocket < TCPSocket
     getter? failed = false
+    getter attempts = 0_u8
 
     private def unbuffered_write(slice : Bytes) : Nil
-      return super if @failed || slice.empty?
+      return if slice.empty?
+      @attempts += 1_u8
+      return super if @failed
       @failed = true
       super(slice[0, 1])
       raise IO::Error.new("Buffered transport failed after H")
@@ -902,6 +905,7 @@ require "log/spec"
             end
             begin
               transport.failed?.should be_false
+              transport.attempts.should eq 0_u8
               reaper.connection_count.should eq 0
               peer << "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
               peer.flush
@@ -911,6 +915,7 @@ require "log/spec"
               transport.failed?.should be_true
               transport.closed?.should be_true
               peer.gets_to_end.should eq "H"
+              transport.attempts.should eq 1_u8
               reaper.connection_count.should eq 0
               pool.all_slots_free?.should be_true if pool
             ensure
@@ -982,6 +987,75 @@ require "log/spec"
           setter_error.should eq "Headers already sent"
           handoffs.should eq 1_u8
           replacements.should eq 0_u8
+          received.should eq "next"
+          output.to_s.should eq "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+        end
+      end
+
+      {true, false}.each do |direct|
+        it "rejects changing the 101 owner from a second fiber during the write with direct upgrade #{direct}" do
+          input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\nnext")
+          output = FirstHeaderByteOutput.new
+          started = Channel(HTTP::Server::Response).new(1)
+          resume = Channel(Nil).new
+          done = Channel(Nil).new
+          handoffs = 0_u8
+          replacements = 0_u8
+          received = ""
+          owner = ->(io : IO) do
+            handoffs += 1_u8
+            received = io.gets_to_end
+            nil
+          end
+          replacement = ->(_io : IO) do
+            replacements += 1_u8
+            nil
+          end
+          processor = request_loop(slots) do |context|
+            response = context.response
+            response.status = :switching_protocols
+            response.headers["Connection"] = "Upgrade"
+            response.headers["Upgrade"] = "sample"
+            output.observe do
+              started.send(response)
+              resume.receive?
+            end
+            if direct
+              response.upgrade(&owner)
+            else
+              response.upgrade_handler = owner
+              response.print "x"
+              response.flush
+            end
+          end
+          output.to_s.should eq ""
+          spawn(name: "HTTP/1 101 header writer") do
+            processor.process(input, output)
+          ensure
+            done.close
+          end
+          begin
+            select
+            when response = started.receive
+              output.to_s.should eq "H"
+              handoffs.should eq 0_u8
+              removal = expect_raises(IO::Error, "Headers already sent") { response.upgrade_handler = nil }
+              removal.message.should eq "Headers already sent"
+              change = expect_raises(IO::Error, "Headers already sent") { response.upgrade_handler = replacement }
+              change.message.should eq "Headers already sent"
+            when timeout(3.seconds)
+              fail "The 101 writer never accepted its first byte"
+            end
+          ensure
+            resume.close
+            select
+            when done.receive?
+            when timeout(3.seconds)
+              fail "The 101 writer never released the response"
+            end
+          end
+          replacements.should eq 0_u8
+          handoffs.should eq 1_u8
           received.should eq "next"
           output.to_s.should eq "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
         end

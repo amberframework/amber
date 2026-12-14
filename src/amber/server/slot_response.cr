@@ -117,13 +117,11 @@ module Amber
           if @status.informational? || @status.no_content?
             @headers.delete("Content-Length")
             @headers.delete("Transfer-Encoding")
-          elsif discards_its_body? || @status.not_modified?
-            # RFC 9112 §§6.1–6.3. Metadata is still mutually exclusive.
-            if @version == "HTTP/1.0"
-              @headers.delete("Transfer-Encoding")
-            elsif @headers.has_key?("Transfer-Encoding")
-              @headers.delete("Content-Length")
-            end
+          elsif @version == "HTTP/1.0"
+            @headers.delete("Transfer-Encoding")
+          elsif @headers.has_key?("Transfer-Encoding")
+            # RFC 9112 §6.2. A coding and a length cannot coexist.
+            @headers.delete("Content-Length")
           end
         end
 
