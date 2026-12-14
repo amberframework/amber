@@ -296,6 +296,29 @@ module Amber::Controller
       content_type.should eq "text/html"
     end
 
+    context "at the boundary: Dart requests JSON and refuses the wildcard (RFC 9110 section 12.5.1)" do
+      it "returns the JSON body even when the action offers HTML first" do
+        negotiate("show", "application/json; charset=utf-8, text/javascript, */*; q=0.0")
+          .should eq({200, "application/json; charset=utf-8", %({"type":"json","name":"Amberator"})})
+      end
+
+      it "accepts the smallest positive JSON weight when the wildcard is refused" do
+        negotiate("show", "application/json; charset=utf-8; q=0.001, text/javascript, */*; q=0.0")
+          .should eq({200, "application/json; charset=utf-8", %({"type":"json","name":"Amberator"})})
+      end
+    end
+
+    context "just past the boundary: the client accepts neither representation" do
+      it "returns 406 when JSON has zero weight or is missing" do
+        ["application/json; charset=utf-8; q=0, text/javascript, */*; q=0.0",
+         "text/javascript, */*; q=0.0"].each do |accept|
+          status, _, body = negotiate("show", accept)
+          status.should eq 406
+          body.should eq "Response Not Acceptable."
+        end
+      end
+    end
+
     it "still matches a parameterized range when no bare range names the type" do
       status, content_type, _ = negotiate("show", "application/json; charset=utf-8")
       status.should eq 200

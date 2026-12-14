@@ -8,6 +8,57 @@ module Amber
     end
 
     describe CSRF do
+      context "at the boundary: masked token length" do
+        it "accepts exactly 64 decoded bytes and refuses either adjacent length" do
+          previous = CSRF.token_strategy
+          begin
+            CSRF.token_strategy = CSRF::PersistentToken
+            context = create_context(HTTP::Request.new("POST", "/"))
+            masked = CSRF.token(context)
+            bytes = Base64.decode(masked)
+            bytes.size.should eq 64
+            [bytes[0, 63], bytes + bytes[0, 1]].each do |outside|
+              context.request.headers[CSRF::HEADER_KEY] = Base64.strict_encode(outside)
+              failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") { CSRF.new.call(context) }
+              failure.message.should eq "CSRF check failed."
+              failure.status_code.should eq 403
+            end
+            context.request.headers[CSRF::HEADER_KEY] = masked
+            CSRF.new.call(context).should be_nil
+          ensure
+            CSRF.token_strategy = previous
+          end
+        end
+      end
+
+      context "at the boundary: a refreshable token is consumed exactly once" do
+        it "retains the token after near misses and spends it on the exact match" do
+          previous = CSRF.token_strategy
+          begin
+            CSRF.token_strategy = CSRF::RefreshableToken
+            context = create_context(HTTP::Request.new("POST", "/"))
+            token = CSRF.token(context)
+            token.bytesize.should eq 43
+            [token.byte_slice(0, 42), token + "x"].each do |outside|
+              context.request.headers[CSRF::HEADER_KEY] = outside
+              CSRF::RefreshableToken.valid_token?(context).should be_false
+              failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") { CSRF.new.call(context) }
+              failure.message.should eq "CSRF check failed."
+              failure.status_code.should eq 403
+              CSRF.token(context).should eq token
+            end
+            context.request.headers[CSRF::HEADER_KEY] = token
+            CSRF.new.call(context).should be_nil
+            failure = expect_raises(Amber::Exceptions::Forbidden, "CSRF check failed.") { CSRF.new.call(context) }
+            failure.message.should eq "CSRF check failed."
+            failure.status_code.should eq 403
+            CSRF.token(context).should_not eq token
+          ensure
+            CSRF.token_strategy = previous
+          end
+        end
+      end
+
       context "when requests have HTTP methods" do
         %w[PUT POST PATCH DELETE].each do |method|
           it "raises forbidden error for #{method} request" do
