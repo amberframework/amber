@@ -100,8 +100,8 @@ refuses a request. The figures in the router's source are storage and filter
 thresholds, not accepted lengths. A lookup keeps 64 tail segments on its stack
 and moves deeper ones to an array allocated only for that request. A tail
 filter compares up to 32 fixed words and asks up to 8 parameter rules one by
-one, and keeps up to 512 rule answers (16 distinct rules at most, times
-their distances from the glob) on its stack. Past any of these it checks each
+one. When routes of several lengths ask 16 or fewer distinct rules, it keeps
+up to 512 of their answers on its stack; with more rules it keeps none. Past any of these it checks each
 candidate in full or judges the answer afresh. Each threshold changes only how
 much work a lookup does, never which route it returns.
 

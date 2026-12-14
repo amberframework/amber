@@ -101,7 +101,9 @@ describe "glob tail storage" do
         router.find_span(beyond)["lead"].should eq "1"
         router.find_span("/get/kept/long/x#{suffix}/end").found?.should be_false
       end
-      next unless {7, 8, 9, 10, 15, 16, 17, 18}.includes?(width)
+      # Width 1 is the smallest valid filter: one rule, shared with the lead
+      # route, asked across two route lengths.
+      next unless {1, 7, 8, 9, 10, 15, 16, 17, 18}.includes?(width)
       path = "/get/keep/r#{index}/" + "7" * width
       compare_glob_matches(router, path)
       router.find_span(path)["path"].should eq "keep"
