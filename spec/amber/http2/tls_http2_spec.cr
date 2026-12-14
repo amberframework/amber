@@ -3,7 +3,9 @@ require "../../spec_helper"
 
 # Compiles spec/fixtures/http2/tls_http2_app.cr, which requires "amber/tls",
 # and runs it: it serves HTTP/2 and HTTP/1.1 on one TLS 1.3 listener and
-# reaches it with ALPN h2, ALPN http/1.1 and no ALPN.
+# reaches it with four ALPN offers: `h2, http/1.1`, the reversed
+# `http/1.1, h2`, `h3` alone (refused with alert 120), and then, after that
+# refusal, `http/1.1` alone and no ALPN extension.
 module TLSHTTP2AppProbe
   FIXTURE_DIRECTORY = File.expand_path("../../fixtures/http2", __DIR__)
   CHAIN_SCRIPT      = File.expand_path("../../fixtures/tls/make_spec_chain.sh", __DIR__)
@@ -99,6 +101,7 @@ describe "HTTP/2 over TLS" do
   context "at the boundary: only http/1.1" do
     it "serves HTTP/1.1 on the same listener to a client that offers only http/1.1" do
       outcome = TLSHTTP2AppProbe.outcome
+      outcome.value_for("http1_after_h3_refusal").should eq("true"), outcome.output
       outcome.value_for("http1_alpn").should eq "http/1.1"
       outcome.value_for("http1_version").should eq "HTTP/1.1"
       outcome.value_for("http1_status").should eq "200"
@@ -127,6 +130,7 @@ describe "HTTP/2 over TLS" do
   context "just past the boundary: omitted ALPN extension" do
     it "serves HTTP/1.1 to a client that offers no ALPN" do
       outcome = TLSHTTP2AppProbe.outcome
+      outcome.value_for("no_alpn_after_h3_refusal").should eq("true"), outcome.output
       outcome.value_for("no_alpn_alpn").should eq "none"
       outcome.value_for("no_alpn_version").should eq "HTTP/1.1"
       outcome.value_for("no_alpn_status").should eq "200"
