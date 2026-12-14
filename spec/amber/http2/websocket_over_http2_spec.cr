@@ -278,7 +278,7 @@ private def register_h2ws_flood_socket : Nil
         socket.send(payload)
         H2WS_FLOOD_EVENTS.send("sent")
       rescue error
-        H2WS_FLOOD_EVENTS.send("raised #{error.class}")
+        H2WS_FLOOD_EVENTS.send("raised #{error.class}: #{error.message}")
       end
     end
   end
@@ -779,7 +779,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
           begin
             stream_id = client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
             eventually { client.received_data_bytesize.get == 65_535 }.should be_true
-            next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError"
+            next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError: HTTP/2 stream #{stream_id} took no bytes for #{500_u16.milliseconds}"
             eventually { client.stream(stream_id).reset_code == H2::ErrorCode::Cancel.value }.should be_true
           ensure
             client.close
@@ -1266,7 +1266,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         forget_flood_events
         raw_client = stalled_h2c_client(port)
         stream_id = raw_client.send_request("CONNECT", "/h2ws/flood", websocket_connect_fields, sends_body_later: true)
-        next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError"
+        next_flood_event.should eq "raised Amber::HTTP2::StreamClosedError: HTTP/2 stream #{stream_id} took no bytes for #{1_u8.second}"
         eventually { raw_client.stream(stream_id).reset_code == H2::ErrorCode::Cancel.value }.should be_true
         raw_client.close
       end

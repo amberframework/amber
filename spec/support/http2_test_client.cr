@@ -113,7 +113,8 @@ class HTTP2TestClient
   # Sends a request and returns its stream id. A *body* goes out as DATA
   # frames of at most 16 KiB, the last with END_STREAM, as the server's
   # flow-control windows allow. With *sends_body_later* the HEADERS frame
-  # leaves the stream open for a body sent with `#send_body`.
+  # leaves the stream open for a body sent with `#send_body`. Set *sends_path*
+  # to false to exercise the peer's handling of a missing `:path` field.
   def send_request(method : String, path : String, list_of_fields : Array({String, String}) = [] of {String, String},
                    body : Bytes? = nil, authority : String = "localhost", scheme : String = "http",
                    sends_body_later : Bool = false, sends_path : Bool = true) : Int32
