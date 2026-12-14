@@ -409,7 +409,9 @@ private class H2WSWriterTrace < IO
       @overlap = true if @writing
       @writing = true
       @last_writer = writer
-      {% if flag?(:execution_context) %}
+      # Crystal 1.22 also enables contexts by default. A fiber may move
+      # between workers of the same context while the socket stays there.
+      {% if Fiber.has_method?(:execution_context) %}
         @wrong_owner = true unless writer.execution_context.same?(@owner.execution_context)
       {% else %}
         @wrong_owner = true unless Thread.current.same?(@owning_thread)
@@ -423,7 +425,7 @@ private class H2WSWriterTrace < IO
     end
   end
 
-  {% unless flag?(:execution_context) %}
+  {% unless Fiber.has_method?(:execution_context) %}
     @owning_thread = Thread.current
   {% end %}
 
