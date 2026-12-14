@@ -84,8 +84,8 @@ module Amber::Configuration
       # HTTP headers do not allow. The frame_options and
       # strict_transport_security setters also validate their policies
       # before replacing the previous value.
-      def {{key.id}}=(value : String) : String
-        self.class.check_header_value!({{key}}, value)
+      def {{ key.id }}=(value : String) : String
+        self.class.check_header_value!({{ key }}, value)
         {% if key == "frame_options" %}
           unless valid_frame_options?(value)
             raise Amber::Exceptions::ConfigurationError.new(FRAME_OPTIONS_ERROR)
@@ -95,7 +95,7 @@ module Amber::Configuration
             raise Amber::Exceptions::ConfigurationError.new(HSTS_ERROR)
           end
         {% end %}
-        @{{key.id}} = value
+        @{{ key.id }} = value
       end
     {% end %}
 
