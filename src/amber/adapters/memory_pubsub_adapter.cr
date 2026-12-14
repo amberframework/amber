@@ -75,27 +75,23 @@ module Amber::Adapters
     # The binding lock still excludes another installer for the same path.
     # :nodoc:
     # collar: none, Channel#adapter installs through this callback (reliability_spec.cr, partial install and retry)
-    def install_channel_listener(path : String, &listener : String, JSON::Any -> Nil) : Nil
+    def install_channel_listener(path : String, registration : Amber::WebSockets::ChannelBindings::Registration, &listener : String, JSON::Any -> Nil) : Nil
       # A publisher can take a snapshot while a custom subscribe is still
       # running. Its copy must stay inert if installation eventually fails.
-      active = Atomic(Bool).new(false)
       candidate = Proc(String, JSON::Any, Nil).new do |sender_id, message|
-        listener.call(sender_id, message) if active.get
+        listener.call(sender_id, message) if registration.active?
         nil
       end
-      begin
-        subscribe(path, &candidate)
-        active.set(true)
-      ensure
-        unless active.get
-          @mutex.synchronize do
-            if entries = @subscriptions[path]?
-              entries.reject! { |entry| entry.listener == candidate }
-              @subscriptions.delete(path) if entries.empty?
-            end
+      registration.on_rollback do
+        @mutex.synchronize do
+          if entries = @subscriptions[path]?
+            entries.reject! { |entry| entry.listener == candidate }
+            @subscriptions.delete(path) if entries.empty?
           end
         end
+        nil
       end
+      subscribe(path, &candidate)
     end
 
     # Unsubscribes from a topic.

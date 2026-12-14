@@ -8,6 +8,20 @@ module Amber::WebSockets
     # next successful registration can deliver after the removal attempt.
     class Registration
       @active = Atomic(Bool).new(false)
+      @rollback : Proc(Nil)?
+
+      # Supplies selective cleanup while backend subscription is pending.
+      def on_rollback(&@rollback : -> Nil) : Nil
+      end
+
+      # Detaches the pending cleanup on success. If installation failed
+      # or lost ownership, discard only this attempt's physical callback.
+      # collar: none, register_channel_once releases pending installs in ensure (reliability_spec.cr)
+      def finish_installation : Nil
+        undo = @rollback
+        @rollback = nil
+        undo.call if undo && !active?
+      end
 
       # Reports whether installation completed and the binding is still live.
       def active? : Bool
@@ -47,6 +61,7 @@ module Amber::WebSockets
           if !registration.active? && registration.same?(@channel_bindings[key]?)
             @channel_bindings.delete(key)
           end
+          registration.finish_installation
         end
       end
     end
@@ -115,7 +130,7 @@ abstract class Amber::Adapters::PubSubAdapter
   # Installs one application channel callback. Custom adapters must make
   # subscribe atomic or undo a partial installation before raising.
   # :nodoc:
-  def install_channel_listener(path : String, &listener : String, JSON::Any -> Nil) : Nil
+  def install_channel_listener(path : String, registration : Amber::WebSockets::ChannelBindings::Registration, &listener : String, JSON::Any -> Nil) : Nil
     subscribe(path, &listener)
   end
 end

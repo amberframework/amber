@@ -21,6 +21,16 @@ module Amber
       end
 
       context "just past the boundary: the configured decoder rejects the input" do
+        it "reports the original input when the configured decoder normalizes an array" do
+          {Amber::WebSockets::Decoders::TextDecoder.new, Amber::WebSockets::TokenDecoder.new}.each do |decoder|
+            error = expect_raises(Amber::WebSockets::Decoders::DecoderError) do
+              Amber::WebSockets::ChannelDelivery.new(decoder, " [ ] ")
+            end
+            error.raw_message.should eq " [ ] "
+            error.message.should eq "Failed to decode JSON message: expected an object"
+          end
+        end
+
         it "preserves the malformed standard JSON and precise parser failure" do
           decoder = Amber::WebSockets::Decoders::JsonDecoder.new
           error = expect_raises(Amber::WebSockets::Decoders::DecoderError) do

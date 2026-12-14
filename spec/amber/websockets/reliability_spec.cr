@@ -140,6 +140,27 @@ module Amber::WebSockets
     end
   end
 
+  # Retires the in-progress binding before its first physical subscription.
+  class RetiringAdapter < InlineDeliveryAdapter
+    property? replaces = false
+    getter list_of_calls = [] of String
+    @retired = false
+
+    # Allows a replacement subscription to finish before the original returns.
+    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+      if topic == "ws_chat" && !@retired
+        @retired = true
+        unsubscribe(topic)
+        if replaces?
+          register_channel_once(ReliabilityChannel, topic) do |replacement|
+            install_channel_listener(topic, replacement) { |sender, _| list_of_calls << "replacement #{sender}" }
+          end
+        end
+      end
+      super(topic, &block)
+    end
+  end
+
   # Holds a publication until the spec has changed the live membership.
   class QueuedDeliveryAdapter < InlineDeliveryAdapter
     @release : Proc(Nil) = -> { nil }
@@ -434,6 +455,34 @@ module Amber
       end
 
       context "at the boundary: only a live channel binding can receive a publication" do
+        {false, true}.each do |replaces|
+          it "rolls back a listener installed after retirement (replacement: #{replaces})" do
+            adapter = Amber::WebSockets::RetiringAdapter.new
+            adapter.replaces = replaces
+            adapter.subscribe("other") { |sender, _| adapter.list_of_calls << "other #{sender}" }
+            payload = Amber::WebSockets::Decoders::JsonDecoder.new.decode(%({"topic":"ws_chat:1"}))
+            adapter.subscriber_count("ws_chat").should eq 0_u8
+            failure = expect_raises(IO::Error) do
+              adapter.register_channel_once(WebSockets::ReliabilityChannel, "ws_chat") do |pending|
+                adapter.install_channel_listener("ws_chat", pending) { |_, _| adapter.list_of_calls << "retired" }
+                pending.active?.should be_false
+                adapter.subscriber_count("ws_chat").should eq(replaces ? 2_u8 : 1_u8)
+              end
+            end
+            failure.message.should eq "WebSocket listener installation retired for ws_chat"
+            adapter.subscriber_count("ws_chat").should eq(replaces ? 1_u8 : 0_u8)
+            adapter.subscriber_count("other").should eq 1_u8
+            adapter.publish("other", "kept", payload)
+            adapter.list_of_calls.should eq ["other kept"]
+            adapter.register_channel_once(WebSockets::ReliabilityChannel, "ws_chat") do |registration|
+              adapter.install_channel_listener("ws_chat", registration) { |sender, _| adapter.list_of_calls << "retry #{sender}" }
+            end
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+            adapter.publish("ws_chat", "once", payload)
+            adapter.list_of_calls.should eq ["other kept", replaces ? "replacement once" : "retry once"]
+          end
+        end
+
         it "rejects recursive installation and delivers exactly once after retry and removal" do
           server = Amber::Server.instance
           previous = server.adapter_based_pubsub
@@ -564,8 +613,8 @@ module Amber
           adapter.interrupting = true
           failures = [] of Exception
           installer = spawn do
-            adapter.register_channel_once(WebSockets::ReliabilityChannel, "room") do
-              adapter.install_channel_listener("room") { |sender, _| list_of_calls << "interrupted #{sender}" }
+            adapter.register_channel_once(WebSockets::ReliabilityChannel, "room") do |registration|
+              adapter.install_channel_listener("room", registration) { |sender, _| list_of_calls << "interrupted #{sender}" }
             end
           rescue error : IO::Error
             failures << error
@@ -581,8 +630,8 @@ module Amber
           adapter.subscriber_count("room").should eq 1_u8
           adapter.publish("room", "after", message)
           list_of_calls.should eq ["original before", "original during", "original after"]
-          adapter.register_channel_once(WebSockets::ReliabilityChannel, "room") do
-            adapter.install_channel_listener("room") { |sender, _| list_of_calls << "retry #{sender}" }
+          adapter.register_channel_once(WebSockets::ReliabilityChannel, "room") do |registration|
+            adapter.install_channel_listener("room", registration) { |sender, _| list_of_calls << "retry #{sender}" }
           end
           adapter.subscriber_count("room").should eq 2_u8
           adapter.publish("room", "final", message)
@@ -864,6 +913,32 @@ module Amber
       end
 
       context "just past the boundary: an incomplete message envelope" do
+        {"array-token", " [ ] "}.each do |input|
+          it "keeps the original #{input.inspect} when custom routing fails, then delivers again" do
+            server = Amber::Server.instance
+            previous = server.adapter_based_pubsub
+            socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              server.adapter_based_pubsub = Amber::WebSockets::InlineDeliveryAdapter.new
+              socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+              socket.on_text_bytes(input.to_slice)
+              socket.list_of_hook_errors.size.should eq 1_u8
+              failure = socket.list_of_hook_errors.first.should be_a(WebSockets::Decoders::DecoderError)
+              failure.raw_message.should eq input
+              failure.message.should eq "Failed to decode JSON message: expected an object"
+              socket.list_of_events.should eq ["message_decoding #{failure.class} #{failure.message}"]
+              socket.subscribed_to_topic?("ws_chat:1").should be_true
+              socket.on_text_bytes(%({"event":"message","topic":"ws_chat:1"}).to_slice)
+              socket.list_of_events.should eq ["message_decoding #{failure.class} #{failure.message}", "ws_chat"]
+              socket.list_of_hook_errors.size.should eq 1_u8
+            ensure
+              server.adapter_based_pubsub = previous
+              socket.disconnect!
+            end
+          end
+        end
+
         {"", "  ", "null", "[]", "true", "37", %("text")}.each do |input|
           it "reports the exact invalid JSON root #{input.inspect} and preserves the next delivery" do
             server = Amber::Server.instance

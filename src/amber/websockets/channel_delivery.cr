@@ -11,17 +11,17 @@ module Amber::WebSockets
       include JSON::Serializable
 
       # Converts malformed JSON into the established decoder failure.
-      def self.decode(input : String) : self
+      def self.decode(input : String, wire_input : String = input) : self
         if input.blank?
-          raise Decoders::DecoderError.new("Failed to decode JSON message: empty input", input)
+          raise Decoders::DecoderError.new("Failed to decode JSON message: empty input", wire_input)
         end
         pull = JSON::PullParser.new(input)
         unless pull.kind.begin_object?
-          raise Decoders::DecoderError.new("Failed to decode JSON message: expected an object", input)
+          raise Decoders::DecoderError.new("Failed to decode JSON message: expected an object", wire_input)
         end
         new(pull)
       rescue error : JSON::ParseException
-        raise Decoders::DecoderError.new("Failed to decode JSON message: #{error.message}", input)
+        raise Decoders::DecoderError.new("Failed to decode JSON message: #{error.message}", wire_input)
       end
 
       private module RoutingString
@@ -82,7 +82,7 @@ module Amber::WebSockets
         # A custom decoder can own a different wire format or override
         # JsonDecoder. Its result remains opaque to the application router.
         @original = decoder.decode(input)
-        @routing = RoutingFields.decode(@original.to_json)
+        @routing = RoutingFields.decode(@original.to_json, input)
       end
     end
 

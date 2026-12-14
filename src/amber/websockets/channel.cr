@@ -279,7 +279,7 @@ module Amber
         binding = self.class
         publisher.register_channel_once(binding, path) do |registration|
           if publisher.is_a?(Amber::Adapters::PubSubAdapter)
-            publisher.install_channel_listener(path) do |sender_id, message|
+            publisher.install_channel_listener(path, registration) do |sender_id, message|
               binding.on_message(path, sender_id, message) if registration.active?
             end
           else
