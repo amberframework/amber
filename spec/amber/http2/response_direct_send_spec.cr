@@ -600,6 +600,26 @@ describe Amber::HTTP2::ServeConnection do
       end
     end
 
+    context "just past the boundary: one DATA byte exceeds the declared zero length" do
+      it "resets the stream with PROTOCOL_ERROR and credits the received byte once" do
+        ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket)) do |port, accepted|
+          ResponseDirectSendSpec.with_settled_client(port) do |client|
+            _, connection = accepted.receive
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
+            stream_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", [{"content-length", "0"}], "x".to_slice)
+            refused = client.response(stream_id)
+            refused.header(":status").should be_nil
+            refused.reset_code.should eq H2::ErrorCode::ProtocolError.value
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 1
+            ResponseDirectSendSpec.get_and_check(client)
+            ResponseDirectSendSpec.pending_connection_credit(connection).should eq 1
+            connection.@lock.synchronize { connection.@core.@closed_unacknowledged.empty? }.should be_true
+            connection.@lock.synchronize { connection.@discarded_bytesize_by_stream_id.has_key?(stream_id) }.should be_false
+          end
+        end
+      end
+    end
+
     # RFC 9113 §6.9.1. The connection's credit survives the stream.
     context "at the boundary: unread DATA reaches half the connection window" do
       it "returns the exact credit before the next response after a handler ends its response and raises" do
