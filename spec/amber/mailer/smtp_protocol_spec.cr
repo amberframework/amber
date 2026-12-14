@@ -474,7 +474,7 @@ describe Amber::Mailer::SMTPAdapter do
         end
       end
 
-      it "stops after the DATA terminator if the acknowledgement misses the deadline" do
+      it "stops after the DATA terminator if the acknowledgment misses the deadline" do
         with_recording_server do |server|
           server.acceptance_delay = 300.milliseconds
           elapsed = Time.measure do
