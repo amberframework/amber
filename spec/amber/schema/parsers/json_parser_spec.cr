@@ -349,14 +349,14 @@ module Amber::Schema::Parser
     describe "field aliasing" do
       it "extracts fields with aliasing when schema provided" do
         json_string = <<-JSON
-          {
-            "user_name": "alice123",
-            "email": "alice@example.com",
-            "status": true,
-            "id": 456,
-            "extra_field": "should_be_ignored"
-          }
-          JSON
+        {
+          "user_name": "alice123",
+          "email": "alice@example.com",
+          "status": true,
+          "id": 456,
+          "extra_field": "should_be_ignored"
+        }
+        JSON
 
         schema = TestAliasedSchema.new({} of String => JSON::Any)
         parsed_data = JSONParser.parse_string(json_string)
@@ -375,13 +375,11 @@ module Amber::Schema::Parser
 
     describe "error handling" do
       it "provides detailed error for JSON parse failures" do
-        json = <<-JSON
-          {
-            "name": "John",
-            "age": 30,
-            "invalid": true,
-          }
-          JSON
+        json = %({
+          "name": "John",
+          "age": 30,
+          "invalid": true,
+        })
 
         expect_raises(SchemaDefinitionError) do
           JSONParser.parse_string(json)

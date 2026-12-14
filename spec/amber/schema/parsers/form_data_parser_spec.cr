@@ -157,6 +157,13 @@ describe Amber::Schema::Parser::QueryParser do
       schema.prices.should eq ["12.30", "001.00", "+0.00"]
     end
 
+    it "converts repeated integral amounts in submission order" do
+      submitted_fields = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&amounts[]=1&amounts[]=42.0&amounts[]=-3")
+      schema = SubmittedAmountSchema.new(submitted_fields)
+      schema.validate.success?.should be_true
+      schema.amounts.should eq [1_i64, 42_i64, -3_i64]
+    end
+
     it "rejects fractional tails and incomplete exponents in either array spelling" do
       {"amounts=42.00000000000000001%20" => "String", "amounts[]=42.00000000000000001%20" => "Array",
        "amounts=42e" => "String", "amounts[]=42e" => "Array",
