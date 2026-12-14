@@ -2,75 +2,66 @@ require "../../spec_helper"
 
 describe Amber::Router::JSONRequestObject do
   describe ".read" do
-    it "keeps application-defined fields" do
-      Amber::Router::JSONRequestObject.read(%({"a":42})).schema_fields["a"].as_i.should eq 42
+    it "exposes unquoted text and compact serialized fields as params" do
+      body = %({"a":"text","b":2,"nested":[ true, null ]})
+      params = Amber::Router::JSONRequestObject.read(body).to_params
+      params.should eq({"_json" => body, "a" => "text", "b" => "2", "nested" => "[true,null]"})
     end
 
-    context "at the boundary: an array root is its own first level" do
-      it "keeps the 512th container" do
-        value = Amber::Router::JSONRequestObject.read("[" * 512 + "0" + "]" * 512).schema_fields["data"]
+    context "at the boundary: 512 containers" do
+      it "counts an array root but excludes the object envelope" do
+        field = "[" * 512 + "1" + "]" * 512
+        object = %({"a":#{field}})
+        Amber::Router::JSONRequestObject.read(object).to_params["a"].should eq field
+        Amber::Router::JSONRequestObject.read(field).to_params.should eq({"_json" => field})
+        value = Amber::Schema::Parser::JSONParser.parse_request_body(field)["data"]
         512_u16.times { value = value[0] }
-        value.as_i.should eq 0
+        value.as_i.should eq 1
       end
     end
 
     context "just past the boundary: an array root with 513 levels" do
-      it "reports the first container over budget" do
-        expect_raises(JSON::ParseException, "Nesting of 513 is too deep") do
-          Amber::Router::JSONRequestObject.read("[" * 513 + "0" + "]" * 513)
+      it "refuses the extra container on both request paths" do
+        body = "[" * 513 + "0" + "]" * 513
+        request = HTTP::Request.new("POST", "/", nil, body)
+        error = expect_raises(Amber::Exceptions::BadRequest) { Amber::Router::Parsers::JSON.parse(request) }
+        error.status_code.should eq 400
+        error.message.should eq "Invalid JSON request body"
+        invalid = expect_raises(Amber::Schema::RequestParseError) do
+          Amber::Schema::Parser::JSONParser.parse_request_body(body)
         end
-      end
-    end
-  end
-
-  describe ".param_value" do
-    it "returns text without JSON quotes" do
-      Amber::Router::JSONRequestObject.param_value(JSON::Any.new("text")).should eq "text"
-    end
-
-    context "at the boundary: 512 levels" do
-      it "returns the full nested representation" do
-        field = "[" * 512 + "1" + "]" * 512
-        value = Amber::Router::JSONRequestObject.read(field).schema_fields["data"]
-        Amber::Router::JSONRequestObject.param_value(value).should eq field
-      end
-    end
-
-    context "just past the boundary: a synthetic value with 513 levels" do
-      it "enforces the same output depth even for an internally supplied value" do
-        value = JSON::Any.new(nil)
-        513_u16.times { value = JSON::Any.new([value]) }
-        expect_raises(JSON::Error, "Nesting of 513 is too deep") do
-          Amber::Router::JSONRequestObject.param_value(value)
-        end
+        invalid.http_status.should eq 400
+        invalid.code.should eq "invalid_request_body"
+        invalid.message.should eq "Invalid JSON request body"
       end
     end
   end
 end
 
 describe Amber::Router::JSONRequestObject do
-  describe "#to_params" do
-    it "keeps the original text alongside the unquoted object fields" do
-      body = %({"a":"text","b":2})
-      document = Amber::Router::JSONRequestObject.read(body)
-      document.to_params.should eq({"_json" => body, "a" => "text", "b" => "2"})
-      document.schema_fields["a"].as_s.should eq "text"
+  describe "#on_unknown_json_attribute" do
+    it "reads application keys through the serializable object" do
+      params = Amber::Router::JSONRequestObject.read(%({"custom":"text","count":2})).to_params
+      params["custom"].should eq "text"
+      params["count"].should eq "2"
     end
 
-    context "at the boundary: one scalar byte" do
-      it "keeps schema wrapper keys out of request params" do
-        document = Amber::Router::JSONRequestObject.read("0")
-        document.to_params.should eq({"_json" => "0"})
-        document.schema_fields["value"].as_i.should eq 0
+    context "at the boundary: an object field with 512 containers" do
+      it "keeps the field and reads the next key" do
+        field = "[" * 512 + "0" + "]" * 512
+        params = Amber::Router::JSONRequestObject.read(%({"custom":#{field},"next":true})).to_params
+        params["custom"].should eq field
+        params["next"].should eq "true"
       end
     end
 
-    context "just past the boundary: a second document" do
-      it "refuses a trailing document before materializing params" do
-        error = expect_raises(JSON::SerializableError, "Unexpected token: { at line 1, column 3") do
-          Amber::Router::JSONRequestObject.read("{}{}").to_params
-        end
-        error.message.should eq "Unexpected token: { at line 1, column 3\n  parsing Amber::Router::JSONRequestObject::Envelope at line 1, column 1"
+    context "just past the boundary: the next field has 513 containers" do
+      it "refuses the document after reading a valid first field" do
+        field = "[" * 513 + "0" + "]" * 513
+        request = HTTP::Request.new("POST", "/", nil, %({"first":1,"custom":#{field}}))
+        error = expect_raises(Amber::Exceptions::BadRequest) { Amber::Router::Parsers::JSON.parse(request) }
+        error.message.should eq "Invalid JSON request body"
+        error.status_code.should eq 400
       end
     end
   end

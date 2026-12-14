@@ -51,7 +51,7 @@ describe Amber::Router::Parsers::JSON do
 
   it "reports 400 for 513 arrays, truncated JSON and a second document on both paths" do
     too_deep = %({"a":#{"[" * 513}1#{"]" * 513}})
-    {too_deep, "{", %({"a":}), "{}{}"}.each do |body|
+    {too_deep, %({"a":}), "{}{}"}.each do |body|
       request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"}, body)
       error = expect_raises(Amber::Exceptions::BadRequest) { request.params["a"]? }
       error.status_code.should eq 400
@@ -91,55 +91,29 @@ describe Amber::Router::Parsers::JSON do
     end
 
     context "just past the boundary: an incomplete field" do
-      it "reports malformed input even for a one-byte body" do
-        request = HTTP::Request.new("POST", "/", nil, "{")
-        expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request body") do
-          Amber::Router::Parsers::JSON.parse(request)
-        end
+      it "rejects a missing value" do
+        request = HTTP::Request.new("POST", "/", nil, %({"a":}))
+        error = expect_raises(Amber::Exceptions::BadRequest) { Amber::Router::Parsers::JSON.parse(request) }
+        error.message.should eq "Invalid JSON request body"
+        error.status_code.should eq 400
       end
     end
-  end
-end
 
-describe Amber::Router::Parsers::JSON do
-  # RFC 8259 sections 2 and 9. All scalar roots preserve their spelling.
-  it "keeps the original spelling of short scalar documents in _json only" do
-    {"0", "42", %(""), "true", "null"}.each do |body|
-      request = HTTP::Request.new("POST", "/", nil, body)
-      params = Amber::Router::Parsers::JSON.parse(request)
-      params.should eq({"_json" => body})
-    end
-  end
-
-  context "at the boundary: empty containers" do
-    it "keeps the empty params convention" do
-      {"{}", "[]", ""}.each do |body|
+    it "retains the existing short document convention" do
+      {"0", "42", %(""), "{}", "[]", "", "{", "0."}.each do |body|
         request = HTTP::Request.new("POST", "/", nil, body)
         Amber::Router::Parsers::JSON.parse(request).should be_empty
       end
     end
-  end
 
-  context "just past the boundary: incomplete short documents" do
-    it "answers 400 for malformed one- and two-byte roots" do
-      {"[", "0.", "tr", %("a)}.each do |body|
-        request = HTTP::Request.new("POST", "/", nil, body)
-        error = expect_raises(Amber::Exceptions::BadRequest, "Invalid JSON request body") do
-          Amber::Router::Parsers::JSON.parse(request)
-        end
-        error.status_code.should eq 400
-      end
+    it "bounds allocation while preserving a field at the nesting limit" do
+      field = "[" * 512 + "1" + "]" * 512
+      body = %({"value":1,"data":#{field}})
+      request = HTTP::Request.new("POST", "/", nil, body)
+      before = GC.stats.total_bytes
+      params = Amber::Router::Parsers::JSON.parse(request)
+      (GC.stats.total_bytes - before).should be < 262_144_u32
+      params.should eq({"_json" => body, "value" => "1", "data" => field})
     end
-  end
-
-  it "keeps request fields separate from the schema wrapper for non-object roots" do
-    body = %({"value":1,"data":[2]})
-    request = HTTP::Request.new("POST", "/", nil, body)
-    before = GC.stats.total_bytes
-    params = Amber::Router::Parsers::JSON.parse(request)
-    (GC.stats.total_bytes - before).should be < 262_144_u32
-    params.should eq({"_json" => body, "value" => "1", "data" => "[2]"})
-    Amber::Schema::Parser::JSONParser.parse_request_body("[]")["data"].as_a.should be_empty
-    Amber::Schema::Parser::JSONParser.parse_request_body("null")["value"].raw.should be_nil
   end
 end

@@ -1,60 +1,51 @@
 require "json"
 
-# Converts a JSON request into router params or schema fields.
-# RFC 8259 section 9 permits a limit on each application's field.
+# Reads a request directly into string params. RFC 8259 section 9 permits
+# Amber to limit nesting inside each field independently of its envelope.
 class Amber::Router::JSONRequestObject
-  # Application-defined keys exist only at the schema conversion boundary.
-  private class Envelope
-    include ::JSON::Serializable
-    include ::JSON::Serializable::Unmapped
-  end
+  include ::JSON::Serializable
 
-  private MAX_FIELD_DEPTH = 512_u16
+  MAX_FIELD_DEPTH = 512_u16
 
-  private def initialize(@body : String, @fields : Hash(String, ::JSON::Any), @object_root : Bool)
-  end
+  @[JSON::Field(ignore: true)]
+  @params = Amber::Router::Types::Params.new
 
-  # Reads exactly one document. Only an object supplies a field envelope.
+  # Reads one document, counting an array root as its first container.
   def self.read(body : String) : self
     pull = ::JSON::PullParser.new(body)
-    object_root = pull.kind.begin_object?
-    if object_root
+    if pull.kind.begin_object?
       pull.max_nesting = MAX_FIELD_DEPTH.to_i + 1
-      fields = Envelope.new(pull).json_unmapped
+      document = new(pull)
     else
       pull.max_nesting = MAX_FIELD_DEPTH.to_i
-      key = pull.kind.begin_array? ? "data" : "value"
-      fields = {key => ::JSON::Any.new(pull)}
+      pull.skip
+      document = new
     end
     pull.raise("Expected the end of the JSON body") unless pull.kind.eof?
-    new(body, fields, object_root)
+    document.to_params["_json"] ||= body
+    document
   end
 
-  # Returns the request fields in the schema parser's existing representation.
-  def schema_fields : Hash(String, ::JSON::Any)
-    @fields
+  private def initialize
   end
 
-  # Keeps the original document and exposes only object members as params.
+  # Returns the document and its object members in the router's string format.
   def to_params : Amber::Router::Types::Params
-    params = Amber::Router::Types::Params.new
-    return params if @body == "{}" || @body == "[]"
-    params["_json"] = @body
-    if @object_root
-      @fields.each { |key, field| params[key] = JSONRequestObject.param_value(field) }
-    end
-    params
+    @params
   end
 
-  # Converts a field to the params string representation. Crystal's default
-  # JSON builder accepts fewer nested containers than its reader.
-  def self.param_value(value : ::JSON::Any) : String
-    if text = value.as_s?
-      return text
-    end
-    ::JSON.build do |builder|
-      builder.max_nesting = MAX_FIELD_DEPTH.to_i
-      value.to_json(builder)
-    end
+  # Crystal supplies source coordinates at its own integer width.
+  # collar: none, JSON::Serializable dispatches this callback from .read. See the #on_unknown_json_attribute cases in json_request_object_spec.cr.
+  protected def on_unknown_json_attribute(pull : ::JSON::PullParser, key : String, key_location : Tuple(T, T)) : Nil forall T
+    @params[key] = if pull.kind.string?
+                     pull.read_string
+                   elsif pull.kind.begin_array? || pull.kind.begin_object?
+                     ::JSON.build do |builder|
+                       builder.max_nesting = MAX_FIELD_DEPTH.to_i
+                       pull.read_raw(builder)
+                     end
+                   else
+                     pull.read_raw
+                   end
   end
 end
