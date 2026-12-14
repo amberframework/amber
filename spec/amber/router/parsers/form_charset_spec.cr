@@ -105,13 +105,13 @@ describe Amber::Router::Parsers::EncodingLabel do
   context "at the boundary: WHATWG Encoding §4.2 label bytes" do
     it "resolves the short alias and counts padding before trimming" do
       short = Amber::Router::Parsers::EncodingLabel.resolve?("l1")
-      padded = Amber::Router::Parsers::EncodingLabel.resolve?("utf-8" + " " * 59)
+      padded = Amber::Router::Parsers::EncodingLabel.resolve?("utf-8" + " " * 59_u8)
       short.should_not be_nil
       padded.should_not be_nil
       short.name.should eq "windows-1252" if short
       padded.name.should eq "UTF-8" if padded
       Amber::Router::Parsers::EncodingLabel.resolve?("").should be_nil
-      Amber::Router::Parsers::EncodingLabel.resolve?("utf-8" + " " * 60).should be_nil
+      Amber::Router::Parsers::EncodingLabel.resolve?("utf-8" + " " * 60_u8).should be_nil
     end
   end
 
@@ -180,20 +180,20 @@ describe "a form's declared charset" do
 
   context "just past the boundary: declared charset length" do
     it "returns 415 for empty and 65-byte labels, then accepts 64 bytes" do
-      ["", "utf-8" + " " * 60].each do |label|
+      ["", "utf-8" + " " * 60_u8].each do |label|
         error = expect_raises(Amber::Exceptions::UnsupportedCharset) do
           form_request(label).form_params
         end
-        error.status_code.should eq 415
+        error.status_code.should eq 415_u16
         error.message.should eq "The request body's declared charset is not supported"
-        create_request_and_return_io(pipeline, form_request(label)).status_code.should eq 415
-        FormCharsetController.action_calls.should eq 0
+        create_request_and_return_io(pipeline, form_request(label)).status_code.should eq 415_u16
+        FormCharsetController.action_calls.should eq 0_u8
         FormCharsetSpy.list_of_opened_converters.should be_empty
       end
-      response = create_request_and_return_io(pipeline, form_request("utf-8" + " " * 59))
-      response.status_code.should eq 200
+      response = create_request_and_return_io(pipeline, form_request("utf-8" + " " * 59_u8))
+      response.status_code.should eq 200_u16
       response.body.should eq "x"
-      FormCharsetController.action_calls.should eq 1
+      FormCharsetController.action_calls.should eq 1_u8
       FormCharsetSpy.list_of_opened_converters.should be_empty
     end
   end

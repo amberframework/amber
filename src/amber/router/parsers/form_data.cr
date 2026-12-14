@@ -148,15 +148,16 @@ module Amber::Router::Parsers
         buffer = uninitialized UInt8[4_096]
         while @pending_utf8.empty?
           return 0 if @source_finished
-          count = @io.read(buffer.to_slice)
-          @source_finished = count == 0
-          @pending_utf8 = @form_decoder.decode(buffer.to_slice[0, count], last: @source_finished).to_slice
+          count = @io.read(buffer.to_slice).to_u16
+          @source_finished = count == 0_u16
+          @pending_utf8 = @form_decoder.decode(buffer.to_slice[0_u8, count], last: @source_finished).to_slice
         end
 
-        written = Math.min(slice.size, @pending_utf8.size)
-        slice.copy_from(@pending_utf8[0, written])
+        # Mica bounds one 4,096-byte block at 3 * 4,096 + 3 UTF-8 bytes.
+        written = Math.min(slice.size, @pending_utf8.size).to_u16
+        slice.copy_from(@pending_utf8[0_u8, written])
         @pending_utf8 = @pending_utf8[written..]
-        written
+        written.to_i32
       end
 
       def write(slice : Bytes) : Nil

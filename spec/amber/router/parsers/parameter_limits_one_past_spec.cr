@@ -178,7 +178,7 @@ describe Amber::Router::Parsers::FormData do
       params = Amber::Router::Parsers::FormData.parse(request)
       params["a"]?.should eq "あ�"
       params["b"]?.should eq "ok"
-      request.param_budget.param_count.should eq 2
+      request.param_budget.param_count.should eq 2_u8
     end
 
     # WHATWG Encoding §4.2. The wire budget applies before transcoding.
@@ -188,19 +188,19 @@ describe Amber::Router::Parsers::FormData do
         headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=UTF-16LE"}
         empty = HTTP::Request.new("POST", "/", headers, "")
         Amber::Router::Parsers::FormData.parse(empty, budget_for(config)).should be_empty
-        body = "a=#{"x" * 30}".encode("UTF-16LE")
-        body.size.should eq 64
+        body = "a=#{"x" * 30_u8}".encode("UTF-16LE")
+        body.size.should eq 64_u8
         request = HTTP::Request.new("POST", "/", headers, body)
-        Amber::Router::Parsers::FormData.parse(request, budget_for(config))["a"]?.should eq "x" * 30
+        Amber::Router::Parsers::FormData.parse(request, budget_for(config))["a"]?.should eq "x" * 30_u8
       end
     end
 
     context "just past the boundary: raw UTF-16LE form bytes" do
       it "rejects the 65th byte and one additional complete code unit before admitting a pair" do
         config = limits_with(&.max_form_body_bytes = 64)
-        body = "a=#{"x" * 31}".encode("UTF-16LE")
-        body.size.should eq 66
-        [body[0, 65], body].each do |raw|
+        body = "a=#{"x" * 31_u8}".encode("UTF-16LE")
+        body.size.should eq 66_u8
+        [body[0_u8, 65_u8], body].each do |raw|
           headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=UTF-16LE"}
           request = HTTP::Request.new("POST", "/", headers, raw)
           budget = budget_for(config)
@@ -208,9 +208,9 @@ describe Amber::Router::Parsers::FormData do
             Amber::Router::Parsers::FormData.parse(request, budget)
           end
           error.limit_name.should eq "max_form_body_bytes"
-          error.status_code.should eq 400
+          error.status_code.should eq 400_u16
           error.message.should eq "Request parameters exceed the max_form_body_bytes limit of 64."
-          budget.param_count.should eq 0
+          budget.param_count.should eq 0_u8
         end
       end
     end
@@ -221,15 +221,15 @@ describe Amber::Router::Parsers::FormData do
         headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
         prefix = "x" * 59_u8
         raw = "a=#{prefix}".to_slice + Bytes[0xFF]
-        raw.size.should eq 62
+        raw.size.should eq 62_u8
         request = HTTP::Request.new("POST", "/", headers, raw)
         request.param_budget = budget_for(limits_with(&.max_form_body_bytes = 64))
 
-        request.param_budget.param_count.should eq 0
+        request.param_budget.param_count.should eq 0_u8
         request.form_params["a"]?.should eq "#{prefix}�"
-        request.param_budget.param_count.should eq 1
+        request.param_budget.param_count.should eq 1_u8
         request.form_params["a"]?.should eq "#{prefix}�"
-        request.param_budget.param_count.should eq 1
+        request.param_budget.param_count.should eq 1_u8
       end
     end
 
@@ -237,16 +237,16 @@ describe Amber::Router::Parsers::FormData do
       it "refuses decoded byte 65 before admitting a pair from 63 raw bytes" do
         headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
         raw = "a=#{"x" * 60_u8}".to_slice + Bytes[0xFF]
-        raw.size.should eq 63
+        raw.size.should eq 63_u8
         request = HTTP::Request.new("POST", "/", headers, raw)
         request.param_budget = budget_for(limits_with(&.max_form_body_bytes = 64))
 
-        request.param_budget.param_count.should eq 0
+        request.param_budget.param_count.should eq 0_u8
         error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.form_params }
         error.limit_name.should eq "max_form_body_bytes"
-        error.status_code.should eq 400
+        error.status_code.should eq 400_u16
         error.message.should eq "Request parameters exceed the max_form_body_bytes limit of 64."
-        request.param_budget.param_count.should eq 0
+        request.param_budget.param_count.should eq 0_u8
       end
     end
 
@@ -257,14 +257,14 @@ describe Amber::Router::Parsers::FormData do
         source = IO::Memory.new(raw)
         request = HTTP::Request.new("PUT", "/", headers, TrickleIO.new(source, 1))
 
-        source.pos.should eq 0
-        request.param_budget.param_count.should eq 0
+        source.pos.should eq 0_u8
+        request.param_budget.param_count.should eq 0_u8
         request.form_params["a"]?.should eq "あ"
         source.pos.should eq raw.size
-        request.param_budget.param_count.should eq 2
+        request.param_budget.param_count.should eq 2_u8
         request.form_params["b"]?.should eq "ok"
         request.form_params["a"]?.should eq "あ"
-        request.param_budget.param_count.should eq 2
+        request.param_budget.param_count.should eq 2_u8
       end
 
       it "flushes an isolated final lead byte exactly once at EOF" do
@@ -273,13 +273,13 @@ describe Amber::Router::Parsers::FormData do
         source = IO::Memory.new(raw)
         request = HTTP::Request.new("PUT", "/", headers, TrickleIO.new(source, 1))
 
-        source.pos.should eq 0
-        request.param_budget.param_count.should eq 0
+        source.pos.should eq 0_u8
+        request.param_budget.param_count.should eq 0_u8
         request.form_params["a"]?.should eq "�"
         source.pos.should eq raw.size
-        request.param_budget.param_count.should eq 1
+        request.param_budget.param_count.should eq 1_u8
         request.form_params["a"]?.should eq "�"
-        request.param_budget.param_count.should eq 1
+        request.param_budget.param_count.should eq 1_u8
       end
     end
 
@@ -288,15 +288,109 @@ describe Amber::Router::Parsers::FormData do
       raw = "a=".to_slice + Bytes[0xFF] + "&_method=PATCH".to_slice
       request = HTTP::Request.new("POST", "/", headers, raw)
 
-      request.param_budget.param_count.should eq 0
+      request.param_budget.param_count.should eq 0_u8
       request.method.should eq "PATCH"
-      request.param_budget.param_count.should eq 2
+      request.param_budget.param_count.should eq 2_u8
       restored = request.body || fail "Expected the original form body after method inspection"
-      restored.pos.should eq 0
+      restored.pos.should eq 0_u8
       restored.gets_to_end.to_slice.should eq raw
       request.form_params["a"]?.should eq "�"
       request.form_params["_method"]?.should eq "PATCH"
-      request.param_budget.param_count.should eq 2
+      request.param_budget.param_count.should eq 2_u8
+    end
+  end
+end
+
+module Amber::Router::Parsers::FormData
+  # Records the source position and both sides of each real decode in the
+  # three-byte fixture. The reader reuses its input buffer on every refill.
+  private class TracedShiftJISDecoder < Mica::Encoding::ShiftJISDecoder
+    getter list_of_steps = [] of Tuple(UInt8, Bytes, Bool, String)
+
+    # Observes the cursor of the stream supplying one byte at a time.
+    def initialize(@source : IO::Memory)
+      super(Mica::Encoding::Codec::ShiftJIS, Mica::Encoding::ErrorMode::Replacement)
+    end
+
+    # Saves the decoder result with the input that produced it.
+    def decode(input : Bytes, last : Bool = true) : String
+      text = super(input, last)
+      @list_of_steps << {@source.pos.to_u8, input.dup, last, text}
+      text
+    end
+  end
+
+  describe UTF8Reader do
+    describe "#read" do
+      it "delivers a complete Shift_JIS character in a single read" do
+        source = IO::Memory.new(Bytes[0x82, 0xA0])
+        bounded = Amber::Router::Parsers::BoundedIO.new(source, 2_u8.to_i64, "max_form_body_bytes")
+        reader = UTF8Reader.new(bounded, Mica::Encoding::Codec::ShiftJIS.decoder)
+        output = Bytes.new(3_u8)
+
+        reader.read(output).should eq 3_u8
+        output.should eq "あ".to_slice
+        reader.read(output).should eq 0_u8
+      end
+
+      context "at the boundary: a full block of replacement bytes" do
+        it "delivers all 12,288 UTF-8 bytes before reading input byte 4,097" do
+          source = IO::Memory.new(Bytes.new(4_097_u16, 0xFF_u8))
+          bounded = Amber::Router::Parsers::BoundedIO.new(source, 4_097_u16.to_i64, "max_form_body_bytes")
+          reader = UTF8Reader.new(bounded, Mica::Encoding::Codec::ShiftJIS.decoder)
+          block = Bytes.new(12_288_u16)
+
+          source.pos.should eq 0_u8
+          reader.read(block).should eq 12_288_u16
+          block.should eq ("�" * 4_096_u16).to_slice
+          source.pos.should eq 4_096_u16
+          reader.read(block).should eq 3_u8
+          block[0_u8, 3_u8].should eq "�".to_slice
+          source.pos.should eq 4_097_u16
+          reader.read(block).should eq 0_u8
+        end
+      end
+
+      context "just past the boundary: an incomplete character at EOF" do
+        it "drains a split character before refilling and flushes the last lead byte once" do
+          source = IO::Memory.new(Bytes[0x82, 0xA0, 0x82])
+          decoder = TracedShiftJISDecoder.new(source)
+          bounded = Amber::Router::Parsers::BoundedIO.new(TrickleIO.new(source, 1), 3_u8.to_i64, "max_form_body_bytes")
+          reader = UTF8Reader.new(bounded, decoder)
+          byte = Bytes[0_u8]
+          steps = decoder.list_of_steps
+
+          reader.read(Bytes.empty).should eq 0_u8
+          source.pos.should eq 0_u8
+          steps.should be_empty
+          reader.read(byte).should eq 1_u8
+          byte.should eq Bytes[0xE3]
+          steps.should eq [{1_u8, Bytes[0x82], false, ""}, {2_u8, Bytes[0xA0], false, "あ"}]
+          reader.@pending_utf8.should eq Bytes[0x81, 0x82]
+          reader.read(byte).should eq 1_u8
+          byte.should eq Bytes[0x81]
+          source.pos.should eq 2_u8
+          reader.@pending_utf8.should eq Bytes[0x82]
+          reader.read(byte).should eq 1_u8
+          byte.should eq Bytes[0x82]
+          source.pos.should eq 2_u8
+          steps.size.should eq 2_u8
+          reader.@pending_utf8.should be_empty
+
+          reader.read(byte).should eq 1_u8
+          byte.should eq Bytes[0xEF]
+          steps[2_u8].should eq({3_u8, Bytes[0x82], false, ""})
+          steps[3_u8].should eq({3_u8, Bytes.empty, true, "�"})
+          reader.@pending_utf8.should eq Bytes[0xBF, 0xBD]
+          tail = Bytes[0_u8, 0_u8]
+          reader.read(tail).should eq 2_u8
+          tail.should eq Bytes[0xBF, 0xBD]
+          reader.@pending_utf8.should be_empty
+          reader.read(byte).should eq 0_u8
+          reader.read(byte).should eq 0_u8
+          steps.size.should eq 4_u8
+        end
+      end
     end
   end
 end
