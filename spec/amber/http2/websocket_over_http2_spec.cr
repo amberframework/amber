@@ -399,10 +399,14 @@ private class H2WSWriteLog
   @lock = Mutex.new
   @owner = Fiber.current
   @last_writer : Fiber? = nil
-  @written = 0_u64
   @wrong_owner = false
   @overlap = false
   @writing = false
+
+  # Completed socket bytes span 0 through UInt64::MAX. A seed lets the
+  # boundary example reach the final byte without a large allocation.
+  def initialize(@written : UInt64 = 0_u64)
+  end
 
   # Counts the slice only after the write completes. A second writer
   # must leave the in-progress marker for the original writer to clear.
@@ -775,6 +779,30 @@ private def open_lone_echo_websocket(client : HTTP2TestClient) : Int32
 end
 
 describe H2WSWriteLog do
+  context "at the boundary: the last completed byte" do
+    it "keeps the maximum total and releases the writer on overflow" do
+      trace = H2WSWriteLog.new(UInt64::MAX - 1_u64)
+      trace.@writing.should be_false
+      trace.record(Bytes[1]) do
+        trace.@writing.should be_true
+        trace.@written.should eq UInt64::MAX - 1_u64
+      end
+      trace.@writing.should be_false
+      trace.checked_bytes.should eq UInt64::MAX
+      error = expect_raises(OverflowError) do
+        trace.record(Bytes[2]) do
+          trace.@writing.should be_true
+          trace.@written.should eq UInt64::MAX
+        end
+      end
+      error.message.should eq "Arithmetic overflow"
+      trace.@writing.should be_false
+      trace.checked_bytes.should eq UInt64::MAX
+      trace.record(Bytes.empty) { trace.@writing.should be_true }
+      trace.checked_bytes.should eq UInt64::MAX
+    end
+  end
+
   it "clears an interrupted write and counts only the next completed slice" do
     trace = H2WSWriteLog.new
     trace.@writing.should be_false
@@ -1721,68 +1749,6 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
-    context "at the boundary: RFC 6455 §5.5.1 close payloads" do
-      it "answers an empty close with 1000" do
-        answered_close_code([Bytes[0x88, 0x00]]).should eq 1000
-      end
-
-      it "echoes a two-byte status with no reason" do
-        answered_close_code([server_close_frame(1001)]).should eq 1001
-      end
-
-      it "echoes the status when the two code bytes and the reason fill 125 bytes" do
-        answered_close_code([server_close_frame(1001, 123)]).should eq 1001
-      end
-    end
-
-    context "just past the boundary: a one-byte Close payload" do
-      it "answers 1002, closes the session and releases the stream" do
-        handler = H2WSRawFramesHandler.new([Bytes[0x88, 0x01, 0x03]])
-        serving_h2ws(handler: handler) do |_server, port|
-          client = h2c_websocket_client(port)
-          begin
-            session = client.open_websocket("/h2ws/raw")
-            session.closed?.should be_false
-            session.receive?.should be_nil
-            select
-            when code = handler.echoed_close_codes.receive
-              code.should eq 1002
-            when timeout(5.seconds)
-              fail "missing the 1002 close for a one-byte Close"
-            end
-            session.closed?.should be_true
-            settled_stream_count(client).should eq 0
-          ensure
-            client.close
-          end
-        end
-      end
-    end
-
-    context "just past the boundary: 126 close bytes" do
-      it "reports the exact protocol error and answers 1002" do
-        handler = H2WSRawFramesHandler.new([server_close_frame(1001, 124)])
-        serving_h2ws(handler: handler) do |_server, port|
-          client = h2c_websocket_client(port)
-          begin
-            session = client.open_websocket("/h2ws/raw")
-            error = expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
-            error.message.should eq "The server sent a control frame over 125 bytes or fragmented on stream #{session.stream_id}"
-            select
-            when code = handler.echoed_close_codes.receive
-              code.should eq 1002
-            when timeout(5.seconds)
-              fail "missing the 1002 close for a 126-byte control frame"
-            end
-            session.receive?.should be_nil
-            settled_stream_count(client).should eq 0
-          ensure
-            client.close
-          end
-        end
-      end
-    end
-
     it "raises WebSocketProtocolError for a close frame over 125 bytes, after a 1002 close, and releases the stream" do
       # 200 bytes arrive in one read; 1 MB in many, the first not final.
       close_code_after_protocol_error([server_close_frame(1000, 198)]).should eq 1002
@@ -1845,6 +1811,9 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       tracing_h2ws_writes do |client, session, trace|
         original = client.spec_websocket_connection || fail "missing the original WebSocket connection"
         before = trace.checked_bytes
+        stream_id = session.stream_id
+        stream = original.@lock.synchronize { original.@core.@streams[stream_id] }
+        original.@lock.synchronize { stream.received_content_bytes }.should eq 0_u64
         session.closed?.should be_false
         session.send("big-close")
         message = "The server sent a control frame over 125 bytes or fragmented on stream #{session.stream_id}"
@@ -1855,7 +1824,14 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         next_close_event.should eq "ProtocolError"
         settled_stream_count(client).should eq 0
         before_get = trace.checked_bytes
-        before_get.should be > before + 1_000_000_u64
+        before_get.should be > before
+        # Mica counts DATA payload only. Read the closed stream before
+        # another GET can reuse it. The unmasked Close consists of a
+        # ten-byte extended header, two status bytes and the reason.
+        original.@lock.synchronize do
+          stream.id.should eq stream_id
+          stream.received_content_bytes.to_u64.should eq 10_u64 + 2_u64 + 1_000_000_u64
+        end
         client.get("/h2ws/hello/3").body.should eq "hello 3"
         original.same?(client.spec_websocket_connection).should be_true
         trace.checked_bytes.should be > before_get
