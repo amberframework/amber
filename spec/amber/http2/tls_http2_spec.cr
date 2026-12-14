@@ -106,6 +106,20 @@ describe "HTTP/2 over TLS" do
     end
 
     context "just past the boundary: the server only speaks HTTP/1.1" do
+      ["plain", "disabled", "restricted"].each do |label|
+        it "refuses h2 alone on the #{label} listener with no_application_protocol" do
+          outcome = TLSHTTP2AppProbe.outcome
+          outcome.value_for("#{label}_alert").should eq("120"), outcome.output
+          outcome.value_for("#{label}_message").should eq("the peer sent the alert NoApplicationProtocol"), outcome.output
+        end
+
+        it "serves HTTP/1.1 without ALPN after refusal on the #{label} listener" do
+          outcome = TLSHTTP2AppProbe.outcome
+          outcome.value_for("#{label}_omitted_alpn").should eq("none"), outcome.output
+          outcome.value_for("#{label}_omitted_response").should eq("HTTP/1.1 200 GET /listener"), outcome.output
+        end
+      end
+
       it "negotiates and serves HTTP/1.1 on a plain HTTP::Server" do
         outcome = TLSHTTP2AppProbe.outcome
         bytes = outcome.value_for("plain_binding_bytes") || fail(outcome.output)
