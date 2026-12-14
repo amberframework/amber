@@ -18,7 +18,7 @@ module Contributing
       @list_of_comments : Array(Github::Comment),
       @author_login : String,
       @head_sha : String,
-      @rules_version : Int32,
+      @rules_version : UInt32,
       @listed_maintainers : ListedMaintainers,
       @changes_only_documentation : Bool,
     )

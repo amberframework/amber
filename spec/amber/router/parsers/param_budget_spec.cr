@@ -6,6 +6,47 @@ private MAX_REJECTION_BYTES = 8_u64 * 1024 * 1024
 module Amber::Router::Parsers
   describe ParamBudget do
     describe "#reserve_array_slot!" do
+      # WHATWG URL §5.1 delivers decoded names. Amber interprets brackets.
+      context "at the boundary: decimal index digits" do
+        it "reserves index zero and retains it as the tenth digit expands the array" do
+          budget = ParamBudget.new
+          list_of_items = [] of ::JSON::Any
+          first = budget.reserve_array_slot!(list_of_items, "0")
+          list_of_items[first] = ::JSON::Any.new("first")
+          budget.padding_used.should eq 0
+          last = budget.reserve_array_slot!(list_of_items, "0000000004")
+          last.should eq 4
+          list_of_items.size.should eq 5
+          budget.padding_used.should eq 3
+          list_of_items[first].should eq ::JSON::Any.new("first")
+          list_of_items[last].should eq ::JSON::Any.new(nil)
+          parsed = Amber::Schema::Parser::QueryParser.parse_query_string("items[0]=first&items[0000000004]=x&items[]=last")
+          parsed["items"].to_json.should eq %(["first",null,null,null,"x","last"])
+        end
+      end
+
+      context "just past the boundary: decimal index digits" do
+        it "refuses a negative or eleven-digit index before padding" do
+          budget = ParamBudget.new
+          list_of_items = [::JSON::Any.new("first")]
+          ["-1", "00000000004"].each do |digits|
+            error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+              budget.reserve_array_slot!(list_of_items, digits)
+            end
+            error.status_code.should eq 400
+            error.limit_name.should eq "max_array_index"
+            error.message.should eq "Request parameter array indices must be whole numbers from 0 to #{budget.limits.max_array_index} (max_array_index)."
+            list_of_items.should eq [::JSON::Any.new("first")]
+            budget.padding_used.should eq 0
+            failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+              Amber::Schema::Parser::QueryParser.parse_query_string("items[#{digits}]=x")
+            end
+            failure.status_code.should eq 400
+            failure.message.should eq error.message
+          end
+        end
+      end
+
       it "pads a short gap and returns the index" do
         budget = ParamBudget.new(Amber::Configuration::ParamsConfig.new)
         list_of_items = [] of ::JSON::Any

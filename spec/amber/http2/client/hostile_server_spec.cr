@@ -220,3 +220,93 @@ describe "Amber::HTTP2::Client against a hostile server" do
     server.close
   end
 end
+
+describe "RFC 8441 section 3, SETTINGS_ENABLE_CONNECT_PROTOCOL" do
+  context "at the boundary: the peer advertises 1" do
+    {false, true}.each do |repeats_setting|
+      it "opens a session when the peer sends 1 #{repeats_setting ? "twice" : "once"}" do
+        server = HTTP2HostileServer.new do |peer, _index|
+          setting = H2::Setting.new(H2::SettingId::EnableConnectProtocol, 1_u32)
+          peer.send_settings([setting])
+          peer.send_settings([setting]) if repeats_setting
+          while frame = peer.next_frame
+            if frame.is_a?(H2::HeadersFrame)
+              # A tunnel's request stream stays open during the handshake.
+              peer.respond(frame.stream_id.to_i, body: "\x88\x00")
+            else
+              peer.take_request(frame)
+            end
+          end
+        end
+        client = h2c_client(server.port)
+        begin
+          session = client.open_websocket("/ws")
+          session.receive?.should be_nil
+          server.connection_count.get.should eq 1
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: the peer omits the setting or sends 0" do
+    {false, true}.each do |sends_zero|
+      it "refuses extended CONNECT with #{sends_zero ? "zero" : "no setting"} and allows a GET" do
+        server = HTTP2HostileServer.new do |peer, _index|
+          if sends_zero
+            peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, 0_u32)])
+          else
+            peer.send_settings
+          end
+          answer_every_request(peer)
+        end
+        client = h2c_client(server.port)
+        begin
+          error = expect_raises(Amber::HTTP2::Client::ExtendedConnectUnavailableError) { client.open_websocket("/ws") }
+          error.message.should eq "127.0.0.1:#{server.port} did not send SETTINGS_ENABLE_CONNECT_PROTOCOL 1"
+          client.get("/ordinary").body.should eq "ok /ordinary"
+          server.connection_count.get.should eq 1
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: the peer retracts or exceeds the setting" do
+    {0_u32, 2_u32}.each do |invalid|
+      it "rejects 1 followed by #{invalid} with PROTOCOL_ERROR and uses a fresh connection" do
+        server = HTTP2HostileServer.new do |peer, index|
+          peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, 1_u32)])
+          if index == 0
+            if peer.next_request
+              peer.send_settings([H2::Setting.new(H2::SettingId::EnableConnectProtocol, invalid)])
+              while frame = peer.next_frame
+                break if frame.is_a?(H2::GoawayFrame)
+                peer.take_request(frame)
+              end
+            end
+          else
+            answer_every_request(peer)
+          end
+        end
+        client = h2c_client(server.port)
+        begin
+          error = expect_raises(Amber::HTTP2::Client::ProtocolError) { client.get("/before") }
+          error.error_code.should eq H2::ErrorCode::ProtocolError
+          detail = invalid == 0 ? "SETTINGS_ENABLE_CONNECT_PROTOCOL went from 1 to 0" : "SETTINGS EnableConnectProtocol of 2, not 0 or 1"
+          error.message.should eq "HTTP/2 connection error ProtocolError: #{detail}"
+          server.connection_count.get.should eq 1
+          client.get("/after").body.should eq "ok /after"
+          server.connection_count.get.should eq 2
+        ensure
+          client.close
+          server.close
+        end
+      end
+    end
+  end
+end
