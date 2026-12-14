@@ -325,12 +325,13 @@ module Amber
       # Keeps the message a socket sent and the topic it sent it on.
       # `SubscriptionManager` dispatches a message only on a topic the socket
       # has joined.
+      # collar: none, Channel.on_message uses this for the custom token and queued delivery cases in reliability_spec.cr
       protected def remember_received_message(message : JSON::Any) : Nil
         received_message = message.as_h?
         return unless received_message
 
         @received_message = received_message
-        @joined_topic = received_message["topic"]?.try(&.as_s?)
+        @joined_topic = ChannelDelivery.published_topic(message)
       end
 
       # Whether *message* is the very message this instance received, as

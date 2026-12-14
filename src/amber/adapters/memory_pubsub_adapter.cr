@@ -105,14 +105,8 @@ module Amber::Adapters
     #
     # @param topic The topic to unsubscribe from
     def unsubscribe(topic : String) : Nil
-      # Applications can load the adapter alone, before the WebSocket layer.
-      unless self.responds_to?(:register_channel_once)
-        @mutex.synchronize { @subscriptions.delete(topic) }
-        return
-      end
-      remove_channel_listeners(topic) do
-        @mutex.synchronize { @subscriptions.delete(topic) }
-        nil
+      @mutex.synchronize do
+        @subscriptions.delete(topic)
       end
     end
 
@@ -145,13 +139,8 @@ module Amber::Adapters
 
     # Unsubscribes from all topics and cleans up any resources.
     def unsubscribe_all : Nil
-      unless self.responds_to?(:register_channel_once)
-        @mutex.synchronize { @subscriptions.clear }
-        return
-      end
-      remove_all_channel_listeners do
-        @mutex.synchronize { @subscriptions.clear }
-        nil
+      @mutex.synchronize do
+        @subscriptions.clear
       end
     end
 

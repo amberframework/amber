@@ -59,6 +59,37 @@ module Amber::WebSockets
     end
   end
 
+  # Implements the public adapter contract directly. Storage delegates to
+  # the synchronous test adapter and has a separate registration lifetime.
+  class DirectAdapter < Amber::Adapters::PubSubAdapter
+    getter storage = InlineDeliveryAdapter.new
+
+    # Delivers the application value unchanged.
+    def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+      storage.publish(topic, sender_id, message)
+    end
+
+    # Installs a listener using the existing public contract.
+    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+      storage.subscribe(topic, &block)
+    end
+
+    # Removes one path.
+    def unsubscribe(topic : String) : Nil
+      storage.unsubscribe(topic)
+    end
+
+    # Exercises adapters that delegate full removal to single removals.
+    def unsubscribe_all : Nil
+      storage.active_topics.each { |topic| unsubscribe(topic) }
+    end
+
+    # Removes every remaining path.
+    def close : Nil
+      unsubscribe_all
+    end
+  end
+
   # Holds a publication until the spec has changed the live membership.
   class QueuedDeliveryAdapter < InlineDeliveryAdapter
     @release : Proc(Nil) = -> { nil }
@@ -67,7 +98,7 @@ module Amber::WebSockets
     def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
       listeners = get_subscribers(topic)
       @release = -> {
-        listeners.each { |entry| entry.listener.call(sender_id, message) }
+        listeners.each(&.listener.call(sender_id, message))
         nil
       }
     end
@@ -81,12 +112,14 @@ module Amber::WebSockets
   # Pauses the first installation after the callback enters the registry.
   class InterruptedAdapter < InlineDeliveryAdapter
     getter attempts = 0_u8
+    property? interrupting = true
     getter resume = ::Channel(Nil).new(1_u8.to_i32)
     getter failure = IO::Error.new("failed after installing listener")
 
     # Retries use the same adapter and a fresh callback.
     def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
       super(topic, &block)
+      return unless interrupting?
       @attempts += 1_u8
       return unless @attempts == 1_u8
       resume.receive
@@ -340,6 +373,75 @@ module Amber
       end
 
       context "at the boundary: only a live channel binding can receive a publication" do
+        it "reinstalls a custom adapter's listener after either removal operation" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          adapter = Amber::WebSockets::DirectAdapter.new
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = adapter
+            socket.on_text_bytes(%({"event":"join","topic":"ws_retry:1"}).to_slice)
+            payload = %({"event":"message","topic":"ws_retry:1","payload":[null,{"custom":true}],"ref":"token"})
+            token = "deliver-token".to_slice
+            socket.on_text_bytes(token)
+            adapter.storage.subscriber_count("ws_retry").should eq 1_u8
+            socket.list_of_events.should eq [payload]
+            adapter.unsubscribe("ws_retry")
+            adapter.storage.subscriber_count("ws_retry").should eq 0_u8
+            socket.on_text_bytes(token)
+            adapter.storage.subscriber_count("ws_retry").should eq 1_u8
+            socket.list_of_events.should eq [payload, payload]
+            adapter.unsubscribe_all
+            adapter.storage.subscriber_count("ws_retry").should eq 0_u8
+            socket.on_text_bytes(token)
+            adapter.storage.subscriber_count("ws_retry").should eq 1_u8
+            socket.list_of_events.should eq [payload, payload, payload]
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+
+        it "preserves an existing same-path callback while rolling back the next installation" do
+          adapter = Amber::WebSockets::InterruptedAdapter.new
+          adapter.interrupting = false
+          list_of_calls = [] of String
+          adapter.subscribe("room") { |sender, _| list_of_calls << "original #{sender}" }
+          message = Amber::WebSockets::Decoders::JsonDecoder.new.decode(%({"topic":"room:1"}))
+          adapter.subscriber_count("room").should eq 1_u8
+          adapter.publish("room", "before", message)
+          list_of_calls.should eq ["original before"]
+          adapter.interrupting = true
+          failures = [] of Exception
+          installer = spawn do
+            adapter.register_channel_once(WebSockets::ReliabilityChannel, "room") do
+              adapter.install_channel_listener("room") { |sender, _| list_of_calls << "interrupted #{sender}" }
+            end
+          rescue error : IO::Error
+            failures << error
+          end
+          wait_until { adapter.attempts == 1_u8 }
+          adapter.subscriber_count("room").should eq 2_u8
+          adapter.publish("room", "during", message)
+          list_of_calls.should eq ["original before", "original during"]
+          adapter.resume.send(nil)
+          wait_until { installer.dead? }
+          failures.size.should eq 1_u8
+          failures.first.should be adapter.failure
+          adapter.subscriber_count("room").should eq 1_u8
+          adapter.publish("room", "after", message)
+          list_of_calls.should eq ["original before", "original during", "original after"]
+          adapter.register_channel_once(WebSockets::ReliabilityChannel, "room") do
+            adapter.install_channel_listener("room") { |sender, _| list_of_calls << "retry #{sender}" }
+          end
+          adapter.subscriber_count("room").should eq 2_u8
+          adapter.publish("room", "final", message)
+          list_of_calls.should eq ["original before", "original during", "original after", "original final", "retry final"]
+        ensure
+          adapter.try &.resume.close
+        end
+
         it "checks the concrete join after queuing and isolates classes sharing a path" do
           server = Amber::Server.instance
           previous = server.adapter_based_pubsub
@@ -485,6 +587,24 @@ module Amber
       end
 
       context "just past the boundary: an incomplete message envelope" do
+        {"join", "leave"}.each do |operation|
+          it "leaves membership intact when #{operation} omits the topic" do
+            socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+              socket.subscribed_to_topic?("ws_chat:1").should be_true
+              socket.on_text_bytes(%({"event":"#{operation}"}).to_slice)
+              socket.list_of_events.should eq [%(channel_#{operation} KeyError Missing hash key: "topic")]
+              socket.list_of_hook_errors.size.should eq 1_u8
+              socket.list_of_hook_errors.first.should be_a(KeyError)
+              socket.subscribed_to_topic?("ws_chat:1").should be_true
+            ensure
+              socket.disconnect!
+            end
+          end
+        end
+
         {"null", "17", "[]", "{}"}.each do |value|
           it "distinguishes #{value} from omitted routing fields in every operation" do
             socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
@@ -509,7 +629,7 @@ module Amber
             socket.on_text_bytes(%({"topic":"ws_chat:1"}).to_slice)
             socket.list_of_events.should be_empty
             socket.on_text_bytes(%({"event":"message"}).to_slice)
-            socket.list_of_events.should eq [%<channel_message KeyError Missing hash key: "topic">]
+            socket.list_of_events.should eq [%(channel_message KeyError Missing hash key: "topic")]
             socket.list_of_hook_errors.size.should eq 1_u8
             socket.list_of_hook_errors.first.should be_a(KeyError)
           ensure

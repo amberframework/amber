@@ -48,6 +48,13 @@ module Amber::WebSockets
       end
     end
 
+    # Revalidates the routing fields returned by the adapter, which can be
+    # a different process. Application callbacks retain the original object.
+    # collar: none, Channel.on_message uses this for the active binding check in reliability_spec.cr
+    def self.published_topic(payload : JSON::Any) : String?
+      RoutingFields.decode(payload.to_json).topic
+    end
+
     # Returns the supplied event and distinguishes omission from a type error.
     def event : String?
       @routing.event
