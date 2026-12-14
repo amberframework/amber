@@ -1132,6 +1132,15 @@ describe Amber::HTTP2::DualProtocolServer do
   end
 end
 
+# A connection that closes early never signals the SETTINGS channel.
+private def wait_for_hpack_settings(client : HTTP2TestClient) : Nil
+  select
+  when client.settings_received.receive
+  when timeout(5.seconds)
+    fail "timed out waiting for the server's initial HTTP/2 SETTINGS"
+  end
+end
+
 # RFC 7541 §7.3. Raise only the list cap so the decoder can reach its work
 # limit. At the normal 16 KiB list cap it stops emitting fields first.
 private def with_hpack_budget_client(&) : Nil
@@ -1139,7 +1148,7 @@ private def with_hpack_budget_client(&) : Nil
   serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
     client = h2c_client(port)
     begin
-      client.settings_received.receive
+      wait_for_hpack_settings(client)
       # GET http://a/ and one literal x with incremental indexing. Entry
       # 62 costs 1 + 2,668 + 32 = 2,701 decoded bytes. The literal's length
       # uses the seven-bit prefix followed by 2,541 in base 128.
@@ -1177,17 +1186,17 @@ describe "Amber's RFC 7541 limits" do
   end
 
   context "at the boundary: SETTINGS_HEADER_TABLE_SIZE (RFC 7541 §4.2)" do
-    {0, 65_536}.each do |size|
+    {0_u32, 65_536_u32}.each do |size|
       it "advertises #{size} bytes on the wire" do
-        config = http2_config { |settings| settings.header_table_size = size }
+        config = http2_config { |settings| settings.header_table_size = size.to_i32 }
         config.validate!
         Amber::HTTP2::ConnectionPolicy.limits_for(config).hpack_limits.max_table_bytes.should eq size
         serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
           client = h2c_client(port)
           begin
-            client.settings_received.receive
+            wait_for_hpack_settings(client)
             setting = client.list_of_peer_settings.find { |field| field.id == Mica::HTTP2::SettingId::HeaderTableSize }
-            setting.try(&.value).should eq size.to_u32
+            setting.try(&.value).should eq size
           ensure
             client.close
           end
@@ -1201,13 +1210,14 @@ describe "Amber's RFC 7541 limits" do
       it "refuses #{size} bytes before opening a listener" do
         config = http2_config { |settings| settings.header_table_size = size }
         message = "Configuration errors:\n  - server.http2.header_table_size must be between 0 and 65536, got #{size}"
-        expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+        error.message.should eq message
       end
     end
   end
 
   context "at the boundary: the last allowed indexed reference (RFC 7541 §7.3)" do
-    it "passes the request to the handler and keeps the connection open" do
+    it "receives the handler's 404 response at the work limit" do
       with_hpack_budget_client do |client, block|
         stream_id, _ = client.encode_request("GET", "/")
         client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, block, end_stream: true, end_headers: true))
@@ -1220,7 +1230,7 @@ describe "Amber's RFC 7541 limits" do
   end
 
   context "just past the boundary: one extra indexed reference" do
-    it "ends the connection with ENHANCE_YOUR_CALM before dispatch" do
+    it "receives GOAWAY ENHANCE_YOUR_CALM without an HTTP status" do
       with_hpack_budget_client do |client, block|
         stream_id, _ = client.encode_request("GET", "/")
         client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, block + Bytes[0xbe], end_stream: true, end_headers: true))
