@@ -117,6 +117,7 @@ module Amber::Support
             error = expect_raises(Exception, "Decryption failed with all available secrets") do
               encryptor.verify_and_decrypt(incomplete)
             end
+            error.class.should eq(Exception)
             error.message.should eq("Decryption failed with all available secrets")
           end
           encryptor.verify_and_decrypt(sealed).should eq(Bytes.empty)
