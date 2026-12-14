@@ -458,6 +458,8 @@ end
           socket.list_of_reads.size >= read_count_before + 2
         end
         client.write_bytes(first_frame + second_frame)
+        # Consume both signals so a later POST waits for its own read.
+        receive_beside_tunnel_signal(BESIDE_TUNNEL_RECEIVE_GATE.reached, "the full read")
         receive_beside_tunnel_signal(BESIDE_TUNNEL_RECEIVE_GATE.released, "the full read to go on").should be_true
         client.response(first_id).status.should eq 200
         client.response(second_id).status.should eq 200
