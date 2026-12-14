@@ -1496,9 +1496,7 @@ describe "RFC 9113 connection transitions" do
     end
   end
 
-  # Model a peer that withholds credit. The connection stays usable after
-  # the deadline, and a closed peer ends a later wait immediately.
-  it "bounds a DATA send with no stream credit and stops on close (§6.9.1)" do
+  it "keeps the five-second DATA deadline when another stream gains credit (§6.9.1)" do
     serving_http2(HTTP2SpecHandler.new) do |_server, port|
       client = h2c_client(port)
       begin
@@ -1506,18 +1504,91 @@ describe "RFC 9113 connection transitions" do
         stream_id = client.send_request("POST", "/echo", sends_body_later: true)
         client.stream_send_window(stream_id).should eq 65_535_i64
         client.@window_lock.synchronize { client.@stream_send_windows[stream_id] = 0_i64 }
-        error = expect_raises(HTTP2TestClient::Timeout) do
+        other_id = client.send_request("POST", "/echo", sends_body_later: true)
+        client.stream_send_window(other_id).should eq 65_535_i64
+        expired = Channel(HTTP2TestClient::Timeout).new(1)
+        started = Time.instant
+        spawn do
           client.send_body(stream_id, "x".to_slice)
+        rescue error : HTTP2TestClient::Timeout
+          expired.send(error)
         end
-        error.message.should eq "timed out waiting for send credit on stream #{stream_id}"
+        select
+        when expired.receive
+          fail "the sender timed out before the unrelated credit"
+        when timeout(2.seconds)
+        end
+        # Model two WINDOW_UPDATEs for the other stream. The notification
+        # channel holds one item, so the sender must consume at least one.
+        2_u8.times do
+          client.@window_lock.synchronize { client.@stream_send_windows[other_id] += 1_i64 }
+          select
+          when client.@window_opened.send(nil)
+          when timeout(1.second)
+            fail "the blocked sender did not consume a credit notification"
+          end
+        end
+        client.stream_send_window(other_id).should eq 65_537_i64
+        client.stream_send_window(stream_id).should eq 0_i64
+        select
+        when error = expired.receive
+          elapsed = Time.instant - started
+          elapsed.should be >= 4900.milliseconds
+          elapsed.should be < 6500.milliseconds
+          error.message.should eq "timed out waiting for send credit on stream #{stream_id}"
+        when timeout(5.seconds)
+          fail "unrelated credit extended the DATA deadline"
+        end
         client.stream_send_window(stream_id).should eq 0_i64
         client.@window_lock.synchronize { client.@stream_send_windows[stream_id] = 1_i64 }
         client.send_body(stream_id, "x".to_slice)
         client.response(stream_id).body_text.should eq "POST x"
-
-        next_id = client.send_request("POST", "/echo", sends_body_later: true)
-        client.@window_lock.synchronize { client.@stream_send_windows[next_id] = 0_i64 }
+        client.@window_lock.synchronize { client.@stream_send_windows[other_id] -= 2_i64 }
+        client.send_body(other_id, "y".to_slice)
+        client.response(other_id).body_text.should eq "POST y"
+      ensure
         client.close
+      end
+    end
+  end
+
+  it "wakes a blocked DATA sender on close and preserves closure for later sends (§6.9.1)" do
+    serving_http2(HTTP2SpecHandler.new) do |_server, port|
+      client = h2c_client(port)
+      begin
+        wait_for_initial_http2_settings(client)
+        next_id = client.send_request("POST", "/echo", sends_body_later: true)
+        client.stream_send_window(next_id).should eq 65_535_i64
+        client.@window_lock.synchronize { client.@stream_send_windows[next_id] = 0_i64 }
+        stopped = Channel(IO::Error).new(1)
+        spawn do
+          client.send_body(next_id, "x".to_slice)
+        rescue error : IO::Error
+          stopped.send(error)
+        end
+        # Only send_body drains this one-slot channel. A second notification
+        # can enter only after the sender has reached its zero-window wait.
+        2_u8.times do
+          select
+          when client.@window_opened.send(nil)
+          when timeout(1.second)
+            fail "the sender never reached the zero-window wait"
+          end
+        end
+        select
+        when stopped.receive
+          fail "the sender stopped before the connection closed"
+        when timeout(100.milliseconds)
+        end
+        client.stream_send_window(next_id).should eq 0_i64
+        client.close
+        select
+        when error = stopped.receive
+          error.message.should eq "connection closed waiting for send credit on stream #{next_id}"
+        when timeout(1.second)
+          fail "close did not wake the blocked DATA sender within one second"
+        end
+        client.stream_send_window(next_id).should eq 0_i64
         client.wait_until_closed(5.seconds).should be_true
         closed = expect_raises(IO::Error) do
           client.send_body(next_id, "x".to_slice)

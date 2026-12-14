@@ -353,6 +353,27 @@ describe "HTTP/2 client field limits" do
     end
   end
 
+  {"te" => "gzip", "connection" => "close", "transfer-encoding" => "chunked"}.each do |field_name, value|
+    it "drops #{field_name} on its own (§8.2.2)" do
+      observed = Channel(Array(HPACK::Header)).new(1)
+      server = HTTP2HostileServer.new do |peer, _index|
+        peer.send_settings
+        if request = peer.next_request
+          observed.send(request.list_of_headers)
+          peer.respond(request.stream_id)
+        end
+      end
+      client = h2c_client(server.port)
+      begin
+        client.get("/drop/#{field_name}", HTTP::Headers{field_name => value}).status_code.should eq 200
+        observed.receive.find { |field| field.name == field_name }.should be_nil
+      ensure
+        client.close
+        server.close
+      end
+    end
+  end
+
   it "accepts exactly 65,536 header-list bytes and refuses the next byte (§10.5.1)" do
     recovered_on = Channel(UInt32).new(1)
     server = HTTP2HostileServer.new do |peer, index|
