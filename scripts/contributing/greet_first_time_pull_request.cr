@@ -1,3 +1,4 @@
+require "./repository_policy"
 require "./check_pull_request_gates"
 require "./github_connection"
 
@@ -9,7 +10,7 @@ module Contributing
   class GreetFirstTimePullRequest
     MARKER = "<!-- amber-contributor-process:pull-request-greeting -->"
 
-    def initialize(@pull_request_number : Int32, @repository : String, @connection : GithubConnection, @output : IO)
+    def initialize(@pull_request_number : UInt32, @repository : String, @connection : GithubConnection, @output : IO, @policy : RepositoryPolicy = RepositoryPolicy.new)
     end
 
     def perform : Nil
@@ -27,10 +28,16 @@ module Contributing
     end
 
     private def greeting : String
-      blob = "https://github.com/#{@repository}/blob/v2-dev"
+      unless @repository == "amberframework/amber"
+        return <<-MARKDOWN
+        #{MARKER}
+        Welcome! For a pull request to `#{@policy.branch}`, add `## Issue` and `Closes #N` for an open issue assigned to you. Comment `/claim` on the issue to take it. If an issue does not apply, explain why in at least three words after `No issue:`. Read `gh pr checks #{@pull_request_number} -R #{@repository}` for the checks that apply. After claiming, comment `/recheck` here.
+        MARKDOWN
+      end
+      blob = "https://github.com/#{@repository}/blob/#{@policy.branch}"
       <<-MARKDOWN
       #{MARKER}
-      **Welcome, and thank you.** Five contributor-process checks run on every pull request to `v2-dev`, beside CI. They tell you what is still missing and what to do next; a person decides the merge. Read them with `gh pr checks #{@pull_request_number} -R #{@repository}`.
+      **Welcome, and thank you.** Five contributor-process checks run on every pull request to `#{@policy.branch}`, beside CI. They tell you what is still missing and what to do next; a person decides the merge. Read them with `gh pr checks #{@pull_request_number} -R #{@repository}`.
 
       - `#{CheckDescriptionHasEverySection::CONTEXT}`: every section of the [pull request template](#{blob}/.github/pull_request_template.md) filled in ("None" where nothing applies), with the current `rules_version`.
       - `#{CheckIssueIsLinked::CONTEXT}`: `Closes #N` under Issue, or a line `No issue: <why>`.
