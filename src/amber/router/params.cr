@@ -144,8 +144,24 @@ module Amber::Router
       end
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless reader.kind.eof?
       document
-    rescue ::JSON::ParseException
+    rescue error : ::JSON::ParseException
+      if reader && reader.kind.eof? && callback_parse_failure?(type, body, error)
+        raise error
+      end
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
+    end
+
+    # The standard decoder reports a missing attribute after the closing
+    # brace. A callback can also fail here while reading a separate input.
+    # Preserve the latter only after verifying the complete wire object.
+    private def callback_parse_failure?(type : T.class, body : String, error : ::JSON::ParseException) : Bool forall T
+      return false if error.is_a?(::JSON::SerializableError) && error.klass == type.to_s
+      replay = ::JSON::PullParser.new(body)
+      return false unless replay.kind.begin_object?
+      replay.skip
+      replay.kind.eof?
+    rescue ::JSON::ParseException
+      false
     end
 
     # Time.new consumes the string before checking the calendar. Replay only
@@ -179,6 +195,15 @@ module Amber::Router
           end
           return false
         end
+      {% elsif T < ::Tuple %}
+        if reader.kind.begin_array?
+          reader.read_begin_array
+          {% for index in 0...T.type_vars.size %}
+            return true if invalid_calendar_field?(type[{{ index }}], reader)
+          {% end %}
+          reader.read_end_array
+          return false
+        end
       {% elsif T < ::Hash %}
         if reader.kind.begin_object?
           value_type = typeof(type.new(reader).first_value || raise ArgumentError.new)
@@ -195,12 +220,24 @@ module Amber::Router
               {% unless settings && (settings[:ignore] || settings[:ignore_deserialize] || settings[:converter]) %}
                 {% wire_key = (settings && settings[:key]) || field.name.stringify %}
                 {% for item_type in field.type.union_types %}
-                  {% if item_type == Time || item_type < Array || item_type < ::Hash || item_type < ::JSON::Serializable %}
+                  {% if item_type == Time || item_type < Array || item_type < ::Tuple || item_type < ::Hash || item_type < ::JSON::Serializable %}
                     if key == {{ wire_key }}
                       # Resolve file-private types through their owner without
                       # constructing the object or running application code.
                       nested_type = typeof(type.new(reader).@{{ field.name }} || raise ArgumentError.new)
+                      {% root = settings && settings[:root] %}
+                      {% if root %}
+                        {% roots = root.is_a?(ArrayLiteral) || root.is_a?(TupleLiteral) ? root : [root] %}
+                        {% for wire_name in roots %}
+                          reader.on_key!({{ wire_name }}) do
+                        {% end %}
+                      {% end %}
                       return true if invalid_calendar_field?(nested_type, reader)
+                      {% if root %}
+                        {% for wire_name in roots %}
+                          end
+                        {% end %}
+                      {% end %}
                       next
                     end
                   {% end %}

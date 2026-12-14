@@ -808,3 +808,95 @@ module Amber::Router
     end
   end
 end
+
+private struct RoutedDeliveryTimes
+  include JSON::Serializable
+  @[JSON::Field(root: "value")]
+  getter delivered : Time
+  getter window : Tuple(Time, Time)
+end
+
+private struct CallbackReadsOtherDocument
+  include JSON::Serializable
+  getter id : UInt8
+
+  def after_initialize : Nil
+    RequestSpecDatedDocument.from_json(%({"sent_at":false})) if id == 1_u8
+    raise JSON::ParseException.new("Callback parse failure", 1, 1) if id == 2_u8
+  end
+end
+
+module Amber::Router
+  describe Params do
+    describe "#json_as" do
+      it "keeps a rooted leap day and the two members of a timestamp tuple" do
+        body = %({"delivered":{"value":"2024-02-29T00:00:00Z"},"window":["2024-02-28T00:00:00Z","2024-03-01T00:00:00Z"]})
+        [false, true].each do |fields_first|
+          request = document_request(body)
+          request.params["_json"]?.should eq body if fields_first
+          delivery = request.params.json_as(RoutedDeliveryTimes)
+          delivery.delivered.should eq Time.utc(2024, 2, 29)
+          delivery.window.should eq({Time.utc(2024, 2, 28), Time.utc(2024, 3, 1)})
+          request.params["_json"]?.should eq body
+          request.read_document_body.should eq body
+        end
+      end
+
+      context "at the boundary: successful input followed by a callback parsing error" do
+        it "preserves a different decoder's error and the submitted fields" do
+          body = %({"id":1})
+          original = expect_raises(::JSON::SerializableError) do
+            RequestSpecDatedDocument.from_json(%({"sent_at":false}))
+          end
+          [false, true].each do |fields_first|
+            request = document_request(body)
+            request.params["id"]?.should eq "1" if fields_first
+            failure = expect_raises(::JSON::SerializableError) do
+              request.params.json_as(CallbackReadsOtherDocument)
+            end
+            failure.klass.should eq original.klass
+            failure.message.should eq original.message
+            request.params["id"]?.should eq "1"
+            request.read_document_body.should eq body
+          end
+        end
+
+        it "leaves a callback's plain parsing exception intact" do
+          body = %({"id":2})
+          [false, true].each do |fields_first|
+            request = document_request(body)
+            request.params["id"]?.should eq "2" if fields_first
+            failure = expect_raises(::JSON::ParseException) do
+              request.params.json_as(CallbackReadsOtherDocument)
+            end
+            failure.message.should eq ::JSON::ParseException.new("Callback parse failure", 1, 1).message
+            request.params["id"]?.should eq "2"
+            request.read_document_body.should eq body
+          end
+        end
+      end
+
+      context "just past the boundary: invalid request values remain rejected" do
+        [
+          %({"delivered":{"value":"2026-02-29T00:00:00Z"},"window":["2024-02-28T00:00:00Z","2024-03-01T00:00:00Z"]}),
+          %({"delivered":{"value":"2024-02-29T00:00:00Z"},"window":["2024-02-28T00:00:00Z","2024-02-30T00:00:00Z"]}),
+          %({"delivered":{"value":"2024-02-29T00:00:00Z"},"window":["2024-02-28T00:00:00Z","yesterday"]}),
+          %({"window":["2024-02-28T00:00:00Z","2024-03-01T00:00:00Z"]}),
+        ].each do |body|
+          it "remembers the failed timestamp read for #{body}" do
+            [false, true].each do |fields_first|
+              request = document_request(body)
+              request.params["_json"]?.should eq body if fields_first
+              failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RoutedDeliveryTimes) }
+              failure.status_code.should eq 400
+              failure.message.should eq "Invalid JSON request document."
+              expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RoutedDeliveryTimes) }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+            end
+          end
+        end
+      end
+    end
+  end
+end
