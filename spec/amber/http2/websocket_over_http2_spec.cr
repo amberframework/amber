@@ -1867,7 +1867,83 @@ private class H2WSClientControlProbe
   end
 end
 
+describe Amber::HTTP2::Client do
+  describe "#open_websocket" do
+    it "rejects the first positive payload at a zero-byte cap" do
+      close_code_after_protocol_error([Bytes[0x81, 1]], 0_i64, :size).should eq 1009
+    end
+
+    context "at the boundary: zero and the largest configured message allowance" do
+      {0_i64, Int64::MAX}.each do |limit|
+        it "accepts a message within #{limit} bytes and releases the stream" do
+          text = limit == 0 ? "" : "x"
+          frame = IO::Memory.new
+          HTTP::WebSocket::Protocol.new(frame).send(text)
+          handler = H2WSRawFramesHandler.new([frame.to_slice], ends_after_frames: true)
+          serving_h2ws(handler: handler) do |_server, port|
+            client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, max_response_body_bytesize: limit)
+            begin
+              session = client.open_websocket("/h2ws/raw")
+              session.max_message_bytesize.should eq limit
+              session.receive?.should eq text
+              session.receive?.should be_nil
+              settled_stream_count(client).should eq 0_u8
+            ensure
+              client.close
+            end
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: a negative configured message allowance" do
+      it "refuses before dialing and permits the same client to retry" do
+        handler = H2WSRawFramesHandler.new([Bytes[0x81, 1, 97]], ends_after_frames: true)
+        serving_h2ws(handler: handler) do |_server, port|
+          client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, max_response_body_bytesize: -1_i64)
+          begin
+            client.protocol.should be_nil
+            failure = expect_raises(ArgumentError) { client.open_websocket("/h2ws/raw") }
+            failure.message.should eq "WebSocket message limit must be nonnegative, got -1"
+            client.protocol.should be_nil
+            client.spec_websocket_connection.should be_nil
+            client.max_response_body_bytesize = 1_i64
+            session = client.open_websocket("/h2ws/raw")
+            session.receive?.should eq "a"
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0_u8
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+  end
+end
+
 describe Amber::HTTP2::Client::WebSocketSession do
+  describe ".validate_message_limit" do
+    it "permits a single byte" do
+      Amber::HTTP2::Client::WebSocketSession.validate_message_limit(1_i64).should be_nil
+    end
+
+    context "at the boundary: the full client setting range" do
+      it "accepts zero and Int64::MAX without allocating a message" do
+        Amber::HTTP2::Client::WebSocketSession.validate_message_limit(0_i64).should be_nil
+        Amber::HTTP2::Client::WebSocketSession.validate_message_limit(Int64::MAX).should be_nil
+      end
+    end
+
+    context "just past the boundary: a negative allowance" do
+      it "refuses before converting the signed configuration" do
+        failure = expect_raises(ArgumentError) do
+          Amber::HTTP2::Client::WebSocketSession.validate_message_limit(-1_i64)
+        end
+        failure.message.should eq "WebSocket message limit must be nonnegative, got -1"
+      end
+    end
+  end
+
   describe "#ping" do
     it "sends an empty control and keeps the session usable" do
       handler = H2WSClientControlProbe.new
@@ -1973,6 +2049,36 @@ describe Amber::HTTP2::Client::WebSocketSession do
     end
 
     context "just past the boundary: an invalid code or 124 reason bytes" do
+      {999, 1004, 1005, 1006, 1015, 1016, 2999, 5000}.each do |code|
+        it "keeps the session open when a close with #{code} is refused" do
+          handler = H2WSClientControlProbe.new
+          serving_h2ws(handler: handler) do |_server, port|
+            client = h2c_websocket_client(port)
+            begin
+              session = client.open_websocket("/h2ws/client-controls")
+              session.closed?.should be_false
+              failure = expect_raises(ArgumentError) do
+                session.close(HTTP::WebSocket::CloseCode.new(code))
+              end
+              # The standard enum constructor refuses 5000 before dispatch.
+              expected = code == 5000 ? "Invalid HTTP::WebSocket::CloseCode: 5000" : "Invalid WebSocket close code #{code}"
+              failure.message.should eq expected
+              session.closed?.should be_false
+              handler.closes.should be_empty
+              session.ping("retry")
+              session.receive?.should eq "received"
+              handler.pings.should eq ["retry"]
+              session.close
+              session.receive?.should be_nil
+              handler.closes.should eq ["1000 "]
+              settled_stream_count(client).should eq 0_u8
+            ensure
+              client.close
+            end
+          end
+        end
+      end
+
       it "leaves the tunnel open for a valid retry" do
         handler = H2WSClientControlProbe.new
         serving_h2ws(handler: handler) do |_server, port|

@@ -84,7 +84,16 @@ module Amber::HTTP2
       @has_sent_close = false
       @has_received_close = false
 
+      # Validates the signed client setting before unsigned frame accounting.
+      # Zero permits empty messages and all valid control frames.
+      # collar: none, Client#open_websocket validates its settings before taking a stream (websocket_over_http2_spec.cr)
+      def self.validate_message_limit(limit : Int64) : Nil
+        raise ArgumentError.new("WebSocket message limit must be nonnegative, got #{limit}") if limit < 0
+      end
+
+      # Wraps a negotiated tunnel with its validated message limit.
       def initialize(@tunnel : StreamTunnel, @response_headers : ::HTTP::Headers, @max_message_bytesize : Int64)
+        WebSocketSession.validate_message_limit(@max_message_bytesize)
         # Closing the protocol (after the close frame) closes the tunnel,
         # which ends the client's side of the stream.
         @protocol = TunnelProtocol.new(@tunnel, @max_message_bytesize.to_u64)
