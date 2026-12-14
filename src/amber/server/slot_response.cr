@@ -111,9 +111,17 @@ module Amber
         # RFC 9110 §8.6 and RFC 9112 §6.1 permit representation metadata
         # on HEAD and 304 but forbid both fields on 1xx and 204.
         private def remove_prohibited_framing : Nil
-          return unless @status.informational? || @status.no_content?
-          @headers.delete("Content-Length")
-          @headers.delete("Transfer-Encoding")
+          if @status.informational? || @status.no_content?
+            @headers.delete("Content-Length")
+            @headers.delete("Transfer-Encoding")
+          elsif discards_its_body? || @status.not_modified?
+            # RFC 9112 §§6.1–6.3. Metadata is still mutually exclusive.
+            if @version == "HTTP/1.0"
+              @headers.delete("Transfer-Encoding")
+            elsif @headers.has_key?("Transfer-Encoding")
+              @headers.delete("Content-Length")
+            end
+          end
         end
 
         # RFC 9112 §6.3 item 2. Once CONNECT succeeds the next byte belongs

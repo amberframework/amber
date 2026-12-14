@@ -1925,47 +1925,55 @@ require "../../support/fragmented_request"
       {true, false}.each do |direct|
         {true, false}.each do |chunked|
           {true, false}.each do |complete|
-            it "orders Continue before switch with direct upgrade #{direct}, chunked #{chunked}, complete #{complete}" do
-              framing = chunked ? "Transfer-Encoding: chunked" : "Content-Length: 2"
-              first = "POST / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: sample\r\nExpect: 100-continue\r\n#{framing}\r\n\r\n"
-              body = if chunked
-                       complete ? "2\r\nxy\r\n0\r\n\r\n" : "2\r\nx"
-                     else
-                       complete ? "xy" : "x"
-                     end
-              input = IO::Memory.new(first + body + (complete ? "next" : ""))
-              output = IO::Memory.new
-              handoffs = 0_u8
-              calls = 0_u8
-              received = ""
-              at_handoff = ""
-              owner = ->(io : IO) do
-                handoffs += 1_u8
-                input.pos.should eq first.bytesize + body.bytesize
-                at_handoff = output.to_s
-                received = io.gets_to_end
-                nil
-              end
-              processor = Amber::Server::RequestLoop.new do |context|
-                calls += 1_u8
-                context.response.status = :switching_protocols
-                context.response.headers["Connection"] = "Upgrade"
-                context.response.headers["Upgrade"] = "sample"
-                if direct
-                  context.response.upgrade(&owner)
-                else
-                  context.response.upgrade_handler = owner
+            {"100-continue", "100-Continue ", "\t100-continue \t"}.each do |expectation|
+              it "orders Continue before switch with #{expectation.inspect}, direct upgrade #{direct}, chunked #{chunked}, complete #{complete}" do
+                framing = chunked ? "Transfer-Encoding: chunked" : "Content-Length: 2"
+                first = "POST / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: sample\r\nExpect: #{expectation}\r\n#{framing}\r\n\r\n"
+                body = if chunked
+                         complete ? "2\r\nxy\r\n0\r\n\r\n" : "2\r\nx"
+                       else
+                         complete ? "xy" : "x"
+                       end
+                input = IO::Memory.new(first + body + (complete ? "next" : ""))
+                output = ContinueOutput.new
+                flushed = ""
+                flushes = 0_u8
+                handoffs = 0_u8
+                calls = 0_u8
+                received = ""
+                at_handoff = ""
+                owner = ->(io : IO) do
+                  handoffs += 1_u8
+                  input.pos.should eq first.bytesize + body.bytesize
+                  at_handoff = output.to_s
+                  received = io.gets_to_end
+                  nil
                 end
+                processor = Amber::Server::RequestLoop.new do |context|
+                  calls += 1_u8
+                  flushed = output.first_flush
+                  flushes = output.flushes
+                  context.response.status = :switching_protocols
+                  context.response.headers["Connection"] = "Upgrade"
+                  context.response.headers["Upgrade"] = "sample"
+                  if direct
+                    context.response.upgrade(&owner)
+                  else
+                    context.response.upgrade_handler = owner
+                  end
+                end
+                output.to_s.should eq ""
+                processor.process(input, output)
+                calls.should eq 1_u8
+                flushed.should eq "HTTP/1.1 100 Continue\r\n\r\n"
+                flushes.should eq 1_u8
+                headers = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+                output.to_s.should eq headers
+                input.pos.should eq first.bytesize + body.bytesize + (complete ? 4 : 0)
+                handoffs.should eq(complete ? 1_u8 : 0_u8)
+                received.should eq(complete ? "next" : "")
+                at_handoff.should eq(complete ? headers : "")
               end
-              output.to_s.should eq ""
-              processor.process(input, output)
-              calls.should eq 1_u8
-              headers = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
-              output.to_s.should eq headers
-              input.pos.should eq first.bytesize + body.bytesize + (complete ? 4 : 0)
-              handoffs.should eq(complete ? 1_u8 : 0_u8)
-              received.should eq(complete ? "next" : "")
-              at_handoff.should eq(complete ? headers : "")
             end
           end
         end
@@ -2038,14 +2046,12 @@ require "../../support/fragmented_request"
     end
 
     context "RFC 9110 §7.8 dispatch timing" do
-      { {"HTTP/1.1", true, true, true, true}, {"HTTP/1.1", false, true, false, true},
-       {"HTTP/1.1", true, false, false, false}, {"HTTP/1.0", true, true, false, false},
-       {"HTTP/1.0", false, true, false, false} }.each do |version, upgrade, expect, early, sends_continue|
+      { {true, true, true, true}, {false, true, false, true}, {true, false, false, false} }.each do |upgrade, expect, early, sends_continue|
         {true, false}.each do |deadlines|
-          it "observes first flush on #{version} with Upgrade #{upgrade}, Expect #{expect} and deadlines #{deadlines}" do
+          it "observes first flush on HTTP/1.1 with Upgrade #{upgrade}, Expect #{expect} and deadlines #{deadlines}" do
             upgrade_fields = upgrade ? "Connection: Upgrade\r\nUpgrade: sample\r\n" : "Connection: close\r\n"
             expectation = expect ? "Expect: 100-Continue\r\n" : ""
-            first = "POST / #{version}\r\nHost: x\r\n#{upgrade_fields}#{expectation}Content-Length: 1\r\n\r\nx"
+            first = "POST / HTTP/1.1\r\nHost: x\r\n#{upgrade_fields}#{expectation}Content-Length: 1\r\n\r\nx"
             input = IO::Memory.new(first)
             output = ContinueOutput.new
             handler = HTTP::LogHandler.new
@@ -2054,12 +2060,14 @@ require "../../support/fragmented_request"
             calls = 0_u8
             at_dispatch = ""
             flushed_by_dispatch = ""
+            flush_count = 0_u8
             after_read = ""
             received = ""
             handler.next = ->(context : HTTP::Server::Context) : Nil do
               calls += 1_u8
               at_dispatch = output.to_s
               flushed_by_dispatch = output.first_flush
+              flush_count = output.flushes
               if body = context.request.body
                 received = body.gets_to_end
               end
@@ -2073,10 +2081,63 @@ require "../../support/fragmented_request"
             calls.should eq 1_u8
             at_dispatch.should eq(early ? interim : "")
             flushed_by_dispatch.should eq at_dispatch
+            flush_count.should eq(early ? 1_u8 : 0_u8)
             received.should eq "x"
             after_read.should eq prefix
-            output.to_s.should eq prefix + "#{version} 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            output.to_s.should eq prefix + "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             reaper.connection_count.should eq 0
+          end
+        end
+      end
+    end
+
+    context "RFC 9112 §6.2 exclusive framing metadata" do
+      {"HEAD", "GET"}.each do |method|
+        {"HTTP/1.0", "HTTP/1.1"}.each do |version|
+          {true, false}.each do |length_first|
+            {true, false}.each do |flush_first|
+              it "chooses one framing field for #{method} on #{version} with length first #{length_first} and flush #{flush_first}" do
+                first = "#{method} /first #{version}\r\nHost: x\r\nConnection: keep-alive\r\n\r\n"
+                input = IO::Memory.new(first + NEXT_REQUEST)
+                output = IO::Memory.new
+                calls = 0_u8
+                before_commit = ""
+                after_commit = ""
+                at_next = ""
+                next_path = ""
+                processor = Amber::Server::RequestLoop.new do |context|
+                  calls += 1_u8
+                  response = context.response
+                  if calls == 1_u8
+                    response.status = :not_modified if method == "GET"
+                    response.headers["Content-Length"] = "1" if length_first
+                    response.headers["Transfer-Encoding"] = "chunked"
+                    response.headers["Content-Length"] = "1" unless length_first
+                    response.print "x"
+                    before_commit = output.to_s
+                    if flush_first
+                      response.flush
+                    else
+                      response.close
+                    end
+                    after_commit = output.to_s
+                  else
+                    next_path = context.request.resource
+                    at_next = output.to_s
+                  end
+                end
+                processor.process(input, output)
+                status = method == "GET" ? "304 Not Modified" : "200 OK"
+                metadata = version == "HTTP/1.1" ? "Transfer-Encoding: chunked" : "Content-Length: 1"
+                expected = "#{version} #{status}\r\nConnection: keep-alive\r\n#{metadata}\r\n\r\n"
+                before_commit.should eq ""
+                after_commit.should eq expected
+                at_next.should eq expected
+                calls.should eq 2_u8
+                next_path.should eq "/next"
+                output.to_s.should eq expected + "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+              end
+            end
           end
         end
       end
@@ -2086,14 +2147,12 @@ require "../../support/fragmented_request"
   # Records the bytes visible on the first flush independently of later writes.
   private class ContinueOutput < IO::Memory
     getter first_flush = ""
-    @flushed = false
+    getter flushes = 0_u8
 
     # Captures the first flush, including an empty one.
     def flush : Nil
-      unless @flushed
-        @first_flush = to_s
-        @flushed = true
-      end
+      @flushes += 1_u8
+      @first_flush = to_s if @flushes == 1_u8
       super
     end
   end

@@ -271,15 +271,19 @@ module Amber
         # RFC 9110 §7.8. Resolve Continue before the handler can switch
         # protocols. Leave ordinary requests with Crystal's deferred reader.
         private def resolve_upgrade_expectation(request : HTTP::Request, io : IO) : Nil
-          return unless HTTP.expect_continue?(request.headers)
-          can_continue = request.version == "HTTP/1.1" && request.request_line_method != "CONNECT"
-          return if can_continue && !request.headers.has_key?("Upgrade")
+          connect = request.request_line_method == "CONNECT"
+          unless connect
+            return unless request.version == "HTTP/1.1" && request.headers.has_key?("Upgrade")
+            # RFC 9112 §5.1. Older parsers can retain the field's trailing OWS.
+            field = request.headers["Expect"]? || return
+            return unless field.strip(" \t").compare("100-continue", case_insensitive: true) == 0
+          end
 
           body = request.body
           if body.is_a?(HTTP::FixedLengthContent) || body.is_a?(HTTP::ChunkedContent)
             body.expects_continue = false
           end
-          if can_continue
+          unless connect
             io << "HTTP/1.1 100 Continue\r\n\r\n"
             io.flush
           end
