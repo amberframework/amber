@@ -549,6 +549,33 @@ describe Amber::HTTP2::ServeConnection do
           socket.most_reads_under_way.should eq 1
         end
       end
+
+      # Exercise continued service independently of the generation assertion.
+      # A missing handoff must reach the GET before the deadline expires.
+      it "serves a GET on the same connection after the orphaned read delivers DATA" do
+        handler = BesideTunnelHandler.new
+        serving_beside_tunnel(handler) do |client, connection, socket, _reader_fiber|
+          tunnel_id = open_beside_tunnel(client, "/spawned")
+          beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
+          handler.block_may_return.send(nil)
+          beside_tunnel_eventually do
+            connection.@lock.synchronize { connection.@inline_tunnel.nil? && connection.@is_tunnel_reading_socket }
+          end.should be_true
+          client.write_bytes(beside_tunnel_data_frame(tunnel_id, 100))
+          receive_beside_tunnel_signal(handler.spawned_read_count, "the spawned fiber's read")
+
+          after_id = client.send_request("GET", "/after")
+          response = begin
+            client.response(after_id, 1.second)
+          rescue error : HTTP2TestClient::Timeout
+            error.message.should eq "stream #{after_id} did not finish within #{1.second}"
+            fail "the GET after orphaned DATA timed out"
+          end
+          response.status.should eq 200
+          response.body_text.should eq "ok"
+          socket.most_reads_under_way.should eq 1
+        end
+      end
     end
   end
 end

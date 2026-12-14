@@ -151,12 +151,17 @@ jobs:
             else
               test "$status" = 1
               grep -Eq '^[1-9][0-9]* examples, [1-9][0-9]* failures?, 0 errors, 0 pending$' "$work/$variant"
-              grep -F "Failure/Error: $2" "$work/$variant"
+              for assertion in "${@:2}"; do
+                grep -F "Failure/Error: $assertion" "$work/$variant"
+              done
+              if [[ "$variant" == no-resume ]]; then
+                grep -Eq '^[1-9][0-9]* examples, 2 failures, 0 errors, 0 pending$' "$work/$variant"
+              fi
             fi
           }
           run_control original
           run_control resume-after-eof 'beside_tunnel_eventually(1.second) { reader_fiber.dead? && socket.closed? }.should be_true'
-          run_control no-resume 'connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq orphan_generation + 1_u32'
+          run_control no-resume 'connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq orphan_generation + 1_u32' 'fail "the GET after orphaned DATA timed out"'
           run_control restored
 
       - name: Run specs
