@@ -40,12 +40,18 @@ module Amber::HTTP2
 
         # Reads unmasked server frames and closes the tunnel with the session.
         def initialize(tunnel : StreamTunnel, @limit : UInt64)
+          @available = @limit
           super(tunnel, masked: true, sync_close: true)
         end
 
         private def read_header : Opcode
           opcode = super
-          raise OversizedFrame.new if !control? && @remaining > @limit
+          # Charge each data declaration once. Controls can intervene at
+          # zero credit. The next message starts with the entire allowance.
+          unless control?
+            raise OversizedFrame.new if @remaining > @available
+            @available = final? ? @limit : @available - @remaining
+          end
           opcode
         end
       end
@@ -104,10 +110,14 @@ module Amber::HTTP2
         end
       end
 
-      # Sends a PING; the server's PONG is read (and dropped) by `receive?`.
+      # Sends a Ping containing up to 125 bytes. An oversized Ping raises
+      # ArgumentError and leaves the session open for retry.
       def ping(message : String? = nil) : Nil
         @send_lock.synchronize do
           check_open
+          if message && message.bytesize > MAX_CONTROL_PAYLOAD_BYTESIZE
+            raise ArgumentError.new("WebSocket Ping payload exceeds 125 bytes")
+          end
           @protocol.ping(message)
         end
       end
@@ -192,16 +202,25 @@ module Amber::HTTP2
       end
 
       # Sends a close frame with *code* and *message* (once) and ends the
-      # client's side of the stream.
+      # client's side of the stream. Invalid codes and reasons over 123
+      # bytes raise ArgumentError before committing the close.
       def close(code : CloseCode = CloseCode::NormalClosure, message : String? = nil) : Nil
         @send_lock.synchronize do
           next if @has_sent_close
+          unless sendable_close_code?(code.value)
+            raise ArgumentError.new("Invalid WebSocket close code #{code.value}")
+          end
+          if message && message.bytesize > MAX_CONTROL_PAYLOAD_BYTESIZE - 2_u8
+            raise ArgumentError.new("WebSocket close reason exceeds 123 bytes")
+          end
           @has_sent_close = true
-          @protocol.close(code, message)
+          begin
+            @protocol.close(code, message)
+          ensure
+            # Release the tunnel on a failed write after a valid close.
+            @tunnel.close
+          end
         end
-      ensure
-        # Ends the client's side even when the close frame could not be sent.
-        @tunnel.close
       end
 
       # Returns true once either side sent its close frame, or the stream

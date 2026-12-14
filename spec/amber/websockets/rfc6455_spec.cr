@@ -73,6 +73,21 @@ describe Amber::WebSockets::Connection do
     end
 
     context "just past the boundary: the close reason occupies 124 bytes" do
+      {HTTP::WebSocket::CloseCode::NoStatusReceived, HTTP::WebSocket::CloseCode::AbnormalClosure, HTTP::WebSocket::CloseCode::TLSHandshake}.each do |reserved|
+        it "refuses the reserved enum #{reserved} before the wire changes" do
+          wire = IO::Memory.new
+          connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(wire, 125_u8, sync_close: false))
+          failure = expect_raises(ArgumentError) { connection.close(reserved) }
+          failure.message.should eq "Invalid WebSocket close code #{reserved.value}"
+          connection.closed?.should be_false
+          wire.closed?.should be_false
+          wire.to_slice.should be_empty
+          connection.close(HTTP::WebSocket::CloseCode::NormalClosure)
+          wire.to_slice.should eq Bytes[0x88, 2, 3, 232]
+          connection.closed?.should be_true
+        end
+      end
+
       {-1, 999_u16, 1005_u16, 5000_u16, 65_536_u32, UInt64::MAX}.each do |invalid|
         it "rejects numeric code #{invalid} before consuming the close" do
           wire = IO::Memory.new

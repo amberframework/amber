@@ -428,7 +428,21 @@ private def close_code_after_protocol_error(list_of_frames : Array(Bytes),
     client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 10.seconds,
       max_response_body_bytesize: max_message_bytesize)
     session = client.open_websocket("/h2ws/raw")
-    error = expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+    # Header-only refusals must terminate even if a regression starts
+    # waiting for data that the peer never sends.
+    completed = Channel(Nil).new(1)
+    spawn do
+      select
+      when completed.receive
+      when timeout(10_u8.seconds)
+        session.abort
+      end
+    end
+    error = begin
+      expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+    ensure
+      completed.send(nil)
+    end
     prefix = "The server broke the WebSocket protocol on stream #{session.stream_id}: "
     expected = case failure
                when :control
@@ -1821,7 +1835,172 @@ private class H2WSPingProbe
   end
 end
 
+# Records the actual client control frames after unmasking them. A text
+# response acknowledges a Ping before the client starts its next operation.
+private class H2WSClientControlProbe
+  include HTTP::Handler
+  getter pings = [] of String
+  getter closes = [] of String
+
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.status = :ok
+    context.response.upgrade do |io|
+      protocol = HTTP::WebSocket::Protocol.new(io, sync_close: false)
+      bytes = Bytes.new(125_u8)
+      loop do
+        packet = protocol.receive(bytes)
+        break unless packet.final
+        payload = bytes[0, packet.size]
+        if packet.opcode.ping?
+          pings << String.new(payload)
+          protocol.send("received")
+        elsif packet.opcode.close?
+          code = IO::ByteFormat::NetworkEndian.decode(UInt16, payload)
+          closes << "#{code} #{String.new(payload + 2)}"
+          protocol.close(HTTP::WebSocket::CloseCode::NormalClosure)
+          break
+        else
+          break
+        end
+      end
+    end
+  end
+end
+
 describe Amber::HTTP2::Client::WebSocketSession do
+  describe "#ping" do
+    it "sends an empty control and keeps the session usable" do
+      handler = H2WSClientControlProbe.new
+      serving_h2ws(handler: handler) do |_server, port|
+        client = h2c_websocket_client(port)
+        begin
+          session = client.open_websocket("/h2ws/client-controls")
+          session.ping
+          session.receive?.should eq "received"
+          handler.pings.should eq [""]
+          session.close
+          session.receive?.should be_nil
+          handler.closes.should eq ["1000 "]
+          settled_stream_count(client).should eq 0_u8
+        ensure
+          client.close
+        end
+      end
+    end
+
+    context "at the boundary: 125 ping bytes" do
+      it "preserves the final complete multibyte character" do
+        handler = H2WSClientControlProbe.new
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            session = client.open_websocket("/h2ws/client-controls")
+            payload = "x" * 123 + "é"
+            session.ping(payload)
+            session.receive?.should eq "received"
+            handler.pings.should eq [payload]
+            session.close
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0_u8
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: 126 ping bytes" do
+      it "rejects without writing and accepts the next ping" do
+        handler = H2WSClientControlProbe.new
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            session = client.open_websocket("/h2ws/client-controls")
+            failure = expect_raises(ArgumentError) { session.ping("x" * 124 + "é") }
+            failure.message.should eq "WebSocket Ping payload exceeds 125 bytes"
+            session.closed?.should be_false
+            handler.pings.should be_empty
+            session.ping("retry")
+            session.receive?.should eq "received"
+            handler.pings.should eq ["retry"]
+            session.close
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0_u8
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+  end
+
+  describe "#close" do
+    it "sends the normal code exactly once" do
+      handler = H2WSClientControlProbe.new
+      serving_h2ws(handler: handler) do |_server, port|
+        client = h2c_websocket_client(port)
+        begin
+          session = client.open_websocket("/h2ws/client-controls")
+          session.close
+          session.close
+          session.receive?.should be_nil
+          handler.closes.should eq ["1000 "]
+          settled_stream_count(client).should eq 0_u8
+        ensure
+          client.close
+        end
+      end
+    end
+
+    context "at the boundary: 123 reason bytes and a two-byte code" do
+      it "sends every reason byte with the highest application code" do
+        handler = H2WSClientControlProbe.new
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            session = client.open_websocket("/h2ws/client-controls")
+            reason = "x" * 121 + "é"
+            session.close(HTTP::WebSocket::CloseCode.new(4999), reason)
+            session.closed?.should be_true
+            session.receive?.should be_nil
+            handler.closes.should eq ["4999 #{reason}"]
+            settled_stream_count(client).should eq 0_u8
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: an invalid code or 124 reason bytes" do
+      it "leaves the tunnel open for a valid retry" do
+        handler = H2WSClientControlProbe.new
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            session = client.open_websocket("/h2ws/client-controls")
+            failure = expect_raises(ArgumentError) { session.close(HTTP::WebSocket::CloseCode::AbnormalClosure) }
+            failure.message.should eq "Invalid WebSocket close code 1006"
+            session.closed?.should be_false
+            failure = expect_raises(ArgumentError) { session.close(HTTP::WebSocket::CloseCode::NormalClosure, "x" * 122 + "é") }
+            failure.message.should eq "WebSocket close reason exceeds 123 bytes"
+            session.closed?.should be_false
+            handler.closes.should be_empty
+            session.ping("still open")
+            session.receive?.should eq "received"
+            handler.pings.should eq ["still open"]
+            session.close(HTTP::WebSocket::CloseCode::NormalClosure, "retry")
+            session.receive?.should be_nil
+            handler.closes.should eq ["1000 retry"]
+            settled_stream_count(client).should eq 0_u8
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+  end
+
   describe "#receive?" do
     it "delivers one text message and releases the stream at EOF" do
       handler = H2WSRawFramesHandler.new([Bytes[0x81, 1, 97]], ends_after_frames: true)
@@ -1838,6 +2017,23 @@ describe Amber::HTTP2::Client::WebSocketSession do
       end
     end
     context "at the boundary: a complete message" do
+      it "uses the remaining byte and resets the allowance for a second message" do
+        frames = [Bytes[0x01, 2, 97, 98], Bytes[0x80, 1, 99], Bytes[0x81, 3, 100, 101, 102]]
+        handler = H2WSRawFramesHandler.new(frames, ends_after_frames: true)
+        serving_h2ws(handler: handler) do |_server, port|
+          client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 10.seconds, max_response_body_bytesize: 3_i64)
+          begin
+            session = client.open_websocket("/h2ws/raw")
+            session.receive?.should eq "abc"
+            session.receive?.should eq "def"
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0_u8
+          ensure
+            client.close
+          end
+        end
+      end
+
       it "pongs while a message is pending, completes it once and switches to binary" do
         handler = H2WSFragmentPingProbe.new
         serving_h2ws(handler: handler) do |_server, port|
@@ -1954,6 +2150,11 @@ describe Amber::HTTP2::Client::WebSocketSession do
     end
 
     context "just past the boundary: the client ends an invalid stream" do
+      it "rejects a continuation header before waiting for the excess payload" do
+        frames = [Bytes[0x01, 2, 97, 98], Bytes[0x80, 2]]
+        close_code_after_protocol_error(frames, 3_i64, :size).should eq 1009
+      end
+
       it "distinguishes a complete 63-bit declaration above the cap from a forbidden high bit" do
         maximum = Bytes[0x82, 127, 0x7f, 255, 255, 255, 255, 255, 255, 255]
         high_bit = Bytes[0x82, 127, 0x80, 0, 0, 0, 0, 0, 0, 0]
