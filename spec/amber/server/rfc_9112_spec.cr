@@ -2218,6 +2218,93 @@ require "../../support/fragmented_request"
       end
     end
 
+    context "RFC 9112 §§6.3 and 9.3 committed response framing" do
+      it "keeps the last fixed byte raw after a late transfer coding" do
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n" + NEXT_REQUEST)
+        output = IO::Memory.new
+        calls = 0_u8
+        first_write = ""
+        last_write = ""
+        processor = Amber::Server::RequestLoop.new do |context|
+          calls += 1_u8
+          if calls == 1_u8
+            response = context.response
+            response.content_length = 2_u8
+            response.print "x"
+            response.flush
+            first_write = output.to_s
+            response.headers["Transfer-Encoding"] = "chunked"
+            response.print "y"
+            response.flush
+            last_write = output.to_s
+          end
+        end
+        output.size.should eq 0_u8
+        processor.process(input, output)
+        first_write.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\nx"
+        last_write.should eq first_write + "y"
+        calls.should eq 2_u8
+        output.to_s.should eq last_write + "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        output.size.should eq 126_u8
+      end
+
+      it "discards a provisional callback on reset before an ordinary refusal" do
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\n" + NEXT_REQUEST)
+        output = IO::Memory.new
+        calls = 0_u8
+        handoffs = 0_u8
+        processor = Amber::Server::RequestLoop.new do |context|
+          calls += 1_u8
+          if calls == 1_u8
+            response = context.response
+            response.upgrade_handler.should be_nil
+            response.upgrade_handler = ->(_io : IO) do
+              handoffs += 1_u8
+              nil
+            end
+            response.upgrade_handler.should_not be_nil
+            response.reset
+            response.upgrade_handler.should be_nil
+            response.status = :forbidden
+            response.headers["Connection"] = "keep-alive"
+            response.print "no"
+          end
+        end
+        output.size.should eq 0_u8
+        processor.process(input, output)
+        handoffs.should eq 0_u8
+        calls.should eq 2_u8
+        output.to_s.should eq "HTTP/1.1 403 Forbidden\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\nnoHTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+      end
+    end
+
+    context "RFC 9112 §6.3 split decimal refusals" do
+      {false, true}.each do |can_peek|
+        # A bad byte stops the read at the end of its own line; the other
+        # refusals need the whole field section first.
+        {
+          {"invalid padding", "\v1", "\r\n"},
+          {"missing digits", "\t ", ""},
+          {"conflicting fields", "1\r\nContent-Length: 2", ""},
+        }.each do |reason, value, unread_head|
+          it "closes on #{reason} after the length prefix with peek #{can_peek}" do
+            prefix = "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: "
+            following = "z" + NEXT_REQUEST
+            input = FragmentedRequest.new(prefix + value + "\r\n\r\n" + following, prefix.bytesize.to_u8, can_peek: can_peek)
+            output = IO::Memory.new
+            calls = 0_u8
+            processor = Amber::Server::RequestLoop.new { calls += 1_u8 }
+            output.size.should eq 0_u8
+            processor.process(input, output)
+            calls.should eq 0_u8
+            output.to_s.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n400 Bad Request\n"
+            output.size.should eq 109_u8
+            input.gets_to_end.should eq unread_head + following
+          end
+        end
+      end
+    end
+
     it "routes the accepted M-SEARCH token through the pipeline to 404" do
       pipeline = Amber::Pipe::Pipeline.new
       pipeline.build :web { }

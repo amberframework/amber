@@ -297,6 +297,7 @@ module Amber
             check_mutable_owner
             raise IO::Error.new("Headers already sent") if @headers_started
             super
+            @upgrade_handler = nil
           end
         end
 

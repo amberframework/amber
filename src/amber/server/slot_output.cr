@@ -117,7 +117,15 @@ module Amber
             ensure_headers_written
             return
           end
+          # Crystal checks the current header collection on every write.
+          # A late field cannot change a length already sent on the wire.
+          if response.headers_written? && !@chunked
+            @io.write(slice)
+            return
+          end
           super
+        rescue error : IO::Error
+          fail_header_write(error)
         rescue error : HTTP::Server::ClientError
           retire_failed_output
           raise error
@@ -158,7 +166,9 @@ module Amber
           # RFC 9112 §7.1. With an empty body Crystal skips unbuffered_write,
           # so select the final chunk here while the headers are still current.
           unless owner.commits_only_headers? || owner.discards_its_body?
-            @chunked = true if owner.headers["Transfer-Encoding"]? == "chunked"
+            if coding = owner.headers["Transfer-Encoding"]?
+              @chunked = true if coding.compare("chunked", case_insensitive: true) == 0
+            end
           end
           super
         rescue error : IO::Error

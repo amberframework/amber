@@ -1297,10 +1297,14 @@ require "log/spec"
         end
       end
 
-      {true, false}.each do |empty_body|
+      {
+        {true, "chunked"},
+        {true, "Chunked"},
+        {false, "chunked"},
+      }.each do |empty_body, coding|
         {TerminalChunkOutput::Failure::None, TerminalChunkOutput::Failure::Write, TerminalChunkOutput::Failure::Flush}.each do |failure|
           {true, false}.each do |deadlines|
-            it "finishes a chunked response with empty body #{empty_body}, terminal failure #{failure} and deadlines #{deadlines}" do
+            it "finishes a #{coding} response with empty body #{empty_body}, terminal failure #{failure} and deadlines #{deadlines}" do
               input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
               output = TerminalChunkOutput.new(failure)
               handler = HTTP::LogHandler.new
@@ -1318,7 +1322,7 @@ require "log/spec"
                 response = context.response
                 if calls == 1_u8 && response.is_a?(Amber::Server::SlotResponse)
                   if empty_body
-                    response.headers["Transfer-Encoding"] = "chunked"
+                    response.headers["Transfer-Encoding"] = coding
                   else
                     response.print "xy"
                     response.flush
@@ -1339,7 +1343,7 @@ require "log/spec"
               pool.all_slots_free?.should be_true if pool
               output.failed?.should be_false
               processor.process(input, output)
-              prefix = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n"
+              prefix = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: #{coding}\r\n\r\n"
               prefix += "2\r\nxy\r\n" unless empty_body
               before_close.should eq(empty_body ? "" : prefix)
               if failure == TerminalChunkOutput::Failure::None
