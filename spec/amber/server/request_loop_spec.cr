@@ -155,6 +155,55 @@ require "log/spec"
     end
   end
 
+  # The first body chunk succeeds. Only the terminator can fail.
+  private class TerminalChunkOutput < IO::Memory
+    enum Failure : UInt8
+      None
+      Write
+      Flush
+    end
+
+    getter? failed = false
+
+    def initialize(@failure : Failure)
+      super()
+    end
+
+    # Accepts the zero digit and fails once before its trailing CRLF.
+    def write(slice : Bytes) : Nil
+      if !@failed && @failure == Failure::Write && slice == "0\r\n\r\n".to_slice
+        super(slice[0, 1])
+        @failed = true
+        raise IO::Error.new("Terminal chunk write")
+      end
+      super
+    end
+
+    # Fails only after the complete terminal block has been written.
+    def flush : Nil
+      if !@failed && @failure == Failure::Flush && to_s.ends_with?("0\r\n\r\n")
+        @failed = true
+        raise IO::Error.new("Terminal chunk flush")
+      end
+      super
+    end
+  end
+
+  # Pauses exactly after the status-line CRLF and before the first field.
+  private class StatusLineOutput < IO::Memory
+    getter reached = Channel(Nil).new
+    getter resume = Channel(Nil).new
+    @paused = false
+
+    def write(slice : Bytes) : Nil
+      super
+      return if @paused || !to_s.ends_with?("\r\n")
+      @paused = true
+      @reached.close
+      @resume.receive?
+    end
+  end
+
   private class IOWithAddresses < IO
     property local_address : Socket::Address?
     property remote_address : Socket::Address?
@@ -1039,6 +1088,8 @@ require "log/spec"
             when response = started.receive
               output.to_s.should eq "H"
               handoffs.should eq 0_u8
+              status_change = expect_raises(IO::Error, "Headers already sent") { response.status = :forbidden }
+              status_change.message.should eq "Headers already sent"
               removal = expect_raises(IO::Error, "Headers already sent") { response.upgrade_handler = nil }
               removal.message.should eq "Headers already sent"
               change = expect_raises(IO::Error, "Headers already sent") { response.upgrade_handler = replacement }
@@ -1058,6 +1109,251 @@ require "log/spec"
           handoffs.should eq 1_u8
           received.should eq "next"
           output.to_s.should eq "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+        end
+      end
+
+      {true, false}.each do |deadlines|
+        it "delivers one complete response through normal server close with deadlines #{deadlines}" do
+          listener = TCPServer.new("127.0.0.1", 0)
+          transport = TCPSocket.new("127.0.0.1", listener.local_address.port)
+          peer = listener.accept? || raise "Expected a loopback connection"
+          peer.read_timeout = 3.seconds
+          handler = HTTP::LogHandler.new
+          reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+          pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+          processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
+          server = ClosingHTTPServer.new(handler, processor)
+          calls = 0_u8
+          handler.next = ->(context : HTTP::Server::Context) : Nil do
+            calls += 1_u8
+            context.response.print "body"
+            context.response.flush
+          end
+          begin
+            transport.closed?.should be_false
+            reaper.connection_count.should eq 0
+            peer << "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+            peer.flush
+            server.serve_transport(transport)
+            transport.closed?.should be_true
+            calls.should eq 1_u8
+            peer.gets_to_end.should eq "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nbody\r\n0\r\n\r\n"
+            reaper.connection_count.should eq 0
+            pool.all_slots_free?.should be_true if pool
+          ensure
+            peer.close
+            transport.close unless transport.closed?
+            listener.close
+          end
+        end
+      end
+
+      {true, false}.each do |direct|
+        {true, false}.each do |connect|
+          it "freezes the status line before its first byte on CONNECT #{connect} and direct upgrade #{direct}" do
+            first = if connect
+                      "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
+                    else
+                      "GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+                    end
+            input = IO::Memory.new(first + "next")
+            output = FirstHeaderByteOutput.new
+            calls = 0_u8
+            handoffs = 0_u8
+            prefix = ""
+            received = ""
+            status_error = ""
+            code_error = ""
+            reason_error = ""
+            version_error = ""
+            owner = ->(io : IO) do
+              handoffs += 1_u8
+              received = io.gets_to_end
+              nil
+            end
+            processor = request_loop(slots) do |context|
+              calls += 1_u8
+              response = context.response
+              if connect
+                response.status = :ok
+              else
+                response.status = :switching_protocols
+                response.headers["Connection"] = "Upgrade"
+                response.headers["Upgrade"] = "sample"
+              end
+              output.observe do
+                prefix = output.to_s
+                begin
+                  response.status = :forbidden
+                rescue error : IO::Error
+                  status_error = error.message || ""
+                end
+                begin
+                  response.status_code = 403
+                rescue error : IO::Error
+                  code_error = error.message || ""
+                end
+                begin
+                  response.status_message = "Changed"
+                rescue error : IO::Error
+                  reason_error = error.message || ""
+                end
+                begin
+                  response.version = "HTTP/1.0"
+                rescue error : IO::Error
+                  version_error = error.message || ""
+                end
+              end
+              if direct
+                response.upgrade(&owner)
+              else
+                response.upgrade_handler = owner
+                response.print "x"
+                response.flush
+              end
+            end
+            output.to_s.should eq ""
+            processor.process(input, output)
+            prefix.should eq "H"
+            status_error.should eq "Headers already sent"
+            code_error.should eq "Headers already sent"
+            reason_error.should eq "Headers already sent"
+            version_error.should eq "Headers already sent"
+            calls.should eq 1_u8
+            handoffs.should eq 1_u8
+            received.should eq "next"
+            output.to_s.should eq(connect ? "HTTP/1.1 200 OK\r\n\r\n" : "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n")
+          end
+        end
+      end
+
+      {true, false}.each do |direct|
+        {true, false}.each do |deadlines|
+          it "holds CONNECT status across a suspended line with direct upgrade #{direct} and deadlines #{deadlines}" do
+            input = IO::Memory.new("CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\nnext")
+            output = StatusLineOutput.new
+            handler = HTTP::LogHandler.new
+            pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
+            done = Channel(Nil).new
+            ready = Channel(HTTP::Server::Response).new(1)
+            handoffs = 0_u8
+            received = ""
+            was_handed_off = false
+            owner = ->(io : IO) do
+              handoffs += 1_u8
+              if io.is_a?(Amber::Server::ConnectionWithDeadlines)
+                was_handed_off = io.deadline.state == Amber::Server::ConnectionDeadline::State::HandedOff
+              end
+              received = io.gets_to_end
+              nil
+            end
+            handler.next = ->(context : HTTP::Server::Context) : Nil do
+              response = context.response
+              response.status = :ok
+              ready.send(response)
+              if direct
+                response.upgrade(&owner)
+              else
+                response.upgrade_handler = owner
+                response.print "x"
+                response.flush
+              end
+            end
+            output.to_s.should eq ""
+            spawn(name: "CONNECT header commitment") do
+              processor.process(input, output)
+            ensure
+              done.close
+            end
+            begin
+              select
+              when output.reached.receive?
+                response = ready.receive
+                output.to_s.should eq "HTTP/1.1 200 OK\r\n"
+                handoffs.should eq 0_u8
+                error = expect_raises(IO::Error, "Headers already sent") { response.status = :forbidden }
+                error.message.should eq "Headers already sent"
+                response.status.should eq HTTP::Status::OK
+              when timeout(3.seconds)
+                fail "The CONNECT writer never finished its status line"
+              end
+            ensure
+              output.resume.close
+              select
+              when done.receive?
+              when timeout(3.seconds)
+                fail "The CONNECT writer never returned"
+              end
+            end
+            handoffs.should eq 1_u8
+            was_handed_off.should eq deadlines
+            received.should eq "next"
+            output.to_s.should eq "HTTP/1.1 200 OK\r\n\r\n"
+            pool.all_slots_free?.should be_true if pool
+            reaper.connection_count.should eq 0
+          end
+        end
+      end
+
+      {TerminalChunkOutput::Failure::None, TerminalChunkOutput::Failure::Write, TerminalChunkOutput::Failure::Flush}.each do |failure|
+        {true, false}.each do |deadlines|
+          it "finishes a chunked response with terminal failure #{failure} and deadlines #{deadlines}" do
+            input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+            output = TerminalChunkOutput.new(failure)
+            handler = HTTP::LogHandler.new
+            pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
+            calls = 0_u8
+            before_close = ""
+            after_close = ""
+            cause_message = ""
+            error_message = ""
+            retired = false
+            handler.next = ->(context : HTTP::Server::Context) : Nil do
+              calls += 1_u8
+              response = context.response
+              if calls == 1_u8 && response.is_a?(Amber::Server::SlotResponse)
+                response.print "xy"
+                response.flush
+                before_close = output.to_s
+                begin
+                  response.close
+                rescue error : HTTP::Server::ClientError
+                  error_message = error.message || ""
+                  if cause = error.cause
+                    cause_message = cause.message || ""
+                  end
+                  retired = response.retired? && response.slot_output.retired?
+                end
+                after_close = output.to_s
+              end
+            end
+            pool.all_slots_free?.should be_true if pool
+            output.failed?.should be_false
+            processor.process(input, output)
+            prefix = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nxy\r\n"
+            before_close.should eq prefix
+            if failure == TerminalChunkOutput::Failure::None
+              output.failed?.should be_false
+              after_close.should eq prefix + "0\r\n\r\n"
+              output.to_s.should eq after_close + "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+              calls.should eq 2_u8
+            else
+              failed_write = failure == TerminalChunkOutput::Failure::Write
+              output.failed?.should be_true
+              after_close.should eq prefix + (failed_write ? "0" : "0\r\n\r\n")
+              output.to_s.should eq after_close
+              error_message.should eq "Error while writing data to the client"
+              cause_message.should eq(failed_write ? "Terminal chunk write" : "Terminal chunk flush")
+              retired.should be_true
+              calls.should eq 1_u8
+            end
+            pool.all_slots_free?.should be_true if pool
+            reaper.connection_count.should eq 0
+          end
         end
       end
 

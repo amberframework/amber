@@ -31,6 +31,8 @@ For HTTP/1.0, remove Transfer-Encoding before Crystal selects chunks at the firs
 
 Crystal's buffered close would attempt the failed bytes again. After a terminal writer failure Amber discards the pending byte count before shutting down the socket write half. Crystal's buffer has no public discard operation. The code uses the address of its existing Int32 count only for the immediate assignment. This dependency is specific to the supported buffered writer implementation. The loopback test counts actual unbuffered writes through server close.
 
+Before the status line starts, an application can reset a pending response or select its status. The version, status and reason are fixed once the write starts. The committed CONNECT decision comes from the recorded handoff, independent of the application's mutable status. A reset after an ordinary flush raises IO::Error while preserving the existing callback setter window on ordinary responses. A partial chunk terminator or its failed final flush ends reuse.
+
 ## Why
 A buffered response can acquire a length when the output closes. A flush can commit the same headers earlier, when only EOF can delimit the body. Crystal also resets the headers in `respond_with_status`. HTTP/1.0 requires an explicit keep-alive option. If that option disappears, the response announces close while its headers are still mutable. Remembering the decision lets the loop honor a client close across that reset and prevents a later header change from reopening a close-delimited connection.
 

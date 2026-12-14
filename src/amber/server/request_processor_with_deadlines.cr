@@ -152,12 +152,10 @@ module Amber
           end
         end
 
-        # RFC 6455's opening handshake is a GET with no body. An upgrade
-        # request that has one would have the server skip that body before
-        # the handoff, with no deadline, so it is refused instead. The body
-        # is judged as stdlib built it, not from the header text: chunked,
-        # any declared length above 0 (a repeated `Content-Length` included),
-        # or a compressed body.
+        # RFC 6455 uses a GET with no body. Refuse the server's original
+        # chunked, nonempty or compressed body before the WebSocket handoff.
+        # For other upgrades, Amber's 1.22 loop drains remaining content
+        # under the body deadline. Earlier processors own their own drain.
         private def web_socket_upgrade_with_a_body?(request : HTTP::Request) : Bool
           upgrade = request.headers["Upgrade"]?
           return false unless upgrade && upgrade.compare("websocket", case_insensitive: true) == 0

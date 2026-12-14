@@ -35,6 +35,7 @@ module Amber
         @interim_refused = false
         @answers_connect = false
         @handoff_started = false
+        @headers_started = false
         @handoff_canceled = false
 
         # Returns whether writing a content byte should commit headers only.
@@ -59,7 +60,7 @@ module Amber
         # response, or an ordinary upgrade whose handoff still stands.
         def committed_upgrade_handler : Proc(IO, Nil)?
           return nil if @handoff_canceled
-          return nil if @answers_connect && (!headers_written? || !@status.success?)
+          return nil if @answers_connect && (!headers_written? || !@handoff_started)
           @upgrade_handler
         end
 
@@ -79,6 +80,7 @@ module Amber
         # write, an HTTP/1.0 body without a declared length needs EOF.
         def prepare_connection_header : Nil
           return if headers_written?
+          @headers_started = true
           # RFC 9110 §15.2. This is the handler's final response slot.
           # Only a protocol switch with an owner can end HTTP with 1xx.
           if @requires_final_status && @status.informational?
@@ -272,6 +274,13 @@ module Amber
           released_cleanly
         end
 
+        # Crystal checks this before changing the status, reason or version.
+        # Its own written flag is set only after the final header byte.
+        private def check_headers : Nil
+          raise IO::Error.new("Headers already sent") if @headers_started
+          super
+        end
+
         # Lock ownership for committed protocol switches. Ordinary responses
         # still allow installing a callback between output close and retirement.
         private def check_mutable_owner : Nil
@@ -283,8 +292,10 @@ module Amber
         # Resets a pending response before its headers go on the wire.
         def reset : Nil
           check_mutable_owner
+          raise IO::Error.new("Headers already sent") if @headers_started
           slot_output.synchronize_calls do
             check_mutable_owner
+            raise IO::Error.new("Headers already sent") if @headers_started
             super
           end
         end
@@ -308,6 +319,7 @@ module Amber
               # Reject reentrant changes even while the first write is suspended.
               @handoff_started = true if @status.switching_protocols?
             end
+            @headers_started = true
             # The standard upgrade path writes directly, outside SlotOutput.
             begin
               super(&block)

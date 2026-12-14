@@ -2175,6 +2175,66 @@ require "../../support/fragmented_request"
         end
       end
     end
+
+    context "RFC 9112 §9.3 ordinary response commitment" do
+      {"HTTP/1.0", "HTTP/1.1"}.each do |version|
+        it "allows a pending reset and refuses reset after an ordinary #{version} flush" do
+          first = "GET / #{version}\r\nHost: x\r\nConnection: keep-alive\r\n\r\n"
+          calls = 0_u8
+          reset_error = ""
+          at_commit = ""
+          output = IO::Memory.new
+          processor = Amber::Server::RequestLoop.new do |context|
+            calls += 1_u8
+            if calls == 1_u8
+              response = context.response
+              response.status = :forbidden
+              response.reset
+              response.headers["Connection"] = "keep-alive"
+              response.content_length = 2 if version == "HTTP/1.1"
+              response.print "xy"
+              response.flush
+              at_commit = output.to_s
+              begin
+                response.reset
+              rescue error : IO::Error
+                reset_error = error.message || ""
+              end
+            end
+          end
+          output.to_s.should eq ""
+          processor.process(IO::Memory.new(first + NEXT_REQUEST), output)
+          reset_error.should eq "Headers already sent"
+          if version == "HTTP/1.0"
+            calls.should eq 1_u8
+            at_commit.should eq "HTTP/1.0 200 OK\r\nConnection: close\r\n\r\nxy"
+            output.to_s.should eq at_commit
+          else
+            calls.should eq 2_u8
+            at_commit.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\nxy"
+            output.to_s.should eq at_commit + "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+          end
+        end
+      end
+    end
+
+    it "routes the accepted M-SEARCH token through the pipeline to 404" do
+      pipeline = Amber::Pipe::Pipeline.new
+      pipeline.build :web { }
+      calls = 0_u8
+      wire_method = ""
+      routed_method = ""
+      bytes = serve_request("M-SEARCH /!~ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n") do |context|
+        calls += 1_u8
+        wire_method = context.request.request_line_method
+        routed_method = context.request.method
+        pipeline.call(context)
+      end
+      calls.should eq 1_u8
+      wire_method.should eq "M-SEARCH"
+      routed_method.should eq "M-SEARCH"
+      bytes.should start_with "HTTP/1.1 404 Not Found\r\n"
+    end
   end
 
   # Records the bytes visible on the first flush independently of later writes.
