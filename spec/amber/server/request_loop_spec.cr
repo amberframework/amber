@@ -708,7 +708,7 @@ require "log/spec"
             {8192_u16, "/" + "x" * 8177, 8191_u16},
             {15_u16, "/", 14_u16},
           }.each do |limit, target, length|
-            it "dispatches a #{length}-byte request line once at limit #{limit}" do
+            it "dispatches once for #{length} bytes at limit #{limit}" do
               line = "GET #{target} HTTP/1.1"
               line.bytesize.should eq length
               wire = "#{line}\r\nHost: x\r\n\r\n"

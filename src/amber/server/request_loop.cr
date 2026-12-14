@@ -27,6 +27,7 @@ require "http/server"
 require "./slot_response"
 require "./retirable_request_body"
 require "../http2/request_line_method"
+require "../http2/replayed_io"
 
 module Amber
   class Server
@@ -78,11 +79,7 @@ module Amber
 
           begin
             until @wants_close
-              request = HTTP::Request.from_io(
-                io,
-                max_request_line_size: max_request_line_size,
-                max_headers_size: max_headers_size,
-              )
+              request = read_http1_request(io)
 
               # EOF
               break unless request
@@ -297,6 +294,21 @@ module Amber
         rescue error
           Log.error(exception: error) { "Response output raised while closing" }
           false
+        end
+
+        # RFC 9112 §3. Crystal compares the offset of LF with the limit on
+        # a complete buffer. Its slow reader can chomp CRLF across that
+        # limit. Keep the terminator until the same check has run on a
+        # split line, then give the original bytes to the regular parser.
+        private def read_http1_request(io : IO) : HTTP::Request | HTTP::Status | Nil
+          limit = max_request_line_size
+          bytes = io.peek
+          if limit >= 0 && !(bytes && (bytes.empty? || bytes.includes?(10_u8)))
+            line = io.gets(limit.to_u32 + 1_u32) || return nil
+            return HTTP::Status::URI_TOO_LONG if line.bytesize > limit && !line.ends_with?('\n')
+            io = HTTP2::ReplayedIO.new(line.to_slice, io)
+          end
+          HTTP::Request.from_io(io, max_request_line_size: limit, max_headers_size: max_headers_size)
         end
 
         # `IO#skip_to_end` reads into a 32 KiB buffer on the stack. Kept out
