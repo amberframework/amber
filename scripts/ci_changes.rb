@@ -25,7 +25,7 @@ class CiChanges
   # paths are platform-specific by name; a changed Crystal file is also
   # platform-specific when it holds PLATFORM_CODE at the base or the head.
   MACOS_PATH = %r{\.(?:c|h|m|mm|swift|s|S)\z|\Ascripts/check_linkage\.sh\z|\Ascripts/linkage/}
-  PLATFORM_CODE = /flag\?\(\s*:?"?(?:darwin|macos|apple|linux|unix|win32|windows|bsd|freebsd|openbsd|netbsd|dragonfly|android|gnu|musl|aarch64|arm|x86_64|i386|bits32|bits64|wasm32|wasi|solaris)\b|^\s*lib\s+[A-Z]|@\[Link\b|\bLibC\b|^\s*fun\s+[a-z_]/
+  PLATFORM_CODE = /flag\?\(\s*:?"?(?:darwin|macos|apple|linux|unix|win32|windows|bsd|freebsd|openbsd|netbsd|dragonfly|android|gnu|musl|aarch64|arm|arm64|armhf|x86_64|i386|bits32|bits64|wasm32|wasi|solaris)\b|^\s*lib\s+[A-Z]|@\[Link\b|\bLibC\b|^\s*fun\s+[a-z_]/
 
   def self.groups_for_path(path)
     groups = groups_by_name(path)

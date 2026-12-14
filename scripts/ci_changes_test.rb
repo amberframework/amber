@@ -338,6 +338,8 @@ class CiChangesTest < Minitest::Test
         "plain source" => [-> { File.write(@dir + "/src/amber/plain.cr", "module Plain\n  Y = 2\nend\n") }, %w[spec linkage regex]],
         "file holding flag?(:darwin)" => [-> { File.write(@dir + "/src/amber/darwin.cr", "{% if flag?(:darwin) %}\nX = 2\n{% end %}\n") }, %w[spec linkage regex macos]],
         "flag?(:unix) added" => [-> { File.write(@dir + "/src/amber/plain.cr", "{% if flag?(:unix) %}\n{% end %}\n") }, %w[spec linkage regex macos]],
+        "flag?(:arm64) added" => [-> { File.write(@dir + "/src/amber/plain.cr", "{% if flag?(:arm64) %}\n{% end %}\n") }, %w[spec linkage regex macos]],
+        "flag?(:armhf) added" => [-> { File.write(@dir + "/src/amber/plain.cr", "{% if flag?(:armhf) %}\n{% end %}\n") }, %w[spec linkage regex macos]],
         "lib binding added" => [-> { File.write(@dir + "/src/amber/binding.cr", "lib LibFoo\n  fun foo : Int32\nend\n") }, %w[spec linkage regex macos]],
         "@[Link] added" => [-> { File.write(@dir + "/src/amber/linked.cr", "@[Link(\"z\")]\nlib LibZ\nend\n") }, %w[spec linkage regex macos]],
         "platform file deleted" => [-> { File.delete(@dir + "/src/amber/darwin.cr") }, %w[spec linkage regex macos]],
