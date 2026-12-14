@@ -208,12 +208,16 @@ module Amber::Schema
           end
         end
 
-        it "accepts the space-separated extension at both year and offset extremes" do
-          {"1000-01-01 00:00:00 -2359", "9999-12-31 23:59:59 +2359"}.each do |input|
+        it "normalizes the space-separated extension at both year and offset extremes" do
+          {
+            "1000-01-01 00:00:00 -2359" => "1000-01-01T23:59:00Z",
+            "9999-12-31 23:59:59 +2359" => "9999-12-31T00:00:59Z",
+          }.each do |input, normalized|
+            input.bytesize.should eq(25)
             result = TypeCoercion.coerce(JSON::Any.new(input), "Time")
-            result.should_not be_nil
+            result.should eq(JSON::Any.new(normalized))
             if result
-              result.as_s.bytesize.should be <= 25
+              result.as_s.bytesize.should eq(20)
             end
           end
         end
@@ -238,6 +242,8 @@ module Amber::Schema
             TypeCoercion.coerce(JSON::Any.new(input), "Time").should be_nil
           end
           TypeCoercion.coerce(valid, "Time").should eq(valid)
+          TypeCoercion.coerce(JSON::Any.new("9999-12-31 23:59:59 +2359"), "Time")
+            .should eq(JSON::Any.new("9999-12-31T00:00:59Z"))
         end
       end
 
