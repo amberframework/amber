@@ -19,6 +19,18 @@ private def envelope_with_headers(protected_bytes : Bytes, labels : Array(UInt8)
   io.to_slice
 end
 
+# Seals *plaintext* with *header* as the protected bytes of the
+# Enc_structure, so the tag authenticates that exact header and only
+# header validation can refuse the envelope.
+private def seal_under_header(header : Bytes, message : Amber::Schema::COSE::Encrypt0Message, local_provider : Amber::Schema::COSE::KeyProvider, plaintext : Bytes) : Bytes
+  aad = IO::Memory.new
+  aad.write_byte(0x83_u8)
+  Amber::Schema::CBOR.write_text(aad, "Encrypt0")
+  Amber::Schema::CBOR.write_bytes(aad, header)
+  Amber::Schema::CBOR.write_bytes(aad, Bytes.empty)
+  Amber::Schema::COSE::ChaCha20Poly1305.seal(local_provider.current_key, message.nonce.to_slice, plaintext, aad.to_slice)
+end
+
 private def expect_invalid_encrypt0(wire : Bytes, local_provider : Amber::Schema::COSE::KeyProvider) : Nil
   error = expect_raises(Amber::Schema::COSE::Error) do
     Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider)
@@ -50,12 +62,7 @@ describe "Amber::Schema::COSE Encrypt0 envelope limits (RFC 9052)" do
       message = Amber::Schema::COSE::Encrypt0Message.new("k", StaticArray(UInt8, 12).new(2_u8), Bytes.empty)
       header = Bytes[0xbb, 0, 0, 0, 0, 0, 0, 0, 1, 0x1b, 0, 0, 0, 0, 0, 0, 0, 1, 0x1b, 0, 0, 0, 0, 0, 0, 0, 24]
       header.size.should eq(27)
-      aad = IO::Memory.new
-      aad.write_byte(0x83_u8)
-      Amber::Schema::CBOR.write_text(aad, "Encrypt0")
-      Amber::Schema::CBOR.write_bytes(aad, header)
-      Amber::Schema::CBOR.write_bytes(aad, Bytes.empty)
-      sealed = Amber::Schema::COSE::ChaCha20Poly1305.seal(local_provider.current_key, message.nonce.to_slice, "x".to_slice, aad.to_slice)
+      sealed = seal_under_header(header, message, local_provider, "x".to_slice)
       wire = envelope_with_headers(header, [4_u8, 5_u8], message, sealed)
       Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider).should eq("x".to_slice)
       expect_invalid_encrypt0(envelope_with_headers(message.protected_bytes, [4_u8, 5_u8], message, sealed), local_provider)
@@ -65,7 +72,8 @@ describe "Amber::Schema::COSE Encrypt0 envelope limits (RFC 9052)" do
       first = "a" * 64
       second = first + "b"
       local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 1_u8), first)
-      other = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 2_u8), second)
+      # The same key bytes under the longer ID: only the ID lookup can refuse.
+      other = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 1_u8), second)
       before = Amber::Schema::COSE.encrypt0("a".to_slice, local_provider)
       after = Amber::Schema::COSE.encrypt0("b".to_slice, other)
       before.size.should eq(107)
@@ -84,17 +92,30 @@ describe "Amber::Schema::COSE Encrypt0 envelope limits (RFC 9052)" do
       error.message.should eq("COSE key id cannot be empty")
     end
 
-    it "rejects missing, duplicate and extra labels, missing and overlong protected bytes" do
+    it "rejects missing, duplicate and extra labels" do
       local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 4_u8), "k")
       message = Amber::Schema::COSE.seal0(Bytes.empty, local_provider)
       {[4_u8], [5_u8], [4_u8, 5_u8, 4_u8], [4_u8, 5_u8, 6_u8]}.each do |labels|
         expect_invalid_encrypt0(envelope_with_headers(message.protected_bytes, labels, message, message.ciphertext), local_provider)
       end
-      # The longest legal `{1: 24}` uses three 9-byte heads; one trailing byte makes it 28.
-      widest = Bytes[0xbb, 0, 0, 0, 0, 0, 0, 0, 1, 0x1b, 0, 0, 0, 0, 0, 0, 0, 1, 0x1b, 0, 0, 0, 0, 0, 0, 0, 24, 0]
-      widest.size.should eq(28)
-      {Bytes.empty, widest, Bytes.new(257, 0_u8)}.each do |header|
-        expect_invalid_encrypt0(envelope_with_headers(header, [4_u8, 5_u8], message, message.ciphertext), local_provider)
+    end
+
+    it "refuses empty, 28-byte and 257-byte protected headers that the tag authenticates" do
+      local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 4_u8), "k")
+      message = Amber::Schema::COSE::Encrypt0Message.new("k", StaticArray(UInt8, 12).new(3_u8), Bytes.empty)
+      # The longest legal `{1: 24}` uses three 9-byte heads.
+      widest = Bytes[0xbb, 0, 0, 0, 0, 0, 0, 0, 1, 0x1b, 0, 0, 0, 0, 0, 0, 0, 1, 0x1b, 0, 0, 0, 0, 0, 0, 0, 24]
+      widest.size.should eq(27)
+      # Control: the 27-byte header sealed the same way opens.
+      wire = envelope_with_headers(widest, [4_u8, 5_u8], message, seal_under_header(widest, message, local_provider, "x".to_slice))
+      Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider).should eq("x".to_slice)
+      over = Bytes.new(28, 0_u8)
+      over.copy_from(widest)
+      longest = Bytes.new(257, 0_u8)
+      longest.copy_from(widest)
+      {Bytes.empty, over, longest}.each do |header|
+        sealed = seal_under_header(header, message, local_provider, "x".to_slice)
+        expect_invalid_encrypt0(envelope_with_headers(header, [4_u8, 5_u8], message, sealed), local_provider)
       end
     end
 
