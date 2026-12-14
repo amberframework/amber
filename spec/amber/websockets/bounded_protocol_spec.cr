@@ -124,6 +124,44 @@ module Amber::WebSockets
       reply[0, 13].should eq Bytes[0x8a, 1, 0x70, 0x8a, 1, 0x70, 0x8a, 1, 0x70, 0x8a, 1, 0x70, 0x88]
       close_code(reply).should eq 1009
     end
+
+    context "at the boundary: one data byte remains under RFC 6455 sections 5.4 and 10.4" do
+      it "accepts the last byte across a Ping and resets the cap for the next message" do
+        frames = Bytes[
+          0x01, 0x82, 0, 0, 0, 0, 97, 98,
+          0x89, 0x81, 0, 0, 0, 0, 112,
+          0x80, 0x81, 0, 0, 0, 0, 99,
+          0x81, 0x83, 0, 0, 0, 0, 100, 101, 102,
+        ]
+        messages, reply = serve(frames, 3_u8)
+        messages.should eq ["abc", "def"]
+        reply.should eq Bytes[0x8a, 1, 112]
+      end
+    end
+
+    context "just past the boundary: a continuation declares two bytes with one left" do
+      it "closes once on the masked header before either payload byte arrives" do
+        frames = Bytes[
+          0x01, 0x82, 0, 0, 0, 0, 97, 98,
+          0x89, 0x81, 0, 0, 0, 0, 112,
+          0x80, 0x82, 0, 0, 0, 0,
+        ]
+        reply = IO::Memory.new
+        io = IO::Stapled.new(IO::Memory.new(frames), reply)
+        session = Connection.new(BoundedProtocol.new(io, 3_u8, sync_close: false))
+        list_of_messages = [] of String
+        session.on_message { |message| list_of_messages << message }
+        session.closed?.should be_false
+        session.run
+        session.closed?.should be_true
+        list_of_messages.should be_empty
+        close_code(reply.to_slice).should eq 1009_u16
+        expected = Bytes[0x8a, 1, 112, 0x88, 25, 3, 241] + "Message exceeds 3 bytes".to_slice
+        reply.to_slice.should eq expected
+        session.close
+        reply.to_slice.should eq expected
+      end
+    end
   end
 
   describe Server::Handler do

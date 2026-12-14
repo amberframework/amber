@@ -1792,6 +1792,8 @@ private class H2WSFragmentPingProbe
   include HTTP::Handler
   getter pong = Channel(String).new(1)
   getter resume = Channel(Nil).new(1)
+  property? exceeds_allowance = false
+  getter close_payload = Channel(Bytes).new(1)
 
   def call(context : HTTP::Server::Context) : Nil
     context.response.status = :ok
@@ -1805,7 +1807,17 @@ private class H2WSFragmentPingProbe
       pong.send(String.new(buffer[0, packet.size]))
       select
       when resume.receive
+        if exceeds_allowance?
+          # Only the final continuation header. A client waiting for its
+          # four payload bytes cannot send the required Close in time.
+          io.write(Bytes[0x80, 4])
+          io.flush
+          closing = protocol.receive(buffer)
+          close_payload.send(buffer[0, closing.size].dup) if closing.opcode.close? && closing.final
+          next
+        end
         protocol.send("end".to_slice, HTTP::WebSocket::Protocol::Opcode::CONTINUATION)
+        protocol.send("nextfull")
         protocol.send(Bytes[0xff, 0x00], HTTP::WebSocket::Protocol::Opcode::BINARY)
       when timeout(5_u8.seconds)
       end
@@ -2143,7 +2155,7 @@ describe Amber::HTTP2::Client::WebSocketSession do
       it "pongs while a message is pending, completes it once and switches to binary" do
         handler = H2WSFragmentPingProbe.new
         serving_h2ws(handler: handler) do |_server, port|
-          client = h2c_websocket_client(port)
+          client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 10.seconds, max_response_body_bytesize: 8_i64)
           begin
             session = client.open_websocket("/h2ws/interleave")
             completed = Channel(String).new(1)
@@ -2163,7 +2175,24 @@ describe Amber::HTTP2::Client::WebSocketSession do
             when timeout(5_u8.seconds)
               fail "the continued message did not finish"
             end
+            session.receive?.should eq "nextfull"
             session.receive?.should eq Bytes[0xff, 0x00]
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0_u8
+          ensure
+            client.close
+          end
+        end
+      end
+
+      it "keeps an empty data message available across a nonempty Pong at zero credit" do
+        frames = [Bytes[0x01, 0], Bytes[0x8a, 1, 112], Bytes[0x80, 0]]
+        handler = H2WSRawFramesHandler.new(frames, ends_after_frames: true)
+        serving_h2ws(handler: handler) do |_server, port|
+          client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 10.seconds, max_response_body_bytesize: 0_i64)
+          begin
+            session = client.open_websocket("/h2ws/raw")
+            session.receive?.should eq ""
             session.receive?.should be_nil
             settled_stream_count(client).should eq 0_u8
           ensure
@@ -2256,6 +2285,48 @@ describe Amber::HTTP2::Client::WebSocketSession do
     end
 
     context "just past the boundary: the client ends an invalid stream" do
+      it "keeps three bytes available across a Ping and rejects a four-byte continuation header" do
+        handler = H2WSFragmentPingProbe.new
+        handler.exceeds_allowance = true
+        serving_h2ws(handler: handler) do |_server, port|
+          client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 10.seconds, max_response_body_bytesize: 8_i64)
+          begin
+            session = client.open_websocket("/h2ws/interleave")
+            handler.resume.send(nil)
+            completed = Channel(Nil).new(1)
+            spawn do
+              select
+              when completed.receive
+              when timeout(10_u8.seconds)
+                session.abort
+              end
+            end
+            error = begin
+              expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+            ensure
+              completed.send(nil)
+            end
+            error.message.should eq "The server sent a message over max_message_bytesize (8 bytes) on stream #{session.stream_id}"
+            select
+            when pong = handler.pong.receive
+              pong.should eq "between"
+            when timeout(5_u8.seconds)
+              fail "missing interleaved Pong"
+            end
+            select
+            when payload = handler.close_payload.receive
+              payload.should eq Bytes[3, 241]
+            when timeout(5_u8.seconds)
+              fail "missing 1009 close"
+            end
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0_u8
+          ensure
+            client.close
+          end
+        end
+      end
+
       it "rejects a continuation header before waiting for the excess payload" do
         frames = [Bytes[0x01, 2, 97, 98], Bytes[0x80, 2]]
         close_code_after_protocol_error(frames, 3_i64, :size).should eq 1009
