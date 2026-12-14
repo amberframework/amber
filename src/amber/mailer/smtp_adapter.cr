@@ -64,7 +64,14 @@ module Amber::Mailer
     # reading one line stops at this many bytes.
     REPLY_LINE_MAX_BYTES = 4096
     # The most lines read for one reply.
-    REPLY_MAX_LINES = 256
+    REPLY_MAX_LINES = 256_u16
+    # RFC 4954 section 4: one AUTH line, CRLF included, is at most this many bytes.
+    private AUTH_LINE_MAX_BYTES = 12_288_u16
+    # The longest Base64 text that fits on that line before its CRLF.
+    private AUTH_ENCODED_MAX_BYTES = AUTH_LINE_MAX_BYTES - 2_u16
+    # Base64 writes complete four-byte groups for every three input bytes,
+    # so this is the longest username or password that fits (9,213 bytes).
+    private AUTH_INPUT_MAX_BYTES = AUTH_ENCODED_MAX_BYTES // 4_u16 * 3_u16
 
     def initialize(
       @host : String = "localhost",
@@ -229,17 +236,17 @@ module Amber::Mailer
       {% end %}
     end
 
-    # RFC 4954 section 4. The 12,288-byte buffer includes CRLF. Base64
-    # uses complete four-byte groups, leaving room for 9,213 input bytes.
+    # Raises `InvalidEmailError` when *value*, Base64-encoded, would not fit
+    # on one AUTH line (`AUTH_INPUT_MAX_BYTES`, RFC 4954 section 4).
     private def check_auth_line_size(value : String?, field : String) : Nil
-      return unless value && value.bytesize > 9213_u16
-      raise InvalidEmailError.new("SMTP #{field} exceeds the 12286-byte encoded line limit")
+      return unless value && value.bytesize > AUTH_INPUT_MAX_BYTES.to_i32
+      raise InvalidEmailError.new("SMTP #{field} exceeds the #{AUTH_ENCODED_MAX_BYTES}-byte encoded line limit")
     end
 
     # Sends a command to the SMTP server and reads the response.
     #
     # Raises `SMTPError` if the response code does not match the expected code.
-    private def send_command(io : IO, command : String, expected_code : Int32) : String
+    private def send_command(io : IO, command : String, expected_code : UInt16) : String
       io << command << "\r\n"
       io.flush
       read_response(io, expected_code: expected_code)
@@ -254,10 +261,12 @@ module Amber::Mailer
     #
     # Raises `SMTPError` when the server closes the connection, sends a line
     # that is not a reply line or is longer than `REPLY_LINE_MAX_BYTES`,
-    # sends more than `REPLY_MAX_LINES` lines, or
-    # replies with a code other than *expected_code*. A server that stops
-    # answering raises `IO::TimeoutError` after `read_timeout`.
-    private def read_response(io : IO, expected_code : Int32) : String
+    # sends a code outside 200 to 559 or with a second digit above 5,
+    # changes the code between the lines of one reply, sends more than
+    # `REPLY_MAX_LINES` lines, or replies with a code other than
+    # *expected_code*. A server that stops answering raises
+    # `IO::TimeoutError` after `read_timeout`.
+    private def read_response(io : IO, expected_code : UInt16) : String
       response_code : UInt16? = nil
       response = String.build do |buffer|
         line_count = 0_u16
