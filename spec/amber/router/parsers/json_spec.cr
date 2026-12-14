@@ -53,6 +53,23 @@ describe Amber::Router::Parsers::JSON do
       parser.parse_request_body("0")["value"].as_i.should eq 0
     end
 
+    it "writes number and container fields as JSON::Any writes them, as before the typed reader" do
+      body = %({"price":1.50,"hundred":1e2,"zero":-0,"list":[1.50,{"n":1e2}],"text":"\\u0041"})
+      params = Amber::Router::Parsers::JSON.parse(HTTP::Request.new("POST", "/", nil, body))
+      params.should eq({
+        "_json"   => body,
+        "price"   => "1.5",
+        "hundred" => "100.0",
+        "zero"    => "0",
+        "list"    => %([1.5,{"n":100.0}]),
+        "text"    => "A",
+      })
+
+      {"123", "[1.50]", %("abc")}.each do |root|
+        Amber::Router::Parsers::JSON.parse(HTTP::Request.new("POST", "/", nil, root)).should eq({"_json" => root})
+      end
+    end
+
     context "at the boundary: 512 nested arrays inside an object" do
       it "parses the field on both paths" do
         field = "[" * 512 + "1" + "]" * 512
