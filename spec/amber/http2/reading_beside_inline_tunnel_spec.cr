@@ -470,8 +470,14 @@ describe Amber::HTTP2::ServeConnection do
             reads_before = socket.list_of_reads.size.to_u32
             retained = connection.@read_buffer.@bytes
             retained.size.should eq Amber::HTTP2::ReadBuffer::SMALL_BYTESIZE
-            client.close
+            # Send FIN and keep reading the server's final frames. A full
+            # close with unread frames can reset TCP before the writer
+            # reaches its lingering half-close on Linux.
+            peer = client.@io.as?(TCPSocket) || fail "expected an h2c TCP peer"
+            client.closes_when_server_closes = false
+            peer.close_write
             receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", 1.second)
+            client.wait_until_closed(1.second).should be_true
             beside_tunnel_eventually(1.second) { reader_fiber.dead? && socket.closed? }.should be_true
             connection.@lock.synchronize { connection.@has_read_to_end }.should be_true
             connection.@lock.synchronize { connection.@stream_served_inline }.should be_nil
