@@ -51,13 +51,22 @@ module Amber::Router::Parsers::Multipart
         when "name"              then field = text
         when "filename"          then @filename = text
         when "size"              then @size = text.to_u64
-        when "creation-date"     then @creation_time = HTTP.parse_time(text)
-        when "modification-date" then @modification_time = HTTP.parse_time(text)
-        when "read-date"         then @read_time = HTTP.parse_time(text)
+        when "creation-date"     then @creation_time = parse_optional_date(text)
+        when "modification-date" then @modification_time = parse_optional_date(text)
+        when "read-date"         then @read_time = parse_optional_date(text)
         end
       end
       raise HTTP::FormData::Error.new("Invalid Content-Disposition: no name field") unless field
       @name = field
+    end
+
+    # RFC 2183 section 2 dates are optional. A date that does not parse,
+    # including one with an out-of-range field such as hour 25 (which
+    # `Time` refuses with ArgumentError), leaves only that date unset.
+    private def parse_optional_date(text : String) : Time?
+      HTTP.parse_time(text)
+    rescue ArgumentError
+      nil
     end
 
     # A quoted pair consumes exactly one following byte. Only a semicolon

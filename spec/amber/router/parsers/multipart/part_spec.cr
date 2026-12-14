@@ -151,6 +151,14 @@ module Amber::Router::Parsers::Multipart
           part.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
           part.read_time.should be_nil
         end
+
+        it "leaves only a date with an out-of-range hour unset" do
+          value = %q(form-data; name=doc; creation-date="Sun, 06 Nov 1994 25:15:37 +0530"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
+          part = Part.new(HTTP::Headers{"Content-Disposition" => value}, IO::Memory.new)
+          part.creation_time.should be_nil
+          part.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
+          part.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+        end
       end
     end
   end
