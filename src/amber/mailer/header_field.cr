@@ -28,6 +28,8 @@ module Amber::Mailer
     private ENCODED_WORD_PREFIX     = "=?UTF-8?B?"
     private ENCODED_WORD_SUFFIX     = "?="
     private ENCODED_WORD_MAX_LENGTH = 75
+    # RFC 2047 section 2 counts the field name and continuation whitespace too.
+    private ENCODED_LINE_MAX_LENGTH = 76_u8
     # The bytes of text one encoded word has room for.
     private ENCODED_WORD_TEXT_BYTES = (ENCODED_WORD_MAX_LENGTH - ENCODED_WORD_PREFIX.size - ENCODED_WORD_SUFFIX.size) // 4 * 3
 
@@ -95,15 +97,32 @@ module Amber::Mailer
         end
       end
       if value.ascii_only? && value.split(' ').all? { |word| word.size <= LINE_MAX_LENGTH - name.size - 2 }
-        return folded_line(name, value.split(' '), " ")
+        return folded_line(name, value.split(' '))
       end
-      folded_line(name, list_of_encoded_words(value), " ")
+      folded_line(name, list_of_encoded_words(value), encoded: true)
     end
 
     # One header line, `Name: mailbox, mailbox`, ending in CRLF and folded
-    # between mailboxes.
+    # between mailboxes and between encoded words in display names.
+    #
+    # Raises `InvalidEmailError` when a written line would exceed
+    # `LINE_MAX_LENGTH` (998) characters.
     def self.address_line(name : String, list_of_mailboxes : Array(Mailbox)) : String
-      field = folded_line(name, list_of_mailboxes.map(&.to_header), ", ")
+      list_of_parts = [] of String
+      has_encoded_words = false
+      list_of_mailboxes.each_with_index do |mailbox, index|
+        part = mailbox.to_header
+        part = "#{part}," if index + 1 < list_of_mailboxes.size
+        display_name = mailbox.display_name
+        if display_name && !display_name.ascii_only?
+          # Only generated encoded words have safe spaces inside the phrase.
+          has_encoded_words = true
+          part.split(' ') { |word| list_of_parts << word }
+        else
+          list_of_parts << part
+        end
+      end
+      field = folded_line(name, list_of_parts, encoded: has_encoded_words)
       # Check the written form because folding can leave a comma on the
       # preceding line and encoded display names can expand on the wire.
       field.each_line do |line|
@@ -135,25 +154,21 @@ module Amber::Mailer
       "#{parameter}*=UTF-8''#{URI.encode_path_segment(file_name)}"
     end
 
-    # `Name: part<separator>part...` with a line break and a space put in
-    # after a separator wherever the next part would take the line past 78
-    # characters.
-    private def self.folded_line(name : String, list_of_parts : Array(String), separator : String) : String
+    # Folds at a space, including the one after the colon when an encoded
+    # word would otherwise overrun the first physical line.
+    private def self.folded_line(name : String, list_of_parts : Array(String), *, encoded : Bool = false) : String
       String.build do |io|
         io << name << ':'
-        line_length = name.size + 1
+        limit = encoded ? ENCODED_LINE_MAX_LENGTH : LINE_PREFERRED_LENGTH.to_u8
+        line_length = name.bytesize.to_u32 + 1_u32
         list_of_parts.each_with_index do |part, index|
-          is_first = index == 0
-          joiner = is_first ? " " : separator
-          if !is_first && line_length + joiner.size + part.size > LINE_PREFERRED_LENGTH
-            io << separator.rstrip << CRLF << ' '
-            line_length = 1
-          else
-            io << joiner
-            line_length += joiner.size
+          width = part.bytesize.to_u32 + 1_u32
+          if (encoded || index > 0) && line_length + width > limit
+            io << CRLF
+            line_length = 0_u32
           end
-          io << part
-          line_length += part.size
+          io << ' ' << part
+          line_length += width
         end
         io << CRLF
       end
