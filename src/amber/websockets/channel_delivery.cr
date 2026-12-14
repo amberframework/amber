@@ -55,11 +55,11 @@ module Amber::WebSockets
       end
     end
 
-    # Revalidates the routing fields returned by the adapter, which can be
-    # a different process. Application callbacks retain the original object.
-    # collar: none, Channel.on_message uses this for the active binding check in reliability_spec.cr
-    def self.published_topic(payload : JSON::Any) : String?
-      RoutingFields.decode(payload.to_json).topic
+    # Requires a topic on the adapter's response, independently of the
+    # socket's original publication. Only routing data crosses this boundary.
+    # collar: none, Channel.on_message checks the adapter response in reliability_spec.cr
+    def self.published_topic(input : String) : String
+      RoutingFields.decode(input).topic || raise KeyError.new("Missing hash key: \"topic\"")
     end
 
     # Returns the supplied event and distinguishes omission from a type error.

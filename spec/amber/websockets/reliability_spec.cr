@@ -1366,5 +1366,53 @@ module Amber
         end
       end
     end
+
+    context "just past the boundary: the adapter returns an invalid topic" do
+      wrong_type = "TypeCastError: WebSocket topic must be a string"
+      {
+        { %({"event":"message"}), %(KeyError: Missing hash key: "topic") },
+        { %({"topic":null}), wrong_type },
+        { %({"topic":17}), wrong_type },
+        { %({"topic":["ws_chat:1"]}), wrong_type },
+        { %({"topic":{"nested":"ws_chat:1"}}), wrong_type },
+        {"[]", "Amber::WebSockets::Decoders::DecoderError: Failed to decode JSON message: expected an object"},
+      }.each do |input, reason|
+        it "refuses #{input} once and delivers the next publication on the same listener" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          adapter = WebSockets::InlineDeliveryAdapter.new
+          socket = WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = adapter
+            socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+            message = %({"event":"message","topic":"ws_chat:1"})
+            socket.on_text_bytes(message.to_slice)
+            socket.list_of_events.should eq ["ws_chat"]
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+
+            # Publish directly so socket ingress cannot reject the fixture first.
+            decoder = WebSockets::Decoders::JsonDecoder.new
+            ::Log.capture("*", :warn) do |logs|
+              adapter.publish("ws_chat", socket.id, decoder.decode(input))
+              logs.next(:warn, "Rejected WebSocket adapter message: #{reason}")
+              logs.empty
+            end
+            socket.list_of_events.should eq ["ws_chat"]
+            socket.list_of_hook_errors.should be_empty
+            socket.subscribed_to_topic?("ws_chat:1").should be_true
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+
+            adapter.publish("ws_chat", socket.id, decoder.decode(message))
+            socket.list_of_events.should eq ["ws_chat", "ws_chat"]
+            socket.list_of_hook_errors.should be_empty
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+      end
+    end
   end
 end

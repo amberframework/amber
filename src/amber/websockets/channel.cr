@@ -151,7 +151,14 @@ module Amber
         if client_socket = ClientSockets.client_sockets[client_socket_id]?
           # Create a temporary channel instance to handle the message
           channel = new(topic_path)
-          channel.remember_received_message(message)
+          # Until the adapter supplies a valid topic, no application binding
+          # owns the failure. End only this delivery and keep the listener.
+          begin
+            channel.remember_received_message(message)
+          rescue error : Decoders::DecoderError | KeyError | TypeCastError
+            Log.warn { "Rejected WebSocket adapter message: #{error.class}: #{error.message}" }
+            return
+          end
           return unless channel.joined_by?(client_socket)
           # Only the application callback belongs to these hooks. Both
           # receive its original exception, even when on_error raises.
@@ -336,11 +343,12 @@ module Amber
       # has joined.
       # collar: none, Channel.on_message uses this for the custom token and queued delivery cases in reliability_spec.cr
       protected def remember_received_message(message : JSON::Any) : Nil
+        topic = ChannelDelivery.published_topic(message.to_json)
         received_message = message.as_h?
         return unless received_message
 
         @received_message = received_message
-        @joined_topic = ChannelDelivery.published_topic(message)
+        @joined_topic = topic
       end
 
       # Whether *message* is the very message this instance received, as
