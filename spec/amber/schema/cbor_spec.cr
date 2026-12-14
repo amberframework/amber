@@ -163,6 +163,8 @@ describe Amber::Schema::CBOR do
       end
       reader = cbor_reader("1a7fffffff".hexbytes)
       Amber::Schema::CBOR.read_typed(reader, Int32, reader.read_initial_byte, 0).should eq(Int32::MAX)
+      reader = cbor_reader("3a7fffffff".hexbytes)
+      Amber::Schema::CBOR.read_typed(reader, Int32, reader.read_initial_byte, 0).should eq(Int32::MIN)
     end
   end
 
@@ -171,6 +173,8 @@ describe Amber::Schema::CBOR do
       expect_cbor_refusal("negative integer exceeds Int64") { cbor_reader("3b8000000000000000".hexbytes).read_int }
       expect_cbor_refusal("integer exceeds Int64") { cbor_reader("1b8000000000000000".hexbytes).read_int }
       reader = cbor_reader("1a80000000".hexbytes)
+      expect_cbor_refusal("integer exceeds Int32") { Amber::Schema::CBOR.read_typed(reader, Int32, reader.read_initial_byte, 0) }
+      reader = cbor_reader("3a80000000".hexbytes)
       expect_cbor_refusal("integer exceeds Int32") { Amber::Schema::CBOR.read_typed(reader, Int32, reader.read_initial_byte, 0) }
     end
   end
