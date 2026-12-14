@@ -228,9 +228,22 @@ describe "request parameter limits, at the limit and one unit past it" do
     it "charges all three UTF-8 bytes of a replacement character" do
       edge = limits_with(&.max_value_bytes = 3)
       form_request("a=%FF", edge).form_params["a"]?.should eq "�"
-      expect_limit("max_value_bytes") { form_request("a=%FFx", edge).form_params }
+      value_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        form_request("a=%FFx", edge).form_params
+      end
+      value_error.status_code.should eq 400
+      value_error.limit_name.should eq "max_value_bytes"
+      value_error.message.should eq "Request parameters exceed the max_value_bytes limit of 3."
+
       key_edge = limits_with(&.max_key_bytes = 3)
-      expect_limit("max_key_bytes") { form_request("%FFx=a", key_edge).form_params }
+      form_request("%FF=a", key_edge).form_params["�"]?.should eq "a"
+      key_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+        form_request("%FFx=a", key_edge).form_params
+      end
+      key_error.status_code.should eq 400
+      key_error.limit_name.should eq "max_key_bytes"
+      key_error.message.should eq "Request parameters exceed the max_key_bytes limit of 3."
+
       expect_allocation_under(4_096_u64, "form replacement decoding") do
         budget_for(edge).parse_form(IO::Memory.new("a=%FF"))
       end
