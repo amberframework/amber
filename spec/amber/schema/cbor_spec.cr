@@ -117,8 +117,10 @@ describe Amber::Schema::CBOR do
 
     context "just past the boundary: infinity in a JSON number" do
       it "refuses a non-finite number while sizing" do
-        error = expect_raises(ArgumentError) { Amber::Schema::CBOR.encoded_size(JSON::Any.new(Float64::INFINITY)) }
-        error.message.should eq("CBOR cannot encode non-finite JSON numbers")
+        {Float64::NAN, Float64::INFINITY, -Float64::INFINITY}.each do |number|
+          error = expect_raises(ArgumentError) { Amber::Schema::CBOR.encoded_size(JSON::Any.new(number)) }
+          error.message.should eq("CBOR cannot encode non-finite JSON numbers")
+        end
       end
     end
   end
@@ -208,6 +210,7 @@ describe Amber::Schema::CBOR do
         count.times { |i| data[(count - i).to_s] = JSON::Any.new(true) }
         result = Amber::Schema::CBOR.decode_object(Amber::Schema::CBOR.encode(data))
         result.keys.should eq((1..count).map(&.to_s))
+        result.should eq(data)
       end
       data = {"" => JSON::Any.new(0_i64), "a" * 64 => JSON::Any.new(1_i64), "a" * 65 => JSON::Any.new(2_i64)}
       Amber::Schema::CBOR.decode_object(Amber::Schema::CBOR.encode(data)).should eq(data)
