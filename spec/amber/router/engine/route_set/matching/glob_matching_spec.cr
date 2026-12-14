@@ -58,13 +58,25 @@ describe "glob tail storage" do
     router = build
     34_u8.times do |index|
       router.add("/get/*path/w#{index}", :word)
-      next if index < 30
+      next if 0 < index < 30
       {"w0", "w#{index}", "absent"}.each do |word|
         path = "/get/keep/#{word}"
         compare_glob_matches(router, path)
         router.find_span(path).found?.should eq(word != "absent")
       end
     end
+  end
+
+  it "filters a tail by its one rule" do
+    rule = Amber::Router::ParamConstraints::NUMERIC.with_length(1)
+    router = build { add "/get/*path/r0/:number0", :number, {"number0" => rule} }
+    {"/get/keep/r0/7", "/get/keep/r0/x", "/get/keep/r0/77"}.each do |path|
+      compare_glob_matches(router, path)
+    end
+    router.find_span("/get/keep/r0/7")["path"].should eq "keep"
+    router.find_span("/get/keep/r0/7")["number0"].should eq "7"
+    router.find_span("/get/keep/r0/x").found?.should be_false
+    router.find_span("/get/keep/r0/77").found?.should be_false
   end
 
   it "agrees across the ninth filtered rule, 512 verdict bits and seventeenth remembered rule" do
