@@ -152,7 +152,14 @@ module Amber
         # Output#close has supplied the length by this point. A flush
         # reaches here before close, while the length can still be absent.
         private def ensure_headers_written : Nil
-          slot_response.prepare_connection_header
+          owner = slot_response
+          return if owner.headers_written?
+          owner.prepare_connection_header
+          # RFC 9112 §7.1. With an empty body Crystal skips unbuffered_write,
+          # so select the final chunk here while the headers are still current.
+          unless owner.commits_only_headers? || owner.discards_its_body?
+            @chunked = true if owner.headers["Transfer-Encoding"]? == "chunked"
+          end
           super
         rescue error : IO::Error
           fail_header_write(error)
@@ -195,7 +202,7 @@ module Amber
         private def check_stdlib_internals : Nil
           \{% begin %}
             \{% list_of_ivars = @type.instance_vars %}
-            \{% for expected in [{"out_buffer", "Pointer(UInt8)"}, {"buffer_size", "Int32"}, {"out_count", "Int32"}, {"io", "IO"}, {"closed", "Bool"}] %}
+            \{% for expected in [{"out_buffer", "Pointer(UInt8)"}, {"buffer_size", "Int32"}, {"out_count", "Int32"}, {"io", "IO"}, {"closed", "Bool"}, {"chunked", "Bool"}] %}
               \{% ivar = list_of_ivars.find { |var| var.name.stringify == expected[0] } %}
               \{% unless ivar && ivar.type.stringify == expected[1] %}
                 \{% raise "Amber::Server::SlotOutput needs @#{expected[0].id} : #{expected[1].id} from IO::Buffered / HTTP::Server::Response::Output, which Crystal #{Crystal::VERSION} changed; request slots cannot be built on it" %}

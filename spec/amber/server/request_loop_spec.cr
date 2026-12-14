@@ -155,7 +155,7 @@ require "log/spec"
     end
   end
 
-  # The first body chunk succeeds. Only the terminator can fail.
+  # Fails only at the terminator, including for an empty body.
   private class TerminalChunkOutput < IO::Memory
     enum Failure : UInt8
       None
@@ -1297,64 +1297,224 @@ require "log/spec"
         end
       end
 
-      {TerminalChunkOutput::Failure::None, TerminalChunkOutput::Failure::Write, TerminalChunkOutput::Failure::Flush}.each do |failure|
-        {true, false}.each do |deadlines|
-          it "finishes a chunked response with terminal failure #{failure} and deadlines #{deadlines}" do
-            input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
-            output = TerminalChunkOutput.new(failure)
-            handler = HTTP::LogHandler.new
-            pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
-            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
-            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
-            calls = 0_u8
-            before_close = ""
-            after_close = ""
-            cause_message = ""
-            error_message = ""
-            retired = false
-            handler.next = ->(context : HTTP::Server::Context) : Nil do
-              calls += 1_u8
-              response = context.response
-              if calls == 1_u8 && response.is_a?(Amber::Server::SlotResponse)
-                response.print "xy"
-                response.flush
-                before_close = output.to_s
-                begin
-                  response.close
-                rescue error : HTTP::Server::ClientError
-                  error_message = error.message || ""
-                  if cause = error.cause
-                    cause_message = cause.message || ""
+      {true, false}.each do |empty_body|
+        {TerminalChunkOutput::Failure::None, TerminalChunkOutput::Failure::Write, TerminalChunkOutput::Failure::Flush}.each do |failure|
+          {true, false}.each do |deadlines|
+            it "finishes a chunked response with empty body #{empty_body}, terminal failure #{failure} and deadlines #{deadlines}" do
+              input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+              output = TerminalChunkOutput.new(failure)
+              handler = HTTP::LogHandler.new
+              pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+              reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+              processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
+              calls = 0_u8
+              before_close = ""
+              after_close = ""
+              cause_message = ""
+              error_message = ""
+              retired = false
+              handler.next = ->(context : HTTP::Server::Context) : Nil do
+                calls += 1_u8
+                response = context.response
+                if calls == 1_u8 && response.is_a?(Amber::Server::SlotResponse)
+                  if empty_body
+                    response.headers["Transfer-Encoding"] = "chunked"
+                  else
+                    response.print "xy"
+                    response.flush
                   end
-                  retired = response.retired? && response.slot_output.retired?
+                  before_close = output.to_s
+                  begin
+                    response.close
+                  rescue error : HTTP::Server::ClientError
+                    error_message = error.message || ""
+                    if cause = error.cause
+                      cause_message = cause.message || ""
+                    end
+                    retired = response.retired? && response.slot_output.retired?
+                  end
+                  after_close = output.to_s
                 end
-                after_close = output.to_s
               end
-            end
-            pool.all_slots_free?.should be_true if pool
-            output.failed?.should be_false
-            processor.process(input, output)
-            prefix = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nxy\r\n"
-            before_close.should eq prefix
-            if failure == TerminalChunkOutput::Failure::None
+              pool.all_slots_free?.should be_true if pool
               output.failed?.should be_false
-              after_close.should eq prefix + "0\r\n\r\n"
-              output.to_s.should eq after_close + "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
-              calls.should eq 2_u8
-            else
-              failed_write = failure == TerminalChunkOutput::Failure::Write
-              output.failed?.should be_true
-              after_close.should eq prefix + (failed_write ? "0" : "0\r\n\r\n")
-              output.to_s.should eq after_close
-              error_message.should eq "Error while writing data to the client"
-              cause_message.should eq(failed_write ? "Terminal chunk write" : "Terminal chunk flush")
-              retired.should be_true
-              calls.should eq 1_u8
+              processor.process(input, output)
+              prefix = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n"
+              prefix += "2\r\nxy\r\n" unless empty_body
+              before_close.should eq(empty_body ? "" : prefix)
+              if failure == TerminalChunkOutput::Failure::None
+                output.failed?.should be_false
+                after_close.should eq prefix + "0\r\n\r\n"
+                output.to_s.should eq after_close + "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+                output.size.should be <= (empty_body ? 138_u8 : 145_u8)
+                calls.should eq 2_u8
+              else
+                failed_write = failure == TerminalChunkOutput::Failure::Write
+                output.failed?.should be_true
+                after_close.should eq prefix + (failed_write ? "0" : "0\r\n\r\n")
+                output.to_s.should eq after_close
+                error_message.should eq "Error while writing data to the client"
+                cause_message.should eq(failed_write ? "Terminal chunk write" : "Terminal chunk flush")
+                retired.should be_true
+                calls.should eq 1_u8
+              end
+              pool.all_slots_free?.should be_true if pool
+              reaper.connection_count.should eq 0
             end
-            pool.all_slots_free?.should be_true if pool
-            reaper.connection_count.should eq 0
           end
         end
+      end
+
+      {false, true}.each do |closed|
+        it "refuses an upgrade after ordinary headers with output closed #{closed}" do
+          input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+          output = IO::Memory.new
+          calls = 0_u8
+          handoffs = 0_u8
+          message = ""
+          before_upgrade = ""
+          processor = request_loop(slots) do |context|
+            calls += 1_u8
+            if calls == 1_u8
+              response = context.response
+              response.upgrade_handler.should be_nil
+              response.print "xy"
+              response.flush
+              response.close if closed
+              before_upgrade = output.to_s
+              begin
+                response.upgrade { |_io| handoffs += 1_u8 }
+              rescue error : IO::Error
+                message = error.message || ""
+              end
+              response.upgrade_handler.should be_nil
+              output.to_s.should eq before_upgrade
+            end
+          end
+          output.size.should eq 0_u8
+          processor.process(input, output)
+          prefix = "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nxy\r\n"
+          before_upgrade.should eq(closed ? prefix + "0\r\n\r\n" : prefix)
+          message.should eq "Headers already sent"
+          calls.should eq 2_u8
+          handoffs.should eq 0_u8
+          output.to_s.should eq prefix + "0\r\n\r\nHTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      it "preserves the first ordinary upgrade owner and writes one status" do
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nnext")
+        output = IO::Memory.new
+        first_calls = 0_u8
+        second_calls = 0_u8
+        received = ""
+        message = ""
+        processor = request_loop(slots) do |context|
+          response = context.response
+          response.upgrade_handler.should be_nil
+          response.upgrade do |io|
+            first_calls += 1_u8
+            received = io.gets_to_end
+          end
+          first_owner = response.upgrade_handler
+          first_owner.should_not be_nil
+          first_calls.should eq 0_u8
+          begin
+            response.upgrade { |_io| second_calls += 1_u8 }
+          rescue error : IO::Error
+            message = error.message || ""
+          end
+          response.upgrade_handler.should eq first_owner
+        end
+        processor.process(input, output)
+        message.should eq "Headers already sent"
+        first_calls.should eq 1_u8
+        second_calls.should eq 0_u8
+        received.should eq "next"
+        output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\n\r\n"
+      end
+
+      {"HEAD", "304", "fixed"}.each do |kind|
+        it "keeps #{kind} framing when the headers contain chunked at close" do
+          method = kind == "HEAD" ? "HEAD" : "GET"
+          input = IO::Memory.new("#{method} / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+          output = IO::Memory.new
+          calls = 0_u8
+          after_close = ""
+          processor = request_loop(slots) do |context|
+            calls += 1_u8
+            if calls == 1_u8
+              response = context.response
+              if kind == "fixed"
+                response.content_length = 2_u8
+                response.print "xy"
+                response.flush
+              elsif kind == "304"
+                response.status = :not_modified
+              end
+              response.headers["Transfer-Encoding"] = "chunked"
+              response.close
+              after_close = output.to_s
+            end
+          end
+          output.size.should eq 0_u8
+          processor.process(input, output)
+          status = kind == "304" ? "304 Not Modified" : "200 OK"
+          framing = kind == "fixed" ? "Content-Length: 2\r\n\r\nxy" : "Transfer-Encoding: chunked\r\n\r\n"
+          after_close.should eq "HTTP/1.1 #{status}\r\nConnection: keep-alive\r\n#{framing}"
+          calls.should eq 2_u8
+          output.to_s.should eq after_close + "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      it "rechecks an ordinary upgrade when another writer commits under the call lock" do
+        input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+        output = IO::Memory.new
+        calls = 0_u8
+        handoffs = 0_u8
+        message = ""
+        processor = request_loop(slots) do |context|
+          calls += 1_u8
+          response = context.response
+          if calls == 1_u8 && response.is_a?(Amber::Server::SlotResponse)
+            holding = Channel(Nil).new
+            commit = Channel(Nil).new(1)
+            finished = Channel(Nil).new(1)
+            response.content_length = 2_u8
+            response.print "xy"
+            spawn(name: "ordinary response writer") do
+              response.slot_output.synchronize_calls do
+                holding.send(nil)
+                commit.receive
+                response.flush
+              end
+            ensure
+              finished.close
+            end
+            holding.receive
+            # A buffered signal lets upgrade enter the lock while the
+            # writer is waiting to flush the pending two bytes.
+            commit.send(nil)
+            begin
+              response.upgrade { |_io| handoffs += 1_u8 }
+            rescue error : IO::Error
+              message = error.message || ""
+            end
+            select
+            when finished.receive?
+            when timeout(3.seconds)
+              fail "The ordinary response writer never returned"
+            end
+            response.headers_written?.should be_true
+            response.upgrade_handler.should be_nil
+          end
+        end
+        output.size.should eq 0_u8
+        processor.process(input, output)
+        message.should eq "Headers already sent"
+        calls.should eq 2_u8
+        handoffs.should eq 0_u8
+        output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\nxyHTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
       end
 
       it "handles IO::Error while flushing" do

@@ -303,13 +303,15 @@ module Amber
         # Writes the status line and headers to the connection and sets the
         # handler `RequestLoop` hands the connection to, as one counted call
         # on the output (review 1, finding M2). Raises `IO::Error` once the
-        # response's request has finished.
+        # response starts or its request has finished.
         def upgrade(&block : IO ->) : Nil
           # Explicit close can retire the output before the response.
           # Preserve the owner error both before and inside the call lock.
           check_mutable_owner
+          check_headers
           slot_output.counted_call do
             check_mutable_owner
+            check_headers
             next if @requires_final_status && @status.informational? && !@status.switching_protocols?
             if @answers_connect
               next unless @status.success?
