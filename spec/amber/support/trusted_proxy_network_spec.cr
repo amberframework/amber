@@ -4,12 +4,12 @@ private def ip(address : String) : Socket::IPAddress
   Socket::IPAddress.new(address, 0)
 end
 
-private def expect_invalid_ipv4(entry : String) : Nil
-  Amber::Support::TrustedProxyNetwork.parse?(entry).should be_nil
-  error = expect_raises(Amber::Exceptions::ConfigurationError) do
+private def expect_invalid_ipv4(entry : String, file : String = __FILE__, line : Int32 = __LINE__) : Nil
+  Amber::Support::TrustedProxyNetwork.parse?(entry).should be_nil, file: file, line: line
+  error = expect_raises(Amber::Exceptions::ConfigurationError, file: file, line: line) do
     Amber::Support::TrustedProxyNetwork.parse(entry)
   end
-  error.message.should eq "server.trusted_proxies entry #{entry.inspect} is not an IP address or CIDR block"
+  error.message.should eq("server.trusted_proxies entry #{entry.inspect} is not an IP address or CIDR block"), file: file, line: line
 end
 
 module Amber::Support
@@ -39,10 +39,10 @@ module Amber::Support
       context "just past the boundary: IPv4 octets" do
         it "reports the exact entry for a missing, signed, padded or overflowing octet" do
           prior = TrustedProxyNetwork.parse("192.0.2.1")
-          ["", "0.0.0", "0.0.0.0.0", "0.0.0.x", "0.0.0.999999999999999999999999"].each do |entry|
+          ["", "0.0.0", "0.0.0.0.0"].each do |entry|
             expect_invalid_ipv4(entry)
           end
-          ["", "-1", "+1", "256", "010"].each do |octet|
+          ["", "-1", "+1", "256", "010", "x", "999999999999999999999999"].each do |octet|
             expect_invalid_ipv4("#{octet}.0.0.1")
             expect_invalid_ipv4("1.#{octet}.0.1")
             expect_invalid_ipv4("1.0.#{octet}.1")
