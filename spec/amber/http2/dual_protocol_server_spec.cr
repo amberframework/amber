@@ -282,6 +282,127 @@ private class HTTP2SpecController < Amber::Controller::Base
   end
 end
 
+# Keeps the exact HPACK prefix for GET / independent of the shared routes.
+private class HPACKBudgetHandler
+  include HTTP::Handler
+
+  # Answers each request that passed the decoder's work limit.
+  def call(context : HTTP::Server::Context) : Nil
+    context.response.status_code = 404
+    context.response.print "not found"
+  end
+end
+
+# A connection that closes early never signals the SETTINGS channel.
+private def wait_for_hpack_settings(client : HTTP2TestClient) : Nil
+  select
+  when client.settings_received.receive
+  when timeout(5.seconds)
+    fail "timed out waiting for the server's initial HTTP/2 SETTINGS"
+  end
+end
+
+# RFC 7541 §7.3. Raise only the list cap so the decoder can reach its work
+# limit. At the normal 16 KiB list cap it stops emitting fields first.
+private def with_hpack_budget_client(&) : Nil
+  config = http2_config { |settings| settings.max_header_list_bytes = 131_072 }
+  serving_http2(HPACKBudgetHandler.new, config) do |_server, port|
+    client = h2c_client(port)
+    begin
+      wait_for_hpack_settings(client)
+      # GET http://a/ and one literal x with incremental indexing. Entry
+      # 62 costs 1 + 2,668 + 32 = 2,701 decoded bytes. The literal's length
+      # uses the seven-bit prefix followed by 2,541 in base 128.
+      prefix = Bytes[0x82, 0x86, 0x84, 0x01, 0x01, 0x61]
+      seed = prefix + Bytes[0x40, 0x01, 0x78, 0x7f, 0xed, 0x13] + Bytes.new(2_668, 0x61_u8)
+      seed_id, _ = client.encode_request("GET", "/")
+      client.write_frame(Mica::HTTP2::HeadersFrame.new(seed_id.to_u32, seed, end_stream: true, end_headers: true))
+      client.response(seed_id).status.should eq 404
+      # The prefix costs six encoded bytes and 42 + 43 + 38 + 11 decoded
+      # bytes. 38 references cost 38 * 2,702. Together that is 102,816,
+      # exactly 100,000 + 64 * 44. Each extra index adds only 64 allowance.
+      block = prefix + Bytes.new(38, 0xbe_u8)
+      block.size.should eq 44
+      yield client, block
+    ensure
+      client.close
+    end
+  end
+end
+
+describe "Amber's RFC 7541 limits" do
+  it "accepts an empty trailing field block after a request" do
+    serving_http2(HTTP2SpecHandler.new) do |_server, port|
+      client = h2c_client(port)
+      begin
+        stream_id = client.send_request("POST", "/echo", sends_body_later: true)
+        client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, Bytes.empty, end_stream: true, end_headers: true))
+        result = client.response(stream_id)
+        result.status.should eq 200
+        result.body_text.should eq "POST "
+      ensure
+        client.close
+      end
+    end
+  end
+
+  context "at the boundary: SETTINGS_HEADER_TABLE_SIZE (RFC 7541 §4.2)" do
+    {0_u32, 65_536_u32}.each do |size|
+      it "advertises #{size} bytes on the wire" do
+        config = http2_config { |settings| settings.header_table_size = size.to_i32 }
+        config.validate!
+        Amber::HTTP2::ConnectionPolicy.limits_for(config).hpack_limits.max_table_bytes.should eq size
+        serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+          client = h2c_client(port)
+          begin
+            wait_for_hpack_settings(client)
+            setting = client.list_of_peer_settings.find { |field| field.id == Mica::HTTP2::SettingId::HeaderTableSize }
+            setting.try(&.value).should eq size
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: a table size outside the configured range" do
+    {-1, 65_537}.each do |size|
+      it "refuses #{size} bytes before opening a listener" do
+        config = http2_config { |settings| settings.header_table_size = size }
+        message = "Configuration errors:\n  - server.http2.header_table_size must be between 0 and 65536, got #{size}"
+        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+        error.message.should eq message
+      end
+    end
+  end
+
+  context "at the boundary: the last allowed indexed reference (RFC 7541 §7.3)" do
+    it "receives the handler's 404 response at the work limit" do
+      with_hpack_budget_client do |client, block|
+        stream_id, _ = client.encode_request("GET", "/")
+        client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, block, end_stream: true, end_headers: true))
+        result = client.response(stream_id)
+        result.status.should eq 404
+        result.body_text.should eq "not found"
+        client.list_of_goaways.should be_empty
+      end
+    end
+  end
+
+  context "just past the boundary: one extra indexed reference" do
+    it "receives GOAWAY ENHANCE_YOUR_CALM without an HTTP status" do
+      with_hpack_budget_client do |client, block|
+        stream_id, _ = client.encode_request("GET", "/")
+        client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, block + Bytes[0xbe], end_stream: true, end_headers: true))
+        client.wait_until_closed(5.seconds).should be_true
+        client.list_of_goaways.last.error_code.should eq Mica::HTTP2::ErrorCode::EnhanceYourCalm
+        client.stream(stream_id).header(":status").should be_nil
+      end
+    end
+  end
+end
+
 describe Amber::HTTP2::DualProtocolServer do
   describe "prior-knowledge h2c" do
     it "serves a GET" do
@@ -1127,116 +1248,6 @@ describe Amber::HTTP2::DualProtocolServer do
         result.header("x-stamped-by").should eq "spec pipe"
         result.body_text.should eq "controller saw 42"
         client.close
-      end
-    end
-  end
-end
-
-# A connection that closes early never signals the SETTINGS channel.
-private def wait_for_hpack_settings(client : HTTP2TestClient) : Nil
-  select
-  when client.settings_received.receive
-  when timeout(5.seconds)
-    fail "timed out waiting for the server's initial HTTP/2 SETTINGS"
-  end
-end
-
-# RFC 7541 §7.3. Raise only the list cap so the decoder can reach its work
-# limit. At the normal 16 KiB list cap it stops emitting fields first.
-private def with_hpack_budget_client(&) : Nil
-  config = http2_config { |settings| settings.max_header_list_bytes = 131_072 }
-  serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
-    client = h2c_client(port)
-    begin
-      wait_for_hpack_settings(client)
-      # GET http://a/ and one literal x with incremental indexing. Entry
-      # 62 costs 1 + 2,668 + 32 = 2,701 decoded bytes. The literal's length
-      # uses the seven-bit prefix followed by 2,541 in base 128.
-      prefix = Bytes[0x82, 0x86, 0x84, 0x01, 0x01, 0x61]
-      seed = prefix + Bytes[0x40, 0x01, 0x78, 0x7f, 0xed, 0x13] + Bytes.new(2_668, 0x61_u8)
-      seed_id, _ = client.encode_request("GET", "/")
-      client.write_frame(Mica::HTTP2::HeadersFrame.new(seed_id.to_u32, seed, end_stream: true, end_headers: true))
-      client.response(seed_id).status.should eq 404
-      # The prefix costs six encoded bytes and 42 + 43 + 38 + 11 decoded
-      # bytes. 38 references cost 38 * 2,702. Together that is 102,816,
-      # exactly 100,000 + 64 * 44. Each extra index adds only 64 allowance.
-      block = prefix + Bytes.new(38, 0xbe_u8)
-      block.size.should eq 44
-      yield client, block
-    ensure
-      client.close
-    end
-  end
-end
-
-describe "Amber's RFC 7541 limits" do
-  it "accepts an empty trailing field block after a request" do
-    serving_http2(HTTP2SpecHandler.new) do |_server, port|
-      client = h2c_client(port)
-      begin
-        stream_id = client.send_request("POST", "/echo", sends_body_later: true)
-        client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, Bytes.empty, end_stream: true, end_headers: true))
-        result = client.response(stream_id)
-        result.status.should eq 200
-        result.body_text.should eq "POST "
-      ensure
-        client.close
-      end
-    end
-  end
-
-  context "at the boundary: SETTINGS_HEADER_TABLE_SIZE (RFC 7541 §4.2)" do
-    {0_u32, 65_536_u32}.each do |size|
-      it "advertises #{size} bytes on the wire" do
-        config = http2_config { |settings| settings.header_table_size = size.to_i32 }
-        config.validate!
-        Amber::HTTP2::ConnectionPolicy.limits_for(config).hpack_limits.max_table_bytes.should eq size
-        serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
-          client = h2c_client(port)
-          begin
-            wait_for_hpack_settings(client)
-            setting = client.list_of_peer_settings.find { |field| field.id == Mica::HTTP2::SettingId::HeaderTableSize }
-            setting.try(&.value).should eq size
-          ensure
-            client.close
-          end
-        end
-      end
-    end
-  end
-
-  context "just past the boundary: a table size outside the configured range" do
-    {-1, 65_537}.each do |size|
-      it "refuses #{size} bytes before opening a listener" do
-        config = http2_config { |settings| settings.header_table_size = size }
-        message = "Configuration errors:\n  - server.http2.header_table_size must be between 0 and 65536, got #{size}"
-        error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
-        error.message.should eq message
-      end
-    end
-  end
-
-  context "at the boundary: the last allowed indexed reference (RFC 7541 §7.3)" do
-    it "receives the handler's 404 response at the work limit" do
-      with_hpack_budget_client do |client, block|
-        stream_id, _ = client.encode_request("GET", "/")
-        client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, block, end_stream: true, end_headers: true))
-        result = client.response(stream_id)
-        result.status.should eq 404
-        result.body_text.should eq "not found"
-        client.list_of_goaways.should be_empty
-      end
-    end
-  end
-
-  context "just past the boundary: one extra indexed reference" do
-    it "receives GOAWAY ENHANCE_YOUR_CALM without an HTTP status" do
-      with_hpack_budget_client do |client, block|
-        stream_id, _ = client.encode_request("GET", "/")
-        client.write_frame(Mica::HTTP2::HeadersFrame.new(stream_id.to_u32, block + Bytes[0xbe], end_stream: true, end_headers: true))
-        client.wait_until_closed(5.seconds).should be_true
-        client.list_of_goaways.last.error_code.should eq Mica::HTTP2::ErrorCode::EnhanceYourCalm
-        client.stream(stream_id).header(":status").should be_nil
       end
     end
   end
