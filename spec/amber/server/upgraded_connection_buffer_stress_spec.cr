@@ -150,8 +150,20 @@ require "http/web_socket"
     list_of_open_web_sockets.each { |web_socket| close_quietly(web_socket) }
   end
 
+  # All producers have finished. Report a failed upgrade before waiting
+  # for a writer that the failed upgrade could never start.
+  private def finish_upgrade_traffic(app : UpgradeStressApp, list_of_failures : Channel(String), deadline : Time::Instant = Time.instant + UPGRADE_STRESS_KEPT_WRITES_DEADLINE) : Nil
+    list_of_failures.close
+    collected_failures = [] of String
+    while failure = list_of_failures.receive?
+      collected_failures << failure
+    end
+    collected_failures.first(20_u8).should be_empty
+    wait_for_every_kept_write(app, deadline)
+  end
+
   # The observer may wake after the deadline for an on-time write.
-  private def wait_for_every_kept_write(app : UpgradeStressApp, deadline : Time::Instant = Time.instant + UPGRADE_STRESS_KEPT_WRITES_DEADLINE) : Nil
+  private def wait_for_every_kept_write(app : UpgradeStressApp, deadline : Time::Instant) : Nil
     loop do
       now = Time.instant
       ended, completed_at = app.kept_write_progress
@@ -191,10 +203,20 @@ require "http/web_socket"
         app.record_kept_write(refused: true, completed_at: deadline)
         wait_for_every_kept_write(app, deadline)
         app.kept_write_progress.should eq({60_000_u16, deadline})
-        expect_raises(ArgumentError, "more than 60000 kept writes") do
+        app.kept_writes_refused_count.should eq 60_000_u16
+        app.kept_writes_accepted_count.should eq 0_u16
+        error = expect_raises(ArgumentError) do
           app.record_kept_write(refused: true)
         end
+        error.message.should eq "more than 60000 kept writes"
         app.kept_write_progress.should eq({60_000_u16, deadline})
+        error = expect_raises(ArgumentError) do
+          app.record_kept_write(refused: false)
+        end
+        error.message.should eq "more than 60000 kept writes"
+        app.kept_write_progress.should eq({60_000_u16, deadline})
+        app.kept_writes_refused_count.should eq 60_000_u16
+        app.kept_writes_accepted_count.should eq 0_u16
       end
     end
 
@@ -205,24 +227,63 @@ require "http/web_socket"
         late = deadline + 1_u8.nanoseconds
         app.record_kept_write(refused: false, completed_at: late)
         app.kept_write_progress.should eq({60_000_u16, late})
-        expect_raises(Spec::AssertionFailed, "30-second wait for kept writes expired (60000 of 60000 finished, final write late)") do
+        error = expect_raises(Spec::AssertionFailed) do
           wait_for_every_kept_write(app, deadline)
         end
+        error.message.should eq "30-second wait for kept writes expired (60000 of 60000 finished, final write late)"
+      end
+
+      it "keeps the late completion when an earlier writer takes the lock last" do
+        deadline = Time.instant
+        late = deadline + 1_u8.nanoseconds
+        app = UpgradeStressApp.new
+        (UPGRADE_STRESS_ALL_KEPT_WRITES - 2_u16).times do
+          app.record_kept_write(refused: true, completed_at: deadline - 1_u8.nanoseconds)
+        end
+        app.kept_write_progress.should eq({59_998_u16, nil})
+        app.record_kept_write(refused: true, completed_at: late)
+        app.kept_write_progress.should eq({59_999_u16, nil})
+        app.kept_writes_refused_count.should eq 59_999_u16
+        app.kept_writes_accepted_count.should eq 0_u16
+        app.record_kept_write(refused: false, completed_at: deadline)
+        app.kept_write_progress.should eq({60_000_u16, late})
+        app.kept_writes_refused_count.should eq 59_999_u16
+        app.kept_writes_accepted_count.should eq 1_u16
+        error = expect_raises(Spec::AssertionFailed) do
+          wait_for_every_kept_write(app, deadline)
+        end
+        error.message.should eq "30-second wait for kept writes expired (60000 of 60000 finished, final write late)"
+        app.kept_write_progress.should eq({60_000_u16, late})
       end
 
       it "names the deadline and the missing last write" do
         deadline = Time.instant
         app = app_waiting_for_last_write(deadline)
-        expect_raises(Spec::AssertionFailed, "30-second wait for kept writes expired (59999 of 60000 finished)") do
+        error = expect_raises(Spec::AssertionFailed) do
           wait_for_every_kept_write(app, deadline)
         end
+        error.message.should eq "30-second wait for kept writes expired (59999 of 60000 finished)"
+      end
+
+      it "reports a failed upgrade before the deadline for its missing writer" do
+        app = UpgradeStressApp.new
+        list_of_failures = Channel(String).new(1_u8.to_i32)
+        list_of_failures.send("upgrade 0/0 raised IO::Error: closed")
+        error = expect_raises(Spec::AssertionFailed) do
+          finish_upgrade_traffic(app, list_of_failures, Time.instant)
+        end
+        error.message.should eq %(Expected: ["upgrade 0/0 raised IO::Error: closed"] to be empty)
+        list_of_failures.receive?.should be_nil
+        app.kept_write_progress.should eq({0_u16, nil})
       end
 
       it "reports a wait with no completed writes" do
         app = UpgradeStressApp.new
-        expect_raises(Spec::AssertionFailed, "30-second wait for kept writes expired (0 of 60000 finished)") do
-          wait_for_every_kept_write(app, Time.instant)
+        list_of_failures = Channel(String).new
+        error = expect_raises(Spec::AssertionFailed) do
+          finish_upgrade_traffic(app, list_of_failures, Time.instant)
         end
+        error.message.should eq "30-second wait for kept writes expired (0 of 60000 finished)"
       end
     end
 
@@ -260,15 +321,7 @@ require "http/web_socket"
           end
           (UPGRADE_STRESS_TRAFFIC_FIBERS + 1).times { finished.receive }
           begin
-            # The producers have finished. A failed upgrade can leave a
-            # writer missing, so report its cause before waiting for writes.
-            list_of_failures.close
-            collected_failures = [] of String
-            while failure = list_of_failures.receive?
-              collected_failures << failure
-            end
-            collected_failures.first(20_u8).should be_empty
-            wait_for_every_kept_write(app)
+            finish_upgrade_traffic(app, list_of_failures)
             GC.collect
           ensure
             server.close
