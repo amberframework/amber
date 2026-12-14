@@ -152,6 +152,24 @@ module Amber::Router::Parsers::Multipart
           part.read_time.should be_nil
         end
 
+        it "at the boundary: keeps a date with the largest zone offset, +2559" do
+          value = %q(form-data; name=doc; creation-date="Sun, 06 Nov 1994 08:49:37 +2559"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
+          part = Part.new(HTTP::Headers{"Content-Disposition" => value}, IO::Memory.new)
+          part.creation_time.should eq Time.utc(1994, 11, 5, 6, 50, 37)
+          part.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
+          part.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+        end
+
+        {"+2600", "-2500"}.each do |offset|
+          it "leaves only a date with the out-of-range zone offset #{offset} unset" do
+            value = %(form-data; name=doc; creation-date="Sun, 06 Nov 1994 08:49:37 #{offset}"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
+            part = Part.new(HTTP::Headers{"Content-Disposition" => value}, IO::Memory.new)
+            part.creation_time.should be_nil
+            part.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
+            part.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+          end
+        end
+
         it "leaves only a date with an out-of-range hour unset" do
           value = %q(form-data; name=doc; creation-date="Sun, 06 Nov 1994 25:15:37 +0530"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
           part = Part.new(HTTP::Headers{"Content-Disposition" => value}, IO::Memory.new)

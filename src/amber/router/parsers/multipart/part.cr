@@ -62,10 +62,12 @@ module Amber::Router::Parsers::Multipart
 
     # RFC 2183 section 2 dates are optional. A date that does not parse,
     # including one with an out-of-range field such as hour 25 (which
-    # `Time` refuses with ArgumentError), leaves only that date unset.
+    # `Time` refuses with ArgumentError) or a zone offset of +2600 (which
+    # `Time::Location` refuses with a Time::Error), leaves only that date
+    # unset.
     private def parse_optional_date(text : String) : Time?
       HTTP.parse_time(text)
-    rescue ArgumentError
+    rescue ArgumentError | Time::Error
       nil
     end
 
