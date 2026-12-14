@@ -16,7 +16,10 @@ module Amber::WebSockets
     end
 
     # Fails on one binding so the next membership still needs cleanup.
-    def handle_leave(client_socket) : Nil
+    def handle_leave(client_socket : ClientSocket) : Nil
+      if client_socket.is_a?(ReliabilitySocket)
+        client_socket.during_leave.call
+      end
       raise IO::Error.new("channel leave failed") if @topic_path == "ws_leave"
     end
 
@@ -48,7 +51,7 @@ module Amber::WebSockets
   # Keeps the controlled adapter's registration separate from other bindings.
   class RetryChannel < ReliabilityChannel
     # Records the original application payload separately from messages.
-    def handle_joined(client_socket, message) : Nil
+    def handle_joined(client_socket : ClientSocket, message : JSON::Any) : Nil
       if client_socket.is_a?(ReliabilitySocket)
         client_socket.list_of_joins << message.to_json
       end
@@ -69,6 +72,22 @@ module Amber::WebSockets
       get_subscribers(topic).each do |subscription|
         subscription.listener.call(sender_id, message)
       end
+    end
+  end
+
+  # Calls the installer synchronously during the first subscription.
+  class RecursiveAdapter < InlineDeliveryAdapter
+    getter attempts = 0_u8
+
+    # Checks the in-progress key while the outside installer owns the lock.
+    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+      @attempts += 1_u8
+      if attempts == 1_u8
+        register_channel_once(ReliabilityChannel, topic) do
+          super(topic, &block)
+        end
+      end
+      super(topic, &block)
     end
   end
 
@@ -193,6 +212,7 @@ module Amber::WebSockets
     getter list_of_hook_errors = [] of Exception
     getter list_of_throwing_hooks = [] of Symbol
     property during_error : Proc(Nil) = -> { nil }
+    property during_leave : Proc(Nil) = -> { nil }
 
     # Uses a custom decoder through the same socket entry point as an app.
     def self.decoder : Decoders::Decoder
@@ -414,6 +434,78 @@ module Amber
       end
 
       context "at the boundary: only a live channel binding can receive a publication" do
+        it "rejects recursive installation and delivers exactly once after retry and removal" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          adapter = Amber::WebSockets::RecursiveAdapter.new
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = adapter
+            socket.on_text_bytes(%({"event":"join","topic":"ws_chat:recursive"}).to_slice)
+            message = %({"event":"message","topic":"ws_chat:recursive"}).to_slice
+            socket.on_text_bytes(message)
+            adapter.attempts.should eq 1_u8
+            adapter.subscriber_count("ws_chat").should eq 0_u8
+            socket.list_of_hook_errors.size.should eq 2_u8
+            failure = socket.list_of_hook_errors.first
+            failure.should be_a(IO::Error)
+            failure.message.should eq "WebSocket listener installation already in progress for ws_chat"
+            socket.list_of_hook_errors.last.should be failure
+            socket.list_of_events.clear
+            socket.on_text_bytes(message)
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+            socket.list_of_events.should eq ["ws_chat"]
+            adapter.unsubscribe("ws_chat")
+            adapter.subscriber_count("ws_chat").should eq 0_u8
+            socket.on_text_bytes(message)
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+            socket.list_of_events.should eq ["ws_chat", "ws_chat"]
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+
+        {"ws_chat", "ws_leave"}.each do |path|
+          it "preserves a replacement membership created inside the #{path} leave hook" do
+            server = Amber::Server.instance
+            previous = server.adapter_based_pubsub
+            socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              server.adapter_based_pubsub = Amber::WebSockets::InlineDeliveryAdapter.new
+              topic = "#{path}:rejoin"
+              join = %({"event":"join","topic":"#{topic}"}).to_slice
+              socket.on_text_bytes(join)
+              WebSockets::Presence.has_socket?(path, socket.id).should be_true
+              WebSockets::ChannelSubscriberCounts.count(topic).should eq 1_u8
+              during = [] of Bool
+              socket.during_leave = -> {
+                during << socket.subscribed_to_topic?(topic)
+                during << WebSockets::Presence.has_socket?(path, socket.id)
+                during << (WebSockets::ChannelSubscriberCounts.count(topic) > 0_u8)
+                socket.on_text_bytes(join)
+              }
+              socket.on_text_bytes(%({"event":"leave","topic":"#{topic}"}).to_slice)
+              socket.during_leave = -> { nil }
+              during.should eq [false, false, false]
+              socket.subscribed_to_topic?(topic).should be_true
+              WebSockets::Presence.has_socket?(path, socket.id).should be_true
+              WebSockets::ChannelSubscriberCounts.count(topic).should eq 1_u8
+              socket.on_text_bytes(%({"event":"message","topic":"#{topic}"}).to_slice)
+              expected = path == "ws_leave" ? ["channel IO::Error channel leave failed", path] : [path]
+              socket.list_of_events.should eq expected
+            ensure
+              server.adapter_based_pubsub = previous
+              socket.during_leave = -> { nil }
+              socket.disconnect!
+            end
+            WebSockets::Presence.has_socket?(path, socket.id).should be_false
+            WebSockets::ChannelSubscriberCounts.count("#{path}:rejoin").should eq 0_u8
+          end
+        end
+
         it "preserves all custom decoder fields through the original join callback" do
           socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
           WebSockets::ClientSockets.add_client_socket(socket)
@@ -772,6 +864,33 @@ module Amber
       end
 
       context "just past the boundary: an incomplete message envelope" do
+        {"", "  ", "null", "[]", "true", "37", %("text")}.each do |input|
+          it "reports the exact invalid JSON root #{input.inspect} and preserves the next delivery" do
+            server = Amber::Server.instance
+            previous = server.adapter_based_pubsub
+            socket = Amber::WebSockets::AlternateSocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              server.adapter_based_pubsub = Amber::WebSockets::InlineDeliveryAdapter.new
+              socket.on_text_bytes(%({"event":"join","topic":"ws_chat:root"}).to_slice)
+              socket.on_text_bytes(input.to_slice)
+              socket.list_of_events.should eq ["message_decoding"]
+              socket.list_of_failures.size.should eq 1_u8
+              failure = socket.list_of_failures.first.should be_a(WebSockets::Decoders::DecoderError)
+              reason = input.blank? ? "empty input" : "expected an object"
+              failure.message.should eq "Failed to decode JSON message: #{reason}"
+              failure.raw_message.should eq input
+              socket.subscribed_to_topic?("ws_chat:root").should be_true
+              socket.on_text_bytes(%({"event":"message","topic":"ws_chat:root"}).to_slice)
+              socket.list_of_events.should eq ["message_decoding", "alternate"]
+              socket.list_of_failures.size.should eq 1_u8
+            ensure
+              server.adapter_based_pubsub = previous
+              socket.disconnect!
+            end
+          end
+        end
+
         it "reports malformed standard JSON once and delivers the next valid message" do
           server = Amber::Server.instance
           previous = server.adapter_based_pubsub

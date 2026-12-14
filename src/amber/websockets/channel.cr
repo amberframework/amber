@@ -127,16 +127,13 @@ module Amber
         nil
       end
 
-      # Removes presence even if the application refuses to finish leaving.
+      # Retire the original presence before a leave hook can join again.
       # One channel's error hook must allow cleanup of the next membership.
       # collar: none, SubscriptionManager invokes this on leave and disconnect (reliability_spec.cr)
       def unsubscribe_from_channel(client_socket : ClientSocket) : Nil
         invoke_callback do
-          begin
-            handle_leave(client_socket)
-          ensure
-            untrack_presence(client_socket)
-          end
+          untrack_presence(client_socket)
+          handle_leave(client_socket)
           after_leave(client_socket)
         end
       rescue ex : DeliveryFailed

@@ -21,6 +21,45 @@ module Amber
       end
 
       context "just past the boundary: installation fails before the listener exists" do
+        it "reserves the key before installation and refuses synchronous reentry" do
+          adapter = Amber::Adapters::MemoryPubSubAdapter.new
+          trace = [] of String
+          adapter.register_channel_once(Amber::WebSockets::Channel, "chat") do |pending|
+            pending.active?.should be_false
+            failure = expect_raises(IO::Error) do
+              adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "duplicate" }
+            end
+            failure.message.should eq "WebSocket listener installation already in progress for chat"
+            pending.active?.should be_false
+            trace.should be_empty
+            trace << "original"
+          end
+          adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "duplicate" }
+          trace.should eq ["original"]
+          adapter.unsubscribe("chat")
+          adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "replacement" }
+          trace.should eq ["original", "replacement"]
+        end
+
+        it "leaves a recursively installed replacement in control of the key" do
+          adapter = Amber::Adapters::MemoryPubSubAdapter.new
+          trace = [] of String
+          failure = expect_raises(IO::Error) do
+            adapter.register_channel_once(Amber::WebSockets::Channel, "chat") do |pending|
+              adapter.unsubscribe_all
+              pending.active?.should be_false
+              adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "replacement" }
+              pending.active?.should be_false
+            end
+          end
+          failure.message.should eq "WebSocket listener installation retired for chat"
+          adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "duplicate" }
+          trace.should eq ["replacement"]
+          adapter.unsubscribe_all
+          adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "retry" }
+          trace.should eq ["replacement", "retry"]
+        end
+
         it "preserves the error and installs on retry" do
           adapter = Amber::Adapters::MemoryPubSubAdapter.new
           list_of_installs = [] of String

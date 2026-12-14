@@ -12,7 +12,14 @@ module Amber::WebSockets
 
       # Converts malformed JSON into the established decoder failure.
       def self.decode(input : String) : self
-        from_json(input)
+        if input.blank?
+          raise Decoders::DecoderError.new("Failed to decode JSON message: empty input", input)
+        end
+        pull = JSON::PullParser.new(input)
+        unless pull.kind.begin_object?
+          raise Decoders::DecoderError.new("Failed to decode JSON message: expected an object", input)
+        end
+        new(pull)
       rescue error : JSON::ParseException
         raise Decoders::DecoderError.new("Failed to decode JSON message: #{error.message}", input)
       end

@@ -24,17 +24,29 @@ module Amber::WebSockets
     # A custom unsubscribe_all can delegate to unsubscribe for each path.
     @binding_lock = Mutex.new(:reentrant)
 
-    # Commits a binding only after its listener is installed. A failed
-    # subscription leaves the same binding available for the next dispatch.
+    # Reserve before calling the backend. Other fibers wait on the lock.
+    # A recursive install on the owning fiber must fail before subscribing.
     # collar: none, internal adapter entry called by Channel#adapter and tested directly in channel_bindings_spec.cr
     def register_channel_once(binding : Channel.class, path : String, & : Registration ->) : Nil
       key = {binding, path}
       @binding_lock.synchronize do
-        unless @channel_bindings.has_key?(key)
-          registration = Registration.new
+        if existing = @channel_bindings[key]?
+          return if existing.active?
+          raise IO::Error.new("WebSocket listener installation already in progress for #{path}")
+        end
+        registration = Registration.new
+        @channel_bindings[key] = registration
+        begin
           yield registration
-          @channel_bindings[key] = registration
+          current = @channel_bindings[key]?
+          unless registration.same?(current)
+            raise IO::Error.new("WebSocket listener installation retired for #{path}")
+          end
           registration.active = true
+        ensure
+          if !registration.active? && registration.same?(@channel_bindings[key]?)
+            @channel_bindings.delete(key)
+          end
         end
       end
     end
