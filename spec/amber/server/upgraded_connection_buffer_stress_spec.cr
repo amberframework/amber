@@ -158,7 +158,7 @@ require "http/web_socket"
     while failure = list_of_failures.receive?
       collected_failures << failure
     end
-    collected_failures.first(20_u8).should be_empty
+    collected_failures.should be_empty
     wait_for_every_kept_write(app, deadline)
   end
 
@@ -285,6 +285,51 @@ require "http/web_socket"
         end
         error.message.should eq "30-second wait for kept writes expired (0 of 60000 finished)"
       end
+
+      {19_u8, 20_u8}.each do |traffic_failures|
+        it "keeps the upgrade error after #{traffic_failures} traffic failures" do
+          app = UpgradeStressApp.new
+          list_of_failures = Channel(String).new(21_u8.to_i32)
+          expected = [] of String
+          traffic_failures.times do |index|
+            failure = "traffic 0/#{index} failed"
+            list_of_failures.send(failure)
+            expected << failure
+          end
+          upgrade = "upgrade 0/0 raised IO::Error: closed"
+          list_of_failures.send(upgrade)
+          expected << upgrade
+          error = expect_raises(Spec::AssertionFailed) do
+            finish_upgrade_traffic(app, list_of_failures, Time.instant)
+          end
+          error.message.should eq "Expected: #{expected.pretty_inspect} to be empty"
+          list_of_failures.receive?.should be_nil
+          app.kept_write_progress.should eq({0_u16, nil})
+        end
+      end
+    end
+
+    it "wakes an already polling observer when the final write is published" do
+      deadline = Time.instant + 5_u8.seconds
+      app = app_waiting_for_last_write(deadline)
+      events = [] of String
+      observer = spawn do
+        events << "waiting"
+        wait_for_every_kept_write(app, deadline)
+        events << "returned"
+      end
+      Fiber.yield
+      events.should eq ["waiting"]
+      observer.dead?.should be_false
+      app.kept_write_progress.should eq({59_999_u16, nil})
+      app.record_kept_write(refused: true, completed_at: deadline)
+      500_u16.times do
+        break if observer.dead?
+        sleep 10_u8.milliseconds
+      end
+      observer.dead?.should be_true
+      events.should eq ["waiting", "returned"]
+      app.kept_write_progress.should eq({60_000_u16, deadline})
     end
 
     {false, true}.each do |request_slots_on|
