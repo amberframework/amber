@@ -248,7 +248,7 @@ describe "HTTP/2 client retry and PING boundaries" do
     end
   end
 
-  {0, 3}.each do |retries|
+  {0_u8, 3_u8}.each do |retries|
     it "ends after #{retries + 1} refusals with #{retries} retries" do
       count = Atomic(UInt8).new(0_u8)
       server = HTTP2HostileServer.new do |peer, _index|
@@ -260,7 +260,7 @@ describe "HTTP/2 client retry and PING boundaries" do
       end
       client = h2c_client(server.port)
       begin
-        client.max_retries = retries
+        client.max_retries = retries.to_i
         message = "HTTP/2 stream #{1 + 2 * retries} was reset with RefusedStream"
         error = expect_raises(Amber::HTTP2::Client::StreamRefusedError, message) { client.get("/retry") }
         error.error_code.should eq H2::ErrorCode::RefusedStream

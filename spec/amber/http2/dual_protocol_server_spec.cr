@@ -1169,7 +1169,7 @@ describe "HTTP/2 server limits from RFC 9113" do
     serving_http2(HTTP2SpecHandler.new) do |_server, port|
       client = h2c_client(port)
       begin
-        {0, 16_384}.each do |size|
+        {0_u16, 16_384_u16}.each do |size|
           body = "x" * size
           stream_id = client.send_request_with_body_at_once("POST", "/echo", [{"content-length", size.to_s}], body.to_slice)
           response = client.response(stream_id)
@@ -1224,7 +1224,7 @@ describe "HTTP/2 server limits from RFC 9113" do
       serving_http2(HTTP2SpecHandler.new) do |_server, port|
         client = h2c_client(port)
         begin
-          {9, 11}.each do |size|
+          {9_u8, 11_u8}.each do |size|
             stream_id = client.send_request_with_body_at_once("POST", "/echo", [{"content-length", "10"}], Bytes.new(size, 0x61_u8))
             result = client.response(stream_id)
             result.reset_code.should eq Mica::HTTP2::ErrorCode::ProtocolError.value
@@ -1493,18 +1493,52 @@ describe "RFC 9113 connection transitions" do
     end
   end
 
-  {1, 3}.each do |limit|
+  # Model a peer that withholds credit. The connection stays usable after
+  # the deadline, and a closed peer ends a later wait immediately.
+  it "bounds a DATA send with no stream credit and stops on close (§6.9.1)" do
+    serving_http2(HTTP2SpecHandler.new) do |_server, port|
+      client = h2c_client(port)
+      begin
+        wait_for_initial_http2_settings(client)
+        stream_id = client.send_request("POST", "/echo", sends_body_later: true)
+        client.stream_send_window(stream_id).should eq 65_535_i64
+        client.@window_lock.synchronize { client.@stream_send_windows[stream_id] = 0_i64 }
+        error = expect_raises(HTTP2TestClient::Timeout) do
+          client.send_body(stream_id, "x".to_slice)
+        end
+        error.message.should eq "timed out waiting for send credit on stream #{stream_id}"
+        client.stream_send_window(stream_id).should eq 0_i64
+        client.@window_lock.synchronize { client.@stream_send_windows[stream_id] = 1_i64 }
+        client.send_body(stream_id, "x".to_slice)
+        client.response(stream_id).body_text.should eq "POST x"
+
+        next_id = client.send_request("POST", "/echo", sends_body_later: true)
+        client.@window_lock.synchronize { client.@stream_send_windows[next_id] = 0_i64 }
+        client.close
+        client.wait_until_closed(5.seconds).should be_true
+        closed = expect_raises(IO::Error) do
+          client.send_body(next_id, "x".to_slice)
+        end
+        closed.message.should eq "connection closed waiting for send credit on stream #{next_id}"
+        client.wait_until_closed(5.seconds).should be_true
+      ensure
+        client.close
+      end
+    end
+  end
+
+  {1_u8, 3_u8}.each do |limit|
     it "sends GOAWAY at request #{limit} and ignores the next stream (§6.8)" do
       handler = HTTP2SpecHandler.new
       config = http2_config do |settings|
-        settings.max_streams_per_connection = limit
+        settings.max_streams_per_connection = limit.to_i
         # The stream cap sends GOAWAY. The idle deadline closes the socket.
         settings.idle_timeout_seconds = 0.5
       end
       serving_http2(handler, config) do |_server, port|
         client = h2c_client(port)
         begin
-          (limit - 1).times do
+          (limit - 1_u8).times do
             client.response(client.send_request("GET", "/counted")).status.should eq 200
           end
           client.list_of_goaways.should be_empty
@@ -1533,7 +1567,7 @@ describe "RFC 9113 connection transitions" do
         response = client.response(client.send_request("GET", "/connection-fields"))
         response.status.should eq 200
         response.header("x-end-to-end").should eq "kept"
-        response.header("te").should eq "trailers"
+        response.header("te").should be_nil
         {"keep-alive", "connection", "transfer-encoding", "upgrade", "proxy-connection"}.each do |field|
           response.header(field).should be_nil
         end

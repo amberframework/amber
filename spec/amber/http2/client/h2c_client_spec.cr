@@ -465,6 +465,16 @@ describe Amber::HTTP2::Client do
       end
     end
 
+    context "at the boundary: the largest representable time span" do
+      it "preserves the full read deadline at construction and assignment" do
+        client = Amber::HTTP2::Client.new("localhost", read_timeout: Time::Span::MAX)
+        client.read_timeout.should eq Time::Span::MAX
+        client.read_timeout = 1.nanosecond
+        client.read_timeout = Time::Span::MAX
+        client.read_timeout.should eq Time::Span::MAX
+      end
+    end
+
     context "just past the boundary: 0.seconds" do
       it "rejects an invalid initial read_timeout" do
         expect_raises(ArgumentError, "read_timeout must be positive") do
