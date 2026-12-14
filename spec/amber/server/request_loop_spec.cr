@@ -50,6 +50,19 @@ require "log/spec"
     end
   end
 
+  # Expose retries after a failed header. All writes after the first succeed.
+  private class PartialHeaderOutput < IO::Memory
+    @has_failed = false
+
+    # Writes one byte of the status line and raises once.
+    def write(slice : Bytes) : Nil
+      return super if @has_failed || slice.empty?
+      @has_failed = true
+      super(slice[0, 1])
+      raise IO::Error.new("Partial response header")
+    end
+  end
+
   private class IOWithAddresses < IO
     property local_address : Socket::Address?
     property remote_address : Socket::Address?
@@ -499,6 +512,37 @@ require "log/spec"
         end
         logs.check(:debug, "Error while writing data to the client")
         logs.entry.exception.should be_a(IO::Error)
+      end
+
+      {HTTP::Status::NO_CONTENT, HTTP::Status::NOT_MODIFIED}.each do |status|
+        {true, false}.each do |flush_first|
+          it "ends the connection on a partial #{status} header with flush #{flush_first}" do
+            calls = 0_u8
+            output = PartialHeaderOutput.new
+            before_commit = ""
+            processor = request_loop(slots) do |context|
+              calls += 1_u8
+              context.response.status = status
+              context.response.print "x"
+              before_commit = output.to_s
+              if flush_first
+                context.response.flush
+              else
+                context.response.close
+              end
+            end
+            input = IO::Memory.new("GET / HTTP/1.1\r\nHost: x\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\n\r\n")
+            output.to_s.should eq ""
+            logs = Log.capture("http.server") do
+              processor.process(input, output)
+            end
+            before_commit.should eq ""
+            output.to_s.should eq "H"
+            calls.should eq 1_u8
+            logs.check(:debug, "Error while writing data to the client")
+            logs.entry.exception.should be_a(IO::Error)
+          end
+        end
       end
 
       it "handles IO::Error while flushing" do

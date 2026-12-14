@@ -169,6 +169,7 @@ require "../../support/fragmented_request"
               calls += 1_u8
               context.request.resource.should eq target
               context.request.headers["Host"].should eq target
+              context.response.upgrade { |_io| }
             end
             calls.should eq 1_u8
             bytes.should start_with "HTTP/1.1 200 OK\r\n"
@@ -341,9 +342,16 @@ require "../../support/fragmented_request"
         {"GET //relative.test:90/path", "GET /?url=http://other.test", "OPTIONS *", "CONNECT x:80"}.each do |line|
           raw = "#{line} HTTP/1.1\r\nHost: x:80 \t\r\n\r\n"
           authority = ""
-          bytes = serve_request(raw) { |context| authority = context.request.headers["Host"] }
+          bytes = serve_request(raw) do |context|
+            authority = context.request.headers["Host"]
+            context.response.upgrade { |_io| } if line == "CONNECT x:80"
+          end
           authority.should eq "x:80"
-          bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+          if line == "CONNECT x:80"
+            bytes.should eq "HTTP/1.1 200 OK\r\n\r\n"
+          else
+            bytes.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+          end
         end
       end
 
@@ -1338,6 +1346,97 @@ require "../../support/fragmented_request"
             end
           end
         end
+      end
+    end
+
+    context "RFC 9112 §6.3 bodyless status before HTTP/1.1 chunk framing" do
+      { {HTTP::Status::CONTINUE, "100 Continue"}, {HTTP::Status::NO_CONTENT, "204 No Content"}, {HTTP::Status::NOT_MODIFIED, "304 Not Modified"} }.each do |status, line|
+        {"", "Content-Length", "Transfer-Encoding"}.each do |field|
+          {"", "x"}.each do |body|
+            {true, false}.each do |flush_first|
+              it "writes only the HTTP/1.1 headers for #{line} with #{field} and body #{body.inspect} and flush #{flush_first}" do
+                output = IO::Memory.new
+                source = Amber::Server::RequestSlotSource.new(nil, 4096)
+                response = Amber::Server::SlotResponse.new(output, source)
+                response.status = status
+                value = field == "Content-Length" ? "1" : "chunked"
+                response.headers[field] = value unless field.empty?
+                response.print body
+                response.headers_written?.should be_false
+                output.to_s.should eq ""
+                metadata = status.not_modified? && !field.empty? ? "#{field}: #{value}\r\n" : ""
+                headers = "HTTP/1.1 #{line}\r\n#{metadata}\r\n"
+                response.flush if flush_first
+                committed = flush_first && body == "x"
+                response.headers_written?.should eq committed
+                output.to_s.should eq(committed ? headers : "")
+                response.close
+                response.headers_written?.should be_true
+                output.to_s.should eq headers
+              end
+            end
+          end
+        end
+      end
+    end
+
+    context "RFC 9112 §6.3 CONNECT ownership" do
+      {true, false}.each do |direct|
+        it "hands off a successful CONNECT exactly once with direct upgrade #{direct}" do
+          calls = 0_u8
+          handoffs = 0_u8
+          received = ""
+          first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
+          handler = ->(io : IO) do
+            handoffs += 1_u8
+            received = io.gets_to_end
+            nil
+          end
+          bytes = serve_request(first + NEXT_REQUEST) do |context|
+            calls += 1_u8
+            context.response.headers["Content-Length"] = "1"
+            context.response.headers["Transfer-Encoding"] = "chunked"
+            if direct
+              context.response.upgrade(&handler)
+            else
+              context.response.upgrade_handler = handler
+            end
+            context.response.print "x"
+            context.response.flush
+          end
+          calls.should eq 1_u8
+          handoffs.should eq 1_u8
+          received.should eq NEXT_REQUEST
+          bytes.should eq "HTTP/1.1 200 OK\r\n\r\n"
+        end
+      end
+
+      {true, false}.each do |flush_first|
+        it "closes a CONNECT without a handoff on explicit flush #{flush_first}" do
+          calls = 0_u8
+          first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
+          bytes = serve_request(first + NEXT_REQUEST) do |context|
+            calls += 1_u8
+            context.response.print "x"
+            context.response.flush if flush_first
+          end
+          calls.should eq 1_u8
+          bytes.should eq "HTTP/1.1 501 Not Implemented\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+        end
+      end
+
+      it "keeps a declined CONNECT in HTTP with an ordinary framed response" do
+        first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\n\r\n"
+        calls = 0_u8
+        bytes = serve_request(first + NEXT_REQUEST) do |context|
+          calls += 1_u8
+          if calls == 1_u8
+            context.response.status = :forbidden
+            context.response.print "x"
+          end
+        end
+        calls.should eq 2_u8
+        bytes.should eq "HTTP/1.1 403 Forbidden\r\nConnection: keep-alive\r\nContent-Length: 1\r\n\r\nxHTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
       end
     end
   end

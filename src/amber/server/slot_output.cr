@@ -110,8 +110,7 @@ module Amber
         # Commit the headers before dropping a body, ahead of chunk framing.
         private def unbuffered_write(slice : Bytes) : Nil
           return if slice.empty?
-          status = slot_response.status
-          if status.not_modified? || status.no_content? || status.informational?
+          if slot_response.commits_only_headers?
             ensure_headers_written
             return
           end
@@ -123,6 +122,12 @@ module Amber
         private def ensure_headers_written : Nil
           slot_response.prepare_connection_header
           super
+        rescue error : IO::Error
+          # A partial status line cannot be retried or replaced with a 500.
+          # Output#close can reach this point before unbuffered_write.
+          slot_response.close_after_response
+          unbuffered_close
+          raise HTTP::Server::ClientError.new("Error while writing data to the client", error)
         end
 
         private def bind_lease : {RequestSlotLease, UInt64}

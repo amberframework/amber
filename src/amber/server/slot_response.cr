@@ -31,6 +31,15 @@ module Amber
         # response headers or changes them after a flush.
         getter? closes_connection = false
 
+        @answers_connect = false
+        @connect_finished = false
+
+        # Returns whether writing a content byte should commit headers only.
+        def commits_only_headers? : Bool
+          @status.informational? || @status.no_content? || @status.not_modified? ||
+            @connect_finished || (@answers_connect && @status.success?)
+        end
+
         # Marks this response as the last one on the connection.
         def close_after_response : Nil
           @closes_connection = true
@@ -38,6 +47,7 @@ module Amber
 
         # Applies the client's persistence options before the handler runs.
         def apply_request_connection(request : HTTP::Request) : Nil
+          @answers_connect = request.request_line_method == "CONNECT"
           if keeps_alive?(request.version, request.headers)
             @headers["Connection"] = "keep-alive"
           else
@@ -49,7 +59,16 @@ module Amber
         # On a buffered close Output computes the length. On an earlier
         # write, an HTTP/1.0 body without a declared length needs EOF.
         def prepare_connection_header : Nil
-          return if headers_written? || @status.switching_protocols?
+          return if headers_written?
+          if @answers_connect
+            if @status.success?
+              prepare_connect(!@upgrade_handler.nil?)
+              return
+            end
+            @upgrade_handler = nil
+          end
+          remove_prohibited_framing
+          return if @status.switching_protocols?
           forced = closes_connection? || @source.http1_closing? || close_delimited?
           return if !forced && keeps_alive?(@version, @headers)
 
@@ -59,6 +78,33 @@ module Amber
           @headers.delete("Keep-Alive")
           return if !forced && announces_close?
           @headers["Connection"] = final_connection_options
+        end
+
+        # RFC 9110 §8.6 and RFC 9112 §6.1 permit representation metadata
+        # on HEAD and 304 but forbid both fields on 1xx and 204.
+        private def remove_prohibited_framing : Nil
+          return unless @status.informational? || @status.no_content?
+          @headers.delete("Content-Length")
+          @headers.delete("Transfer-Encoding")
+        end
+
+        # RFC 9112 §6.3 item 2. Once CONNECT succeeds the next byte belongs
+        # to the new owner. Without an owner, end HTTP with an empty refusal.
+        private def prepare_connect(has_handoff : Bool) : Nil
+          @connect_finished = true
+          close_after_response
+          if has_handoff
+            @headers.delete("Connection")
+            @headers.delete("Keep-Alive")
+            @headers.delete("Content-Length")
+            @headers.delete("Transfer-Encoding")
+          else
+            @status = HTTP::Status::NOT_IMPLEMENTED
+            @status_message = nil
+            @headers.clear
+            @headers["Connection"] = "close"
+            @headers["Content-Length"] = "0"
+          end
         end
 
         # Leave the handler's explicit close list intact when it alone
@@ -197,6 +243,13 @@ module Amber
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
           slot_output.counted_call do
             raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+            if @answers_connect
+              raise IO::Error.new("CONNECT headers already sent") if headers_written?
+              next unless @status.success?
+              prepare_connect(true)
+            else
+              remove_prohibited_framing
+            end
             super(&block)
           end
         end
@@ -207,6 +260,7 @@ module Amber
         # handler set after that read is never used.
         def upgrade_handler=(handler : (IO ->)?) : (IO ->)?
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+          raise IO::Error.new("CONNECT headers already sent") if @answers_connect && headers_written?
           super
         end
 
