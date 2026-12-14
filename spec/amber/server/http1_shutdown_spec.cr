@@ -322,7 +322,7 @@ require "../../spec_helper"
     end
 
     {true, false}.each do |expire|
-      it "interrupts a blocked upgrade drain on #{expire ? "expiration" : "shutdown"} before the callback" do
+      it "interrupts a blocked upgrade drain before the callback (expire: #{expire})" do
         listener = TCPServer.new("127.0.0.1", 0)
         peer = TCPSocket.new("127.0.0.1", listener.local_address.port)
         socket = listener.accept? || raise "Expected an upgrade connection"

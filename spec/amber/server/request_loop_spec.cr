@@ -107,6 +107,51 @@ require "log/spec"
     end
   end
 
+  # Fails after the kernel accepts one byte. A later write can succeed
+  # unless the HTTP processor has shut down this socket's write half.
+  private class FirstWriteFailsSocket < TCPSocket
+    getter? failed = false
+
+    private def unbuffered_write(slice : Bytes) : Nil
+      return super if @failed || slice.empty?
+      @failed = true
+      super(slice[0, 1])
+      raise IO::Error.new("Buffered transport failed after H")
+    end
+  end
+
+  # Exercises Crystal's normal handle_client ensure and transport close.
+  private class ClosingHTTPServer < HTTP::Server
+    def initialize(handler : HTTP::LogHandler, processor : HTTP::Server::RequestProcessor)
+      super(handler)
+      @processor = processor
+    end
+
+    # Serves the already connected transport synchronously.
+    def serve_transport(io : IO) : Nil
+      handle_client(io)
+    end
+  end
+
+  # Yields inside the first write, while headers_written? is still false.
+  private class FirstHeaderByteOutput < IO::Memory
+    @started = false
+    @on_first_byte : Proc(Nil) = -> { nil }
+
+    # Installs the observation before dispatch.
+    def observe(&@on_first_byte : ->) : Nil
+    end
+
+    # Records the first byte separately from the rest of the status line.
+    def write(slice : Bytes) : Nil
+      return super if @started || slice.empty?
+      @started = true
+      super(slice[0, 1])
+      @on_first_byte.call
+      super(slice + 1)
+    end
+  end
+
   private class IOWithAddresses < IO
     property local_address : Socket::Address?
     property remote_address : Socket::Address?
@@ -826,6 +871,119 @@ require "log/spec"
             reaper.connection_count.should eq 0
             pool.all_slots_free?.should be_true if pool
           end
+        end
+      end
+
+      {true, false}.each do |deadlines|
+        {true, false}.each do |caught|
+          it "keeps the accepted prefix through server close with deadlines #{deadlines} and rescue #{caught}" do
+            listener = TCPServer.new("127.0.0.1", 0)
+            transport = FirstWriteFailsSocket.new("127.0.0.1", listener.local_address.port)
+            peer = listener.accept? || raise "Expected a loopback connection"
+            peer.read_timeout = 3.seconds
+            handler = HTTP::LogHandler.new
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            pool = slots ? Amber::Server::RequestSlotPool.new(1, 4096) : nil
+            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper, pool) : Amber::Server::RequestLoop.new(handler, pool)
+            server = ClosingHTTPServer.new(handler, processor)
+            calls = 0_u8
+            failure = ""
+            handler.next = ->(context : HTTP::Server::Context) : Nil do
+              calls += 1_u8
+              context.response.print "body"
+              begin
+                context.response.flush
+              rescue error : HTTP::Server::ClientError
+                if cause = error.cause
+                  failure = cause.message || ""
+                end
+                raise error unless caught
+              end
+            end
+            begin
+              transport.failed?.should be_false
+              reaper.connection_count.should eq 0
+              peer << "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+              peer.flush
+              server.serve_transport(transport)
+              calls.should eq 1_u8
+              failure.should eq "Buffered transport failed after H"
+              transport.failed?.should be_true
+              transport.closed?.should be_true
+              peer.gets_to_end.should eq "H"
+              reaper.connection_count.should eq 0
+              pool.all_slots_free?.should be_true if pool
+            ensure
+              peer.close
+              transport.close unless transport.closed?
+              listener.close
+            end
+          end
+        end
+      end
+
+      {true, false}.each do |direct|
+        it "locks the 101 owner at the first status byte with direct upgrade #{direct}" do
+          first = "GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+          input = IO::Memory.new(first + "next")
+          output = FirstHeaderByteOutput.new
+          handoffs = 0_u8
+          replacements = 0_u8
+          prefix = ""
+          received = ""
+          reset_error = ""
+          direct_error = ""
+          setter_error = ""
+          owner = ->(io : IO) do
+            handoffs += 1_u8
+            received = io.gets_to_end
+            nil
+          end
+          replacement = ->(_io : IO) do
+            replacements += 1_u8
+            nil
+          end
+          processor = request_loop(slots) do |context|
+            response = context.response
+            response.status = :switching_protocols
+            response.headers["Connection"] = "Upgrade"
+            response.headers["Upgrade"] = "sample"
+            output.observe do
+              prefix = output.to_s
+              begin
+                response.reset
+              rescue error : IO::Error
+                reset_error = error.message || ""
+              end
+              begin
+                response.upgrade(&replacement)
+              rescue error : IO::Error
+                direct_error = error.message || ""
+              end
+              begin
+                response.upgrade_handler = replacement
+              rescue error : IO::Error
+                setter_error = error.message || ""
+              end
+            end
+            if direct
+              response.upgrade(&owner)
+            else
+              response.upgrade_handler = owner
+              response.print "x"
+              response.flush
+            end
+          end
+          output.to_s.should eq ""
+          processor.process(input, output)
+          prefix.should eq "H"
+          reset_error.should eq "Headers already sent"
+          direct_error.should eq "Headers already sent"
+          setter_error.should eq "Headers already sent"
+          handoffs.should eq 1_u8
+          replacements.should eq 0_u8
+          received.should eq "next"
+          output.to_s.should eq "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
         end
       end
 

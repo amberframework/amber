@@ -169,6 +169,7 @@ module Amber
                   return
                 ensure
                   closed_cleanly = close_output(response, request_body)
+                  stop_failed_write(io) unless closed_cleanly
                 end
 
                 # Capture the handler before the response retires. A handler
@@ -186,7 +187,7 @@ module Amber
                 # bytes after this response: no further request and no
                 # upgrade on this connection (design S5a).
                 return unless closed_cleanly && released_cleanly
-                io.flush
+                flush_transport(io)
 
                 # A body whose read failed may have stopped anywhere in its
                 # framing: no further request and no upgrade on this
@@ -260,6 +261,7 @@ module Amber
             end
           rescue error : HTTP::Server::ClientError
             # Generated refusals write before the handler rescue is active.
+            stop_failed_write(io)
             Log.debug(exception: error.cause) { error.message }
           rescue IO::Error
             # IO-related error, nothing to do
@@ -284,9 +286,38 @@ module Amber
             body.expects_continue = false
           end
           unless connect
-            io << "HTTP/1.1 100 Continue\r\n\r\n"
-            io.flush
+            flush_transport(io, send_continue: true)
           end
+        end
+
+        private def flush_transport(io : IO, *, send_continue : Bool = false) : Nil
+          io << "HTTP/1.1 100 Continue\r\n\r\n" if send_continue
+          io.flush
+        rescue error : IO::Error
+          stop_failed_write(io)
+          raise error
+        end
+
+        # The server closes the buffered transport after process returns.
+        # A failed flush retains pending bytes. Shut down the socket write
+        # half first so close cannot send the same prefix a second time.
+        private def stop_failed_write(io : IO) : Nil
+          loop do
+            case io
+            when ConnectionWithDeadlines
+              io = io.@io
+            when HTTP2::ReplayedIO
+              io = io.io
+            when IO::Stapled
+              io = io.@writer
+            else
+              socket = TCPSocketUnder.find(io)
+              socket.close_write if socket.is_a?(::Socket)
+              return
+            end
+          end
+        rescue error : IO::Error
+          Log.debug(exception: error) { "Failed response socket is already closed" }
         end
 
         # Follow only the read side, once per connection. Crystal 1.22's

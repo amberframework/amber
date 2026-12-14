@@ -25,6 +25,8 @@ When a validated HTTP/1.1 upgrade request carries Expect with 100-continue, reso
 
 An explicit close can retire the output before the response. Check the committed owner before entering the counted call and inside its lock so the same refusal survives that interval. After a terminal failure the transport may still hold pending bytes. The request loop checks response retirement and successful output release before its last transport flush. It never retries that failed buffer.
 
+The 101 owner is fixed before the first header byte is written. A reentrant callback cannot reset that choice while the status line is in flight. Reset and owner assignment recheck the decision inside the output lock. If a transport fails during a response write, the loop shuts down the underlying socket’s write half before the server closes its buffered IO. That close may otherwise send the pending prefix again.
+
 ## Why
 A buffered response can acquire a length when the output closes. A flush can commit the same headers earlier, when only EOF can delimit the body. Crystal also resets the headers in `respond_with_status`. HTTP/1.0 requires an explicit keep-alive option. If that option disappears, the response announces close while its headers are still mutable. Remembering the decision lets the loop honor a client close across that reset and prevents a later header change from reopening a close-delimited connection.
 

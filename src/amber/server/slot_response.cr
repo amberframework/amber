@@ -34,13 +34,13 @@ module Amber
         @requires_final_status = false
         @interim_refused = false
         @answers_connect = false
-        @connect_finished = false
+        @handoff_started = false
         @handoff_canceled = false
 
         # Returns whether writing a content byte should commit headers only.
         def commits_only_headers? : Bool
           @interim_refused || @status.informational? || @status.no_content? || @status.not_modified? ||
-            @connect_finished || (@answers_connect && @status.success?)
+            @handoff_started || (@answers_connect && @status.success?)
         end
 
         # Marks this response as the last one on the connection.
@@ -96,7 +96,10 @@ module Amber
             @upgrade_handler = nil
           end
           remove_prohibited_framing
-          return if @status.switching_protocols?
+          if @status.switching_protocols?
+            @handoff_started = true
+            return
+          end
           forced = closes_connection? || @source.http1_closing? || close_delimited?
           return if !forced && keeps_alive?(@version, @headers)
 
@@ -127,7 +130,7 @@ module Amber
         # RFC 9112 §6.3 item 2. Once CONNECT succeeds the next byte belongs
         # to the new owner. Without an owner, end HTTP with an empty refusal.
         private def prepare_connect(has_handoff : Bool) : Nil
-          @connect_finished = true
+          @handoff_started = true
           close_after_response
           if has_handoff
             @headers.delete("Connection")
@@ -275,14 +278,17 @@ module Amber
         # still allow installing a callback between output close and retirement.
         private def check_mutable_owner : Nil
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
-          raise IO::Error.new("CONNECT headers already sent") if @answers_connect && (@connect_finished || headers_written?)
-          raise IO::Error.new("Headers already sent") if @interim_refused || (@status.switching_protocols? && headers_written?)
+          raise IO::Error.new("CONNECT headers already sent") if @answers_connect && (@handoff_started || headers_written?)
+          raise IO::Error.new("Headers already sent") if @interim_refused || @handoff_started
         end
 
         # Resets a pending response before its headers go on the wire.
         def reset : Nil
           check_mutable_owner
-          super
+          slot_output.synchronize_calls do
+            check_mutable_owner
+            super
+          end
         end
 
         # Writes the status line and headers to the connection and sets the
@@ -301,6 +307,8 @@ module Amber
               prepare_connect(true)
             else
               remove_prohibited_framing
+              # Reject reentrant changes even while the first write is suspended.
+              @handoff_started = true if @status.switching_protocols?
             end
             # The standard upgrade path writes directly, outside SlotOutput.
             begin
@@ -317,7 +325,10 @@ module Amber
         # handler set after that read is never used.
         def upgrade_handler=(handler : (IO ->)?) : (IO ->)?
           check_mutable_owner
-          super
+          slot_output.synchronize_calls do
+            check_mutable_owner
+            super
+          end
         end
 
         def respond_with_status(status : HTTP::Status, message : String? = nil) : Nil
