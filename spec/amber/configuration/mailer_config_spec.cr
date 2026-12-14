@@ -69,6 +69,30 @@ module Amber::Configuration
     end
 
     describe "#validate!" do
+      context "at the boundary: SMTP ports" do
+        it "accepts both legal endpoints" do
+          config = MailerConfig.new
+          config.adapter = "smtp"
+          [1, 65_535].each do |port|
+            config.smtp.port = port
+            config.validate!
+            config.smtp.port.should eq port
+          end
+        end
+      end
+
+      context "just past the boundary: SMTP ports" do
+        it "names the rejected port and the exact range" do
+          config = MailerConfig.new
+          config.adapter = "smtp"
+          [0, 65_536].each do |port|
+            config.smtp.port = port
+            failure = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+            failure.message.should eq "mailer.smtp.port must be between 1 and 65535, got #{port}"
+          end
+        end
+      end
+
       it "passes for memory adapter" do
         config = MailerConfig.new
         config.adapter = "memory"
