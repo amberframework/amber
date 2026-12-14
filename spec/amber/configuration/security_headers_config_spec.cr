@@ -192,6 +192,38 @@ module Amber::Configuration
         end
       end
 
+      context "at the boundary: a one-character extension name and escaped HTAB" do
+        it "accepts both minimum values and preserves the exact policy" do
+          config = SecurityHeadersConfig.new
+          policy = "max-age=0; x=\"\\\t\""
+          config.strict_transport_security = policy
+          config.strict_transport_security.should eq policy
+        end
+      end
+
+      context "just past the boundary: a missing directive name or control byte" do
+        it "rejects the empty name independently of its value" do
+          config = SecurityHeadersConfig.new
+          config.strict_transport_security = "max-age=0; x=y"
+          error = expect_raises(Amber::Exceptions::ConfigurationError) do
+            config.strict_transport_security = "max-age=0; =y"
+          end
+          error.message.should eq "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
+          config.strict_transport_security.should eq "max-age=0; x=y"
+        end
+
+        it "refuses the byte below escaped HTAB without replacing the policy" do
+          config = SecurityHeadersConfig.new
+          accepted = "max-age=0; x=\"\\\t\""
+          config.strict_transport_security = accepted
+          error = expect_raises(Amber::Exceptions::ConfigurationError) do
+            config.strict_transport_security = "max-age=0; x=\"\\\u0008\""
+          end
+          error.message.should eq "security_headers.strict_transport_security must not contain a line break or another control character"
+          config.strict_transport_security.should eq accepted
+        end
+      end
+
       it "traces Strict-Transport-Security across omission, acceptance, refusal and replacement within the allocation budget" do
         config = Amber::Configuration::SecurityHeadersConfig.new
         list_of_observations = [] of Tuple(Bool, String)
