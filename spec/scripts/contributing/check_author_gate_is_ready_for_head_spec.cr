@@ -1,20 +1,20 @@
 require "spec"
-require "./support/fake_github_connection"
+require "../../support/contributing/fake_github_connection"
 require "../../../scripts/contributing/check_author_gate_is_ready_for_head"
 
 private def pre_review_comment(head : String = "a" * 40, rules_version : String = "5", verdict : String = "READY", author_login : String = "contributor", id : Int64 = 1_i64) : Contributing::Github::Comment
   body = <<-TEXT
-  ```text
-  pre-review result
-  Skill version: 4
-  Rules version: #{rules_version}
-  Pull request: amberframework/amber#99 "A change"
-  Head: #{head}; base v2-dev at #{"c" * 40}
+    ```text
+    pre-review result
+    Skill version: 4
+    Rules version: #{rules_version}
+    Pull request: amberframework/amber#99 "A change"
+    Head: #{head}; base v2-dev at #{"c" * 40}
 
-  Advisory: 0
-  Verdict: #{verdict}
-  ```
-  TEXT
+    Advisory: 0
+    Verdict: #{verdict}
+    ```
+    TEXT
   ContributingSpec.build_comment(body, author_login: author_login, id: id)
 end
 

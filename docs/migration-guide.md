@@ -37,6 +37,9 @@ amber routes
 **After (V2 beta):**
 
 ```bash
+brew tap crimson-knight/agent-crystal
+brew tap amberframework/amber_cli
+brew trust --formula crimson-knight/agent-crystal/agent-crystal amberframework/amber_cli/minecart amberframework/amber_cli/amber_cli
 brew install amberframework/amber_cli/amber_cli
 amber new my_app --type web
 cd my_app
@@ -44,6 +47,8 @@ shards install
 crystal spec
 amber watch
 ```
+
+The trust line lets Homebrew load the compiler and Minecart formulae that `amber_cli` depends on.
 
 The generated project uses ECR. The Amber CLI pins Amber with a `commit:` line
 whose comment names the release (Amber CLI 2.0.24 and 2.0.25 pin `v2.0.0-beta.21`).
