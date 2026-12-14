@@ -1414,5 +1414,51 @@ module Amber
         end
       end
     end
+
+    context "just past the boundary: a valid topic reaches the other joined listener" do
+      it "ignores the mismatched reply and keeps both bindings live" do
+        server = Amber::Server.instance
+        previous = server.adapter_based_pubsub
+        adapter = WebSockets::InlineDeliveryAdapter.new
+        socket = WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+        WebSockets::ClientSockets.add_client_socket(socket)
+        begin
+          server.adapter_based_pubsub = adapter
+          socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+          socket.on_text_bytes(%({"event":"join","topic":"ws_dm:1"}).to_slice)
+          chat = %({"event":"message","topic":"ws_chat:1"})
+          direct = %({"event":"message","topic":"ws_dm:1"})
+          socket.on_text_bytes(chat.to_slice)
+          socket.on_text_bytes(direct.to_slice)
+
+          check_bindings = -> {
+            socket.list_of_hook_errors.should be_empty
+            socket.subscribed_to_topic?("ws_chat:1").should be_true
+            socket.subscribed_to_topic?("ws_dm:1").should be_true
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+            adapter.subscriber_count("ws_dm").should eq 1_u8
+          }
+          socket.list_of_events.should eq ["ws_chat", "ws_dm"]
+          check_bindings.call
+
+          # Both topics are joined through the same class. Only the listener path differs.
+          decoder = WebSockets::Decoders::JsonDecoder.new
+          ::Log.capture("*", :warn) do |logs|
+            adapter.publish("ws_chat", socket.id, decoder.decode(direct))
+            logs.empty
+          end
+          socket.list_of_events.should eq ["ws_chat", "ws_dm"]
+          check_bindings.call
+
+          adapter.publish("ws_chat", socket.id, decoder.decode(chat))
+          adapter.publish("ws_dm", socket.id, decoder.decode(direct))
+          socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_chat", "ws_dm"]
+          check_bindings.call
+        ensure
+          server.adapter_based_pubsub = previous
+          socket.disconnect!
+        end
+      end
+    end
   end
 end
