@@ -358,7 +358,7 @@ describe "HTTP/2 client field limits" do
       observed = Channel(Array(HPACK::Header)).new(1)
       server = HTTP2HostileServer.new do |peer, _index|
         peer.send_settings
-        if request = peer.next_request
+        while request = peer.next_request
           observed.send(request.list_of_headers)
           peer.respond(request.stream_id)
         end
