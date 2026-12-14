@@ -15,6 +15,23 @@ module Amber
       end
     end
 
+    # Records each candidate while the router exposes it to the constraint.
+    # Only the first candidate can pass, so rechecking OPTIONS changes Allow.
+    class TraceOptionsCandidates
+      include Amber::Router::Constraint
+
+      # Returns the verbs in the order the pipeline evaluated their routes.
+      getter list_of_verbs = [] of String
+
+      # Accepts exactly the first registration checked for this request.
+      def matches?(request : HTTP::Request) : Bool
+        route = request.matched_route.payload?
+        return false unless route
+        @list_of_verbs << route.verb
+        @list_of_verbs.size == 1
+      end
+    end
+
     # Rejects every request.
     class RejectsAllConstraint
       include Amber::Router::Constraint
@@ -64,6 +81,23 @@ module Amber
         end
 
         describe "#call" do
+          it "advertises the selected OPTIONS registration without asking its constraint again" do
+            trace = TraceOptionsCandidates.new
+            Amber::Server.router.draw :web do
+              constraint trace do
+                get "/options-once", HelloController, :world
+              end
+            end
+            request = HTTP::Request.new("OPTIONS", "/options-once")
+            trace.list_of_verbs.should be_empty
+            response = create_request_and_return_io(pipeline, request)
+            trace.list_of_verbs.should eq ["OPTIONS", "GET", "HEAD"]
+            request.request_constraint_accepted?(request.matched_route).should be_true
+            response.status_code.should eq 204
+            response.headers["Allow"]?.should eq "OPTIONS"
+            response.body.should eq ""
+          end
+
           it "advertises the verbs for a generated OPTIONS route (RFC 9110 section 9.3.7)" do
             response = create_request_and_return_io(pipeline, HTTP::Request.new("OPTIONS", "/valid/route"))
             response.status_code.should eq 204

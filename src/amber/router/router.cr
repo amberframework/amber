@@ -460,6 +460,12 @@ module Amber
       private def method_takes_request_at?(drawn_method : String, path : String, request : HTTP::Request?) : Bool
         return match(drawn_method, path).found? unless request
 
+        # While serving an OPTIONS companion, the selected registration
+        # already established that this method is allowed on this exact path.
+        if drawn_method == "OPTIONS" && request.method == drawn_method && path == request.path
+          return true if request.request_constraint_accepted?(request.matched_route)
+        end
+
         request.keeping_constraint_check do
           route_takes_request?(match(drawn_method, path, request), request)
         end

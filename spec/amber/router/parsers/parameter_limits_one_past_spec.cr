@@ -465,6 +465,9 @@ describe "request parameter limits, at the limit and one unit past it" do
         error.status_code.should eq 400
         error.limit_name.should eq "max_multipart_body_bytes"
         error.message.should eq "Request parameters exceed the max_multipart_body_bytes limit of #{at_limit.bytesize}."
+      ensure
+        accepted.try(&.delete_uploaded_files)
+        refused.try(&.delete_uploaded_files)
       end
     end
 

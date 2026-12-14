@@ -260,7 +260,10 @@ module Amber
         matched_route = request.matched_route
         return if request.request_constraint_accepted?(matched_route)
         raise Amber::Exceptions::RouteNotFound.new(request) if request.request_constraint_rejected?(matched_route)
-        return if constraint.matches?(request)
+        if constraint.matches?(request)
+          request.request_constraint_accepted!(matched_route)
+          return
+        end
 
         raise Amber::Exceptions::RouteNotFound.new(request)
       ensure

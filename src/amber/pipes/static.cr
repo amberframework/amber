@@ -339,7 +339,7 @@ module Amber
         return unless matches_range_validator?(context)
         unit, separator, bytes = original.partition('=')
         return unless unit.compare("bytes", case_insensitive: true) == 0
-        return original if separator.empty?
+        return "bytes=" if separator.empty?
 
         file_size = file_info.size.to_u64
         normalize_byte_ranges(bytes, file_size)

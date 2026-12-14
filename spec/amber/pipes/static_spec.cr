@@ -689,6 +689,9 @@ module Amber
           refused.status_code.should eq 416
           refused.headers["Content-Range"].should eq "bytes */1000"
           respond_to_range.call("bytes=").status_code.should eq 400
+          missing_equals = respond_to_range.call("bytes")
+          missing_equals.status_code.should eq 400
+          missing_equals.headers["Content-Range"]?.should be_nil
         end
 
         it "ignores unrecognized units (RFC 9110 section 14.2)" do

@@ -47,14 +47,14 @@ module Amber::Router::Constraints
       accepted = false
       entry_start = 0_u32
       while entry_start < header.bytesize
-        entry_end = (header.byte_index(','.ord, entry_start.to_i32) || header.bytesize).to_u32
+        entry_end = Amber::Support::AcceptHeader.delimiter_offset(header.to_slice, ','.ord.to_u8, entry_start)
         specificity, allowed = entry_preference(header, entry_start, entry_end)
+        # Each named vendor format is an independent offer. A refusal of
+        # one suffix cannot mask a positive offer of a sibling suffix.
+        return true if @has_a_version && allowed
         if specificity > best
           best = specificity
           accepted = allowed
-        elsif @has_a_version && specificity == best && allowed
-          # Each vendor suffix represents a distinct acceptable format.
-          accepted = true
         end
         entry_start = entry_end + 1_u32
       end
@@ -113,8 +113,7 @@ module Amber::Router::Constraints
     private def refused_by_weight?(header : String, start : Int32, finish : Int32) : Bool
       parameter_start = start
       while parameter_start < finish
-        parameter_end = header.byte_index(';'.ord, parameter_start) || finish
-        parameter_end = finish if parameter_end > finish
+        parameter_end = Amber::Support::AcceptHeader.delimiter_offset(header.to_slice[0, finish], ';'.ord.to_u8, parameter_start.to_u32).to_i32
         name_start, name_end = trimmed(header, parameter_start, parameter_end)
         if name_end - name_start >= 2 && (header.byte_at(name_start) | 0x20_u8) == 'q'.ord
           equals_at = name_start + 1

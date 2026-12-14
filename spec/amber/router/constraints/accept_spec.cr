@@ -44,6 +44,25 @@ module Amber::Router::Constraints
         constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_false
       end
 
+      it "keeps quoted parameters intact and applies the actual weight" do
+        constraint = Accept.new("text/html")
+        [%q(text/html;profile="a,b"), %q(text/html;profile="a;b"), %q(text/html;profile="a\";q=0,b")].each do |entry|
+          rejected = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{entry};q=0"})
+          constraint.matches?(rejected).should be_false
+          accepted = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{entry};q=1"})
+          constraint.matches?(accepted).should be_true
+        end
+      end
+
+      it "keeps a parameterized vendor suffix independent of a refused sibling" do
+        constraint = Accept.new("application/vnd.example", "v1")
+        xml = "application/vnd.example.v1+xml;q=0"
+        json = "application/vnd.example.v1+json;profile=compact"
+        ["#{xml}, #{json}", "#{json}, #{xml}"].each do |value|
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_true
+        end
+      end
+
       it "uses the most specific weight in either order (RFC 9110 section 12.5.1)" do
         constraint = Accept.new("application/json")
         ["application/json;q=0, */*;q=1", "*/*;q=1, application/json;q=0",

@@ -136,6 +136,14 @@ module Amber::Controller
     end
 
     context "at the boundary: the first representation choice" do
+      it "returns the sole HTML representation through the controller without Accept" do
+        context = create_context(HTTP::Request.new("GET", "/response/1"))
+        body = ResponsesController.new(context).html_only
+        context.response.status_code.should eq 200
+        context.response.headers["Content-Type"]?.should eq "text/html"
+        body.should eq "<h1>Amber</h1>"
+      end
+
       it "adds Vary when Accept is absent" do
         context = create_context(HTTP::Request.new("GET", "/response/1"))
         ResponsesController.new(context).show
@@ -170,6 +178,17 @@ module Amber::Controller
       status, content_type, _ = negotiate("show", "text/html, application/json;q=1.001")
       status.should eq 200
       content_type.should eq "text/html"
+    end
+
+    it "keeps quoted separators and escaped quotes inside one media range" do
+      [%q(text/html;profile="a,b"), %q(text/html;profile="a;b"), %q(text/html;profile="a\";q=0,b")].each do |entry|
+        status, _, _ = negotiate("html_only", "#{entry};q=0")
+        status.should eq 406
+        status, content_type, body = negotiate("html_only", "#{entry};q=1")
+        status.should eq 200
+        content_type.should eq "text/html"
+        body.should eq "<h1>Amber</h1>"
+      end
     end
 
     it "answers 406 when the only listed type is not offered" do
