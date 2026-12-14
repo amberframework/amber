@@ -685,6 +685,9 @@ require "log/spec"
 
   # Splits the visible buffer after GET and its space.
   private class MethodPrefixIO < IOWithAddresses
+    # Records the cursor before each post-prefix peek, its result and the cursor afterward.
+    getter list_of_peeks = [] of {UInt16, Bytes?, UInt16}
+
     # Shares the same cursor for peeks and reads.
     def initialize(@input : IO::Memory, @keeps_peeking : Bool = false)
       super(@input)
@@ -694,7 +697,9 @@ require "log/spec"
     def peek : Bytes?
       position = @input.pos
       if position >= 4_u8
-        return @keeps_peeking ? @input.peek : nil
+        bytes = @keeps_peeking ? @input.peek : nil
+        @list_of_peeks << {position.to_u16, bytes, @input.pos.to_u16}
+        return bytes
       end
       available = @input.peek
       remaining = 4_u8 - position.to_u8
@@ -833,8 +838,17 @@ require "log/spec"
                 end
                 reader = build_request_line_reader(path, line + cr, input)
                 list_of_targets.should be_empty
+                reader.list_of_peeks.should be_empty if reader.is_a?(MethodPrefixIO)
                 processor.process(reader, output)
 
+                if reader.is_a?(MethodPrefixIO)
+                  # Earlier peeks may inspect the method. The first peek after
+                  # LF must reach the connection without consuming a field byte.
+                  offset = line.bytesize.to_u16 + cr.bytesize.to_u16 + 1_u16
+                  handoff = reader.list_of_peeks.find { |before, _, _| before >= offset }
+                  fields = path == :two_buffers ? "Host: x\r\n\r\n".to_slice : nil
+                  handoff.should eq({offset, fields, offset})
+                end
                 list_of_targets.should eq [target]
                 input.pos.should eq wire.bytesize
                 output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
