@@ -90,7 +90,10 @@ describe "Amber::Schema::COSE Encrypt0 envelope limits (RFC 9052)" do
       {[4_u8], [5_u8], [4_u8, 5_u8, 4_u8], [4_u8, 5_u8, 6_u8]}.each do |labels|
         expect_invalid_encrypt0(envelope_with_headers(message.protected_bytes, labels, message, message.ciphertext), local_provider)
       end
-      {Bytes.empty, Bytes.new(257, 0_u8)}.each do |header|
+      # The longest legal `{1: 24}` uses three 9-byte heads; one trailing byte makes it 28.
+      widest = Bytes[0xbb, 0, 0, 0, 0, 0, 0, 0, 1, 0x1b, 0, 0, 0, 0, 0, 0, 0, 1, 0x1b, 0, 0, 0, 0, 0, 0, 0, 24, 0]
+      widest.size.should eq(28)
+      {Bytes.empty, widest, Bytes.new(257, 0_u8)}.each do |header|
         expect_invalid_encrypt0(envelope_with_headers(header, [4_u8, 5_u8], message, message.ciphertext), local_provider)
       end
     end
