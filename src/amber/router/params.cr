@@ -160,7 +160,7 @@ module Amber::Router
     end
 
     # Each successful step consumes one value. On failure, leave the reader
-    # at the same token as the typed decoder, including inside arrays.
+    # at the same token as the typed decoder, including inside arrays and dictionaries.
     private def invalid_calendar_field?(type : T.class, reader : ::JSON::PullParser) : Bool forall T
       {% if T == ::Time %}
         if reader.kind.string?
@@ -179,6 +179,14 @@ module Amber::Router
           end
           return false
         end
+      {% elsif T < ::Hash %}
+        if reader.kind.begin_object?
+          value_type = typeof(type.new(reader).first_value || raise ArgumentError.new)
+          reader.read_object do
+            return true if invalid_calendar_field?(value_type, reader)
+          end
+          return false
+        end
       {% elsif T < ::JSON::Serializable %}
         if reader.kind.begin_object?
           reader.read_object do |key|
@@ -187,7 +195,7 @@ module Amber::Router
               {% unless settings && (settings[:ignore] || settings[:ignore_deserialize] || settings[:converter]) %}
                 {% wire_key = (settings && settings[:key]) || field.name.stringify %}
                 {% for item_type in field.type.union_types %}
-                  {% if item_type == Time || item_type < Array || item_type < ::JSON::Serializable %}
+                  {% if item_type == Time || item_type < Array || item_type < ::Hash || item_type < ::JSON::Serializable %}
                     if key == {{ wire_key }}
                       # Resolve file-private types through their owner without
                       # constructing the object or running application code.
@@ -235,13 +243,6 @@ module Amber::Router
         return parsed[key]?
       end
 
-      read_uncached_form_override(key, is_multipart)
-    end
-
-    # Only a confirmed form reaches the stream. Method selection leaves
-    # JSON available to both the field reader and the typed document reader.
-    # collar: none, request_method_keeps_body_spec.cr drives the form path through HTTP::Request#method.
-    private def read_uncached_form_override(key : String, is_multipart : Bool) : String?
       limits = @request.param_budget.limits
       longest_copy = is_multipart ? Math.min(limits.max_multipart_restore_bytes, limits.max_multipart_body_bytes) : limits.max_form_body_bytes.to_i64
       body_length = @request.known_body_length
@@ -249,16 +250,17 @@ module Amber::Router
 
       copy_streaming_body(is_multipart, body_length)
       body = @request.body
-      # Longer than it declared: the copy and the rest stay unread.
-      return if body && !HTTP::Request.rewindable_body?(body)
-
-      body_start = body.pos if body
+      body_start = body.try do |stream|
+        # Longer than it declared: the copy and the rest stay unread.
+        return unless HTTP::Request.rewindable_body?(stream)
+        stream.pos
+      end
       begin
         is_multipart ? parse_multipart_in_place[key]? : parse_form_in_place[key]?
       rescue Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError
         nil
       ensure
-        body.pos = body_start if body && body_start
+        body.try(&.pos=(body_start)) if body_start
       end
     end
 

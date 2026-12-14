@@ -661,6 +661,11 @@ private struct DatedBatch
   getter list_of_events : Array(DatedEnvelope)
 end
 
+private struct DatedDelivery
+  include JSON::Serializable
+  getter delivered_at : Hash(String, Time)
+end
+
 private struct CallbackEnvelope
   include JSON::Serializable
   getter child : ApplicationRejectedDocument
@@ -706,6 +711,43 @@ module Amber::Router
               failure.message.should eq "Invalid JSON request document."
               expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
               expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedBatch) }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+            end
+          end
+        end
+      end
+
+      context "at the boundary: empty and populated timestamp dictionaries" do
+        it "reads leap day and the next day in either request reading order" do
+          [false, true].each do |fields_first|
+            empty = document_request(%({"delivered_at":{}}))
+            empty.params["delivered_at"]?.should eq "{}" if fields_first
+            empty.params.json_as(DatedDelivery).delivered_at.should be_empty
+
+            body = %({"delivered_at":{"first":"2024-02-29T00:00:00Z","second":"2024-03-01T00:00:00Z"}})
+            request = document_request(body)
+            request.params["_json"]?.should eq body if fields_first
+            delivery = request.params.json_as(DatedDelivery)
+            delivery.delivered_at["first"].should eq Time.utc(2024, 2, 29)
+            delivery.delivered_at["second"].should eq Time.utc(2024, 3, 1)
+            request.params["_json"]?.should eq body
+            request.read_document_body.should eq body
+          end
+        end
+      end
+
+      context "just past the boundary: an invalid dictionary timestamp after a valid value" do
+        ["2024-02-30T00:00:00Z", "yesterday"].each do |timestamp|
+          it "remembers the same HTTP 400 for #{timestamp} in both reading orders" do
+            body = %({"delivered_at":{"first":"2024-02-29T00:00:00Z","second":"#{timestamp}"}})
+            [false, true].each do |fields_first|
+              request = document_request(body)
+              request.params["_json"]?.should eq body if fields_first
+              failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDelivery) }
+              failure.status_code.should eq 400
+              failure.message.should eq "Invalid JSON request document."
+              expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDelivery) }.should be(failure)
               expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
             end
           end
