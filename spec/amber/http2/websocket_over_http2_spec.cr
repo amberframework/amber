@@ -384,6 +384,107 @@ private def release_stall_socket : Nil
   end
 end
 
+# Records the actual fiber at each server write. A direct sender may share
+# the socket with the queued writer only in the accepting execution context.
+# Retain counters and one fiber reference, independent of the payload size.
+private class H2WSWriterTrace < IO
+  @lock = Mutex.new
+  @owner = Fiber.current
+  @last_writer : Fiber? = nil
+  @written = 0_u64
+  @wrong_owner = false
+  @overlap = false
+  @writing = false
+
+  def initialize(@socket : TCPSocket)
+  end
+
+  def read(slice : Bytes) : Int32
+    @socket.read(slice)
+  end
+
+  def write(slice : Bytes) : Nil
+    writer = Fiber.current
+    @lock.synchronize do
+      @overlap = true if @writing
+      @writing = true
+      @last_writer = writer
+      {% if flag?(:execution_context) %}
+        @wrong_owner = true unless writer.execution_context.same?(@owner.execution_context)
+      {% else %}
+        @wrong_owner = true unless Thread.current.same?(@owning_thread)
+      {% end %}
+      @written += slice.size.to_u64
+    end
+    begin
+      @socket.write(slice)
+    ensure
+      @lock.synchronize { @writing = false }
+    end
+  end
+
+  {% unless flag?(:execution_context) %}
+    @owning_thread = Thread.current
+  {% end %}
+
+  # Check every write since accept, including control frames and direct sends.
+  def checked_bytes : UInt64
+    @lock.synchronize do
+      @last_writer.should_not be_nil
+      @wrong_owner.should be_false
+      @overlap.should be_false
+      @written
+    end
+  end
+
+  def flush : Nil
+    @socket.flush
+  end
+
+  def close_write : Nil
+    @socket.close_write
+  end
+
+  def close : Nil
+    @socket.close
+  end
+
+  def closed? : Bool
+    @socket.closed?
+  end
+end
+
+private def tracing_h2ws_writes(&) : Nil
+  listener = TCPServer.new("127.0.0.1", 0)
+  handler = h2ws_pipeline
+  policy = Amber::HTTP2::ConnectionPolicy.new(Amber::Configuration::HTTP2Config.new)
+  trace = Channel(H2WSWriterTrace).new(1)
+  spawn(name: "traced h2ws listener") do
+    if socket = listener.accept?
+      listener.close
+      socket.tcp_nodelay = true
+      observed = H2WSWriterTrace.new(socket)
+      trace.send(observed)
+      Amber::HTTP2::ServeConnection.new(observed, handler, policy).perform
+    end
+  end
+  client = h2c_websocket_client(listener.local_address.port)
+  begin
+    forget_close_events
+    session = client.open_websocket("/h2ws/echo")
+    observed = select
+    when accepted = trace.receive
+      accepted
+    when timeout(5.seconds)
+      fail "missing the server writer for the WebSocket"
+    end
+    yield client, session, observed
+  ensure
+    client.close
+    listener.close unless listener.closed?
+  end
+end
+
 # A server's (unmasked) close frame whose payload is *code* followed by
 # *reason_bytesize* bytes of reason.
 private def server_close_frame(code : Int32, reason_bytesize : Int32 = 0) : Bytes
@@ -912,10 +1013,9 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
     end
 
     it "carries a 1 MiB message each way under flow control (64 KiB stream windows)" do
-      serving_h2ws do |_server, port|
-        client = h2c_websocket_client(port)
-        forget_close_events
-        session = client.open_websocket("/h2ws/echo")
+      tracing_h2ws_writes do |client, session, trace|
+        original = client.spec_websocket_connection || fail "missing the original WebSocket connection"
+        before = trace.checked_bytes
         message = Bytes.new(1_048_576) { |index| (index % 251).to_u8 }
         session.closed?.should be_false
         session.send(message)
@@ -927,8 +1027,10 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
         next_close_event.should eq "NormalClosure"
         session.closed?.should be_true
         settled_stream_count(client).should eq 0
+        trace.checked_bytes.should be > before + 1_048_576_u64
         client.get("/h2ws/hello/3").body.should eq "hello 3"
-        client.close
+        original.same?(client.spec_websocket_connection).should be_true
+        trace.checked_bytes.should be > before + 1_048_576_u64
       end
     end
 
@@ -1351,6 +1453,40 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       end
     end
 
+    context "at the boundary: RFC 6455 §5.5.1 close payloads" do
+      it "answers an empty close with 1000" do
+        answered_close_code([Bytes[0x88, 0x00]]).should eq 1000
+      end
+
+      it "echoes the status when the two code bytes and the reason fill 125 bytes" do
+        answered_close_code([server_close_frame(1001, 123)]).should eq 1001
+      end
+    end
+
+    context "just past the boundary: 126 close bytes" do
+      it "reports the exact protocol error and answers 1002" do
+        handler = H2WSRawFramesHandler.new([server_close_frame(1001, 124)])
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            session = client.open_websocket("/h2ws/raw")
+            error = expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+            error.message.should eq "The server sent a control frame over 125 bytes or fragmented on stream #{session.stream_id}"
+            select
+            when code = handler.echoed_close_codes.receive
+              code.should eq 1002
+            when timeout(5.seconds)
+              fail "missing the 1002 close for a 126-byte control frame"
+            end
+            session.receive?.should be_nil
+            settled_stream_count(client).should eq 0
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+
     it "raises WebSocketProtocolError for a close frame over 125 bytes, after a 1002 close, and releases the stream" do
       # 200 bytes arrive in one read; 1 MB in many, the first not final.
       close_code_after_protocol_error([server_close_frame(1000, 198)]).should eq 1002
@@ -1396,19 +1532,22 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
     end
 
     it "raises WebSocketProtocolError and closes with 1002 when the server sends a 1 MB close" do
-      serving_h2ws do |_server, port|
-        client = h2c_websocket_client(port)
-        forget_close_events
-        session = client.open_websocket("/h2ws/echo")
+      tracing_h2ws_writes do |client, session, trace|
+        original = client.spec_websocket_connection || fail "missing the original WebSocket connection"
+        before = trace.checked_bytes
         session.closed?.should be_false
         session.send("big-close")
         message = "The server sent a control frame over 125 bytes or fragmented on stream #{session.stream_id}"
-        expect_raises(Amber::HTTP2::Client::WebSocketProtocolError, message) { session.receive? }
+        error = expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+        error.message.should eq message
         session.closed?.should be_true
         session.receive?.should be_nil
         next_close_event.should eq "ProtocolError"
         settled_stream_count(client).should eq 0
-        client.close
+        trace.checked_bytes.should be > before
+        client.get("/h2ws/hello/3").body.should eq "hello 3"
+        original.same?(client.spec_websocket_connection).should be_true
+        trace.checked_bytes.should be > before
       end
     end
 
