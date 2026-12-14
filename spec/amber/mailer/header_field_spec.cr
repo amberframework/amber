@@ -273,11 +273,21 @@ describe Amber::Mailer::HeaderField do
       end
 
       it "refuses individual controls and accepts the next valid subject" do
-        {"\u0008", "\u001f", "\u007f"}.each do |control|
+        {"\u0008", "\u001f", "\u007f", "\u0080", "\u009f"}.each do |control|
           error = expect_raises(Amber::Mailer::InvalidEmailError) { email_with(subject: control).to_mime }
           error.message.should eq("The subject holds a control character")
         end
         email_with(subject: "~").to_mime.should contain("Subject: ~\r\n")
+        # U+00A0, the first character past the C1 controls, is written as an encoded word.
+        email_with(subject: "\u00a0").to_mime.should contain("Subject: =?UTF-8?B?wqA=?=\r\n")
+      end
+
+      it "refuses the same controls in a custom header value and keeps HTAB, space and tilde" do
+        {"\u0008", "\u001f", "\u007f", "\u0080", "\u009f"}.each do |control|
+          error = expect_raises(Amber::Mailer::InvalidEmailError) { email_with(headers: {"X-Campaign" => control}).to_mime }
+          error.message.should eq("The X-Campaign header holds a control character")
+        end
+        header_block(email_with(headers: {"X-Campaign" => "a\t b~"}).to_mime).should contain("X-Campaign: a\t b~\r\n")
       end
     end
   end

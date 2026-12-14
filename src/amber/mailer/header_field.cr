@@ -79,6 +79,10 @@ module Amber::Mailer
     # One header line, `Name: value`, for a text value (Subject, a custom
     # header), ending in CRLF.
     #
+    # Raises `InvalidEmailError` when the value holds a control character
+    # other than HTAB: C0, DEL and the C1 controls U+0080 to U+009F, since
+    # some readers take U+0085 (NEL) as a line break.
+    #
     # An ASCII value is written as it is and folded at spaces so that lines
     # stay within 78 characters where the words allow it. A value outside
     # ASCII, or one holding a word too long for a line of 998 characters, is
