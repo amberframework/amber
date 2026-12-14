@@ -7,7 +7,7 @@ module Contributing
   # no result.
   class PreReviewResultInComment
     getter head_sha : String? = nil
-    getter rules_version : Int32? = nil
+    getter rules_version : UInt32? = nil
     getter verdict : String? = nil
 
     def initialize(body : String)
