@@ -132,6 +132,11 @@ module Amber
                 end
 
                 original_body = request.body
+                # CONNECT has no content. Even a zero-byte read on Crystal's
+                # length wrapper can send a deferred 100 Continue.
+                if original_body.is_a?(HTTP::FixedLengthContent) && request.request_line_method == "CONNECT"
+                  original_body.expects_continue = false
+                end
                 if original_body
                   request_body = RetirableRequestBody.new(original_body)
                   request.body = request_body
@@ -201,7 +206,9 @@ module Amber
                   # Otherwise the upgraded connection would contain unconsumed parts of
                   # the request body.
                   case original_body
-                  when HTTP::FixedLengthContent, HTTP::ChunkedContent
+                  when HTTP::FixedLengthContent
+                    skip_request_body(original_body) if original_body.read_remaining > 0
+                  when HTTP::ChunkedContent
                     skip_request_body(original_body)
                   when Nil
                     # No request body

@@ -15,6 +15,10 @@ On Crystal 1.22 and later the request loop hands off the connection deadline aft
 
 A provisional owner on a refused CONNECT does not take the connection. The loop restores the idle deadline after the buffered refusal has committed. A successful CONNECT cannot be reset after commitment. Cancellation is terminal even when the transport fails before it finishes the status line. The request must have no content, so absent and zero lengths are allowed. A positive length or transfer coding gets a final 400 and close before dispatch.
 
+[RFC 9110 §15.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.2) distinguishes interim responses from a final result. A low-level writer can send informational headers. The handler has one final response slot. If that slot still holds an informational status at commitment, Amber sends an empty 500 and closes. A 101 with a registered protocol owner is the exception. This prevents a later request from receiving the first request's final status. The 500 is Amber's application-error policy.
+
+A content-free CONNECT can still have a zero-length reader. Suppress deferred Continue on that reader and skip the drain when no bytes remain. Even a read at EOF could otherwise send HTTP bytes after ownership has changed.
+
 ## Why
 A buffered response can acquire a length when the output closes. A flush can commit the same headers earlier, when only EOF can delimit the body. Crystal also resets the headers in `respond_with_status`. HTTP/1.0 requires an explicit keep-alive option. If that option disappears, the response announces close while its headers are still mutable. Remembering the decision lets the loop honor a client close across that reset and prevents a later header change from reopening a close-delimited connection.
 

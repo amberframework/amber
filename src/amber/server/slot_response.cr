@@ -31,13 +31,15 @@ module Amber
         # response headers or changes them after a flush.
         getter? closes_connection = false
 
+        @requires_final_status = false
+        @interim_refused = false
         @answers_connect = false
         @connect_finished = false
         @handoff_canceled = false
 
         # Returns whether writing a content byte should commit headers only.
         def commits_only_headers? : Bool
-          @status.informational? || @status.no_content? || @status.not_modified? ||
+          @interim_refused || @status.informational? || @status.no_content? || @status.not_modified? ||
             @connect_finished || (@answers_connect && @status.success?)
         end
 
@@ -63,6 +65,7 @@ module Amber
 
         # Applies the client's persistence options before the handler runs.
         def apply_request_connection(request : HTTP::Request) : Nil
+          @requires_final_status = true
           @answers_connect = request.request_line_method == "CONNECT"
           if keeps_alive?(request.version, request.headers)
             @headers["Connection"] = "keep-alive"
@@ -76,6 +79,15 @@ module Amber
         # write, an HTTP/1.0 body without a declared length needs EOF.
         def prepare_connection_header : Nil
           return if headers_written?
+          # RFC 9110 §15.2. This is the handler's final response slot.
+          # Only a protocol switch with an owner can end HTTP with 1xx.
+          if @requires_final_status && @status.informational?
+            unless @status.switching_protocols? && @upgrade_handler && !@answers_connect
+              @interim_refused = true
+              refuse_final_status(HTTP::Status::INTERNAL_SERVER_ERROR)
+              return
+            end
+          end
           if @answers_connect
             if @status.success?
               prepare_connect(!@upgrade_handler.nil?)
@@ -115,12 +127,17 @@ module Amber
             @headers.delete("Content-Length")
             @headers.delete("Transfer-Encoding")
           else
-            @status = HTTP::Status::NOT_IMPLEMENTED
-            @status_message = nil
-            @headers.clear
-            @headers["Connection"] = "close"
-            @headers["Content-Length"] = "0"
+            refuse_final_status(HTTP::Status::NOT_IMPLEMENTED)
           end
+        end
+
+        private def refuse_final_status(status : HTTP::Status) : Nil
+          cancel_handoff_and_close
+          @status = status
+          @status_message = nil
+          @headers.clear
+          @headers["Connection"] = "close"
+          @headers["Content-Length"] = "0"
         end
 
         # Leave the handler's explicit close list intact when it alone
@@ -249,6 +266,7 @@ module Amber
         # Resets a pending response. CONNECT ownership is final at commitment.
         def reset : Nil
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+          raise IO::Error.new("Headers already sent") if @interim_refused
           raise IO::Error.new("CONNECT headers already sent") if @answers_connect && (@connect_finished || headers_written?)
           super
         end
@@ -261,6 +279,8 @@ module Amber
           raise IO::Error.new("Closed stream: this response's request has finished") if retired?
           slot_output.counted_call do
             raise IO::Error.new("Closed stream: this response's request has finished") if retired?
+            raise IO::Error.new("Headers already sent") if @interim_refused
+            next if @requires_final_status && @status.informational? && !@status.switching_protocols?
             if @answers_connect
               raise IO::Error.new("CONNECT headers already sent") if @connect_finished || headers_written?
               next unless @status.success?

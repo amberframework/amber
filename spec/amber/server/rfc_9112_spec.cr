@@ -1621,7 +1621,8 @@ require "../../support/fragmented_request"
               bytes.should eq "HTTP/1.1 300 Edge\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
             else
               handoffs.should eq 0_u8
-              bytes.should eq "HTTP/1.1 199 Edge\r\nConnection: keep-alive\r\n\r\n"
+              # An interim status in the final slot cannot complete CONNECT.
+              bytes.should eq "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
             end
           end
         end
@@ -1665,6 +1666,146 @@ require "../../support/fragmented_request"
           calls.should eq 0_u8
           input.pos.should eq first.bytesize
           output.to_s.should eq "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 16\r\nConnection: close\r\n\r\n400 Bad Request\n"
+        end
+      end
+    end
+
+    context "RFC 9110 §15.2 final status" do
+      it "preserves 199 as a header-only block outside the final response slot" do
+        output = IO::Memory.new
+        source = Amber::Server::RequestSlotSource.new(nil, 4096)
+        response = Amber::Server::SlotResponse.new(output, source)
+        response.status = HTTP::Status.new(199)
+        response.status_message = "Edge"
+        response.print "x"
+        output.to_s.should eq ""
+        response.flush
+        output.to_s.should eq "HTTP/1.1 199 Edge\r\n\r\n"
+        response.close
+        output.to_s.should eq "HTTP/1.1 199 Edge\r\n\r\n"
+      end
+
+      it "keeps a refused interim response final across reset and a late upgrade" do
+        reset_error = ""
+        upgrade_error = ""
+        handoffs = 0_u8
+        first = "GET / HTTP/1.1\r\nHost: x\r\n\r\n"
+        bytes = serve_request(first + NEXT_REQUEST) do |context|
+          context.response.status = :early_hints
+          context.response.print "x"
+          context.response.flush
+          begin
+            context.response.reset
+          rescue error : IO::Error
+            reset_error = error.message || ""
+          end
+          begin
+            context.response.upgrade { |_io| handoffs += 1_u8 }
+          rescue error : IO::Error
+            upgrade_error = error.message || ""
+          end
+        end
+        reset_error.should eq "Headers already sent"
+        upgrade_error.should eq "Headers already sent"
+        handoffs.should eq 0_u8
+        bytes.should eq "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+      end
+
+      {HTTP::Status::CONTINUE, HTTP::Status::SWITCHING_PROTOCOLS, HTTP::Status::EARLY_HINTS, HTTP::Status.new(199)}.each do |status|
+        {true, false}.each do |flush_first|
+          it "ends a lone #{status.code} with a final error on flush #{flush_first}" do
+            calls = 0_u8
+            first = "GET / HTTP/1.1\r\nHost: x\r\n\r\n"
+            bytes = serve_request(first + NEXT_REQUEST) do |context|
+              calls += 1_u8
+              context.response.status = status
+              context.response.print "x"
+              if flush_first
+                context.response.flush
+                context.response.print "y"
+              end
+            end
+            calls.should eq 1_u8
+            bytes.should eq "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+          end
+        end
+      end
+
+      {true, false}.each do |direct|
+        it "refuses an interim handoff before a final response with direct upgrade #{direct}" do
+          calls = 0_u8
+          handoffs = 0_u8
+          owner = ->(_io : IO) do
+            handoffs += 1_u8
+            nil
+          end
+          first = "GET / HTTP/1.1\r\nHost: x\r\n\r\n"
+          bytes = serve_request(first + NEXT_REQUEST) do |context|
+            calls += 1_u8
+            context.response.status = :early_hints
+            if direct
+              context.response.upgrade(&owner)
+            else
+              context.response.upgrade_handler = owner
+            end
+          end
+          calls.should eq 1_u8
+          handoffs.should eq 0_u8
+          bytes.should eq "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+        end
+
+        it "keeps a 101 with an owner on direct upgrade #{direct}" do
+          handoffs = 0_u8
+          received = ""
+          owner = ->(io : IO) do
+            handoffs += 1_u8
+            received = io.gets_to_end
+            nil
+          end
+          first = "GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+          bytes = serve_request(first + "next") do |context|
+            context.response.status = :switching_protocols
+            context.response.headers["Connection"] = "Upgrade"
+            context.response.headers["Upgrade"] = "sample"
+            if direct
+              context.response.upgrade(&owner)
+            else
+              context.response.upgrade_handler = owner
+            end
+          end
+          handoffs.should eq 1_u8
+          received.should eq "next"
+          bytes.should eq "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sample\r\n\r\n"
+        end
+
+        {"", "Content-Length: 0\r\n", "Content-Length: 00\r\n"}.each do |field|
+          it "hands off without a late Continue for #{field.inspect} on direct upgrade #{direct}" do
+            first = "CONNECT x:443 HTTP/1.1\r\nHost: x:443\r\nExpect: 100-continue\r\n#{field}\r\n"
+            input = IO::Memory.new(first + "next")
+            output = IO::Memory.new
+            wire_at_handoff = ""
+            received = ""
+            handoffs = 0_u8
+            owner = ->(io : IO) do
+              handoffs += 1_u8
+              wire_at_handoff = output.to_s
+              input.pos.should eq first.bytesize
+              received = io.gets_to_end
+              nil
+            end
+            processor = Amber::Server::RequestLoop.new do |context|
+              if direct
+                context.response.upgrade(&owner)
+              else
+                context.response.upgrade_handler = owner
+              end
+            end
+            processor.process(input, output)
+            handoffs.should eq 1_u8
+            wire_at_handoff.should eq "HTTP/1.1 200 OK\r\n\r\n"
+            output.to_s.should eq wire_at_handoff
+            received.should eq "next"
+          end
         end
       end
     end
