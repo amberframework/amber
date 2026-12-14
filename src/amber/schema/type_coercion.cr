@@ -418,9 +418,10 @@ module Amber::Schema
 
         JSON::Any.new(coerced_elements)
       when String
-        # A numeric singleton must reach its declared element type before
-        # the JSON decoder can round it or discard the original spelling.
-        if normalized_element != "JSON::Any" && Parser::FormKey.decimal?(raw.strip.lchop('+'))
+        # The schema uses JSON::Any to carry fields of different declared
+        # types. A generic element keeps the original numeric form text.
+        # A concrete element chooses its conversion before JSON decoding.
+        if Parser::FormKey.decimal?(raw.strip.lchop('+'))
           element = coerce(value, element_type)
           return element ? JSON::Any.new([element]) : nil
         end

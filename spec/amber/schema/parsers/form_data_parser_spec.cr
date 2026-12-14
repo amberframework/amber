@@ -78,6 +78,17 @@ describe Amber::Schema::Parser::QueryParser do
       end
     end
 
+    it "preserves numeric text in generic singleton and bracketed arrays" do
+      {"12.30" => "12.30", "%2B0.00" => "+0.00", "12345678901234567890.12" => "12345678901234567890.12"}.each do |encoded, expected|
+        ["list_of_entries", "list_of_entries[]"].each do |key|
+          submitted = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&#{key}=#{encoded}")
+          schema = SubmittedAmountSchema.new(submitted)
+          schema.validate.success?.should be_true
+          schema.list_of_entries.should eq [JSON::Any.new(expected)]
+        end
+      end
+    end
+
     it "refuses malformed JSON in a generic array field" do
       submitted = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&list_of_entries=%22unfinished")
       result = SubmittedAmountSchema.new(submitted).validate
