@@ -109,6 +109,8 @@ module Amber::Router
     # Decodes the entire application/json body as a `JSON::Serializable`
     # type, keeping arrays and nested objects intact (RFC 8259 sections 4
     # and 5). Uses the same bounded body as string field reads.
+    # A rejected document raises BadRequest again on subsequent body and
+    # JSON field reads, including reads of previously cached fields.
     #
     # ```
     # document = request.params.json_as(OrderDocument)
@@ -126,7 +128,13 @@ module Amber::Router
         raise Amber::Exceptions::BadRequest.new("The JSON request body is empty.") if body.empty?
 
         begin
+          raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless body.valid_encoding?
           type.from_json(body)
+        rescue error : ArgumentError
+          # Time.local uses ArgumentError for impossible calendar components.
+          # Keep exceptions raised by application conversion code visible.
+          raise error unless error.message == "Invalid time"
+          raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
         rescue ::JSON::ParseException | ::Time::Format::Error
           raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
         end
@@ -152,7 +160,7 @@ module Amber::Router
     # Returns nil, reading nothing, when the body's length is unknown or past
     # what Amber copies. Also returns nil for a body the parse rejects; the
     # request remembers the rejection, and routing and `params` raise it.
-    # collar: none, HTTP::Request checks this before routing. request_spec.cr exercises the override probe and subsequent JSON reads.
+    # collar: none, The override examples in request_spec.cr verify that JSON remains available to both readers.
     def override_in_form_body?(key : String) : String?
       is_multipart = content_type?(MULTIPART_FORM)
       return unless is_multipart || url_encoded_form?
@@ -166,24 +174,17 @@ module Amber::Router
       return unless body_length && body_length <= longest_copy
 
       copy_streaming_body(is_multipart, body_length)
-      read_form_override(key, is_multipart)
-    end
+      # Keep the stream untouched when the request has no rewindable body.
+      return unless body = @request.body
+      return unless HTTP::Request.rewindable_body?(body)
 
-    # Reads only a rewindable form. A JSON body stays available to both
-    # readers even when the router checks for a method override first.
-    # collar: none, Called by the HTTP::Request override probe. request_method_case_spec.cr and request_spec.cr exercise actual form and JSON bodies.
-    private def read_form_override(key : String, is_multipart : Bool) : String?
-      body = @request.body
-      # Longer than it declared: the copy and the rest stay unread.
-      return if body && !HTTP::Request.rewindable_body?(body)
-
-      body_start = body.pos if body
+      body_start = body.pos
       begin
         is_multipart ? parse_multipart_in_place[key]? : parse_form_in_place[key]?
       rescue Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError
         nil
       ensure
-        body.pos = body_start if body && body_start
+        body.pos = body_start
       end
     end
 

@@ -13,6 +13,15 @@ private struct DatedDocument
   getter sent_at : Time
 end
 
+private struct ApplicationRejectedDocument
+  include JSON::Serializable
+  getter id : UInt8 = 0_u8
+
+  def after_initialize : Nil
+    raise ArgumentError.new("Application callback rejected this record") if id == 1_u8
+  end
+end
+
 private struct SubmittedDocument
   include JSON::Serializable
   getter ids : Array(UInt8) = [] of UInt8
@@ -78,6 +87,52 @@ module Amber::Router
         failure.message.should eq "Invalid JSON request document."
         expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDocument) }.should be(failure)
         expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+      end
+
+      it "replaces a cached field with the same rejection on an impossible calendar day" do
+        valid = document_request(%({"sent_at":"2026-02-28T00:00:00Z"}))
+        valid.params.json_as(DatedDocument).sent_at.should eq Time.utc(2026, 2, 28)
+        request = document_request(%({"sent_at":"2026-02-29T00:00:00Z"}))
+        request.params["sent_at"]?.should eq "2026-02-29T00:00:00Z"
+        failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDocument) }
+        failure.status_code.should eq 400
+        failure.message.should eq "Invalid JSON request document."
+        expect_raises(Amber::Exceptions::BadRequest) { request.params["sent_at"]? }.should be(failure)
+        expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDocument) }.should be(failure)
+        expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+      end
+
+      it "leaves application argument errors outside the request rejection cache" do
+        request = document_request(%({"id":1}))
+        failure = expect_raises(ArgumentError) { request.params.json_as(ApplicationRejectedDocument) }
+        failure.message.should eq "Application callback rejected this record"
+        request.params["id"]?.should eq "1"
+      end
+
+      it "preserves a multibyte nested string under RFC 8259 section 8.1" do
+        request = document_request(%({"example_object":{"another_object":"café"}}))
+        request.params.json_as(SubmittedDocument).example_object.another_object.should eq "café"
+        request.params["example_object"]?.should eq %({"another_object":"café"})
+      end
+
+      it "remembers syntax, trailing input and malformed UTF-8 in either read order" do
+        ["{", "{} {}", %({"example_object":{"another_object":"\xC3\x28"}})].each do |body|
+          [true, false].each do |fields_first|
+            request = document_request(body)
+            failure = expect_raises(Amber::Exceptions::BadRequest) do
+              if fields_first
+                request.params["example_object"]?
+              else
+                request.params.json_as(SubmittedDocument)
+              end
+            end
+            failure.status_code.should eq 400
+            failure.message.should eq "Invalid JSON request document."
+            expect_raises(Amber::Exceptions::BadRequest) { request.params["example_object"]? }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(SubmittedDocument) }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+          end
+        end
       end
 
       it "recognizes the same JSON media type in both read orders (RFC 9110 section 8.3.1)" do
@@ -197,9 +252,9 @@ module Amber::Router
             request.params.json_as(SubmittedDocument)
           end
           failure.status_code.should eq 400
-          expect_raises(Amber::Exceptions::ParameterLimitExceeded, message) do
-            request.read_document_body
-          end
+          failure.message.should eq message
+          expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.read_document_body }.should be(failure)
+          expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.params["ids"]? }.should be(failure)
         end
       end
     end
