@@ -4,6 +4,87 @@ module Amber::Support
   describe MessageVerifier do
     secret = "agentc-placeholder:spec-signing-secret"
 
+    describe "#generate" do
+      it "keeps ordinary signed values readable" do
+        verifier = MessageVerifier.new(secret)
+        verifier.verify(verifier.generate("field")).should eq "field"
+      end
+
+      context "at the boundary: an empty message" do
+        it "preserves the empty marker and both published token shapes" do
+          verifier = MessageVerifier.new(secret)
+          ordinary = ".--pIxcqtTXVSHYam0wIH63+FV2KUOxUVzJnx164SSFKv4="
+          bound = ".--OBdj6j0AoodAUV3vuASFdD2PkYwHPI8PSPeRjMASIzY="
+          verifier.generate("").should eq ordinary
+          verifier.generate("".to_slice).should eq ordinary
+          verifier.verify(ordinary).should eq ""
+          verifier.generate("", "example").should eq bound
+          verifier.generate("".to_slice, "example").should eq bound
+          verifier.verified(bound, "example").should eq ""
+          verifier.verified(bound, "other").should be_nil
+        end
+
+        it "round trips empty text and bytes in both signing modes" do
+          verifier = MessageVerifier.new(secret)
+          verifier.verify(verifier.generate("")).should eq ""
+          verifier.verified(verifier.generate("", "example"), "example").should eq ""
+          verifier.verify_raw(verifier.generate("".to_slice)).should eq "".to_slice
+        end
+      end
+
+      context "just past the boundary: missing data" do
+        it "refuses a tag without the empty-message marker" do
+          verifier = MessageVerifier.new(secret)
+          _, _, tag = verifier.generate("").partition("--")
+          failure = expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify("--#{tag}") }
+          failure.message.should be_nil
+        end
+      end
+    end
+
+    describe "#verified" do
+      it "keeps the message purpose" do
+        verifier = MessageVerifier.new(secret)
+        verifier.verified(verifier.generate("field", "example"), "example").should eq "field"
+      end
+
+      context "at the boundary: empty text" do
+        it "returns a present empty string" do
+          verifier = MessageVerifier.new(secret)
+          verifier.verified(verifier.generate("")).should eq ""
+        end
+      end
+
+      context "just past the boundary: the wrong purpose" do
+        it "refuses the empty message for another purpose" do
+          verifier = MessageVerifier.new(secret)
+          verifier.verified(verifier.generate("", "one"), "two").should be_nil
+        end
+      end
+    end
+
+    describe "#verify_raw" do
+      it "returns the original bytes" do
+        verifier = MessageVerifier.new(secret)
+        verifier.verify_raw(verifier.generate("field")).should eq "field".to_slice
+      end
+
+      context "at the boundary: zero bytes" do
+        it "preserves zero bytes across a round trip" do
+          verifier = MessageVerifier.new(secret)
+          verifier.verify_raw(verifier.generate("")).should be_empty
+        end
+      end
+
+      context "just past the boundary: a missing signature" do
+        it "raises the verification error" do
+          verifier = MessageVerifier.new(secret)
+          failure = expect_raises(Amber::Exceptions::InvalidSignature) { verifier.verify_raw(".--") }
+          failure.message.should be_nil
+        end
+      end
+    end
+
     describe "a token that is not exactly `<data>--<digest>`" do
       it "is refused when text follows a valid digest" do
         verifier = MessageVerifier.new(secret)
