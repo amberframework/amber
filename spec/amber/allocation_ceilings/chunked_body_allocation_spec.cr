@@ -9,20 +9,32 @@ require "../../spec_helper"
 # CRLF included, and up to 16,384 bytes of trailer field lines, each CRLF
 # excluded. The reader is Crystal 1.22.3's, or Amber's copy of it in
 # `src/amber/server/chunked_content_trailer.cr` before that version. Each
-# ceiling is the highest value measured over 50 runs on 2026-12-14, plus 25
-# to 40 percent, rounded up (docs/decisions/0004). An input one byte past a
-# limit has its own ceiling, set the same way. A refused trailer stays below
-# the accepted one, since the reader stops before keeping the field. A
-# refused chunk-size line costs about 1.5 KB more than the accepted one: the
-# line is read either way, and the refusal adds its exception and backtrace
-# (the cut-off body shows that cost alone).
+# ceiling is the highest value measured over 50 runs of each reader on
+# 2026-12-14 (crystal-alpha 1.22.3 for Crystal's, Crystal 1.20.0 for Amber's
+# copy), plus 25 to 40 percent, rounded up (docs/decisions/0004). The two
+# readers allocate alike except for an accepted trailer: Amber's copy hands
+# `HTTP.parse_header` a copy of the line without its CRLF, one more string of
+# the line's size, so that case has a ceiling for each reader. An input one
+# byte past a limit has its own ceiling, set the same way. A refused trailer
+# stays below the accepted one, since the reader stops before keeping the
+# field. A refused chunk-size line costs about 1.5 KB more than the accepted
+# one: the line is read either way, and the refusal adds its exception and
+# backtrace (the cut-off body shows that cost alone).
 
-private CHUNKED_BODY_CEILING            =    896_u64 # measured 556 to 652
-private CHUNK_LINE_LIMIT_CEILING        = 22_528_u64 # measured 16,764 to 16,901
-private CHUNK_LINE_REFUSED_CEILING      = 24_576_u64 # measured 18,139 to 18,419
-private CHUNKED_TRAILER_LIMIT_CEILING   = 43_008_u64 # measured 33,267 to 33,664
-private CHUNKED_TRAILER_REFUSED_CEILING = 24_576_u64 # measured 17,864 to 18,359
-private CHUNKED_CUT_OFF_CEILING         =  2_560_u64 # measured 1,556 to 1,940
+# Measured ranges: crystal-alpha 1.22.3 first, Crystal 1.20.0 second.
+private CHUNKED_BODY_CEILING            =    896_u64 # 556 to 649; 597 to 656
+private CHUNK_LINE_LIMIT_CEILING        = 22_528_u64 # 16,751 to 16,841; 16,823 to 16,950
+private CHUNK_LINE_REFUSED_CEILING      = 24_576_u64 # 18,172 to 18,402; 18,081 to 18,244
+private CHUNKED_TRAILER_REFUSED_CEILING = 24_576_u64 # 17,958 to 18,251; 18,141 to 18,372
+private CHUNKED_CUT_OFF_CEILING         =  2_688_u64 # 1,534 to 2,080; 1,680 to 1,915
+
+{% if compare_versions(Crystal::VERSION, "1.22.3") < 0 %}
+  # Amber's copy of the reader: measured 49,805 to 49,937 on Crystal 1.20.0.
+  private CHUNKED_TRAILER_LIMIT_CEILING = 63_488_u64
+{% else %}
+  # Crystal's reader: measured 33,321 to 33,555 on crystal-alpha 1.22.3.
+  private CHUNKED_TRAILER_LIMIT_CEILING = 43_008_u64
+{% end %}
 
 private CHUNK_LINE_REFUSAL = "Invalid HTTP chunked content: invalid chunk line"
 private TRAILER_REFUSAL    = "Invalid HTTP chunked content: invalid trailer"
