@@ -66,15 +66,23 @@ private class RecordingSMTPServer
     client << greeting
     client.flush
     is_reading_message = false
+    auth_lines_left = 0_u8
     while line = client.gets(chomp: false)
       received << line
-      if is_reading_message
+      if auth_lines_left > 0_u8
+        # RFC 4954 section 4: one Base64 line each for the username and password.
+        auth_lines_left -= 1_u8
+        client << (auth_lines_left.zero? ? "235 Authenticated\r\n" : "334 UGFzc3dvcmQ6\r\n")
+      elsif is_reading_message
         next unless line == ".\r\n"
         is_reading_message = false
         sleep(acceptance_delay) unless acceptance_delay.zero?
         client << accepted_reply
       elsif line.starts_with?("EHLO")
         client << ehlo_reply
+      elsif line == "AUTH LOGIN\r\n"
+        auth_lines_left = 2_u8
+        client << "334 VXNlcm5hbWU6\r\n"
       elsif line.starts_with?("MAIL FROM:")
         client << mail_reply
       elsif line.starts_with?("RCPT TO:")
@@ -374,6 +382,20 @@ describe Amber::Mailer::SMTPAdapter do
         end
       end
 
+      it "sends a 9213-byte username and password as 12286-byte lines with CRLF" do
+        username = "u" * 9213
+        password = "p" * 9213
+        with_recording_server do |server|
+          adapter_for(server, username: username, password: password).deliver(plain_email).is_successful.should be_true
+          {username, password}.each do |credential|
+            encoded = Base64.strict_encode(credential)
+            (encoded.bytesize + 2).should eq(12286)
+            server.list_of_commands.should contain(encoded)
+          end
+          server.list_of_commands.should contain("MAIL FROM:<app@example.com>")
+        end
+      end
+
       it "accepts 200 and 559 as valid codes before checking the expected reply" do
         with_recording_server do |server|
           server.greeting = "200 ok\r\n"
@@ -420,10 +442,15 @@ describe Amber::Mailer::SMTPAdapter do
             server.received.to_s.should eq("")
           end
         end
-        with_recording_server do |server|
-          result = adapter_for(server, username: "u", password: "p" * 9214).deliver(plain_email)
-          result.error.should eq("Email was not sent: SMTP password exceeds the 12286-byte encoded line limit")
-          server.connection_count.should eq(0)
+        {
+          {"u" * 9214, "p"} => "Email was not sent: SMTP username exceeds the 12286-byte encoded line limit",
+          {"u", "p" * 9214} => "Email was not sent: SMTP password exceeds the 12286-byte encoded line limit",
+        }.each do |(username, password), expected|
+          with_recording_server do |server|
+            result = adapter_for(server, username: username, password: password).deliver(plain_email)
+            result.error.should eq(expected)
+            server.connection_count.should eq(0)
+          end
         end
       end
 
