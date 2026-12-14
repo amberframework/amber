@@ -1854,6 +1854,9 @@ describe "HTTP/2 header block accounting (RFC 9113 §10.5)" do
       serving_http2(HTTP2SpecHandler.new) do |_server, port|
         client = h2c_client(port)
         begin
+          # Finish the SETTINGS acknowledgment before the uninterrupted
+          # HEADERS and CONTINUATION sequence (RFC 9113 §4.3).
+          wait_for_initial_http2_settings(client)
           stream_id, _ = client.encode_request("GET", "/")
           # Six pseudo-header bytes, seven literal-prefix bytes and a
           # 32,755-byte value. Header list size alone earns a 431.
