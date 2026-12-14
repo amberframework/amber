@@ -207,12 +207,12 @@ describe "Amber::Mailer::SMTPAdapter and the SMTP envelope" do
 
       adapter_for(server).deliver(email).is_successful.should be_true
 
-      list_of_envelope_recipients = server.list_of_commands.select(&.starts_with?("RCPT TO:<")).map { |command| command.lchop("RCPT TO:<").rchop(">") }
+      list_of_envelope_recipients = server.list_of_commands.select(&.starts_with?("RCPT TO:<")).map(&.lchop("RCPT TO:<").rchop(">"))
       list_of_envelope_recipients.should eq(["alice@example.com", "bob@example.com", "carol@example.com", "dave@example.com"])
       header_block = server.message.split("\r\n\r\n", 2).first
       header_block.should contain("To: Alice Smith <alice@example.com>, bob@example.com\r\n")
       header_block.should contain(%(Cc: "Jones, Carol" <carol@example.com>\r\n))
-      header_block.scan(/[A-Za-z0-9.]+@example\.com/).map(&.[0]).uniq.sort.should eq(["alice@example.com", "app@example.com", "bob@example.com", "carol@example.com"])
+      header_block.scan(/[A-Za-z0-9.]+@example\.com/).map(&.[0]).uniq!.sort!.should eq(["alice@example.com", "app@example.com", "bob@example.com", "carol@example.com"])
     end
   end
 
@@ -398,7 +398,12 @@ describe Amber::Mailer::SMTPAdapter do
       it "waits for DATA acceptance inside a 200 millisecond timeout" do
         with_recording_server do |server|
           server.acceptance_delay = 150.milliseconds
-          adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email).is_successful.should be_true
+          elapsed = Time.measure do
+            result = adapter_for(server, read_timeout: 200.milliseconds).deliver(plain_email)
+            result.error.should be_nil
+            result.is_successful.should be_true
+          end
+          elapsed.should be >= server.acceptance_delay
           server.received.to_s.should end_with(".\r\nQUIT\r\n")
         end
       end

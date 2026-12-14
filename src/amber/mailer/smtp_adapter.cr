@@ -158,12 +158,12 @@ module Amber::Mailer
         # Send message data
         send_command(io, "DATA", expected_code: 354)
 
-        io << dot_stuffed(mime_message)
-        # Ensure the message ends with CRLF.CRLF
-        unless mime_message.ends_with?("\r\n")
-          io << "\r\n"
-        end
-        send_command(io, ".", expected_code: 250)
+        # Send the terminator in the same write as the body. A separate
+        # small write can wait for a TCP acknowledgment while the server
+        # is still waiting for the dot (RFC 5321 section 4.5.3.2.6).
+        io << terminated_data(mime_message)
+        io.flush
+        read_response(io, expected_code: 250)
 
         # The server accepted the message with its 250 reply to the end of
         # DATA, so the delivery succeeded whatever happens to QUIT.
@@ -190,12 +190,15 @@ module Amber::Mailer
     # RFC 5321 section 4.5.2: a message line that starts with "." gets one more
     # "." in front, so the server does not take it for the end of DATA (and
     # removes the added dot on receipt).
-    private def dot_stuffed(message : String) : String
+    # Append the terminating line after escaping all message lines.
+    private def terminated_data(message : String) : String
       String.build do |io|
         message.each_line(chomp: false) do |line|
           io << '.' if line.starts_with?('.')
           io << line
         end
+        io << "\r\n" unless message.ends_with?("\r\n")
+        io << ".\r\n"
       end
     end
 
