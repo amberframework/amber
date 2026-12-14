@@ -5,6 +5,8 @@ Date: 2026-12-12. Pull request: #1883. Issue: #1696.
 ## What was chosen
 SlotOutput checks framing and shutdown immediately before Crystal writes the response headers. SlotResponse remembers a final response independently of the mutable headers. An HTTP/1.0 body without a length needs EOF, so Amber sends `close`. When Amber forces closure, it removes the `keep-alive` option and its `Keep-Alive` fields while preserving the other field names the handler listed in `Connection` ([RFC 9110 §7.6.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-7.6.1)).
 
+[RFC 9112 §6.3](https://www.rfc-editor.org/rfc/rfc9112.html#section-6.3) ends a bodyless response at its headers. The handler can still change the status while bytes are buffered. At the first write to the transport, SlotOutput commits the headers and discards buffered content for informational, 204 and 304 responses before the standard output selects chunked encoding. HEAD keeps its existing representation-length handling.
+
 ## Why
 A buffered response can acquire a length when the output closes. A flush can commit the same headers earlier, when only EOF can delimit the body. Crystal also resets the headers in `respond_with_status`. HTTP/1.0 requires an explicit keep-alive option. If that option disappears, the response announces close while its headers are still mutable. Remembering the decision lets the loop honor a client close across that reset and prevents a later header change from reopening a close-delimited connection.
 
