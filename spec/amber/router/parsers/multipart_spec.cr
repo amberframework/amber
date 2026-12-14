@@ -28,6 +28,38 @@ module Amber::Router::Parsers
       it "retains the case and semicolon in a field name" do
         request = disposition_request(%q(Form-Data; NAME="A;B"))
         request.params.multipart_form_params["A;B"]?.should eq "payload"
+      ensure
+        request.try(&.delete_uploaded_files)
+      end
+
+      context "at the boundary: 16 decoded field-name bytes" do
+        it "counts the decoded name after a quoted pair and semicolon" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_key_bytes = 16
+          request = disposition_request(%q(Form-Data; NaMe="Abcdefghijkl\";xy"))
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          key = %q(Abcdefghijkl";xy)
+          key.bytesize.should eq 16
+          request.params.multipart_form_params[key]?.should eq "payload"
+          request.params.files.should be_empty
+        ensure
+          request.try(&.delete_uploaded_files)
+        end
+      end
+
+      context "just past the boundary: 17 decoded field-name bytes" do
+        it "reports the exact parameter limit after decoding the same prefix" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_key_bytes = 16
+          request = disposition_request(%q(Form-Data; NaMe="Abcdefghijkl\";xyz"))
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.params.multipart_form_params }
+          failure.status_code.should eq 400
+          failure.limit_name.should eq "max_key_bytes"
+          failure.message.should eq "Request parameters exceed the max_key_bytes limit of 16."
+        ensure
+          request.try(&.delete_uploaded_files)
+        end
       end
 
       context "at the boundary: a filename selects a file part" do
