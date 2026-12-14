@@ -139,49 +139,6 @@ jobs:
           # (spec/support/fixture_compiler.cr).
           CRYSTAL: crystal
 
-      - name: Verify h2c and TLS with h2spec 2.6.0
-        if: runner.os == 'Linux' && env.CRYSTAL_VERSION == '1.22.1'
-        timeout-minutes: 14
-        run: |
-          set -euo pipefail
-          work="$(mktemp -d)"
-          # Homebrew h2spec 2.6.0, revision 70ac229, x86_64 Linux bottle.
-          sha=d72f6c447db109aa6a6bceb41aed5fcc445ce1008633b8e236e457d686915990
-          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
-            -H 'Authorization: Bearer QQ==' \
-            "https://ghcr.io/v2/homebrew/core/h2spec/blobs/sha256:$sha" -o "$work/h2spec.tar.gz"
-          echo "$sha  $work/h2spec.tar.gz" | sha256sum --check -
-          tar -xzf "$work/h2spec.tar.gz" -C "$work" h2spec/2.6.0/bin/h2spec
-          # The bottle's interpreter field is a Homebrew prefix placeholder.
-          # Use the runner's x86-64 glibc loader on the verified executable.
-          tool=(/lib64/ld-linux-x86-64.so.2 "$work/h2spec/2.6.0/bin/h2spec")
-          "${tool[@]}" --version
-          bash spec/fixtures/tls/make_spec_chain.sh "$work"
-          crystal build --no-debug spec/fixtures/http2/h2spec_server.cr -o "$work/server"
-          "$work/server" "$work/localhost_private_key.pem" "$work/localhost_chain.pem" > "$work/ports" &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          for attempt in {1..150}; do
-            test -s "$work/ports" && break
-            kill -0 "$server"
-            sleep 0.1
-          done
-          read -r clear secure < "$work/ports"
-          export SSL_CERT_FILE="$work/ca.pem"
-          openssl s_client -connect "127.0.0.1:$secure" -servername localhost -verify_hostname localhost \
-            -verify_return_error -CAfile "$SSL_CERT_FILE" -tls1_3 -alpn h2 </dev/null > "$work/handshake"
-          grep -F 'ALPN protocol: h2' "$work/handshake"
-          grep -F 'Verify return code: 0 (ok)' "$work/handshake"
-          for transport in h2c tls; do
-            echo "h2spec $transport"
-            args=(--host 127.0.0.1 --port "$clear")
-            if [[ "$transport" == tls ]]; then
-              args=(--tls --host 127.0.0.1 --port "$secure")
-            fi
-            timeout 180 "${tool[@]}" "${args[@]}" | tee "$work/$transport.log"
-            grep -Fx '146 tests, 146 passed, 0 skipped, 0 failed' "$work/$transport.log"
-          done
-
       - name: Check formatting
         run: crystal tool format --check
 
@@ -432,6 +389,51 @@ jobs:
       - name: Install pinned iproute2
         working-directory: amber
         run: scripts/install_pinned_iproute2.sh
+
+      - name: Verify h2c and TLS with h2spec 2.6.0
+        working-directory: amber
+        shell: bash
+        timeout-minutes: 14
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          # Homebrew h2spec 2.6.0, revision 70ac229, x86_64 Linux bottle.
+          sha=d72f6c447db109aa6a6bceb41aed5fcc445ce1008633b8e236e457d686915990
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            -H 'Authorization: Bearer QQ==' \
+            "https://ghcr.io/v2/homebrew/core/h2spec/blobs/sha256:$sha" -o "$work/h2spec.tar.gz"
+          echo "$sha  $work/h2spec.tar.gz" | sha256sum --check -
+          tar -xzf "$work/h2spec.tar.gz" -C "$work" h2spec/2.6.0/bin/h2spec
+          # The bottle's interpreter field is a Homebrew prefix placeholder.
+          # Use the runner's x86-64 glibc loader on the verified executable.
+          tool=(/lib64/ld-linux-x86-64.so.2 "$work/h2spec/2.6.0/bin/h2spec")
+          "${tool[@]}" --version
+          bash spec/fixtures/tls/make_spec_chain.sh "$work"
+          # Use the fork built from the commit and tree verified in this job.
+          "$PWD/../crystal-alpha/bin/crystal" build --no-debug spec/fixtures/http2/h2spec_server.cr -o "$work/server"
+          "$work/server" "$work/localhost_private_key.pem" "$work/localhost_chain.pem" > "$work/ports" &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..150}; do
+            test -s "$work/ports" && break
+            kill -0 "$server"
+            sleep 0.1
+          done
+          read -r clear secure < "$work/ports"
+          export SSL_CERT_FILE="$work/ca.pem"
+          openssl s_client -connect "127.0.0.1:$secure" -servername localhost -verify_hostname localhost \
+            -verify_return_error -CAfile "$SSL_CERT_FILE" -tls1_3 -alpn h2 </dev/null > "$work/handshake"
+          grep -F 'ALPN protocol: h2' "$work/handshake"
+          grep -F 'Verify return code: 0 (ok)' "$work/handshake"
+          for transport in h2c tls; do
+            echo "h2spec $transport"
+            args=(--host 127.0.0.1 --port "$clear")
+            if [[ "$transport" == tls ]]; then
+              args=(--tls --host 127.0.0.1 --port "$secure")
+            fi
+            timeout 180 "${tool[@]}" "${args[@]}" | tee "$work/$transport.log"
+            grep -Fx '146 tests, 146 passed, 0 skipped, 0 failed' "$work/$transport.log"
+          done
 
       - name: Run specs
         working-directory: amber

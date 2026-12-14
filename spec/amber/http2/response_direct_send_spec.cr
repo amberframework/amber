@@ -285,7 +285,7 @@ module ResponseDirectSendSpec
   # channel of each accepted socket and connection.
   def self.serving(wrap : TCPSocket -> ObservedSocket, inline_serve_limit : Time::Span = Amber::HTTP2::ServeConnection::INLINE_SERVE_LIMIT,
                    config : Amber::Configuration::HTTP2Config = Amber::Configuration::HTTP2Config.new,
-                   handler : HTTP::Handler = Handler.new, &)
+                   handler : HTTP::Handler = Handler.new, &) : Nil
     listener = TCPServer.new("127.0.0.1", 0)
     policy = Amber::HTTP2::ConnectionPolicy.new(config)
     accepted = Channel({ObservedSocket, Amber::HTTP2::ServeConnection}).new(16)
