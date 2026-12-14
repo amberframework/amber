@@ -685,15 +685,15 @@ require "log/spec"
 
   # Replays the same bytes the connection has already yielded. The
   # IOWithAddresses fixture delegates reads without exposing a peek buffer.
-  private def request_line_reader(path : Symbol, before_lf : String, input : IO::Memory) : IO
+  private def build_request_line_reader(path : Symbol, before_lf : String, input : IO::Memory) : IO
     input.pos.should eq 0_u8
     return input if path == :direct
 
     split = path == :before_lf ? before_lf.bytesize.to_u16 : 4_u16
-    prefix = input.to_s.to_slice[0, split]
+    prefix = input.to_s.to_slice[0_u8, split]
     input.skip(split)
     input.pos.should eq split
-    connection = path == :replay_without_peek ? IOWithAddresses.new(input) : input
+    connection = path == :replay_over_non_peekable_io ? IOWithAddresses.new(input) : input
     Amber::HTTP2::ReplayedIO.new(prefix, connection)
   end
 
@@ -705,7 +705,7 @@ require "log/spec"
         {"CRLF", "\r", 8191_u16, 14_u16},
         {"LF", "", 8192_u16, 15_u16},
       }.each do |ending, cr, largest, small_limit_edge|
-        {:direct, :through_method_space, :before_lf, :replay_without_peek}.each do |path|
+        {:direct, :through_get_space, :before_lf, :replay_over_non_peekable_io}.each do |path|
           context "with #{ending} and #{path} input" do
             {
               {8192_u16, "/", 14_u16},
@@ -724,7 +724,7 @@ require "log/spec"
                   list_of_targets << context.request.resource
                 end
                 processor.max_request_line_size = limit.to_i32
-                reader = request_line_reader(path, line + cr, input)
+                reader = build_request_line_reader(path, line + cr, input)
                 list_of_targets.should be_empty
                 processor.process(reader, output)
 
@@ -749,7 +749,7 @@ require "log/spec"
                   list_of_targets << context.request.resource
                 end
                 processor.max_request_line_size = limit.to_i32
-                reader = request_line_reader(path, line + cr, input)
+                reader = build_request_line_reader(path, line + cr, input)
                 list_of_targets.should be_empty
                 processor.process(reader, output)
 

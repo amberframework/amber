@@ -9,13 +9,6 @@ module Amber::HTTP2
     def initialize(@list_of_early_bytes : Bytes, @io : IO)
     end
 
-    # Exposes only the unread prefix until its last byte is consumed.
-    # Then the HTTP parser sees the connection's own peek buffer again,
-    # so a split method leaves header byte accounting unchanged.
-    def peek : Bytes?
-      @list_of_early_bytes.empty? ? @io.peek : @list_of_early_bytes
-    end
-
     def read(slice : Bytes) : Int32
       return 0 if slice.empty?
       unless @list_of_early_bytes.empty?
