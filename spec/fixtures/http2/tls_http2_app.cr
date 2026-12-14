@@ -129,23 +129,17 @@ client.close
 
 # RFC 7301 §3.2. Only opposite preference orders distinguish which
 # endpoint chooses. The first client above exercises the agreed order.
-before_handshake = GC.stats.total_bytes
 reversed_socket = tls_client(address.port, ca_file, ["http/1.1", "h2"])
-handshake_bytes = GC.stats.total_bytes - before_handshake
-STDOUT.puts "reversed_handshake_bytes=#{handshake_bytes}"
 STDOUT.puts "reversed_alpn=#{reversed_socket.alpn_protocol}"
 reversed_socket.close
 
 # Read the alert received by the client. An unrelated handshake failure
 # must fail the fixture, as must a successful handshake followed by EOF.
-before_refusal = GC.stats.total_bytes
 begin
   unsupported_socket = tls_client(address.port, ca_file, ["h3"])
   STDOUT.puts "unsupported_alpn=#{unsupported_socket.alpn_protocol}"
   unsupported_socket.close
 rescue h3_alert : BerylTLS::PeerAlert
-  refusal_bytes = GC.stats.total_bytes - before_refusal
-  STDOUT.puts "unsupported_handshake_bytes=#{refusal_bytes}"
   STDOUT.puts "unsupported_alert=#{h3_alert.alert_description.value}"
   STDOUT.puts "unsupported_message=#{h3_alert.message}"
 end

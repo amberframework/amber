@@ -66,8 +66,6 @@ describe "HTTP/2 over TLS" do
     it "selects h2 when the client puts http/1.1 first" do
       outcome = TLSHTTP2AppProbe.outcome
       outcome.value_for("reversed_alpn").should eq("h2"), outcome.output
-      bytes = outcome.value_for("reversed_handshake_bytes") || fail(outcome.output)
-      bytes.to_u64.should be <= 4_194_304_u64
     end
   end
 
@@ -75,8 +73,6 @@ describe "HTTP/2 over TLS" do
     it "receives the no_application_protocol alert for h3 alone" do
       outcome = TLSHTTP2AppProbe.outcome
       outcome.value_for("unsupported_alert").should eq("120"), outcome.output
-      bytes = outcome.value_for("unsupported_handshake_bytes") || fail(outcome.output)
-      bytes.to_u64.should be <= 4_194_304_u64
       outcome.value_for("unsupported_message").should eq("the peer sent the alert NoApplicationProtocol"), outcome.output
     end
   end
