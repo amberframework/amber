@@ -232,6 +232,9 @@ module Amber
         end
         # A route for this verb can already have been rejected by its
         # constraint. Preserve its 404 and never evaluate it a second time.
+        if request.negotiated_by_accept?
+          Amber::Support::AcceptHeader.vary_by_accept(context.response.headers)
+        end
         return false if router.match(request.method, request.path).found?
         allowed = router.allowed_methods_at(request.path, request)
         if request.negotiated_by_accept?

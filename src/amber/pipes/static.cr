@@ -349,13 +349,16 @@ module Amber
       # Only offsets inside the file reach the inherited signed file API.
       # collar: none, Static#call exercises the 100-member and total-byte limits.
       private def normalize_byte_ranges(bytes : String, file_size : UInt64) : String?
+        return empty_file_range(bytes) if file_size.zero?
         list_of_ranges = [] of Range(UInt64, UInt64)
         remaining = file_size
         count = 0_u32
         excessive = false
         bytes.split(',') do |member|
+          token = member.strip(" \t")
+          next if token.empty?
           count += 1_u32
-          range = byte_range(member.strip(" "), file_size)
+          range = byte_range(token, file_size)
           return "bytes=" unless range
           next if range.begin >= file_size
 
@@ -368,9 +371,30 @@ module Amber
           end
         end
 
+        return "bytes=" if count.zero?
         return if excessive || count > MAX_RANGES
         return "bytes=#{file_size}-#{file_size}" if list_of_ranges.empty?
         "bytes=" + list_of_ranges.join(',') { |range| "#{range.begin}-#{range.end}" }
+      end
+
+      # RFC 9110 §14.1.2 permits a nonzero suffix on an empty file.
+      # Keep that suffix distinct from an explicit byte at offset zero.
+      # collar: none, Static#call handles empty files and mixed sets in static_spec.cr.
+      private def empty_file_range(bytes : String) : String?
+        count = 0_u32
+        has_suffix = false
+        bytes.split(',') do |member|
+          token = member.strip(" \t")
+          next if token.empty?
+          count += 1_u32
+          return "bytes=" unless byte_range(token, 0_u64)
+          if token.starts_with?('-')
+            has_suffix = true if token.each_byte.any? { |byte| '1'.ord <= byte <= '9'.ord }
+          end
+        end
+        return "bytes=" if count.zero?
+        return if count > MAX_RANGES
+        has_suffix ? "bytes=-1" : "bytes=0-0"
       end
 
       # An out-of-file singleton marks an unsatisfiable member. Nil marks

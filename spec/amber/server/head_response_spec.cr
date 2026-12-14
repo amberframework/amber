@@ -69,7 +69,8 @@ require "../../spec_helper"
 
     context "at the boundary: HTTP/1.1 100-continue" do
       it "sends one interim response before reading the body" do
-        ["100-continue", "100-Continue", "100-continue \t"].each do |expectation|
+        ["100-continue", "100-Continue", "100-continue \t", "100-continue, 100-Continue",
+         ",\t100-continue, ,", "100-Continue\nExpect: 100-continue"].each do |expectation|
           raw = "POST / HTTP/1.1\nHost: x\nConnection: close\nContent-Length: 1\nExpect: #{expectation}\n\nx"
           interim, remaining = split_after_head(exchange(raw, EchoRequestFields.new))
           interim.should eq "HTTP/1.1 100 Continue\r\n\r\n"
@@ -82,10 +83,12 @@ require "../../spec_helper"
 
     context "just past the boundary: an older version or an unsupported expectation" do
       it "ignores 100-continue on HTTP/1.0 and sends no interim response" do
-        raw = "POST / HTTP/1.0\nContent-Length: 1\nExpect: 100-continue\n\nx"
-        final, body = split_after_head(exchange(raw, EchoRequestFields.new))
-        final.should start_with("HTTP/1.0 200 OK\r\n")
-        body.should eq "x"
+        ["100-continue", "100-continue, 100-Continue"].each do |expectation|
+          raw = "POST / HTTP/1.0\nContent-Length: 1\nExpect: #{expectation}\n\nx"
+          final, body = split_after_head(exchange(raw, EchoRequestFields.new))
+          final.should start_with("HTTP/1.0 200 OK\r\n")
+          body.should eq "x"
+        end
       end
 
       it "returns 417 without dispatching mixed expectations" do

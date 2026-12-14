@@ -127,6 +127,24 @@ module Amber
             once.calls.should eq 1
           end
 
+          it "sets Vary after either outcome of a literal extension constraint" do
+            Amber::Server.router.draw :web do
+              constraint Amber::Router::Constraints::Accept.new("application/json") do
+                get "/literal.json", HelloController, :world
+              end
+            end
+            ["text/plain", "", "application/json"].each do |value|
+              headers = HTTP::Headers.new
+              headers["Accept"] = value unless value.empty?
+              request = HTTP::Request.new("GET", "/literal.json", headers)
+              request.negotiated_by_accept?.should be_false
+              response = create_request_and_return_io(pipeline, request)
+              request.negotiated_by_accept?.should be_true
+              response.status_code.should eq(value == "application/json" ? 200 : 404)
+              response.headers["Vary"]?.should eq "Accept"
+            end
+          end
+
           it "varies an early method response whenever a candidate consults Accept" do
             Amber::Server.router.draw :web do
               constraint Amber::Router::Constraints::Accept.new("application/json") do

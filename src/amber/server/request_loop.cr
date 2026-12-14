@@ -107,7 +107,7 @@ module Amber
                 if expectation = request.headers["Expect"]?
                   # The standard body reader sends the interim response on
                   # the first read. A 1.0 request never gets it (§10.1.1).
-                  expects_continue = expectation.compare("100-continue", case_insensitive: true) == 0
+                  expects_continue = expects_continue?(expectation)
                   if request.version == "HTTP/1.1" && !expects_continue
                     response.respond_with_status(HTTP::Status::EXPECTATION_FAILED)
                     return
@@ -250,6 +250,20 @@ module Amber
           rescue IO::Error
             # IO-related error, nothing to do
           end
+        end
+
+        # The body reader sends a single 100 even if multiple header fields
+        # or list members name the same expectation (RFC 9110 §10.1.1).
+        # collar: none, head_response_spec.cr exercises repeated fields through process.
+        private def expects_continue?(field : String) : Bool
+          found = false
+          field.split(',') do |member|
+            expectation = member.strip(" \t")
+            next if expectation.empty?
+            return false unless expectation.compare("100-continue", case_insensitive: true) == 0
+            found = true
+          end
+          found
         end
 
         # RFC 9110 section 5.5. The parser has charged the complete field

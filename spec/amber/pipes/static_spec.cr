@@ -525,6 +525,46 @@ module Amber
           respond_to_range.call("bytes=18446744073709551616-").status_code.should eq 400
         end
 
+        it "serves a positive suffix of an empty representation and rejects only unusable sets" do
+          file = File.join(File.expand_path(TEST_PUBLIC_PATH), filename)
+          File.write(file, "")
+          begin
+            ["-1", "0-0,-1", "-0,-1"].each do |members|
+              request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => "bytes=#{members}"})
+              response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+              response.status_code.should eq 200
+              response.headers["Content-Range"]?.should be_nil
+              response.body.should eq ""
+              request.headers["Range"].should eq "bytes=#{members}"
+            end
+            ["-0", "0-", "0-0"].each do |member|
+              request = HTTP::Request.new("GET", "/#{filename}", HTTP::Headers{"Range" => "bytes=#{member}"})
+              response = create_request_and_return_io(Static.new(PUBLIC_PATH), request)
+              response.status_code.should eq 416
+              response.headers["Content-Range"]?.should eq "bytes */0"
+              response.body.should eq ""
+            end
+          ensure
+            File.delete?(file)
+          end
+        end
+
+        it "counts actual members across empty entries and horizontal whitespace" do
+          mixed = respond_to_range.call("bytes=0-0,\t, \t2-2")
+          mixed.status_code.should eq 206
+          mixed.body.should contain "Content-Range: bytes 0-0/1000"
+          mixed.body.should contain "Content-Range: bytes 2-2/1000"
+          single = respond_to_range.call("bytes=,0-0,,")
+          single.status_code.should eq 206
+          single.body.should eq "0"
+          empty = respond_to_range.call("bytes=,\t,")
+          empty.status_code.should eq 400
+          empty.headers["Content-Range"]?.should be_nil
+          hundred = Array.new(Static::MAX_RANGES, "0-0").join(',')
+          respond_to_range.call("bytes=,#{hundred},").status_code.should eq 206
+          respond_to_range.call("bytes=,#{hundred},0-0").status_code.should eq 200
+        end
+
         it "normalizes large closed offsets, ends and suffix lengths without signed overflow" do
           ["9223372036854775807", "9223372036854775808", "18446744073709551615"].each do |edge|
             single = respond_to_range.call("bytes=#{edge}-#{edge},0-0")

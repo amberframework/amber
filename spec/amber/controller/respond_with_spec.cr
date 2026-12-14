@@ -166,6 +166,12 @@ module Amber::Controller
       end
     end
 
+    it "keeps the first format when a later weight exceeds one" do
+      status, content_type, _ = negotiate("show", "text/html, application/json;q=1.001")
+      status.should eq 200
+      content_type.should eq "text/html"
+    end
+
     it "answers 406 when the only listed type is not offered" do
       status, _, body = negotiate("html_only", "application/xml")
       status.should eq 406
