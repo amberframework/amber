@@ -224,6 +224,16 @@ module Amber::Configuration
             config.strict_transport_security.should eq policy
           end
         end
+
+        it "accepts valid UTF-8 text inside a quoted extension value" do
+          config = SecurityHeadersConfig.new
+          ["max-age=1; ext=\"\u00E9\"", "max-age=1; ext=\"a\u{1F600}b\""].each do |policy|
+            policy.valid_encoding?.should be_true
+            config.strict_transport_security = policy
+            config.strict_transport_security.should eq policy
+            config.sends_strict_transport_security?.should be_true
+          end
+        end
       end
 
       context "just past the boundary: invalid extension values" do
