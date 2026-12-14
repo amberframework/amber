@@ -28,14 +28,7 @@ private def expect_invalid_encrypt0(wire : Bytes, local_provider : Amber::Schema
   error.http_status.should eq(400)
 end
 
-describe Amber::Schema::COSE do
-  key = Bytes.new(32) { |index| (index + 1).to_u8 }
-  provider = Amber::Schema::COSE::KeyProvider.new(key, "primary")
-  data = {
-    "name"  => JSON::Any.new("Amber"),
-    "count" => JSON::Any.new(2_i64),
-  }
-
+describe "Amber::Schema::COSE Encrypt0 envelope limits (RFC 9052)" do
   context "at the boundary: RFC 9052 sections 3, 3.1 and 5.2" do
     it "opens the tagged three-element empty message with either unprotected map order" do
       local_provider = Amber::Schema::COSE::KeyProvider.new(Bytes.new(32, 3_u8), "k")
@@ -116,6 +109,15 @@ describe Amber::Schema::COSE do
       Amber::Schema::COSE.decrypt0(IO::Memory.new(wire), local_provider).should eq(Bytes.empty)
     end
   end
+end
+
+describe Amber::Schema::COSE do
+  key = Bytes.new(32) { |index| (index + 1).to_u8 }
+  provider = Amber::Schema::COSE::KeyProvider.new(key, "primary")
+  data = {
+    "name"  => JSON::Any.new("Amber"),
+    "count" => JSON::Any.new(2_i64),
+  }
 
   it "round-trips authenticated CBOR in a tagged COSE Encrypt0 message" do
     plaintext = Amber::Schema::CBOR.encode(data)
