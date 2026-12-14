@@ -46,6 +46,9 @@ module Amber
         spawn do
           while client_socket && !client_socket.socket.closed?
             sleep Amber.settings.websockets.heartbeat_interval_seconds.seconds
+            # A peer can finish closing while this fiber sleeps. A failure
+            # during the write itself still belongs to ClientSocket#beat.
+            break if client_socket.socket.closed?
             client_socket.heartbeat
           end
         end
