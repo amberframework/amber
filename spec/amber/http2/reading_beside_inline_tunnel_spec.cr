@@ -54,6 +54,15 @@ private class BesideTunnelWatchedSocket < IO
     @socket.flush
   end
 
+  getter close_write_started = Channel(Nil).new(1)
+  getter fail_receive = Atomic(Bool).new(false)
+
+  # The connection writer only waits for reader_stopped after a half-close.
+  def close_write : Nil
+    @socket.close_write
+    @close_write_started.send(nil)
+  end
+
   def close : Nil
     @socket.close
   end
@@ -82,6 +91,7 @@ private class BesideTunnelHandler
   include HTTP::Handler
 
   getter block_may_return = Channel(Nil).new(1)
+  getter receive_failure = Channel(ArgumentError).new(1)
   getter spawned_read_count = Channel(Int32).new(1)
   getter post_served_count = Atomic(Int32).new(0)
 
@@ -111,6 +121,9 @@ private class BesideTunnelHandler
     spawn(name: "beside tunnel spec body reader") do
       count = begin
         io.read(Bytes.new(4_096))
+      rescue error : ArgumentError
+        @receive_failure.send(error)
+        next
       rescue IO::Error
         -1
       end
@@ -262,6 +275,12 @@ end
 
 class Amber::HTTP2::ServeConnection
   private def receive(bytes : Bytes, borrowed_buffer : Bytes? = nil) : Stream?
+    # Fail at the core boundary after a real socket read, while the peer
+    # stays connected. Only the watched connection can enable this case.
+    socket = @socket
+    if socket.is_a?(BesideTunnelWatchedSocket) && socket.fail_receive.get
+      raise ArgumentError.new("orphaned tunnel frame refused by the core")
+    end
     stream = previous_def
     BESIDE_TUNNEL_RECEIVE_GATE.hold_if_armed(self, bytes.size)
     stream
@@ -426,10 +445,10 @@ describe Amber::HTTP2::ServeConnection do
       serving_beside_tunnel(BesideTunnelHandler.new, parallel: false) do |client, connection, socket, reader|
         open_beside_tunnel(client, "/drain")
         beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
-        generation = connection.@lock.synchronize { connection.@reader_generation }
+        generation = connection.@lock.synchronize { connection.@reader_generation.to_u32 }
         client.close
         beside_tunnel_eventually(1.second) { reader.dead? }.should be_true
-        connection.@lock.synchronize { connection.@reader_generation }.should eq generation
+        connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq generation
         socket.most_reads_under_way.should eq 1
       end
     end
@@ -441,25 +460,62 @@ describe Amber::HTTP2::ServeConnection do
           serving_beside_tunnel(handler, parallel: parallel) do |client, connection, socket, reader_fiber|
             open_beside_tunnel(client, "/spawned")
             beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
-            generation = connection.@lock.synchronize { connection.@reader_generation }
+            generation = connection.@lock.synchronize { connection.@reader_generation.to_u32 }
             handler.block_may_return.send(nil)
             beside_tunnel_eventually do
               connection.@lock.synchronize { connection.@inline_tunnel.nil? && connection.@is_tunnel_reading_socket }
             end.should be_true
-            connection.@lock.synchronize { connection.@reader_generation }.should eq generation + 1
+            connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq generation + 1_u32
             reader_fiber.dead?.should be_false
-            reads_before = socket.list_of_reads.size
+            reads_before = socket.list_of_reads.size.to_u32
+            retained = connection.@read_buffer.@bytes
+            retained.size.should eq Amber::HTTP2::ReadBuffer::SMALL_BYTESIZE
             client.close
-            beside_tunnel_eventually(1.second) { reader_fiber.dead? }.should be_true
+            receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", 1.second)
+            beside_tunnel_eventually(1.second) { reader_fiber.dead? && socket.closed? }.should be_true
             connection.@lock.synchronize { connection.@has_read_to_end }.should be_true
             connection.@lock.synchronize { connection.@stream_served_inline }.should be_nil
-            connection.@lock.synchronize { connection.@reader_generation }.should eq generation + 1
+            connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq generation + 1_u32
             socket.most_reads_under_way.should eq 1
             list_of_reads = socket.list_of_reads
-            list_of_reads.size.should eq reads_before + 1
+            list_of_reads.size.to_u32.should eq reads_before + 1_u32
             list_of_reads.last[1].should eq 0
-            list_of_reads.last[0].should be <= Amber::HTTP2::ReadBuffer::LARGE_BYTESIZE
+            connection.@read_buffer.@bytes.to_unsafe.should eq retained.to_unsafe
+            connection.@read_buffer.@bytes.size.should eq Amber::HTTP2::ReadBuffer::SMALL_BYTESIZE
+            connection.@lent_read_buffer.should be_nil
+            connection.@list_of_bodies_holding_lent_bytes.should be_empty
           end
+        end
+      end
+    end
+
+    context "just past the boundary: the core raises after the handler returns" do
+      it "ends both waiters while the peer is still connected" do
+        handler = BesideTunnelHandler.new
+        serving_beside_tunnel(handler) do |client, connection, socket, reader|
+          tunnel_id = open_beside_tunnel(client, "/spawned")
+          beside_tunnel_eventually { tunnel_handler_reads_socket?(connection) }.should be_true
+          before = connection.@lock.synchronize { connection.@reader_generation.to_u32 }
+          handler.block_may_return.send(nil)
+          beside_tunnel_eventually do
+            connection.@lock.synchronize { connection.@inline_tunnel.nil? && connection.@is_tunnel_reading_socket }
+          end.should be_true
+          orphan = connection.@lock.synchronize { connection.@reader_generation.to_u32 }
+          orphan.should eq before + 1_u32
+          reads_before = socket.list_of_reads.size.to_u32
+          socket.fail_receive.set(true)
+          client.write_bytes(beside_tunnel_data_frame(tunnel_id, 1))
+          error = receive_beside_tunnel_signal(handler.receive_failure, "the core exception", 1.second)
+          error.message.should eq "orphaned tunnel frame refused by the core"
+          receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", 1.second)
+          beside_tunnel_eventually(1.second) { reader.dead? && socket.closed? }.should be_true
+          connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq orphan
+          connection.@has_read_to_end.should be_true
+          connection.@stream_served_inline.should be_nil
+          socket.list_of_reads.size.to_u32.should eq reads_before + 1_u32
+          socket.most_reads_under_way.should eq 1
+          connection.@lent_read_buffer.should be_nil
+          connection.@list_of_bodies_holding_lent_bytes.should be_empty
         end
       end
     end
@@ -476,12 +532,12 @@ describe Amber::HTTP2::ServeConnection do
           # Time for a reader that went on reading to reach the socket.
           sleep 100.milliseconds
           socket.most_reads_under_way.should eq 1
-          orphan_generation = connection.@lock.synchronize { connection.@reader_generation }
+          orphan_generation = connection.@lock.synchronize { connection.@reader_generation.to_u32 }
           client.write_bytes(beside_tunnel_data_frame(tunnel_id, 100))
           # Its read ends with these bytes; the tunnel's handler has finished,
           # so its body then raises, as a body read after the handler does.
           receive_beside_tunnel_signal(handler.spawned_read_count, "the spawned fiber's read")
-          connection.@lock.synchronize { connection.@reader_generation }.should eq orphan_generation + 1
+          connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq orphan_generation + 1_u32
           # Reading goes on in a reader fiber.
           client.response(client.send_request("GET", "/after")).status.should eq 200
           socket.most_reads_under_way.should eq 1
