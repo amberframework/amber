@@ -1002,6 +1002,129 @@ describe Amber::Schema::Parser::MultipartParser do
     end
   end
 
+  context "at the boundary: single-segment bracketed keys beside an independent plain key" do
+    it "keeps promoted uploads under the literal bracketed key on both schema paths without overwriting the plain key" do
+      {"[doc]", "doc["}.each do |bracketed_key|
+        body = multipart_body(
+          "AmberBudgetBoundary",
+          [
+            {"doc", "plain.txt", "plain"},
+            {bracketed_key, "first.txt", "1"},
+            {bracketed_key, "second.txt", "2"},
+          ]
+        )
+        parser = Amber::Schema::Parser::MultipartParser
+        request = multipart_post(body)
+        begin
+          direct = parser.parse_multipart_request(multipart_post(body))
+          cached = parser.parse_router_params(request.params.multipart_form_params, request.params.files)
+          {direct, cached}.each do |parsed|
+            parsed.keys.sort.should eq [bracketed_key, "doc"].sort
+            parsed["doc"]["filename"].as_s.should eq "plain.txt"
+            parsed["doc"]["content"].as_s.should eq "plain"
+            promoted = parsed[bracketed_key].as_a
+            promoted.map { |part| part["filename"].as_s }.should eq ["first.txt", "second.txt"]
+            promoted.map { |part| part["content"].as_s }.should eq ["1", "2"]
+          end
+        ensure
+          request.params.delete_uploaded_files
+        end
+      end
+    end
+  end
+
+  context "just past the boundary: promoting a single-segment bracketed key at max_nesting_depth 1" do
+    it "raises ParameterLimitExceeded on both schema paths before reading the second file" do
+      config = limits_with(&.max_nesting_depth = 1)
+      body = multipart_body("AmberBudgetBoundary", [{"[doc]", "first.txt", "1"}, {"[doc]", "second.txt", "2"}])
+      parser = Amber::Schema::Parser::MultipartParser
+      request = multipart_post(body)
+      begin
+        direct_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          parser.parse_multipart_request(multipart_post(body), Amber::Router::Parsers::ParamBudget.new(config))
+        end
+        cached_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          parser.parse_router_params(request.params.multipart_form_params, request.params.files, config)
+        end
+        {direct_error, cached_error}.each do |error|
+          error.status_code.should eq 400
+          error.limit_name.should eq "max_nesting_depth"
+          error.message.should eq "Request parameters exceed the max_nesting_depth limit of 1."
+        end
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+  end
+
+  context "at the boundary: mixed text and file parts under the same field name" do
+    it "keeps repeated uploads in order whether a same-name text part arrives before, between or after them" do
+      orders = [
+        [{"doc", nil, "note"}, {"doc", "a.txt", "1"}, {"doc", "b.txt", "2"}],
+        [{"doc", "a.txt", "1"}, {"doc", nil, "note"}, {"doc", "b.txt", "2"}],
+        [{"doc", "a.txt", "1"}, {"doc", "b.txt", "2"}, {"doc", nil, "note"}],
+      ]
+      parser = Amber::Schema::Parser::MultipartParser
+      orders.each do |parts|
+        body = multipart_body("AmberBudgetBoundary", parts)
+        request = multipart_post(body)
+        begin
+          direct = parser.parse_multipart_request(multipart_post(body))
+          cached = parser.parse_router_params(request.params.multipart_form_params, request.params.files)
+          {direct, cached}.each do |parsed|
+            parsed.keys.should eq ["doc"]
+            uploads = parsed["doc"].as_a
+            uploads.map { |part| part["filename"].as_s }.should eq ["a.txt", "b.txt"]
+            uploads.map { |part| part["content"].as_s }.should eq ["1", "2"]
+          end
+        ensure
+          request.params.delete_uploaded_files
+        end
+      end
+    end
+
+    it "keeps a single upload when a same-name text part follows it on both schema paths" do
+      body = multipart_body("AmberBudgetBoundary", [{"doc", "a.txt", "1"}, {"doc", nil, "note"}])
+      parser = Amber::Schema::Parser::MultipartParser
+      request = multipart_post(body)
+      begin
+        direct = parser.parse_multipart_request(multipart_post(body))
+        cached = parser.parse_router_params(request.params.multipart_form_params, request.params.files)
+        {direct, cached}.each do |parsed|
+          parsed.keys.should eq ["doc"]
+          parsed["doc"]["filename"].as_s.should eq "a.txt"
+          parsed["doc"]["content"].as_s.should eq "1"
+        end
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+  end
+
+  context "just past the boundary: an ignored trailing same-name text part exceeds max_value_bytes" do
+    it "still raises ParameterLimitExceeded on both schema paths" do
+      config = limits_with(&.max_value_bytes = 4)
+      body = multipart_body("AmberBudgetBoundary", [{"doc", "a.txt", "1"}, {"doc", "b.txt", "2"}, {"doc", nil, "12345"}])
+      parser = Amber::Schema::Parser::MultipartParser
+      request = multipart_post(body)
+      begin
+        direct_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          parser.parse_multipart_request(multipart_post(body), Amber::Router::Parsers::ParamBudget.new(config))
+        end
+        cached_error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) do
+          parser.parse_router_params(request.params.multipart_form_params, request.params.files, config)
+        end
+        {direct_error, cached_error}.each do |error|
+          error.status_code.should eq 400
+          error.limit_name.should eq "max_value_bytes"
+          error.message.should eq "Request parameters exceed the max_value_bytes limit of 4."
+        end
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+  end
+
   context "at the boundary: two files at depth two" do
     it "admits exactly two parts through direct and cached conversion" do
       config = limits_with(&.max_params = 2)
@@ -1052,6 +1175,45 @@ describe Amber::Schema::Parser::MultipartParser do
         ensure
           request.params.delete_uploaded_files
         end
+      end
+    end
+  end
+end
+
+describe Amber::Router::Params do
+  describe "#override_in_form_body?" do
+    it "reads the method and keeps both files available to the next reader" do
+      body = multipart_body("AmberBudgetBoundary", [{"doc", "a", "1"}, {"_method", nil, "PUT"}, {"doc", "b", "2"}])
+      request = multipart_post(body)
+      begin
+        request.params.override_in_form_body?("_method").should eq "PUT"
+        request.params.files.get_all("doc").map(&.filename).should eq ["a", "b"]
+        request.params.override_in_form_body?("absent").should be_nil
+        request.body.try(&.gets_to_end).should eq body
+      ensure
+        request.params.delete_uploaded_files
+      end
+    end
+
+    context "at the boundary: the last admitted part is the method" do
+      it "reuses the charged value on the next read" do
+        body = multipart_body("AmberBudgetBoundary", [{"_method", nil, "PUT"}])
+        request = multipart_post(body)
+        request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits_with(&.max_params = 1))
+        request.params.override_in_form_body?("_method").should eq "PUT"
+        request.params.override_in_form_body?("_method").should eq "PUT"
+      end
+    end
+
+    context "just past the boundary: the method exceeds the part budget" do
+      it "preserves the refusal for the next reader" do
+        body = multipart_body("AmberBudgetBoundary", [{"a", nil, "1"}, {"_method", nil, "PUT"}])
+        request = multipart_post(body)
+        request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits_with(&.max_params = 1))
+        request.params.override_in_form_body?("_method").should be_nil
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.params.multipart_form_params }
+        error.status_code.should eq 400
+        error.message.should eq "Request parameters exceed the max_params limit of 1."
       end
     end
   end

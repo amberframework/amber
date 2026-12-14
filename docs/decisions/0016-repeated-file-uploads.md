@@ -17,3 +17,8 @@ Date: 2026-12-13. Issue: #1863.
 
 ## What would change it
 A replacement for the single-file API would need a migration path for every caller that reads, moves or retains one upload.
+
+For an ordinary field containing both text and files, the schema returns the
+files in arrival order. Text still counts toward the part and value limits,
+including text received after the last file. A single bracketed segment such
+as `[doc]` keeps its literal key when the second file arrives.

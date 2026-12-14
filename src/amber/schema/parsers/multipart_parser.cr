@@ -175,6 +175,9 @@ module Amber::Schema::Parser
                               file_part : Bool, & : -> JSON::Any) : Bool
       # Match QueryParser's literal treatment of keys made only of brackets.
       append_key = field.ends_with?("[]") && !FormKey.segments(field).empty?
+      # Cached conversion reads text first. Preserve that precedence here
+      # and let the caller drain later text within the normal value budget.
+      return false if !file_part && groups.has_key?(field)
       if !file_part || append_key
         return QueryParser.set_nested_value(result, field, budget) { yield }
       end

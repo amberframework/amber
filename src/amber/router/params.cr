@@ -125,6 +125,7 @@ module Amber::Router
     # Returns nil, reading nothing, when the body's length is unknown or past
     # what Amber copies. Also returns nil for a body the parse rejects; the
     # request remembers the rejection, and routing and `params` raise it.
+    # collar: none, HTTP::Request calls this internal entry across types. See the #override_in_form_body? cases in request_budget_spec.cr.
     def override_in_form_body?(key : String) : String?
       is_multipart = content_type?(MULTIPART_FORM)
       return unless is_multipart || url_encoded_form?
@@ -138,6 +139,12 @@ module Amber::Router
       return unless body_length && body_length <= longest_copy
 
       copy_streaming_body(is_multipart, body_length)
+      read_form_key_in_place(key, is_multipart)
+    end
+
+    # Keep a cached multipart read and the next request reader at the same position.
+    # collar: none, The internal #override_in_form_body? entry exercises this helper. See its budget and rewind cases in request_budget_spec.cr.
+    private def read_form_key_in_place(key : String, is_multipart : Bool) : String?
       body = @request.body
       # Longer than it declared: the copy and the rest stay unread.
       return if body && !HTTP::Request.rewindable_body?(body)
