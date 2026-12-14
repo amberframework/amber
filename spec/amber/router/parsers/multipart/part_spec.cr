@@ -14,9 +14,9 @@ module Amber::Router::Parsers::Multipart
         part.body.gets_to_end.should eq "x"
       end
 
-      context "at the boundary: unquoted tokens (RFC 9110 section 5.6.2)" do
-        it "accepts every tchar punctuation mark and both endpoints of each letter and digit range" do
-          token = %q(09AZaz!#$%&'*+-.^_`|~)
+      context "at the boundary: MIME tokens (RFC 2045 section 5.1)" do
+        it "accepts every MIME token punctuation mark and both endpoints of each letter and digit range" do
+          token = %q(09AZaz!#$%&'*+-.^_`{|}~)
           headers = HTTP::Headers{"Content-Disposition" => "form-data; name=#{token}"}
           Part.new(headers, IO::Memory.new).name.should eq token
         end
@@ -24,11 +24,47 @@ module Amber::Router::Parsers::Multipart
 
       context "just past the boundary: non-token octets" do
         it "rejects adjacent separators and non-ASCII text outside quotes" do
-          ["(", ")", ",", "/", ":", "@", "[", "]", "{", "}", "é"].each do |separator|
+          ["(", ")", ",", "/", ":", "@", "[", "]", "<", ">", "?", "=", "é"].each do |separator|
             headers = HTTP::Headers{"Content-Disposition" => "form-data; name=a#{separator}b"}
             error = expect_raises(HTTP::FormData::Error) { Part.new(headers, IO::Memory.new) }
             error.message.should eq "Invalid Content-Disposition: malformed parameter"
           end
+        end
+      end
+
+      it "copies escaped bytes and resumes at the next parameter" do
+        disposition = %q(form-data; name="a\é"; FILENAME="\é;z"; size=1)
+        headers = HTTP::Headers{"Content-Disposition" => disposition}
+        part = Part.new(headers, IO::Memory.new("x"))
+        part.name.should eq "aé"
+        part.filename.should eq "é;z"
+        part.size.should eq 1_u64
+        part.body.gets_to_end.should eq "x"
+      end
+
+      it "preserves the final byte of a quoted pair at the octet boundary" do
+        disposition = "form-data; name=\"x\\\xff\"; filename=next"
+        part = Part.new(HTTP::Headers{"Content-Disposition" => disposition}, IO::Memory.new)
+        part.name.to_slice.should eq Bytes[120, 255]
+        part.filename.should eq "next"
+      end
+
+      it "keeps missing, empty and one-character filenames distinct" do
+        headers = HTTP::Headers{"Content-Disposition" => "form-data; name=doc"}
+        Part.new(headers, IO::Memory.new).filename.should be_nil
+        headers["Content-Disposition"] = %q(form-data; name=doc; FILENAME="")
+        Part.new(headers, IO::Memory.new).filename.should eq ""
+        headers["Content-Disposition"] = "form-data; name=doc; FILENAME=x"
+        Part.new(headers, IO::Memory.new).filename.should eq "x"
+      end
+
+      it "keeps absent and malformed dates unset" do
+        ["", "; creation-date=bad; modification-date=bad; read-date=bad"].each do |dates|
+          headers = HTTP::Headers{"Content-Disposition" => "form-data; name=doc#{dates}"}
+          part = Part.new(headers, IO::Memory.new)
+          part.creation_time.should be_nil
+          part.modification_time.should be_nil
+          part.read_time.should be_nil
         end
       end
 

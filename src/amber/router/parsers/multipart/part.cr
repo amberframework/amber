@@ -25,6 +25,14 @@ module Amber::Router::Parsers::Multipart
     private MALFORMED = "Invalid Content-Disposition: malformed parameter"
 
     # Reads only the bounded part headers, leaving the body for the caller.
+    # Raises HTTP::FormData::Error for malformed disposition metadata and
+    # ArgumentError for a size outside the UInt64 grammar. The multipart
+    # reader reports either failure as an HTTP 400 BadRequest.
+    #
+    # ```
+    # headers = HTTP::Headers{"Content-Disposition" => "form-data; name=doc"}
+    # part = Part.new(headers, IO::Memory.new("data"))
+    # ```
     def initialize(@headers : HTTP::Headers, @body : IO)
       values = headers.get?("Content-Disposition")
       value = values.first? if values
@@ -93,7 +101,7 @@ module Amber::Router::Parsers::Multipart
       end
     end
 
-    # RFC 9110 section 5.6.2. Crystal 1.20 lacks HTTP.valid_token?.
+    # RFC 2045 section 5.1 permits braces in MIME parameter tokens.
     # Check ASCII bytes so a non-ASCII character cannot match a letter.
     private def token?(value : String) : Bool
       return false if value.empty?
@@ -101,13 +109,30 @@ module Amber::Router::Parsers::Multipart
         case byte
         when 48..57, 65..90, 97..122
           # DIGIT or ALPHA
-        when 33, 35..39, 42, 43, 45, 46, 94..96, 124, 126
-          # The remaining tchar punctuation.
+        when 33, 35..39, 42, 43, 45, 46, 94..96, 123..126
+          # The remaining MIME token punctuation.
         else
           return false
         end
       end
       true
+    end
+
+    # The scanner has already checked the closing quote. A quoted pair
+    # strips one backslash and leaves the next octet in its original encoding.
+    private def unescape_bytes(text : String) : String
+      return text unless text.includes?('\\')
+      String.build do |output|
+        escaped = false
+        text.each_byte do |byte|
+          if !escaped && byte == '\\'.ord
+            escaped = true
+          else
+            output.write_byte(byte)
+            escaped = false
+          end
+        end
+      end
     end
 
     private def parameter(part : String) : {String, String}
@@ -121,7 +146,7 @@ module Amber::Router::Parsers::Multipart
         unless value.bytesize >= 2 && value.ends_with?('"')
           raise HTTP::FormData::Error.new(MALFORMED)
         end
-        value = HTTP.dequote_string(value.byte_slice(1, value.bytesize - 2))
+        value = unescape_bytes(value.byte_slice(1, value.bytesize - 2))
       elsif !token?(value)
         raise HTTP::FormData::Error.new(MALFORMED)
       end

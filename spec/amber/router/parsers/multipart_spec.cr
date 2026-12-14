@@ -31,6 +31,34 @@ module Amber::Router::Parsers
       end
 
       context "at the boundary: a filename selects a file part" do
+        it "keeps the payload in the text fields for missing and empty filenames" do
+          ["form-data; name=doc", %q(form-data; name=doc; FILENAME="")].each do |value|
+            request = disposition_request(value)
+            begin
+              request.params.multipart_form_params["doc"]?.should eq "payload"
+              request.params.files.should be_empty
+            ensure
+              request.params.delete_uploaded_files
+            end
+          end
+        end
+
+        it "transfers three independent dates and the original bytes to a one-character upload" do
+          value = %q(form-data; name=doc; FILENAME=x; Creation-Date="Sun, 06 Nov 1994 08:49:37 GMT"; MODIFICATION-DATE="Sun, 06 Nov 1994 08:49:38 GMT"; Read-Date="Sun, 06 Nov 1994 08:49:39 GMT")
+          request = disposition_request(value)
+          begin
+            request.params.multipart_form_params.should be_empty
+            upload = request.params.files["doc"]
+            upload.filename.should eq "x"
+            upload.creation_time.should eq Time.utc(1994, 11, 6, 8, 49, 37)
+            upload.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
+            upload.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+            ::File.read(upload.path).should eq "payload"
+          ensure
+            request.params.delete_uploaded_files
+          end
+        end
+
         it "keeps an uppercase filename parameter out of text fields" do
           request = disposition_request(%q(form-data; name=doc; FILENAME="report.txt"))
           begin
