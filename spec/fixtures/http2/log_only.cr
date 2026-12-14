@@ -5,11 +5,17 @@ require "ecr"
 module ECR
   macro embed(filename, io_name)
     {% puts "amber.ecr.embed" %}
-    \{{ run("ecr/process", {{filename}}, {{io_name.id.stringify}}) }}
+    \{{ run("ecr/process", {{ filename }}, {{ io_name.id.stringify }}) }}
   end
 end
 
 require "../../../src/amber"
+
+{% if flag?(:application_symbol) %}
+  # The linker may require this symbol only from the final application.
+  fun amber_application_only : Nil
+  end
+{% end %}
 
 {% if flag?(:embed_control) %}
   ECR.render(__FILE__)
