@@ -657,13 +657,13 @@ end
 describe "WebSockets over HTTP/2 (RFC 8441)" do
   describe "the extended CONNECT fields (RFC 8441 sections 4 and 5)" do
     context "at the boundary: a complete request with version 13" do
-      {"websocket", "WebSocket"}.each do |protocol|
-        it "opens #{protocol} and accepts the same origin" do
+      { {"websocket", false}, {"websocket", true}, {"WebSocket", true} }.each do |protocol, sends_origin|
+        it "returns 200 for #{protocol} #{sends_origin ? "with the same Origin" : "without Origin"}" do
           serving_h2ws do |_server, port|
             client = raw_h2c_client(port)
             begin
               fields = websocket_connect_fields(protocol)
-              fields << {"origin", "http://localhost"}
+              fields << {"origin", "http://localhost"} if sends_origin
               stream_id = client.send_request("CONNECT", "/h2ws/echo", fields, sends_body_later: true)
               result = client.stream(stream_id)
               eventually { result.status == 200 }.should be_true
