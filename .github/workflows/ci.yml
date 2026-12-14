@@ -390,20 +390,47 @@ jobs:
         working-directory: amber
         run: scripts/install_pinned_iproute2.sh
 
+      # The pinned build image has no curl. Use the Actions runtime and
+      # check the bottle against its digest before extracting any files.
+      - name: Download the h2spec 2.6.0 Linux bottle
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        timeout-minutes: 3
+        env: &h2spec-bottle
+          H2SPEC_SHA256: d72f6c447db109aa6a6bceb41aed5fcc445ce1008633b8e236e457d686915990 # Homebrew 2.6.0 revision 70ac229, Linux x86-64
+        with:
+          script: |
+            const fs = require('node:fs')
+            const path = require('node:path')
+            const url = 'https://ghcr.io/v2/homebrew/core/h2spec/blobs/sha256:' + process.env.H2SPEC_SHA256
+            let bytes
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                const response = await fetch(url, {
+                  headers: { Authorization: 'Bearer QQ==' },
+                  signal: AbortSignal.timeout(50000)
+                })
+                if (!response.ok) throw new Error(`h2spec download returned HTTP ${response.status}`)
+                bytes = new Uint8Array(await response.arrayBuffer())
+                break
+              } catch (error) {
+                if (attempt === 3) throw error
+                core.info('Retrying the h2spec download')
+              }
+            }
+            const archive = path.join(process.env.RUNNER_TEMP, 'h2spec.tar.gz')
+            fs.writeFileSync(archive, bytes, { flag: 'wx' })
+
       - name: Verify h2c and TLS with h2spec 2.6.0
+        env: *h2spec-bottle
         working-directory: amber
         shell: bash
         timeout-minutes: 14
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
-          # Homebrew h2spec 2.6.0, revision 70ac229, x86_64 Linux bottle.
-          sha=d72f6c447db109aa6a6bceb41aed5fcc445ce1008633b8e236e457d686915990
-          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
-            -H 'Authorization: Bearer QQ==' \
-            "https://ghcr.io/v2/homebrew/core/h2spec/blobs/sha256:$sha" -o "$work/h2spec.tar.gz"
-          echo "$sha  $work/h2spec.tar.gz" | sha256sum --check -
-          tar -xzf "$work/h2spec.tar.gz" -C "$work" h2spec/2.6.0/bin/h2spec
+          archive="$RUNNER_TEMP/h2spec.tar.gz"
+          echo "$H2SPEC_SHA256  $archive" | sha256sum --check -
+          tar -xzf "$archive" -C "$work" h2spec/2.6.0/bin/h2spec
           # The bottle's interpreter field is a Homebrew prefix placeholder.
           # Use the runner's x86-64 glibc loader on the verified executable.
           tool=(/lib64/ld-linux-x86-64.so.2 "$work/h2spec/2.6.0/bin/h2spec")
