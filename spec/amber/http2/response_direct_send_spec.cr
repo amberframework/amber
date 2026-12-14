@@ -915,6 +915,7 @@ describe "HTTP/2 outbound queue credit (RFC 9113 §10.5)" do
       client.send_window_update(0, 1_048_576)
       stream_id = client.send_request("POST", "/queue-threshold", sends_body_later: true)
       client.send_window_update(stream_id, 1_048_576)
+      released = false
       begin
         select
         when ResponseDirectSendSpec.queue_step.receive
@@ -924,6 +925,7 @@ describe "HTTP/2 outbound queue credit (RFC 9113 §10.5)" do
         connection.@lock.synchronize { connection.@queued_bytesize }.should eq 262_143
         connection.@lock.synchronize { connection.@list_of_streams_waiting_for_queue.empty? }.should be_true
         ResponseDirectSendSpec.queue_release.send(nil)
+        released = true
         select
         when ResponseDirectSendSpec.queue_step.receive
         when timeout(5.seconds)
@@ -944,6 +946,12 @@ describe "HTTP/2 outbound queue credit (RFC 9113 §10.5)" do
         connection.@lock.synchronize { connection.@queued_bytesize }.should eq 0
         connection.@lock.synchronize { connection.@list_of_streams_waiting_for_queue.empty? }.should be_true
       ensure
+        unless released
+          select
+          when ResponseDirectSendSpec.queue_release.send(nil)
+          else
+          end
+        end
         socket.let_any_held_write_go
       end
     end
@@ -988,6 +996,15 @@ describe "The HTTP/2 unread answer budget (RFC 9113 §10.5)" do
         ended.error_code.should eq H2::ErrorCode::EnhanceYourCalm
         String.new(ended.additional_data).should eq "The peer left 1048577 bytes of answers unread"
         core.closed?.should be_true
+        parser = H2::FrameParser.new(limits: H2::FrameLimits::CLIENT, expect_preface: false)
+        list_of_goaways = [] of H2::GoawayFrame
+        parser.feed(core.data_to_send) do |frame|
+          list_of_goaways << frame if frame.is_a?(H2::GoawayFrame)
+        end
+        list_of_goaways.size.should eq 1
+        list_of_goaways.first.error_code.should eq H2::ErrorCode::EnhanceYourCalm
+        list_of_goaways.first.debug_data.should eq ended.additional_data
+        core.outbound_bytes.should eq 0
       end
     end
   end

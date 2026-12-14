@@ -276,6 +276,14 @@ private def capturing_http2_log(&)
   end
 end
 
+private def wait_for_initial_http2_settings(client : HTTP2TestClient) : Nil
+  select
+  when client.settings_received.receive
+  when timeout(5.seconds)
+    fail "missing the server's initial HTTP/2 SETTINGS"
+  end
+end
+
 private def http2_config(&) : Amber::Configuration::HTTP2Config
   config = Amber::Configuration::HTTP2Config.new
   yield config
@@ -1186,8 +1194,24 @@ describe "HTTP/2 server limits from RFC 9113" do
           result = client.response(request)
           result.status.should eq 200
           result.body_text.should eq "POST 0123456789"
-          stream_id = client.send_request("GET", "/request_fields", [{"a", "! inner\t~"}])
-          client.response(stream_id).body_text.should contain "! inner\t~"
+          # All visible ASCII bytes, with SP and HTAB only in the interior.
+          visible = String.build do |io|
+            (0x21_u8..0x7e_u8).each do |byte|
+              io << byte.chr
+              io << " \t" if byte == 0x40_u8
+            end
+          end
+          # RFC 9113 §8.2.2 excludes five names. Exercise every regular
+          # field in the fixture, including the permitted TE value.
+          regular = [{"a", visible}, {"accept", "text/plain"}, {"accept-encoding", "identity"},
+                     {"accept-language", "en"}, {"cache-control", "no-cache"}, {"content-type", "text/plain"},
+                     {"if-none-match", "*"}, {"te", "trailers"}, {"user-agent", "http2-spec"}, {"x-trace", "ok"}]
+          stream_id = client.send_request("GET", "/request_fields", regular)
+          received = client.response(stream_id)
+          received.status.should eq 200
+          expected = regular.map { |key, value| "#{key}=#{value}" }
+          expected << "Host=localhost"
+          received.body_text.lines.sort.should eq expected.sort
         ensure
           client.close
         end
@@ -1236,7 +1260,7 @@ describe "HTTP/2 server limits from RFC 9113" do
       serving_http2(HTTP2SpecHandler.new) do |_server, port|
         client = h2c_client(port)
         begin
-          client.settings_received.receive
+          wait_for_initial_http2_settings(client)
           client.write_bytes(Bytes[0x00, 0x40, 0x01, 0x00, 0x01, 0, 0, 0, 1])
           client.wait_until_closed(5.seconds).should be_true
           client.list_of_goaways.last.error_code.should eq Mica::HTTP2::ErrorCode::FrameSizeError
@@ -1258,7 +1282,7 @@ describe "HTTP/2 server limits from RFC 9113" do
       serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
         client = h2c_client(port)
         begin
-          client.settings_received.receive
+          wait_for_initial_http2_settings(client)
           settings = client.list_of_peer_settings
           settings.find { |field| field.id == Mica::HTTP2::SettingId::InitialWindowSize }.try(&.value).should eq 2_147_483_647_u32
           settings.find { |field| field.id == Mica::HTTP2::SettingId::MaxConcurrentStreams }.try(&.value).should eq 1_000_000_u32
@@ -1278,9 +1302,11 @@ describe "HTTP/2 server limits from RFC 9113" do
       serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
         client = h2c_client(port)
         begin
-          client.settings_received.receive
+          wait_for_initial_http2_settings(client)
           client.list_of_peer_settings.find { |field| field.id == Mica::HTTP2::SettingId::InitialWindowSize }.try(&.value).should eq 1_u32
+          client.response(client.send_request("GET", "/hello")).status.should eq 200
           client.count_of_window_updates_received.get.should eq 0
+          client.@window_lock.synchronize { client.@connection_send_window }.should eq 65_535_i64
           result = client.response(client.send_request("POST", "/echo", body: "0123456789".to_slice))
           result.status.should eq 200
           result.body_text.should eq "POST 0123456789"
@@ -1405,6 +1431,21 @@ describe "RFC 9113 connection transitions" do
     end
   end
 
+  it "accepts the preface and SETTINGS together at 300 ms under a 500 ms deadline (§3.4)" do
+    config = http2_config { |settings| settings.preface_timeout_seconds = 0.5 }
+    serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
+      socket = TCPSocket.new("127.0.0.1", port)
+      begin
+        sleep 300.milliseconds
+        client = HTTP2TestClient.new(socket)
+        wait_for_initial_http2_settings(client)
+        client.response(client.send_request("GET", "/hello")).status.should eq 200
+      ensure
+        socket.close
+      end
+    end
+  end
+
   it "accepts SETTINGS at 300 ms, then serves another request inside the idle deadline (§§3.4, 9.1)" do
     config = http2_config do |settings|
       settings.preface_timeout_seconds = 0.5
@@ -1437,7 +1478,7 @@ describe "RFC 9113 connection transitions" do
     serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
       client = h2c_client(port)
       begin
-        client.settings_received.receive
+        wait_for_initial_http2_settings(client)
         first_id = client.send_request("POST", "/echo", sends_body_later: true)
         second_id = client.send_request("GET", "/hello")
         client.response(second_id).reset_code.should eq Mica::HTTP2::ErrorCode::RefusedStream.value
@@ -1618,7 +1659,12 @@ describe "RFC 9113 limits after the initial exchange" do
   end
 
   it "credits a MiB of discarded request DATA before resetting the next byte (§8.1)" do
-    serving_http2(HTTP2SpecHandler.new) do |_server, port|
+    # Both update thresholds divide the payload into complete batches.
+    config = http2_config do |settings|
+      settings.initial_window_size = 65_536
+      settings.connection_window_size = 65_536
+    end
+    serving_http2(HTTP2SpecHandler.new, config) do |_server, port|
       client = h2c_client(port)
       begin
         chunk = Bytes.new(16_384, 0x62_u8)
@@ -1627,10 +1673,14 @@ describe "RFC 9113 limits after the initial exchange" do
           client.response(stream_id).status.should eq 200
           # A round trip makes the handler's return observable before DATA.
           client.response(client.send_request("GET", "/hello")).status.should eq 200
+          client.stream_send_window(stream_id).should eq 65_536_i64
+          client.@window_lock.synchronize { client.@connection_send_window }.should eq 65_536_i64
           if bytesize > 0
             64.times { client.send_body(stream_id, chunk, ends_stream: false) }
             client.response(client.send_request("GET", "/hello")).status.should eq 200
             client.stream(stream_id).reset_code.should be_nil
+            client.stream_send_window(stream_id).should eq 65_536_i64
+            client.@window_lock.synchronize { client.@connection_send_window }.should eq 65_536_i64
           end
           if bytesize > 1_048_576
             client.send_body(stream_id, "x".to_slice, ends_stream: false)
@@ -1748,7 +1798,7 @@ describe "HTTP/2 wire-level credit and keepalive" do
     serving_http2(handler, config) do |_server, port|
       client = h2c_client(port)
       begin
-        client.settings_received.receive
+        wait_for_initial_http2_settings(client)
         updates = client.count_of_window_updates_received.get
         stream_id = client.send_request("POST", "/read-window", sends_body_later: true)
         client.send_body(stream_id, Bytes.new(16_385, 0x62_u8), ends_stream: false)

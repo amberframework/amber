@@ -354,11 +354,13 @@ describe "HTTP/2 client field limits" do
   end
 
   it "accepts exactly 65,536 header-list bytes and refuses the next byte (§10.5.1)" do
-    server = HTTP2HostileServer.new do |peer, _index|
+    recovered_on = Channel(UInt32).new(1)
+    server = HTTP2HostileServer.new do |peer, index|
       peer.send_settings
       while request = peer.next_request
         # :status 200 costs 42 and x costs 33 before its value.
         fields = [HPACK::Header.new(":status", "200")]
+        recovered_on.send(index.to_u32) if request.path == "/after"
         case request.path
         when "/edge"
           fields << HPACK::Header.new("x", "a" * 65_461)
@@ -377,6 +379,13 @@ describe "HTTP/2 client field limits" do
       end
       error.error_code.should eq H2::ErrorCode::EnhanceYourCalm
       client.get("/after").status_code.should eq 200
+      select
+      when peer_index = recovered_on.receive
+        peer_index.should eq 0_u32
+      when timeout(5.seconds)
+        fail "missing the recovery request on the original HTTP/2 peer"
+      end
+      server.connection_count.get.should eq 1
     ensure
       client.close
       server.close

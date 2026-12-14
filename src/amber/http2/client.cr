@@ -186,8 +186,8 @@ module Amber::HTTP2
 
     # How many times a refused request is sent again before
     # `StreamRefusedError` is raised. Set before the first request.
-    def max_retries : Int32
-      @max_retries.to_i32
+    def max_retries : UInt32
+      @max_retries
     end
 
     @max_retries = 0_u32
@@ -202,8 +202,8 @@ module Amber::HTTP2
     # The largest response body, after decoding, that `exec` and the verbs
     # without a block read into memory; a larger one raises
     # `ResponseTooLargeError`. Set before the first request.
-    def max_response_body_bytesize : Int64
-      @max_response_body_bytesize.to_i64
+    def max_response_body_bytesize : UInt64
+      @max_response_body_bytesize
     end
 
     @max_response_body_bytesize = 0_u64
@@ -322,7 +322,7 @@ module Amber::HTTP2
       settings = take_settings
       exec_with(request, settings, abandon) do |response|
         body_io = response.body_io?
-        body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize) : nil
+        body = body_io ? read_whole_body(body_io, settings.max_response_body_bytesize.to_i64) : nil
         Response.new(response.status, body, response.headers, response.status_message, response.version,
           was_retried: response.was_retried?)
       end
@@ -1041,7 +1041,7 @@ module Amber::HTTP2
         response_headers = ::HTTP::Headers.new
         Client.add_fields(response_headers, list_of_response_headers)
         WebSocketSession.new(StreamTunnel.new(connection, stream, settings.read_timeout), response_headers,
-          settings.max_response_body_bytesize)
+          settings.max_response_body_bytesize.to_i64)
       rescue error
         connection.release(stream)
         raise error
@@ -1105,7 +1105,7 @@ module Amber::HTTP2
       return raw_body unless decoder
       headers.delete("Content-Encoding")
       headers.delete("Content-Length")
-      DecodedBody.new(decoder, raw_body, closes_raw_body, settings.max_response_body_bytesize)
+      DecodedBody.new(decoder, raw_body, closes_raw_body, settings.max_response_body_bytesize.to_i64)
     rescue error : MicaError
       raise DecodingError.new("The response body could not be decoded: #{error.message}", cause: error)
     end
