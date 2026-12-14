@@ -8,6 +8,7 @@ private class SubmittedAmountSchema < Amber::Schema::Definition
   field :ratio, Float64
   field :small_ratio, Float32
   field :prices, Array(String)
+  field :list_of_entries, Array(JSON::Any)
   field :amounts, Array(Int64)
   field :issued, Time
   field :enabled, Bool
@@ -52,6 +53,70 @@ describe Amber::Schema::Parser::QueryParser do
         result.success?.should be_false
         result.errors.first.should be_a(Amber::Schema::TypeMismatchError)
         result.errors.first.message.should eq "Field 'amounts' must be of type Array(Int64), got #{actual}"
+      end
+    end
+
+    it "distinguishes quoted commas from list separators for a singleton price" do
+      {"%22alpha%22"             => ["alpha"],
+       "%22alpha%2Cbeta%22"      => ["alpha,beta"],
+       "alpha%2Cbeta"            => ["alpha", "beta"],
+       "%5B%22a%22%2C%22b%22%5D" => ["a", "b"]}.each do |encoded, expected|
+        submitted = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&prices=#{encoded}")
+        schema = SubmittedAmountSchema.new(submitted)
+        schema.validate.success?.should be_true
+        schema.prices.should eq expected
+      end
+    end
+
+    it "retains a quoted singleton and mixed elements for generic array fields" do
+      {"%22alpha%2Cbeta%22"       => [JSON::Any.new("alpha,beta")],
+       "%5B1%2C%22b%22%2Cnull%5D" => [JSON::Any.new(1_i64), JSON::Any.new("b"), JSON::Any.new(nil)]}.each do |encoded, expected|
+        submitted = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&list_of_entries=#{encoded}")
+        schema = SubmittedAmountSchema.new(submitted)
+        schema.validate.success?.should be_true
+        schema.list_of_entries.should eq expected
+      end
+    end
+
+    it "refuses malformed JSON in a generic array field" do
+      submitted = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&list_of_entries=%22unfinished")
+      result = SubmittedAmountSchema.new(submitted).validate
+      result.success?.should be_false
+      result.errors.first.should be_a(Amber::Schema::TypeMismatchError)
+      result.errors.first.message.should eq "Field 'list_of_entries' must be of type Array(JSON::Any), got String"
+    end
+
+    it "preserves outer spaces on text and accepts them around an integral decimal" do
+      submitted = Amber::Schema::Parser::QueryParser.parse_query_string("price=%2042.0%20&change=%2042.0%20&large_change=%2042.0%20")
+      schema = SubmittedAmountSchema.new(submitted)
+      schema.validate.success?.should be_true
+      schema.price.should eq " 42.0 "
+      schema.change.should eq 42
+      schema.large_change.should eq 42_i64
+    end
+
+    it "accepts outer whitespace around signed decimal Booleans" do
+      submitted = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&enabled=%20%2B1.0%20")
+      schema = SubmittedAmountSchema.new(submitted)
+      schema.validate.success?.should be_true
+      schema.enabled.should be_true
+    end
+
+    it "accepts outer whitespace around Unix seconds" do
+      submitted = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&issued=%201703502600%20")
+      schema = SubmittedAmountSchema.new(submitted)
+      schema.validate.success?.should be_true
+      schema.issued.should eq Time.unix(1_703_502_600_i64)
+    end
+
+    it "keeps interior spaces and fractional tails invalid after trimming" do
+      [{"change", "Int32", "4%202.0"}, {"enabled", "Bool", "1.%200"}, {"issued", "Time", "170350%202600"},
+       {"change", "Int32", "%2042.00000000000000001%20"}, {"enabled", "Bool", "%201.00000000000000001%20"}].each do |key, type, encoded|
+        submitted = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&#{key}=#{encoded}")
+        result = SubmittedAmountSchema.new(submitted).validate
+        result.success?.should be_false
+        result.errors.first.should be_a(Amber::Schema::TypeMismatchError)
+        result.errors.first.message.should eq "Field '#{key}' must be of type #{type}, got String"
       end
     end
 

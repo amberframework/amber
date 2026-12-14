@@ -120,7 +120,8 @@ module Amber::Schema
         exponent = parsed
       end
 
-      scale_mantissa(mantissa, exponent)
+      # Preserve the stricter exponent grammar, including its last digit.
+      scale_mantissa(marker.empty? ? mantissa.strip : mantissa, exponent)
     end
 
     private def self.scale_mantissa(mantissa : String, exponent : Int32) : Int64?
@@ -247,7 +248,7 @@ module Amber::Schema
           JSON::Any.new(true)
         elsif FALSE_VALUES.includes?(normalized)
           JSON::Any.new(false)
-        elsif Parser::FormKey.decimal?(raw.lchop('+'))
+        elsif Parser::FormKey.decimal?(normalized.lchop('+'))
           case parse_integral_text(raw)
           when 0_i64 then JSON::Any.new(false)
           when 1_i64 then JSON::Any.new(true)
@@ -267,7 +268,8 @@ module Amber::Schema
         # Handle empty string
         return if raw.empty?
 
-        if Parser::FormKey.integer?(raw.lchop('+')) && (seconds = raw.to_i64?)
+        seconds_text = raw.strip
+        if Parser::FormKey.integer?(seconds_text.lchop('+')) && (seconds = seconds_text.to_i64?)
           return coerce_to_time(JSON::Any.new(seconds))
         end
         zoned_raw = with_utc_zone(raw)
@@ -416,17 +418,22 @@ module Amber::Schema
 
         JSON::Any.new(coerced_elements)
       when String
-        # Only array syntax can supply an embedded JSON array. Feed a scalar
-        # to its declared element type before any floating-point conversion.
-        stripped = raw.strip
-        if stripped.starts_with?('[') && stripped.ends_with?(']')
-          parsed = Parser::QueryParser.parse_value(stripped)
-          return unless parsed.raw.is_a?(Array)
-          return coerce_to_array(parsed, element_type)
+        # A numeric singleton must reach its declared element type before
+        # the JSON decoder can round it or discard the original spelling.
+        if normalized_element != "JSON::Any" && Parser::FormKey.decimal?(raw.strip.lchop('+'))
+          element = coerce(value, element_type)
+          return element ? JSON::Any.new([element]) : nil
         end
-        return if normalized_element == "JSON::Any"
-        return coerce_delimited_elements(raw, element_type) if raw.includes?(',')
-        element = coerce(value, element_type)
+
+        # Quoted commas belong to the decoded JSON string. Split only
+        # when the submitted value has no JSON representation.
+        begin
+          parsed = JSON.parse(raw)
+        rescue JSON::ParseException
+          return coerce_delimited_elements(raw, element_type)
+        end
+        return coerce_to_array(parsed, element_type) if parsed.as_a?
+        element = coerce(parsed, element_type)
         element ? JSON::Any.new([element]) : nil
       end
     end
