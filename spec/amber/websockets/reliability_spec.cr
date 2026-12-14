@@ -205,6 +205,40 @@ module Amber::WebSockets
     end
   end
 
+  # Satisfies the abstract contract with an unrestricted removal parameter
+  # and no declared return types, as application adapters may.
+  class UnrestrictedRemovalAdapter < Amber::Adapters::PubSubAdapter
+    getter storage = InlineDeliveryAdapter.new
+    getter list_of_removed_paths = [] of String?
+
+    # Delivers the application value unchanged.
+    def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+      storage.publish(topic, sender_id, message)
+    end
+
+    # Installs a listener using the existing public contract.
+    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+      storage.subscribe(topic, &block)
+    end
+
+    # Records every removal, including a nil path the backend ignores.
+    def unsubscribe(topic)
+      list_of_removed_paths << topic
+      storage.unsubscribe(topic) if topic.is_a?(String)
+    end
+
+    # Removes every remaining path.
+    def unsubscribe_all
+      list_of_removed_paths << "*"
+      storage.unsubscribe_all
+    end
+
+    # Removes every remaining path.
+    def close : Nil
+      unsubscribe_all
+    end
+  end
+
   # Retires the in-progress binding before its first physical subscription.
   class RetiringAdapter < InlineDeliveryAdapter
     property? replaces = false
@@ -1046,6 +1080,58 @@ module Amber
             wait_until { socket.list_of_events.size >= 5_u8 }
             socket.list_of_events.should eq ["ws_chat", %({"event":"message","topic":"ws_retry:1","payload":[null,{"custom":true}],"ref":"token"}), "channel IO::Error channel delivery failed", "channel_message IO::Error channel delivery failed", "ws_dm"]
             socket.list_of_hook_errors.size.should eq 2_u8
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+      end
+
+      context "an adapter whose removal methods carry no type restrictions" do
+        {false, true}.each do |removes_all|
+          it "retires the registration after #{removes_all ? "complete" : "single-path"} removal so the next message reinstalls it" do
+            server = Amber::Server.instance
+            previous = server.adapter_based_pubsub
+            adapter = Amber::WebSockets::UnrestrictedRemovalAdapter.new
+            socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              server.adapter_based_pubsub = adapter
+              socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+              chat = %({"event":"message","topic":"ws_chat:1"}).to_slice
+              socket.on_text_bytes(chat)
+              socket.list_of_events.should eq ["ws_chat"]
+              adapter.storage.subscriber_count("ws_chat").should eq 1_u8
+              removes_all ? adapter.unsubscribe_all : adapter.unsubscribe("ws_chat")
+              adapter.list_of_removed_paths.should eq [removes_all ? "*" : "ws_chat"]
+              adapter.storage.subscriber_count("ws_chat").should eq 0_u8
+              socket.on_text_bytes(chat)
+              adapter.storage.subscriber_count("ws_chat").should eq 1_u8
+              socket.list_of_events.should eq ["ws_chat", "ws_chat"]
+            ensure
+              server.adapter_based_pubsub = previous
+              socket.disconnect!
+            end
+          end
+        end
+
+        it "passes a nil path to the original removal and keeps every registration" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          adapter = Amber::WebSockets::UnrestrictedRemovalAdapter.new
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = adapter
+            socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+            chat = %({"event":"message","topic":"ws_chat:1"}).to_slice
+            socket.on_text_bytes(chat)
+            adapter.unsubscribe(nil)
+            adapter.list_of_removed_paths.should eq [nil] of String?
+            adapter.storage.subscriber_count("ws_chat").should eq 1_u8
+            socket.on_text_bytes(chat)
+            adapter.storage.subscriber_count("ws_chat").should eq 1_u8
+            socket.list_of_events.should eq ["ws_chat", "ws_chat"]
           ensure
             server.adapter_based_pubsub = previous
             socket.disconnect!

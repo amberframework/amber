@@ -146,16 +146,24 @@ abstract class Amber::Adapters::PubSubAdapter
   # invokes the original body with its regular receiver and arguments.
   macro finished
     {% for adapter in @type.all_subclasses %}
-      {% removes_topic = adapter.methods.any? { |method| method.name == "unsubscribe" && method.args.size == 1 && !method.abstract? } %}
+      {% topic_removals = adapter.methods.select { |method| method.name == "unsubscribe" && method.args.size == 1 && !method.abstract? } %}
       {% removes_all = adapter.methods.any? { |method| method.name == "unsubscribe_all" && method.args.empty? && !method.abstract? } %}
-      {% if removes_topic || removes_all %}
+      {% if !topic_removals.empty? || removes_all %}
         # Keeps the adapter's original removal operation and invalidates
         # matching channel registrations in the same critical section.
         class ::{{ adapter }}
-          {% if removes_topic %}
-            # Removes the listeners and registration keys for one path.
-            def unsubscribe(topic : String) : Nil
-              remove_channel_listeners(topic) { previous_def(topic) }
+          {% for removal in topic_removals %}
+            {% parameter = removal.args.first %}
+            # Removes the listeners and registration keys for one path. The
+            # parameter repeats the original's name, restriction and default
+            # so previous_def resolves to that exact overload.
+            def unsubscribe({{ parameter }}) : Nil
+              %path = {{ parameter.internal_name }}
+              if %path.is_a?(String)
+                remove_channel_listeners(%path) { previous_def({{ parameter.internal_name }}) }
+              else
+                previous_def({{ parameter.internal_name }})
+              end
             end
           {% end %}
           {% if removes_all %}
