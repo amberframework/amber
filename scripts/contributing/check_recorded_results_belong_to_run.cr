@@ -45,7 +45,10 @@ module Contributing
 
     private def parse : RecordedGateResults
       RecordedGateResults.from_json(@recorded_text)
-    rescue error : JSON::ParseException | JSON::SerializableError
+    rescue error : JSON::ParseException
+      if error.is_a?(JSON::SerializableError) && error.attribute == "pull_request_number"
+        refuse "pull_request_number must be an unsigned integer from 1 to 4294967295"
+      end
       refuse "the recorded results are not the expected JSON: #{error.message}"
     end
 
@@ -80,7 +83,7 @@ module Contributing
     # repository), or its head branch and repository are the run's (a fork,
     # which GitHub does not list). The head SHA is compared by the caller,
     # because a newer push is not a forgery.
-    private def check_pull_request_belongs_to_run(number : Int32) : Nil
+    private def check_pull_request_belongs_to_run(number : UInt32) : Nil
       list_of_linked = @workflow_run.pull_requests
       if !list_of_linked.empty? && list_of_linked.none? { |linked| linked.number == number }
         refuse "pull request ##{number} is not among the pull requests GitHub links to the run"

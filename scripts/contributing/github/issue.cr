@@ -1,4 +1,5 @@
 require "json"
+require "../check_error"
 require "./label"
 require "./pull_request_link"
 require "./user"
@@ -10,7 +11,7 @@ module Contributing
     struct Issue
       include JSON::Serializable
 
-      getter number : Int32
+      getter number : UInt32
       getter title : String = ""
       getter state : String = "open"
       getter body : String? = nil
@@ -20,7 +21,13 @@ module Contributing
       getter updated_at : Time
 
       @[JSON::Field(key: "assignees")]
-      getter list_of_assignees : Array(User) = [] of User
+      @list_of_assignees : Array(User)? = nil
+
+      # Some webhook events only identify the thread. They can supply a
+      # number, but a missing list cannot establish that nobody holds it.
+      def list_of_assignees : Array(User)
+        @list_of_assignees || raise CheckError.new("GitHub omitted the assignees for ##{number}.")
+      end
 
       @[JSON::Field(key: "labels")]
       getter list_of_labels : Array(Label) = [] of Label
@@ -29,7 +36,7 @@ module Contributing
       getter pull_request_link : PullRequestLink? = nil
 
       def initialize(
-        @number : Int32,
+        @number : UInt32,
         @user : User,
         @created_at : Time,
         @updated_at : Time,
@@ -55,7 +62,7 @@ module Contributing
 
       # Returns true when the issue carries the label named *label_name*.
       def has_label?(label_name : String) : Bool
-        list_of_labels.any? { |label| label.name == label_name }
+        list_of_labels.any? { |label| label.name.downcase(:ascii) == label_name.downcase(:ascii) }
       end
 
       # Returns true when *login* is one of the issue's assignees.

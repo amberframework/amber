@@ -1,6 +1,29 @@
 require "../../spec_helper"
 
 describe Amber::Adapters::MemorySessionAdapter do
+  context "at the boundary: one session" do
+    it "evicts the first session on the second insertion and preserves the new value" do
+      adapter = Amber::Adapters::MemorySessionAdapter.new(max_sessions: 1)
+      adapter.size.should eq 0
+      adapter.set("first", "key", "one")
+      adapter.size.should eq 1
+      adapter.get("first", "key").should eq "one"
+      adapter.set("first", "key", "updated")
+      adapter.get("first", "key").should eq "updated"
+      adapter.set("second", "key", "two")
+      adapter.size.should eq 1
+      adapter.get("first", "key").should be_nil
+      adapter.get("second", "key").should eq "two"
+    end
+  end
+
+  context "just past the boundary: zero sessions" do
+    it "reports the exact capacity error" do
+      failure = expect_raises(ArgumentError) { Amber::Adapters::MemorySessionAdapter.new(max_sessions: 0) }
+      failure.message.should eq "max_sessions must be at least 1, got 0"
+    end
+  end
+
   describe "#get and #set" do
     it "stores and retrieves values" do
       adapter = Amber::Adapters::MemorySessionAdapter.new
