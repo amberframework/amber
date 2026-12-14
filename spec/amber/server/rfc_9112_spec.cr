@@ -2036,5 +2036,65 @@ require "../../support/fragmented_request"
         end
       end
     end
+
+    context "RFC 9110 §7.8 dispatch timing" do
+      { {"HTTP/1.1", true, true, true, true}, {"HTTP/1.1", false, true, false, true},
+       {"HTTP/1.1", true, false, false, false}, {"HTTP/1.0", true, true, false, false},
+       {"HTTP/1.0", false, true, false, false} }.each do |version, upgrade, expect, early, sends_continue|
+        {true, false}.each do |deadlines|
+          it "observes first flush on #{version} with Upgrade #{upgrade}, Expect #{expect} and deadlines #{deadlines}" do
+            upgrade_fields = upgrade ? "Connection: Upgrade\r\nUpgrade: sample\r\n" : "Connection: close\r\n"
+            expectation = expect ? "Expect: 100-Continue\r\n" : ""
+            first = "POST / #{version}\r\nHost: x\r\n#{upgrade_fields}#{expectation}Content-Length: 1\r\n\r\nx"
+            input = IO::Memory.new(first)
+            output = ContinueOutput.new
+            handler = HTTP::LogHandler.new
+            reaper = Amber::Server::ConnectionReaper.new(Amber::Server::ConnectionTimeouts.new(keep_alive: 1.hour))
+            processor = deadlines ? Amber::Server::RequestProcessorWithDeadlines.new(handler, reaper) : Amber::Server::RequestLoop.new(handler)
+            calls = 0_u8
+            at_dispatch = ""
+            flushed_by_dispatch = ""
+            after_read = ""
+            received = ""
+            handler.next = ->(context : HTTP::Server::Context) : Nil do
+              calls += 1_u8
+              at_dispatch = output.to_s
+              flushed_by_dispatch = output.first_flush
+              if body = context.request.body
+                received = body.gets_to_end
+              end
+              after_read = output.to_s
+              context.response.status = :forbidden
+            end
+            output.to_s.should eq ""
+            processor.process(input, output)
+            interim = "HTTP/1.1 100 Continue\r\n\r\n"
+            prefix = sends_continue ? interim : ""
+            calls.should eq 1_u8
+            at_dispatch.should eq(early ? interim : "")
+            flushed_by_dispatch.should eq at_dispatch
+            received.should eq "x"
+            after_read.should eq prefix
+            output.to_s.should eq prefix + "#{version} 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            reaper.connection_count.should eq 0
+          end
+        end
+      end
+    end
+  end
+
+  # Records the bytes visible on the first flush independently of later writes.
+  private class ContinueOutput < IO::Memory
+    getter first_flush = ""
+    @flushed = false
+
+    # Captures the first flush, including an empty one.
+    def flush : Nil
+      unless @flushed
+        @first_flush = to_s
+        @flushed = true
+      end
+      super
+    end
   end
 {% end %}
