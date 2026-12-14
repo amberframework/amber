@@ -444,6 +444,8 @@ module Amber::HTTP2
     # session.receive # => "hello" from an echo socket
     # session.close
     # ```
+    # The WebSocket message limit uses max_response_body_bytesize, which
+    # refuses a negative value when it is assigned.
     def open_websocket(path : String, headers : ::HTTP::Headers? = nil) : WebSocketSession
       settings = take_settings
       clock = RequestClock.new(settings.read_timeout, settings.request_timeout)

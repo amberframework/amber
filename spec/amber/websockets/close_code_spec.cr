@@ -80,6 +80,7 @@ private def close_through_endpoint(body : Bytes) : Int32?
     "Upgrade"               => "websocket",
     "Connection"            => "Upgrade",
     "Sec-WebSocket-Version" => HTTP::WebSocket::Protocol::VERSION,
+    "Host"                  => "localhost",
     "Sec-WebSocket-Key"     => CLOSE_SPEC_KEY,
   }
   context = HTTP::Server::Context.new(HTTP::Request.new("GET", "/close-codes", headers), HTTP::Server::Response.new(IO::Memory.new))

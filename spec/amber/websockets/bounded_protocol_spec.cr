@@ -28,7 +28,9 @@ end
 private def serve(frames : Bytes, max_message_bytes : Int) : Tuple(Array(String), Bytes)
   reply = IO::Memory.new
   io = IO::Stapled.new(IO::Memory.new(frames), reply)
-  session = HTTP::WebSocket.new(Amber::WebSockets::BoundedProtocol.new(io, max_message_bytes, sync_close: false))
+  # Match Server::Handler. Amber keeps control payloads separate from
+  # the pending data message, including on Crystal 1.20.
+  session = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(io, max_message_bytes, sync_close: false))
   list_of_messages = [] of String
   session.on_message { |message| list_of_messages << message }
   session.run
@@ -51,6 +53,26 @@ private def close_code(reply : Bytes) : Int32?
   nil
 end
 
+# Records actual application delivery at the decoder's byte limit.
+class BinaryBudgetChannel < Amber::WebSockets::Channel
+  # Keeps the callback trace on the sender so parallel sockets stay separate.
+  def handle_message(client_socket, msg) : Nil
+    if client_socket.is_a?(BinaryBudgetSocket)
+      client_socket.list_of_messages << msg.to_json
+    end
+  end
+end
+
+struct BinaryBudgetSocket < Amber::WebSockets::ClientSocket
+  channel "ws_binary:*", BinaryBudgetChannel
+  getter list_of_messages = [] of String
+
+  # Two length-prefixed fields with topic ws_binary:1 occupy 48 decoded bytes.
+  def self.decoder : Amber::WebSockets::Decoders::Decoder
+    Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 48)
+  end
+end
+
 struct SmallBinarySocket < Amber::WebSockets::ClientSocket
   channel "small_binary_room:*", UserChannel
 
@@ -64,6 +86,7 @@ private def upgrade_request(path : String) : HTTP::Request
     "Upgrade"               => "websocket",
     "Connection"            => "Upgrade",
     "Sec-WebSocket-Version" => HTTP::WebSocket::Protocol::VERSION,
+    "Host"                  => "localhost",
     "Sec-WebSocket-Key"     => "dGhlIHNhbXBsZSBub25jZQ==",
   })
 end
@@ -96,7 +119,48 @@ module Amber::WebSockets
       messages, reply = serve(frames, 4_096)
 
       messages.should be_empty
+      # Each of the first four fragments is followed by a one-byte ping.
+      # The fifth fragment crosses the cap and immediately starts the close.
+      reply[0, 13].should eq Bytes[0x8a, 1, 0x70, 0x8a, 1, 0x70, 0x8a, 1, 0x70, 0x8a, 1, 0x70, 0x88]
       close_code(reply).should eq 1009
+    end
+
+    context "at the boundary: one data byte remains under RFC 6455 sections 5.4 and 10.4" do
+      it "accepts the last byte across a Ping and resets the cap for the next message" do
+        frames = Bytes[
+          0x01, 0x82, 0, 0, 0, 0, 97, 98,
+          0x89, 0x81, 0, 0, 0, 0, 112,
+          0x80, 0x81, 0, 0, 0, 0, 99,
+          0x81, 0x83, 0, 0, 0, 0, 100, 101, 102,
+        ]
+        messages, reply = serve(frames, 3_u8)
+        messages.should eq ["abc", "def"]
+        reply.should eq Bytes[0x8a, 1, 112]
+      end
+    end
+
+    context "just past the boundary: a continuation declares two bytes with one left" do
+      it "closes once on the masked header before either payload byte arrives" do
+        frames = Bytes[
+          0x01, 0x82, 0, 0, 0, 0, 97, 98,
+          0x89, 0x81, 0, 0, 0, 0, 112,
+          0x80, 0x82, 0, 0, 0, 0,
+        ]
+        reply = IO::Memory.new
+        io = IO::Stapled.new(IO::Memory.new(frames), reply)
+        session = Connection.new(BoundedProtocol.new(io, 3_u8, sync_close: false))
+        list_of_messages = [] of String
+        session.on_message { |message| list_of_messages << message }
+        session.closed?.should be_false
+        session.run
+        session.closed?.should be_true
+        list_of_messages.should be_empty
+        close_code(reply.to_slice).should eq 1009_u16
+        expected = Bytes[0x8a, 1, 112, 0x88, 25, 3, 241] + "Message exceeds 3 bytes".to_slice
+        reply.to_slice.should eq expected
+        session.close
+        reply.to_slice.should eq expected
+      end
     end
   end
 
@@ -110,6 +174,7 @@ module Amber::WebSockets
         "Upgrade"               => "websocket",
         "Connection"            => "Upgrade",
         "Sec-WebSocket-Version" => HTTP::WebSocket::Protocol::VERSION,
+        "Host"                  => "localhost",
         "Sec-WebSocket-Key"     => "dGhlIHNhbXBsZSBub25jZQ==",
       })
       context = HTTP::Server::Context.new(request, HTTP::Server::Response.new(IO::Memory.new))
@@ -140,8 +205,61 @@ module Amber::WebSockets
   end
 
   describe Decoders::BinaryDecoder do
+    context "at the boundary: a complete 48-byte application message" do
+      it "joins and dispatches at the cap before closing on one extra topic byte" do
+        wire = IO::Memory.new
+        socket = HTTP::WebSocket.new(wire)
+        client = BinaryBudgetSocket.new(socket, create_context(HTTP::Request.new("GET", "/")))
+        Amber::WebSockets::ClientSockets.add_client_socket(client)
+        begin
+          decoder = BinaryBudgetSocket.decoder
+          join = decoder.encode({"event" => "join", "topic" => "ws_binary:1"})
+          at_limit = decoder.encode({"event" => "message", "topic" => "ws_binary:1"})
+          over_limit = decoder.encode({"event" => "message", "topic" => "ws_binary:10"})
+          Base64.decode(join).size.should eq 45_u8
+          Base64.decode(at_limit).size.should eq 48_u8
+          Base64.decode(over_limit).size.should eq 49_u8
+          client.on_text_bytes(join.to_slice)
+          client.subscribed_to_topic?("ws_binary:1").should be_true
+          client.list_of_messages.should be_empty
+          client.on_text_bytes(at_limit.to_slice)
+          wait_until { !client.list_of_messages.empty? }
+          client.list_of_messages.should eq [%({"event":"message","topic":"ws_binary:1"})]
+          socket.closed?.should be_false
+          client.on_text_bytes(over_limit.to_slice)
+          socket.closed?.should be_true
+          close_code(wire.to_slice).should eq 1009_u16
+          client.list_of_messages.size.should eq 1_u8
+        ensure
+          client.disconnect!
+        end
+      end
+    end
+
     it "defaults its frame limit to the WebSocket ingress limit" do
       Decoders::BinaryDecoder.new.max_frame_bytes.should eq Amber.settings.params.max_websocket_message_bytes
+    end
+
+    context "just past the boundary: nine decoded bytes at the eight-byte cap" do
+      it "keeps the wire open for a format error and sends one 1009 close for the next byte" do
+        wire = IO::Memory.new
+        socket = HTTP::WebSocket.new(wire)
+        client = SmallBinarySocket.new(socket, create_context(HTTP::Request.new("GET", "/")))
+
+        # Both Base64 strings occupy 12 bytes. Only the second exceeds the
+        # decoded limit. The first has four bytes after its zero field count.
+        client.on_text_bytes("AAAAAAAAAAA=".to_slice)
+        socket.closed?.should be_false
+        wire.size.should eq 0
+
+        client.on_text_bytes("AAAAAAAAAAAA".to_slice)
+        socket.closed?.should be_true
+        close_code(wire.to_slice).should eq 1009_u16
+        # Two header bytes, two status bytes and the 15-byte close reason.
+        wire.size.should eq 19_u8
+        client.on_text_bytes("AAAAAAAAAAAA".to_slice)
+        wire.size.should eq 19_u8
+      end
     end
 
     it "closes the socket with 1009 when a message exceeds a smaller decoder limit" do
