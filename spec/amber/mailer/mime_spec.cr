@@ -300,6 +300,26 @@ describe Amber::Mailer::MimeBuilder do
         "--#{boundary}\r\n".bytesize.should eq(48)
         "--#{boundary}--\r\n".bytesize.should eq(50)
       end
+
+      it "writes 48-byte opening and 50-byte closing delimiter lines for every boundary on the wire" do
+        attachment = Amber::Mailer::Attachment.new("a.txt", "x".to_slice, "text/plain")
+        email = Amber::Mailer::Email.new(to: ["a@example.com"], from: "s@example.com", text_body: "Hi", html_body: "<p>Hi</p>", attachments: [attachment])
+        mime = Amber::Mailer::MimeBuilder.build(email)
+        list_of_lines = mime.lines(chomp: false)
+
+        list_of_boundaries = mime.scan(/boundary="([^"]+)"/).map { |match| match[1] }
+        list_of_boundaries.size.should eq(2)
+        list_of_boundaries.each do |boundary|
+          boundary.bytesize.should eq(44)
+          list_of_openings = list_of_lines.select { |line| line == "--#{boundary}\r\n" }
+          list_of_closings = list_of_lines.select { |line| line == "--#{boundary}--\r\n" }
+          list_of_openings.size.should eq(2)
+          list_of_openings.each { |line| line.bytesize.should eq(48) }
+          list_of_closings.size.should eq(1)
+          list_of_closings.first.bytesize.should eq(50)
+        end
+        list_of_lines.last.should eq("--#{list_of_boundaries.first}--\r\n")
+      end
     end
 
     it "generates a unique boundary string" do
