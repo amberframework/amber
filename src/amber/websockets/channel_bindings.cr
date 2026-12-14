@@ -160,6 +160,14 @@ abstract class Amber::Adapters::PubSubAdapter
           {% removal.raise "Amber::Adapters::PubSubAdapter: #{adapter}#unsubscribe_all must take no parameters (no splat, double splat, block or defaulted parameter) so Amber can retire channel registrations when it runs" %}
         {% end %}
       {% end %}
+      # previous_def cannot reach a removal method an included module
+      # provides, so that adapter must define the method in its own body.
+      {% for removal_name in ["unsubscribe", "unsubscribe_all"] %}
+        {% provider = adapter.ancestors.find { |ancestor| ancestor.methods.any? { |method| method.name == removal_name && !method.abstract? } } %}
+        {% if provider && provider.module? && !adapter.methods.any? { |method| method.name == removal_name && !method.abstract? } %}
+          {% provider.methods.find { |method| method.name == removal_name && !method.abstract? }.raise "Amber::Adapters::PubSubAdapter: #{adapter}##{removal_name.id} comes from the included module #{provider}; define #{removal_name.id} in #{adapter} itself (it may call super) so Amber can retire channel registrations when it runs" %}
+        {% end %}
+      {% end %}
       {% removes_all = !all_removals.empty? %}
       {% if !topic_removals.empty? || removes_all %}
         # Keeps the adapter's original removal operation and invalidates
