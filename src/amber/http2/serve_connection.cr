@@ -1273,6 +1273,7 @@ module Amber::HTTP2
     # Starts a handler fiber for each stream the last read opened, except
     # *stream_to_serve_inline* and those reset in the same read, and empties
     # the list. Runs under the lock of that read (see `#receive`).
+    # collar: none, requires a live connection's locked read. reading_beside_inline_tunnel_spec.cr checks that a stream opened during a tunnel read starts exactly once.
     private def start_handlers_of_new_streams(stream_to_serve_inline : Stream?) : Nil
       @list_of_new_streams.each do |stream|
         next if stream.was_reset? || stream.same?(stream_to_serve_inline)
@@ -1421,6 +1422,7 @@ module Amber::HTTP2
     # case no reader's number is current, so this fiber takes its own back.
     # Returns `false` while a fiber the tunnel's upgrade block started is
     # still in its own read of the socket: that read keeps the right.
+    # collar: none, requires the live socket's reader. inline_tunnel_read_spec.cr checks handoff and the next message after the reader takes ownership back.
     private def serve_inline(stream : Stream, generation : Int32) : Bool
       begin
         @serve_stream.call(stream)
