@@ -265,7 +265,7 @@ class CiChangesTest < Minitest::Test
   def test_every_compute_check_keeps_its_name_and_selector_inputs
     linkage = "No PCRE2, no OpenSSL with -Dwithout_openssl, no libz with -Dwithout_zlib, on Crystal 1.22.2 on"
     names = ["Crystal 1.22.1 on ubuntu-24.04", "Crystal 1.22.1 on macos-15",
-             "Crystal 1.20.0 on ubuntu-24.04", "crystal-alpha 1.22.3-incremental-10 on ubuntu-24.04",
+             "Crystal 1.20.0 on ubuntu-24.04", "crystal-alpha 1.22.3-incremental-11 on ubuntu-24.04",
              "#{linkage} ubuntu-24.04", "#{linkage} macos-15", "Every regex runs on Mica",
              "shard.lock checksums verified by Minecart"]
     assert_equal GROUPS.values.flatten.sort, (JOBS.keys - ["changes"]).sort
