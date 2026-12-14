@@ -127,13 +127,25 @@ module Amber
         nil
       end
 
-      # Called when a socket unsubscribes from a channel
-      def unsubscribe_from_channel(client_socket)
-        handle_leave(client_socket)
-        untrack_presence(client_socket)
-        after_leave(client_socket)
-      rescue ex : Exception
-        on_error(ex, client_socket)
+      # Removes presence even if the application refuses to finish leaving.
+      # One channel's error hook must allow cleanup of the next membership.
+      # collar: none, SubscriptionManager invokes this on leave and disconnect (reliability_spec.cr)
+      def unsubscribe_from_channel(client_socket : ClientSocket) : Nil
+        invoke_callback do
+          begin
+            handle_leave(client_socket)
+          ensure
+            untrack_presence(client_socket)
+          end
+          after_leave(client_socket)
+        end
+      rescue ex : DeliveryFailed
+        original = ex.cause || raise ex
+        begin
+          invoke_callback { on_error(original, client_socket) }
+        rescue err : DeliveryFailed
+          Log.error(exception: err.cause || err) { "Channel leave error hook failed for #{client_socket.id}" }
+        end
       end
 
       # Called from proc when message is returned from the pubsub service

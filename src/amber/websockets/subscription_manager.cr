@@ -156,9 +156,11 @@ module Amber
 
       private def leave(client_socket : ClientSocket, message : ChannelDelivery) : Nil
         topic = message.topic || raise KeyError.new("Missing hash key: \"topic\"")
-        if channel = subscriptions[topic]?
+        if channel = subscriptions.delete(topic)
+          # A leave callback may yield to a pending publication. Retire the
+          # membership first, as leave_every_channel does on disconnect.
+          ChannelSubscriberCounts.give_back_place_in(topic)
           channel.unsubscribe_from_channel(client_socket)
-          ChannelSubscriberCounts.give_back_place_in(topic) if subscriptions.delete(topic)
         end
       rescue ex : Exception
         Log.error(exception: ex) { "Error leaving channel #{topic}: #{ex.message}" }

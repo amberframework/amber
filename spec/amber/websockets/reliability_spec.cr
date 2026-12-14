@@ -15,11 +15,17 @@ module Amber::WebSockets
       client_socket.list_of_events << @topic_path
     end
 
+    # Fails on one binding so the next membership still needs cleanup.
+    def handle_leave(client_socket) : Nil
+      raise IO::Error.new("channel leave failed") if @topic_path == "ws_leave"
+    end
+
     # Records the original exception separately from the socket hook.
     def on_error(ex : Exception, client_socket : ClientSocket) : Nil
       if client_socket.is_a?(ReliabilitySocket)
         client_socket.list_of_hook_errors << ex
         client_socket.list_of_events << "channel #{ex.class} #{ex.message}"
+        client_socket.during_error.call
         raise IO::Error.new("channel hook failed") if client_socket.list_of_throwing_hooks.includes?(:channel)
       end
     end
@@ -177,6 +183,7 @@ module Amber::WebSockets
   struct ReliabilitySocket < ClientSocket
     channel "ws_retry:*", RetryChannel
     channel "ws_errors:*", ReliabilityChannel
+    channel "ws_leave:*", ReliabilityChannel
     channel "ws_chat:*", ReliabilityChannel
     channel "ws_dm:*", ReliabilityChannel
 
@@ -185,6 +192,7 @@ module Amber::WebSockets
     getter list_of_joins = [] of String
     getter list_of_hook_errors = [] of Exception
     getter list_of_throwing_hooks = [] of Symbol
+    property during_error : Proc(Nil) = -> { nil }
 
     # Uses a custom decoder through the same socket entry point as an app.
     def self.decoder : Decoders::Decoder
@@ -528,6 +536,70 @@ module Amber
           end
         end
 
+        {false, true}.each do |removes_all|
+          it "retires the queued listener after #{removes_all ? "complete" : "single-path"} removal while still joined" do
+            server = Amber::Server.instance
+            previous = server.adapter_based_pubsub
+            adapter = Amber::WebSockets::QueuedDeliveryAdapter.new
+            socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              server.adapter_based_pubsub = adapter
+              socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+              chat = %({"event":"message","topic":"ws_chat:1"}).to_slice
+              socket.on_text_bytes(chat)
+              adapter.deliver
+              socket.list_of_events.should eq ["ws_chat"]
+              socket.on_text_bytes(chat)
+              adapter.subscriber_count("ws_chat").should eq 1_u8
+              removes_all ? adapter.unsubscribe_all : adapter.unsubscribe("ws_chat")
+              adapter.subscriber_count("ws_chat").should eq 0_u8
+              socket.subscribed_to_topic?("ws_chat:1").should be_true
+              adapter.deliver
+              socket.list_of_events.should eq ["ws_chat"]
+              socket.on_text_bytes(chat)
+              adapter.subscriber_count("ws_chat").should eq 1_u8
+              adapter.deliver
+              socket.list_of_events.should eq ["ws_chat", "ws_chat"]
+            ensure
+              server.adapter_based_pubsub = previous
+              socket.disconnect!
+            end
+          end
+        end
+
+        it "removes the membership before a failed leave can release a queued callback" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          adapter = Amber::WebSockets::QueuedDeliveryAdapter.new
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = adapter
+            socket.on_text_bytes(%({"event":"join","topic":"ws_leave:queued"}).to_slice)
+            socket.on_text_bytes(%({"event":"message","topic":"ws_leave:queued"}).to_slice)
+            socket.subscribed_to_topic?("ws_leave:queued").should be_true
+            WebSockets::ChannelSubscriberCounts.count("ws_leave:queued").should eq 1_u8
+            before_delivery = [] of Bool
+            socket.during_error = -> {
+              before_delivery << socket.subscribed_to_topic?("ws_leave:queued")
+              before_delivery << WebSockets::Presence.has_socket?("ws_leave", socket.id)
+              before_delivery << (WebSockets::ChannelSubscriberCounts.count("ws_leave:queued") > 0_u8)
+              adapter.deliver
+            }
+            leave = %({"event":"leave","topic":"ws_leave:queued"}).to_slice
+            socket.on_text_bytes(leave)
+            before_delivery.should eq [false, false, false]
+            socket.list_of_events.should eq ["channel IO::Error channel leave failed"]
+            socket.on_text_bytes(leave)
+            socket.list_of_events.should eq ["channel IO::Error channel leave failed"]
+            WebSockets::ChannelSubscriberCounts.count("ws_leave:queued").should eq 0_u8
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+
         it "restores only the removed listeners on the same adapter" do
           server = Amber::Server.instance
           previous = server.adapter_based_pubsub
@@ -837,6 +909,43 @@ module Amber
     end
 
     context "just past the boundary: a control frame with FIN clear (RFC 6455 §5.5)" do
+      {false, true}.each do |hook_raises|
+        it "releases both joined paths after a leave failure (error hook raises: #{hook_raises})" do
+          server, peer = start_socket_server(Amber::WebSockets::ReliabilitySocket, run_client: false)
+          begin
+            socket = registered_server_socket(Amber::WebSockets::ReliabilitySocket)
+            socket.list_of_throwing_hooks << :channel if hook_raises
+            {"ws_leave", "ws_dm"}.each do |path|
+              WebSockets::Presence.has_socket?(path, socket.id).should be_false
+              WebSockets::ChannelSubscriberCounts.count("#{path}:disconnect").should eq 0_u8
+              peer.send(%({"event":"join","topic":"#{path}:disconnect"}))
+              wait_until { WebSockets::Presence.has_socket?(path, socket.id) }
+              WebSockets::Presence.has_socket?(path, socket.id).should be_true
+              WebSockets::ChannelSubscriberCounts.count("#{path}:disconnect").should eq 1_u8
+            end
+            socket.list_of_events.should be_empty
+            peer.@ws.send("p".to_slice, HTTP::WebSocket::Protocol::Opcode::PING, HTTP::WebSocket::Protocol::Flags::None)
+            wait_until { socket.socket.closed? && socket.list_of_events.size >= 2_u8 }
+            socket.socket.closed?.should be_true
+            WebSockets::ClientSockets.client_sockets.has_key?(socket.id).should be_false
+            {"ws_leave", "ws_dm"}.each do |path|
+              WebSockets::Presence.has_socket?(path, socket.id).should be_false
+              WebSockets::ChannelSubscriberCounts.count("#{path}:disconnect").should eq 0_u8
+              socket.subscribed_to_topic?("#{path}:disconnect").should be_false
+            end
+            socket.list_of_hook_errors.size.should eq 1_u8
+            socket.list_of_hook_errors.first.should be_a(IO::Error)
+            socket.list_of_hook_errors.first.message.should eq "channel leave failed"
+            socket.list_of_events.should eq ["channel IO::Error channel leave failed", "disconnected"]
+            socket.disconnect!
+            socket.list_of_events.should eq ["channel IO::Error channel leave failed", "disconnected"]
+          ensure
+            peer.@ws.@io.close
+            server.close
+          end
+        end
+      end
+
       it "removes the joined socket and its presence and disconnects once" do
         server, peer = start_socket_server(Amber::WebSockets::ReliabilitySocket, run_client: false)
         begin
