@@ -266,7 +266,9 @@ describe Amber::Mailer::HeaderField do
     context "just past the boundary: a long word or forbidden control character" do
       it "switches to encoded words at character 990" do
         field = Amber::Mailer::HeaderField.text_line("Subject", "x" * 990, "The subject")
-        field.should contain("=?UTF-8?B?")
+        field.should start_with("Subject: =?UTF-8?B?")
+        field.should end_with("?=\r\n")
+        field.should_not contain("x" * 990)
         field.split("\r\n").each { |line| line.bytesize.should be <= 998 }
       end
 
@@ -344,12 +346,14 @@ describe Amber::Mailer::MimeBuilder do
       end
     end
 
-    context "just past the boundary: an empty ID" do
+    context "just past the boundary: an empty or blank ID" do
       it "rejects blank content before delivery" do
-        error = expect_raises(Amber::Mailer::InvalidEmailError) do
-          Amber::Mailer::MimeBuilder.check_headers(email_with(headers: {"Message-ID" => ""}))
+        {"", " "}.each do |message_id|
+          error = expect_raises(Amber::Mailer::InvalidEmailError) do
+            Amber::Mailer::MimeBuilder.check_headers(email_with(headers: {"Message-ID" => message_id}))
+          end
+          error.message.should eq("Message-ID must not be blank")
         end
-        error.message.should eq("Message-ID must not be blank")
       end
     end
   end
