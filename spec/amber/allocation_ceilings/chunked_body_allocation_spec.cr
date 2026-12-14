@@ -11,15 +11,18 @@ require "../../spec_helper"
 # `src/amber/server/chunked_content_trailer.cr` before that version. Each
 # ceiling is the highest value measured over 50 runs on 2026-12-14, plus 25
 # to 40 percent, rounded up (docs/decisions/0004). An input one byte past a
-# limit has its own ceiling, set the same way and below the ceiling of the
-# largest input accepted.
+# limit has its own ceiling, set the same way. A refused trailer stays below
+# the accepted one, since the reader stops before keeping the field. A
+# refused chunk-size line costs about 1.5 KB more than the accepted one: the
+# line is read either way, and the refusal adds its exception and backtrace
+# (the cut-off body shows that cost alone).
 
-private CHUNKED_BODY_CEILING            = 1_000_000_u64 # measured pending
-private CHUNK_LINE_LIMIT_CEILING        = 1_000_000_u64 # measured pending
-private CHUNK_LINE_REFUSED_CEILING      = 1_000_000_u64 # measured pending
-private CHUNKED_TRAILER_LIMIT_CEILING   = 1_000_000_u64 # measured pending
-private CHUNKED_TRAILER_REFUSED_CEILING = 1_000_000_u64 # measured pending
-private CHUNKED_CUT_OFF_CEILING         = 1_000_000_u64 # measured pending
+private CHUNKED_BODY_CEILING            =    896_u64 # measured 556 to 652
+private CHUNK_LINE_LIMIT_CEILING        = 22_528_u64 # measured 16,764 to 16,901
+private CHUNK_LINE_REFUSED_CEILING      = 24_576_u64 # measured 18,139 to 18,419
+private CHUNKED_TRAILER_LIMIT_CEILING   = 43_008_u64 # measured 33,267 to 33,664
+private CHUNKED_TRAILER_REFUSED_CEILING = 24_576_u64 # measured 17,864 to 18,359
+private CHUNKED_CUT_OFF_CEILING         =  2_560_u64 # measured 1,556 to 1,940
 
 private CHUNK_LINE_REFUSAL = "Invalid HTTP chunked content: invalid chunk line"
 private TRAILER_REFUSAL    = "Invalid HTTP chunked content: invalid trailer"
