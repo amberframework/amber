@@ -11,7 +11,8 @@ module Amber::Router::Parsers::Multipart
     getter body : IO
     # The original part headers.
     getter headers : HTTP::Headers
-    # The supplied filename, when this is a file part.
+    # An absent filename is nil. An explicit empty filename is the empty
+    # string. Only a nonempty filename selects a file upload.
     getter filename : String?
     # The file creation time declared by the client.
     getter creation_time : Time?

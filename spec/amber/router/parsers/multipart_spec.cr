@@ -115,6 +115,46 @@ module Amber::Router::Parsers
         end
       end
 
+      context "at the boundary: a quoted filename fills the part header" do
+        it "preserves the decoded filename and the complete payload at 128 bytes" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_part_header_bytes = 128
+          prefix = %q(form-data; name=doc; FILENAME="a;\"b)
+          envelope = "--field\r\nContent-Disposition: #{prefix}\"\r\n\r\n"
+          padding = "x" * (128_u8 - envelope.bytesize.to_u8)
+          value = "#{prefix}#{padding}\""
+          "--field\r\nContent-Disposition: #{value}\r\n\r\n".bytesize.should eq 128
+          request = disposition_request(value)
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          upload = request.params.files["doc"]
+          upload.filename.should eq "a;\"b#{padding}"
+          ::File.read(upload.path).should eq "payload"
+          request.params.multipart_form_params.should be_empty
+        ensure
+          request.try(&.delete_uploaded_files)
+        end
+      end
+
+      context "just past the boundary: a quoted filename exceeds the part header" do
+        it "rejects one extra filename byte at the configured header limit" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_part_header_bytes = 128
+          prefix = %q(form-data; name=doc; FILENAME="a;\"b)
+          envelope = "--field\r\nContent-Disposition: #{prefix}\"\r\n\r\n"
+          padding = "x" * (129_u8 - envelope.bytesize.to_u8)
+          value = "#{prefix}#{padding}\""
+          "--field\r\nContent-Disposition: #{value}\r\n\r\n".bytesize.should eq 129
+          request = disposition_request(value)
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.params.files }
+          failure.status_code.should eq 400
+          failure.limit_name.should eq "max_part_header_bytes"
+          failure.message.should eq "Request parameters exceed the max_part_header_bytes limit of 128."
+        ensure
+          request.try(&.delete_uploaded_files)
+        end
+      end
+
       context "just past the boundary: missing or malformed parameters" do
         it "reports HTTP 400 when the name is missing" do
           request = disposition_request("form-data; filename=a")
