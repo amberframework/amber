@@ -179,6 +179,35 @@ module Amber
             end
           end
 
+          it "varies a generated OPTIONS response when only a sibling consults Accept (RFC 9110 sections 9.3.7 and 12.5.5)" do
+            Amber::Server.router.draw :web do
+              get "/mixed-options", HelloController, :world
+              constraint Amber::Router::Constraints::Accept.new("application/json") do
+                post "/mixed-options", HelloController, :world
+              end
+            end
+
+            # Keep the companion fixed while POST drops out of Allow and returns.
+            ["application/json;q=0.001", "application/json;q=0", "text/plain", "", "application/json;q=0.001"].each do |value|
+              headers = HTTP::Headers.new
+              headers["Accept"] = value unless value.empty?
+              request = HTTP::Request.new("OPTIONS", "/mixed-options", headers)
+              request.negotiated_by_accept?.should be_false
+              response = create_request_and_return_io(pipeline, request)
+              request.negotiated_by_accept?.should be_true
+              response.status_code.should eq 204
+              response.body.should eq ""
+              response.headers["Allow"].should eq(value == "application/json;q=0.001" ? "GET, HEAD, POST, OPTIONS" : "GET, HEAD, OPTIONS")
+              response.headers["Vary"]?.should eq "Accept"
+            end
+
+            plain = create_request_and_return_io(pipeline, HTTP::Request.new("OPTIONS", "/valid/route"))
+            plain.headers["Vary"]?.should be_nil
+            expect_allocation_under(8_192_u64, "OPTIONS with an Accept-constrained sibling") do
+              create_request_and_return_io(pipeline, HTTP::Request.new("OPTIONS", "/mixed-options", HTTP::Headers{"Accept" => "application/json"}))
+            end
+          end
+
           it "varies an early method response whenever a candidate consults Accept" do
             Amber::Server.router.draw :web do
               constraint Amber::Router::Constraints::Accept.new("application/json") do
