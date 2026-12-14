@@ -43,6 +43,25 @@ module Amber::Router
       end
     end
 
+    # Gives a capacity example its own queue and restores the previous flag
+    # and entries even if an assertion interrupts the example.
+    def self.with_fresh_retry_queue_for_spec(& : ->) : Nil
+      entries, pending = LEFTOVER_LOCK.synchronize do
+        saved = {@@list_of_leftovers, LEFTOVERS_PENDING.get}
+        @@list_of_leftovers = [] of Tuple(String, ::File::Info)
+        LEFTOVERS_PENDING.set(false)
+        saved
+      end
+      begin
+        yield
+      ensure
+        LEFTOVER_LOCK.synchronize do
+          @@list_of_leftovers = entries
+          LEFTOVERS_PENDING.set(pending)
+        end
+      end
+    end
+
     # Captures every path and file identity while the retry list is locked.
     def self.pending_uploads_for_spec : Array(Tuple(String, ::File::Info))
       LEFTOVER_LOCK.synchronize { @@list_of_leftovers.dup }
@@ -71,6 +90,7 @@ module Amber::Router
         it "checks every candidate and reuses the selected directory" do
           blocked = ::File.tempname("amber-unavailable")
           tenth = ::File.tempname("amber-available")
+          replacement = ::File.tempname("amber-replacement")
           ::File.write(blocked, "occupied")
           begin
             File.with_fresh_upload_cache_for_spec do
@@ -87,8 +107,21 @@ module Amber::Router
               File.upload_cache_for_spec.should eq tenth
               (::File.info(selected).permissions.value & 0o077).should eq 0
               File.cached_upload_directory_for_spec(blocked) { fail "Expected reuse" }.should eq tenth
+              File.upload_cache_for_spec.should eq tenth
+
+              ::File.chmod(tenth, 0o755)
+              next_path = File.cached_upload_directory_for_spec(blocked) do |cached|
+                cached.should eq tenth
+                Dir.exists?(replacement).should be_false
+                replacement
+              end
+              next_path.should eq replacement
+              File.upload_cache_for_spec.should eq replacement
+              File.cached_upload_directory_for_spec(blocked) { fail "Expected replacement reuse" }.should eq replacement
+              File.upload_cache_for_spec.should eq replacement
             end
           ensure
+            Dir.delete(replacement) if Dir.exists?(replacement)
             ::File.delete?(blocked)
             Dir.delete(tenth) if Dir.exists?(tenth)
           end
@@ -127,6 +160,10 @@ module Amber::Router
     end
 
     describe ".remember_leftover" do
+      around_each do |example|
+        File.with_fresh_retry_queue_for_spec { example.run }
+      end
+
       it "deletes one remembered file and resets the queue on retry" do
         path = ::File.tempname("amber-retry")
         ::File.write(path, "one")
