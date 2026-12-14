@@ -1,3 +1,5 @@
+require "./channel_bindings"
+
 module Amber
   module WebSockets
     # Sockets subscribe to Channels, where the communication log is handled.  The channel provides functionality
@@ -43,14 +45,6 @@ module Amber
 
     abstract class Channel
       Log = ::Log.for(self)
-
-      @@adapter : Amber::Adapters::PubSubAdapter?
-      @@legacy_adapter : WebSockets::Adapters::MemoryAdapter?
-
-      # One subscription per declared channel path, shared by all sockets.
-      # The path comes from the socket class's bindings, never a room ID.
-      @@subscribed_paths = Set(String).new
-      @@subscription_lock = Mutex.new
 
       @topic_path : String
 
@@ -152,14 +146,10 @@ module Amber
           # Only the application callback belongs to these hooks. Both
           # receive its original exception, even when on_error raises.
           begin
-            channel.deliver_message { channel.handle_message(client_socket, message) }
+            channel.invoke_callback { channel.handle_message(client_socket, message) }
           rescue failure : DeliveryFailed
             error = failure.cause || raise failure
-            begin
-              channel.on_error(error, client_socket)
-            ensure
-              client_socket.handle_error(error, "channel_message")
-            end
+            channel.report_delivery_error(error, client_socket)
           end
         end
         # Application hooks can return their own values. The adapter
@@ -172,11 +162,27 @@ module Amber
       end
 
       # Keeps the compatibility payload at the application callback boundary.
-      # collar: none, only Channel.on_message invokes this block (reliability_spec.cr)
-      protected def deliver_message(& : ->) : Nil
+      # collar: none, Channel.on_message invokes the handler and both hooks (reliability_spec.cr)
+      protected def invoke_callback(& : ->) : Nil
         yield
       rescue error : Exception
-        raise DeliveryFailed.new("Channel message handler failed", cause: error)
+        raise DeliveryFailed.new("Channel callback failed", cause: error)
+      end
+
+      # Gives each hook the original failure once. A synchronous publisher
+      # would otherwise report the hook's own exception as another delivery.
+      # collar: none, exercised through socket dispatch and both throwing hooks in reliability_spec.cr
+      protected def report_delivery_error(error : Exception, sender : ClientSocket) : Nil
+        begin
+          invoke_callback { on_error(error, sender) }
+        rescue hook_error : DeliveryFailed
+          Log.error(exception: hook_error.cause || hook_error) { "Channel error hook failed for #{sender.id}" }
+        end
+        begin
+          invoke_callback { sender.handle_error(error, "channel_message") }
+        rescue hook_error : DeliveryFailed
+          Log.error(exception: hook_error.cause || hook_error) { "Socket error hook failed for #{sender.id}" }
+        end
       end
 
       # Broadcasts a message to all subscribers of the given topic from outside
@@ -245,21 +251,27 @@ module Amber
         Presence.reset
       end
 
-      # Registers each path once. A failed registration remains retryable.
-      # collar: none, only #dispatch selects this adapter through ClientSocket#on_text_bytes (reliability_spec.cr)
+      # Selects the current adapter for every dispatch. Each adapter keeps
+      # its own registrations when the server changes adapters and back.
+      # collar: none, socket dispatch exercises replacement, restoration and retry in reliability_spec.cr
       protected def adapter : Amber::Adapters::PubSubAdapter | WebSockets::Adapters::MemoryAdapter
-        @@subscription_lock.synchronize do
-          if @@subscribed_paths.includes?(@topic_path)
-            if current = @@adapter
-              return current
-            elsif legacy = @@legacy_adapter
-              return legacy
+        publisher = Amber::Server.pubsub_adapter
+        path = @topic_path
+        binding = self.class
+        publisher.register_channel_once(binding, path) do
+          if publisher.is_a?(Amber::Adapters::PubSubAdapter)
+            publisher.subscribe(path) do |sender_id, message|
+              binding.on_message(path, sender_id, message)
             end
+          else
+            listener = Proc(String, JSON::Any, Nil).new do |sender_id, message|
+              binding.on_message(path, sender_id, message)
+            end
+            publisher.on_message(path, listener)
           end
-          registered = setup_pubsub_adapter
-          @@subscribed_paths << @topic_path
-          registered
+          nil
         end
+        publisher
       end
 
       # Sends *message* to the subscribers of a topic; the same as
@@ -327,37 +339,9 @@ module Amber
         end
       end
 
-      # Ensures the pubsub adapter instance exists, and sets up the message callback
-      protected def setup_pubsub_adapter
-        # Try to get the new adapter-based pub/sub first
-        if adapter_based_pubsub = Amber::Server.instance.adapter_based_pubsub
-          @@adapter = adapter_based_pubsub
-          # Subscribe with a class-level callback
-          @@adapter.not_nil!.subscribe(@topic_path) do |sender_id, message|
-            # Call the class method to handle message dispatching
-            self.class.on_message(@topic_path, sender_id, message)
-          end
-          @@adapter.not_nil!
-        else
-          # Fall back to legacy adapter
-          @@legacy_adapter = Amber::Server.pubsub_adapter.as(WebSockets::Adapters::MemoryAdapter)
-          @@legacy_adapter.not_nil!.on_message(@topic_path, ->(client_socket_id : String, message : JSON::Any) {
-            self.class.on_message(@topic_path, client_socket_id, message)
-          })
-          @@legacy_adapter.not_nil!
-        end
-      end
-
-      # Publishes through the registered binding. The adapter consumes the
-      # original application payload directly from the decoder boundary.
-      # collar: none, called by SubscriptionManager for a joined topic (reliability_spec.cr)
-      protected def dispatch(delivery : ChannelDelivery, &) : Nil
-        publisher = adapter
-        if publisher.is_a?(Amber::Adapters::PubSubAdapter)
-          publisher.publish(@topic_path, delivery.sender.id, yield)
-        else
-          publisher.publish(@topic_path, delivery.sender, yield)
-        end
+      # Publishes a decoded delivery through this channel's declared binding.
+      protected def dispatch(sender : ClientSocket, delivery : ChannelDelivery) : Nil
+        delivery.publish_to(adapter, @topic_path, sender)
       end
 
       # Rebroadcast this message to all subscribers of the channel

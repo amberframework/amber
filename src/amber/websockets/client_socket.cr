@@ -420,8 +420,9 @@ module Amber
         handle_error(ex, "message_handling")
       end
 
-      protected def decode_message(message)
-        self.class.decoder.decode(message)
+      # Decodes routing fields before the subscription manager sees a message.
+      protected def decode_message(message : String) : ChannelDelivery
+        ChannelDelivery.new(self.class.decoder, message)
       end
 
       private def check_alive!

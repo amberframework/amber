@@ -36,9 +36,9 @@ module Amber
 
       property subscriptions = Hash(String, Channel).new
 
-      def dispatch(client_socket, message)
-        event = message["event"]?
-        return unless event
+      # Routes a decoded event to the joined channel on its concrete topic.
+      def dispatch(client_socket : ClientSocket, message : ChannelDelivery) : Nil
+        return unless event = message.event
 
         case event
         when "join"    then join client_socket, message
@@ -48,7 +48,7 @@ module Amber
           Log.error { "Uncaptured event #{event}" }
         end
       rescue ex : Exception
-        Log.error(exception: ex) { "Error dispatching event '#{message["event"]?}' for socket #{client_socket.id}: #{ex.message}" }
+        Log.error(exception: ex) { "Error dispatching event '#{message.event}' for socket #{client_socket.id}: #{ex.message}" }
         client_socket.handle_error(ex, "subscription_dispatch")
       end
 
@@ -65,14 +65,14 @@ module Amber
         list_of_joined_subscriptions.each { |_topic, channel| channel.unsubscribe_from_channel(client_socket) }
       end
 
-      private def join(client_socket, message)
-        topic = message["topic"].as_s
+      private def join(client_socket : ClientSocket, message : ChannelDelivery) : Nil
+        topic = message.topic || raise KeyError.new("Missing hash key: \"topic\"")
         return if subscriptions.has_key?(topic)
         if channel = client_socket.class.get_topic_channel(WebSockets.topic_path(topic))
           add_subscription(client_socket, topic, channel, message)
         end
       rescue ex : Exception
-        Log.error(exception: ex) { "Error joining channel #{message["topic"]?}: #{ex.message}" }
+        Log.error(exception: ex) { "Error joining channel #{message.topic}: #{ex.message}" }
         client_socket.handle_error(ex, "channel_join")
       end
 
@@ -89,7 +89,7 @@ module Amber
       # topic already holds `websockets.max_subscribers_per_channel` sockets
       # (see `ChannelSubscriberCounts`). Each stored subscription holds one
       # place in its topic, given back whenever it is removed.
-      private def add_subscription(client_socket, topic : String, channel : Channel, message) : Nil
+      private def add_subscription(client_socket : ClientSocket, topic : String, channel : Channel, message : ChannelDelivery) : Nil
         websockets_config = Amber.settings.websockets
         if subscriptions.size >= websockets_config.max_channels_per_socket
           Log.debug { "Socket #{client_socket.id} holds #{subscriptions.size} channels; the join of #{topic} was refused" }
@@ -106,7 +106,7 @@ module Amber
         # `on_error` can raise while it hears of a refusal), so no join
         # keeps a place it did not store.
         begin
-          join_error = channel.error_refusing_join(client_socket, message, topic)
+          join_error = message.request_join(channel, client_socket, topic)
         rescue ex : Exception
           ChannelSubscriberCounts.give_back_place_in(topic)
           raise ex
@@ -140,30 +140,28 @@ module Amber
         Log.debug(exception: ex) { "The client refused the join of #{topic} was gone" }
       end
 
-      private def message(client_socket, message)
-        # The envelope carries the routing fields. Keep the original
-        # decoded value at the adapter boundary for custom decoder payloads.
-        delivery = ChannelDelivery.new(client_socket, message["topic"].as_s)
-        if channel = subscriptions[delivery.topic]?
-          channel.dispatch(delivery) { message }
+      private def message(client_socket : ClientSocket, message : ChannelDelivery) : Nil
+        topic = message.topic || raise KeyError.new("Missing hash key: \"topic\"")
+        if channel = subscriptions[topic]?
+          channel.dispatch(client_socket, message)
         end
       rescue ex : Exception
-        topic = message["topic"]?.try(&.as_s) || "unknown"
-        if channel = subscriptions[topic]?
-          channel.on_error(ex, client_socket)
+        if channel
+          channel.report_delivery_error(ex, client_socket)
+        else
+          client_socket.handle_error(ex, "channel_message")
         end
-        Log.error(exception: ex) { "Error handling message in channel #{topic}: #{ex.message}" }
-        client_socket.handle_error(ex, "channel_message")
+        Log.error(exception: ex) { "Error handling message in channel #{message.topic}: #{ex.message}" }
       end
 
-      private def leave(client_socket, message)
-        topic = message["topic"].as_s
+      private def leave(client_socket : ClientSocket, message : ChannelDelivery) : Nil
+        topic = message.topic || raise KeyError.new("Missing hash key: \"topic\"")
         if channel = subscriptions[topic]?
           channel.unsubscribe_from_channel(client_socket)
           ChannelSubscriberCounts.give_back_place_in(topic) if subscriptions.delete(topic)
         end
       rescue ex : Exception
-        Log.error(exception: ex) { "Error leaving channel #{message["topic"]?}: #{ex.message}" }
+        Log.error(exception: ex) { "Error leaving channel #{message.topic}: #{ex.message}" }
         client_socket.handle_error(ex, "channel_leave")
       end
     end

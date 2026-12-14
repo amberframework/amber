@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "../../support/websocket_token_decoder"
 
 module Amber::WebSockets
   # Uses the same channel class for both bindings so the first delivery
@@ -8,8 +9,8 @@ module Amber::WebSockets
     # The abstract callback requires unrestricted parameters. Narrow the socket here.
     def handle_message(client_socket, msg) : Nil
       return unless client_socket.is_a?(ReliabilitySocket)
-      if @topic_path == "ws_errors"
-        raise IO::Error.new("channel delivery failed")
+      if @topic_path == "ws_errors" && client_socket.list_of_hook_errors.empty?
+        raise client_socket.original_error
       end
       client_socket.list_of_events << @topic_path
     end
@@ -17,7 +18,9 @@ module Amber::WebSockets
     # Records the original exception separately from the socket hook.
     def on_error(ex : Exception, client_socket : ClientSocket) : Nil
       if client_socket.is_a?(ReliabilitySocket)
+        client_socket.list_of_hook_errors << ex
         client_socket.list_of_events << "channel #{ex.class} #{ex.message}"
+        raise IO::Error.new("channel hook failed") if client_socket.list_of_throwing_hooks.includes?(:channel)
       end
     end
   end
@@ -46,6 +49,16 @@ module Amber::WebSockets
     end
   end
 
+  # Delivers before publish returns so each assertion sees all callbacks.
+  class InlineDeliveryAdapter < Amber::Adapters::MemoryPubSubAdapter
+    # Uses the inherited listener registry and the public adapter signature.
+    def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+      get_subscribers(topic).each do |subscription|
+        subscription.listener.call(sender_id, message)
+      end
+    end
+  end
+
   struct ReliabilitySocket < ClientSocket
     channel "ws_retry:*", RetryChannel
     channel "ws_errors:*", ReliabilityChannel
@@ -53,10 +66,20 @@ module Amber::WebSockets
     channel "ws_dm:*", ReliabilityChannel
 
     getter list_of_events = [] of String
+    getter original_error = IO::Error.new("channel delivery failed")
+    getter list_of_hook_errors = [] of Exception
+    getter list_of_throwing_hooks = [] of Symbol
+
+    # Uses a custom decoder through the same socket entry point as an app.
+    def self.decoder : Decoders::Decoder
+      TokenDecoder.new
+    end
 
     # Records which part of message delivery failed.
     def handle_error(ex : Exception, context : String = "unknown") : Nil
+      list_of_hook_errors << ex
       list_of_events << "#{context} #{ex.class} #{ex.message}"
+      raise IO::Error.new("socket hook failed") if list_of_throwing_hooks.includes?(:socket)
     end
 
     # Records every disconnect independently of registry removal.
@@ -117,7 +140,7 @@ module Amber
         begin
           socket.on_text_bytes(%({"event":"join","topic":"ws_chat:7"}).to_slice)
           socket.on_text_bytes(%({"event":"message","topic":"ws_chat:7","payload":{}}).to_slice)
-          wait_until { socket.list_of_events.size >= 1 }
+          wait_until { socket.list_of_events.size >= 1_u8 }
           socket.list_of_events.should eq ["ws_chat"]
         ensure
           socket.disconnect!
@@ -131,18 +154,18 @@ module Amber
           begin
             socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
             socket.on_text_bytes(%({"event":"message","topic":"ws_chat:1","payload":{}}).to_slice)
-            wait_until { socket.list_of_events.size >= 1 }
+            wait_until { socket.list_of_events.size >= 1_u8 }
             socket.list_of_events.should eq ["ws_chat"]
             socket.on_text_bytes(%({"event":"join","topic":"ws_dm:1"}).to_slice)
             socket.on_text_bytes(%({"event":"join","topic":"ws_dm:1"}).to_slice)
             socket.on_text_bytes(%({"event":"message","topic":"ws_dm:1","payload":{}}).to_slice)
-            wait_until { socket.list_of_events.size >= 2 }
+            wait_until { socket.list_of_events.size >= 2_u8 }
             socket.list_of_events.should eq ["ws_chat", "ws_dm"]
             socket.on_text_bytes(%({"event":"leave","topic":"ws_chat:1"}).to_slice)
             socket.subscribed_to_topic?("ws_chat:1").should be_false
             socket.subscribed_to_topic?("ws_dm:1").should be_true
             socket.on_text_bytes(%({"event":"message","topic":"ws_dm:1","payload":{}}).to_slice)
-            wait_until { socket.list_of_events.size >= 3 }
+            wait_until { socket.list_of_events.size >= 3_u8 }
             socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_dm"]
           ensure
             socket.disconnect!
@@ -200,6 +223,118 @@ module Amber
         end
       end
 
+      context "at the boundary: the server replaces and restores the adapter" do
+        it "registers both paths exactly once on each adapter and ignores a departed topic" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          first = Amber::WebSockets::InlineDeliveryAdapter.new
+          second = Amber::WebSockets::InlineDeliveryAdapter.new
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          Amber::WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = first
+            chat = %({"event":"message","topic":"ws_chat:1"}).to_slice
+            direct = %({"event":"message","topic":"ws_dm:1"}).to_slice
+            socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+            socket.on_text_bytes(%({"event":"join","topic":"ws_dm:1"}).to_slice)
+            first.subscriber_count("ws_chat").should eq 0_u8
+            socket.on_text_bytes(chat)
+            first.subscriber_count("ws_chat").should eq 1_u8
+            first.subscriber_count("ws_dm").should eq 0_u8
+            socket.list_of_events.should eq ["ws_chat"]
+
+            server.adapter_based_pubsub = second
+            second.subscriber_count("ws_chat").should eq 0_u8
+            second.subscriber_count("ws_dm").should eq 0_u8
+            socket.on_text_bytes(direct)
+            second.subscriber_count("ws_dm").should eq 1_u8
+            socket.on_text_bytes(chat)
+            second.subscriber_count("ws_chat").should eq 1_u8
+            socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_chat"]
+
+            server.adapter_based_pubsub = first
+            socket.on_text_bytes(chat)
+            socket.on_text_bytes(direct)
+            first.subscriber_count("ws_chat").should eq 1_u8
+            first.subscriber_count("ws_dm").should eq 1_u8
+            socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_chat", "ws_chat", "ws_dm"]
+
+            socket.on_text_bytes(%({"event":"leave","topic":"ws_chat:1"}).to_slice)
+            socket.on_text_bytes(chat)
+            socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_chat", "ws_chat", "ws_dm"]
+            socket.on_text_bytes(direct)
+            socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_chat", "ws_chat", "ws_dm", "ws_dm"]
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+
+        it "preserves opaque fields from the configured decoder at the adapter boundary" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          Amber::WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = Amber::WebSockets::InlineDeliveryAdapter.new
+            socket.on_text_bytes("deliver-token".to_slice)
+            socket.list_of_events.should be_empty
+            socket.on_text_bytes(%({"event":"join","topic":"ws_retry:1"}).to_slice)
+            socket.on_text_bytes("deliver-token".to_slice)
+            socket.list_of_events.should eq [%({"event":"message","topic":"ws_retry:1","payload":[null,{"custom":true}],"ref":"token"})]
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+      end
+
+      context "just past the boundary: an incomplete message envelope" do
+        it "ignores an absent event and reports a missing message topic exactly once" do
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          Amber::WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            socket.on_text_bytes(%({"topic":"ws_chat:1"}).to_slice)
+            socket.list_of_events.should be_empty
+            socket.on_text_bytes(%({"event":"message"}).to_slice)
+            socket.list_of_events.should eq [%<channel_message KeyError Missing hash key: "topic">]
+            socket.list_of_hook_errors.size.should eq 1_u8
+            socket.list_of_hook_errors.first.should be_a(KeyError)
+          ensure
+            socket.disconnect!
+          end
+        end
+      end
+
+      context "just past the boundary: an error hook raises during synchronous delivery" do
+        {:channel, :socket}.each do |hook|
+          it "isolates a failed #{hook} hook, preserves identity and delivers the next message on the same binding" do
+            server = Amber::Server.instance
+            previous = server.adapter_based_pubsub
+            socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            Amber::WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              server.adapter_based_pubsub = Amber::WebSockets::InlineDeliveryAdapter.new
+              socket.list_of_throwing_hooks << hook
+              socket.on_text_bytes(%({"event":"join","topic":"ws_errors:1"}).to_slice)
+              message = %({"event":"message","topic":"ws_errors:1"}).to_slice
+              socket.list_of_hook_errors.should be_empty
+              socket.on_text_bytes(message)
+              socket.list_of_events.should eq ["channel IO::Error channel delivery failed", "channel_message IO::Error channel delivery failed"]
+              socket.list_of_hook_errors.size.should eq 2_u8
+              socket.list_of_hook_errors.first.same?(socket.original_error).should be_true
+              socket.list_of_hook_errors.last.same?(socket.original_error).should be_true
+              socket.on_text_bytes(message)
+              socket.list_of_events.should eq ["channel IO::Error channel delivery failed", "channel_message IO::Error channel delivery failed", "ws_errors"]
+              socket.list_of_hook_errors.size.should eq 2_u8
+            ensure
+              server.adapter_based_pubsub = previous
+              socket.disconnect!
+            end
+          end
+        end
+      end
+
       context "just past the boundary: a channel raises on delivery" do
         it "reports a delivery failure once to each hook and continues with the next message" do
           socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
@@ -208,11 +343,14 @@ module Amber
             socket.on_text_bytes(%({"event":"join","topic":"ws_errors:1"}).to_slice)
             socket.list_of_events.should be_empty
             socket.on_text_bytes(%({"event":"message","topic":"ws_errors:1","payload":{}}).to_slice)
-            wait_until { socket.list_of_events.size >= 2 }
+            wait_until { socket.list_of_events.size >= 2_u8 }
+            socket.list_of_hook_errors.size.should eq 2_u8
+            socket.list_of_hook_errors.first.same?(socket.original_error).should be_true
+            socket.list_of_hook_errors.last.same?(socket.original_error).should be_true
             socket.list_of_events.should eq ["channel IO::Error channel delivery failed", "channel_message IO::Error channel delivery failed"]
             socket.on_text_bytes(%({"event":"join","topic":"ws_dm:1"}).to_slice)
             socket.on_text_bytes(%({"event":"message","topic":"ws_dm:1","payload":{}}).to_slice)
-            wait_until { socket.list_of_events.size >= 3 }
+            wait_until { socket.list_of_events.size >= 3_u8 }
             socket.list_of_events.should eq ["channel IO::Error channel delivery failed", "channel_message IO::Error channel delivery failed", "ws_dm"]
           ensure
             socket.disconnect!
