@@ -685,15 +685,15 @@ require "log/spec"
 
   # Replays the same bytes the connection has already yielded. The
   # IOWithAddresses fixture delegates reads without exposing a peek buffer.
-  private def request_line_reader(path : Symbol, line : String, input : IO::Memory) : IO
+  private def request_line_reader(path : Symbol, before_lf : String, input : IO::Memory) : IO
     input.pos.should eq 0_u8
     return input if path == :direct
 
-    split = path == :split_crlf ? line.bytesize.to_u16 + 1_u16 : 4_u16
+    split = path == :before_lf ? before_lf.bytesize.to_u16 : 4_u16
     prefix = input.to_s.to_slice[0, split]
     input.skip(split)
     input.pos.should eq split
-    connection = path == :unbuffered_replay ? IOWithAddresses.new(input) : input
+    connection = path == :replay_without_peek ? IOWithAddresses.new(input) : input
     Amber::HTTP2::ReplayedIO.new(prefix, connection)
   end
 
@@ -701,60 +701,69 @@ require "log/spec"
     describe "#process" do
       # RFC 9112 §3 leaves the numeric limit to the recipient. Crystal
       # counts CR against the limit, with the next byte reserved for LF.
-      {:direct, :replayed_method, :split_crlf, :unbuffered_replay}.each do |path|
-        context "with #{path} input" do
-          {
-            {8192_u16, "/", 14_u16},
-            {8192_u16, "/" + "x" * 8177, 8191_u16},
-            {15_u16, "/", 14_u16},
-          }.each do |limit, target, length|
-            it "dispatches once for #{length} bytes at limit #{limit}" do
-              line = "GET #{target} HTTP/1.1"
-              line.bytesize.should eq length
-              wire = "#{line}\r\nHost: x\r\n\r\n"
-              input = IO::Memory.new(wire)
-              output = IO::Memory.new
-              list_of_targets = [] of String
-              processor = Amber::Server::RequestLoop.new do |context|
+      {
+        {"CRLF", "\r", 8191_u16, 14_u16},
+        {"LF", "", 8192_u16, 15_u16},
+      }.each do |ending, cr, largest, small_limit_edge|
+        {:direct, :through_method_space, :before_lf, :replay_without_peek}.each do |path|
+          context "with #{ending} and #{path} input" do
+            {
+              {8192_u16, "/", 14_u16},
+              {8192_u16, "/" + "x" * (largest - 14_u16), largest},
+              {15_u16, "/" + "x" * (small_limit_edge - 14_u16), small_limit_edge},
+            }.each do |limit, target, length|
+              it "dispatches once for #{length} bytes at limit #{limit}" do
+                line = "GET #{target} HTTP/1.1"
+                line.bytesize.should eq length
+                wire = "#{line}#{cr}\nHost: x\r\n\r\n"
+                input = IO::Memory.new(wire)
+                output = IO::Memory.new
+                list_of_targets = [] of String
+                processor = Amber::Server::RequestLoop.new do |context|
+                  input.pos.should eq wire.bytesize
+                  list_of_targets << context.request.resource
+                end
+                processor.max_request_line_size = limit.to_i32
+                reader = request_line_reader(path, line + cr, input)
+                list_of_targets.should be_empty
+                processor.process(reader, output)
+
+                list_of_targets.should eq [target]
                 input.pos.should eq wire.bytesize
-                list_of_targets << context.request.resource
+                output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
+                output.size.should eq 62_u8
               end
-              processor.max_request_line_size = limit.to_i32
-              reader = request_line_reader(path, line, input)
-              list_of_targets.should be_empty
-              processor.process(reader, output)
-
-              list_of_targets.should eq [target]
-              input.pos.should eq wire.bytesize
-              output.to_s.should eq "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 0\r\n\r\n"
-              output.size.should eq 62_u8
             end
-          end
 
-          {
-            {8192_u16, "GET /", "400 Bad Request"},
-            {8192_u16, "GET /" + "x" * 8178 + " HTTP/1.1", "414 URI Too Long"},
-            {15_u16, "GET /x HTTP/1.1", "414 URI Too Long"},
-          }.each do |limit, line, status|
-            it "ends processing with #{status} for #{line.bytesize} bytes at limit #{limit}" do
-              following = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n"
-              input = IO::Memory.new("#{line}\r\nHost: x\r\n\r\n#{following}")
-              output = IO::Memory.new
-              list_of_targets = [] of String
-              processor = Amber::Server::RequestLoop.new do |context|
-                list_of_targets << context.request.resource
+            {
+              {8192_u16, "GET /", "400 Bad Request"},
+              {8192_u16, "GET /" + "x" * (largest - 13_u16) + " HTTP/1.1", "414 URI Too Long"},
+              {15_u16, "GET /" + "x" * (small_limit_edge - 13_u16) + " HTTP/1.1", "414 URI Too Long"},
+            }.each do |limit, line, status|
+              it "ends processing with #{status} for #{line.bytesize} bytes at limit #{limit}" do
+                following = "GET /next HTTP/1.1\r\nHost: x\r\n\r\n"
+                input = IO::Memory.new("#{line}#{cr}\nHost: x\r\n\r\n#{following}")
+                output = IO::Memory.new
+                list_of_targets = [] of String
+                processor = Amber::Server::RequestLoop.new do |context|
+                  list_of_targets << context.request.resource
+                end
+                processor.max_request_line_size = limit.to_i32
+                reader = request_line_reader(path, line + cr, input)
+                list_of_targets.should be_empty
+                processor.process(reader, output)
+
+                list_of_targets.should be_empty
+                if status == "414 URI Too Long"
+                  # A complete peek consumes nothing. A split read stops at the LF slot.
+                  input.pos.should eq(path == :direct ? 0_u16 : limit + 1_u16)
+                end
+                input.gets_to_end.should end_with following
+                body = "#{status}\n"
+                head = "HTTP/1.1 #{status}\r\nContent-Type: text/plain\r\nContent-Length: #{body.bytesize}\r\n"
+                {head + "\r\n" + body, head + "Connection: close\r\n\r\n" + body}.should contain output.to_s
+                output.size.should be <= 111_u8
               end
-              processor.max_request_line_size = limit.to_i32
-              reader = request_line_reader(path, line, input)
-              list_of_targets.should be_empty
-              processor.process(reader, output)
-
-              list_of_targets.should be_empty
-              input.gets_to_end.should end_with following
-              body = "#{status}\n"
-              head = "HTTP/1.1 #{status}\r\nContent-Type: text/plain\r\nContent-Length: #{body.bytesize}\r\n"
-              {head + "\r\n" + body, head + "Connection: close\r\n\r\n" + body}.should contain output.to_s
-              output.size.should be <= 111_u8
             end
           end
         end
