@@ -32,8 +32,7 @@ module Amber::Schema
       "%d/%m/%Y",                # European date with slashes
     ]
 
-    # Converts a field according to its declared type. Decimal text is
-    # converted to an integer only when its exact value is integral.
+    # Converts a submitted field according to its declared type.
     def self.coerce(value : JSON::Any, target_type : String) : JSON::Any?
       # Return nil if value is null
       return if value.raw.nil?
@@ -43,15 +42,31 @@ module Amber::Schema
         return custom_func.call(value)
       end
 
-      coerce_builtin(value, target_type.lchop("::"))
-    rescue ArgumentError | OverflowError | TypeCastError | Time::Error | Time::Format::Error | JSON::ParseException
-      nil
-    end
-
-    private def self.coerce_builtin(value : JSON::Any, normalized_type : String) : JSON::Any?
+      # Handle built-in types, normalizing optional root `::` qualifiers.
+      normalized_type = target_type.lchop("::")
       case normalized_type
       when "String"
         coerce_to_string(value)
+      when "Int32", "Int64", "Float32", "Float64", "Bool", "Time"
+        coerce_numeric_input(value, normalized_type)
+      when "UUID"
+        coerce_to_uuid(value)
+      when "JSON::Any"
+        value
+      else
+        if element_type = TypeNames.array_element_type(normalized_type)
+          coerce_to_array(value, element_type)
+        elsif value_type = TypeNames.string_hash_value_type(normalized_type.starts_with?("Hash(::String, ") ? "Hash(String, #{normalized_type[15..]}" : normalized_type)
+          coerce_to_hash(value, value_type)
+        end
+      end
+    rescue
+      nil
+    end
+
+    # Selects the declared type before interpreting numeric form text.
+    private def self.coerce_numeric_input(value : JSON::Any, type : String) : JSON::Any?
+      case type
       when "Int32"
         coerce_to_int32(value)
       when "Int64"
@@ -64,20 +79,6 @@ module Amber::Schema
         coerce_to_bool(value)
       when "Time"
         coerce_to_time(value)
-      when "UUID"
-        coerce_to_uuid(value)
-      when "JSON::Any"
-        value
-      else
-        coerce_collection(value, normalized_type)
-      end
-    end
-
-    private def self.coerce_collection(value : JSON::Any, normalized_type : String) : JSON::Any?
-      if element_type = TypeNames.array_element_type(normalized_type)
-        coerce_to_array(value, element_type)
-      elsif value_type = TypeNames.string_hash_value_type(normalized_type.starts_with?("Hash(::String, ") ? "Hash(String, #{normalized_type[15..]}" : normalized_type)
-        coerce_to_hash(value, value_type)
       end
     end
 
@@ -112,17 +113,17 @@ module Amber::Schema
         return integer
       end
       mantissa, marker, power = text.downcase.partition('e')
-      exponent = 0_i64
+      exponent = 0_i32
       unless marker.empty?
-        parsed = power.to_i32?
+        parsed = power.to_i32?(whitespace: false)
         return unless parsed
-        exponent = parsed.to_i64
+        exponent = parsed
       end
 
       scale_mantissa(mantissa, exponent)
     end
 
-    private def self.scale_mantissa(mantissa : String, exponent : Int64) : Int64?
+    private def self.scale_mantissa(mantissa : String, exponent : Int32) : Int64?
       negative = mantissa.starts_with?('-')
       if negative || mantissa.starts_with?('+')
         mantissa = mantissa.byte_slice(1, mantissa.bytesize - 1)
@@ -138,7 +139,7 @@ module Amber::Schema
       return 0_i64 if significant.empty?
       coefficient = significant.rstrip('0')
       trailing = significant.bytesize.to_u32 - coefficient.bytesize.to_u32
-      shift = exponent - fraction.bytesize.to_i64 + trailing.to_i64
+      shift = exponent.to_i64 - fraction.bytesize.to_i64 + trailing.to_i64
       return if shift < 0 || coefficient.bytesize.to_i64 + shift > 19
 
       magnitude = coefficient + "0" * shift.to_i32
@@ -246,20 +247,16 @@ module Amber::Schema
           JSON::Any.new(true)
         elsif FALSE_VALUES.includes?(normalized)
           JSON::Any.new(false)
+        elsif Parser::FormKey.decimal?(raw)
+          case parse_integral_text(raw)
+          when 0_i64 then JSON::Any.new(false)
+          when 1_i64 then JSON::Any.new(true)
+          end
         end
-      when Int32, Int64
+      when Int32, Int64, Float32, Float64
         case raw
-        when 0
-          JSON::Any.new(false)
-        when 1
-          JSON::Any.new(true)
-        end
-      when Float32, Float64
-        case raw
-        when 0.0
-          JSON::Any.new(false)
-        when 1.0
-          JSON::Any.new(true)
+        when 0 then JSON::Any.new(false)
+        when 1 then JSON::Any.new(true)
         end
       end
     end
@@ -270,6 +267,9 @@ module Amber::Schema
         # Handle empty string
         return if raw.empty?
 
+        if Parser::FormKey.integer?(raw) && (seconds = raw.to_i64?)
+          return coerce_to_time(JSON::Any.new(seconds))
+        end
         zoned_raw = with_utc_zone(raw)
         if Amber::Support::TextFormats.iso8601_datetime?(zoned_raw, allow_space_separator: true)
           if time = parse_strict_iso8601(zoned_raw)
@@ -416,6 +416,13 @@ module Amber::Schema
 
         JSON::Any.new(coerced_elements)
       when String
+        # A scalar submitted to an array field is one element. Parsing it
+        # as a JSON number first would round it before its type is known.
+        if Parser::FormKey.decimal?(raw)
+          element = coerce(value, element_type)
+          return element ? JSON::Any.new([element]) : nil
+        end
+
         # Try to parse as JSON array
         begin
           parsed = JSON.parse(raw)

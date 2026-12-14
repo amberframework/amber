@@ -39,7 +39,7 @@ module Amber::Schema::Parser
       raise RequestParseError.new("Invalid JSON: #{ex.message}")
     end
 
-    # Parse HTTP::Params into JSON-compatible hash with proper nesting
+    # Preserves lexical numbers in nested form fields until schema conversion.
     def self.parse_params(params : HTTP::Params, limits : Amber::Configuration::ParamsConfig = Amber.settings.params) : Hash(String, JSON::Any)
       result = {} of String => JSON::Any
       budget = Amber::Router::Parsers::ParamBudget.new(limits)
@@ -65,7 +65,7 @@ module Amber::Schema::Parser
       MultipartParser.parse_multipart_request(request, budget)
     end
 
-    # Parse multipart form data with file upload support
+    # Preserves numeric text and file metadata in multipart fields.
     def self.parse_multipart(params : Hash(String, String | Array(String)) | Hash(String, String | Array(String) | HTTP::FormData::Part), limits : Amber::Configuration::ParamsConfig = Amber.settings.params) : Hash(String, JSON::Any)
       result = {} of String => JSON::Any
       budget = Amber::Router::Parsers::ParamBudget.new(limits)
@@ -173,16 +173,7 @@ module Amber::Schema::Parser
       # Try null
       return JSON::Any.new(nil) if value.downcase == "null"
 
-      # Try integer (including negative)
-      if FormKey.integer?(value) && (int_value = value.to_i64?)
-        return JSON::Any.new(int_value)
-      end
-
-      # Try float (including scientific notation)
-      if FormKey.decimal?(value) && (float_value = value.to_f64?)
-        return JSON::Any.new(float_value)
-      end
-
+      # Numeric fields stay textual until the schema chooses a type.
       # Try to parse as JSON (for nested objects/arrays in query strings)
       if (value.starts_with?("{") && value.ends_with?("}")) ||
          (value.starts_with?("[") && value.ends_with?("]"))
@@ -214,7 +205,8 @@ module Amber::Schema::Parser
     # Validate object against schema
     private def self.validate_object(obj : Hash(String, JSON::Any), schema : Definition, errors : Array(Error), path : String = "")
       # Check for unexpected fields if schema is strict
-      if schema.class.responds_to?(:strict?) && schema.class.strict?
+      schema_type = schema.class
+      if schema_type.responds_to?(:strict?) && schema_type.strict?
         obj.each_key do |key|
           unless schema.class.has_field?(key)
             field_path = path.empty? ? key : "#{path}.#{key}"
@@ -226,9 +218,9 @@ module Amber::Schema::Parser
       # Validate nested objects
       schema.class.fields.each do |field_name, field_def|
         if field_def.type.includes?("Hash") && obj.has_key?(field_name)
-          if nested = obj[field_name].as_h?
+          if obj[field_name].as_h?
             # Recursively validate nested objects if they have a schema
-            if nested_schema_class = field_def.options["nested_schema"]?
+            if field_def.options["nested_schema"]?
               # Would need to instantiate and validate nested schema here
             end
           end

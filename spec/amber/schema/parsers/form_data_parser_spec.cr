@@ -6,6 +6,11 @@ private class SubmittedAmountSchema < Amber::Schema::Definition
   field :change, Int32
   field :large_change, Int64
   field :ratio, Float64
+  field :small_ratio, Float32
+  field :prices, Array(String)
+  field :amounts, Array(Int64)
+  field :issued, Time
+  field :enabled, Bool
 end
 
 describe Amber::Schema::Parser::QueryParser do
@@ -28,6 +33,78 @@ describe Amber::Schema::Parser::QueryParser do
         schema.price.should eq value
         schema.change.should eq 42
         schema.large_change.should eq 42_i64
+      end
+    end
+
+    it "keeps scalar and bracketed prices exact through array conversion" do
+      ["prices", "prices[]"].each do |key|
+        data = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&#{key}=12.30")
+        schema = SubmittedAmountSchema.new(data)
+        schema.validate.success?.should be_true
+        schema.prices.should eq ["12.30"]
+      end
+    end
+
+    it "refuses fractional tails for singleton and bracketed integer arrays" do
+      {"amounts" => "String", "amounts[]" => "Array"}.each do |key, actual|
+        data = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&#{key}=42.00000000000000001")
+        result = SubmittedAmountSchema.new(data).validate
+        result.success?.should be_false
+        result.errors.first.should be_a(Amber::Schema::TypeMismatchError)
+        result.errors.first.message.should eq "Field 'amounts' must be of type Array(Int64), got #{actual}"
+      end
+    end
+
+    it "preserves Unix seconds and decimal Boolean representations for typed forms" do
+      {"1.0" => true, "0.0" => false}.each do |value, expected|
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}
+        request = HTTP::Request.new("POST", "/", headers, "price=1&issued=1703502600&enabled=#{value}")
+        schema = SubmittedAmountSchema.new(Amber::Schema::Parser::ParserRegistry.parse_request(request))
+        schema.validate.success?.should be_true
+        schema.issued.should eq Time.unix(1_703_502_600_i64)
+        schema.enabled.should eq expected
+      end
+    end
+
+    context "at the boundary: signed exponents and finite Float32" do
+      it "accepts both Int32 exponent endpoints and an encoded positive sign" do
+        {"0e2147483647" => 0, "0e-2147483648" => 0, "42e%2B0" => 42}.each do |text, expected|
+          data = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&change=#{text}")
+          schema = SubmittedAmountSchema.new(data)
+          schema.validate.success?.should be_true
+          schema.change.should eq expected
+        end
+      end
+
+      it "keeps both Float32 endpoints finite" do
+        {"3.4028234663852886e38" => Float32::MAX, "-3.4028234663852886e38" => -Float32::MAX}.each do |text, expected|
+          data = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&small_ratio=#{text}")
+          schema = SubmittedAmountSchema.new(data)
+          schema.validate.success?.should be_true
+          schema.small_ratio.should eq expected
+        end
+      end
+    end
+
+    context "just past the boundary: malformed exponents and Float32 overflow" do
+      it "refuses exponent whitespace, missing digits and each adjacent overflow" do
+        ["42e%200", "42e%090", "42e0%20", "42e", "42e%2B", "0e2147483648", "0e-2147483649"].each do |text|
+          data = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&change=#{text}")
+          result = SubmittedAmountSchema.new(data).validate
+          result.success?.should be_false
+          result.errors.first.should be_a(Amber::Schema::TypeMismatchError)
+          result.errors.first.message.should eq "Field 'change' must be of type Int32, got String"
+        end
+      end
+
+      it "reports the exact Float32 mismatch for either overflow" do
+        ["3.402824e38", "-3.402824e38"].each do |text|
+          data = Amber::Schema::Parser::QueryParser.parse_query_string("price=1&small_ratio=#{text}")
+          result = SubmittedAmountSchema.new(data).validate
+          result.success?.should be_false
+          result.errors.first.should be_a(Amber::Schema::TypeMismatchError)
+          result.errors.first.message.should eq "Field 'small_ratio' must be of type Float32, got String"
+        end
       end
     end
 
