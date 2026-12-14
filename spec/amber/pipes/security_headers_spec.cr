@@ -168,6 +168,13 @@ module Amber
             pipe = SecurityHeaders.new(config)
             config.strict_transport_security = ""
             headers_after(pipe, https_request).has_key?("Strict-Transport-Security").should be_false
+            missing_age = expect_raises(Amber::Exceptions::ConfigurationError) do
+              config.strict_transport_security = "includeSubDomains"
+            end
+            missing_age.message.should eq "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
+            config.strict_transport_security.should eq ""
+            config.sends_strict_transport_security?.should be_false
+            headers_after(pipe, https_request).has_key?("Strict-Transport-Security").should be_false
 
             config.strict_transport_security = "max-age=0"
             headers_after(pipe, https_request)["Strict-Transport-Security"].should eq "max-age=0"

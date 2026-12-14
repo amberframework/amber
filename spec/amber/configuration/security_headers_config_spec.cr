@@ -260,6 +260,18 @@ module Amber::Configuration
       end
 
       context "just past the boundary: a missing directive name or control byte" do
+        it "refuses a line feed after accepting an escaped tab and keeps the policy" do
+          config = SecurityHeadersConfig.new
+          accepted = "max-age=0; x=\"\\\t\""
+          config.strict_transport_security = accepted
+          config.strict_transport_security.should eq accepted
+          error = expect_raises(Amber::Exceptions::ConfigurationError) do
+            config.strict_transport_security = "max-age=0; x=\"\\\n\""
+          end
+          error.message.should eq "security_headers.strict_transport_security must not contain a line break or another control character"
+          config.strict_transport_security.should eq accepted
+        end
+
         it "rejects the empty name independently of its value" do
           config = SecurityHeadersConfig.new
           config.strict_transport_security = "max-age=0; x=y"
@@ -287,6 +299,11 @@ module Amber::Configuration
         list_of_observations = [] of Tuple(Bool, String)
         config.strict_transport_security = ""
         list_of_observations << {config.sends_strict_transport_security?, config.strict_transport_security}
+        missing_age = expect_raises(Amber::Exceptions::ConfigurationError) do
+          config.strict_transport_security = "includeSubDomains"
+        end
+        missing_age.message.should eq "security_headers.strict_transport_security must be empty or contain valid HSTS directives with one nonnegative max-age"
+        list_of_observations << {config.sends_strict_transport_security?, config.strict_transport_security}
         config.strict_transport_security = "max-age=0"
         list_of_observations << {config.sends_strict_transport_security?, config.strict_transport_security}
         error = expect_raises(Amber::Exceptions::ConfigurationError) do
@@ -296,7 +313,7 @@ module Amber::Configuration
         list_of_observations << {config.sends_strict_transport_security?, config.strict_transport_security}
         config.strict_transport_security = "max-age=1; includeSubDomains"
         list_of_observations << {config.sends_strict_transport_security?, config.strict_transport_security}
-        list_of_observations.should eq [{false, ""}, {true, "max-age=0"}, {true, "max-age=0"}, {true, "max-age=1; includeSubDomains"}]
+        list_of_observations.should eq [{false, ""}, {false, ""}, {true, "max-age=0"}, {true, "max-age=0"}, {true, "max-age=1; includeSubDomains"}]
 
         expect_allocation_under(4_096_u64, "replace Strict-Transport-Security twice") do
           config.strict_transport_security = "max-age=0"
