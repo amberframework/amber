@@ -21,10 +21,26 @@ module Amber
       end
 
       context "just past the boundary: the configured decoder rejects the input" do
+        it "reports supplied nulls and malformed fields at the standard JSON boundary" do
+          decoder = Amber::WebSockets::Decoders::JsonDecoder.new
+          {"null", "false", "17", "[]", "{}"}.each do |invalid|
+            envelope = Amber::WebSockets::ChannelDelivery.new(decoder, %({"event":#{invalid}}))
+            event_error = expect_raises(TypeCastError) { envelope.event }
+            event_error.message.should eq "WebSocket event must be a string"
+            {"join", "message", "leave"}.each do |operation|
+              delivery = Amber::WebSockets::ChannelDelivery.new(decoder, %({"event":"#{operation}","topic":#{invalid}}))
+              delivery.event.should eq operation
+              topic_error = expect_raises(TypeCastError) { delivery.topic }
+              topic_error.message.should eq "WebSocket topic must be a string"
+            end
+          end
+        end
+
         it "propagates the original decoder error" do
-          expect_raises(Amber::WebSockets::Decoders::DecoderError, "invalid token") do
+          error = expect_raises(Amber::WebSockets::Decoders::DecoderError) do
             Amber::WebSockets::ChannelDelivery.new(Amber::WebSockets::TokenDecoder.new, "invalid-token")
           end
+          error.message.should eq "invalid token"
         end
       end
     end

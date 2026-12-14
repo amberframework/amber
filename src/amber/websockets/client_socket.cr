@@ -324,6 +324,14 @@ module Amber
         @subscription_manager.subscriptions.has_key?(topic.to_s)
       end
 
+      # Rechecks membership when the adapter delivers a queued message.
+      # collar: none, Channel#joined_by? checks leave and shared paths in reliability_spec.cr
+      protected def joined_binding?(topic : String, binding : Channel.class) : Bool
+        channel = @subscription_manager.subscriptions[topic]?
+        return false unless channel
+        !disconnecting? && channel.class == binding
+      end
+
       # Closes the socket, then runs the disconnect cleanup. `close` marks the
       # socket closed before it writes the close frame, so a message read
       # while the cleanup runs (an `on_disconnect` that yields, for instance)

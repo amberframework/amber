@@ -18,12 +18,36 @@ module Amber::WebSockets
         end
       end
     end
+
+    # Removal and installation acquire the binding lock before the
+    # adapter's subscriber lock. Preserve other paths on a single removal.
+    protected def remove_channel_listeners(path : String, & : ->) : Nil
+      @binding_lock.synchronize do
+        yield
+        @channel_bindings.reject! { |key| key[1] == path }
+      end
+    end
+
+    # Clears registrations only after the adapter has dropped its listeners.
+    protected def remove_all_channel_listeners(& : ->) : Nil
+      @binding_lock.synchronize do
+        yield
+        @channel_bindings.clear
+      end
+    end
   end
 end
 
 # Stores WebSocket registrations on the configured adapter instance.
 abstract class Amber::Adapters::PubSubAdapter
   include Amber::WebSockets::ChannelBindings
+
+  # Installs one application channel callback. Custom adapters must make
+  # subscribe atomic or undo a partial installation before raising.
+  # :nodoc:
+  def install_channel_listener(path : String, &listener : String, JSON::Any -> Nil) : Nil
+    subscribe(path, &listener)
+  end
 end
 
 # Gives the legacy adapter the same registration lifetime.

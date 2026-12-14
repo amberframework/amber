@@ -59,6 +59,56 @@ module Amber::WebSockets
     end
   end
 
+  # Holds a publication until the spec has changed the live membership.
+  class QueuedDeliveryAdapter < InlineDeliveryAdapter
+    @release : Proc(Nil) = -> { nil }
+
+    # Captures the listeners in the same order as the memory adapter.
+    def publish(topic : String, sender_id : String, message : JSON::Any) : Nil
+      listeners = get_subscribers(topic)
+      @release = -> {
+        listeners.each { |entry| entry.listener.call(sender_id, message) }
+        nil
+      }
+    end
+
+    # Runs the queued callbacks on the calling fiber.
+    def deliver : Nil
+      @release.call
+    end
+  end
+
+  # Pauses the first installation after the callback enters the registry.
+  class InterruptedAdapter < InlineDeliveryAdapter
+    getter attempts = 0_u8
+    getter resume = ::Channel(Nil).new(1_u8.to_i32)
+    getter failure = IO::Error.new("failed after installing listener")
+
+    # Retries use the same adapter and a fresh callback.
+    def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
+      super(topic, &block)
+      @attempts += 1_u8
+      return unless @attempts == 1_u8
+      resume.receive
+      raise failure
+    end
+  end
+
+  # A different channel class sharing the path used by ReliabilityChannel.
+  class AlternateChannel < Channel
+    # A wrong listener would appear on the original socket's trace.
+    def handle_message(client_socket, msg) : Nil
+      if client_socket.is_a?(AlternateSocket) || client_socket.is_a?(ReliabilitySocket)
+        client_socket.list_of_events << "alternate"
+      end
+    end
+  end
+
+  struct AlternateSocket < ClientSocket
+    channel "ws_chat:*", AlternateChannel
+    getter list_of_events = [] of String
+  end
+
   struct ReliabilitySocket < ClientSocket
     channel "ws_retry:*", RetryChannel
     channel "ws_errors:*", ReliabilityChannel
@@ -289,7 +339,169 @@ module Amber
         end
       end
 
+      context "at the boundary: only a live channel binding can receive a publication" do
+        it "checks the concrete join after queuing and isolates classes sharing a path" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          adapter = Amber::WebSockets::QueuedDeliveryAdapter.new
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          other = Amber::WebSockets::AlternateSocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          WebSockets::ClientSockets.add_client_socket(other)
+          begin
+            server.adapter_based_pubsub = adapter
+            join = %({"event":"join","topic":"ws_chat:1"}).to_slice
+            send_chat = %({"event":"message","topic":"ws_chat:1"}).to_slice
+            other.on_text_bytes(join)
+            other.on_text_bytes(send_chat)
+            adapter.deliver
+            other.list_of_events.should eq ["alternate"]
+            socket.on_text_bytes(join)
+            socket.on_text_bytes(send_chat)
+            adapter.subscriber_count("ws_chat").should eq 2_u8
+            socket.list_of_events.should be_empty
+            adapter.deliver
+            socket.list_of_events.should eq ["ws_chat"]
+            socket.on_text_bytes(send_chat)
+            socket.on_text_bytes(%({"event":"leave","topic":"ws_chat:1"}).to_slice)
+            socket.subscribed_to_topic?("ws_chat:1").should be_false
+            adapter.deliver
+            socket.list_of_events.should eq ["ws_chat"]
+            other.on_text_bytes(send_chat)
+            adapter.deliver
+            other.list_of_events.should eq ["alternate", "alternate"]
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+            other.disconnect!
+          end
+        end
+
+        it "restores only the removed listeners on the same adapter" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          adapter = Amber::WebSockets::InlineDeliveryAdapter.new
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = adapter
+            socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+            socket.on_text_bytes(%({"event":"join","topic":"ws_dm:1"}).to_slice)
+            chat = %({"event":"message","topic":"ws_chat:1"}).to_slice
+            direct = %({"event":"message","topic":"ws_dm:1"}).to_slice
+            socket.on_text_bytes(chat)
+            socket.on_text_bytes(direct)
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+            adapter.unsubscribe("ws_chat")
+            adapter.subscriber_count("ws_chat").should eq 0_u8
+            adapter.subscriber_count("ws_dm").should eq 1_u8
+            socket.on_text_bytes(chat)
+            socket.on_text_bytes(direct)
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+            adapter.subscriber_count("ws_dm").should eq 1_u8
+            adapter.unsubscribe_all
+            adapter.subscriber_count("ws_chat").should eq 0_u8
+            adapter.subscriber_count("ws_dm").should eq 0_u8
+            socket.on_text_bytes(direct)
+            adapter.subscriber_count("ws_dm").should eq 1_u8
+            adapter.clear_all_subscriptions
+            adapter.subscriber_count("ws_dm").should eq 0_u8
+            socket.on_text_bytes(direct)
+            adapter.subscriber_count("ws_dm").should eq 1_u8
+            socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_chat", "ws_dm", "ws_dm", "ws_dm"]
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+
+        it "removes a partially installed listener before the waiting sender retries" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          adapter = Amber::WebSockets::InterruptedAdapter.new
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = adapter
+            socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+            chat = %({"event":"message","topic":"ws_chat:1"}).to_slice
+            adapter.subscriber_count("ws_chat").should eq 0_u8
+            first = spawn { socket.on_text_bytes(chat) }
+            wait_until { adapter.attempts == 1_u8 }
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+            adapter.publish("ws_chat", socket.id, Amber::WebSockets::Decoders::JsonDecoder.new.decode(String.new(chat)))
+            socket.list_of_events.should be_empty
+            second = spawn { socket.on_text_bytes(chat) }
+            Fiber.yield
+            second.dead?.should be_false
+            adapter.attempts.should eq 1_u8
+            socket.list_of_events.should be_empty
+            adapter.resume.send(nil)
+            wait_until { first.dead? && second.dead? }
+            adapter.attempts.should eq 2_u8
+            adapter.subscriber_count("ws_chat").should eq 1_u8
+            socket.list_of_hook_errors.size.should eq 2_u8
+            socket.list_of_hook_errors.each { |error| error.should be adapter.failure }
+            socket.list_of_events.should eq ["channel IO::Error failed after installing listener", "channel_message IO::Error failed after installing listener", "ws_chat"]
+            socket.on_text_bytes(chat)
+            socket.list_of_events.size.should eq 4_u8
+            adapter.attempts.should eq 2_u8
+          ensure
+            adapter.resume.close
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+
+        it "delivers both paths, opaque payloads and the original error on the fallback adapter" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = nil
+            Amber::Server.pubsub_adapter.should be_a(Amber::WebSockets::Adapters::MemoryAdapter)
+            {"ws_chat", "ws_dm", "ws_retry", "ws_errors"}.each do |path|
+              socket.on_text_bytes(%({"event":"join","topic":"#{path}:1"}).to_slice)
+            end
+            socket.on_text_bytes(%({"event":"message","topic":"ws_chat:1"}).to_slice)
+            wait_until { socket.list_of_events.size == 1_u8 }
+            socket.on_text_bytes("deliver-token".to_slice)
+            wait_until { socket.list_of_events.size == 2_u8 }
+            socket.on_text_bytes(%({"event":"message","topic":"ws_errors:1"}).to_slice)
+            wait_until { socket.list_of_hook_errors.size == 2_u8 }
+            socket.list_of_hook_errors.each { |error| error.should be socket.original_error }
+            socket.on_text_bytes(%({"event":"leave","topic":"ws_chat:1"}).to_slice)
+            socket.on_text_bytes(%({"event":"message","topic":"ws_chat:1"}).to_slice)
+            socket.on_text_bytes(%({"event":"message","topic":"ws_dm:1"}).to_slice)
+            wait_until { socket.list_of_events.size >= 5_u8 }
+            socket.list_of_events.should eq ["ws_chat", %({"event":"message","topic":"ws_retry:1","payload":[null,{"custom":true}],"ref":"token"}), "channel IO::Error channel delivery failed", "channel_message IO::Error channel delivery failed", "ws_dm"]
+            socket.list_of_hook_errors.size.should eq 2_u8
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+      end
+
       context "just past the boundary: an incomplete message envelope" do
+        {"null", "17", "[]", "{}"}.each do |value|
+          it "distinguishes #{value} from omitted routing fields in every operation" do
+            socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+            WebSockets::ClientSockets.add_client_socket(socket)
+            begin
+              socket.on_text_bytes(%({"event":#{value}}).to_slice)
+              {"join", "message", "leave"}.each do |event|
+                socket.on_text_bytes(%({"event":"#{event}","topic":#{value}}).to_slice)
+              end
+              socket.list_of_events.should eq ["subscription_dispatch TypeCastError WebSocket event must be a string", "channel_join TypeCastError WebSocket topic must be a string", "channel_message TypeCastError WebSocket topic must be a string", "channel_leave TypeCastError WebSocket topic must be a string"]
+              socket.list_of_hook_errors.size.should eq 4_u8
+              socket.list_of_hook_errors.each { |error| error.should be_a(TypeCastError) }
+            ensure
+              socket.disconnect!
+            end
+          end
+        end
         it "ignores an absent event and reports a missing message topic exactly once" do
           socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
           Amber::WebSockets::ClientSockets.add_client_socket(socket)

@@ -143,6 +143,7 @@ module Amber
           # Create a temporary channel instance to handle the message
           channel = new(topic_path)
           channel.remember_received_message(message)
+          return unless channel.joined_by?(client_socket)
           # Only the application callback belongs to these hooks. Both
           # receive its original exception, even when on_error raises.
           begin
@@ -155,6 +156,15 @@ module Amber
         # Application hooks can return their own values. The adapter
         # listener always finishes with Nil, including on failure.
         nil
+      end
+
+      # Different socket classes may bind the same path to different
+      # channels. A queued publication may also outlive its concrete join.
+      # collar: none, Channel.on_message checks queued deliveries in reliability_spec.cr
+      protected def joined_by?(sender : ClientSocket) : Bool
+        topic = @joined_topic
+        return false unless topic && WebSockets.topic_path(topic) == @topic_path
+        sender.joined_binding?(topic, self.class)
       end
 
       # Distinguishes a handler failure from an adapter failure.
@@ -260,7 +270,7 @@ module Amber
         binding = self.class
         publisher.register_channel_once(binding, path) do
           if publisher.is_a?(Amber::Adapters::PubSubAdapter)
-            publisher.subscribe(path) do |sender_id, message|
+            publisher.install_channel_listener(path) do |sender_id, message|
               binding.on_message(path, sender_id, message)
             end
           else

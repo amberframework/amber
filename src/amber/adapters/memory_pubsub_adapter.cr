@@ -71,6 +71,33 @@ module Amber::Adapters
       end
     end
 
+    # Rolls back just this callback if a subclass fails after subscribing.
+    # The binding lock still excludes another installer for the same path.
+    # :nodoc:
+    # collar: none, Channel#adapter installs through this callback (reliability_spec.cr, partial install and retry)
+    def install_channel_listener(path : String, &listener : String, JSON::Any -> Nil) : Nil
+      # A publisher can take a snapshot while a custom subscribe is still
+      # running. Its copy must stay inert if installation eventually fails.
+      active = Atomic(Bool).new(false)
+      candidate = Proc(String, JSON::Any, Nil).new do |sender_id, message|
+        listener.call(sender_id, message) if active.get
+        nil
+      end
+      begin
+        subscribe(path, &candidate)
+        active.set(true)
+      ensure
+        unless active.get
+          @mutex.synchronize do
+            if entries = @subscriptions[path]?
+              entries.reject! { |entry| entry.listener == candidate }
+              @subscriptions.delete(path) if entries.empty?
+            end
+          end
+        end
+      end
+    end
+
     # Unsubscribes from a topic.
     #
     # This removes all listeners for the specified topic. If you need to remove
@@ -78,8 +105,14 @@ module Amber::Adapters
     #
     # @param topic The topic to unsubscribe from
     def unsubscribe(topic : String) : Nil
-      @mutex.synchronize do
-        @subscriptions.delete(topic)
+      # Applications can load the adapter alone, before the WebSocket layer.
+      unless self.responds_to?(:register_channel_once)
+        @mutex.synchronize { @subscriptions.delete(topic) }
+        return
+      end
+      remove_channel_listeners(topic) do
+        @mutex.synchronize { @subscriptions.delete(topic) }
+        nil
       end
     end
 
@@ -112,8 +145,13 @@ module Amber::Adapters
 
     # Unsubscribes from all topics and cleans up any resources.
     def unsubscribe_all : Nil
-      @mutex.synchronize do
-        @subscriptions.clear
+      unless self.responds_to?(:register_channel_once)
+        @mutex.synchronize { @subscriptions.clear }
+        return
+      end
+      remove_all_channel_listeners do
+        @mutex.synchronize { @subscriptions.clear }
+        nil
       end
     end
 

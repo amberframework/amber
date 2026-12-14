@@ -48,7 +48,7 @@ module Amber
           Log.error { "Uncaptured event #{event}" }
         end
       rescue ex : Exception
-        Log.error(exception: ex) { "Error dispatching event '#{message.event}' for socket #{client_socket.id}: #{ex.message}" }
+        Log.error(exception: ex) { "Error dispatching event for socket #{client_socket.id}: #{ex.message}" }
         client_socket.handle_error(ex, "subscription_dispatch")
       end
 
@@ -72,7 +72,7 @@ module Amber
           add_subscription(client_socket, topic, channel, message)
         end
       rescue ex : Exception
-        Log.error(exception: ex) { "Error joining channel #{message.topic}: #{ex.message}" }
+        Log.error(exception: ex) { "Error joining channel #{topic}: #{ex.message}" }
         client_socket.handle_error(ex, "channel_join")
       end
 
@@ -151,7 +151,7 @@ module Amber
         else
           client_socket.handle_error(ex, "channel_message")
         end
-        Log.error(exception: ex) { "Error handling message in channel #{message.topic}: #{ex.message}" }
+        Log.error(exception: ex) { "Error handling message in channel #{topic}: #{ex.message}" }
       end
 
       private def leave(client_socket : ClientSocket, message : ChannelDelivery) : Nil
@@ -161,7 +161,7 @@ module Amber
           ChannelSubscriberCounts.give_back_place_in(topic) if subscriptions.delete(topic)
         end
       rescue ex : Exception
-        Log.error(exception: ex) { "Error leaving channel #{message.topic}: #{ex.message}" }
+        Log.error(exception: ex) { "Error leaving channel #{topic}: #{ex.message}" }
         client_socket.handle_error(ex, "channel_leave")
       end
     end

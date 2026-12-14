@@ -5,18 +5,71 @@ module Amber::WebSockets
   # values and extra fields supplied by custom decoders.
   # :nodoc:
   struct ChannelDelivery
-    # Returns the event, absent when the decoded message omits it.
-    getter event : String?
+    # Presence distinguishes an omitted field from a supplied null or
+    # non-string. The operation that consumes it owns the error context.
+    private struct RoutingFields
+      include JSON::Serializable
 
-    # Returns the concrete topic when the decoded message names one.
-    getter topic : String?
+      # Converts malformed JSON into the established decoder failure.
+      def self.decode(input : String) : self
+        from_json(input)
+      rescue error : JSON::ParseException
+        raise Decoders::DecoderError.new("Failed to decode JSON message: #{error.message}", input)
+      end
+
+      private module RoutingString
+        # Consumes the whole value, including nested objects and arrays.
+        def self.from_json(pull : JSON::PullParser) : String?
+          return pull.read_string if pull.kind.string?
+          pull.skip
+          nil
+        end
+      end
+
+      @[JSON::Field(presence: true, converter: RoutingString)]
+      @event : String?
+      @[JSON::Field(presence: true, converter: RoutingString)]
+      @topic : String?
+      @[JSON::Field(ignore: true)]
+      @event_present : Bool = false
+      @[JSON::Field(ignore: true)]
+      @topic_present : Bool = false
+
+      # Returns a string only when the field was present and well formed.
+      def event : String?
+        return unless @event_present
+        @event || raise TypeCastError.new("WebSocket event must be a string")
+      end
+
+      # Distinguishes an invalid topic from an omitted one.
+      def topic : String?
+        return unless @topic_present
+        @topic || raise TypeCastError.new("WebSocket topic must be a string")
+      end
+    end
+
+    # Returns the supplied event and distinguishes omission from a type error.
+    def event : String?
+      @routing.event
+    end
+
+    # Returns the supplied topic and distinguishes omission from a type error.
+    def topic : String?
+      @routing.topic
+    end
 
     # Preserves the original decoder value for the two compatibility calls.
     # collar: none, internal decoder boundary called by ClientSocket#decode_message and tested directly in channel_delivery_spec.cr
     def initialize(decoder : Decoders::Decoder, input : String)
-      @original = decoder.decode(input)
-      @event = @original["event"]?.try(&.raw).as?(String)
-      @topic = @original["topic"]?.try(&.raw).as?(String) if @event
+      if decoder.class == Decoders::JsonDecoder
+        @routing = RoutingFields.decode(input)
+        @original = decoder.decode(input)
+      else
+        # A custom decoder can own a different wire format or override
+        # JsonDecoder. Its result remains opaque to the application router.
+        @original = decoder.decode(input)
+        @routing = RoutingFields.decode(@original.to_json)
+      end
     end
 
     # Supplies the application join hook with the decoder's original value.
