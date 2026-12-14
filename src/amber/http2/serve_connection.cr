@@ -477,8 +477,8 @@ module Amber::HTTP2
           # request bytes for an acknowledgment, and past
           # `CLOSED_STREAMS_KEPT` (1,024) such streams it credits the
           # oldest one's bytes back (`credit_connection`), which queues a
-          # connection WINDOW_UPDATE once half a window is pending. (Streams
-          # stay unacknowledged through amberframework/amber#1581.) The
+          # connection WINDOW_UPDATE once half a window is pending. Until
+          # the handler finishes, its credit can still be evicted. The
           # direct sender writes it as it gives the right up, so a client
           # waiting on the connection window is not held until this
           # stream's handler returns.
