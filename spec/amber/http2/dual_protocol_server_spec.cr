@@ -51,6 +51,9 @@ private class HTTP2SpecHandler
       response.print "#{request.method} #{body}"
     when "/headers"
       response.print "host=#{request.headers["Host"]?} cookie=#{request.headers["Cookie"]?} remote=#{!request.remote_address.nil?}"
+    when "/response-te"
+      response.headers["tE"] = request.headers["X-Response-TE"]? || "trailers"
+      response.print "ok"
     when "/connection-fields"
       response.headers["X-End-To-End"] = "kept"
       response.headers["Keep-Alive"] = "timeout=5"
@@ -1556,6 +1559,26 @@ describe "RFC 9113 connection transitions" do
         ensure
           client.close
         end
+      end
+    end
+  end
+
+  it "omits TE from responses even with no Connection field (§8.2.2)" do
+    serving_http2(HTTP2SpecHandler.new) do |_server, port|
+      client = h2c_client(port)
+      begin
+        {"trailers", "gzip"}.each do |value|
+          stream_id = client.send_request("GET", "/response-te", [{"x-response-te", value}])
+          response = client.response(stream_id)
+          response.status.should eq 200
+          response.header("te").should be_nil
+          response.body_text.should eq "ok"
+        end
+        ordinary = client.response(client.send_request("GET", "/hello"))
+        ordinary.header("te").should be_nil
+        ordinary.body_text.should eq "hello"
+      ensure
+        client.close
       end
     end
   end
