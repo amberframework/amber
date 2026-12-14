@@ -233,6 +233,23 @@ module Amber::Router::Parsers
           end
         end
       end
+
+      context "at the boundary: quoted numeric time zones (RFC 2183 section 2)" do
+        it "preserves each upload instant across midnight and half-hour offsets" do
+          value = %q(form-data; name=doc; FILENAME=x; Creation-Date="Sun, 06 Nov 1994 00:15:37 +0530"; MODIFICATION-DATE="Sat, 05 Nov 1994 23:30:38 -0330"; Read-Date="Sun, 06 Nov 1994 08:49:39 +0000")
+          request = disposition_request(value)
+          begin
+            request.params.multipart_form_params.should be_empty
+            upload = request.params.files["doc"]
+            upload.creation_time.should eq Time.utc(1994, 11, 5, 18, 45, 37)
+            upload.modification_time.should eq Time.utc(1994, 11, 6, 3, 0, 38)
+            upload.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+            ::File.read(upload.path).should eq "payload"
+          ensure
+            request.params.delete_uploaded_files
+          end
+        end
+      end
     end
   end
 

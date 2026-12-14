@@ -126,6 +126,32 @@ module Amber::Router::Parsers::Multipart
           end
         end
       end
+
+      context "just past the boundary: one malformed disposition date (RFC 2183 section 2)" do
+        it "leaves only the malformed creation date unset" do
+          value = %q(form-data; name=doc; creation-date="bad"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
+          part = Part.new(HTTP::Headers{"Content-Disposition" => value}, IO::Memory.new)
+          part.creation_time.should be_nil
+          part.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
+          part.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+        end
+
+        it "leaves only the malformed modification date unset" do
+          value = %q(form-data; name=doc; creation-date="Sun, 06 Nov 1994 08:49:37 +0000"; modification-date="bad"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
+          part = Part.new(HTTP::Headers{"Content-Disposition" => value}, IO::Memory.new)
+          part.creation_time.should eq Time.utc(1994, 11, 6, 8, 49, 37)
+          part.modification_time.should be_nil
+          part.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
+        end
+
+        it "leaves only the malformed read date unset" do
+          value = %q(form-data; name=doc; creation-date="Sun, 06 Nov 1994 08:49:37 +0000"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="bad")
+          part = Part.new(HTTP::Headers{"Content-Disposition" => value}, IO::Memory.new)
+          part.creation_time.should eq Time.utc(1994, 11, 6, 8, 49, 37)
+          part.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)
+          part.read_time.should be_nil
+        end
+      end
     end
   end
 end
