@@ -332,6 +332,23 @@ module Amber::Pipe
     end
 
     describe "#initialize" do
+      context "at the boundary: Brotli quality" do
+        it "serves decodable Brotli at both ends of the declared range" do
+          [0_u8, 11_u8].each do |quality|
+            served = serve(Compression.new(brotli_quality: quality), request_accepting("br"), [LONG_BODY] of String | Bytes)
+            served.headers["Content-Encoding"].should eq "br"
+            String.new(unbrotli(served.body)).should eq LONG_BODY
+          end
+        end
+      end
+
+      context "just past the boundary: a quality above 11" do
+        it "reports the contract and rejected value" do
+          failure = expect_raises(Amber::Contract::BoundaryError) { Compression.new(brotli_quality: 12_u8) }
+          failure.message.should eq "Amber::Pipe::Compression.new: brotli_quality must be in 0..11, got 12"
+        end
+      end
+
       it "compresses at level 6 by default and when given -1" do
         Compression.new.level.should eq 6
         Compression.new(level: -1).level.should eq 6
