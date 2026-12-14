@@ -10,6 +10,27 @@ module Amber::Schema::Parser
   end
 
   describe JSONParser do
+    # WHATWG URL §5.1 hands the decoded value to Amber. The JSON reader
+    # supplies the depth limit and Amber retains text on a parse error.
+    context "at the boundary: embedded JSON depth" do
+      it "parses an empty object and 512 arrays and retains the full 513-level string" do
+        edge = "[" * 512 + "]" * 512
+        outside = "[#{edge}]"
+        # The JSON writer has a separate depth limit. Compare the parsed
+        # structure itself so this exercises all 512 levels of the reader.
+        expected = JSON::Any.new([] of JSON::Any)
+        511_u16.times { expected = JSON::Any.new([expected]) }
+        body = "empty={}&a=#{edge}&too_deep=#{outside}&broken=[&tail=ok"
+        [JSONParser.parse_params(HTTP::Params.parse(body)), QueryParser.parse_query_string(body)].each do |fields|
+          fields["empty"].to_json.should eq "{}"
+          fields["a"].should eq expected
+          fields["too_deep"].should eq JSON::Any.new(outside)
+          fields["broken"].should eq JSON::Any.new("[")
+          fields["tail"].should eq JSON::Any.new("ok")
+        end
+      end
+    end
+
     describe ".parse_string" do
       it "parses empty string to empty hash" do
         result = JSONParser.parse_string("")
