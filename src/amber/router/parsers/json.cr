@@ -15,21 +15,28 @@ module Amber::Router::Parsers
       elsif reader.kind.begin_array?
         reader.skip
       else
-        # A top-level scalar can advance the pull reader to EOF while
-        # another lexical token remains. Check both boundaries.
-        lexer = ::JSON::Lexer.new(body)
-        lexer.next_token
-        raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless lexer.next_token.kind.eof?
+        require_single_scalar(body)
         reader.skip
       end
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless reader.kind.eof?
 
-      return json_params if body.bytesize <= 2
+      # Only an empty object has no projected fields. Even a single digit
+      # is a complete JSON value with its own original spelling.
+      return json_params if fields && fields.empty?
       json_params["_json"] = body
       fields.each { |key, value| json_params[key] = value } if fields
       json_params
     rescue ::JSON::ParseException
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
+    end
+
+    # A top-level scalar can advance the pull reader to EOF while another
+    # lexical token remains. Require the scalar to occupy the full document.
+    # collar: none, Request specs cover a single value and trailing tokens.
+    private def self.require_single_scalar(body : String) : Nil
+      lexer = ::JSON::Lexer.new(body)
+      lexer.next_token
+      raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless lexer.next_token.kind.eof?
     end
 
     # The legacy field reader accepts arbitrary field names. Project each

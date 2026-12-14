@@ -136,50 +136,75 @@ module Amber::Router
     private def decode_document(type : T.class, body : String) : T forall T
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless body.valid_encoding?
       reader = ::JSON::PullParser.new(body)
-      document = type.new(reader)
+      begin
+        document = type.new(reader)
+      rescue error : ArgumentError | ::Time::Format::Error
+        raise error unless failed_time_conversion?(type, body, reader)
+        raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
+      end
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless reader.kind.eof?
       document
-    rescue error : ArgumentError | ::Time::Format::Error
-      raise error unless invalid_calendar_field?(type, ::JSON::PullParser.new(body))
-      raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
     rescue ::JSON::ParseException
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
     end
 
-    # A failed Time conversion raises the same exception class as arbitrary
-    # application code. Confirm the failing field using the standard decoder
-    # only on that exceptional path. Application converters own their errors.
+    # Time.new consumes the string before checking the calendar. Replay only
+    # standard conversions and match the position immediately after that
+    # string. A callback that stopped earlier owns its original exception.
+    private def failed_time_conversion?(type : T.class, body : String, failed_reader : ::JSON::PullParser) : Bool forall T
+      replay = ::JSON::PullParser.new(body)
+      invalid_calendar_field?(type, replay) && replay.location == failed_reader.location
+    rescue ::JSON::ParseException
+      # The callback stopped before the malformed remainder was read.
+      false
+    end
+
+    # Each successful step consumes one value. On failure, leave the reader
+    # at the same token as the typed decoder, including inside arrays.
     private def invalid_calendar_field?(type : T.class, reader : ::JSON::PullParser) : Bool forall T
-      return false unless reader.kind.begin_object?
-      reader.read_object do |key|
-        {% for field in T.instance_vars %}
-          {% settings = field.annotation(::JSON::Field) %}
-          {% unless settings && (settings[:ignore] || settings[:ignore_deserialize] || settings[:converter]) %}
-            {% wire_key = (settings && settings[:key]) || field.name.stringify %}
-            {% for item_type in field.type.union_types %}
-              {% if item_type == Time %}
-                if key == {{ wire_key }} && reader.kind.string?
-                  begin
-                    Time.new(reader)
-                  rescue ArgumentError | Time::Format::Error
-                    return true
-                  end
-                  next
-                end
-              {% elsif item_type < ::JSON::Serializable %}
-                if key == {{ wire_key }} && reader.kind.begin_object?
-                  # Resolve the nested type through the owner so file-private
-                  # document types remain usable outside their declaring file.
-                  nested_type = typeof(type.new(reader).@{{ field.name }} || raise ArgumentError.new)
-                  return true if invalid_calendar_field?(nested_type, reader)
-                  next
-                end
+      {% if T == ::Time %}
+        if reader.kind.string?
+          begin
+            ::Time.new(reader)
+          rescue ArgumentError | ::Time::Format::Error
+            return true
+          end
+          return false
+        end
+      {% elsif T < Array %}
+        if reader.kind.begin_array?
+          element_type = typeof(type.new(reader).first || raise ArgumentError.new)
+          reader.read_array do
+            return true if invalid_calendar_field?(element_type, reader)
+          end
+          return false
+        end
+      {% elsif T < ::JSON::Serializable %}
+        if reader.kind.begin_object?
+          reader.read_object do |key|
+            {% for field in T.instance_vars %}
+              {% settings = field.annotation(::JSON::Field) %}
+              {% unless settings && (settings[:ignore] || settings[:ignore_deserialize] || settings[:converter]) %}
+                {% wire_key = (settings && settings[:key]) || field.name.stringify %}
+                {% for item_type in field.type.union_types %}
+                  {% if item_type == Time || item_type < Array || item_type < ::JSON::Serializable %}
+                    if key == {{ wire_key }}
+                      # Resolve file-private types through their owner without
+                      # constructing the object or running application code.
+                      nested_type = typeof(type.new(reader).@{{ field.name }} || raise ArgumentError.new)
+                      return true if invalid_calendar_field?(nested_type, reader)
+                      next
+                    end
+                  {% end %}
+                {% end %}
               {% end %}
             {% end %}
-          {% end %}
-        {% end %}
-        reader.skip
-      end
+            reader.skip
+          end
+          return false
+        end
+      {% end %}
+      reader.skip
       false
     end
 

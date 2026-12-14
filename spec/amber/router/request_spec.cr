@@ -654,3 +654,115 @@ describe HTTP::Request do
     end
   end
 end
+
+private struct DatedBatch
+  include JSON::Serializable
+  getter list_of_times : Array(Time)
+  getter list_of_events : Array(DatedEnvelope)
+end
+
+private struct CallbackEnvelope
+  include JSON::Serializable
+  getter child : ApplicationRejectedDocument
+  getter later : Time
+end
+
+module Amber::Router
+  describe Params do
+    describe "#json_as" do
+      context "at the boundary: empty and populated arrays of typed dates" do
+        it "reads both timestamp arrays and arrays of private objects in either order" do
+          [false, true].each do |fields_first|
+            empty = document_request(%({"list_of_times":[],"list_of_events":[]}))
+            empty.params["list_of_times"]?.should eq "[]" if fields_first
+            batch = empty.params.json_as(DatedBatch)
+            batch.list_of_times.should be_empty
+            batch.list_of_events.should be_empty
+            empty.params["list_of_events"]?.should eq "[]"
+
+            body = %({"list_of_times":["2024-02-29T00:00:00Z"],"list_of_events":[{"delivered":"2024-03-01T00:00:00Z"}]})
+            request = document_request(body)
+            request.params["_json"]?.should eq body if fields_first
+            batch = request.params.json_as(DatedBatch)
+            batch.list_of_times.should eq [Time.utc(2024, 2, 29)]
+            batch.list_of_events.first.renamed.should eq Time.utc(2024, 3, 1)
+            request.params["_json"]?.should eq body
+            request.read_document_body.should eq body
+          end
+        end
+      end
+
+      context "just past the boundary: an invalid date after a valid array element" do
+        [
+          %({"list_of_times":["2024-02-29T00:00:00Z","2024-02-30T00:00:00Z"],"list_of_events":[]}),
+          %({"list_of_times":[],"list_of_events":[{"delivered":"2024-02-29T00:00:00Z"},{"delivered":"yesterday"}]}),
+        ].each do |body|
+          it "remembers the exact HTTP 400 in either order for #{body}" do
+            [false, true].each do |fields_first|
+              request = document_request(body)
+              request.params["_json"]?.should eq body if fields_first
+              failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedBatch) }
+              failure.status_code.should eq 400
+              failure.message.should eq "Invalid JSON request document."
+              expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedBatch) }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+            end
+          end
+        end
+      end
+
+      it "propagates a nested callback argument error before a later invalid timestamp" do
+        body = %({"child":{"id":2},"later":"2026-02-29T00:00:00Z"})
+        [false, true].each do |fields_first|
+          request = document_request(body)
+          request.params["_json"]?.should eq body if fields_first
+          failure = expect_raises(ArgumentError) { request.params.json_as(CallbackEnvelope) }
+          failure.message.should eq "Invalid time"
+          request.read_document_body.should eq body
+          request.params["later"]?.should eq "2026-02-29T00:00:00Z"
+        end
+      end
+
+      it "propagates a nested callback format error before a later invalid timestamp" do
+        body = %({"child":{"id":3},"later":"yesterday"})
+        expected = expect_raises(Time::Format::Error) { Time.parse_rfc3339("callback") }
+        [false, true].each do |fields_first|
+          request = document_request(body)
+          request.params["_json"]?.should eq body if fields_first
+          failure = expect_raises(Time::Format::Error) { request.params.json_as(CallbackEnvelope) }
+          failure.message.should eq expected.message
+          request.read_document_body.should eq body
+          request.params["later"]?.should eq "yesterday"
+        end
+      end
+    end
+
+    describe "#[]?" do
+      it "keeps the original spelling of a JSON string" do
+        document_request(%("hello")).params["_json"]?.should eq %("hello")
+      end
+
+      context "at the boundary: one-byte and two-byte JSON documents (RFC 8259 section 3)" do
+        it "preserves the original spelling of scalars and arrays while an empty object has no fields" do
+          ["0", "42", %(""), "[]"].each do |body|
+            request = document_request(body)
+            request.params["_json"]?.should eq body
+            request.read_document_body.should eq body
+          end
+          document_request("{}").params["_json"]?.should be_nil
+        end
+      end
+
+      context "just past the boundary: a second scalar after one digit" do
+        it "retains the HTTP 400 for the trailing value" do
+          request = document_request("0 0")
+          failure = expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }
+          failure.status_code.should eq 400
+          failure.message.should eq "Invalid JSON request document."
+          expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+        end
+      end
+    end
+  end
+end
