@@ -21,6 +21,15 @@ module Amber
       end
 
       context "just past the boundary: the configured decoder rejects the input" do
+        it "preserves the malformed standard JSON and precise parser failure" do
+          decoder = Amber::WebSockets::Decoders::JsonDecoder.new
+          error = expect_raises(Amber::WebSockets::Decoders::DecoderError) do
+            Amber::WebSockets::ChannelDelivery.new(decoder, "!")
+          end
+          error.raw_message.should eq "!"
+          error.message.should eq "Failed to decode JSON message: Unexpected char '!' at line 1, column 1"
+        end
+
         it "reports supplied nulls and malformed fields at the standard JSON boundary" do
           decoder = Amber::WebSockets::Decoders::JsonDecoder.new
           {"null", "false", "17", "[]", "{}"}.each do |invalid|

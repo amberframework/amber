@@ -165,6 +165,13 @@ module Amber::WebSockets
   struct AlternateSocket < ClientSocket
     channel "ws_chat:*", AlternateChannel
     getter list_of_events = [] of String
+    getter list_of_failures = [] of Exception
+
+    # Exposes the original error and the context reported by dispatch.
+    def handle_error(ex : Exception, context : String = "unknown") : Nil
+      list_of_failures << ex
+      list_of_events << context
+    end
   end
 
   struct ReliabilitySocket < ClientSocket
@@ -656,12 +663,31 @@ module Amber
                 failure.message.should eq "backend removal failed"
                 adapter.storage.subscriber_count("ws_chat").should eq(removes_first ? 0_u8 : 1_u8)
                 adapter.storage.subscriber_count("ws_dm").should eq(removes_first && removes_all ? 0_u8 : 1_u8)
+                # Publish directly so no socket dispatch can repair the
+                # registrations before we observe their retired state.
+                decoder = WebSockets::Decoders::JsonDecoder.new
+                adapter.storage.publish("ws_chat", socket.id, decoder.decode(String.new(chat)))
+                socket.list_of_events.should eq ["ws_chat", "ws_dm"]
+                adapter.storage.publish("ws_dm", socket.id, decoder.decode(String.new(direct)))
+                expected = ["ws_chat", "ws_dm"]
+                expected << "ws_dm" unless removes_all
+                socket.list_of_events.should eq expected
+                socket.on_text_bytes(chat)
+                expected << "ws_chat"
+                socket.list_of_events.should eq expected
+                socket.on_text_bytes(direct)
+                expected << "ws_dm"
+                socket.list_of_events.should eq expected
+                adapter.storage.publish("ws_chat", socket.id, decoder.decode(String.new(chat)))
+                expected << "ws_chat"
+                socket.list_of_events.should eq expected
+                adapter.storage.publish("ws_dm", socket.id, decoder.decode(String.new(direct)))
+                expected << "ws_dm"
+                socket.list_of_events.should eq expected
                 socket.on_text_bytes(chat)
                 socket.on_text_bytes(direct)
-                socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_chat", "ws_dm"]
-                socket.on_text_bytes(chat)
-                socket.on_text_bytes(direct)
-                socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_chat", "ws_dm", "ws_chat", "ws_dm"]
+                expected << "ws_chat" << "ws_dm"
+                socket.list_of_events.should eq expected
                 adapter.storage.subscriber_count("ws_chat").should eq(removes_first ? 1_u8 : 2_u8)
                 adapter.storage.subscriber_count("ws_dm").should eq(!removes_first && removes_all ? 2_u8 : 1_u8)
               ensure
@@ -674,11 +700,39 @@ module Amber
       end
 
       context "just past the boundary: an incomplete message envelope" do
-        {"join", "leave"}.each do |operation|
+        it "reports malformed standard JSON once and delivers the next valid message" do
+          server = Amber::Server.instance
+          previous = server.adapter_based_pubsub
+          socket = Amber::WebSockets::AlternateSocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            server.adapter_based_pubsub = Amber::WebSockets::InlineDeliveryAdapter.new
+            socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+            socket.subscribed_to_topic?("ws_chat:1").should be_true
+            socket.on_text_bytes("!".to_slice)
+            socket.list_of_events.should eq ["message_decoding"]
+            socket.list_of_failures.size.should eq 1_u8
+            error = socket.list_of_failures.first.should be_a(WebSockets::Decoders::DecoderError)
+            error.raw_message.should eq "!"
+            error.message.should eq "Failed to decode JSON message: Unexpected char '!' at line 1, column 1"
+            socket.subscribed_to_topic?("ws_chat:1").should be_true
+            socket.on_text_bytes(%({"event":"message","topic":"ws_chat:1"}).to_slice)
+            socket.list_of_events.should eq ["message_decoding", "alternate"]
+            socket.list_of_failures.size.should eq 1_u8
+          ensure
+            server.adapter_based_pubsub = previous
+            socket.disconnect!
+          end
+        end
+
+        {"join", "message", "leave"}.each do |operation|
           it "leaves membership intact when #{operation} omits the topic" do
+            server = Amber::Server.instance
+            previous = server.adapter_based_pubsub
             socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
             WebSockets::ClientSockets.add_client_socket(socket)
             begin
+              server.adapter_based_pubsub = Amber::WebSockets::InlineDeliveryAdapter.new
               socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
               socket.subscribed_to_topic?("ws_chat:1").should be_true
               socket.on_text_bytes(%({"event":"#{operation}"}).to_slice)
@@ -686,7 +740,11 @@ module Amber
               socket.list_of_hook_errors.size.should eq 1_u8
               socket.list_of_hook_errors.first.should be_a(KeyError)
               socket.subscribed_to_topic?("ws_chat:1").should be_true
+              socket.on_text_bytes(%({"event":"message","topic":"ws_chat:1"}).to_slice)
+              socket.list_of_events.should eq [%(channel_#{operation} KeyError Missing hash key: "topic"), "ws_chat"]
+              socket.list_of_hook_errors.size.should eq 1_u8
             ensure
+              server.adapter_based_pubsub = previous
               socket.disconnect!
             end
           end
