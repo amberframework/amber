@@ -19,12 +19,6 @@ module Amber::Router
       decode(value, for_capture: true) || value
     end
 
-    # :nodoc:
-    # The tree path of an already normalized *resource* drawn under *verb*.
-    def self.under_verb(verb : String, resource : String) : String
-      resource.starts_with?('/') ? verb + resource : "#{verb}/#{resource}"
-    end
-
     private def self.decode(value : String, *, for_capture : Bool) : String?
       String.build do |io|
         offset = 0_u32

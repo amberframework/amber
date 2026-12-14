@@ -644,7 +644,7 @@ module Amber::Router
         if root.empty?
           {expanded_path, normalized}
         else
-          full_path = RoutePath.under_verb(root, normalized)
+          full_path = normalized.starts_with?('/') ? root + normalized : "#{root}/#{normalized}"
           {full_path, full_path}
         end
       end

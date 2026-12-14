@@ -272,7 +272,7 @@ module Amber::Router::RouteAudit
       verb = route.verb.to_s.downcase
       expansions_of("#{route.scope}#{route.resource}").compact_map do |expanded_path|
         if normalized = RoutePath.for_match(expanded_path)
-          RoutePath.under_verb(verb, normalized)
+          normalized.starts_with?('/') ? verb + normalized : "#{verb}/#{normalized}"
         end
       end
     end

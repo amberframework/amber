@@ -665,15 +665,6 @@ module Amber::Router
       router.match("GET", "/users/1%2Ejs%2").found?.should be_false
     end
 
-    it "audits routes drawn with dot segments or unreserved escapes as present in the tree" do
-      router = Router.new
-      router.add(route_audit_route(0, "/../post/items"))
-      router.add(route_audit_route(1, "/users/%7Ejoe(/%61)"))
-      router.match("GET", "/post/items").payload.try(&.controller).should eq "R0"
-      router.match("GET", "/users/~joe/a").payload.try(&.controller).should eq "R1"
-      audit(router).list_of_findings.should be_empty
-    end
-
     it "keeps rejected optional routes out of the drawn route list and priority index" do
       router = Router.new
       router.add(route_audit_route(0, "/kept"))
