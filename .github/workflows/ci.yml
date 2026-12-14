@@ -129,6 +129,26 @@ jobs:
       - name: Check Amber V2 beta contract
         run: scripts/check_beta_contract.sh
 
+      - name: Diagnose spec binary symbol versions (temporary)
+        if: runner.os == 'Linux'
+        run: |
+          set -uo pipefail
+          { for f in $(find spec -name '*_spec.cr' | LC_ALL=C sort); do echo "require \"./$f\""; done; } > "$RUNNER_TEMP/all_specs.cr"
+          cp "$RUNNER_TEMP/all_specs.cr" ./all_specs_entry.cr
+          command -v ld.lld mold || echo "no ld.lld or mold on PATH"; ld --version | head -1
+          for variant in default no-export-dynamic; do
+            flags=""; [ "$variant" = no-export-dynamic ] && flags="--link-flags=-Wl,--no-export-dynamic"
+            echo "=== $variant"
+            crystal build --verbose $flags -o "$RUNNER_TEMP/spec_$variant" all_specs_entry.cr 2>&1 | grep -E '^cc ' | tr ' ' '\n' | grep -E 'fuse-ld|rdynamic|export-dynamic' | sort | uniq -c
+            readelf -dW "$RUNNER_TEMP/spec_$variant" | grep -E 'VERDEFNUM|VERNEEDNUM' || echo "no VERDEFNUM"
+            readelf --dyn-syms -W "$RUNNER_TEMP/spec_$variant" | wc -l
+            readelf --dyn-syms -W "$RUNNER_TEMP/spec_$variant" | grep -E ' environ' | head -3
+            readelf -V -W "$RUNNER_TEMP/spec_$variant" | grep -B2 -A6 -E 'Version needs' | head -12
+            readelf --dyn-syms -W "$RUNNER_TEMP/spec_$variant" | grep -c '@' || true
+            "$RUNNER_TEMP/spec_$variant" --example "no example has this name" > "$RUNNER_TEMP/out_$variant" 2>&1; echo "exit=$?"; tail -2 "$RUNNER_TEMP/out_$variant"
+          done
+          rm -f all_specs_entry.cr
+
       - name: Run specs
         # Defined order for now: the suite has pre-existing order-dependent
         # specs (respond_with + others fail under --order random regardless of
