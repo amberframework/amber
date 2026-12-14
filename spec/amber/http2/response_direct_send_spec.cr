@@ -483,37 +483,42 @@ describe Amber::HTTP2::ServeConnection do
   describe "#finish_stream" do
     context "at the boundary: an empty DATA frame or a full one-byte receive window" do
       {0_u8, 1_u8}.each do |count|
-        it "credits #{count} bytes once when a completed response is reset by the handler" do
-          config = Amber::Configuration::HTTP2Config.new
-          config.initial_window_size = 1
-          handler = ResponseDirectSendSpec::CreditHandler.new
-          ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket), config: config, handler: handler) do |port, accepted|
-            ResponseDirectSendSpec.with_settled_client(port) do |client|
-              _, connection = accepted.receive
-              stream_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", [] of {String, String}, Bytes.new(count.to_i32, 0x78_u8))
-              stream = select
-              when held = handler.held.receive
-                held
-              when timeout(5.seconds)
-                fail "handler did not finish the response"
+        # RFC 9113 §8.1.1. Exercise matching lengths and the omitted field
+        # separately. Both must reach the same reset and credit transition.
+        {false, true}.each do |declares_length|
+          it "credits #{count} bytes once when a completed response is reset by the handler (declares length = #{declares_length})" do
+            fields = declares_length ? [{"content-length", count.to_s}] : [] of {String, String}
+            config = Amber::Configuration::HTTP2Config.new
+            config.initial_window_size = 1
+            handler = ResponseDirectSendSpec::CreditHandler.new
+            ResponseDirectSendSpec.serving(->ResponseDirectSendSpec.observed(TCPSocket), config: config, handler: handler) do |port, accepted|
+              ResponseDirectSendSpec.with_settled_client(port) do |client|
+                _, connection = accepted.receive
+                stream_id = client.send_request_with_body_at_once("POST", "/unread-and-raise", fields, Bytes.new(count.to_i32, 0x78_u8))
+                stream = select
+                when held = handler.held.receive
+                  held
+                when timeout(5.seconds)
+                  fail "handler did not finish the response"
+                end
+                begin
+                  stream.id.should eq stream_id
+                  stream.has_ended_response?.should be_true
+                  stream.was_reset?.should be_false
+                  ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
+                  connection.@lock.synchronize { connection.@core.@closed_unacknowledged[stream_id]? || 0_i64 }.should eq count
+                ensure
+                  handler.release.send(nil)
+                end
+                client.response(stream_id).status.should eq 200
+                ResponseDirectSendSpec.wait_until do
+                  connection.@lock.synchronize { stream.was_reset? && stream.@list_of_request_headers.nil? }
+                end.should be_true
+                ResponseDirectSendSpec.get_and_check(client)
+                ResponseDirectSendSpec.pending_connection_credit(connection).should eq count
+                connection.@lock.synchronize { connection.@core.@closed_unacknowledged.empty? }.should be_true
+                connection.@lock.synchronize { connection.@discarded_bytesize_by_stream_id.has_key?(stream_id) }.should be_false
               end
-              begin
-                stream.id.should eq stream_id
-                stream.has_ended_response?.should be_true
-                stream.was_reset?.should be_false
-                ResponseDirectSendSpec.pending_connection_credit(connection).should eq 0
-                connection.@lock.synchronize { connection.@core.@closed_unacknowledged[stream_id]? || 0_i64 }.should eq count
-              ensure
-                handler.release.send(nil)
-              end
-              client.response(stream_id).status.should eq 200
-              ResponseDirectSendSpec.wait_until do
-                connection.@lock.synchronize { stream.was_reset? && stream.@list_of_request_headers.nil? }
-              end.should be_true
-              ResponseDirectSendSpec.get_and_check(client)
-              ResponseDirectSendSpec.pending_connection_credit(connection).should eq count
-              connection.@lock.synchronize { connection.@core.@closed_unacknowledged.empty? }.should be_true
-              connection.@lock.synchronize { connection.@discarded_bytesize_by_stream_id.has_key?(stream_id) }.should be_false
             end
           end
         end
