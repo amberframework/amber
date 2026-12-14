@@ -762,6 +762,10 @@ require "../../support/slot_fuzz_records"
       check_request_overhead("GET / HTTP/1.1\r\nHost: a\r\n\r\n")
     end
 
+    it "keeps a padded field within the same 512-byte request overhead" do
+      check_request_overhead("GET / HTTP/1.1\r\nHost: a \t\r\n\r\n")
+    end
+
     it "stays within the same 512-byte budget with sixteen extra single-value fields" do
       fields = String.build do |io|
         16_u8.times { |index| io << "X-Field-" << index << ": x\r\n" }

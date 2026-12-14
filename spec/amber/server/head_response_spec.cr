@@ -60,6 +60,81 @@ require "../../spec_helper"
     end
   end
 
+  # Exercises the line reader used when the transport cannot offer a complete line.
+  private class UnbufferedFieldInput < IO::Stapled
+    def peek : Bytes?
+      nil
+    end
+  end
+
+  private def read_field_request(raw : String, *, buffered : Bool, limit : UInt32 = 1024_u32) : String
+    input = IO::Memory.new(raw.gsub("\n", "\r\n"))
+    output = IO::Memory.new
+    processor = Amber::Server::RequestLoop.new(EchoRequestFields.new)
+    processor.max_headers_size = limit.to_i
+    processor.process(buffered ? input : UnbufferedFieldInput.new(input, output), output)
+    output.to_s
+  end
+
+  describe "request field whitespace before evaluation (RFC 9110 section 5.5)" do
+    it "delivers one byte for a decimal length with outer spaces and tabs" do
+      {true, false}.each do |buffered|
+        {"1 ", "1\t", " \t1 \t", "1"}.each do |length|
+          raw = "POST / HTTP/1.1\nHost: x\ncOnTeNt-LeNgTh: #{length}\nConnection: close\n\nx"
+          head, body = split_after_head(read_field_request(raw, buffered: buffered))
+          head.should start_with("HTTP/1.1 200 OK\r\n")
+          body.should eq "x"
+        end
+      end
+    end
+
+    it "leaves the length absent when the field is missing" do
+      raw = "GET / HTTP/1.1\nHost: x\nConnection: close\n\n"
+      head, body = split_after_head(exchange(raw, EchoRequestFields.new))
+      head.should start_with("HTTP/1.1 200 OK\r\n")
+      body.should eq "missing"
+    end
+
+    it "refuses empty and internally spaced decimal lengths before dispatch" do
+      {true, false}.each do |buffered|
+        {"", " \t", "1 0 ", "1\t0\t", "x "}.each do |length|
+          raw = "POST / HTTP/1.1\nHost: x\nContent-Length: #{length}\nConnection: close\n\nx"
+          head, body = split_after_head(read_field_request(raw, buffered: buffered))
+          head.should start_with("HTTP/1.1 400 Bad Request\r\n")
+          body.should eq "400 Bad Request\n"
+        end
+      end
+    end
+
+    it "charges the original padded field at the byte limit and refuses one more space" do
+      # Host takes nine bytes and the padded length takes twenty, including CRLF.
+      {"1 ", "1  "}.each do |length|
+        raw = "POST / HTTP/1.1\nHost: x\nContent-Length: #{length}\n\nx"
+        head, body = split_after_head(read_field_request(raw, buffered: true, limit: 29_u32))
+        if length == "1 "
+          head.should start_with("HTTP/1.1 200 OK\r\n")
+          body.should eq "x"
+        else
+          head.should start_with("HTTP/1.1 431 Request Header Fields Too Large\r\n")
+          body.should eq "431 Request Header Fields Too Large\n"
+        end
+      end
+    end
+
+    it "keeps field-like body bytes intact and trims the next request on the same connection" do
+      payload = "X: a \t\r\n"
+      first = "POST / HTTP/1.1\nHost: x\nContent-Length: 8 \t\n\nX: a \t\n"
+      second = "GET / HTTP/1.1\nHost: x\nX-Value: \t b \t c \t\nConnection: close\n\n"
+      {true, false}.each do |buffered|
+        head, rest = split_after_head(read_field_request(first + second, buffered: buffered))
+        head.should start_with("HTTP/1.1 200 OK\r\n")
+        following, body = split_after_head(rest)
+        following.should start_with("#{payload}HTTP/1.1 200 OK\r\n")
+        body.should eq "b \t c"
+      end
+    end
+  end
+
   describe "HTTP/1 request fields (RFC 9110 sections 5.5 and 10.1.1)" do
     it "trims only leading and trailing SP and HTAB in ordinary fields" do
       raw = "GET / HTTP/1.1\nHost: x\nX-Value: \t a \t b \t \nConnection: close\n\n"

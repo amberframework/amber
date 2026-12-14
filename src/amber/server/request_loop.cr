@@ -26,6 +26,7 @@
 require "http/server"
 require "./slot_response"
 require "./retirable_request_body"
+require "./request_field_reader"
 require "../http2/request_line_method"
 
 module Amber
@@ -75,14 +76,17 @@ module Amber
 
         def process(io : IO) : Nil
           source = RequestSlotSource.new(@request_slot_pool, @buffer_bytesize)
+          reader = RequestFieldReader.new(io, max_headers_size > 0 ? max_headers_size.to_u32 : 0_u32)
 
           begin
             until @wants_close
-              request = HTTP::Request.from_io(
-                io,
-                max_request_line_size: max_request_line_size,
-                max_headers_size: max_headers_size,
-              )
+              request = reader.read_request do
+                HTTP::Request.from_io(
+                  reader,
+                  max_request_line_size: max_request_line_size,
+                  max_headers_size: max_headers_size,
+                )
+              end
 
               # EOF
               break unless request
@@ -100,8 +104,6 @@ module Amber
                   response.respond_with_status(request)
                   return
                 end
-
-                trim_field_whitespace(request.headers)
 
                 original_body = request.body
                 if expectation = request.headers["Expect"]?
@@ -264,22 +266,6 @@ module Amber
             found = true
           end
           found
-        end
-
-        # RFC 9110 section 5.5. The parser has charged the complete field
-        # block. HTTP::Headers#each wraps every single value in a fresh
-        # array. Visit the 1.22 storage directly to keep clean fields free
-        # of per-field allocations and preserve repeated field lines.
-        private def trim_field_whitespace(headers : HTTP::Headers) : Nil
-          headers.@hash.each do |key, values|
-            if values.is_a?(String)
-              if values.ends_with?(' ') || values.ends_with?('\t')
-                headers[key.name] = values.strip(" \t")
-              end
-            else
-              values.map! { |value| value.strip(" \t") }
-            end
-          end
         end
 
         # Whether *message* keeps its connection open, read as stdlib 1.22.3
