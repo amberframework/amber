@@ -191,3 +191,53 @@ describe Amber::Exceptions::Validator::ValidationFailed do
     end
   end
 end
+
+private def location_rules(query : String) : Amber::Validators::Params
+  request = HTTP::Request.new("GET", "/validate-code?#{query}")
+  params = Amber::Validators::Params.new(request.params)
+  params.add_rule Amber::Validators::RequiredRule.new("zone", "Unknown zone", false) { |zone| zone == "east" }
+  params.add_rule Amber::Validators::RequiredRule.new("area", "Unknown area", false) { |area| area == "south" }
+  params
+end
+
+describe Amber::Validators::Params do
+  describe "#validate! with independent location rules" do
+    it "accepts a corrected pair after an earlier request failed" do
+      rejected = location_rules("zone=west&area=south")
+      failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { rejected.validate! }
+      failure.status_code.should eq 400
+      failure.message.should eq "Validation failed. zone: Unknown zone"
+
+      corrected = location_rules("zone=east&area=south")
+      corrected.validate!.should eq({"zone" => "east", "area" => "south"})
+      corrected.errors.should be_empty
+      failure.errors.should eq [Amber::Validators::Error.new("zone", "west", "Unknown zone")]
+    end
+
+    context "at the boundary: both fields accepted" do
+      it "returns both values with an empty error list" do
+        params = location_rules("zone=east&area=south")
+        params.validate!.should eq({"zone" => "east", "area" => "south"})
+        params.errors.should be_empty
+      end
+    end
+
+    context "just past the boundary: one field fails" do
+      it "retains only the invalid zone when the area is valid" do
+        params = location_rules("zone=west&area=south")
+        failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
+        failure.status_code.should eq 400
+        failure.message.should eq "Validation failed. zone: Unknown zone"
+        failure.errors.should eq [Amber::Validators::Error.new("zone", "west", "Unknown zone")]
+      end
+
+      it "retains only the invalid area when the zone is valid" do
+        params = location_rules("zone=east&area=north")
+        failure = expect_raises(Amber::Exceptions::Validator::ValidationFailed) { params.validate! }
+        failure.status_code.should eq 400
+        failure.message.should eq "Validation failed. area: Unknown area"
+        failure.errors.should eq [Amber::Validators::Error.new("area", "north", "Unknown area")]
+      end
+    end
+  end
+end
