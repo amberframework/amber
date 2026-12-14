@@ -1,6 +1,6 @@
 # 0015. macOS jobs run for platform-specific changes and at release time
 
-Date: 2026-12-14. Pull request: (this pull request). Issue: #1969.
+Date: 2026-12-14. Pull request: #1970. Issue: #1969.
 
 ## What was chosen
 
