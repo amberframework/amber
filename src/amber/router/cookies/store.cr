@@ -132,7 +132,14 @@ module Amber::Router::Cookies
       end
       validate_attribute("Path", cookie.path)
       validate_attribute("Domain", cookie.domain)
-      validate_attribute("Extension", cookie.extension)
+      if extension = cookie.extension
+        # Section 5.6 measures the value after the first equals sign.
+        # A bare flag has an empty value. Keep the original wire spelling.
+        extension.split(';') do |attribute|
+          value = attribute.partition('=')[2]
+          validate_attribute("Extension", value.strip(" \t"))
+        end
+      end
     end
 
     private def validate_attribute(attribute : String, value : String?) : Nil

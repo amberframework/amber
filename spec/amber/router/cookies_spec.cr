@@ -23,7 +23,7 @@ module Amber::Router
 
       cookies.set "user_name", "Jamie"
 
-      # draft-ietf-httpbis-rfc6265bis-22 section 5.5 caps the lifetime at 400 days.
+      # draft-ietf-httpbis-rfc6265bis-22 section 5.5 recommends the 400-day maximum Amber uses.
       earliest = Time.utc + 400.days
       cookies.permanent.set "user_name", "Jamie"
       latest = Time.utc + 400.days
@@ -332,24 +332,42 @@ describe Amber::Router::Cookies::Store do
 end
 
 describe Amber::Router::Cookies::Store do
-  # draft-ietf-httpbis-rfc6265bis-22 sections 5.5 and 5.6
-  it "keeps the extension separate from SameSite at 1024 bytes in every store" do
+  # draft-ietf-httpbis-rfc6265bis-22 section 5.6 steps 3-6
+  it "bounds each extension attribute value at 1024 octets in every store" do
     jar = Amber::Router::Cookies::Store.new
-    extension = "x" * 1024
+    extension = "Example=" + "x" * 1024
+    multi = "Partitioned; Example= " + "x" * 1024 + "\t"
+    jar.set("flag", "0", extension: "Partitioned")
+    before = GC.stats.total_bytes
     jar.set("plain", "a", extension: extension, samesite: HTTP::Cookie::SameSite::Lax)
+    (GC.stats.total_bytes - before).should be < 65_536_u32
     jar.signed.set("signed", "b", extension: extension)
     jar.encrypted.set("encrypted", "c", extension: extension)
-    jar.permanent.set("permanent", "d", extension: extension)
+    jar.permanent.set("permanent", "d", extension: multi)
     expect_raises(ArgumentError, "Extension exceeds 1024 bytes") do
       jar.encrypted.set("encrypted", "bad", extension: extension + "x")
     end
+    expect_raises(ArgumentError, "Extension exceeds 1024 bytes") do
+      jar.set("plain", "bad", extension: "Partitioned; Example=" + "x" * 1025)
+    end
+    expect_raises(ArgumentError, "Extension exceeds 1024 bytes") do
+      jar.set("plain", "bad", extension: "Example= " + "x" * 1025 + "\t")
+    end
+    expect_raises(ArgumentError, "Extension exceeds 1024 bytes") do
+      jar.set("plain", "bad", extension: "Example=" + "x" * 1023 + "=x")
+    end
+    jar.get("plain").should eq "a"
     jar.encrypted.get("encrypted").should eq "c"
     headers = HTTP::Headers.new
     jar.write(headers)
     fields = headers.get("Set-Cookie")
-    fields.size.should eq 4
-    fields.first.should contain("SameSite=Lax")
-    fields.each { |field| field.should end_with("; #{extension}") }
+    fields.size.should eq 5
+    fields[0].should end_with("; Partitioned")
+    fields[1].should contain("SameSite=Lax")
+    fields[1].should end_with("; #{extension}")
+    fields[2].should end_with("; #{extension}")
+    fields[3].should end_with("; #{extension}")
+    fields[4].should end_with("; #{multi}")
   end
 
   it "emits a session cookie at zero seconds and an expiry at 400 days" do
