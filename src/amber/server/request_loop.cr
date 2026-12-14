@@ -296,12 +296,24 @@ module Amber
           false
         end
 
+        # Presents only the bounded line to the parser. Once the parser
+        # consumes LF, the original connection controls all subsequent peeks.
+        private class RequestLineReplay < HTTP2::ReplayedIO
+          # Shows the unread line, then the connection's own buffer or nil.
+          def peek : Bytes?
+            @list_of_early_bytes.empty? ? @io.peek : @list_of_early_bytes
+          end
+        end
+
         # RFC 9112 §§2.2–3. Count bytes before LF, including CR. Crystal's
         # character reader can consume LF or finish a multibyte character
         # past the limit, so stop on the first excess byte before decoding.
         private def read_http1_request(io : IO) : HTTP::Request | HTTP::Status | Nil
           limit = max_request_line_size
-          if limit >= 0 && !io.peek
+          # A prefix can be followed by a reader without peek support.
+          bytes = io.peek
+          complete = bytes ? (bytes.empty? || bytes.includes?(10_u8)) : false
+          if limit >= 0 && !complete
             line = IO::Memory.new
             while byte = io.read_byte
               return HTTP::Status::URI_TOO_LONG if line.size == limit && byte != 10_u8
@@ -309,7 +321,7 @@ module Amber
               break if byte == 10_u8
             end
             return nil if line.size == 0_u8
-            io = HTTP2::ReplayedIO.new(line.to_slice, io)
+            io = RequestLineReplay.new(line.to_slice, io)
           end
           HTTP::Request.from_io(io, max_request_line_size: limit, max_headers_size: max_headers_size)
         end

@@ -683,11 +683,77 @@ require "log/spec"
     end
   end
 
+  # Splits the visible buffer after GET and its space.
+  private class MethodPrefixIO < IOWithAddresses
+    # Shares the same cursor for peeks and reads.
+    def initialize(@input : IO::Memory, @keeps_peeking : Bool = false)
+      super(@input)
+    end
+
+    # Exposes the remaining prefix, then the next buffer or nil.
+    def peek : Bytes?
+      position = @input.pos
+      if position >= 4_u8
+        return @keeps_peeking ? @input.peek : nil
+      end
+      available = @input.peek
+      remaining = 4_u8 - position.to_u8
+      available.size > remaining ? available[0_u8, remaining] : available
+    end
+  end
+
+  describe MethodPrefixIO do
+    describe "#peek" do
+      it "switches to the remaining bytes when the connection still supports peek" do
+        input = IO::Memory.new("GET /")
+        reader = MethodPrefixIO.new(input, keeps_peeking: true)
+        reader.peek.should eq "GET ".to_slice
+        reader.skip(4_u8)
+        reader.peek.should eq "/".to_slice
+        input.pos.should eq 4_u8
+        reader.read_byte.should eq 47_u8
+        reader.peek.should eq "".to_slice
+      end
+
+      it "leaves a short input untouched" do
+        MethodPrefixIO.new(IO::Memory.new("G")).peek.should eq "G".to_slice
+      end
+
+      context "at the boundary: the last visible byte" do
+        it "shows the space before the request target" do
+          input = IO::Memory.new("GET /")
+          reader = MethodPrefixIO.new(input)
+          reader.peek.should eq "GET ".to_slice
+          reader.skip(3_u8)
+          reader.peek.should eq " ".to_slice
+          input.pos.should eq 3_u8
+          reader.read_byte.should eq 32_u8
+          input.pos.should eq 4_u8
+          reader.peek.should be_nil
+          reader.read_byte.should eq 47_u8
+          input.pos.should eq 5_u8
+        end
+      end
+
+      context "just past the boundary: the prefix is exhausted" do
+        it "keeps an empty input distinct from a reader without peek" do
+          MethodPrefixIO.new(IO::Memory.new).peek.should eq "".to_slice
+          reader = MethodPrefixIO.new(IO::Memory.new("GET "))
+          reader.skip(4_u8)
+          reader.peek.should be_nil
+          reader.read_byte.should be_nil
+        end
+      end
+    end
+  end
+
   # Replays the same bytes the connection has already yielded. The
   # IOWithAddresses fixture delegates reads without exposing a peek buffer.
   private def build_request_line_reader(path : Symbol, before_lf : String, input : IO::Memory) : IO
     input.pos.should eq 0_u8
     return input if path == :direct
+    return MethodPrefixIO.new(input) if path == :peek_then_read
+    return MethodPrefixIO.new(input, keeps_peeking: true) if path == :two_buffers
 
     split = path == :before_lf ? before_lf.bytesize.to_u16 : 4_u16
     prefix = input.to_s.to_slice[0_u8, split]
@@ -742,7 +808,7 @@ require "log/spec"
         {"CRLF", "\r", 8191_u16, 14_u16},
         {"LF", "", 8192_u16, 15_u16},
       }.each do |ending, cr, largest, small_limit_edge|
-        {:direct, :through_get_space, :before_lf, :replay_over_non_peekable_io}.each do |path|
+        {:direct, :through_get_space, :before_lf, :replay_over_non_peekable_io, :peek_then_read, :two_buffers}.each do |path|
           context "with #{ending} and #{path} input" do
             {
               {8192_u16, "/", 14_u16},
