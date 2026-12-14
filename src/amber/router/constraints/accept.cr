@@ -17,8 +17,9 @@ module Amber::Router::Constraints
   #
   # Each comma-separated entry of the header is read on its own, ignoring
   # case, as media types are compared. An entry whose weight is zero
-  # (`;q=0`) refuses that type, so it never matches. The header is read in
-  # place: a check allocates nothing.
+  # (`;q=0`) refuses that type. For each representation the first range
+  # at the highest specificity decides. Ordinary checks and up to four
+  # matching vendor types use only slices of the header.
   class Accept
     include Amber::Router::Constraint
 
@@ -36,48 +37,88 @@ module Amber::Router::Constraints
       @expected_type_bytesize = @expected_media_type.byte_index('/'.ord) || @expected_media_type.bytesize
     end
 
+    # Records the dependency on Accept even when the field is missing.
+    # Returns true when a matching representation has positive weight.
     def matches?(request : HTTP::Request) : Bool
       request.note_accept_negotiation
       header = request.headers["Accept"]?
       return false unless header
+      return versioned_matches?(header) if @has_a_version
 
       # RFC 9110 section 12.5.1 gives a more specific range precedence,
       # even when its effective weight is zero.
       best = 0_u8
       accepted = false
-      entry_start = 0_u32
-      while entry_start < header.bytesize
-        entry_end = Amber::Support::AcceptHeader.delimiter_offset(header.to_slice, ','.ord.to_u8, entry_start)
-        specificity, allowed = entry_preference(header, entry_start, entry_end)
-        # Each named vendor format is an independent offer. A refusal of
-        # one suffix cannot mask a positive offer of a sibling suffix.
-        return true if @has_a_version && allowed
+      each_preference(header) do |_, specificity, allowed|
         if specificity > best
           best = specificity
           accepted = allowed
         end
-        entry_start = entry_end + 1_u32
       end
       accepted
     end
 
-    # Returns zero for an unrelated type, then ranks */*, type/* and
+    private def each_preference(header : String, & : Bytes, UInt8, Bool ->) : Nil
+      entry_start = 0_u32
+      while entry_start < header.bytesize
+        entry_end = Amber::Support::AcceptHeader.delimiter_offset(header.to_slice, ','.ord.to_u8, entry_start)
+        media_type, rank, allowed = entry_preference(header, entry_start, entry_end)
+        yield media_type, rank, allowed if rank > 0
+        entry_start = entry_end + 1_u32
+      end
+    end
+
+    # A versioned route can offer several formats. Keep the first four
+    # distinct names inline. Index additional names for this request only,
+    # so a long list of suffixes never requires rescanning the header.
+    private def versioned_matches?(header : String) : Bool
+      offers = StaticArray({Bytes, UInt8, Bool}, 4).new({Bytes.empty, 0_u8, false})
+      additional = nil
+      each_preference(header) do |media_type, rank, allowed|
+        index = 0_u8
+        while index < offers.size
+          name = offers[index][0]
+          break if name.empty? || Amber::Support::AcceptHeader.same_ascii_text?(name, media_type)
+          index += 1_u8
+        end
+
+        if index < offers.size
+          next if rank <= offers[index][1]
+          offers[index] = {media_type, rank, allowed}
+        else
+          by_name = additional ||= Hash(String, {UInt8, Bool}).new({0_u8, false})
+          key = String.new(media_type).downcase(:ascii)
+          next if rank <= by_name[key][0]
+          by_name[key] = {rank, allowed}
+        end
+      end
+
+      return true if offers.any? { |offer| offer[2] }
+      if by_name = additional
+        by_name.each_value { |preference| return true if preference[1] }
+      end
+      false
+    end
+
+    # Returns the media type and its preference. Zero denotes an
+    # unrelated type. Higher ranks distinguish */*, type/* and
     # the exact media type in increasing order. Slice indices use the
     # signed offsets expected by the existing string scanners.
-    private def entry_preference(header : String, first : UInt32, limit : UInt32) : {UInt8, Bool}
+    private def entry_preference(header : String, first : UInt32, limit : UInt32) : {Bytes, UInt8, Bool}
       entry_start = first.to_i32
       entry_end = limit.to_i32
       semicolon_offset = header.to_slice[entry_start, entry_end - entry_start].index(';'.ord)
       parameters_start = semicolon_offset ? entry_start + semicolon_offset : nil
       range_start, range_end = trimmed(header, entry_start, parameters_start || entry_end)
-      return {0_u8, false} unless names_expected_type?(header, range_start, range_end - range_start)
+      return {Bytes.empty, 0_u8, false} unless names_expected_type?(header, range_start, range_end - range_start)
+      media_type = header.to_slice[range_start, range_end - range_start]
 
       specificity = if range_end > range_start && header.byte_at(range_end - 1) == '*'.ord
                       header.byte_at(range_start) == '*'.ord ? 1_u8 : 2_u8
                     else
                       3_u8
                     end
-      return {specificity + 1_u8, true} unless parameters_start
+      return {media_type, specificity + 1_u8, true} unless parameters_start
 
       # These routes offer a bare type. A foreign media parameter ranks
       # below even a wildcard, just as it does in the controller responder.
@@ -85,7 +126,7 @@ module Amber::Router::Constraints
       quality, parameters = Amber::Support::AcceptHeader.read_parameters(bounds, false)
       rank = parameters.empty? ? specificity + 1_u8 : 1_u8
       allowed = quality > 0 && !refused_by_weight?(header, parameters_start + 1, entry_end)
-      {rank, allowed}
+      {media_type, rank, allowed}
     end
 
     private def names_expected_type?(header : String, start : Int32, length : Int32) : Bool

@@ -63,6 +63,70 @@ module Amber::Router::Constraints
         end
       end
 
+      context "at the boundary: each versioned representation has its own weight" do
+        it "keeps the first equally specific range for both bare and suffixed versions" do
+          constraint = Accept.new("application/vnd.example", "v1")
+          missing = HTTP::Request.new("GET", "/")
+          missing.negotiated_by_accept?.should be_false
+          constraint.matches?(missing).should be_false
+          missing.negotiated_by_accept?.should be_true
+          ["application/vnd.example.v1", "application/vnd.example.v1+json"].each do |type|
+            first = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{type};q=0.001, #{type};q=0"})
+            constraint.matches?(first).should be_true
+            refused = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{type};q=0, #{type}"})
+            refused.negotiated_by_accept?.should be_false
+            constraint.matches?(refused).should be_false
+            refused.negotiated_by_accept?.should be_true
+            constraint.matches?(first).should be_true
+          end
+        end
+
+        it "gives a bare refusal precedence over the same suffix with parameters in either order" do
+          constraint = Accept.new("application/vnd.example", "v1")
+          refused = "application/vnd.example.v1+JSON;q=0"
+          qualified = %q(application/vnd.example.v1+json;profile="a,b";q=0.001)
+          ["#{qualified}, #{refused}", "#{refused}, #{qualified}"].each do |value|
+            sibling = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{value}, application/vnd.example.v1+xml;q=0.001"})
+            constraint.matches?(sibling).should be_true
+            constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_false
+          end
+        end
+      end
+
+      context "just past the boundary: a fifth distinct versioned representation" do
+        it "keeps the four earlier decisions and resolves later offers by name" do
+          constraint = Accept.new("application/vnd.example", "v1")
+          type = "application/vnd.example.v1"
+          four = "#{type};q=0, #{type}+xml;q=0, #{type}+json;q=0, #{type}+csv;q=0"
+          five = "#{four}, #{type}+cbor;q=0"
+          inline = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => four})
+          constraint.matches?(inline).should be_false
+          expect_allocation_under(16_u64, "four versioned Accept types", calls: 1_024) do
+            constraint.matches?(inline)
+          end
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{four}, #{type}+cbor;q=0.001"})).should be_true
+          indexed = HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => five})
+          constraint.matches?(indexed).should be_false
+          expect_allocation_under(1_024_u64, "five versioned Accept types", calls: 1_024) do
+            constraint.matches?(indexed)
+          end
+          ["#{type}+CSV", "#{type}+CBOR", "#{type}+cbor;profile=compact"].each do |entry|
+            value = "#{five}, #{entry}"
+            constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => value})).should be_false
+            constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{value}, #{type}+yaml"})).should be_true
+          end
+        end
+
+        it "replaces a provisional decision for the fifth type only at higher specificity" do
+          constraint = Accept.new("application/vnd.example", "v1")
+          type = "application/vnd.example.v1"
+          first = "#{type}+a;q=0, #{type}+b;q=0, #{type}+c;q=0, #{type}+d;q=0, #{type}+e;profile=compact"
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => first})).should be_true
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => "#{first}, #{type}+E;q=0"})).should be_false
+          constraint.matches?(HTTP::Request.new("GET", "/", HTTP::Headers{"Accept" => first})).should be_true
+        end
+      end
+
       it "uses the most specific weight in either order (RFC 9110 section 12.5.1)" do
         constraint = Accept.new("application/json")
         ["application/json;q=0, */*;q=1", "*/*;q=1, application/json;q=0",
