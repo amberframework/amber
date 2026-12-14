@@ -164,6 +164,7 @@ module Amber::Schema
 
     # 2 to the 63rd power, the first Float64 above every Int64.
     private FIRST_FLOAT_ABOVE_INT64 = 9_223_372_036_854_775_808.0
+    private SUPPORTED_YEARS         = 1000..9999
 
     # Returns *number* as an Int64, or nil when it has a fraction or an Int64
     # cannot hold it. NaN and the infinities fail the range check.
@@ -268,7 +269,7 @@ module Amber::Schema
         zoned_raw = with_utc_zone(raw)
         if Amber::Support::TextFormats.iso8601_datetime?(zoned_raw, allow_space_separator: true)
           if time = parse_strict_iso8601(zoned_raw)
-            return JSON::Any.new(format_rfc3339(time)) if time.year >= 1000 && time.year <= 9999
+            return JSON::Any.new(format_rfc3339(time)) if supported_year?(time)
           end
           return nil
         end
@@ -287,7 +288,7 @@ module Amber::Schema
             next unless time.offset.abs < 86_400
             # Validate the parsed time makes sense (year should be reasonable)
             # and consumed the entire string without ignoring trailing text.
-            if time.year >= 1000 && time.year <= 9999 && time.to_s(format) == padded_raw
+            if supported_year?(time) && time.to_s(format) == padded_raw
               return JSON::Any.new(format_rfc3339(time))
             end
           rescue Time::Format::Error | Time::Error | ArgumentError
@@ -346,6 +347,12 @@ module Amber::Schema
       end
     rescue Time::Error | ArgumentError
       nil
+    end
+
+    # Years 1000 to 9999 both as written and after the move to UTC, so an
+    # offset never carries the normalized timestamp outside the range.
+    private def self.supported_year?(time : Time) : Bool
+      SUPPORTED_YEARS.includes?(time.year) && SUPPORTED_YEARS.includes?(time.to_utc.year)
     end
 
     # Crystal's `Time#to_rfc3339` accepts only 0, 3, 6, or 9 fraction digits.
