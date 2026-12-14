@@ -1748,3 +1748,63 @@ module Amber::HTTP2
     end
   end
 end
+
+describe Amber::HTTP2::Client do
+  describe "#open_websocket" do
+    it "passes the configured response budget to an RFC 8441 session" do
+      handler = H2WSRawFramesHandler.new([Bytes[0x81, 0x00]], ends_after_frames: true)
+      serving_h2ws(handler: handler) do |_server, port|
+        client = h2c_websocket_client(port)
+        begin
+          client.max_response_body_bytesize = 0_i64
+          session = client.open_websocket("/h2ws/raw")
+          session.receive.should eq ""
+          session.receive?.should be_nil
+        ensure
+          client.close
+        end
+      end
+    end
+
+    context "at the boundary: one byte in a one-byte message budget" do
+      it "delivers the complete text" do
+        handler = H2WSRawFramesHandler.new([Bytes[0x81, 0x01, 0x61]], ends_after_frames: true)
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            client.max_response_body_bytesize = 1_i64
+            session = client.open_websocket("/h2ws/raw")
+            session.receive.should eq "a"
+            session.receive?.should be_nil
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: two bytes in a one-byte message budget" do
+      it "reports the exact limit and closes the stream with 1009" do
+        handler = H2WSRawFramesHandler.new([Bytes[0x81, 0x02, 0x61, 0x62]])
+        serving_h2ws(handler: handler) do |_server, port|
+          client = h2c_websocket_client(port)
+          begin
+            client.max_response_body_bytesize = 1_i64
+            session = client.open_websocket("/h2ws/raw")
+            error = expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+            error.message.should eq "The server sent a message over max_message_bytesize (1 bytes) on stream #{session.stream_id}"
+            select
+            when code = handler.echoed_close_codes.receive
+              code.should eq 1009
+            when timeout(5.seconds)
+              fail "missing the 1009 close for a two-byte message"
+            end
+            settled_stream_count(client).should eq 0
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+  end
+end

@@ -239,6 +239,43 @@ describe Amber::HTTP2::Client do
   end
 
   describe "#exec" do
+    context "at the boundary: the configured response budget" do
+      it "buffers zero bytes of a 200 response and exactly a thousand bytes at the raised cap" do
+        serving_client_spec(ClientSpecHandler.new) do |port|
+          client = h2c_client(port)
+          begin
+            client.max_response_body_bytesize = 0_i64
+            empty = client.get("/large?bytesize=0")
+            empty.status_code.should eq 200
+            empty.body?.should eq ""
+            client.max_response_body_bytesize = 1_000_i64
+            client.get("/large?bytesize=1000").body.to_slice.should eq large_body(1_000)
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+
+    context "just past the boundary: one more response byte" do
+      it "refuses the first byte at zero and the thousand-and-first byte at a thousand" do
+        serving_client_spec(ClientSpecHandler.new) do |port|
+          client = h2c_client(port)
+          begin
+            client.max_response_body_bytesize = 0_i64
+            error = expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/large?bytesize=1") }
+            error.message.should eq "The response body is larger than max_response_body_bytesize (0 bytes)"
+            client.max_response_body_bytesize = 1_000_i64
+            error = expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/large?bytesize=1001") }
+            error.message.should eq "The response body is larger than max_response_body_bytesize (1000 bytes)"
+            client.get("/hello").body.should eq "hello"
+          ensure
+            client.close
+          end
+        end
+      end
+    end
+
     it "returns 204 and 304 without a body" do
       serving_client_spec(ClientSpecHandler.new) do |port|
         client = h2c_client(port)
@@ -317,7 +354,9 @@ describe Amber::HTTP2::Client do
     context "at the boundary: the largest values of the public signed options" do
       it "preserves both limits without truncating either" do
         client = Amber::HTTP2::Client.new("localhost", max_retries: Int32::MAX, max_response_body_bytesize: Int64::MAX)
+        client.max_retries.should be_a(UInt32)
         client.max_retries.should eq Int32::MAX
+        client.max_response_body_bytesize.should be_a(UInt64)
         client.max_response_body_bytesize.should eq Int64::MAX
       end
     end
@@ -444,35 +483,5 @@ describe Amber::HTTP2::Client do
   it "rejects a negative read timeout" do
     client = Amber::HTTP2::Client.new("localhost")
     expect_raises(ArgumentError, "read_timeout must be positive") { client.read_timeout = -1.nanosecond }
-  end
-
-  it "keeps both signed input maxima as unsigned counts after validation" do
-    client = Amber::HTTP2::Client.new("localhost", max_retries: Int32::MAX, max_response_body_bytesize: Int64::MAX)
-    client.max_retries.should be_a(UInt32)
-    client.max_retries.should eq 2_147_483_647_u32
-    client.max_response_body_bytesize.should be_a(UInt64)
-    client.max_response_body_bytesize.should eq 9_223_372_036_854_775_807_u64
-  end
-
-  it "buffers an empty response at zero and exactly a thousand bytes at the cap" do
-    serving_client_spec(ClientSpecHandler.new) do |port|
-      client = h2c_client(port)
-      begin
-        client.max_response_body_bytesize = 0_i64
-        empty = client.get("/large?bytesize=0")
-        empty.status_code.should eq 200
-        empty.body?.should eq ""
-        error = expect_raises(Amber::HTTP2::Client::ResponseTooLargeError) { client.get("/large?bytesize=1") }
-        error.message.should eq "The response body is larger than max_response_body_bytesize (0 bytes)"
-        client.max_response_body_bytesize = 1_000_i64
-        client.get("/large?bytesize=1000").body.to_slice.should eq large_body(1_000)
-        expect_raises(Amber::HTTP2::Client::ResponseTooLargeError, "The response body is larger than max_response_body_bytesize (1000 bytes)") do
-          client.get("/large?bytesize=1001")
-        end
-        client.get("/hello").body.should eq "hello"
-      ensure
-        client.close
-      end
-    end
   end
 end
