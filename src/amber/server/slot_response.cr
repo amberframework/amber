@@ -1,5 +1,4 @@
 require "./slot_output"
-require "./discarded_response_body"
 
 module Amber
   class Server
@@ -24,21 +23,58 @@ module Amber
         # Where the response's output takes its buffer.
         getter source : RequestSlotSource
 
-        # Whether the response sends only its status line and headers.
-        getter? discards_its_body : Bool
-
-        def initialize(io : IO, @source : RequestSlotSource, version : String = "HTTP/1.1", *, @discards_its_body : Bool = false)
+        # Records the request semantics before the handler chooses a status.
+        def initialize(io : IO, @source : RequestSlotSource, version : String = "HTTP/1.1", *,
+                       @discards_its_body : Bool = false, @conditional_get : Bool = false)
           check_stdlib_internals
           @io = io
           @version = version
           @headers = HTTP::Headers.new
           @status = HTTP::Status::OK
           @wrote_headers = false
-          body_io = @discards_its_body ? DiscardedResponseBody.new(io) : io
-          slot_output = SlotOutput.new(body_io, source)
+          slot_output = SlotOutput.new(io, source)
           @output = slot_output
           @original_output = slot_output
           slot_output.response = self
+        end
+
+        # Whether the response sends only its status line and headers.
+        def discards_its_body? : Bool
+          @discards_its_body || status_forbids_body?
+        end
+
+        private def status_forbids_body? : Bool
+          status.informational? || status.no_content? || status.not_modified?
+        end
+
+        # :nodoc:
+        # Called by HTTP::Server::Response::Output, which cannot call a
+        # protected override on a subclass. A streaming write can already
+        # have selected chunked encoding here.
+        def write_headers : Nil
+          output = slot_output
+          output.counted_call do
+            return if headers_written?
+            bodiless = status_forbids_body?
+            if bodiless
+              headers.delete("Transfer-Encoding")
+              headers.delete("Content-Length") unless may_keep_explicit_length?
+            end
+            output.discard_body if bodiless || @discards_its_body
+            super
+          end
+        end
+
+        # RFC 9110 §8.6. Only the action knows the length of the corresponding
+        # 200 representation. The discarded bytes cannot establish that length.
+        private def may_keep_explicit_length? : Bool
+          return false unless status.not_modified? && @conditional_get
+          length = headers["Content-Length"]?
+          return false unless length && !length.empty?
+          length.each_byte do |byte|
+            return false unless '0'.ord <= byte <= '9'.ord
+          end
+          true
         end
 
         # Whether the response's request has finished.

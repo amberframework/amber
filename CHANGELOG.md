@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- HTTP/1.1 responses with status 1xx, 204 or 304 end at the headers. The
+  next response starts at its status line. A conditional GET can still
+  report the selected representation's length on a 304.
+- HTTP/1.0 requests with `Transfer-Encoding` receive one `400 Bad Request`
+  response before the server closes the connection.
+
 ## 2.0.0-beta.22 (2026-12-13)
 
 Amber 2.0.0-beta.22 binds signed and encrypted cookies to their names, adds

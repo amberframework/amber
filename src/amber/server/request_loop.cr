@@ -92,7 +92,8 @@ module Amber
               # `X-HTTP-Method-Override` naming HEAD: such a request is a POST
               # on the wire, and its client reads the body it is announced.
               answers_head = request.is_a?(HTTP::Request) && request.request_line_method == "HEAD"
-              response = SlotResponse.new(io, source, discards_its_body: answers_head)
+              conditional_get = request.is_a?(HTTP::Request) && conditional_get?(request)
+              response = SlotResponse.new(io, source, discards_its_body: answers_head, conditional_get: conditional_get)
               request_body = nil
 
               begin
@@ -107,9 +108,9 @@ module Amber
                   request.body = request_body
                 end
 
-                # RFC 9112, Section 6.1: reject & close on ambiguous body content to
-                # prevent request smuggling
-                if request.headers.has_key?("Content-Length") && request.headers.has_key?("Transfer-Encoding")
+                # RFC 9112 section 6.1 requires closing the connection in both cases.
+                if request.headers.has_key?("Transfer-Encoding") &&
+                   (request.version == "HTTP/1.0" || request.headers.has_key?("Content-Length"))
                   response.respond_with_status(HTTP::Status::BAD_REQUEST)
                   return
                 end
@@ -236,6 +237,14 @@ module Amber
           rescue IO::Error
             # IO-related error, nothing to do
           end
+        end
+
+        # Only a conditional GET can supply a representation length on a 304.
+        # If-None-Match takes precedence over If-Modified-Since (RFC 9110 §13.2.2).
+        private def conditional_get?(request : HTTP::Request) : Bool
+          return false unless request.request_line_method == "GET"
+          validator = request.headers["If-None-Match"]? || request.headers["If-Modified-Since"]?
+          validator ? !validator.blank? : false
         end
 
         # Whether *message* keeps its connection open, read as stdlib 1.22.3

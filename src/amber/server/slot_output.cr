@@ -1,6 +1,7 @@
 require "http/server"
 require "./request_slot_pool"
 require "./request_slot_counted_output"
+require "./discarded_response_body"
 require "./output_call_lock"
 
 module Amber
@@ -81,6 +82,20 @@ module Amber
           super(io)
           check_stdlib_internals
           @buffer_size = source.buffer_bytesize
+        end
+
+        # Drops all bytes after the headers, including any final chunk.
+        def discard_body : Nil
+          @io = DiscardedResponseBody.new(@io)
+        end
+
+        # Lets a final response send content after a flushed interim response.
+        def reset : Nil
+          synchronize_calls do
+            super
+            io = @io
+            @io = io.connection if io.is_a?(DiscardedResponseBody)
+          end
         end
 
         # Frees the buffer of the heap lease this output wrote on (a

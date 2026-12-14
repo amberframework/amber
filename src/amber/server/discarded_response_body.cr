@@ -1,10 +1,7 @@
 module Amber
   class Server
-    # Where the output of a response to a HEAD request writes its body: the
-    # bytes are dropped, a flush reaches the connection. RFC 9110 section
-    # 9.3.2 says a response to HEAD carries no content, and on a kept-alive
-    # connection any byte sent after its headers would be read as the start
-    # of the next response.
+    # Drops the body and chunk framing for HEAD, 1xx, 204 and 304 responses.
+    # A flush still reaches the connection.
     #
     # The response still writes its status line and headers to the
     # connection itself, and its output still counts and buffers the body,
@@ -14,6 +11,9 @@ module Amber
     # are left out.
     # :nodoc:
     class DiscardedResponseBody < IO
+      # The connection to resume writing to after an interim response.
+      getter connection : IO
+
       def initialize(@connection : IO)
       end
 
