@@ -268,14 +268,14 @@ module Amber
         publisher = Amber::Server.pubsub_adapter
         path = @topic_path
         binding = self.class
-        publisher.register_channel_once(binding, path) do
+        publisher.register_channel_once(binding, path) do |registration|
           if publisher.is_a?(Amber::Adapters::PubSubAdapter)
             publisher.install_channel_listener(path) do |sender_id, message|
-              binding.on_message(path, sender_id, message)
+              binding.on_message(path, sender_id, message) if registration.active?
             end
           else
             listener = Proc(String, JSON::Any, Nil).new do |sender_id, message|
-              binding.on_message(path, sender_id, message)
+              binding.on_message(path, sender_id, message) if registration.active?
             end
             publisher.on_message(path, listener)
           end

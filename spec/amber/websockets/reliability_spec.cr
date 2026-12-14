@@ -41,6 +41,13 @@ module Amber::WebSockets
 
   # Keeps the controlled adapter's registration separate from other bindings.
   class RetryChannel < ReliabilityChannel
+    # Records the original application payload separately from messages.
+    def handle_joined(client_socket, message) : Nil
+      if client_socket.is_a?(ReliabilitySocket)
+        client_socket.list_of_joins << message.to_json
+      end
+    end
+
     # Records the whole application message at the callback boundary.
     def handle_message(client_socket, msg) : Nil
       if client_socket.is_a?(ReliabilitySocket)
@@ -87,6 +94,24 @@ module Amber::WebSockets
     # Removes every remaining path.
     def close : Nil
       unsubscribe_all
+    end
+  end
+
+  # Models failure on either side of the backend's local removal.
+  class FailedRemovalAdapter < DirectAdapter
+    property? removes_first = false
+    getter failure = IO::Error.new("backend removal failed")
+
+    # Leaves the unrelated path alone.
+    def unsubscribe(topic : String) : Nil
+      storage.unsubscribe(topic) if removes_first?
+      raise failure
+    end
+
+    # Clears every local path before a late error.
+    def unsubscribe_all : Nil
+      storage.unsubscribe_all if removes_first?
+      raise failure
     end
   end
 
@@ -150,6 +175,7 @@ module Amber::WebSockets
 
     getter list_of_events = [] of String
     getter original_error = IO::Error.new("channel delivery failed")
+    getter list_of_joins = [] of String
     getter list_of_hook_errors = [] of Exception
     getter list_of_throwing_hooks = [] of Symbol
 
@@ -373,6 +399,22 @@ module Amber
       end
 
       context "at the boundary: only a live channel binding can receive a publication" do
+        it "preserves all custom decoder fields through the original join callback" do
+          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+          WebSockets::ClientSockets.add_client_socket(socket)
+          begin
+            socket.list_of_joins.should be_empty
+            socket.on_text_bytes("join-token".to_slice)
+            socket.subscribed_to_topic?("ws_retry:1").should be_true
+            socket.list_of_joins.should eq [%({"event":"join","topic":"ws_retry:1","payload":[null,{"custom":true}],"ref":"join-ref"})]
+            socket.on_text_bytes("join-token".to_slice)
+            socket.list_of_joins.size.should eq 1_u8
+            socket.list_of_hook_errors.should be_empty
+          ensure
+            socket.disconnect!
+          end
+        end
+
         it "reinstalls a custom adapter's listener after either removal operation" do
           server = Amber::Server.instance
           previous = server.adapter_based_pubsub
@@ -582,6 +624,51 @@ module Amber
           ensure
             server.adapter_based_pubsub = previous
             socket.disconnect!
+          end
+        end
+      end
+
+      context "just past the boundary: an adapter raises during removal" do
+        {false, true}.each do |removes_all|
+          {false, true}.each do |removes_first|
+            it "recovers once when #{removes_all ? "all paths" : "one path"} fail #{removes_first ? "after" : "before"} removal" do
+              server = Amber::Server.instance
+              previous = server.adapter_based_pubsub
+              adapter = Amber::WebSockets::FailedRemovalAdapter.new
+              adapter.removes_first = removes_first
+              socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
+              WebSockets::ClientSockets.add_client_socket(socket)
+              begin
+                server.adapter_based_pubsub = adapter
+                socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
+                socket.on_text_bytes(%({"event":"join","topic":"ws_dm:1"}).to_slice)
+                chat = %({"event":"message","topic":"ws_chat:1"}).to_slice
+                direct = %({"event":"message","topic":"ws_dm:1"}).to_slice
+                socket.on_text_bytes(chat)
+                socket.on_text_bytes(direct)
+                socket.list_of_events.should eq ["ws_chat", "ws_dm"]
+                adapter.storage.subscriber_count("ws_chat").should eq 1_u8
+                adapter.storage.subscriber_count("ws_dm").should eq 1_u8
+                failure = expect_raises(IO::Error) do
+                  removes_all ? adapter.unsubscribe_all : adapter.unsubscribe("ws_chat")
+                end
+                failure.should be adapter.failure
+                failure.message.should eq "backend removal failed"
+                adapter.storage.subscriber_count("ws_chat").should eq(removes_first ? 0_u8 : 1_u8)
+                adapter.storage.subscriber_count("ws_dm").should eq(removes_first && removes_all ? 0_u8 : 1_u8)
+                socket.on_text_bytes(chat)
+                socket.on_text_bytes(direct)
+                socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_chat", "ws_dm"]
+                socket.on_text_bytes(chat)
+                socket.on_text_bytes(direct)
+                socket.list_of_events.should eq ["ws_chat", "ws_dm", "ws_chat", "ws_dm", "ws_chat", "ws_dm"]
+                adapter.storage.subscriber_count("ws_chat").should eq(removes_first ? 1_u8 : 2_u8)
+                adapter.storage.subscriber_count("ws_dm").should eq(!removes_first && removes_all ? 2_u8 : 1_u8)
+              ensure
+                server.adapter_based_pubsub = previous
+                socket.disconnect!
+              end
+            end
           end
         end
       end

@@ -3,36 +3,64 @@ module Amber::WebSockets
   # Its lifetime is the listener owner's, including across adapter switches.
   # :nodoc:
   module ChannelBindings
-    @channel_bindings = Set(Tuple(Channel.class, String)).new
+    # Shared by the installed callback and its owning adapter. A backend
+    # can raise before or after deleting a callback. Either way, only the
+    # next successful registration can deliver after the removal attempt.
+    class Registration
+      @active = Atomic(Bool).new(false)
+
+      # Reports whether installation completed and the binding is still live.
+      def active? : Bool
+        @active.get
+      end
+
+      # Transitions under the owning adapter's registration lock.
+      def active=(value : Bool) : Bool
+        @active.set(value)
+      end
+    end
+
+    @channel_bindings = Hash(Tuple(Channel.class, String), Registration).new
     # A custom unsubscribe_all can delegate to unsubscribe for each path.
     @binding_lock = Mutex.new(:reentrant)
 
     # Commits a binding only after its listener is installed. A failed
     # subscription leaves the same binding available for the next dispatch.
     # collar: none, internal adapter entry called by Channel#adapter and tested directly in channel_bindings_spec.cr
-    def register_channel_once(binding : Channel.class, path : String, & : ->) : Nil
+    def register_channel_once(binding : Channel.class, path : String, & : Registration ->) : Nil
       key = {binding, path}
       @binding_lock.synchronize do
-        unless @channel_bindings.includes?(key)
-          yield
-          @channel_bindings << key
+        unless @channel_bindings.has_key?(key)
+          registration = Registration.new
+          yield registration
+          @channel_bindings[key] = registration
+          registration.active = true
         end
       end
     end
 
     # Removal and installation acquire the binding lock before the
     # adapter's subscriber lock. Preserve other paths on a single removal.
+    # collar: none, the generated unsubscribe wrapper is exercised before and after backend removal in reliability_spec.cr
     protected def remove_channel_listeners(path : String, & : ->) : Nil
       @binding_lock.synchronize do
         yield
-        @channel_bindings.reject! { |key| key[1] == path }
+      ensure
+        @channel_bindings.reject! do |key, registration|
+          matches = key[1] == path
+          registration.active = false if matches
+          matches
+        end
       end
     end
 
-    # Clears registrations only after the adapter has dropped its listeners.
+    # Retires every callback even when the adapter removed only some of them.
+    # collar: none, the generated unsubscribe_all wrapper is exercised on both failure paths in reliability_spec.cr
     protected def remove_all_channel_listeners(& : ->) : Nil
       @binding_lock.synchronize do
         yield
+      ensure
+        @channel_bindings.each_value(&.active=(false))
         @channel_bindings.clear
       end
     end
