@@ -160,9 +160,14 @@ module Amber::Router::Parsers::Multipart
           part.read_time.should eq Time.utc(1994, 11, 6, 8, 49, 39)
         end
 
-        {"+2600", "-2500"}.each do |offset|
-          it "leaves only a date with the out-of-range zone offset #{offset} unset" do
-            value = %(form-data; name=doc; creation-date="Sun, 06 Nov 1994 08:49:37 #{offset}"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
+        {
+          {"the out-of-range zone offset +2600", "Sun, 06 Nov 1994 08:49:37 +2600"},
+          {"the out-of-range zone offset -2500", "Sun, 06 Nov 1994 08:49:37 -2500"},
+          {"a stray character between date and time", "Sun, 06 Nov 1994X08:49:37 GMT"},
+          {"a five-digit year", "Sun, 06 Nov 19940 08:49:37 GMT"},
+        }.each do |label, date|
+          it "leaves only a date with #{label} unset" do
+            value = %(form-data; name=doc; creation-date="#{date}"; modification-date="Sun, 06 Nov 1994 08:49:38 +0000"; read-date="Sun, 06 Nov 1994 08:49:39 +0000")
             part = Part.new(HTTP::Headers{"Content-Disposition" => value}, IO::Memory.new)
             part.creation_time.should be_nil
             part.modification_time.should eq Time.utc(1994, 11, 6, 8, 49, 38)

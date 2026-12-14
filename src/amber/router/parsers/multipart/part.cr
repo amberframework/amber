@@ -60,14 +60,16 @@ module Amber::Router::Parsers::Multipart
       @name = field
     end
 
-    # RFC 2183 section 2 dates are optional. A date that does not parse,
-    # including one with an out-of-range field such as hour 25 (which
-    # `Time` refuses with ArgumentError) or a zone offset of +2600 (which
-    # `Time::Location` refuses with a Time::Error), leaves only that date
-    # unset.
+    # RFC 2183 section 2 dates are optional. A date that does not parse
+    # leaves only that date unset. HTTP.parse_time rescues only
+    # Time::Format::Error, while the stdlib raises other classes for
+    # malformed client text: ArgumentError for hour 25, a Time::Error for
+    # a zone offset of +2600 and a plain Exception ("Unexpected char") for
+    # a stray character. The parse reads only this string, so every failure
+    # it raises means the date is malformed.
     private def parse_optional_date(text : String) : Time?
       HTTP.parse_time(text)
-    rescue ArgumentError | Time::Error
+    rescue Exception
       nil
     end
 
