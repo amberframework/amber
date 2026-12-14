@@ -130,6 +130,13 @@ private class HTTP2SpecHandler
       when timeout(10.seconds)
       end
       response.print "written"
+    when "/partial-credit"
+      body = request.body || raise "missing POST body"
+      pair = Bytes.new(2)
+      body.read_fully(pair[0, 1])
+      held_window_started.send(nil)
+      body.read_fully(pair[1, 1])
+      response.write(pair)
     when "/read-window"
       body = request.body || raise "missing POST body"
       body.read_fully(Bytes.new(16_383))
@@ -1289,8 +1296,10 @@ describe "HTTP/2 server limits from RFC 9113" do
           settings = client.list_of_peer_settings
           settings.find { |field| field.id == Mica::HTTP2::SettingId::InitialWindowSize }.try(&.value).should eq 2_147_483_647_u32
           settings.find { |field| field.id == Mica::HTTP2::SettingId::MaxConcurrentStreams }.try(&.value).should eq 1_000_000_u32
-          eventually { client.count_of_window_updates_received.get == 1 }.should be_true
-          client.@window_lock.synchronize { client.@connection_send_window }.should eq 2_147_483_647
+          eventually do
+            client.@window_lock.synchronize { client.@connection_send_window == 2_147_483_647_i64 }
+          end.should be_true
+          client.count_of_window_updates_received.get.should eq 1
         ensure
           client.close
         end
@@ -1323,55 +1332,64 @@ describe "HTTP/2 server limits from RFC 9113" do
   it "refuses max_concurrent_streams at 0 before binding" do
     config = http2_config { |settings| settings.max_concurrent_streams = 0 }
     message = "Configuration errors:\n  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 0"
-    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+    error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+    error.message.should eq message
   end
 
   it "refuses max_concurrent_streams at 1000001 before binding" do
     config = http2_config { |settings| settings.max_concurrent_streams = 1000001 }
     message = "Configuration errors:\n  - server.http2.max_concurrent_streams must be between 1 and 1000000, got 1000001"
-    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+    error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+    error.message.should eq message
   end
 
   it "refuses initial_window_size at 0 before binding" do
     config = http2_config { |settings| settings.initial_window_size = 0 }
     message = "Configuration errors:\n  - server.http2.initial_window_size must be between 1 and 2147483647, got 0"
-    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+    error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+    error.message.should eq message
   end
 
   it "refuses connection_window_size at 65534 before binding" do
     config = http2_config { |settings| settings.connection_window_size = 65534 }
     message = "Configuration errors:\n  - server.http2.connection_window_size must be between 65535 and 2147483647, got 65534"
-    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+    error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+    error.message.should eq message
   end
 
   it "refuses max_streams_per_connection at 0 before binding" do
     config = http2_config { |settings| settings.max_streams_per_connection = 0 }
     message = "Configuration errors:\n  - server.http2.max_streams_per_connection must be positive, got 0"
-    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+    error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+    error.message.should eq message
   end
 
   it "refuses preface_timeout_seconds at 0.0 before binding" do
     config = http2_config { |settings| settings.preface_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.preface_timeout_seconds must be positive, got 0.0"
-    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+    error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+    error.message.should eq message
   end
 
   it "refuses idle_timeout_seconds at 0.0 before binding" do
     config = http2_config { |settings| settings.idle_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.idle_timeout_seconds must be positive, got 0.0"
-    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+    error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+    error.message.should eq message
   end
 
   it "refuses ping_timeout_seconds at 0.0 before binding" do
     config = http2_config { |settings| settings.ping_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.ping_timeout_seconds must be positive, got 0.0"
-    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+    error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+    error.message.should eq message
   end
 
   it "refuses drain_timeout_seconds at 0.0 before binding" do
     config = http2_config { |settings| settings.drain_timeout_seconds = 0.0 }
     message = "Configuration errors:\n  - server.http2.drain_timeout_seconds must be positive, got 0.0"
-    expect_raises(Amber::Exceptions::ConfigurationError, message) { config.validate! }
+    error = expect_raises(Amber::Exceptions::ConfigurationError) { config.validate! }
+    error.message.should eq message
   end
 
   it "accepts one millisecond for each server deadline" do
@@ -1546,6 +1564,73 @@ describe "RFC 9113 connection transitions" do
         client.@window_lock.synchronize { client.@stream_send_windows[other_id] -= 2_i64 }
         client.send_body(other_id, "y".to_slice)
         client.response(other_id).body_text.should eq "POST y"
+      ensure
+        client.close
+      end
+    end
+  end
+
+  it "renews the DATA deadline only after sending the first of two bytes (§6.9.1)" do
+    handler = HTTP2SpecHandler.new
+    serving_http2(handler) do |_server, port|
+      client = h2c_client(port)
+      begin
+        wait_for_initial_http2_settings(client)
+        stream_id = client.send_request("POST", "/partial-credit", sends_body_later: true)
+        client.stream_send_window(stream_id).should eq 65_535_i64
+        client.@window_lock.synchronize { client.@stream_send_windows[stream_id] = 0_i64 }
+        outcome = Channel(String).new(1)
+        spawn do
+          client.send_body(stream_id, "xy".to_slice)
+          outcome.send("sent")
+        rescue error : HTTP2TestClient::Timeout
+          outcome.send(error.message || "timeout")
+        end
+        # The one-slot channel must drain once before we start the clock.
+        2_u8.times do
+          select
+          when client.@window_opened.send(nil)
+          when timeout(1.second)
+            fail "the two-byte sender did not reach its credit wait"
+          end
+        end
+        started = Time.instant
+        sleep 2.seconds
+        client.stream_send_window(stream_id).should eq 0_i64
+        client.@window_lock.synchronize { client.@stream_send_windows[stream_id] = 1_i64 }
+        select
+        when client.@window_opened.send(nil)
+        when timeout(1.second)
+          fail "a window notification remained pending"
+        end
+        select
+        when handler.held_window_started.receive
+        when timeout(1.second)
+          fail "the handler did not receive the first DATA byte"
+        end
+        client.stream_send_window(stream_id).should eq 0_i64
+        # The first deadline expires at five seconds. The write at two
+        # seconds extends the wait for the second byte to seven seconds.
+        select
+        when result = outcome.receive
+          fail "the partial send ended before its renewed deadline: #{result}"
+        when timeout(3500.milliseconds)
+        end
+        started.elapsed.should be > 5.seconds
+        client.@window_lock.synchronize { client.@stream_send_windows[stream_id] = 1_i64 }
+        select
+        when client.@window_opened.send(nil)
+        when timeout(1.second)
+          fail "a window notification remained pending"
+        end
+        select
+        when result = outcome.receive
+          result.should eq "sent"
+        when timeout(1.second)
+          fail "the final byte of credit did not release the sender"
+        end
+        client.response(stream_id).body_text.should eq "xy"
+        client.stream_send_window(stream_id).should eq 0_i64
       ensure
         client.close
       end

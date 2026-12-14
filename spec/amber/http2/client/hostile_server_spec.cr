@@ -262,7 +262,8 @@ describe "HTTP/2 client retry and PING boundaries" do
       begin
         client.max_retries = retries.to_i
         message = "HTTP/2 stream #{1 + 2 * retries} was reset with RefusedStream"
-        error = expect_raises(Amber::HTTP2::Client::StreamRefusedError, message) { client.get("/retry") }
+        error = expect_raises(Amber::HTTP2::Client::StreamRefusedError) { client.get("/retry") }
+        error.message.should eq message
         error.error_code.should eq H2::ErrorCode::RefusedStream
         count.get.should eq retries + 1
       ensure
@@ -315,7 +316,8 @@ describe "HTTP/2 client retry and PING boundaries" do
     begin
       client.ping_timeout = 500.milliseconds
       message = "The server did not acknowledge a PING within #{client.ping_timeout}"
-      expect_raises(Amber::HTTP2::Client::TimeoutError, message) { client.get("/silent") }
+      error = expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/silent") }
+      error.message.should eq message
     ensure
       client.close
       server.close
@@ -395,9 +397,10 @@ describe "HTTP/2 client field limits" do
     begin
       client.get("/status").status_code.should eq 200
       client.get("/edge").headers["x"].bytesize.should eq 65_461
-      error = expect_raises(Amber::HTTP2::Client::StreamResetError, "HTTP/2 stream 5 was reset with EnhanceYourCalm") do
+      error = expect_raises(Amber::HTTP2::Client::StreamResetError) do
         client.get("/past")
       end
+      error.message.should eq "HTTP/2 stream 5 was reset with EnhanceYourCalm"
       error.error_code.should eq H2::ErrorCode::EnhanceYourCalm
       client.get("/after").status_code.should eq 200
       select
@@ -489,7 +492,8 @@ describe "RFC 9113 §5.1.2 client stream admission" do
       connection.@lock.synchronize { connection.@core.peer_max_concurrent_streams }.should eq 0
       client.read_timeout = 200.milliseconds
       message = "No HTTP/2 stream became free within the read timeout of #{client.read_timeout}"
-      expect_raises(Amber::HTTP2::Client::TimeoutError, message) { client.get("/wait") }
+      error = expect_raises(Amber::HTTP2::Client::TimeoutError) { client.get("/wait") }
+      error.message.should eq message
       connection.@lock.synchronize { connection.@list_of_slot_waiters.empty? }.should be_true
       connection.@lock.synchronize { connection.@core.open_stream_count }.should eq 0
     ensure

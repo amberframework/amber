@@ -107,6 +107,9 @@ module Amber::HTTP2
     # of its body (the last two unless `response_head_timeout` or
     # `body_read_timeout` is set).
     DEFAULT_READ_TIMEOUT = 60.seconds
+    # Keeps each wait within a signed millisecond count and leaves room
+    # to add it to the monotonic clock when opening a transport or stream.
+    MAX_READ_TIMEOUT = Int32::MAX.milliseconds
     # How long an HTTP/2 connection with no open request stays open (Go's
     # `net/http` keeps idle connections as long).
     DEFAULT_IDLE_TIMEOUT = 90.seconds
@@ -152,9 +155,11 @@ module Amber::HTTP2
     # before the first request.
     getter read_timeout : Time::Span = DEFAULT_READ_TIMEOUT
 
-    # Sets a positive timeout for each read before the first request.
+    # Sets the timeout for each read before the first request. Valid values
+    # range from one nanosecond through 2,147,483,647 milliseconds.
     def read_timeout=(value : Time::Span) : Nil
       raise ArgumentError.new("read_timeout must be positive") unless value > Time::Span.zero
+      raise ArgumentError.new("read_timeout must be at most 2147483647 milliseconds") if value > MAX_READ_TIMEOUT
       @read_timeout = value
     end
 
@@ -442,7 +447,7 @@ module Amber::HTTP2
     def open_websocket(path : String, headers : ::HTTP::Headers? = nil) : WebSocketSession
       settings = take_settings
       clock = RequestClock.new(settings.read_timeout, settings.request_timeout)
-      attempt = 0
+      attempt = 0_u32
       loop do
         begin
           transport = take_transport(settings, clock)
@@ -452,8 +457,8 @@ module Amber::HTTP2
           end
           return open_websocket_on(transport, path, headers, settings, clock)
         rescue error : StreamRefusedError | UnusableConnectionError
-          attempt += 1
-          raise error if attempt > settings.max_retries
+          raise error if attempt >= settings.max_retries
+          attempt += 1_u32
           Log.debug { "HTTP/2 client opens the WebSocket #{path} again (#{attempt}): #{error.message}" }
         end
       end
@@ -510,7 +515,7 @@ module Amber::HTTP2
       body_start = body.is_a?(IO::Memory) || body.is_a?(File) ? body.pos : 0
       body_bytes = replayable_body_bytes(request)
       can_send_body_again = body.nil? || (settings.replays_rewindable_bodies? && (body.is_a?(IO::Memory) || body.is_a?(File)))
-      attempt = 0
+      attempt = 0_u32
       requires_new_connection = false
       loop do
         begin
@@ -524,8 +529,8 @@ module Amber::HTTP2
         rescue error : StreamRefusedError | UnusableConnectionError
           # An abandoned request is never sent again.
           raise error if abandonment && abandonment.abandoned?
-          attempt += 1
-          raise error if attempt > settings.max_retries
+          raise error if attempt >= settings.max_retries
+          attempt += 1_u32
           raise error if error.is_a?(StreamRefusedError) && body && body_bytes.nil?
           requires_new_connection = error.is_a?(UnusableConnectionError)
           Log.debug { "HTTP/2 client sends #{request.request_line_method} #{request.resource} again (#{attempt}): #{error.message}" }
