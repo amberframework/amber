@@ -5,22 +5,11 @@ module Amber::Router
     # Normalizes the path used for comparisons. A bad escape cannot match.
     def self.for_match(path : String) : String?
       if path.includes?('%')
-        path = decode(path, for_capture: false) || return nil
+        path = decode(path, for_capture: false) || return
       end
       return path unless path.includes?("/.") || path.starts_with?('.')
 
-      # Section 5.2.4. An empty component can itself be removed by "..".
-      list_of_segments = [] of String
-      path.split('/') do |segment|
-        next if segment == "."
-        if segment == ".."
-          list_of_segments.pop?
-        else
-          list_of_segments << segment
-        end
-      end
-      list_of_segments.reject!(&.empty?)
-      list_of_segments.join('/')
+      remove_dot_segments(path)
     end
 
     # Decodes data such as spaces in an already matched value. Keep
@@ -41,10 +30,10 @@ module Amber::Router
             next
           end
 
-          return nil if offset + 2 >= value.bytesize
+          return if offset + 2 >= value.bytesize
           digits = value.byte_slice(offset + 1, 2)
-          return nil unless hex_digit?(digits.byte_at(0)) && hex_digit?(digits.byte_at(1))
-          decoded = digits.to_u8?(16) || return nil
+          return unless hex_digit?(digits.byte_at(0)) && hex_digit?(digits.byte_at(1))
+          decoded = digits.to_u8?(16) || return
           character = decoded.unsafe_chr
           if character.ascii_alphanumeric? || "-._~".includes?(character)
             io.write_byte(decoded)
@@ -56,6 +45,33 @@ module Amber::Router
           offset += 3
         end
       end
+    end
+
+    # RFC 3986 section 5.2.4. Keep the separator with its segment so an
+    # empty segment can be removed independently and a root stays absolute.
+    private def self.remove_dot_segments(path : String) : String
+      list_of_output = [] of String
+      offset = 0_u32
+      size = path.bytesize.to_u32
+      while offset < size
+        boundary = offset + 1
+        while boundary < size && path.byte_at(boundary) != 0x2F_u8
+          boundary += 1
+        end
+        segment = path.byte_slice(offset, boundary - offset)
+        offset = boundary
+        case segment
+        when ".", ".."
+          # A leading relative dot segment consumes the following slash.
+          offset += 1 if offset < size
+        when "/.", "/.."
+          list_of_output.pop? if segment == "/.."
+          list_of_output << "/" if offset == size
+        else
+          list_of_output << segment
+        end
+      end
+      list_of_output.join
     end
 
     private def self.hex_digit?(byte : UInt8) : Bool

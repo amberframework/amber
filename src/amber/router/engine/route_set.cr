@@ -637,23 +637,29 @@ module Amber::Router
       offset
     end
 
-    private def add_route(path, payload : T, constraints : Hash(String, ParamConstraint)) : Nil
-      if path.includes?('(') || path.includes?(')')
-        paths = parse_subpaths path
-      else
-        paths = [path]
-      end
-
-      # Validate every optional expansion before publishing the first one.
+    private def add_route(path : String, payload : T, constraints : Hash(String, ParamConstraint), root : String = "") : Nil
+      paths = (path.includes?('(') || path.includes?(')')) ? parse_subpaths(path) : [path]
       list_of_paths = paths.map do |expanded_path|
-        RoutePath.for_match(expanded_path) || raise ArgumentError.new("Invalid percent escape in route path")
+        normalized = RoutePath.for_match(expanded_path) || raise ArgumentError.new("Invalid percent escape in route path")
+        if root.empty?
+          {expanded_path, normalized}
+        else
+          full_path = normalized.starts_with?('/') ? root + normalized : "#{root}/#{normalized}"
+          {full_path, full_path}
+        end
       end
-      paths.each_with_index do |expanded_path, index|
-        segments = split_path list_of_paths[index]
+      list_of_paths.each do |expanded_path, normalized|
+        segments = split_path(normalized)
         list_of_terminals_at_node = add(segments, payload, expanded_path, constraints, @insert_count)
         remember_shared_terminals(list_of_terminals_at_node) if list_of_terminals_at_node.size > 1
         @insert_count += 1
       end
+    end
+
+    # :nodoc:
+    # Adds an HTTP route with a fixed verb outside the normalized resource.
+    def add_under_verb(verb : String, resource : String, payload : T, constraints : Hash(String, ParamConstraint)) : Nil
+      add_route(resource, payload, constraints, verb)
     end
 
     # Add a route to the tree. *constraints* maps a parameter name (String or
