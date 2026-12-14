@@ -137,6 +137,8 @@ module Amber::Router::Parsers
       @pending_utf8 = Bytes.empty
       @source_finished = false
 
+      # Reads bounded raw bytes from *io* and retains *form_decoder* across
+      # reads so a character can span several input chunks.
       def initialize(@io : BoundedIO, @form_decoder : Mica::Encoding::Decoder)
       end
 

@@ -214,6 +214,90 @@ describe Amber::Router::Parsers::FormData do
         end
       end
     end
+
+    # WHATWG Encoding §6 expands an invalid Shift_JIS byte into three UTF-8 bytes.
+    context "at the boundary: decoded form bytes after replacement" do
+      it "admits a 62-byte body that expands to exactly 64 bytes" do
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+        prefix = "x" * 59_u8
+        raw = "a=#{prefix}".to_slice + Bytes[0xFF]
+        raw.size.should eq 62
+        request = HTTP::Request.new("POST", "/", headers, raw)
+        request.param_budget = budget_for(limits_with(&.max_form_body_bytes = 64))
+
+        request.param_budget.param_count.should eq 0
+        request.form_params["a"]?.should eq "#{prefix}�"
+        request.param_budget.param_count.should eq 1
+        request.form_params["a"]?.should eq "#{prefix}�"
+        request.param_budget.param_count.should eq 1
+      end
+    end
+
+    context "just past the boundary: decoded form bytes after replacement" do
+      it "refuses decoded byte 65 before admitting a pair from 63 raw bytes" do
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+        raw = "a=#{"x" * 60_u8}".to_slice + Bytes[0xFF]
+        raw.size.should eq 63
+        request = HTTP::Request.new("POST", "/", headers, raw)
+        request.param_budget = budget_for(limits_with(&.max_form_body_bytes = 64))
+
+        request.param_budget.param_count.should eq 0
+        error = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.form_params }
+        error.limit_name.should eq "max_form_body_bytes"
+        error.status_code.should eq 400
+        error.message.should eq "Request parameters exceed the max_form_body_bytes limit of 64."
+        request.param_budget.param_count.should eq 0
+      end
+    end
+
+    context "at the boundary: one Shift_JIS byte per read" do
+      it "reads again after a lead byte produces no text and keeps the next field" do
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+        raw = "a=".to_slice + Bytes[0x82, 0xA0] + "&b=ok".to_slice
+        source = IO::Memory.new(raw)
+        request = HTTP::Request.new("PUT", "/", headers, TrickleIO.new(source, 1))
+
+        source.pos.should eq 0
+        request.param_budget.param_count.should eq 0
+        request.form_params["a"]?.should eq "あ"
+        source.pos.should eq raw.size
+        request.param_budget.param_count.should eq 2
+        request.form_params["b"]?.should eq "ok"
+        request.form_params["a"]?.should eq "あ"
+        request.param_budget.param_count.should eq 2
+      end
+
+      it "flushes an isolated final lead byte exactly once at EOF" do
+        headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+        raw = "a=".to_slice + Bytes[0x82]
+        source = IO::Memory.new(raw)
+        request = HTTP::Request.new("PUT", "/", headers, TrickleIO.new(source, 1))
+
+        source.pos.should eq 0
+        request.param_budget.param_count.should eq 0
+        request.form_params["a"]?.should eq "�"
+        source.pos.should eq raw.size
+        request.param_budget.param_count.should eq 1
+        request.form_params["a"]?.should eq "�"
+        request.param_budget.param_count.should eq 1
+      end
+    end
+
+    it "keeps the original bytes and cached fields after inspecting a method override" do
+      headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded; charset=Shift_JIS"}
+      raw = "a=".to_slice + Bytes[0xFF] + "&_method=PATCH".to_slice
+      request = HTTP::Request.new("POST", "/", headers, raw)
+
+      request.param_budget.param_count.should eq 0
+      request.method.should eq "PATCH"
+      request.param_budget.param_count.should eq 2
+      restored = request.body || fail "Expected the original form body after method inspection"
+      restored.pos.should eq 0
+      restored.gets_to_end.to_slice.should eq raw
+      request.form_params["a"]?.should eq "�"
+      request.form_params["_method"]?.should eq "PATCH"
+      request.param_budget.param_count.should eq 2
+    end
   end
 end
 
