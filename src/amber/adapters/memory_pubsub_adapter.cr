@@ -140,16 +140,18 @@ module Amber::Adapters
       end
     end
 
-    # Closes the adapter and cleans up any resources.
+    # Closes the adapter, removing every listener and retiring Amber's
+    # channel registrations.
     def close : Nil
-      unsubscribe_all
+      remove_all_channel_listeners
     end
 
     # Clears all subscriptions.
     #
     # This is mainly useful for testing or when shutting down the adapter.
+    # Amber's channel registrations are retired with the listeners.
     def clear_all_subscriptions : Nil
-      unsubscribe_all
+      remove_all_channel_listeners
     end
 
     # Returns statistics about the current state of the adapter.

@@ -36,7 +36,7 @@ module Amber
           end
           adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "duplicate" }
           trace.should eq ["original"]
-          adapter.unsubscribe("chat")
+          adapter.remove_channel_listeners("chat")
           adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "replacement" }
           trace.should eq ["original", "replacement"]
         end
@@ -46,7 +46,7 @@ module Amber
           trace = [] of String
           failure = expect_raises(IO::Error) do
             adapter.register_channel_once(Amber::WebSockets::Channel, "chat") do |pending|
-              adapter.unsubscribe_all
+              adapter.remove_all_channel_listeners
               pending.active?.should be_false
               adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "replacement" }
               pending.active?.should be_false
@@ -55,7 +55,7 @@ module Amber
           failure.message.should eq "WebSocket listener installation retired for chat"
           adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "duplicate" }
           trace.should eq ["replacement"]
-          adapter.unsubscribe_all
+          adapter.remove_all_channel_listeners
           adapter.register_channel_once(Amber::WebSockets::Channel, "chat") { trace << "retry" }
           trace.should eq ["replacement", "retry"]
         end

@@ -89,7 +89,7 @@ describe Amber::Adapters::MemoryPubSubAdapter do
     end
   end
 
-  describe "#unsubscribe" do
+  describe "#remove_channel_listeners" do
     context "at the boundary: removing the only listener for a declared path" do
       it "allows the same channel to install exactly one replacement" do
         adapter = Amber::Adapters::MemoryPubSubAdapter.new
@@ -97,7 +97,7 @@ describe Amber::Adapters::MemoryPubSubAdapter do
           adapter.install_channel_listener("room", registration) { |_, _| nil }
         end
         adapter.subscriber_count("room").should eq 1_u8
-        adapter.unsubscribe("room")
+        adapter.remove_channel_listeners("room")
         adapter.subscriber_count("room").should eq 0_u8
         2_u8.times do
           adapter.register_channel_once(Amber::WebSockets::Channel, "room") do |registration|
@@ -112,7 +112,7 @@ describe Amber::Adapters::MemoryPubSubAdapter do
       it "preserves the other registration and reports a failed installation" do
         adapter = Amber::Adapters::MemoryPubSubAdapter.new
         adapter.subscribe("other") { |_, _| nil }
-        adapter.unsubscribe("room")
+        adapter.remove_channel_listeners("room")
         error = expect_raises(IO::Error) do
           adapter.register_channel_once(Amber::WebSockets::Channel, "room") { raise IO::Error.new("room refused") }
         end
@@ -120,6 +120,59 @@ describe Amber::Adapters::MemoryPubSubAdapter do
         adapter.subscriber_count("room").should eq 0_u8
         adapter.subscriber_count("other").should eq 1_u8
       end
+    end
+  end
+
+  describe "#remove_all_channel_listeners" do
+    context "at the boundary: clearing every registered path" do
+      it "allows each listener to return once" do
+        adapter = Amber::Adapters::MemoryPubSubAdapter.new
+        {"room", "inbox"}.each do |path|
+          adapter.register_channel_once(Amber::WebSockets::Channel, path) do |registration|
+            adapter.install_channel_listener(path, registration) { |_, _| nil }
+          end
+          adapter.subscriber_count(path).should eq 1_u8
+        end
+        adapter.remove_all_channel_listeners
+        adapter.active_topics.should be_empty
+        {"room", "inbox"}.each do |path|
+          adapter.register_channel_once(Amber::WebSockets::Channel, path) do |registration|
+            adapter.install_channel_listener(path, registration) { |_, _| nil }
+          end
+          adapter.subscriber_count(path).should eq 1_u8
+        end
+      end
+    end
+
+    context "just past the boundary: clearing an already empty adapter" do
+      it "preserves the next installer failure and allows a retry" do
+        adapter = Amber::Adapters::MemoryPubSubAdapter.new
+        adapter.remove_all_channel_listeners
+        error = expect_raises(IO::Error) do
+          adapter.register_channel_once(Amber::WebSockets::Channel, "room") { raise IO::Error.new("install interrupted") }
+        end
+        error.message.should eq "install interrupted"
+        adapter.active_topics.should be_empty
+        adapter.register_channel_once(Amber::WebSockets::Channel, "room") do |registration|
+          adapter.install_channel_listener("room", registration) { |_, _| nil }
+        end
+        adapter.subscriber_count("room").should eq 1_u8
+      end
+    end
+  end
+
+  describe "#unsubscribe" do
+    it "removes the backend listeners only, so Amber's registration for the path stays in place" do
+      adapter = Amber::Adapters::MemoryPubSubAdapter.new
+      list_of_installs = [] of String
+      adapter.register_channel_once(Amber::WebSockets::Channel, "room") do |registration|
+        list_of_installs << "first"
+        adapter.install_channel_listener("room", registration) { |_, _| nil }
+      end
+      adapter.unsubscribe("room")
+      adapter.subscriber_count("room").should eq 0_u8
+      adapter.register_channel_once(Amber::WebSockets::Channel, "room") { list_of_installs << "second" }
+      list_of_installs.should eq ["first"]
     end
 
     it "removes all subscribers from a topic" do
@@ -259,42 +312,6 @@ describe Amber::Adapters::MemoryPubSubAdapter do
   end
 
   describe "#unsubscribe_all" do
-    context "at the boundary: clearing every registered path" do
-      it "allows each listener to return once" do
-        adapter = Amber::Adapters::MemoryPubSubAdapter.new
-        {"room", "inbox"}.each do |path|
-          adapter.register_channel_once(Amber::WebSockets::Channel, path) do |registration|
-            adapter.install_channel_listener(path, registration) { |_, _| nil }
-          end
-          adapter.subscriber_count(path).should eq 1_u8
-        end
-        adapter.unsubscribe_all
-        adapter.active_topics.should be_empty
-        {"room", "inbox"}.each do |path|
-          adapter.register_channel_once(Amber::WebSockets::Channel, path) do |registration|
-            adapter.install_channel_listener(path, registration) { |_, _| nil }
-          end
-          adapter.subscriber_count(path).should eq 1_u8
-        end
-      end
-    end
-
-    context "just past the boundary: clearing an already empty adapter" do
-      it "preserves the next installer failure and allows a retry" do
-        adapter = Amber::Adapters::MemoryPubSubAdapter.new
-        adapter.unsubscribe_all
-        error = expect_raises(IO::Error) do
-          adapter.register_channel_once(Amber::WebSockets::Channel, "room") { raise IO::Error.new("install interrupted") }
-        end
-        error.message.should eq "install interrupted"
-        adapter.active_topics.should be_empty
-        adapter.register_channel_once(Amber::WebSockets::Channel, "room") do |registration|
-          adapter.install_channel_listener("room", registration) { |_, _| nil }
-        end
-        adapter.subscriber_count("room").should eq 1_u8
-      end
-    end
-
     it "removes all subscriptions" do
       adapter = Amber::Adapters::MemoryPubSubAdapter.new
 

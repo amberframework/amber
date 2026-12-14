@@ -119,7 +119,7 @@ module Amber::WebSockets
 
     # Removes every remaining path.
     def close : Nil
-      unsubscribe_all
+      remove_all_channel_listeners
     end
   end
 
@@ -144,7 +144,7 @@ module Amber::WebSockets
     def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
       @attempts += 1_u8
       if attempts == 1_u8
-        clears_all? ? unsubscribe_all : unsubscribe(topic)
+        clears_all? ? remove_all_channel_listeners : remove_channel_listeners(topic)
       end
       super(topic, &block)
     end
@@ -159,7 +159,7 @@ module Amber::WebSockets
       storage.install_channel_listener(path, registration, &listener)
       return unless @first
       @first = false
-      unsubscribe(path)
+      remove_channel_listeners(path)
       register_channel_once(ReliabilityChannel, path) do |replacement|
         install_channel_listener(path, replacement) do |sender_id, message|
           ReliabilityChannel.on_message(path, sender_id, message) if replacement.active?
@@ -183,7 +183,7 @@ module Amber::WebSockets
         raise secondary
       end
       raise original unless retires?
-      unsubscribe(path)
+      remove_channel_listeners(path)
     end
   end
 
@@ -205,8 +205,8 @@ module Amber::WebSockets
     end
   end
 
-  # Satisfies the abstract contract with an unrestricted removal parameter
-  # and no declared return types, as application adapters may.
+  # Satisfies the abstract contract with an unrestricted removal parameter,
+  # as application adapters may.
   class UnrestrictedRemovalAdapter < Amber::Adapters::PubSubAdapter
     getter storage = InlineDeliveryAdapter.new
     getter list_of_removed_paths = [] of String?
@@ -222,20 +222,20 @@ module Amber::WebSockets
     end
 
     # Records every removal, including a nil path the backend ignores.
-    def unsubscribe(topic)
+    def unsubscribe(topic) : Nil
       list_of_removed_paths << topic
       storage.unsubscribe(topic) if topic.is_a?(String)
     end
 
     # Removes every remaining path.
-    def unsubscribe_all
+    def unsubscribe_all : Nil
       list_of_removed_paths << "*"
       storage.unsubscribe_all
     end
 
     # Removes every remaining path.
     def close : Nil
-      unsubscribe_all
+      remove_all_channel_listeners
     end
   end
 
@@ -249,7 +249,7 @@ module Amber::WebSockets
     def subscribe(topic : String, &block : (String, JSON::Any) -> Nil) : Nil
       if topic == "ws_chat" && !@retired
         @retired = true
-        unsubscribe(topic)
+        remove_channel_listeners(topic)
         if replaces?
           register_channel_once(ReliabilityChannel, topic) do |replacement|
             install_channel_listener(topic, replacement) { |sender, _| list_of_calls << "replacement #{sender}" }
@@ -565,7 +565,7 @@ module Amber
               adapter.register_channel_once(binding, "room") do |pending|
                 pending.active?.should be_false
                 adapter.storage.subscriber_count("room").should eq 0_u8
-                adapter.unsubscribe("room")
+                adapter.remove_channel_listeners("room")
                 pending.active?.should be_false
                 adapter.attempts.should eq 0_u8
                 adapter.storage.subscriber_count("room").should eq 0_u8
@@ -596,7 +596,7 @@ module Amber
             adapter.storage.subscriber_count("room").should eq 1_u8
             adapter.publish("room", "id", payload)
             calls.should eq(replaces ? ["replacement"] : ["retry"])
-            adapter.unsubscribe_all
+            adapter.remove_all_channel_listeners
             adapter.storage.active_topics.should be_empty
           end
         end
@@ -623,7 +623,7 @@ module Amber
             adapter.publish("room", "id", payload)
             adapter.publish("other", "id", payload)
             calls.should eq ["retry", "other"]
-            adapter.unsubscribe_all
+            adapter.remove_all_channel_listeners
             adapter.storage.active_topics.should be_empty
           end
         end
@@ -744,7 +744,7 @@ module Amber
             socket.on_text_bytes(message)
             adapter.subscriber_count("ws_chat").should eq 1_u8
             socket.list_of_events.should eq ["ws_chat"]
-            adapter.unsubscribe("ws_chat")
+            adapter.remove_channel_listeners("ws_chat")
             adapter.subscriber_count("ws_chat").should eq 0_u8
             socket.on_text_bytes(message)
             adapter.subscriber_count("ws_chat").should eq 1_u8
@@ -824,12 +824,12 @@ module Amber
             socket.on_text_bytes(token)
             adapter.storage.subscriber_count("ws_retry").should eq 1_u8
             socket.list_of_events.should eq [payload]
-            adapter.unsubscribe("ws_retry")
+            adapter.remove_channel_listeners("ws_retry")
             adapter.storage.subscriber_count("ws_retry").should eq 0_u8
             socket.on_text_bytes(token)
             adapter.storage.subscriber_count("ws_retry").should eq 1_u8
             socket.list_of_events.should eq [payload, payload]
-            adapter.unsubscribe_all
+            adapter.remove_all_channel_listeners
             adapter.storage.subscriber_count("ws_retry").should eq 0_u8
             socket.on_text_bytes(token)
             adapter.storage.subscriber_count("ws_retry").should eq 1_u8
@@ -932,7 +932,7 @@ module Amber
               socket.list_of_events.should eq ["ws_chat"]
               socket.on_text_bytes(chat)
               adapter.subscriber_count("ws_chat").should eq 1_u8
-              removes_all ? adapter.unsubscribe_all : adapter.unsubscribe("ws_chat")
+              removes_all ? adapter.remove_all_channel_listeners : adapter.remove_channel_listeners("ws_chat")
               adapter.subscriber_count("ws_chat").should eq 0_u8
               socket.subscribed_to_topic?("ws_chat:1").should be_true
               adapter.deliver
@@ -995,14 +995,14 @@ module Amber
             socket.on_text_bytes(chat)
             socket.on_text_bytes(direct)
             adapter.subscriber_count("ws_chat").should eq 1_u8
-            adapter.unsubscribe("ws_chat")
+            adapter.remove_channel_listeners("ws_chat")
             adapter.subscriber_count("ws_chat").should eq 0_u8
             adapter.subscriber_count("ws_dm").should eq 1_u8
             socket.on_text_bytes(chat)
             socket.on_text_bytes(direct)
             adapter.subscriber_count("ws_chat").should eq 1_u8
             adapter.subscriber_count("ws_dm").should eq 1_u8
-            adapter.unsubscribe_all
+            adapter.remove_all_channel_listeners
             adapter.subscriber_count("ws_chat").should eq 0_u8
             adapter.subscriber_count("ws_dm").should eq 0_u8
             socket.on_text_bytes(direct)
@@ -1102,7 +1102,7 @@ module Amber
               socket.on_text_bytes(chat)
               socket.list_of_events.should eq ["ws_chat"]
               adapter.storage.subscriber_count("ws_chat").should eq 1_u8
-              removes_all ? adapter.unsubscribe_all : adapter.unsubscribe("ws_chat")
+              removes_all ? adapter.remove_all_channel_listeners : adapter.remove_channel_listeners("ws_chat")
               adapter.list_of_removed_paths.should eq [removes_all ? "*" : "ws_chat"]
               adapter.storage.subscriber_count("ws_chat").should eq 0_u8
               socket.on_text_bytes(chat)
@@ -1112,29 +1112,6 @@ module Amber
               server.adapter_based_pubsub = previous
               socket.disconnect!
             end
-          end
-        end
-
-        it "passes a nil path to the original removal and keeps every registration" do
-          server = Amber::Server.instance
-          previous = server.adapter_based_pubsub
-          adapter = Amber::WebSockets::UnrestrictedRemovalAdapter.new
-          socket = Amber::WebSockets::ReliabilitySocket.new(HTTP::WebSocket.new(IO::Memory.new), create_context(HTTP::Request.new("GET", "/")))
-          WebSockets::ClientSockets.add_client_socket(socket)
-          begin
-            server.adapter_based_pubsub = adapter
-            socket.on_text_bytes(%({"event":"join","topic":"ws_chat:1"}).to_slice)
-            chat = %({"event":"message","topic":"ws_chat:1"}).to_slice
-            socket.on_text_bytes(chat)
-            adapter.unsubscribe(nil)
-            adapter.list_of_removed_paths.should eq [nil] of String?
-            adapter.storage.subscriber_count("ws_chat").should eq 1_u8
-            socket.on_text_bytes(chat)
-            adapter.storage.subscriber_count("ws_chat").should eq 1_u8
-            socket.list_of_events.should eq ["ws_chat", "ws_chat"]
-          ensure
-            server.adapter_based_pubsub = previous
-            socket.disconnect!
           end
         end
       end
@@ -1161,7 +1138,7 @@ module Amber
                 adapter.storage.subscriber_count("ws_chat").should eq 1_u8
                 adapter.storage.subscriber_count("ws_dm").should eq 1_u8
                 failure = expect_raises(IO::Error) do
-                  removes_all ? adapter.unsubscribe_all : adapter.unsubscribe("ws_chat")
+                  removes_all ? adapter.remove_all_channel_listeners : adapter.remove_channel_listeners("ws_chat")
                 end
                 failure.should be adapter.failure
                 failure.message.should eq "backend removal failed"

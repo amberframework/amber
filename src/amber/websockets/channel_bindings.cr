@@ -26,7 +26,7 @@ module Amber::WebSockets
       end
 
       # Refuses reentrant removal before any backend or registry mutation.
-      # collar: none, both adapter removal wrappers call this under the lock (reliability_spec.cr)
+      # collar: none, both PubSubAdapter removal methods call this under the lock (reliability_spec.cr)
       def check_removal(path : String) : Nil
         if @requires_atomic_install && !active? && @rollback.nil?
           raise IO::Error.new("Cannot remove #{path} during atomic WebSocket listener installation")
@@ -61,7 +61,7 @@ module Amber::WebSockets
       end
 
       # Transitions under the owning adapter's registration lock.
-      # collar: none, register_channel_once and removal wrappers own activation and retirement (reliability_spec.cr)
+      # collar: none, register_channel_once and the PubSubAdapter removal methods own activation and retirement (reliability_spec.cr)
       def active=(value : Bool) : Bool
         @retired = true unless value
         @active.set(value)
@@ -69,7 +69,7 @@ module Amber::WebSockets
     end
 
     @channel_bindings = Hash(Tuple(Channel.class, String), Registration).new
-    # A custom unsubscribe_all can delegate to unsubscribe for each path.
+    # Reentrant: an adapter's own code may remove listeners while it installs one.
     @binding_lock = Mutex.new(:reentrant)
 
     # Reserve before calling the backend. Other fibers wait on the lock.
@@ -102,8 +102,8 @@ module Amber::WebSockets
 
     # Removal and installation acquire the binding lock before the
     # adapter's subscriber lock. Preserve other paths on a single removal.
-    # collar: none, the generated unsubscribe wrapper is exercised before and after backend removal in reliability_spec.cr
-    protected def remove_channel_listeners(path : String, & : ->) : Nil
+    # collar: none, PubSubAdapter#remove_channel_listeners runs the backend removal inside it (reliability_spec.cr)
+    protected def retire_channel_registrations(path : String, & : ->) : Nil
       @binding_lock.synchronize do
         @channel_bindings.each do |key, registration|
           registration.check_removal(path) if key[1] == path
@@ -121,8 +121,8 @@ module Amber::WebSockets
     end
 
     # Retires every callback even when the adapter removed only some of them.
-    # collar: none, the generated unsubscribe_all wrapper is exercised on both failure paths in reliability_spec.cr
-    protected def remove_all_channel_listeners(& : ->) : Nil
+    # collar: none, PubSubAdapter#remove_all_channel_listeners runs the backend removal inside it (reliability_spec.cr)
+    protected def retire_all_channel_registrations(& : ->) : Nil
       @binding_lock.synchronize do
         @channel_bindings.each { |key, registration| registration.check_removal(key[1]) }
         begin
@@ -140,71 +140,20 @@ end
 abstract class Amber::Adapters::PubSubAdapter
   include Amber::WebSockets::ChannelBindings
 
-  # Preserve the existing abstract interface. Intercept each implementation
-  # once, including adapters compiled in application code. Inherited methods
-  # use their defining class's wrapper. As with Amber::Contract, previous_def
-  # invokes the original body with its regular receiver and arguments.
-  macro finished
-    {% for adapter in @type.all_subclasses %}
-      {% topic_removals = adapter.methods.select { |method| method.name == "unsubscribe" && !method.abstract? } %}
-      {% all_removals = adapter.methods.select { |method| method.name == "unsubscribe_all" && !method.abstract? } %}
-      # A shape the wrapper cannot repeat exactly would skip the retirement
-      # or break previous_def, so it stops the build with the supported shape.
-      {% for removal in topic_removals %}
-        {% if removal.args.size != 1 || removal.splat_index || removal.double_splat || removal.block_arg || removal.accepts_block? || !removal.free_vars.empty? %}
-          {% removal.raise "Amber::Adapters::PubSubAdapter: #{adapter}#unsubscribe must take exactly one positional parameter (no splat, double splat, extra parameter, block or forall) so Amber can retire channel registrations when it runs" %}
-        {% end %}
-      {% end %}
-      {% for removal in all_removals %}
-        {% if !removal.args.empty? || removal.double_splat || removal.block_arg || removal.accepts_block? %}
-          {% removal.raise "Amber::Adapters::PubSubAdapter: #{adapter}#unsubscribe_all must take no parameters (no splat, double splat, block or defaulted parameter) so Amber can retire channel registrations when it runs" %}
-        {% end %}
-      {% end %}
-      # previous_def cannot reach a removal method an included module
-      # provides. Walking the ancestors in lookup order, each module removal
-      # method needs a method with the same parameter restrictions in the
-      # adapter or in a class before that module; otherwise the build stops.
-      {% for removal_name in ["unsubscribe", "unsubscribe_all"] %}
-        {% list_of_wrapped_signatures = adapter.methods.select { |method| method.name == removal_name && !method.abstract? }.map { |method| method.args.map(&.restriction).stringify } %}
-        {% for ancestor in adapter.ancestors %}
-          {% for method in ancestor.methods.select { |candidate| candidate.name == removal_name && !candidate.abstract? } %}
-            {% signature = method.args.map(&.restriction).stringify %}
-            {% if !ancestor.module? %}
-              {% list_of_wrapped_signatures << signature %}
-            {% elsif !list_of_wrapped_signatures.includes?(signature) %}
-              {% method.raise "Amber::Adapters::PubSubAdapter: #{adapter}##{removal_name.id} comes from the included module #{ancestor}; define #{removal_name.id} with the same parameters in #{adapter} itself (it may call super) so Amber can retire channel registrations when it runs" %}
-            {% end %}
-          {% end %}
-        {% end %}
-      {% end %}
-      {% removes_all = !all_removals.empty? %}
-      {% if !topic_removals.empty? || removes_all %}
-        # Keeps the adapter's original removal operation and invalidates
-        # matching channel registrations in the same critical section.
-        class ::{{ adapter }}
-          {% for removal in topic_removals %}
-            {% parameter = removal.args.first %}
-            # Removes the listeners and registration keys for one path. The
-            # parameter repeats the original's name, restriction and default
-            # so previous_def resolves to that exact overload.
-            def unsubscribe({{ parameter }}) : Nil
-              %path = {{ parameter.internal_name }}
-              if %path.is_a?(String)
-                remove_channel_listeners(%path) { previous_def({{ parameter.internal_name }}) }
-              else
-                previous_def({{ parameter.internal_name }})
-              end
-            end
-          {% end %}
-          {% if removes_all %}
-            # Removes all listeners and registration keys together.
-            def unsubscribe_all : Nil
-              remove_all_channel_listeners { previous_def }
-            end
-          {% end %}
-        end
-      {% end %}
-    {% end %}
+  # Removes the listeners for *path* and retires every channel registration
+  # for it, so the next join installs one fresh listener. Amber calls this
+  # instead of `#unsubscribe`, which removes the backend listeners only. When
+  # `#unsubscribe` raises, the registrations are retired anyway and the error
+  # propagates.
+  def remove_channel_listeners(path : String) : Nil
+    retire_channel_registrations(path) { unsubscribe(path) }
+  end
+
+  # Removes every listener and retires every channel registration, as
+  # `#remove_channel_listeners` does for one path. Amber calls this instead of
+  # `#unsubscribe_all`, which removes the backend listeners only.
+  def remove_all_channel_listeners : Nil
+    retire_all_channel_registrations { unsubscribe_all }
   end
 
   # Installs one application channel callback. Custom adapters must make
