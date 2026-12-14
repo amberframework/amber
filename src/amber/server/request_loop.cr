@@ -313,16 +313,12 @@ module Amber
             when IO::Stapled
               io = io.@writer
             else
-              # IO::Buffered#close flushes again when @out_count is positive.
-              # Clear only the failed writer's pending length. The typed field
-              # address is used immediately and never leaves this operation.
-              if io.is_a?(IO::Buffered)
-                pending : Pointer(Int32) = pointerof(io.@out_count)
-                pending.value = 0
-              end
               socket = TCPSocketUnder.find(io)
               if socket.is_a?(::Socket)
-                pointerof(socket.@out_count).value = 0
+                # IO::Buffered#close flushes a positive count again. Access
+                # the concrete socket's Int32 field only at terminal failure.
+                pending : Pointer(Int32) = pointerof(socket.@out_count)
+                pending.value = 0
                 socket.close_write
               end
               return
