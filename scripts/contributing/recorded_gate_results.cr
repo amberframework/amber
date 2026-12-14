@@ -28,17 +28,17 @@ module Contributing
       end
     end
 
-    getter pull_request_number : Int32
+    getter pull_request_number : UInt32
     getter head_sha : String
     getter event_action : String
     getter statuses : Array(RecordedStatus)
 
-    def initialize(@pull_request_number : Int32, @head_sha : String, @event_action : String, @statuses : Array(RecordedStatus))
+    def initialize(@pull_request_number : UInt32, @head_sha : String, @event_action : String, @statuses : Array(RecordedStatus))
     end
 
     # Returns the record of *list_of_results* for pull request
     # *pull_request_number* at *head_sha*, started by *event_action*.
-    def self.from_results(pull_request_number : Int32, head_sha : String, event_action : String, list_of_results : Array(GateResult)) : RecordedGateResults
+    def self.from_results(pull_request_number : UInt32, head_sha : String, event_action : String, list_of_results : Array(GateResult)) : RecordedGateResults
       list_of_statuses = list_of_results.map do |result|
         RecordedStatus.new(result.context, result.state.to_api_state, result.status_description)
       end

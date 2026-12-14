@@ -330,6 +330,43 @@ module Amber::Router
   end
 
   describe HTTP::Request do
+    describe "#enforce_form_body_limit" do
+      it "routes the eleven-byte override as PUT" do
+        request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, "_method=PUT")
+        request.method.should eq "PUT"
+      end
+
+      context "at the boundary: a form override at the body limit" do
+        it "routes an empty body as POST and an exact 2000-byte form as PUT" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_form_body_bytes = 2_000
+          headers = HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}
+          HTTP::Request.new("POST", "/", headers, "").method.should eq "POST"
+          body = "_method=PUT&x=" + "a" * 1_986_u16
+          body.bytesize.should eq 2_000
+          request = HTTP::Request.new("POST", "/", headers, body)
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          request.method.should eq "PUT"
+          request.enforce_form_body_limit
+        end
+      end
+
+      context "just past the boundary: a form exceeds the body limit by one byte" do
+        it "skips the override and reports HTTP 400" do
+          limits = Amber::Configuration::ParamsConfig.new
+          limits.max_form_body_bytes = 2_000
+          body = "_method=PUT&x=" + "a" * 1_987_u16
+          body.bytesize.should eq 2_001
+          request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, body)
+          request.param_budget = Amber::Router::Parsers::ParamBudget.new(limits)
+          request.method.should eq "POST"
+          failure = expect_raises(Amber::Exceptions::ParameterLimitExceeded) { request.enforce_form_body_limit }
+          failure.status_code.should eq 400
+          failure.message.should eq "Request parameters exceed the max_form_body_bytes limit of 2000."
+        end
+      end
+    end
+
     headers = HTTP::Headers.new
 
     describe "#read_document_body" do
