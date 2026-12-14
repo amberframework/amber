@@ -146,8 +146,21 @@ abstract class Amber::Adapters::PubSubAdapter
   # invokes the original body with its regular receiver and arguments.
   macro finished
     {% for adapter in @type.all_subclasses %}
-      {% topic_removals = adapter.methods.select { |method| method.name == "unsubscribe" && method.args.size == 1 && !method.abstract? } %}
-      {% removes_all = adapter.methods.any? { |method| method.name == "unsubscribe_all" && method.args.empty? && !method.abstract? } %}
+      {% topic_removals = adapter.methods.select { |method| method.name == "unsubscribe" && !method.abstract? } %}
+      {% all_removals = adapter.methods.select { |method| method.name == "unsubscribe_all" && !method.abstract? } %}
+      # A shape the wrapper cannot repeat exactly would skip the retirement
+      # or break previous_def, so it stops the build with the supported shape.
+      {% for removal in topic_removals %}
+        {% if removal.args.size != 1 || removal.splat_index || removal.double_splat || removal.block_arg || removal.accepts_block? || !removal.free_vars.empty? %}
+          {% removal.raise "Amber::Adapters::PubSubAdapter: #{adapter}#unsubscribe must take exactly one positional parameter (no splat, double splat, extra parameter, block or forall) so Amber can retire channel registrations when it runs" %}
+        {% end %}
+      {% end %}
+      {% for removal in all_removals %}
+        {% if !removal.args.empty? || removal.double_splat || removal.block_arg || removal.accepts_block? %}
+          {% removal.raise "Amber::Adapters::PubSubAdapter: #{adapter}#unsubscribe_all must take no parameters (no splat, double splat, block or defaulted parameter) so Amber can retire channel registrations when it runs" %}
+        {% end %}
+      {% end %}
+      {% removes_all = !all_removals.empty? %}
       {% if !topic_removals.empty? || removes_all %}
         # Keeps the adapter's original removal operation and invalidates
         # matching channel registrations in the same critical section.
