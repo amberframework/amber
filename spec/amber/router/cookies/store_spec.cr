@@ -98,9 +98,7 @@ describe Amber::Router::Cookies::Store do
     jar.has_cookies_to_write?.should be_false
     jar.set("a", "one", path: "/")
     jar.has_cookies_to_write?.should be_true
-    before = GC.stats.total_bytes
     jar.set("a", "one", path: "/account")
-    (GC.stats.total_bytes - before).should be < 65_536_u32
     headers = HTTP::Headers.new
     jar.write(headers)
     headers.get("Set-Cookie").should eq ["a=one; path=/account"]

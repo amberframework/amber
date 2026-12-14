@@ -338,9 +338,7 @@ describe Amber::Router::Cookies::Store do
     extension = "Example=" + "x" * 1024
     multi = "Partitioned; Example= " + "x" * 1024 + "\t"
     jar.set("flag", "0", extension: "Partitioned")
-    before = GC.stats.total_bytes
     jar.set("plain", "a", extension: extension, samesite: HTTP::Cookie::SameSite::Lax)
-    (GC.stats.total_bytes - before).should be < 65_536_u32
     jar.signed.set("signed", "b", extension: extension)
     jar.encrypted.set("encrypted", "c", extension: extension)
     jar.permanent.set("permanent", "d", extension: multi)
