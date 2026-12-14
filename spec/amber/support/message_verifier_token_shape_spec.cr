@@ -11,6 +11,19 @@ module Amber::Support
       end
 
       context "at the boundary: an empty message" do
+        it "preserves the empty marker and both published token shapes" do
+          verifier = MessageVerifier.new(secret)
+          ordinary = ".--pIxcqtTXVSHYam0wIH63+FV2KUOxUVzJnx164SSFKv4="
+          bound = ".--OBdj6j0AoodAUV3vuASFdD2PkYwHPI8PSPeRjMASIzY="
+          verifier.generate("").should eq ordinary
+          verifier.generate("".to_slice).should eq ordinary
+          verifier.verify(ordinary).should eq ""
+          verifier.generate("", "example").should eq bound
+          verifier.generate("".to_slice, "example").should eq bound
+          verifier.verified(bound, "example").should eq ""
+          verifier.verified(bound, "other").should be_nil
+        end
+
         it "round trips empty text and bytes in both signing modes" do
           verifier = MessageVerifier.new(secret)
           verifier.verify(verifier.generate("")).should eq ""

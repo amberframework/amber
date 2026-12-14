@@ -19,8 +19,14 @@ module Amber::Router
     end
 
     # Runs the production cache path with deterministic candidate names.
-    def self.cached_upload_directory_for_spec(preferred : String, & : -> String) : String
-      cached_upload_directory(preferred) { yield }
+    def self.cached_upload_directory_for_spec(preferred : String, & : String? -> String) : String
+      # The candidate callback runs while UPLOAD_DIRECTORY_LOCK is held.
+      cached_upload_directory(preferred) { yield @@fallback_upload_directory }
+    end
+
+    # Reads the cached path between selections.
+    def self.upload_cache_for_spec : String?
+      UPLOAD_DIRECTORY_LOCK.synchronize { @@fallback_upload_directory }
     end
 
     # Restores the process cache even when an example raises.
@@ -69,13 +75,16 @@ module Amber::Router
           begin
             File.with_fresh_upload_cache_for_spec do
               attempts = 0_u8
-              selected = File.cached_upload_directory_for_spec(blocked) do
+              File.upload_cache_for_spec.should be_nil
+              selected = File.cached_upload_directory_for_spec(blocked) do |cached|
+                cached.should be_nil
                 attempts += 1_u8
                 Dir.exists?(tenth).should be_false
                 attempts == 10_u8 ? tenth : blocked
               end
               attempts.should eq 10_u8
               selected.should eq tenth
+              File.upload_cache_for_spec.should eq tenth
               (::File.info(selected).permissions.value & 0o077).should eq 0
               File.cached_upload_directory_for_spec(blocked) { fail "Expected reuse" }.should eq tenth
             end
@@ -89,18 +98,28 @@ module Amber::Router
       context "just past the boundary: no candidate is private" do
         it "fails after exactly ten attempts" do
           blocked = ::File.tempname("amber-unavailable")
+          recovered = ::File.tempname("amber-recovered")
           ::File.write(blocked, "occupied")
           begin
-            attempts = 0_u8
-            failure = expect_raises(IO::Error) do
-              File.upload_directory_for_spec(blocked) do
-                attempts += 1_u8
-                blocked
+            File.with_fresh_upload_cache_for_spec do
+              attempts = 0_u8
+              File.upload_cache_for_spec.should be_nil
+              failure = expect_raises(IO::Error) do
+                File.cached_upload_directory_for_spec(blocked) do |cached|
+                  cached.should be_nil
+                  attempts += 1_u8
+                  blocked
+                end
               end
+              failure.message.should eq "Could not create a private upload directory in #{Dir.tempdir}"
+              attempts.should eq 10_u8
+              File.upload_cache_for_spec.should be_nil
+              File.cached_upload_directory_for_spec(blocked) { recovered }.should eq recovered
+              File.upload_cache_for_spec.should eq recovered
+              File.cached_upload_directory_for_spec(blocked) { fail "Expected recovery" }.should eq recovered
             end
-            failure.message.should eq "Could not create a private upload directory in #{Dir.tempdir}"
-            attempts.should eq 10
           ensure
+            Dir.delete(recovered) if Dir.exists?(recovered)
             ::File.delete?(blocked)
           end
         end
