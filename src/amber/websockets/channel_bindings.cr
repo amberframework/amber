@@ -161,11 +161,20 @@ abstract class Amber::Adapters::PubSubAdapter
         {% end %}
       {% end %}
       # previous_def cannot reach a removal method an included module
-      # provides, so that adapter must define the method in its own body.
+      # provides. Walking the ancestors in lookup order, each module removal
+      # method needs a method with the same parameter restrictions in the
+      # adapter or in a class before that module; otherwise the build stops.
       {% for removal_name in ["unsubscribe", "unsubscribe_all"] %}
-        {% provider = adapter.ancestors.find { |ancestor| ancestor.methods.any? { |method| method.name == removal_name && !method.abstract? } } %}
-        {% if provider && provider.module? && !adapter.methods.any? { |method| method.name == removal_name && !method.abstract? } %}
-          {% provider.methods.find { |method| method.name == removal_name && !method.abstract? }.raise "Amber::Adapters::PubSubAdapter: #{adapter}##{removal_name.id} comes from the included module #{provider}; define #{removal_name.id} in #{adapter} itself (it may call super) so Amber can retire channel registrations when it runs" %}
+        {% list_of_wrapped_signatures = adapter.methods.select { |method| method.name == removal_name && !method.abstract? }.map { |method| method.args.map(&.restriction).stringify } %}
+        {% for ancestor in adapter.ancestors %}
+          {% for method in ancestor.methods.select { |candidate| candidate.name == removal_name && !candidate.abstract? } %}
+            {% signature = method.args.map(&.restriction).stringify %}
+            {% if !ancestor.module? %}
+              {% list_of_wrapped_signatures << signature %}
+            {% elsif !list_of_wrapped_signatures.includes?(signature) %}
+              {% method.raise "Amber::Adapters::PubSubAdapter: #{adapter}##{removal_name.id} comes from the included module #{ancestor}; define #{removal_name.id} with the same parameters in #{adapter} itself (it may call super) so Amber can retire channel registrations when it runs" %}
+            {% end %}
+          {% end %}
         {% end %}
       {% end %}
       {% removes_all = !all_removals.empty? %}
