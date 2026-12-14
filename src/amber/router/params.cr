@@ -139,35 +139,47 @@ module Amber::Router
       document = type.new(reader)
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless reader.kind.eof?
       document
-    rescue error : ArgumentError
-      raise error unless invalid_calendar_field?(type, body)
+    rescue error : ArgumentError | ::Time::Format::Error
+      raise error unless invalid_calendar_field?(type, ::JSON::PullParser.new(body))
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
-    rescue ::JSON::ParseException | ::Time::Format::Error
+    rescue ::JSON::ParseException
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
     end
 
     # A failed Time conversion raises the same exception class as arbitrary
     # application code. Confirm the failing field using the standard decoder
     # only on that exceptional path. Application converters own their errors.
-    private def invalid_calendar_field?(type : T.class, body : String) : Bool forall T
-      {% begin %}
-        {% fields = T.instance_vars.select { |field| field.type == Time && !field.annotation(::JSON::Field) } %}
-        {% unless fields.empty? %}
-          reader = ::JSON::PullParser.new(body)
-          reader.read_object do |key|
-            case key
-            when {{ fields.map(&.name.stringify).splat }}
-              begin
-                Time.new(reader)
-              rescue ArgumentError | Time::Format::Error
-                return true
-              end
-            else
-              reader.skip
-            end
-          end
+    private def invalid_calendar_field?(type : T.class, reader : ::JSON::PullParser) : Bool forall T
+      return false unless reader.kind.begin_object?
+      reader.read_object do |key|
+        {% for field in T.instance_vars %}
+          {% settings = field.annotation(::JSON::Field) %}
+          {% unless settings && (settings[:ignore] || settings[:ignore_deserialize] || settings[:converter]) %}
+            {% wire_key = (settings && settings[:key]) || field.name.stringify %}
+            {% for item_type in field.type.union_types %}
+              {% if item_type == Time %}
+                if key == {{ wire_key }} && reader.kind.string?
+                  begin
+                    Time.new(reader)
+                  rescue ArgumentError | Time::Format::Error
+                    return true
+                  end
+                  next
+                end
+              {% elsif item_type < ::JSON::Serializable %}
+                if key == {{ wire_key }} && reader.kind.begin_object?
+                  # Resolve the nested type through the owner so file-private
+                  # document types remain usable outside their declaring file.
+                  nested_type = typeof(type.new(reader).@{{ field.name }} || raise ArgumentError.new)
+                  return true if invalid_calendar_field?(nested_type, reader)
+                  next
+                end
+              {% end %}
+            {% end %}
+          {% end %}
         {% end %}
-      {% end %}
+        reader.skip
+      end
       false
     end
 
@@ -190,7 +202,7 @@ module Amber::Router
     # Returns nil, reading nothing, when the body's length is unknown or past
     # what Amber copies. Also returns nil for a body the parse rejects; the
     # request remembers the rejection, and routing and `params` raise it.
-    # collar: none, request_spec.cr covers absent multipart rejection and JSON body preservation before routing.
+    # collar: none, HTTP::Request#method calls this internal entry point. request_spec.cr checks JSON preservation and refusal.
     def override_in_form_body?(key : String) : String?
       is_multipart = content_type?(MULTIPART_FORM)
       return unless is_multipart || url_encoded_form?
@@ -198,27 +210,30 @@ module Amber::Router
         return parsed[key]?
       end
 
+      read_uncached_form_override(key, is_multipart)
+    end
+
+    # Only a confirmed form reaches the stream. Method selection leaves
+    # JSON available to both the field reader and the typed document reader.
+    # collar: none, request_method_keeps_body_spec.cr drives the form path through HTTP::Request#method.
+    private def read_uncached_form_override(key : String, is_multipart : Bool) : String?
       limits = @request.param_budget.limits
       longest_copy = is_multipart ? Math.min(limits.max_multipart_restore_bytes, limits.max_multipart_body_bytes) : limits.max_form_body_bytes.to_i64
       body_length = @request.known_body_length
       return unless body_length && body_length <= longest_copy
 
       copy_streaming_body(is_multipart, body_length)
-      # An absent body still reaches its parser. Retain the exact stream and
-      # position together only when there is a seekable body to restore.
-      checkpoint = @request.body.try do |stream|
-        return unless HTTP::Request.rewindable_body?(stream)
-        {stream, stream.pos}
-      end
+      body = @request.body
+      # Longer than it declared: the copy and the rest stay unread.
+      return if body && !HTTP::Request.rewindable_body?(body)
+
+      body_start = body.pos if body
       begin
         is_multipart ? parse_multipart_in_place[key]? : parse_form_in_place[key]?
       rescue Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError
         nil
       ensure
-        if checkpoint
-          stream, position = checkpoint
-          stream.pos = position
-        end
+        body.pos = body_start if body && body_start
       end
     end
 

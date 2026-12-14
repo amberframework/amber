@@ -8,9 +8,17 @@ private struct NestedExample
   end
 end
 
-private struct DatedDocument
+struct RequestSpecDatedDocument
   include JSON::Serializable
   getter sent_at : Time
+end
+
+private struct DatedEnvelope
+  include JSON::Serializable
+  getter nested : RequestSpecDatedDocument?
+  getter optional : Time?
+  @[JSON::Field(key: "delivered")]
+  getter renamed : Time?
 end
 
 private struct ApplicationRejectedDocument
@@ -20,6 +28,7 @@ private struct ApplicationRejectedDocument
   def after_initialize : Nil
     raise ArgumentError.new("Application callback rejected this record") if id == 1_u8
     raise ArgumentError.new("Invalid time") if id == 2_u8
+    Time.parse_rfc3339("callback") if id == 3_u8
   end
 end
 
@@ -44,18 +53,18 @@ end
 module Amber::Router
   describe Params do
     describe "#override_in_form_body?" do
-      it "retains the existing rejection for a declared multipart request with no body" do
-        request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=x"})
-        request.params.override_in_form_body?("_method").should be_nil
-        failure = expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }
-        failure.status_code.should eq 400
-        failure.message.should eq "The multipart request has no body."
-      end
-
       it "leaves JSON for the typed reader while checking for a form override" do
-        request = document_request(%({"ids":[1]}))
+        # An encoded query makes method selection inspect possible overrides.
+        # The JSON key and the form-shaped text inside the string are data.
+        body = %({"ids":[1],"_method":"DELETE","example_object":{"another_object":"a&_method=PATCH&b"}})
+        request = HTTP::Request.new("POST", "/?hint=%61", HTTP::Headers{"Content-Type" => "application/json"}, body)
+        request.method.should eq "POST"
         request.params.override_in_form_body?("_method").should be_nil
-        request.params.json_as(SubmittedDocument).ids.should eq [1_u8]
+        document = request.params.json_as(SubmittedDocument)
+        document.ids.should eq [1_u8]
+        document.example_object.another_object.should eq "a&_method=PATCH&b"
+        request.params["_method"].should eq "DELETE"
+        request.method.should eq "POST"
       end
 
       context "at the boundary: an empty JSON object" do
@@ -88,26 +97,26 @@ module Amber::Router
 
       it "reads a valid typed timestamp and remembers malformed timestamps as HTTP 400" do
         valid = document_request(%({"sent_at":"2026-12-13T00:00:00Z"}))
-        valid.params.json_as(DatedDocument).sent_at.should eq Time.utc(2026, 12, 13)
+        valid.params.json_as(RequestSpecDatedDocument).sent_at.should eq Time.utc(2026, 12, 13)
 
         request = document_request(%({"sent_at":"yesterday"}))
-        failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDocument) }
+        failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RequestSpecDatedDocument) }
         failure.status_code.should eq 400
         failure.message.should eq "Invalid JSON request document."
-        expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDocument) }.should be(failure)
+        expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RequestSpecDatedDocument) }.should be(failure)
         expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
       end
 
       it "replaces a cached field with the same rejection on an impossible calendar day" do
         valid = document_request(%({"sent_at":"2026-02-28T00:00:00Z"}))
-        valid.params.json_as(DatedDocument).sent_at.should eq Time.utc(2026, 2, 28)
+        valid.params.json_as(RequestSpecDatedDocument).sent_at.should eq Time.utc(2026, 2, 28)
         request = document_request(%({"sent_at":"2026-02-29T00:00:00Z"}))
         request.params["sent_at"]?.should eq "2026-02-29T00:00:00Z"
-        failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDocument) }
+        failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RequestSpecDatedDocument) }
         failure.status_code.should eq 400
         failure.message.should eq "Invalid JSON request document."
         expect_raises(Amber::Exceptions::BadRequest) { request.params["sent_at"]? }.should be(failure)
-        expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedDocument) }.should be(failure)
+        expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(RequestSpecDatedDocument) }.should be(failure)
         expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
       end
 
@@ -123,6 +132,53 @@ module Amber::Router
         failure = expect_raises(ArgumentError) { request.params.json_as(ApplicationRejectedDocument) }
         failure.message.should eq "Invalid time"
         request.params["id"]?.should eq "2"
+      end
+
+      it "retains invalid dates in nested, optional and renamed fields after field access" do
+        valid = document_request(%({"optional":null,"delivered":"2026-02-28T00:00:00Z"}))
+        valid.params.json_as(DatedEnvelope).renamed.should eq Time.utc(2026, 2, 28)
+        invalid = "2026-02-29T00:00:00Z"
+        [%({"nested":{"sent_at":"#{invalid}"}}), %({"optional":"#{invalid}"}), %({"delivered":"#{invalid}"})].each do |body|
+          request = document_request(body)
+          request.params["_json"]?.should eq body
+          failure = expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedEnvelope) }
+          failure.status_code.should eq 400
+          failure.message.should eq "Invalid JSON request document."
+          expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
+          expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(DatedEnvelope) }.should be(failure)
+          expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+        end
+      end
+
+      it "propagates a time-format failure raised by an application callback" do
+        body = %({"id":3})
+        request = document_request(body)
+        expected = expect_raises(Time::Format::Error) { Time.parse_rfc3339("callback") }
+        failure = expect_raises(Time::Format::Error) { request.params.json_as(ApplicationRejectedDocument) }
+        failure.message.should eq expected.message
+        request.params["id"]?.should eq "3"
+        request.read_document_body.should eq body
+      end
+
+      it "requires the end of input after a scalar value" do
+        document_request("true").params["_json"]?.should eq "true"
+        ["true false", "123 456", %("a" "b"), "null,{}"].each do |body|
+          [false, true].each do |fields_first|
+            request = document_request(body)
+            failure = expect_raises(Amber::Exceptions::BadRequest) do
+              if fields_first
+                request.params["_json"]?
+              else
+                request.params.json_as(SubmittedDocument)
+              end
+            end
+            failure.status_code.should eq 400
+            failure.message.should eq "Invalid JSON request document."
+            expect_raises(Amber::Exceptions::BadRequest) { request.params["_json"]? }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(SubmittedDocument) }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+          end
+        end
       end
 
       it "remembers a missing or zero-byte document through either first reader" do

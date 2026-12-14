@@ -12,7 +12,14 @@ module Amber::Router::Parsers
       reader = ::JSON::PullParser.new(body)
       if reader.kind.begin_object?
         fields = SubmittedFields.new(reader).values
+      elsif reader.kind.begin_array?
+        reader.skip
       else
+        # A top-level scalar can advance the pull reader to EOF while
+        # another lexical token remains. Check both boundaries.
+        lexer = ::JSON::Lexer.new(body)
+        lexer.next_token
+        raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless lexer.next_token.kind.eof?
         reader.skip
       end
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless reader.kind.eof?
@@ -35,7 +42,7 @@ module Amber::Router::Parsers
 
       # The pull parser and the projection builder need the same nesting
       # budget so a valid nested field survives conversion to text.
-      protected def on_unknown_json_attribute(pull : ::JSON::PullParser, key : String, key_location : Tuple(T, T)) : Nil forall T
+      protected def on_unknown_json_attribute(pull : ::JSON::PullParser, key : String, key_location : Tuple(Int64, Int64)) : Nil
         if pull.kind.string?
           values[key] = pull.read_string
         else
