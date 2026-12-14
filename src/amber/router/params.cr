@@ -127,18 +127,48 @@ module Amber::Router
         body = @request.read_document_body
         raise Amber::Exceptions::BadRequest.new("The JSON request body is empty.") if body.empty?
 
-        begin
-          raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless body.valid_encoding?
-          type.from_json(body)
-        rescue error : ArgumentError
-          # Time.local uses ArgumentError for impossible calendar components.
-          # Keep exceptions raised by application conversion code visible.
-          raise error unless error.message == "Invalid time"
-          raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
-        rescue ::JSON::ParseException | ::Time::Format::Error
-          raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
-        end
+        decode_document(type, body)
       end
+    end
+
+    # The standard typed reader can finish at a comma. Only EOF completes
+    # the request document, even after a valid first object.
+    private def decode_document(type : T.class, body : String) : T forall T
+      raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless body.valid_encoding?
+      reader = ::JSON::PullParser.new(body)
+      document = type.new(reader)
+      raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless reader.kind.eof?
+      document
+    rescue error : ArgumentError
+      raise error unless invalid_calendar_field?(type, body)
+      raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
+    rescue ::JSON::ParseException | ::Time::Format::Error
+      raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
+    end
+
+    # A failed Time conversion raises the same exception class as arbitrary
+    # application code. Confirm the failing field using the standard decoder
+    # only on that exceptional path. Application converters own their errors.
+    private def invalid_calendar_field?(type : T.class, body : String) : Bool forall T
+      {% begin %}
+        {% fields = T.instance_vars.select { |field| field.type == Time && !field.annotation(::JSON::Field) } %}
+        {% unless fields.empty? %}
+          reader = ::JSON::PullParser.new(body)
+          reader.read_object do |key|
+            case key
+            when {{ fields.map(&.name.stringify).splat }}
+              begin
+                Time.new(reader)
+              rescue ArgumentError | Time::Format::Error
+                return true
+              end
+            else
+              reader.skip
+            end
+          end
+        {% end %}
+      {% end %}
+      false
     end
 
     def json(key : Types::Key)
@@ -160,7 +190,7 @@ module Amber::Router
     # Returns nil, reading nothing, when the body's length is unknown or past
     # what Amber copies. Also returns nil for a body the parse rejects; the
     # request remembers the rejection, and routing and `params` raise it.
-    # collar: none, The override examples in request_spec.cr verify that JSON remains available to both readers.
+    # collar: none, request_spec.cr covers absent multipart rejection and JSON body preservation before routing.
     def override_in_form_body?(key : String) : String?
       is_multipart = content_type?(MULTIPART_FORM)
       return unless is_multipart || url_encoded_form?
@@ -174,17 +204,21 @@ module Amber::Router
       return unless body_length && body_length <= longest_copy
 
       copy_streaming_body(is_multipart, body_length)
-      # Keep the stream untouched when the request has no rewindable body.
-      return unless body = @request.body
-      return unless HTTP::Request.rewindable_body?(body)
-
-      body_start = body.pos
+      # An absent body still reaches its parser. Retain the exact stream and
+      # position together only when there is a seekable body to restore.
+      checkpoint = @request.body.try do |stream|
+        return unless HTTP::Request.rewindable_body?(stream)
+        {stream, stream.pos}
+      end
       begin
         is_multipart ? parse_multipart_in_place[key]? : parse_form_in_place[key]?
       rescue Amber::Exceptions::BadRequest | Amber::Schema::RequestParseError
         nil
       ensure
-        body.pos = body_start
+        if checkpoint
+          stream, position = checkpoint
+          stream.pos = position
+        end
       end
     end
 

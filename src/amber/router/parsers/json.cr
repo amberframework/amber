@@ -5,29 +5,46 @@ module Amber::Router::Parsers
     def self.parse(request : HTTP::Request) : Types::Params
       json_params = Types::Params.new
 
-      return json_params unless request.body
+      return json_params unless request.body || request.headers["Content-Type"]?
       body = request.read_document_body
-      return json_params if body.empty?
+      raise Amber::Exceptions::BadRequest.new("The JSON request body is empty.") if body.empty?
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless body.valid_encoding?
-      return json_params unless parsed = ::JSON.parse body
+      reader = ::JSON::PullParser.new(body)
+      if reader.kind.begin_object?
+        fields = SubmittedFields.new(reader).values
+      else
+        reader.skip
+      end
+      raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.") unless reader.kind.eof?
 
-      # Validate short documents too, including a lone opening brace.
       return json_params if body.bytesize <= 2
       json_params["_json"] = body
-
-      if parsed.as_h?
-        parsed.as_h.each do |key, value|
-          if value.as_s?
-            json_params[key.to_s] = value.as_s
-          else
-            json_params[key.to_s] = value.to_json
-          end
-        end
-      end
-
+      fields.each { |key, value| json_params[key] = value } if fields
       json_params
     rescue ::JSON::ParseException
       raise Amber::Exceptions::BadRequest.new("Invalid JSON request document.")
+    end
+
+    # The legacy field reader accepts arbitrary field names. Project each
+    # directly into the string interface without retaining a dynamic JSON tree.
+    private struct SubmittedFields
+      include ::JSON::Serializable
+
+      @[::JSON::Field(ignore: true)]
+      getter values : Types::Params = Types::Params.new
+
+      # The pull parser and the projection builder need the same nesting
+      # budget so a valid nested field survives conversion to text.
+      protected def on_unknown_json_attribute(pull : ::JSON::PullParser, key : String, key_location : Tuple(T, T)) : Nil forall T
+        if pull.kind.string?
+          values[key] = pull.read_string
+        else
+          values[key] = ::JSON.build do |builder|
+            builder.max_nesting = pull.max_nesting
+            pull.read_raw(builder)
+          end
+        end
+      end
     end
   end
 end

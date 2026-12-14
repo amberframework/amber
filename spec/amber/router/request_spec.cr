@@ -19,6 +19,7 @@ private struct ApplicationRejectedDocument
 
   def after_initialize : Nil
     raise ArgumentError.new("Application callback rejected this record") if id == 1_u8
+    raise ArgumentError.new("Invalid time") if id == 2_u8
   end
 end
 
@@ -43,6 +44,14 @@ end
 module Amber::Router
   describe Params do
     describe "#override_in_form_body?" do
+      it "retains the existing rejection for a declared multipart request with no body" do
+        request = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "multipart/form-data; boundary=x"})
+        request.params.override_in_form_body?("_method").should be_nil
+        failure = expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }
+        failure.status_code.should eq 400
+        failure.message.should eq "The multipart request has no body."
+      end
+
       it "leaves JSON for the typed reader while checking for a form override" do
         request = document_request(%({"ids":[1]}))
         request.params.override_in_form_body?("_method").should be_nil
@@ -109,6 +118,63 @@ module Amber::Router
         request.params["id"]?.should eq "1"
       end
 
+      it "propagates the same words from a callback without caching them as a date failure" do
+        request = document_request(%({"id":2}))
+        failure = expect_raises(ArgumentError) { request.params.json_as(ApplicationRejectedDocument) }
+        failure.message.should eq "Invalid time"
+        request.params["id"]?.should eq "2"
+      end
+
+      it "remembers a missing or zero-byte document through either first reader" do
+        [true, false].each do |fields_first|
+          absent = HTTP::Request.new("POST", "/", HTTP::Headers{"Content-Type" => "application/json"})
+          absent.body.should be_nil
+          zero = document_request("")
+          zero.body.should_not be_nil
+          [absent, zero].each do |request|
+            failure = expect_raises(Amber::Exceptions::BadRequest) do
+              if fields_first
+                request.params["ids"]?
+              else
+                request.params.json_as(SubmittedDocument)
+              end
+            end
+            failure.status_code.should eq 400
+            failure.message.should eq "The JSON request body is empty."
+            expect_raises(Amber::Exceptions::BadRequest) { request.params["ids"]? }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(SubmittedDocument) }.should be(failure)
+            expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+          end
+        end
+      end
+
+      it "honors the 512-container JSON parser limit in both read orders" do
+        [true, false].each do |fields_first|
+          [511_u16, 512_u16].each do |arrays|
+            nested = "[" * arrays + "0" + "]" * arrays
+            request = document_request(%({"ids":[1],"extra":#{nested}}))
+            if arrays == 511_u16
+              request.params["extra"]?.should eq nested if fields_first
+              request.params.json_as(SubmittedDocument).ids.should eq [1_u8]
+              request.params["extra"]?.should eq nested
+            else
+              failure = expect_raises(Amber::Exceptions::BadRequest) do
+                if fields_first
+                  request.params["extra"]?
+                else
+                  request.params.json_as(SubmittedDocument)
+                end
+              end
+              failure.status_code.should eq 400
+              failure.message.should eq "Invalid JSON request document."
+              expect_raises(Amber::Exceptions::BadRequest) { request.params["extra"]? }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest) { request.params.json_as(SubmittedDocument) }.should be(failure)
+              expect_raises(Amber::Exceptions::BadRequest) { request.read_document_body }.should be(failure)
+            end
+          end
+        end
+      end
+
       it "preserves a multibyte nested string under RFC 8259 section 8.1" do
         request = document_request(%({"example_object":{"another_object":"café"}}))
         request.params.json_as(SubmittedDocument).example_object.another_object.should eq "café"
@@ -116,7 +182,7 @@ module Amber::Router
       end
 
       it "remembers syntax, trailing input and malformed UTF-8 in either read order" do
-        ["{", "{} {}", %({"example_object":{"another_object":"\xC3\x28"}})].each do |body|
+        ["{", "{} {}", "{},{}", %({"example_object":{"another_object":"\xC3\x28"}})].each do |body|
           [true, false].each do |fields_first|
             request = document_request(body)
             failure = expect_raises(Amber::Exceptions::BadRequest) do
