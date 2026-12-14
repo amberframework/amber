@@ -169,4 +169,27 @@ describe Amber::Router::Cookies::Store do
     fields.first.should start_with("__Secure-id=a;")
     fields.last.should start_with("__Host-id=b;")
   end
+
+  it "checks prefix prerequisites on a built cookie changed after construction" do
+    jar = Amber::Router::Cookies::Store.new(secure: true)
+    secure_error = "Invalid cookie name. Has '__Secure-' prefix, but is not secure."
+    host_error = "Invalid cookie name. Does not meet '__Host-' prefix requirements of: secure: true, path: \"/\", domain: nil."
+    host_cookie = HTTP::Cookie.new("__Host-id", "a", path: "/", secure: true)
+    jar["__Host-id"] = host_cookie
+    jar.get("__Host-id").should eq "a"
+    {-> { HTTP::Cookie.new("__Host-id", "b", path: "/", secure: true).tap { |cookie| cookie.path = "/a" } },
+     -> { HTTP::Cookie.new("__Host-id", "c", path: "/", secure: true).tap { |cookie| cookie.domain = "example.com" } },
+     -> { HTTP::Cookie.new("__Host-id", "d", path: "/", secure: true).tap { |cookie| cookie.secure = false } }}.each do |build|
+      expect_raises(ArgumentError, host_error) { jar["__Host-id"] = build.call }
+      jar.get("__Host-id").should eq "a"
+    end
+    secure_cookie = HTTP::Cookie.new("__Secure-id", "e", secure: true).tap { |cookie| cookie.secure = false }
+    expect_raises(ArgumentError, secure_error) { jar["__Secure-id"] = secure_cookie }
+    jar.get("__Secure-id").should be_nil
+    headers = HTTP::Headers.new
+    jar.write(headers)
+    fields = headers.get("Set-Cookie")
+    fields.size.should eq 1
+    fields.first.should start_with("__Host-id=a;")
+  end
 end

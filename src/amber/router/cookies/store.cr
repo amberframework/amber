@@ -122,6 +122,9 @@ module Amber::Router::Cookies
     # RFC 6265 section 6.1 describes browser capacity. Amber measures the
     # value as it will be sent, including any encoding or signature.
     private def validate_response_cookie(cookie : HTTP::Cookie) : Nil
+      # RFC 6265bis-22 section 4.1.3: attributes set after construction
+      # must still meet the __Secure- and __Host- prefix requirements.
+      cookie.validate!
       if cookie.value.bytesize > MAX_COOKIE_SIZE
         raise Exceptions::CookieOverflow.new("Encoded cookie value exceeds #{MAX_COOKIE_SIZE} bytes")
       end
