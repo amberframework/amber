@@ -2,6 +2,64 @@ require "../../spec_helper"
 
 module Amber::Configuration
   describe SecurityHeadersConfig do
+    describe "#frame_options=" do
+      it "emits a selected framing policy" do
+        config = SecurityHeadersConfig.new
+        config.frame_options = "SAMEORIGIN"
+        config.list_of_headers.should contain({"X-Frame-Options", "SAMEORIGIN"})
+      end
+
+      context "at the boundary: RFC 7034 section 2.1 framing policies" do
+        it "defaults to DENY, emits SAMEORIGIN and omits an empty setting" do
+          config = SecurityHeadersConfig.new
+          config.list_of_headers.should contain({"X-Frame-Options", "DENY"})
+          config.frame_options = "SAMEORIGIN"
+          config.list_of_headers.should contain({"X-Frame-Options", "SAMEORIGIN"})
+          config.frame_options = ""
+          config.list_of_headers.map(&.first).should_not contain("X-Frame-Options")
+          SecurityHeadersConfig.from_yaml(%(frame_options: "deny")).frame_options.should eq "deny"
+        end
+      end
+
+      context "just past the boundary: unknown or incomplete policies" do
+        it "refuses ALLOWALL and keeps the last accepted setting" do
+          config = SecurityHeadersConfig.new
+          config.frame_options = "SAMEORIGIN"
+          ["DÉNY", "DEN\xFF", "ALLOWALL", "DEN", "SAMEORIGINX", " ", "DENY, SAMEORIGIN", "ALLOW-FROM"].each do |value|
+            failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+              config.frame_options = value
+            end
+            failure.message.should eq "security_headers.frame_options must be DENY, SAMEORIGIN or empty"
+            config.frame_options.should eq "SAMEORIGIN"
+          end
+          config.frame_options = "DENY"
+          config.frame_options.should eq "DENY"
+        end
+      end
+
+      it "traces X-Frame-Options across omission, acceptance, refusal and replacement within the allocation budget" do
+        config = Amber::Configuration::SecurityHeadersConfig.new
+        trace = [] of Tuple(String, String)?
+        config.frame_options = ""
+        trace << config.list_of_headers.find { |entry| entry.first == "X-Frame-Options" }
+        config.frame_options = "DENY"
+        trace << config.list_of_headers.find { |entry| entry.first == "X-Frame-Options" }
+        error = expect_raises(Amber::Exceptions::ConfigurationError) do
+          config.frame_options = "ALLOWALL"
+        end
+        error.message.should eq "security_headers.frame_options must be DENY, SAMEORIGIN or empty"
+        trace << config.list_of_headers.find { |entry| entry.first == "X-Frame-Options" }
+        config.frame_options = "SAMEORIGIN"
+        trace << config.list_of_headers.find { |entry| entry.first == "X-Frame-Options" }
+        trace.should eq [nil, {"X-Frame-Options", "DENY"}, {"X-Frame-Options", "DENY"}, {"X-Frame-Options", "SAMEORIGIN"}]
+
+        expect_allocation_under(1_024_u64, "replace X-Frame-Options twice") do
+          config.frame_options = "DENY"
+          config.frame_options = "SAMEORIGIN"
+        end
+      end
+    end
+
     describe "defaults" do
       it "has secure default values" do
         config = SecurityHeadersConfig.new
@@ -115,6 +173,30 @@ module Amber::Configuration
     end
 
     describe "#validate!" do
+      context "at the boundary: frame_options" do
+        it "accepts SAMEORIGIN from YAML" do
+          config = SecurityHeadersConfig.from_yaml(%(frame_options: "SAMEORIGIN"))
+          config.validate!
+          config.frame_options.should eq "SAMEORIGIN"
+        end
+      end
+
+      context "just past the boundary: invalid frame_options" do
+        it "rejects a non-ASCII framing policy in YAML" do
+          failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+            SecurityHeadersConfig.from_yaml(%(frame_options: "DÉNY"))
+          end
+          failure.message.should eq "Configuration errors:\n  - security_headers.frame_options must be DENY, SAMEORIGIN or empty"
+        end
+
+        it "reports the exact setting when YAML supplies an unknown policy" do
+          failure = expect_raises(Amber::Exceptions::ConfigurationError) do
+            SecurityHeadersConfig.from_yaml(%(frame_options: "ALLOWALL"))
+          end
+          failure.message.should eq "Configuration errors:\n  - security_headers.frame_options must be DENY, SAMEORIGIN or empty"
+        end
+      end
+
       it "passes for the defaults" do
         SecurityHeadersConfig.new.validate!
       end
