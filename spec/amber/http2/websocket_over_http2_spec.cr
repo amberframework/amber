@@ -402,12 +402,14 @@ private def answered_close_code(list_of_frames : Array(Bytes)) : Int32
     client = h2c_websocket_client(port)
     session = client.open_websocket("/h2ws/raw")
     receive_within(session).should eq "closed"
+    session.receive?.should be_nil
     code = select
     when echoed = handler.echoed_close_codes.receive
       echoed
     when timeout(5.seconds)
       0
     end
+    settled_stream_count(client).should eq 0_u8
     client.close
   end
   code
@@ -418,14 +420,33 @@ end
 # next returns nil, and the stream is released. Returns the close code the
 # client answered with.
 private def close_code_after_protocol_error(list_of_frames : Array(Bytes),
-                                            max_message_bytesize : Int64 = Amber::HTTP2::Client::DEFAULT_MAX_RESPONSE_BODY_BYTESIZE) : Int32
+                                            max_message_bytesize : Int64 = Amber::HTTP2::Client::DEFAULT_MAX_RESPONSE_BODY_BYTESIZE,
+                                            failure : Symbol = :control) : Int32
   handler = H2WSRawFramesHandler.new(list_of_frames)
   code = 0
   serving_h2ws(handler: handler) do |_server, port|
     client = Amber::HTTP2::Client.new("127.0.0.1", port, h2c: true, read_timeout: 10.seconds,
       max_response_body_bytesize: max_message_bytesize)
     session = client.open_websocket("/h2ws/raw")
-    expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+    error = expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) { session.receive? }
+    prefix = "The server broke the WebSocket protocol on stream #{session.stream_id}: "
+    expected = case failure
+               when :control
+                 "#{prefix}WebSocket control frames must be final and at most 125 bytes"
+               when :size
+                 "The server sent a message over max_message_bytesize (#{max_message_bytesize} bytes) on stream #{session.stream_id}"
+               when :reserved
+                 "#{prefix}Unexpected reserved WebSocket bits"
+               when :fragment
+                 "#{prefix}Unexpected WebSocket data opcode during message assembly"
+               when :text
+                 "Invalid UTF-8 in WebSocket text on stream #{session.stream_id}"
+               when :reason
+                 "Invalid UTF-8 in WebSocket close reason on stream #{session.stream_id}"
+               else
+                 raise ArgumentError.new("Unknown WebSocket failure #{failure}")
+               end
+    error.message.should eq expected
     session.receive?.should be_nil
     code = select
     when echoed = handler.echoed_close_codes.receive
@@ -1372,7 +1393,7 @@ describe "WebSockets over HTTP/2 (RFC 8441)" do
       text_frame[1] = 126
       text_frame[2] = (2_000 >> 8).to_u8
       text_frame[3] = (2_000 & 0xff).to_u8
-      close_code_after_protocol_error([text_frame], max_message_bytesize: 1_000_i64).should eq 1009
+      close_code_after_protocol_error([text_frame], max_message_bytesize: 1_000_i64, failure: :size).should eq 1009
     end
 
     it "returns nil and releases the stream when the server ends its side inside a frame header's 16-bit or 64-bit length" do
@@ -1861,9 +1882,10 @@ describe Amber::HTTP2::Client::WebSocketSession do
           client = h2c_websocket_client(port)
           begin
             session = client.open_websocket("/h2ws/raw")
-            expect_raises(Amber::HTTP2::Client::WebSocketProtocolError, "Invalid UTF-8 in WebSocket text on stream #{session.stream_id}") do
+            error = expect_raises(Amber::HTTP2::Client::WebSocketProtocolError) do
               session.receive?
             end
+            error.message.should eq "Invalid UTF-8 in WebSocket text on stream #{session.stream_id}"
             session.receive?.should be_nil
             settled_stream_count(client).should eq 0
           ensure
@@ -1883,25 +1905,26 @@ describe Amber::HTTP2::Client::WebSocketSession do
         wire = IO::Memory.new
         writer = HTTP::WebSocket::Protocol.new(wire)
         writer.send("x" * 1001)
-        close_code_after_protocol_error([wire.to_slice], 1000_i64).should eq 1009
+        close_code_after_protocol_error([wire.to_slice], 1000_i64, :size).should eq 1009
         wire.clear
         writer.send(("x" * 1000).to_slice, HTTP::WebSocket::Protocol::Opcode::TEXT, HTTP::WebSocket::Protocol::Flags::None)
         writer.send("x".to_slice, HTTP::WebSocket::Protocol::Opcode::CONTINUATION)
-        close_code_after_protocol_error([wire.to_slice], 1000_i64).should eq 1009
+        close_code_after_protocol_error([wire.to_slice], 1000_i64, :size).should eq 1009
       end
 
       it "refuses reserved bits, nested messages and a stray continuation" do
         {0xc1_u8, 0xa1_u8, 0x91_u8, 0x80_u8}.each do |first|
-          close_code_after_protocol_error([Bytes[first, 0]]).should eq 1002
+          failure = first == 0x80_u8 ? :fragment : :reserved
+          close_code_after_protocol_error([Bytes[first, 0]], failure: failure).should eq 1002
         end
         {0x81_u8, 0x82_u8}.each do |second|
-          close_code_after_protocol_error([Bytes[1, 1, 97, second, 0]]).should eq 1002
+          close_code_after_protocol_error([Bytes[1, 1, 97, second, 0]], failure: :fragment).should eq 1002
         end
       end
 
       it "ends invalid text and close reasons with 1007" do
-        close_code_after_protocol_error([Bytes[0x81, 1, 255]]).should eq 1007
-        close_code_after_protocol_error([Bytes[0x88, 3, 3, 232, 255]]).should eq 1007
+        close_code_after_protocol_error([Bytes[0x81, 1, 255]], failure: :text).should eq 1007
+        close_code_after_protocol_error([Bytes[0x88, 3, 3, 232, 255]], failure: :reason).should eq 1007
       end
     end
   end

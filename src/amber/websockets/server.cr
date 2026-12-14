@@ -128,7 +128,7 @@ module Amber
 
           key = request.headers["Sec-WebSocket-Key"]?
           unless is_over_http2 || valid_handshake_key?(key)
-            response.respond_with_status(:bad_request)
+            refuse_handshake(response)
             return
           end
 
@@ -146,13 +146,13 @@ module Amber
           unless is_over_http2
             host = request.headers["Host"]?
             unless request.method == "GET" && request.version == "HTTP/1.1" && host && !host.strip.empty?
-              response.respond_with_status(:bad_request)
+              refuse_handshake(response)
               return
             end
 
             declared_body_length = request.content_length
             if request.headers.has_key?("Transfer-Encoding") || (declared_body_length && declared_body_length > 0)
-              response.respond_with_status(:bad_request)
+              refuse_handshake(response)
               return
             end
           end
@@ -194,6 +194,13 @@ module Amber
             @proc.call(ws_session, context)
             ws_session.run
           end
+        end
+
+        # Preserve the headers already installed by the application pipeline.
+        private def refuse_handshake(response : HTTP::Server::Response) : Nil
+          response.status = :bad_request
+          response.content_type = "text/plain"
+          response.print "400 Bad Request\n"
         end
 
         # RFC 6455 section 4.2.1 requires a Base64 nonce of exactly 16

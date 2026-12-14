@@ -38,6 +38,17 @@ module Amber
         @ws.send(payload, Protocol::Opcode::TEXT)
       end
 
+      # Rejects an oversized reason before HTTP::WebSocket marks this socket
+      # closed. Its public API accepts both CloseCode and integer code inputs.
+      # RFC 6455 section 5.5.1 reserves the first two bytes for the code.
+      def close(code : CloseCode | Int? = nil, message : String? = nil) : Nil
+        return if closed?
+        if message && message.bytesize > 123_u8
+          raise ArgumentError.new("WebSocket control frames must be final and at most 125 bytes")
+        end
+        super
+      end
+
       # The close codes a peer may send (RFC 6455 section 7.4): the codes
       # section 7.4.1 defines for an endpoint to send, the registered codes
       # 1012 to 1014 (section 11.7), and the codes 3000 to 4999 left to
@@ -52,8 +63,8 @@ module Amber
 
       # Reads messages until the connection closes, as `HTTP::WebSocket#run`
       # does; text messages go to `#on_text_bytes` when it is set, and to
-      # `#on_message` as a String. A frame that breaks the protocol ends the
-      # connection with close code 1002, and `#on_close` is still called.
+      # `#on_message` as a String. Framing violations close with 1002 and
+      # invalid UTF-8 closes with 1007. Both paths call `#on_close`.
       def run : Nil
         loop do
           break unless receive_and_dispatch
@@ -166,13 +177,17 @@ module Amber
       # disconnect cleanup runs at once. A wire that fails while the close
       # frame is written does not stop it.
       private def close_for_protocol_error(code : CloseCode = CloseCode::ProtocolError) : Nil
-        begin
-          close code
-        rescue write_error : IO::Error
-          Log.debug(exception: write_error) { "WebSocket close frame could not be written" }
-          @closed = true
-        end
-        @on_close.try &.call(code, "")
+        {% begin %}
+          {% wire_errors = Amber::TLS.has_constant?(:Backend) ? "IO::Error | ::Beryl::TLS::Error".id : "IO::Error".id %}
+          begin
+            close code
+          rescue write_error : {{wire_errors}}
+            Log.debug(exception: write_error) { "WebSocket close frame could not be written" }
+          ensure
+            @closed = true
+            @on_close.try &.call(code, "")
+          end
+        {% end %}
       end
     end
   end

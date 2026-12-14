@@ -108,8 +108,9 @@ module Amber::HTTP2
       # after closing with the code below and releasing the stream; later
       # calls return nil:
       # - 1002 (protocol error) for a masked frame (on Crystal 1.22 and
-      #   later), a reserved opcode, or a control frame (close, ping, pong)
-      #   over 125 bytes or fragmented;
+      #   later), a reserved bit or opcode, an invalid 64-bit length, an
+      #   unexpected data opcode, or a fragmented or oversized control frame.
+      # - 1007 for invalid UTF-8 in a text message or close reason.
       # - 1009 (message too big) for a message over `max_message_bytesize`.
       def receive? : String | Bytes | Nil
         return nil if @has_received_close

@@ -21,8 +21,92 @@ private def expect_frame_failure(frames : Bytes, code : UInt16) : Nil
   IO::ByteFormat::NetworkEndian.decode(UInt16, reply + 2).should eq code
 end
 
+describe Amber::WebSockets::Connection do
+  describe "#close" do
+    it "commits a public close only once" do
+      wire = IO::Memory.new
+      socket = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(wire, 125_u8, sync_close: false))
+      socket.closed?.should be_false
+      socket.close
+      socket.closed?.should be_true
+      socket.close
+      wire.to_slice.should eq Bytes[0x88, 0]
+    end
+
+    context "at the boundary: a peer closes with a 125-byte payload" do
+      it "accepts a numeric close code at the same reason limit" do
+        wire = IO::Memory.new
+        connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(wire, 125_u8, sync_close: false))
+        connection.close(1000_u16, "x" * 123)
+        connection.closed?.should be_true
+        wire.to_slice[0, 4].should eq Bytes[0x88, 125, 3, 232]
+        wire.size.should eq 127_u8
+      end
+
+      it "delivers all 123 reason bytes once and sends a single answer" do
+        incoming = IO::Memory.new
+        reason = "x" * 121 + "é"
+        HTTP::WebSocket::Protocol.new(incoming, masked: true, sync_close: false).close(HTTP::WebSocket::CloseCode::NormalClosure, reason)
+        incoming.rewind
+        reply = IO::Memory.new
+        connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(IO::Stapled.new(incoming, reply), 125_u8, sync_close: false))
+        closes = [] of String
+        connection.on_close { |code, text| closes << "#{code.value} #{text}" }
+        connection.closed?.should be_false
+        closes.should be_empty
+        connection.run
+        closes.should eq ["1000 #{reason}"]
+        connection.closed?.should be_true
+        reply.to_slice.should eq Bytes[0x88, 0]
+      end
+    end
+
+    context "just past the boundary: the close reason occupies 124 bytes" do
+      it "keeps the public socket open for a valid retry" do
+        wire = IO::Memory.new
+        connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(wire, 125_u8, sync_close: false))
+        connection.closed?.should be_false
+        error = expect_raises(ArgumentError) do
+          connection.close(HTTP::WebSocket::CloseCode::NormalClosure, "x" * 122 + "é")
+        end
+        error.message.should eq "WebSocket control frames must be final and at most 125 bytes"
+        connection.closed?.should be_false
+        wire.closed?.should be_false
+        wire.to_slice.should be_empty
+        reason = "x" * 121 + "é"
+        connection.close(HTTP::WebSocket::CloseCode::NormalClosure, reason)
+        connection.closed?.should be_true
+        wire.to_slice[0, 4].should eq Bytes[0x88, 125, 3, 232]
+        (wire.to_slice + 4).should eq reason.to_slice
+      end
+    end
+  end
+end
+
 describe "RFC 6455 sections 5.2, 5.4 and 8.1" do
   context "at the boundary: fragments carry one complete message" do
+    it "clears the fragment state before a new binary message and another text message" do
+      wire = IO::Memory.new
+      peer = HTTP::WebSocket::Protocol.new(wire, masked: true, sync_close: false)
+      peer.send("left".to_slice, FrameOpcode::TEXT, FrameFlags::None)
+      peer.send("right".to_slice, FrameOpcode::CONTINUATION)
+      peer.send(Bytes[0xff, 0x00], FrameOpcode::BINARY)
+      peer.send("next")
+      wire.rewind
+      reply = IO::Memory.new
+      connection = Amber::WebSockets::Connection.new(Amber::WebSockets::BoundedProtocol.new(IO::Stapled.new(wire, reply), 125_u8, sync_close: false))
+      events = [] of String
+      connection.on_text_bytes { |bytes| events << String.new(bytes) }
+      connection.on_binary do |bytes|
+        bytes.should eq Bytes[0xff, 0x00]
+        events << "binary"
+      end
+      events.should be_empty
+      connection.run
+      events.should eq ["leftright", "binary", "next"]
+      reply.to_slice.should be_empty
+    end
+
     it "joins a split UTF-8 character around a ping" do
       frames = Bytes[0x01, 0x81, 0, 0, 0, 0, 0xc3, 0x89, 0x80, 0, 0, 0, 0, 0x80, 0x81, 0, 0, 0, 0, 0xa9]
       messages, reply = receive_wire_frames(frames)
@@ -117,13 +201,15 @@ describe "RFC 6455 section 5.5 control frames" do
       it "checks outbound #{opcode} before writing any bytes" do
         wire = IO::Memory.new
         protocol = Amber::WebSockets::BoundedProtocol.new(wire, 125, sync_close: false)
-        expect_raises(ArgumentError, "WebSocket control frames must be final and at most 125 bytes") do
+        error = expect_raises(ArgumentError) do
           protocol.send(Bytes.new(126), opcode)
         end
+        error.message.should eq "WebSocket control frames must be final and at most 125 bytes"
         wire.to_slice.should be_empty
-        expect_raises(ArgumentError, "WebSocket control frames must be final and at most 125 bytes") do
+        error = expect_raises(ArgumentError) do
           protocol.send(Bytes.new(0), opcode, FrameFlags::None)
         end
+        error.message.should eq "WebSocket control frames must be final and at most 125 bytes"
         wire.to_slice.should be_empty
         protocol.send(Bytes.new(0), opcode)
         wire.to_slice.should eq Bytes[0x80_u8 | opcode.value, 0]
@@ -134,9 +220,10 @@ describe "RFC 6455 section 5.5 control frames" do
       {"a" * 124, "a" * 122 + "é"}.each do |reason|
         wire = IO::Memory.new
         protocol = Amber::WebSockets::BoundedProtocol.new(wire, 125, sync_close: false)
-        expect_raises(ArgumentError, "WebSocket control frames must be final and at most 125 bytes") do
+        error = expect_raises(ArgumentError) do
           protocol.close(HTTP::WebSocket::CloseCode::NormalClosure, reason)
         end
+        error.message.should eq "WebSocket control frames must be final and at most 125 bytes"
         wire.to_slice.should be_empty
       end
     end
@@ -169,9 +256,10 @@ describe Amber::WebSockets::BoundedProtocol do
       it "rejects 126 bytes before writing the header" do
         wire = IO::Memory.new
         protocol = Amber::WebSockets::BoundedProtocol.new(wire, 125)
-        expect_raises(ArgumentError, "WebSocket control frames must be final and at most 125 bytes") do
+        error = expect_raises(ArgumentError) do
           protocol.send(Bytes.new(126), FrameOpcode::PING)
         end
+        error.message.should eq "WebSocket control frames must be final and at most 125 bytes"
         wire.to_slice.should be_empty
       end
     end
@@ -197,9 +285,10 @@ describe Amber::WebSockets::BoundedProtocol do
       it "writes no partial character" do
         wire = IO::Memory.new
         protocol = Amber::WebSockets::BoundedProtocol.new(wire, 125, sync_close: false)
-        expect_raises(ArgumentError, "WebSocket control frames must be final and at most 125 bytes") do
+        error = expect_raises(ArgumentError) do
           protocol.close(HTTP::WebSocket::CloseCode::NormalClosure, "x" * 122 + "é")
         end
+        error.message.should eq "WebSocket control frames must be final and at most 125 bytes"
         wire.to_slice.should be_empty
       end
     end

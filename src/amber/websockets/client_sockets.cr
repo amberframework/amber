@@ -31,7 +31,7 @@ module Amber
       @@ended_session_digests = Hash(String, Time).new
 
       # Maximum number of messages to buffer per disconnected connection.
-      @@max_message_buffer_size : Int32 = ClientSocket::DEFAULT_MESSAGE_BUFFER_SIZE
+      @@max_message_buffer_size : UInt32 = ClientSocket::DEFAULT_MESSAGE_BUFFER_SIZE.to_u32
 
       # How long a disconnected connection can be reconnected.
       @@reconnect_window : Time::Span = ClientSocket::RECONNECT_WINDOW
@@ -104,13 +104,13 @@ module Amber
 
       # Buffers a message for a disconnected connection. If the buffer is full,
       # the oldest message is dropped.
-      def buffer_message(connection_id : String, message : String)
+      def buffer_message(connection_id : String, message : String) : Nil
         @@disconnected_mutex.synchronize do
           if entry = @@disconnected_connections[connection_id]?
-            entry.list_of_buffered_messages << message
-            if entry.list_of_buffered_messages.size > @@max_message_buffer_size
-              entry.list_of_buffered_messages.shift
-            end
+            return if @@max_message_buffer_size == 0_u32
+            messages = entry.list_of_buffered_messages
+            messages.shift if messages.size >= @@max_message_buffer_size
+            messages << message
           end
         end
       end
@@ -255,12 +255,35 @@ module Amber
         @@reconnect_window = duration
       end
 
-      # Configures the maximum message buffer size for disconnected connections.
-      def max_message_buffer_size=(size : Int32) : Int32
+      # Accepts the existing signed setting at the validation boundary.
+      def max_message_buffer_size=(size : Int32) : UInt32
         if size < 0
           raise ArgumentError.new("WebSocket message buffer size must be nonnegative, got #{size}")
         end
-        @@disconnected_mutex.synchronize { @@max_message_buffer_size = size }
+        configure_message_capacity(size.to_u32)
+      end
+
+      # Configures zero through Int32::MAX entries, the Array size limit.
+      # Shrinking retains the newest messages. Zero immediately frees all slots.
+      def max_message_buffer_size=(size : UInt32) : UInt32
+        configure_message_capacity(size)
+      end
+
+      private def configure_message_capacity(size : UInt32) : UInt32
+        if size > Int32::MAX
+          raise ArgumentError.new("WebSocket message buffer size must be at most #{Int32::MAX}, got #{size}")
+        end
+        @@disconnected_mutex.synchronize do
+          if size < @@max_message_buffer_size
+            @@disconnected_connections.each_value do |entry|
+              messages = entry.list_of_buffered_messages
+              while messages.size > size
+                messages.shift
+              end
+            end
+          end
+          @@max_message_buffer_size = size
+        end
       end
 
       # Clears all disconnected connection state. Useful for testing.

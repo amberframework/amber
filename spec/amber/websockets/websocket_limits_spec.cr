@@ -76,18 +76,20 @@ describe Amber::WebSockets::Decoders::BinaryDecoder do
       it "accepts a one-byte cap but still requires the four-byte field count" do
         decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 1)
         decoder.max_frame_bytes.should eq 1
-        expect_raises(Amber::WebSockets::Decoders::DecoderError, "Failed to decode binary message: End of file reached") do
+        error = expect_raises(Amber::WebSockets::Decoders::DecoderError) do
           decoder.decode("AA==")
         end
+        error.message.should eq "Failed to decode binary message: End of file reached"
       end
 
       it "accepts four bytes exactly and validates the structure at eight bytes" do
         decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 4)
         decoder.decode("AAAAAA==").to_json.should eq "{}"
         decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 8)
-        expect_raises(Amber::WebSockets::Decoders::DecoderError, "Failed to decode binary message: 4 trailing bytes after the declared fields") do
+        error = expect_raises(Amber::WebSockets::Decoders::DecoderError) do
           decoder.decode("AAAAAAAAAAA=")
         end
+        error.message.should eq "Failed to decode binary message: 4 trailing bytes after the declared fields"
       end
     end
 
@@ -103,21 +105,24 @@ describe Amber::WebSockets::Decoders::BinaryDecoder do
       it "rejects a 13-byte record with a one-byte value" do
         decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 12)
         encoded = Base64.strict_encode(Bytes[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 97])
-        expect_raises(Amber::WebSockets::Decoders::FrameTooLargeError, "Failed to decode binary message: frame exceeds 12 bytes") do
+        error = expect_raises(Amber::WebSockets::Decoders::FrameTooLargeError) do
           decoder.decode(encoded)
         end
+        error.message.should eq "Failed to decode binary message: frame exceeds 12 bytes"
       end
     end
 
     context "just past the boundary: an empty budget or a nine-byte payload" do
       it "rejects zero and distinguishes oversize data from invalid structure" do
-        expect_raises(ArgumentError, "max_frame_bytes must be positive, got 0") do
+        error = expect_raises(ArgumentError) do
           Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 0)
         end
+        error.message.should eq "max_frame_bytes must be positive, got 0"
         decoder = Amber::WebSockets::Decoders::BinaryDecoder.new(max_frame_bytes: 8)
-        expect_raises(Amber::WebSockets::Decoders::FrameTooLargeError, "Failed to decode binary message: frame exceeds 8 bytes") do
+        error = expect_raises(Amber::WebSockets::Decoders::FrameTooLargeError) do
           decoder.decode("AAAAAAAAAAAA")
         end
+        error.message.should eq "Failed to decode binary message: frame exceeds 8 bytes"
       end
     end
   end
@@ -126,6 +131,76 @@ end
 module Amber
   describe Amber::WebSockets::ClientSockets do
     describe "#max_message_buffer_size=" do
+      context "at the boundary: the largest Array capacity" do
+        it "accepts the full count without reserving unused slots" do
+          WebSockets::ClientSockets.max_message_buffer_size = 2_147_483_647_u32
+          _, socket = create_user_socket
+          WebSockets::ClientSockets.track_disconnection(socket)
+          WebSockets::ClientSockets.buffer_message(socket.connection_id, "one")
+          entry = WebSockets::ClientSockets.recover_connection(socket.connection_id, socket.recovery_identity).should_not be_nil
+          entry.list_of_buffered_messages.should eq ["one"]
+        ensure
+          WebSockets::ClientSockets.max_message_buffer_size = WebSockets::ClientSocket::DEFAULT_MESSAGE_BUFFER_SIZE
+          WebSockets::ClientSockets.clear_disconnected_connections
+        end
+      end
+
+      context "just past the boundary: one more than the largest capacity" do
+        it "refuses the setting without losing the previous capacity" do
+          WebSockets::ClientSockets.max_message_buffer_size = 1_u32
+          error = expect_raises(ArgumentError) do
+            WebSockets::ClientSockets.max_message_buffer_size = 2_147_483_648_u32
+          end
+          error.message.should eq "WebSocket message buffer size must be at most 2147483647, got 2147483648"
+          _, socket = create_user_socket
+          WebSockets::ClientSockets.track_disconnection(socket)
+          WebSockets::ClientSockets.buffer_message(socket.connection_id, "old")
+          WebSockets::ClientSockets.buffer_message(socket.connection_id, "new")
+          entry = WebSockets::ClientSockets.recover_connection(socket.connection_id, socket.recovery_identity).should_not be_nil
+          entry.list_of_buffered_messages.should eq ["new"]
+        ensure
+          WebSockets::ClientSockets.max_message_buffer_size = WebSockets::ClientSocket::DEFAULT_MESSAGE_BUFFER_SIZE
+          WebSockets::ClientSockets.clear_disconnected_connections
+        end
+      end
+
+      it "shrinks every live buffer immediately and re-enables an empty queue" do
+        _, first = create_user_socket
+        _, second = create_user_socket
+        WebSockets::ClientSockets.max_message_buffer_size = 3_u32
+        {first, second}.each do |socket|
+          WebSockets::ClientSockets.track_disconnection(socket)
+          {"one", "two", "three"}.each { |text| WebSockets::ClientSockets.buffer_message(socket.connection_id, text) }
+          WebSockets::ClientSockets.buffer_snapshot_for_spec(socket.connection_id).should eq ["one", "two", "three"]
+        end
+        WebSockets::ClientSockets.max_message_buffer_size = 1_u32
+        {first, second}.each do |socket|
+          WebSockets::ClientSockets.buffer_snapshot_for_spec(socket.connection_id).should eq ["three"]
+        end
+        WebSockets::ClientSockets.buffer_message(first.connection_id, "four")
+        WebSockets::ClientSockets.buffer_snapshot_for_spec(first.connection_id).should eq ["four"]
+        WebSockets::ClientSockets.max_message_buffer_size = 0_u32
+        {first, second}.each do |socket|
+          WebSockets::ClientSockets.buffer_snapshot_for_spec(socket.connection_id).should be_empty
+        end
+        WebSockets::ClientSockets.buffer_message(first.connection_id, "discarded")
+        WebSockets::ClientSockets.buffer_snapshot_for_spec(first.connection_id).should be_empty
+        WebSockets::ClientSockets.max_message_buffer_size = 1_u32
+        WebSockets::ClientSockets.buffer_message(first.connection_id, "fresh")
+        entry = WebSockets::ClientSockets.recover_connection(first.connection_id, first.recovery_identity).should_not be_nil
+        entry.list_of_buffered_messages.should eq ["fresh"]
+      ensure
+        WebSockets::ClientSockets.max_message_buffer_size = WebSockets::ClientSocket::DEFAULT_MESSAGE_BUFFER_SIZE
+        WebSockets::ClientSockets.clear_disconnected_connections
+      end
+    end
+
+    describe "#buffer_message" do
+      it "ignores a missing recovery entry" do
+        WebSockets::ClientSockets.buffer_message("absent", "discard")
+        WebSockets::ClientSockets.has_disconnected_connection?("absent").should be_false
+      end
+
       it "retains 100 messages and evicts just the first on the 101st enqueue" do
         _, socket = create_user_socket
         WebSockets::ClientSockets.track_disconnection(socket)
@@ -169,9 +244,10 @@ module Amber
         it "keeps the disabled setting after a negative assignment" do
           _, socket = create_user_socket
           WebSockets::ClientSockets.max_message_buffer_size = 0
-          expect_raises(ArgumentError, "WebSocket message buffer size must be nonnegative, got -1") do
+          error = expect_raises(ArgumentError) do
             WebSockets::ClientSockets.max_message_buffer_size = -1
           end
+          error.message.should eq "WebSocket message buffer size must be nonnegative, got -1"
           WebSockets::ClientSockets.track_disconnection(socket)
           WebSockets::ClientSockets.buffer_message(socket.connection_id, "discard")
           entry = WebSockets::ClientSockets.recover_connection(socket.connection_id, socket.recovery_identity).should_not be_nil
@@ -188,6 +264,11 @@ end
 # The registry owns this timestamp. Keep the test clock inside its lock so
 # equality can be checked without depending on the scheduler or wall time.
 module Amber::WebSockets::ClientSockets
+  # Observes the retained messages before the next enqueue or recovery.
+  def buffer_snapshot_for_spec(id : String) : Array(String)
+    @@disconnected_mutex.synchronize { @@disconnected_connections[id].list_of_buffered_messages.dup }
+  end
+
   # Recovers at a precise age through the production ownership and expiry checks.
   def recover_at_age_for_spec(id : String, owner : String, age : Time::Span) : Amber::WebSockets::DisconnectedConnection?
     recovered : Amber::WebSockets::DisconnectedConnection? = nil
