@@ -695,10 +695,10 @@ require "log/spec"
 
     # Exposes the remaining prefix, then the next buffer or nil.
     def peek : Bytes?
-      position = @input.pos
+      position = @input.pos.to_u16
       if position >= 4_u8
         bytes = @keeps_peeking ? @input.peek : nil
-        @list_of_peeks << {position.to_u16, bytes, @input.pos.to_u16}
+        @list_of_peeks << {position, bytes, @input.pos.to_u16}
         return bytes
       end
       available = @input.peek
