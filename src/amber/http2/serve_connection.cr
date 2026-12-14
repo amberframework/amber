@@ -933,11 +933,11 @@ module Amber::HTTP2
     # the tunnel's next DATA frame into its body's view and starts the
     # handler's work clock (`#take_inline_tunnel_view`). Another stream that
     # opens meanwhile gets a handler fiber; reading moves to a reader fiber
-    # once the tunnel's handler goes back to its work. The end of the
-    # socket ends the connection as it ends a reader fiber, and so does any
-    # other error the read or the core raises (it then reaches the
-    # handler): either way the handler leaves its socket read, so reading
-    # can be handed off again, and the teardown starts.
+    # once the tunnel's handler goes back to its work. DATA that arrives
+    # hands reading off again. The end of the socket marks the connection
+    # read to the end, as it does for a reader fiber, and any other error
+    # the read or the core raises reaches the handler: either way the read
+    # completes there, with no reader handed off, and the teardown starts.
     private def read_socket_for_inline_tunnel : Nil
       has_read_bytes = false
       begin

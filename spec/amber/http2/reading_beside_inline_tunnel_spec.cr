@@ -296,6 +296,13 @@ private def beside_tunnel_eventually(timeout : Time::Span = 5.seconds, &) : Bool
   true
 end
 
+# What remains of a shared deadline, never negative, so several waits
+# together stay within one budget.
+private def beside_tunnel_time_left(deadline : Time::Instant) : Time::Span
+  left = deadline - Time.instant
+  left > Time::Span.zero ? left : Time::Span.zero
+end
+
 private def receive_beside_tunnel_signal(channel : Channel(T), what : String, timeout : Time::Span = 5.seconds) : T forall T
   select
   when value = channel.receive
@@ -475,10 +482,13 @@ describe Amber::HTTP2::ServeConnection do
             # reaches its lingering half-close on Linux.
             peer = client.@io.as?(TCPSocket) || fail "expected an h2c TCP peer"
             client.closes_when_server_closes = false
+            # One budget from FIN to the end of #perform, shared by every wait.
+            deadline = Time.instant + 1.second
             peer.close_write
-            receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", 1.second)
-            client.wait_until_closed(1.second).should be_true
-            beside_tunnel_eventually(1.second) { reader_fiber.dead? && socket.closed? }.should be_true
+            receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", beside_tunnel_time_left(deadline))
+            client.wait_until_closed(beside_tunnel_time_left(deadline)).should be_true
+            beside_tunnel_eventually(beside_tunnel_time_left(deadline)) { reader_fiber.dead? && socket.closed? }.should be_true
+            (Time.instant <= deadline).should be_true
             connection.@lock.synchronize { connection.@has_read_to_end }.should be_true
             connection.@lock.synchronize { connection.@stream_served_inline }.should be_nil
             connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq generation + 1_u32
@@ -510,11 +520,14 @@ describe Amber::HTTP2::ServeConnection do
           orphan.should eq before + 1_u32
           reads_before = socket.list_of_reads.size.to_u32
           socket.fail_receive.set(true)
+          # One budget from the failing read to the end of #perform.
+          deadline = Time.instant + 1.second
           client.write_bytes(beside_tunnel_data_frame(tunnel_id, 1))
-          error = receive_beside_tunnel_signal(handler.receive_failure, "the core exception", 1.second)
+          error = receive_beside_tunnel_signal(handler.receive_failure, "the core exception", beside_tunnel_time_left(deadline))
           error.message.should eq "orphaned tunnel frame refused by the core"
-          receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", 1.second)
-          beside_tunnel_eventually(1.second) { reader.dead? && socket.closed? }.should be_true
+          receive_beside_tunnel_signal(socket.close_write_started, "the writer to half-close", beside_tunnel_time_left(deadline))
+          beside_tunnel_eventually(beside_tunnel_time_left(deadline)) { reader.dead? && socket.closed? }.should be_true
+          (Time.instant <= deadline).should be_true
           connection.@lock.synchronize { connection.@reader_generation.to_u32 }.should eq orphan
           connection.@has_read_to_end.should be_true
           connection.@stream_served_inline.should be_nil
